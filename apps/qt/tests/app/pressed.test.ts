@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Desktop, type Item, keep, type Which } from "./desktop";
 import { first } from "./features";
-import { chatRow, close, type OverLine, overLine } from "./line";
-import { PATIENCE, until } from "./server";
+import { chatRow, close, menuOf, type OverLine, overLine, saidOnServer } from "./line";
+import { PATIENCE, type Server, until } from "./server";
 
 /**
  * What is pressed shows at the press, while the server's answer is still on its way: over a far line an answer takes 0.3
@@ -40,6 +40,10 @@ const check = (name: string, run: (app: Desktop) => Promise<void>): void => {
     },
     120_000 * PATIENCE,
   );
+};
+const server = (): Server => {
+  if (world === undefined) throw new Error("the app did not open");
+  return world.server;
 };
 const far = (): void => world?.line.become({ delayMs: TRIP / 2, bytesPerSecond: 1e9 });
 
@@ -196,6 +200,153 @@ check("a to-do started, moved, ticked and removed", async (app) => {
   expect((await app.one({ name: /^Done: Buy bread/, in: area })).checked).not.toBe(true);
   app.key("ctrl+shift+w");
 });
+
+check("a chat deleted is out of the list, and stays out while the list is read", async (app) => {
+  const name = "Seeded chat 25";
+  const rows = async (): Promise<number> => (await app.all(chatRow(name))).length;
+  await menuOf(app, chatRow(name));
+  await app.press({ says: /^Delete/, top: true });
+  const button = await app.still({ says: "Delete", kind: /Button/, top: true });
+  far();
+  expect(await took(app, button, async () => (await rows()) === 0)).toBeLessThan(AT_ONCE);
+  for (const until = Date.now() + 5 * TRIP; Date.now() < until; await Bun.sleep(20))
+    expect(await rows()).toBe(0);
+  expect((await app.all(chatRow("Seeded chat 24"))).length).toBe(1);
+  expect(await app.all({ text: /^Could not delete it/ })).toEqual([]);
+});
+
+check(
+  "tasks moved, removed and sent now; a double click removes one, not the one that moved up",
+  async (app) => {
+    app.key("ctrl+shift+d");
+    const area = await app.one({ id: "dashboard" });
+    const part = (which: Which): Which => ({ ...which, in: area });
+    const texts = ["first in an hour", "second in an hour", "third in an hour", "fourth"];
+    for (const text of texts) {
+      await app.press(part({ says: "Tasks", at: 0 }));
+      await app.press(part({ says: "New task" }));
+      await app.press(part({ name: "Message", kind: /Area|Edit/ }));
+      app.type(text);
+      await app.press(part({ says: "At a time", kind: /RadioButton/ }));
+      app.wheel(await app.one(part({ name: "Day" })), 3);
+      await app.settle();
+      await app.press(part({ says: "Queue it" }));
+      await app.gone(part({ says: "Queue it" }));
+    }
+    await app.press(part({ says: "Tasks", at: 0 }));
+    /** The queue from the top. */
+    const queue = async (): Promise<string[]> =>
+      (await app.all(part({ kind: /Rectangle/, name: /in an hour$|^fourth$/ })))
+        .sort((a, b) => a.y - b.y)
+        .map((card) => card.name ?? "");
+    const tool = async (text: string, name: string): Promise<Item> => {
+      const { x, y, w, h } = await app.still(part({ name: text, kind: /Rectangle/ }));
+      return app.still({ says: name, in: { x, y, w, h }, at: 0 });
+    };
+    const [one, two, three, four] = texts as [string, string, string, string];
+    expect(await queue()).toEqual(texts);
+    far();
+    expect(
+      await took(app, await tool(four, "Move up"), async () => (await queue())[2] === four),
+    ).toBeLessThan(AT_ONCE);
+    // So soon after another press it would be the other half of a double click.
+    await Bun.sleep(400);
+    const first = await tool(one, "Remove task");
+    await app.press(first, { times: 2 });
+    await until("it to go", async () => (await queue()).length === 3, AT_ONCE);
+    for (const until = Date.now() + 5 * TRIP; Date.now() < until; await Bun.sleep(20))
+      expect(await queue()).toEqual([two, four, three]);
+    const free = async (): Promise<boolean> =>
+      (await app.all(part({ text: /As soon as its chat is free/ }))).length === 1;
+    expect(await took(app, await tool(two, "Send now"), free)).toBeLessThan(AT_ONCE);
+    await until("it in a chat", () => saidOnServer(server(), two) === 1, 40_000);
+    await until("it out of the queue", async () => (await queue()).length === 2, 20_000);
+    app.key("ctrl+shift+w");
+  },
+);
+
+check(
+  "a chat paused and continued from the dashboard; a double click does not take it back",
+  async (app) => {
+    await app.newChat();
+    await app.say("hello");
+    await app.one({ kind: "Rich", text: "pong", at: -1 }, 20_000);
+    app.key("ctrl+shift+d");
+    const area = await app.one({ id: "dashboard" });
+    await app.press({ says: "Chats", in: area, at: 0 });
+    const card: Which = { name: /, (Idle|Paused|Continuing\u2026|Working)$/, in: area, at: 0 };
+    const says = async (words: RegExp): Promise<boolean> =>
+      words.test((await app.one(card)).name ?? "");
+    const button = async (): Promise<Item> => {
+      const { x, y, w, h } = await app.still(card);
+      return app.still({ name: /^(Pause|Continue) /, in: { x, y, w, h }, at: 0 });
+    };
+    await until("an idle chat", () => says(/Idle$/), 20_000);
+    far();
+    await app.press(await button(), { times: 2 });
+    await until("it to say so", () => says(/Paused$/), AT_ONCE);
+    for (const until = Date.now() + 6 * TRIP; Date.now() < until; await Bun.sleep(20))
+      expect(await says(/Paused$/)).toBe(true);
+    expect(await took(app, await button(), () => says(/Continuing\u2026$/))).toBeLessThan(AT_ONCE);
+    await until("what it does", () => says(/Idle$/), 10_000);
+    app.key("ctrl+shift+w");
+  },
+);
+
+check(
+  "a device let in: the window that asks closes, the next asks later, a double click never lets both in",
+  async (app) => {
+    const { origin } = server();
+    const post = async (path: string, body: object): Promise<Record<string, string>> => {
+      const answer = await fetch(`${origin}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin },
+        body: JSON.stringify(body),
+      });
+      expect(answer.ok).toBe(true);
+      return (await answer.json()) as Record<string, string>;
+    };
+    const asked: Record<string, string> = {};
+    for (const name of ["First laptop", "Second laptop"])
+      asked[name] = (await post("/pair/ask", { name, kind: "desktop-window" })).requestId ?? "";
+    const asks = async (name: string): Promise<boolean> =>
+      (await app.all({ text: new RegExp(`^<b>${name}|^${name} `), top: true })).length > 0;
+    await until("the first to be asked for", () => asks("First laptop"));
+    const allow = await app.still({ says: "Allow", kind: /Button/, top: true, at: 0 });
+    far();
+    await app.press(allow, { times: 2 });
+    await until("its window to close", async () => !(await asks("First laptop")), AT_ONCE);
+    expect(await asks("Second laptop")).toBe(false);
+    await until("the second to be asked for", () => asks("Second laptop"), 5_000);
+    expect(
+      (await post("/pair/claim", { requestId: asked["Second laptop"], keep: "host" })).status,
+    ).toBe("waiting");
+    await app.press({ says: "Deny", kind: /Button/, top: true, at: 0 });
+    await until("its window to close", async () => !(await asks("Second laptop")), 300);
+    world?.line.become({ delayMs: 0, bytesPerSecond: 1e9 });
+    // It is a paired device once it has taken its key.
+    const taken = await post("/pair/claim", { requestId: asked["First laptop"], keep: "host" });
+    expect(taken.status).toBe("paired");
+    await app.press({ name: "Settings" });
+    const page = await app.still({ text: /^Its version, how it looks/, top: true });
+    const row: Which = { name: /^First laptop$/, top: true, at: 0 };
+    await until("the devices", async () => {
+      app.wheel({ x: page.x, y: page.y + 200, w: 200, h: 20 }, 4);
+      await app.settle();
+      return (await app.all({ says: /^Pair a new device$/, top: true })).length > 0;
+    });
+    const { y } = await app.still(row);
+    await app.press({ says: "Remove", in: { x: page.x, y: y - 8, w: 830, h: 56 }, at: 0 });
+    const sure = await app.still({ says: "Remove", kind: /Button/, top: true, at: -1 });
+    far();
+    expect(await took(app, sure, async () => (await app.all(row)).length === 0)).toBeLessThan(
+      AT_ONCE,
+    );
+    await Bun.sleep(4 * TRIP);
+    expect(await app.all(row)).toEqual([]);
+    app.key("Escape");
+  },
+);
 
 check("a switch stays as pressed", async (app) => {
   await app.press({ kind: /RailButton|ToolButton/, name: "Usage" });

@@ -233,7 +233,12 @@ check(
       app.key("ctrl+shift+w");
       await until("one window", async () => (await app.windows()).length < 2);
     }
-    await until(`their links gone, ${before} before them`, () => links(server) <= before, 15_000);
+    // One more may stand: a ping's, kept 90 s, which is gone when nobody used the app a while (`pings.rs`).
+    await until(
+      `their links gone, ${before} before them`,
+      () => links(server) <= before + 1,
+      15_000,
+    );
   },
   180_000,
 );

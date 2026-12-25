@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "mcp.mjs" as M
+import "pressed.mjs" as Pressed
 
 // omp's MCP servers in Settings → Tools, as the web page's (`McpServers.tsx`): every server in your MCP file and this
 // folder's, each with how omp reaches it, where it is kept, its state in the open chat, an on/off switch, Test, Sign in
@@ -27,7 +28,10 @@ ColumnLayout {
     // The server being signed in to.
     property string signing: ""
     property var removing: null
-    readonly property var rows: M.serverRows(servers === null ? [] : servers, live, chatOpen)
+    /** The servers being removed: they have no row, neither as omp's file has them nor as the open chat still has. */
+    readonly property var leaving: Pressed.pressesOf(session.presses, "mcp").map((press) => press.on)
+    function staying(list) { return leaving.length === 0 ? list : list.filter((server) => !leaving.includes(server.scope + "\u0000" + server.name)) }
+    readonly property var rows: M.serverRows(staying(servers === null ? [] : servers), staying(live), chatOpen)
     readonly property PortCalls calls: PortCalls {}
 
     // A read that fails keeps the list shown, and says so. The rows are free again (`busy`) with it: a switch showed what
@@ -62,6 +66,21 @@ ColumnLayout {
             mcp.busy = ""
             mcp.problem = why
         })
+    }
+    function remove(server) {
+        const key = server.scope + "\u0000" + server.name
+        problem = ""
+        done = ""
+        calls.press({
+            kind: "mcp", on: key, makes: { gone: true },
+            steps: [["A1.mcpConfig", "remove", { folder: folder, scope: server.scope, name: server.name }]],
+            read: ["A1.mcpConfig", "servers", { folder: folder }]
+        }, (listed) => {
+            if (listed !== null) mcp.servers = listed.servers
+            // The open chat has it until it read its servers again.
+            mcp.live = mcp.staying(mcp.live)
+            mcp.changed(server.name + " removed.")
+        }, (why) => { mcp.problem = why })
     }
     function test(row) {
         busy = row.key
@@ -327,7 +346,7 @@ ColumnLayout {
                         const gone = mcp.removing
                         removePopup.close()
                         if (gone === null) return
-                        mcp.act(gone.scope + "\u0000" + gone.name, "remove", { scope: gone.scope, name: gone.name }, gone.name + " removed.")
+                        mcp.remove(gone)
                     }
                 }
             }

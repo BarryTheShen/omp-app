@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "ports.mjs" as P
+import "pressed.mjs" as Pressed
 
 // Ports, as the web's (`panels/ports/PortsPanel.tsx`): the services listening on the server's machine and the pages
 // shared from it. A shared one opens on this device through a one-time link (made again every 45 s and after each use,
@@ -32,7 +33,21 @@ ScrollView {
         }
     }
     readonly property var read: parsed(session.shares)
-    readonly property var list: read !== null && read.list ? read.list : null
+    readonly property var whole: read !== null && read.list ? read.list : null
+    readonly property var presses: Pressed.pressesOf(session.presses, "ports")
+    /** With what was pressed since: a share stopped is gone. */
+    readonly property var list: whole === null || presses.length === 0 ? whole
+        : Object.assign({}, whole, { shares: Pressed.pressedItems(whole.shares, presses) })
+    readonly property PortCalls calls: PortCalls {}
+    /** Share, or stop a share: `done` says that it was, and the list is read again before the press lets go. */
+    function act(on, makes, method, args, done) {
+        calls.press({ kind: "ports", on: on, makes: makes, steps: [["A0.shares", method, args]], read: ["A0.shares", "list", {}] }, (listed) => {
+            session.sharesSaid = JSON.stringify({ text: done, failed: false })
+            if (listed !== null) session.shares = JSON.stringify({ list: listed })
+        }, (words) => { session.sharesSaid = JSON.stringify({ text: words, failed: true }) })
+    }
+    function stop(id) { act(id, { gone: true }, "stop", { id: id }, "Stopped sharing.") }
+    function share(port) { act("port " + port, { sharing: true }, "share", { port: port }, "Port " + port + " is shared.") }
     readonly property string problem: read !== null && read.problem ? P.listProblem(read.problem.code, read.problem.message) : ""
     readonly property var groups: list === null ? ({ ours: [], others: [], pages: [] }) : P.groupsOf(list)
     readonly property var said: parsed(session.sharesSaid)
@@ -141,7 +156,7 @@ ScrollView {
             }
             PanelButton {
                 text: "Stop sharing"
-                onClicked: panel.session.stopShare(sharedRow.share.id)
+                onClicked: panel.stop(sharedRow.share.id)
             }
         }
         Small { visible: !sharedRow.ended; text: P.openedWords(sharedRow.share) }
@@ -151,6 +166,9 @@ ScrollView {
         id: serviceRow
         property var service: ({})
         readonly property var share: panel.list === null ? undefined : P.shareOf(panel.list, service)
+        readonly property bool sharing: panel.presses.some((press) => press.on === "port " + service.port)
+        /** Its share is being stopped: Share stands where Stop was, and waits, so that a double click never shares it again. */
+        readonly property bool stopping: share === undefined && panel.whole !== null && P.shareOf(panel.whole, service) !== undefined
         Layout.fillWidth: true
         Layout.leftMargin: 16
         Layout.rightMargin: 16
@@ -179,10 +197,10 @@ ScrollView {
         Small { visible: serviceRow.service.neverShare; text: "Never shared: it is on the never-share list." }
         PanelButton {
             visible: !serviceRow.service.neverShare && serviceRow.share === undefined
-            text: "Share"
+            text: serviceRow.sharing ? "Sharing\u2026" : "Share"
             raised: true
-            enabled: panel.list !== null && panel.list.address !== null
-            onClicked: panel.session.shareService(serviceRow.service.port)
+            enabled: panel.list !== null && panel.list.address !== null && !serviceRow.sharing && !serviceRow.stopping
+            onClicked: panel.share(serviceRow.service.port)
         }
         SharedRow {
             visible: !serviceRow.service.neverShare && serviceRow.share !== undefined

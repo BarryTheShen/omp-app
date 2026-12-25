@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "appwords.mjs" as Words
+import "pressed.mjs" as Pressed
 
 // Settings → App → Devices, as the web's `Devices.tsx`: the devices waiting to pair (Allow, Deny), the devices paired
 // (rename, remove; this one marked), and Pair a new device, a one-time code with its QR code (`A0.devices`). The web
@@ -44,9 +45,16 @@ ColumnLayout {
             }
         })
     }
-    function act(method, args) {
+    /** The devices and the requests with what was pressed since: a request answered and a device removed are gone. */
+    readonly property var presses: Pressed.pressesOf(session.presses, "devices")
+    readonly property var paired: overview === null ? [] : Pressed.pressedItems(overview.devices, presses)
+    readonly property var requests: overview === null ? [] : Pressed.pressedItems(overview.requests, presses)
+    /** A request's answer is on its way: the next one moved up to where its buttons were, and waits. */
+    readonly property bool answering: overview !== null && overview.requests.some((request) => presses.some((press) => press.on === request.id))
+    function act(on, makes, method, args) {
         problem = ""
-        calls.call("A0.devices", method, args, (answer) => { devices.overview = answer }, (words) => { devices.problem = words })
+        calls.press({ kind: "devices", on: on, makes: makes, steps: [["A0.devices", method, args]] },
+                    (answer) => { devices.overview = answer }, (words) => { devices.problem = words })
     }
     function newCode() {
         problem = ""
@@ -100,12 +108,12 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 0
         ColumnLayout {
-            visible: devices.overview !== null && devices.overview.requests.length > 0
+            visible: devices.requests.length > 0
             Layout.fillWidth: true
             Layout.topMargin: 12
             spacing: 0
             Repeater {
-                model: devices.overview === null ? [] : devices.overview.requests
+                model: devices.requests
                 delegate: ColumnLayout {
                     id: requestItem
                     required property var modelData
@@ -140,15 +148,15 @@ ColumnLayout {
                                 wrapMode: Text.Wrap
                             }
                         }
-                        AppButton { size: "sm"; variant: "outline"; text: "Deny"; onClicked: devices.act("deny", { requestId: requestItem.modelData.id }) }
-                        AppButton { size: "sm"; variant: "default"; text: "Allow"; onClicked: devices.act("allow", { requestId: requestItem.modelData.id }) }
+                        AppButton { size: "sm"; variant: "outline"; text: "Deny"; enabled: !devices.answering; onClicked: devices.act(requestItem.modelData.id, { gone: true }, "deny", { requestId: requestItem.modelData.id }) }
+                        AppButton { size: "sm"; variant: "default"; text: "Allow"; enabled: !devices.answering; onClicked: devices.act(requestItem.modelData.id, { gone: true }, "allow", { requestId: requestItem.modelData.id }) }
                     }
                     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l1 }
                 }
             }
         }
         Label {
-            visible: devices.overview !== null && devices.overview.devices.length === 0
+            visible: devices.overview !== null && devices.paired.length === 0
             Layout.fillWidth: true
             Layout.topMargin: 12
             Layout.bottomMargin: 12
@@ -157,12 +165,12 @@ ColumnLayout {
             font.pixelSize: Theme.body
         }
         ColumnLayout {
-            visible: devices.overview !== null && devices.overview.devices.length > 0
+            visible: devices.paired.length > 0
             Layout.fillWidth: true
             Layout.topMargin: 4
             spacing: 0
             Repeater {
-                model: devices.overview === null ? [] : devices.overview.devices
+                model: devices.paired
                 delegate: ColumnLayout {
                     id: deviceRow
                     required property var modelData
@@ -261,8 +269,9 @@ ColumnLayout {
                             text: "Save"
                             onClicked: {
                                 if (!enabled) return
-                                devices.act("rename", { deviceId: deviceRow.modelData.id, name: devices.editName.trim() })
+                                const name = devices.editName.trim()
                                 devices.editing = ""
+                                devices.act(deviceRow.modelData.id, { fields: { name: name } }, "rename", { deviceId: deviceRow.modelData.id, name: name })
                             }
                         }
                         AppButton { size: "sm"; variant: "ghost"; text: "Cancel"; onClicked: devices.editing = "" }
@@ -277,7 +286,9 @@ ColumnLayout {
                         danger: true
                         onAccepted: {
                             devices.removing = ""
-                            devices.act("remove", { deviceId: deviceRow.modelData.id })
+                            // Its row goes at once, and this question with it: once that is closed.
+                            const id = deviceRow.modelData.id
+                            Qt.callLater(() => devices.act(id, { gone: true }, "remove", { deviceId: id }))
                         }
                         onClosed: if (devices.removing === deviceRow.modelData.id) devices.removing = ""
                     }
