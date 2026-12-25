@@ -46,7 +46,7 @@ ColumnLayout {
         link: String(Theme.accentInk), codeFill: String(Theme.card), codeInk: String(Theme.synString), mono: Theme.mono,
         codeSize: Math.round(fontSize * 0.86 * 10) / 10, equation: md.session === null ? null : md.typeset,
         diagram: md.session === null ? null : md.drawDiagram, svgImage: md.session === null ? null : md.drawSvg,
-        streaming: false,
+        picture: md.session === null || md.folder === "" ? null : md.ownPicture, streaming: false,
         chartColors: { series: [hex(Theme.accentInk), hex(Theme.ok), hex(Theme.warn), hex(Theme.live)], text: hex(Theme.t1),
                        muted: hex(Theme.t3), grid: hex(Theme.t4), font: Theme.sans }
     })
@@ -63,6 +63,11 @@ ColumnLayout {
             dark: Theme.dark, background: hex(Theme.card), surface: hex(Theme.raise), text: hex(Theme.t1),
             muted: hex(Theme.t3), border: hex(Theme.t4), font: Theme.sans }))
         return said === "" ? null : JSON.parse(said)
+    }
+    /** The path of a picture in the chat's folder, which the text shows (`TextPicture.qml`); null for one outside it. */
+    function ownPicture(href) {
+        const file = Links.resolveFileLink(href, md.folder, md.from)
+        return file.kind === "file" ? file.path : null
     }
     /** An SVG (a reply's own, a table's chart) as an image by the session (`svgImage`), or null. */
     function drawSvg(svg) {
@@ -112,9 +117,10 @@ ColumnLayout {
         }
     }
 
-    // The files it links to are loaded ahead while it stands on the screen, once it is written whole.
+    // The files it links to are loaded ahead while it stands on the screen, once it is written whole; its pictures load
+    // themselves.
     readonly property string ahead: streaming || folder === "" || session === null || !markdown.includes("](") ? "[]"
-        : JSON.stringify(Links.filesIn(markdown, folder, from))
+        : JSON.stringify(Links.filesIn(Md.withoutPictures(markdown), folder, from))
     property string asked: "[]"
     function askAhead() {
         if (asked === ahead) return

@@ -1,7 +1,18 @@
 // The transcript's Markdown read into blocks as the web reads it (`qml/mdblocks.mjs`, the web's own parser): the kinds,
 // the nesting and the web's spacing between blocks, and inline text as Qt's rich text.
 import { describe, expect, test } from "bun:test";
-import { between, blocks, cutAt, inlineHtml, marker, parts, pieces } from "../qml/mdblocks.mjs";
+import {
+  between,
+  blocks,
+  cutAt,
+  cutPictures,
+  inlineHtml,
+  marker,
+  parts,
+  picturesOn,
+  pieces,
+  withoutPictures,
+} from "../qml/mdblocks.mjs";
 import { madeFiles } from "../tests/app/made";
 
 const STYLE = {
@@ -357,5 +368,71 @@ describe("a long text in parts", () => {
     expect(Math.max(...parts(log, 2_000).parts.map((part: string) => part.length))).toBeLessThan(
       8_100,
     );
+  });
+});
+
+describe("pictures of the chat's folder", () => {
+  // The rule is the web's and the phone's (`pictureText.ts`), by its own cases.
+  test("a line of nothing but the folder's own pictures counts; any other does not", () => {
+    expect(picturesOn("![The new page](/home/me/docs/look.png)")).toEqual([
+      { href: "/home/me/docs/look.png", alt: "The new page" },
+    ]);
+    expect(picturesOn('  ![](a.jpg) ![b](<two words.PNG> "a title") ')).toEqual([
+      { href: "a.jpg", alt: "" },
+      { href: "two words.PNG", alt: "b" },
+    ]);
+    for (const line of [
+      "![elsewhere](https://example.com/look.png)",
+      "![a page](docs/look.svg)",
+      "See ![this](a.png)",
+      "- ![in a list](a.png)",
+      "    ![in code](a.png)",
+      "![not ended](a.png",
+      "",
+    ])
+      expect(picturesOn(line)).toBeNull();
+  });
+
+  test("a text is cut at its lines of pictures, not at one in a code block or a sentence", () => {
+    const text = [
+      "Before:",
+      "![Old](docs/old.png)",
+      "",
+      "![New](docs/new.png) ![Both](docs/both.png)",
+      "```md",
+      "![Code](docs/code.png)",
+      "```",
+      "As in ![this](docs/this.png).",
+    ].join("\n");
+    const runs = cutPictures(text).map((run) => (run.kind === "picture" ? run.alt : run.text));
+    expect(runs.slice(0, 4)).toEqual(["Before:", "Old", "New", "Both"]);
+    expect(runs[4]).toContain("![Code](docs/code.png)");
+    expect(runs).toHaveLength(5);
+    expect(cutPictures("a\n\nb")).toEqual([{ kind: "text", text: "a\n\nb" }]);
+    // They load themselves; what the rest links to is loaded ahead.
+    expect(withoutPictures(text)).not.toContain("old.png");
+    expect(withoutPictures(text)).toContain("this.png");
+  });
+
+  const own = { ...STYLE, picture: (href) => (href.startsWith("/") ? null : `at/${href}`) };
+
+  test("each is a block 6 px from the words around it, and what follows a table still reads as one", () => {
+    const out = blocks("Before:\n![Old](old.png)\n# After\n\n| a |\n|---|\n| b |", null, own);
+    expect(out.map((each) => [each.kind, each.gap])).toEqual([
+      ["p", 0],
+      ["picture", 6],
+      ["h", 14],
+      ["table", 8],
+    ]);
+    expect(out[1]).toMatchObject({ href: "old.png", alt: "Old", path: "at/old.png" });
+  });
+
+  test("one outside the folder, or in a text of no folder, is a link", () => {
+    for (const style of [own, STYLE]) {
+      const [only] = blocks("![Out <here>](/etc/look.png)", null, style);
+      expect(only.kind).toBe("p");
+      expect(only.html).toContain('<a href="/etc/look.png"');
+      expect(only.html).toContain("Image: Out &lt;here&gt;");
+    }
   });
 });

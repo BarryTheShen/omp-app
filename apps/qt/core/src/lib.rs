@@ -57,6 +57,7 @@ pub mod queued;
 pub mod save;
 pub mod sending;
 pub mod signed_out;
+pub mod text_pictures;
 pub mod times;
 pub mod recorder;
 pub mod relay_carrier;

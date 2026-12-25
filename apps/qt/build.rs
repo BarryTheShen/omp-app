@@ -200,6 +200,7 @@ fn main() {
         QmlFile::from("qml/settings.mjs"),
         QmlFile::from("qml/tables.mjs"),
         QmlFile::from("qml/TableControl.qml"),
+        QmlFile::from("qml/TextPicture.qml"),
         QmlFile::from("qml/OpenFolder.qml"),
         QmlFile::from("qml/appsections.mjs"),
         QmlFile::from("qml/mcp.mjs"),

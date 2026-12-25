@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
 import { until } from "./server";
@@ -302,3 +303,82 @@ check("a file closed while it is still coming into the editor", async ({ app }) 
   }
   expect(app.ended).toBeUndefined();
 });
+
+/** ImageMagick's `convert`, which the test's image has for the app's pictures. */
+const convert = (...args: string[]): string => {
+  const { status, stdout, stderr } = spawnSync("convert", args, { encoding: "utf8" });
+  if (status !== 0) throw new Error(`convert: ${stderr}`);
+  return stdout.trim();
+};
+
+check(
+  "a reply's pictures of the chat's folder show in it, and one from elsewhere is never asked for",
+  async ({ app, server }) => {
+    const shots = join(server.folder, "shots");
+    mkdirSync(shots, { recursive: true });
+    convert("-size", "120x80", "xc:#e04020", join(shots, "small.png"));
+    convert("-size", "1600x1200", "xc:#2060e0", join(shots, "larger.png"));
+    let asked = 0;
+    const elsewhere = Bun.serve({
+      port: 0,
+      fetch: () => {
+        asked += 1;
+        return new Response("no");
+      },
+    });
+    /** The colour in the middle of what is on screen at `at`. */
+    const colour = (at: Item, name: string): string => {
+      const file = app.picture(name);
+      return convert(
+        file,
+        "-format",
+        `%[hex:p{${Math.round((at.x + at.w / 2) * app.scale)},${Math.round((at.y + at.h / 2) * app.scale)}}]`,
+        "info:",
+      ).slice(0, 6);
+    };
+    const small: Which = { id: "picture-box", name: "A small picture" };
+    const larger: Which = { id: "picture-box", name: "A larger picture" };
+    try {
+      await app.newChat();
+      await app.say(`picture_probe http://127.0.0.1:${elsewhere.port}/map.png?key=1`);
+      await app.one({ text: /Image: A map/ }, 20_000);
+      await until("both", async () => (await app.one(larger)).h === 400);
+      expect(await app.still(small)).toMatchObject({ w: 120, h: 80 });
+      expect(await app.still(larger)).toMatchObject({ w: 533, h: 400 });
+      const is = async (which: Which, name: string, expected: string): Promise<void> => {
+        await until(`${name} in its colour`, async () => {
+          await app.settle();
+          return colour(await app.one(which), name) === expected;
+        });
+      };
+      await is(small, "picture-small", "E04020");
+      await is(larger, "picture-larger", "2060E0");
+
+      // After a start both have their room from the first, and what changed meanwhile is asked about.
+      await app.quit();
+      convert("-size", "60x40", "xc:#20c040", join(shots, "small.png"));
+      rmSync(join(shots, "larger.png"));
+      await app.start({ settled: false });
+      const rooms = new Set<number>();
+      await until("why one is gone", async () => {
+        for (const box of await app.all({ id: "picture-box" })) rooms.add(box.h);
+        return (
+          (
+            await app.all({
+              text: `A larger picture\nshots/larger.png is not in ${server.folder}.`,
+            })
+          ).length > 0
+        );
+      });
+      await until("the new one", async () => (await app.one(small)).w === 60);
+      await is(small, "picture-changed", "20C040");
+      expect([...rooms].filter((height) => ![400, 80, 40].includes(height))).toEqual([]);
+
+      await app.press(small);
+      await app.one({ text: "small.png", in: await app.one(PANEL) });
+      expect(asked).toBe(0);
+    } finally {
+      elsewhere.stop(true);
+    }
+  },
+);

@@ -37,6 +37,7 @@ QtObject {
     readonly property QtObject nowhere: QtObject { function contains(point: point): bool { return false } }
     function tight(n, mono) { return 0 }
     function px(n) { return n }
+    readonly property int boxRadius: 8
     function radius(r) { return r }
     function faded(a, p) { return Qt.alpha(a, p) }
     function alpha(a, p) { return Qt.alpha(a, p) }

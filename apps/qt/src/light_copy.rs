@@ -9,9 +9,21 @@ mod ffi {
     unsafe extern "C++" {
         include!("light_copy.h");
 
+        /// How wide (its high half) and high a picture is as it is drawn; 0 for one that cannot be. Any thread may ask.
+        fn picture_size(picture: &[u8]) -> u64;
+
         /// The picture as a WebP of `quality` (to 100), its longer side at most `longest_side`; empty when it cannot be
         /// read or written so. Any thread may ask.
         fn webp_of(picture: &[u8], longest_side: i32, quality: i32) -> UniquePtr<CxxString>;
+    }
+}
+
+/// How wide and high a picture is as it is drawn; None for one that cannot be. It reads the whole picture: not for the
+/// window's thread.
+pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    match ffi::picture_size(bytes) {
+        0 => None,
+        size => Some(((size >> 32) as u32, size as u32)),
     }
 }
 

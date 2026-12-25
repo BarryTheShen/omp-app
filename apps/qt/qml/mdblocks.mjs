@@ -5,7 +5,7 @@
 // text as Qt's rich text.
 import * as M from "./vendor/marked.mjs";
 import * as V from "./vendor/visuals.mjs";
-import { headingSlug } from "./links.mjs";
+import { headingSlug, isFileHref } from "./links.mjs";
 import { PROPOSAL_LANGUAGE } from "./proposal.mjs";
 
 /** A Hide Secrets placeholder (`secretPlaceholders.ts`): `$$NAME_CODE:L$$`, or the code alone. */
@@ -190,6 +190,11 @@ function threadLink(id, inner, style) {
     return '<a href="omp-thread:' + escapeHtml(id) + '" style="color:' + style.link + '; text-decoration:none;">' + inner + "</a>";
 }
 
+function imageLink(alt, href, style, inLink) {
+    const label = escapeHtml(alt.trim() === "" ? "Image" : "Image: " + alt);
+    return inLink ? label : '<a href="' + escapeHtml(href.trim()) + '" style="color:' + style.link + '; text-decoration:none;">' + label + "</a>";
+}
+
 /** Inline tokens as Qt's rich text, as the web's renderer draws them. `inLink`: inside a link's words (no link in it). */
 export function inlineHtml(tokens, style, inLink) {
     let out = "";
@@ -226,12 +231,11 @@ export function inlineHtml(tokens, style, inLink) {
             else out += '<a href="' + escapeHtml(href) + '" style="color:' + style.link + '; text-decoration:none;">' + inner + "</a>";
             break;
         }
-        case "image": {
-            // An image is a link, never fetched by itself (`Markdown.tsx`): a reply's address may hold a secret.
-            const label = escapeHtml(token.text.trim() === "" ? "Image" : "Image: " + token.text);
-            out += inLink ? label : '<a href="' + escapeHtml(token.href.trim()) + '" style="color:' + style.link + '; text-decoration:none;">' + label + "</a>";
+        case "image":
+            // An image is a link, never fetched by itself (`Markdown.tsx`): a reply's address may hold a secret. One of the
+            // chat's own folder on a line of its own is a block (`cutPictures`).
+            out += imageLink(token.text, token.href, style, inLink);
             break;
-        }
         case "html": {
             const cleaned = token.text.replace(/<\/?(?:advisory|span|text)\b(?:\s[^>]*)?\s*\/?>/gi, "");
             out += escapeHtml(unescapeHtml(cleaned));
@@ -273,7 +277,7 @@ export function inlineHtml(tokens, style, inLink) {
 
 /** The web's margins around each kind of block, in pixels (`transcript.css`), above and under. */
 const MARGINS = { p: [6, 6], h: [14, 6], list: [6, 6], code: [10, 10], proposal: [10, 2], quote: [8, 8], table: [8, 8], hr: [12, 12], math: [4, 4],
-                  figure: [10, 10], card: [10, 10], widget: [10, 10], chart: [6, 12] };
+                  figure: [10, 10], card: [10, 10], widget: [10, 10], chart: [6, 12], picture: [6, 6] };
 
 /** The figures of the text being read (`V.findVisualFences`), in order, and how many its code blocks have taken. */
 let figures = null;
@@ -317,6 +321,59 @@ function chartBlock(token, style) {
     // Qt's SVG reads no custom properties: the build-up's delays (`--d`) are left out.
     const drawn = style.svgImage(V.chartSvg(chart, style.chartColors).replace(/--d:-?\d+;/g, ""));
     return drawn === null ? null : { kind: "chart", drawn: drawn };
+}
+
+/** A picture a line is made of: `![…](a/look.png)`, its address in `<…>` when it has spaces, and maybe a title. */
+const PICTURE = /!\[([^\]\n]*)\]\((<[^>\n]+>|[^()\s]+)(?:\s+"[^"\n]*")?\)/g;
+/** The kinds that are drawn. */
+const DRAWN = /\.(png|jpe?g|gif|webp|heic|heif|bmp|avif)$/i;
+
+/** The pictures of a line that is nothing but pictures of the folder's own; null for any other line (`pictureText.ts`). */
+export function picturesOn(line) {
+    if (!/^ {0,3}!\[/.test(line) || line.replace(PICTURE, "").trim() !== "") return null;
+    const found = [];
+    line.replace(PICTURE, function (whole, alt, href) {
+        found.push({ href: href.charAt(0) === "<" ? href.slice(1, -1) : href, alt: alt.trim() });
+        return whole;
+    });
+    return found.every(function (one) { return isFileHref(one.href) && DRAWN.test(one.href); }) ? found : null;
+}
+
+/** A run of Markdown cut at its lines of pictures, as `{kind: "text", text}` and `{kind: "picture", href, alt}`. */
+export function cutPictures(text) {
+    if (text.indexOf("![") === -1) return [{ kind: "text", text: text }];
+    const runs = [];
+    let run = [];
+    const endRun = function () {
+        if (run.some(function (line) { return line.trim() !== ""; })) runs.push({ kind: "text", text: run.join("\n") });
+        run = [];
+    };
+    let inCode = false;
+    for (const line of text.split("\n")) {
+        if (/^\s*(?:```|~~~)/.test(line)) inCode = !inCode;
+        const pictures = inCode ? null : picturesOn(line);
+        if (pictures === null) {
+            run.push(line);
+            continue;
+        }
+        endRun();
+        for (const picture of pictures) runs.push({ kind: "picture", href: picture.href, alt: picture.alt });
+    }
+    endRun();
+    return runs;
+}
+
+/** A text without the pictures it shows. */
+export function withoutPictures(text) {
+    if (text.indexOf("![") === -1) return text;
+    return cutPictures(text).map(function (run) { return run.kind === "text" ? run.text : ""; }).join("\n");
+}
+
+/** A picture of the folder's own (`style.picture` gives its path, null for one outside the folder: a link, which says so). */
+function pictureBlock(picture, style) {
+    const path = style.picture ? style.picture(picture.href) : null;
+    if (path === null) return { kind: "p", html: imageLink(picture.alt, picture.href, style, false) };
+    return { kind: "picture", href: picture.href, alt: picture.alt, path: path };
 }
 
 /** The text of inline tokens, without marks (a heading's words for its anchor). */
@@ -487,9 +544,19 @@ export function blocks(markdown, ids, style, part) {
         figures = V.findVisualFences(text);
         figuresTaken = 0;
         const source = figures.length > 0 ? V.repairVisualFences(text) : text;
-        const tokens = parser.lexer(defined === "" ? source : defined + "\n\n" + source);
-        lastToken = tokens.length > 0 ? tokens[tokens.length - 1] : null;
-        const out = blocksOf(tokens, style, false);
+        const runs = cutPictures(source);
+        const out = [];
+        runs.forEach(function (run, index) {
+            let of;
+            if (run.kind === "picture") of = [pictureBlock(run, style)];
+            else {
+                const tokens = parser.lexer(defined === "" ? run.text : defined + "\n\n" + run.text);
+                lastToken = index === runs.length - 1 && tokens.length > 0 ? tokens[tokens.length - 1] : null;
+                of = blocksOf(tokens, style, false);
+            }
+            if (of.length > 0) of[0].gap = between(out, of);
+            out.push(...of);
+        });
         // A code block keeps its own space at a text's beginning and end too (`.tr-md .tr-code` comes after the rule that
         // takes it from the others).
         if (first && out.length > 0 && out[0].kind === "code") out[0].gap = MARGINS.code[0];

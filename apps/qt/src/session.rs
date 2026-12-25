@@ -457,6 +457,12 @@ pub mod qobject {
         #[cxx_name = "diagramDrawn"]
         fn diagram_drawn(self: Pin<&mut Session>, source: QString);
 
+        /// A picture of `folder` that a text shows (`showPicture`), as the folder has it now: JSON `{url, width, height}`, or
+        /// `{why}` it is not shown.
+        #[qsignal]
+        #[cxx_name = "textPicture"]
+        fn text_picture(self: Pin<&mut Session>, folder: QString, path: QString, picture: QString);
+
         /// A directory of `folder` listed (`A1.workspaceFiles.list`): `result` its listing as JSON, or empty with the
         /// failure's `code` and `message`; `path` empty for the folder itself, `matching` the name found by, if any.
         #[qsignal]
@@ -612,6 +618,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openFile"]
         fn open_file(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// A picture of the chat's folder that a text shows, as it was shown last: JSON `{url, width, height}`, "" when it
+        /// is not here. Whether the folder still has it, or what it is, comes as `textPicture`.
+        #[qinvokable]
+        #[cxx_name = "showPicture"]
+        fn show_picture(self: Pin<&mut Session>, folder: &QString, path: &QString) -> QString;
 
         /// The files of `folder` (a JSON array of paths) that a text on the screen links to: small ones are loaded once
         /// nothing else is asked for, so that one opens at once when it is clicked; not `wanted` any more, they are let go.
@@ -1781,6 +1793,7 @@ use omp_core::current;
 use omp_core::download;
 use omp_core::files;
 use omp_core::save::{self, Saved};
+use omp_core::text_pictures::{self, Picture, Pictures};
 use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf, OlderAsked};
 use omp_core::outbox::{self, Outbox, Outgoing};
@@ -2221,6 +2234,66 @@ static FILES: LazyLock<Mutex<files::Kept>> = LazyLock::new(Mutex::default);
 /// What a file is kept under.
 fn files_place(server: &str, folder: &str, path: &str) -> String {
     format!("{server}\n{folder}\n{path}")
+}
+
+/// The pictures that texts show (`omp_core::text_pictures`); None on a computer with no folder to keep them in.
+static PICTURES: LazyLock<Option<Mutex<Pictures>>> = LazyLock::new(|| text_pictures::dir().map(|dir| Mutex::new(Pictures::read(dir))));
+/// One comes after the other, so that what the person asks for meanwhile does not wait behind them all.
+static PICTURES_COME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The picture as the folder has it now, loaded unless this computer has that very version. None when the line went, which
+/// says nothing of it.
+async fn picture_now(connection: &Arc<Connection>, server: &str, folder: &str, path: &str) -> Option<Result<Value, String>> {
+    let place = files_place(server, folder, path);
+    let (Some(pictures), Some(dir)) = (PICTURES.as_ref(), text_pictures::dir()) else {
+        return Some(Err("This computer has no folder to keep it in. Click to open it.".to_owned()));
+    };
+    let lost = std::sync::atomic::AtomicBool::new(false);
+    let gone = &lost;
+    let call = move |method: &'static str, args: Value| async move {
+        connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|error| {
+            if matches!(error, CallError::Ended(_)) {
+                gone.store(true, Ordering::SeqCst);
+            }
+            match error {
+                // As the viewer says it: which file, and of which folder.
+                CallError::App(error) if error.code == "not_found" => format!("{path} is not in {folder}."),
+                error => error.to_string(),
+            }
+        })
+    };
+    let come = async {
+        let kept = pictures.lock().unwrap().kept(&place);
+        if let Some(kept) = kept {
+            let is_new = pictures.lock().unwrap().is_new(&place);
+            if is_new || text_pictures::is_same(&place, folder, path, &kept, call).await? {
+                return Ok(kept);
+            }
+        }
+        let _turn = PICTURES_COME.lock().await;
+        // Named twice, it comes once.
+        let here = {
+            let pictures = pictures.lock().unwrap();
+            pictures.kept(&place).filter(|_| pictures.is_new(&place))
+        };
+        if let Some(here) = here {
+            return Ok(here);
+        }
+        let opened = files::open(folder, path, files::CHUNK_BYTES, connection.has_capability("host.file-open"), call).await?;
+        let opened = Arc::new(opened);
+        // A click on it opens it at once.
+        FILES.lock().unwrap().keep(&place, &opened);
+        text_pictures::load(&place, folder, path, &opened, &dir, crate::light_copy::picture_size, call).await
+    };
+    let came: Result<Picture, String> = come.await;
+    if lost.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(came.map(|picture| {
+        let mut pictures = pictures.lock().unwrap();
+        pictures.keep(&place, &picture);
+        pictures.shown(&picture)
+    }))
 }
 
 /// The files that texts on the screen link to and that are not here yet.
@@ -6957,6 +7030,25 @@ impl qobject::Session {
             };
             show(fields).await;
         });
+    }
+
+    pub fn show_picture(self: Pin<&mut Self>, folder: &QString, path: &QString) -> QString {
+        let (server, folder, path) = (self.server().to_string(), folder.to_string(), path.to_string());
+        if let Some(connection) = self.rust().shared.connection() {
+            let (qt, server, folder, path) = (self.qt_thread(), server.clone(), folder.clone(), path.clone());
+            runtime().spawn(async move {
+                let Some(came) = picture_now(&connection, &server, &folder, &path).await else { return };
+                let picture = came.unwrap_or_else(|why| json!({ "why": why })).to_string();
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+                    let text = |value: &str| QString::from(value);
+                    session.text_picture(text(&folder), text(&path), text(&picture));
+                });
+            });
+        }
+        let Some(pictures) = PICTURES.as_ref() else { return QString::default() };
+        let pictures = pictures.lock().unwrap();
+        let kept = pictures.kept(&files_place(&server, &folder, &path)).map(|kept| pictures.shown(&kept).to_string());
+        QString::from(kept.unwrap_or_default().as_str())
     }
 
     pub fn files_ahead(self: Pin<&mut Self>, folder: &QString, paths: &QString, wanted: bool) {
