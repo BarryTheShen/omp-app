@@ -315,8 +315,12 @@ check(
     const [ours, theirs] = ["Ship the release", "Measure the speed"];
     const chat = async (name: string): Promise<void> => {
       const its: Which = { kind: "ChatListRow", name: new RegExp(`^${name}`) };
+      const open = async (): Promise<boolean> => (await app.all(its))[0]?.selected === true;
       await app.press(its);
-      await until(name, async () => (await app.all(its))[0]?.selected === true);
+      await app.settle(2_000);
+      // The rows change places as the chats answer: the press may have met another one.
+      if (!(await open())) await app.press(its);
+      await until(name, open);
       await app.settle();
       await list(app);
     };
