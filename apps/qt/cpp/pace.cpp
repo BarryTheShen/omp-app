@@ -330,6 +330,8 @@ public:
             if (waiting.empty())
                 more.stop();
         });
+        gone.setSingleShot(true);
+        connect(&gone, &QTimer::timeout, this, [this] { restOf(static_cast<QQmlEngine *>(this->parent()))->start(); });
         qApp->installEventFilter(this);
     }
 
@@ -337,9 +339,10 @@ public:
     {
         if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType())
             return false;
-        // What was let go is given back too: with nothing built after it the memory of a closed file stayed, 90 MB.
-        if (QTimer *rest = restOf(static_cast<QQmlEngine *>(parent())); !rest->isActive())
-            rest->start();
+        // What was let go is given back too: with nothing built after it the memory of a closed file stayed, 90 MB. Once
+        // in ten seconds at most: a reply lets pieces of its text go all the time it comes, 25 to 40 ms each time.
+        if (!gone.isActive())
+            gone.start(10'000);
         if (object->metaObject()->indexOfProperty("goesInParts") == -1)
             return false;
         // The timer ends the turn's count too.
@@ -383,6 +386,7 @@ private:
 
     std::deque<QPointer<QObject>> waiting;
     QTimer more;
+    QTimer gone;
     qint64 spent = 0;
 };
 }
