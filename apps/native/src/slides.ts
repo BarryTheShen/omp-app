@@ -20,6 +20,8 @@ export function panelRoom(
 const FLASH_PT = 60;
 /** A box's layout comes this many frames after the keyboard's, at most. */
 const LATE_FRAMES = 3;
+/** A move is judged by the frames after it: this many still ones make it a jump. */
+const STILL_FRAMES = 12;
 
 /** What `watchBox` knows of the frames before. */
 export interface BoxWatch {
@@ -39,8 +41,7 @@ export const UNSEEN: BoxWatch = { rest: null, under: [], still: 0, worst: 0 };
  * in this frame. A box behind the keyboard by a frame or three is off by as much as the keyboard moved in them, and then
  * right again: no jump, however fast the keyboard goes. One that stays off once the keyboard rests has moved by itself,
  * and one off by more than `FLASH_PT` beyond that was seen elsewhere. A slow glide of its own is none. `most`: a move up
- * to this much is none. A place that is no number (a box made or taken apart in this frame) is no place: the box is seen
- * anew after it, or each frame to come would be off by no number, and told as a jump of 0.
+ * to this much is none.
  */
 export function watchBox(
   watch: BoxWatch,
@@ -50,9 +51,8 @@ export function watchBox(
 ): { readonly watch: BoxWatch; readonly jump: number | null } {
   "worklet";
   const place = bottom + under;
-  if (!Number.isFinite(place)) return { watch: UNSEEN, jump: null };
   const lately = [...watch.under.slice(-LATE_FRAMES), under];
-  if (watch.rest === null || !Number.isFinite(watch.rest))
+  if (watch.rest === null)
     return { watch: { rest: place, under: lately, still: 0, worst: 0 }, jump: null };
   const moved = Math.max(...lately) - Math.min(...lately);
   const off = place - watch.rest;
@@ -76,9 +76,6 @@ export interface FrameMove {
   readonly dw: number;
   readonly dh: number;
 }
-
-/** A move is judged by the frames after it: this many still ones make it a jump. */
-const STILL_FRAMES = 12;
 
 /** What `watchMove` knows of the frames before: a move not judged yet, and how long ago the last slide moved. */
 export interface MoveWatch {
