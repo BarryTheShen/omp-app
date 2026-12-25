@@ -1,5 +1,5 @@
 {
-  "omp": "19.8.9",
+  "omp": "19.8.14",
   "tabs": [
     {
       "id": "appearance",
@@ -3009,8 +3009,8 @@
       "group": "Input",
       "type": "boolean",
       "label": "/btw Steering Inject",
-      "description": "When you ask /btw for a steering prompt, it drafts one in <inject> tags, highlighted in the answer; Alt+I (app.btw.inject) sends it to the main session",
-      "default": false,
+      "description": "When /btw gets an actionable request, correction, or preference for the main session, offer a drafted steer in <inject> tags to send with a click or Alt+I (app.btw.inject)",
+      "default": true,
       "terminalOnly": true
     },
     {
@@ -3019,7 +3019,7 @@
       "group": "Input",
       "type": "enum",
       "label": "Steering Target",
-      "description": "What Enter does while the agent works: steer sends the message to the agent; aside answers it right away in the agent's voice, from one side conversation per run, and steers the agent only with requests it must act on",
+      "description": "What Enter does while the agent works: steer sends the message to the agent; aside answers it right away in the agent's voice, from one side conversation per run, and steers the agent only with requests it must act on (press Enter twice quickly to send straight to the agent)",
       "default": "steer",
       "values": ["steer", "aside"],
       "terminalOnly": true
@@ -4189,7 +4189,7 @@
       "type": "array",
       "label": "Compaction Method Order",
       "description": "Preferred fallback order for automatic context maintenance; unavailable or failed methods advance to the next choice",
-      "default": ["remote", "snapcompact", "handoff", "spotlight", "shake", "smolscan", "soft"],
+      "default": ["remote", "handoff", "snapcompact", "spotlight", "shake", "smolscan", "soft"],
       "choices": [
         {
           "value": "remote",
@@ -4643,9 +4643,10 @@
       "tab": "context",
       "group": "Experimental",
       "type": "boolean",
-      "label": "Run Tool Calls Written As Text",
-      "description": "Recover tool calls a model writes as text instead of calling the tool: DeepSeek, Kimi K2 and Qwen-on-Ollama calls, tool calling for models without tool support (see Tool Calling Mode), and edit payloads written in a reply. Warning: this recovery is not sound. A call the model repeats from a file, a web page or an image cannot always be told from one it meant, and may run. Turn it off to have such calls reported as failed instead; only the models above are affected",
-      "default": true
+      "label": "Dangerously Enable In-Band Text Tool Calls",
+      "description": "Run tool calls a model writes as text instead of calling the tool: DeepSeek, Kimi K2 and Qwen-on-Ollama calls, tool calling for models without tool support (see Tool Calling Mode), and edit payloads written in a reply. Danger: a file, web page or image can get the model to write out a call, and omp cannot tell it from one the model meant. Off, such calls are reported as failed and the first one asks whether to enable them for that model, unless it has made a regular tool call before; set this to false yourself to never be asked. /text-tools switches the current model. A call without the intent its tool asks for is refused even if this is on. Project settings cannot set this",
+      "default": false,
+      "condition": "textToolCallsNotProject"
     },
     {
       "key": "tools.format",
@@ -5533,7 +5534,7 @@
       "group": "Editing",
       "type": "boolean",
       "label": "Recover Inline Edit Payloads",
-      "description": "For models that write tool calls as text, run edit payloads the model writes as plain text by converting them into edit tool calls. Follows Run Tool Calls Written As Text, and shares its warning",
+      "description": "For models that write tool calls as text, run edit payloads the model writes as plain text by converting them into edit tool calls. Follows Dangerously Enable In-Band Text Tool Calls, and shares its warning",
       "default": true
     },
     {
@@ -7705,7 +7706,7 @@
         {
           "value": "block-clone",
           "label": "Block clone",
-          "description": "Windows FSCTL_DUPLICATE_EXTENTS_TO_FILE (NTFS/ReFS)"
+          "description": "Windows FSCTL_DUPLICATE_EXTENTS_TO_FILE (ReFS / Dev Drive)"
         },
         {
           "value": "rcopy",
@@ -8649,7 +8650,7 @@
       "group": "Fireworks",
       "type": "enum",
       "label": "Fireworks Tier",
-      "description": "Serving path for Fireworks requests. Priority sends `service_tier: \"priority\"` for higher reliability during peak traffic at a higher price; Standard omits it. Fast (`-fast`) models ignore this — Fast is its own serving path.",
+      "description": "Serving path for Fireworks and Fireworks Nexus requests. Priority sends `service_tier: \"priority\"` for higher reliability during peak traffic at a higher price; Standard omits it. Fast (`-fast`), Ultrafast, Flex, and router models without a Priority lane ignore this.",
       "default": "standard",
       "values": ["standard", "priority"],
       "choices": [
