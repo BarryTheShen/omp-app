@@ -49,6 +49,9 @@ function scrolls(event: WheelEvent<HTMLElement>): boolean {
   return false;
 }
 
+/** As tall in a wide page before it is drawn as after. */
+export const WORKBENCH_HEIGHT = "@4xl:h-[min(46rem,calc(100dvh-6rem))]";
+
 /**
  * Every chat's Workbench on the dashboard: on the left the threads of every chat, under each chat's name, with the
  * side panel's tabs and a chat to narrow it to; on the right the thread picked, as large as the page allows. A narrow
@@ -124,7 +127,7 @@ export function DashboardWorkbench({
   return (
     <div
       data-tour="dashboard-workbench"
-      className="grid gap-3 @4xl:h-[min(46rem,calc(100dvh-6rem))] @4xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]"
+      className={`grid gap-3 @4xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)] ${WORKBENCH_HEIGHT}`}
     >
       <section
         // The room at its sides is for the focus rings, which the scrolling column cuts at its edge.
