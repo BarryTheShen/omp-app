@@ -205,6 +205,7 @@ export const MayUsePart = memo(function MayUsePart({
         >
           <Field
             label="Site"
+            testID="agent-site"
             hint="example.com, *.example.com for all under it, or * for every site"
             autoFocus
             keyboardType="url"
@@ -292,6 +293,7 @@ export const LimitsPart = memo(function LimitsPart({
         >
           <Field
             label={LIMITS[typing.limit].label}
+            testID="agent-limit"
             hint={LIMITS[typing.limit].hint}
             autoFocus
             selectTextOnFocus

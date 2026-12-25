@@ -1,0 +1,93 @@
+# An agent from the chat list: ＋ makes one, its page gives it a job, the job's chat stands under it in the list and
+# opens from there, and Stop on the page ends it. The job works for four minutes: on a slow runner a chat alone takes 20 s
+# to start.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "New agent"
+    timeout: 20000
+- takeScreenshot: f22-list-empty
+- tapOn: "New agent"
+- extendedWaitUntil:
+    visible: "Make it"
+    timeout: 10000
+- tapOn: "Make it"
+- extendedWaitUntil:
+    visible: "Give it a name."
+    timeout: 5000
+- tapOn:
+    id: "agent-name"
+- inputText: "Board keeper"
+- tapOn:
+    id: "agent-brief"
+- inputText: "Looks after the **boards**. Changes nothing by itself."
+- takeScreenshot: f22-new
+- tapOn: "Make it"
+- extendedWaitUntil:
+    visible:
+      id: "agent-job"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "None yet."
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: f22-page
+- tapOn:
+    id: "agent-job"
+- inputText: "slow_tool 240 look at the boards"
+- takeScreenshot: f22-typing
+- tapOn: "Give it the job"
+- extendedWaitUntil:
+    visible: "slow_tool 240 look at the boards, Working for .*from you.*"
+    timeout: 120000
+- takeScreenshot: f22-job
+# Its row in the list, and its chat under it.
+- tapOn: "Chat"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Board keeper, Working"
+    timeout: 20000
+- assertVisible: "slow_tool 240 look at the boards, running"
+- waitForAnimationToEnd
+- takeScreenshot: f22-list
+- tapOn: "slow_tool 240 look at the boards, running"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
+- takeScreenshot: f22-chat
+- tapOn: "Chats"
+- tapOn: "Board keeper, Working"
+- extendedWaitUntil:
+    visible: "Stop slow_tool 240 look at the boards"
+    timeout: 20000
+# A tap on the job opens its thread, and the way back is to the page.
+- tapOn: "slow_tool 240 look at the boards, Working for .*"
+- extendedWaitUntil:
+    visible: "slow_tool 240 look at the boards: details"
+    timeout: 20000
+- takeScreenshot: f22-thread
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Stop slow_tool 240 look at the boards"
+    timeout: 20000
+- tapOn: "Stop slow_tool 240 look at the boards"
+- extendedWaitUntil:
+    visible: "slow_tool 240 look at the boards, Stopped.*"
+    timeout: 60000
+- tapOn: "Chat"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Board keeper, When you give it a job"
+    timeout: 30000
+# (The chat itself is still open under the list.)
+- assertNotVisible: "slow_tool 240 look at the boards, running"
+- takeScreenshot: f22-stopped

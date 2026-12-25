@@ -1,0 +1,19 @@
+# On an iPad an agent's page stands beside the chat list, at the reading width, and its box at the page's foot.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Board keeper, When you give it a job"
+    timeout: 60000
+- tapOn: "Board keeper, When you give it a job"
+- extendedWaitUntil:
+    visible:
+      id: "agent-job"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-agent
+- tapOn: "Chat"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-agent-back

@@ -76,6 +76,7 @@ export function TitleMenu({
     >
       <Field
         label="Name"
+        testID="agent-name"
         autoCapitalize="sentences"
         maxLength={AGENT_NAME_MAX}
         value={form.name}
@@ -142,6 +143,7 @@ export const Brief = memo(function Brief({ text, onChange }: { text: string; onC
           <Field
             label="How it does it, and what it must not do. Every job starts with this."
             accessibilityLabel="What it does"
+            testID="agent-brief"
             multiline
             autoCapitalize="sentences"
             autoCorrect

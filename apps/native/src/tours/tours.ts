@@ -82,10 +82,30 @@ export const WORKBENCH_TOUR: PhoneTour = {
   ],
 };
 
-export const PHONE_TOURS: readonly PhoneTour[] = [BASICS_TOUR, WORKBENCH_TOUR];
+export const AGENTS_TOUR: PhoneTour = {
+  id: "phone-agents",
+  title: "Agents on the phone",
+  steps: [
+    {
+      target: "agents",
+      before: "open-chats",
+      title: "Helpers that stay",
+      text: "An agent has a name, a description of what it does and a folder of its own. Under its name stands what it does now, or what wakes it next, and under that the chats of its open jobs. Tap one for its page.",
+    },
+    {
+      target: "new-agent",
+      title: "Make one",
+      text: "Give it a name and write what it does. On its page you then give it jobs, and choose what wakes it (a time, a GitHub issue, a program, another chat) and what it may use. Each job is a thread in Workbench.",
+    },
+  ],
+};
+
+export const PHONE_TOURS: readonly PhoneTour[] = [BASICS_TOUR, WORKBENCH_TOUR, AGENTS_TOUR];
 
 /** The phone tours that show what an update of What's new brought (by the update's id). */
-export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {};
+export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {
+  "2026-12-26-agents": [AGENTS_TOUR.id],
+};
 
 export function phoneTour(id: string): PhoneTour | undefined {
   return PHONE_TOURS.find((tour) => tour.id === id);
