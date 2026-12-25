@@ -69,17 +69,28 @@ export async function addressesFor(
   return open.length === 0 ? null : open;
 }
 
-/** What a request to a proxy asks for by its first lines, and the lines that go on to the host itself (plain http). */
-export function readHead(
-  head: string,
-): { readonly asked: HostAsked; readonly onward: string | null } | null {
+/** What a program behind the wall asks the proxy for. */
+interface ProxyRequest {
+  readonly asked: HostAsked;
+  /** The lines that go on to the host itself (plain http); null for a tunnel. */
+  readonly onward: string | null;
+  /** How many bytes after its first lines are its own. */
+  readonly body: number;
+}
+
+/** What a request to a proxy asks for, by its first lines; null when they ask a proxy for nothing. */
+export function readHead(head: string): ProxyRequest | null {
   const [first = "", ...lines] = head.split("\r\n");
   const [method = "", target = "", version = ""] = first.split(" ");
   if (!/^HTTP\/1\.[01]$/.test(version)) return null;
   if (method === "CONNECT") {
     const [, host = "", port] = /^\[?([^\]]+?)\]?:(\d+)$/.exec(target) ?? [];
     if (port === undefined) return null;
-    return { asked: { host: host.toLowerCase(), port: Number(port) }, onward: null };
+    return {
+      asked: { host: host.toLowerCase(), port: Number(port) },
+      onward: null,
+      body: Number.POSITIVE_INFINITY,
+    };
   }
   const url = URL.parse(target);
   if (url === null || url.protocol !== "http:") return null;
@@ -87,6 +98,7 @@ export function readHead(
   const kept = lines.filter(
     (line) => line !== "" && !/^(?:proxy-[\w-]+|connection|keep-alive):/i.test(line),
   );
+  const length = /^content-length:\s*(\d+)\s*$/im.exec(kept.join("\n"))?.[1];
   return {
     asked: {
       host: url.hostname.replace(/^\[|\]$/g, ""),
@@ -99,6 +111,10 @@ export function readHead(
       "",
       "",
     ].join("\r\n"),
+    // A body in chunks says itself where it ends, and is not followed here: what comes after it reaches the same host.
+    body: kept.some((line) => /^transfer-encoding:/i.test(line))
+      ? Number.POSITIVE_INFINITY
+      : Number(length ?? 0),
   };
 }
 
@@ -116,10 +132,20 @@ const answer = (status: string, words: string): Uint8Array =>
     ].join("\r\n"),
   );
 
-/** A program behind the wall that asks for a host: its first lines as they come (null once read), and its side. */
+/** A program behind the wall that asks for a host. */
 interface Asking {
+  /** Its first lines as they come; null once read. */
   head: Buffer | null;
+  /** How much of its request is still to come. */
+  left: number;
   readonly side: Side;
+}
+
+/** Passes on what is the request's own; what comes after it was meant for another host. */
+function pass(asking: Asking, chunk: Uint8Array): void {
+  const own = chunk.subarray(0, asking.left);
+  asking.left -= own.length;
+  if (own.length > 0) asking.side.said(own);
 }
 
 /** Opens the way out on a socket's file. `onRefused` hears of each host asked for that is not in the list. */
@@ -128,12 +154,11 @@ export function openWayOut(options: {
   readonly hosts: readonly string[];
   readonly onRefused: (asked: HostAsked) => void;
 }): { close(): void } {
-  const begin = async (near: Side, head: string): Promise<void> => {
+  const begin = async (near: Side, read: ProxyRequest | null): Promise<void> => {
     const refuse = (status: string, words: string): void => {
       near.write(answer(status, `${words}\n`));
       near.end();
     };
-    const read = readHead(head);
     if (read === null) return refuse("400 Bad Request", "This is a proxy for http and https.");
     const { asked, onward } = read;
     let addresses: readonly string[] | null;
@@ -166,12 +191,12 @@ export function openWayOut(options: {
     unix: options.path,
     socket: {
       open(socket) {
-        socket.data = { head: Buffer.alloc(0), side: new Side(socket) };
+        socket.data = { head: Buffer.alloc(0), left: 0, side: new Side(socket) };
       },
       data(socket, chunk) {
         const { head, side } = socket.data;
         if (head === null) {
-          side.said(chunk);
+          pass(socket.data, chunk);
           return;
         }
         const all = Buffer.concat([head, chunk]);
@@ -186,8 +211,10 @@ export function openWayOut(options: {
           side.end();
           return;
         }
-        if (all.length > end + 4) side.said(all.subarray(end + 4));
-        void begin(side, all.toString("latin1", 0, end + 4));
+        const read = readHead(all.toString("latin1", 0, end + 4));
+        socket.data.left = read?.body ?? 0;
+        pass(socket.data, all.subarray(end + 4));
+        void begin(side, read);
       },
       drain: (socket) => socket.data.side.drain(),
       close: (socket) => socket.data.side.closed(),

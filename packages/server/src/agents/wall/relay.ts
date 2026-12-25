@@ -1,7 +1,7 @@
 /** Two connections joined into one: what one says goes to the other, no faster than it is taken. */
 
-/** What a side keeps for the other before there is one; a client says little until it is answered. */
-const EARLY_MAX = 4 * 1024 * 1024;
+/** How much a side keeps for the other before there is one; past that it is not read until then. */
+const EARLY_MAX = 1024 * 1024;
 
 export class Side {
   #other: Side | null = null;
@@ -31,10 +31,10 @@ export class Side {
       this.#other.write(chunk);
       return;
     }
-    this.#earlyBytes += chunk.length;
-    if (this.#earlyBytes > EARLY_MAX) this.socket.end();
     // The buffer is used again for the next chunk.
-    else this.#early.push(chunk.slice());
+    this.#early.push(chunk.slice());
+    this.#earlyBytes += chunk.length;
+    if (this.#earlyBytes > EARLY_MAX) this.socket.pause();
   }
 
   write(chunk: Uint8Array): void {
