@@ -672,7 +672,8 @@ Rectangle {
             }
             clip: true
             RowLayout {
-                width: readScroll.availableWidth
+                // As wide as a line that is not broken: past the editor's own edge nothing is drawn, nor can it be pressed.
+                width: viewer.wrap ? readScroll.availableWidth : Math.max(readScroll.availableWidth, implicitWidth)
                 spacing: 9
                 Text {
                     Layout.alignment: Qt.AlignTop

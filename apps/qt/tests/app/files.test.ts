@@ -325,6 +325,22 @@ check("the view goes along with the cursor in the editor", async ({ app }) => {
   expect(await middle()).toBeGreaterThan(typed + half);
   app.key(...Array.from({ length: 6 * half }, () => "Up"));
   expect(await middle()).toBeLessThan(typed);
+
+  // A long line that is not broken: sideways too.
+  await app.press(await inPanel(app, { name: "Wrap" }));
+  await app.press(await app.one(edit));
+  app.key("ctrl+Home");
+  app.type("x".repeat(200));
+  await app.settle(500);
+  const { seen, ...line } = await app.one(edit);
+  await app.press({ ...line, ...seen, h: 20 });
+  app.type("@@");
+  await until("the mark", async () => ((await app.one(edit)).text ?? "").indexOf("@@") > 150);
+  // Broken again, it stands at the left edge again.
+  await app.press(await inPanel(app, { name: "Wrap" }));
+  await app.settle(500);
+  const broken = await app.one(edit);
+  expect(broken.x).toBeGreaterThanOrEqual((await app.one({ name: "Resize the side panel" })).x);
 });
 
 check("a file closed while it is still coming into the editor", async ({ app }) => {
