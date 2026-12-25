@@ -543,8 +543,8 @@ Rectangle {
             view.above = rows.slice(0, from)
             view.below = rows.slice(from)
             view.filling = true
-            rowsModel.clear()
             keys.length = 0
+            rowsModel.clear()
             jsons.length = 0
             rows = []
             // Not while this view is being made itself.
@@ -640,6 +640,15 @@ Rectangle {
     property bool goesUp: true
     /** The reader has moved in this chat: one only looked at makes nothing ahead. */
     property bool moved: false
+    /** The body of a row the list lets go, for a moment: it lets a row go that it makes again in the same turn. */
+    function keepMade(key, body) {
+        if (!heldKeys.includes(key) || spares[key] !== undefined) return body.destroy()
+        body.parent = bench
+        body.json = body.json
+        spares[key] = { body: body, whole: true }
+        keptSoon.restart()
+    }
+    Timer { id: keptSoon; interval: 500; onTriggered: view.moved ? view.makeSpares() : view.dropSpares([]) }
     function dropSpares(kept) {
         for (const key of Object.keys(spares)) {
             if (kept.includes(key)) continue
@@ -697,7 +706,16 @@ Rectangle {
                 heldJsons.push(...rows.map((row) => row[1]))
             } else {
                 const far = transcript.follow ? transcript.contentHeight - transcript.height : transcript.contentY - transcript.originY
-                const rows = above.slice(far > transcript.cacheBuffer ? 0 : above.length - 1)
+                const many = far > transcript.cacheBuffer
+                // At the end first, where the reader is, not under the margin a chat fills up with.
+                if (many && transcript.follow) {
+                    foot()
+                    transcript.positionViewAtEnd()
+                }
+                // All of them only over a row that is above the view already. Put in right over the one at its top, they
+                // push that one down: a long reply went out of the list's reach and was made again whole, 0.7 s.
+                const over = many && transcript.indexAt(transcript.width / 2, transcript.contentY + 1) > 0
+                const rows = above.slice(over ? 0 : above.length - 1)
                 if (rows.length === 1 && !ready(rows[0], end)) break
                 above = above.slice(0, above.length - rows.length)
                 rowsModel.insert(0, items(rows))
@@ -1271,7 +1289,7 @@ Rectangle {
                 }
                 Component.onDestruction: {
                     if (view !== null) view.live[key] -= 1
-                    if (made !== null) made.destroy()
+                    if (made !== null && view !== null) view.keepMade(key, made)
                 }
                 RowBody {
                     id: own
