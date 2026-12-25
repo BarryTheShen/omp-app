@@ -8,7 +8,7 @@ describe("streamPage: a page's pictures", () => {
   /** Chrome, as far as a stream of pictures goes: `shot` is what the page looks like now. */
   function chrome() {
     const listeners = new Set<(event: CdpEvent) => void>();
-    const page = { shot: "first", shots: 0 };
+    const page = { shot: "first", shots: 0, fails: 0, hangs: 0 };
     return {
       page,
       cdp: {
@@ -20,6 +20,8 @@ describe("streamPage: a page's pictures", () => {
         send: async <T>(method: string): Promise<T> => {
           if (method !== "Page.captureScreenshot") return {} as T;
           page.shots += 1;
+          if (page.shots <= page.fails) throw new Error("Unable to capture screenshot");
+          if (page.shots <= page.hangs) return new Promise<T>(() => undefined);
           return { data: page.shot } as T;
         },
       },
@@ -62,6 +64,33 @@ describe("streamPage: a page's pictures", () => {
     expect(page.shots).toBeLessThanOrEqual(shots + 1);
     expect(late).toBe(1);
     await stop();
+  });
+
+  test("a picture that fails, or never comes, is asked for again, and what failed is told once", async () => {
+    for (const trouble of [{ fails: 2 }, { hangs: 2 }]) {
+      const { cdp, page } = chrome();
+      Object.assign(page, trouble);
+      const seen: string[] = [];
+      const told: string[] = [];
+      const stop = await streamPage(
+        cdp,
+        "s",
+        SIZE,
+        ({ data }) => seen.push(data),
+        (what) => told.push(what),
+        5,
+      );
+      await soon(150);
+      await stop();
+      expect(seen).toEqual(["first"]);
+      expect(told).toEqual([
+        "no frame from the stream",
+        "fails" in trouble ? "Error: Unable to capture screenshot" : "a picture that did not come",
+      ]);
+      const { shots } = page;
+      await soon(60);
+      expect(page.shots).toBe(shots);
+    }
   });
 
   test("one that is streamed at once has no picture taken, and none after its end", async () => {

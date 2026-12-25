@@ -125,19 +125,21 @@ export function addressOf(typed: string): string {
 
 /** How long the stream has for a page's first picture before pictures are taken instead, and how far apart those are. */
 const FIRST_PICTURE_MS = 1_500;
+/** How many such times a picture asked for may take before the next one is asked for. */
+const PICTURE_WAITS = 4;
 
 /**
  * Streams a page, drawn at `size`: every frame goes to `onFrame`. Chrome sends one at the start and one at each change;
  * on a Mac the first stayed out at times, and a page that stands still (a sign-in's) was never drawn. So without one in
- * `firstMs` pictures of the page are taken (`late` is told once), until the stream gives its own. The function returned
- * stops it.
+ * `firstMs` pictures of the page are taken, again after one that failed or did not come, until the stream gives its own.
+ * `late` is told of the stream's delay and of the first picture that failed. The function returned stops it.
  */
 export async function streamPage(
   cdp: Pick<CdpConnection, "send" | "on" | "closed">,
   session: string,
   size: { readonly width: number; readonly height: number },
   onFrame: (frame: BrowserFrame) => void,
-  late: () => void = () => undefined,
+  late: (what: string) => void = () => undefined,
   firstMs = FIRST_PICTURE_MS,
 ): Promise<() => Promise<void>> {
   const width = Math.max(200, Math.round(size.width));
@@ -186,14 +188,25 @@ export async function streamPage(
     if (settled) return;
     if (data !== taken) onFrame({ data, width, height });
     taken = data;
-    waiting = setTimeout(again, firstMs);
   };
-  const again = (): void => void take().catch(() => undefined);
-  if (!settled)
+  let failed = false;
+  const failure = (what: string): void => {
+    if (!failed && !settled) late(what);
+    failed = true;
+  };
+  const next = (ms: number, before?: () => void): void => {
+    clearTimeout(waiting);
+    if (settled || cdp.closed) return;
     waiting = setTimeout(() => {
-      late();
-      again();
-    }, firstMs);
+      before?.();
+      // Chrome answers late or never while it draws nothing: another is asked for all the same.
+      next(firstMs * PICTURE_WAITS, () => failure("a picture that did not come"));
+      void take()
+        .catch((error: unknown) => failure(String(error)))
+        .finally(() => next(firstMs));
+    }, ms);
+  };
+  if (!settled) next(firstMs, () => late("no frame from the stream"));
   return async () => {
     settle();
     stopFrames();
@@ -496,8 +509,8 @@ export class ServerBrowser {
   ): Promise<() => Promise<void>> {
     const cdp = await this.#ready();
     const session = await this.#session(id);
-    return streamPage(cdp, session, size, onFrame, () =>
-      this.#options.logger?.warn("browser.first_picture_late"),
+    return streamPage(cdp, session, size, onFrame, (what) =>
+      this.#options.logger?.warn("browser.first_picture_late", { what }),
     );
   }
 
