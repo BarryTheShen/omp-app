@@ -1924,7 +1924,9 @@ ApplicationWindow {
                         if (firstPane !== null && !firstPane.dashboard) {
                             const own = session.newChatIn
                             const again = paneArea.newChats[firstPane.id] === true
-                            if (own !== "" && own !== firstPane.id) paneArea.newChats[own] = true
+                            // One a message went in is that pane's own chat once it has its id (`Session::give_pane_chat`): it is
+                            // not made anew there.
+                            if (own !== "" && own !== firstPane.id && PaneKeep.keptChat("sent", session.transcript) === null) paneArea.newChats[own] = true
                             delete paneArea.newChats[firstPane.id]
                             if (firstPane.threadId) {
                                 if (firstPane.threadId !== session.chatId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
