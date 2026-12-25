@@ -215,9 +215,10 @@ check(
   "a window that closed lets its link to the server go",
   async ({ app, server }) => {
     await first(app);
-    // The chats of the tests before this one come back one after another once the line is there.
+    // The chats of the tests before this one come back one after another once the line is there: 15 s at most between two
+    // tries (`backoff.rs`).
     let before = 0;
-    for (let same = 0; same < 10; same++) {
+    for (let same = 0; same < 20; same++) {
       const now = links(server);
       if (now === 0 || now !== before) same = 0;
       before = now;
@@ -232,7 +233,7 @@ check(
       app.key("ctrl+shift+w");
       await until("one window", async () => (await app.windows()).length < 2);
     }
-    await until("their links gone", () => links(server) <= before, 15_000);
+    await until(`their links gone, ${before} before them`, () => links(server) <= before, 15_000);
   },
   180_000,
 );
