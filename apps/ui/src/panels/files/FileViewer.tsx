@@ -21,6 +21,7 @@ import {
 import { Boundary } from "../../Boundary";
 import { downloads } from "../../downloads/store";
 import { LinkPlace } from "../../links/LinkEngine";
+import { pictureBytes } from "../../links/textPictures";
 import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
@@ -145,6 +146,8 @@ export function FileViewer({
           setShown({ state: "ready", stat, choice, bytes: new Uint8Array(), complete: false });
           return;
         }
+        // A picture the text shows is here already.
+        whole ??= choice.kind === "image" ? await pictureBytes(folder, path, stat) : null;
         const read =
           whole !== null
             ? { bytes: whole, size: whole.length }

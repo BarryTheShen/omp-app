@@ -33,6 +33,7 @@ import {
 import type { ChatNotice } from "../../ui/src/chat/store";
 import { readsSame } from "../../ui/src/chat/transcriptRows";
 import { useRowDrawn } from "../../ui/src/perf/drawn";
+import { picturesAsLinks } from "../../ui/src/vendor/collab-web/components/transcript/pictureText";
 import {
   contentText,
   deliveredText,
@@ -62,7 +63,6 @@ import { bracketMath } from "./mathDelimiters";
 import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
 import { openMessageMenu } from "./messageMenu";
 import { PictureView } from "./PictureView";
-import { picturesAsLinks } from "./pictureText";
 import { replyParts } from "./replyParts";
 import { SentFiles } from "./SentFiles";
 import { styleLook, webLookOf } from "./styleLook";

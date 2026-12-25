@@ -57,6 +57,34 @@
   height: auto;
 }
 
+/* A picture of the chat's folder in its text (`links/TextPicture.tsx`), and the room held for it. */
+.tr-picture {
+  display: grid;
+  place-items: center;
+  margin: 6px 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: zoom-in;
+}
+
+.tr-picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.tr-picture > span {
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+  animation: vf-breathe 1.6s ease-in-out infinite;
+}
+
 .vf-source-button {
   position: absolute;
   top: 4px;

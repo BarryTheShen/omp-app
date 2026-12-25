@@ -1,6 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { anyByte, png } from "./png";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -8,7 +11,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
  * folder opens it in the app's own viewer, read over the app's connection (no address on the network), beside the chat
  * on a computer and over the screen on a phone; a link out of the folder is refused and says where it pointed; a link
  * to a page stays a link that opens a tab. The same in a reply (#17), a Workbench thread, and a Markdown file shown in
- * the viewer (its links from its own folder).
+ * the viewer (its links from its own folder). A picture of the folder on a line of its own shows in the text.
  */
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 
@@ -78,6 +81,117 @@ realTest.describe("new UI: a reply's links to files", () => {
       await expect(site).toHaveAttribute("href", "https://example.com/");
       await expect(site).toHaveAttribute("target", "_blank");
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "the folder's own pictures show in the text, and are there after a reload; one from elsewhere is a link nobody asked for",
+    async ({ realApp }) => {
+      const shots = join(realApp.folder, "shots");
+      mkdirSync(shots);
+      writeFileSync(
+        join(shots, "small.png"),
+        png(300, 100, () => [200, 40, 40]),
+      );
+      // As long as a photo: it comes by a download link, not with the answer about its file.
+      writeFileSync(
+        join(shots, "larger.png"),
+        png(600, 900, () => [anyByte(), 120, 120]),
+      );
+      let asked = 0;
+      const elsewhere = createServer((_, answer) => {
+        asked += 1;
+        answer.end();
+      });
+      await new Promise<void>((done) => elsewhere.listen(0, "127.0.0.1", done));
+      const map = `http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}/map.png`;
+      try {
+        const page = await realApp.open({ path: "/" });
+        const downloads: string[] = [];
+        page.on("request", (request) => {
+          const { pathname } = new URL(request.url());
+          if (pathname.startsWith("/download/")) downloads.push(pathname);
+        });
+        await startNewChat(page);
+        const box = page.getByRole("textbox", { name: "Message" });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await box.fill(`picture_probe ${map}`);
+        await box.press("Enter");
+        const small = transcript(page).getByRole("img", { name: "A small picture" });
+        const larger = transcript(page).getByRole("img", { name: "A larger picture" });
+        const drawn = (picture: Locator) =>
+          picture.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight]);
+        await expect(small).toBeVisible({ timeout: 90_000 });
+        await expect(larger).toBeVisible({ timeout: 30_000 });
+        expect(await drawn(small)).toEqual([300, 100]);
+        expect(await drawn(larger)).toEqual([600, 900]);
+        // The small one at its own size; the tall one no taller than 400 points, its shape kept.
+        expect(await small.boundingBox()).toMatchObject({ width: 300, height: 100 });
+        const tall = await larger.boundingBox();
+        expect(tall?.width).toBeCloseTo(267, -1);
+        expect(tall?.height).toBeCloseTo(400, -1);
+        expect(downloads).toHaveLength(1);
+        await expect(transcript(page).getByRole("link", { name: "Image: A map" })).toHaveAttribute(
+          "href",
+          map,
+        );
+
+        // After a reload both come from the browser, the tall one's room held from the start.
+        const heights: number[] = [];
+        await page.exposeFunction("tellHeight", (height: number) => void heights.push(height));
+        await page.addInitScript(() => {
+          new MutationObserver(() => {
+            const place = document.querySelectorAll<HTMLElement>(".tr-picture")[1];
+            const { tellHeight } = window as unknown as { tellHeight: (height: number) => void };
+            if (place !== undefined) tellHeight(Math.round(place.getBoundingClientRect().height));
+          }).observe(document, { childList: true, subtree: true });
+        });
+        await page.reload();
+        await expect(larger).toBeVisible({ timeout: 60_000 });
+        expect(await drawn(larger)).toEqual([600, 900]);
+        expect(new Set(heights.filter((height) => height > 0))).toEqual(
+          new Set([Math.round(tall?.height ?? 0)]),
+        );
+        expect(downloads).toHaveLength(1);
+
+        // Another version of the file shows once the text is looked at again.
+        writeFileSync(
+          join(shots, "small.png"),
+          png(200, 200, () => [40, 40, 200]),
+        );
+        await page.reload();
+        await expect.poll(() => drawn(small), { timeout: 60_000 }).toEqual([200, 200]);
+
+        // In a thread's text too; one the folder does not have is a link, whose click says so.
+        await box.fill(
+          'call_tool thread_open {"title":"New look","kind":"task","text":"![Here](shots/small.png)\\n\\n![Gone](shots/gone.png)"}',
+        );
+        await box.press("Enter");
+        await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
+          timeout: 90_000,
+        });
+        await page
+          .getByRole("navigation", { name: "Side panel" })
+          .getByRole("button", { name: /^Workbench/ })
+          .click();
+        const panel = page.getByRole("complementary", { name: "Side panel" });
+        await panel.getByRole("button", { name: /^New look, Open/ }).click();
+        const thread = panel.getByRole("region", { name: "Thread: New look" });
+        await expect(thread.getByRole("img", { name: "Here" })).toBeVisible({ timeout: 30_000 });
+        await expect(thread.getByRole("link", { name: "Image: Gone" })).toBeVisible();
+
+        // A click opens the file.
+        await larger.click();
+        const file = page.getByRole("region", { name: "File larger.png" });
+        await expect(file.getByRole("img", { name: "larger.png" })).toBeVisible({
+          timeout: 30_000,
+        });
+
+        expect(asked).toBe(0);
+        expect(realApp.problems).toEqual([]);
+      } finally {
+        elsewhere.close();
+      }
     },
   );
 

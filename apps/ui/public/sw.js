@@ -30,6 +30,8 @@
  */
 const PAGES = "omp-app-pages-v1";
 const FILES = "omp-app-files-v1";
+/** The pages keep pictures here themselves (`links/textPictures.ts`). */
+const PICTURES = "omp-app-pictures-v1";
 /** The app's pages, by path; each is the same file, kept under its own path for its own headers (the lite view's). */
 const PAGE_PATHS = new Set(["/", "/index.html", "/lite"]);
 /** A build's files as its page names them: its scripts, what they load first, and its styles. */
@@ -54,7 +56,7 @@ self.addEventListener("activate", (event) =>
     (async () => {
       // Caches of other versions of this worker.
       for (const name of await caches.keys())
-        if (name !== PAGES && name !== FILES) await caches.delete(name);
+        if (![PAGES, FILES, PICTURES].includes(name)) await caches.delete(name);
       await self.clients.claim();
     })(),
   ),

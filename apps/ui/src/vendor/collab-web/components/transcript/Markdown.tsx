@@ -10,9 +10,10 @@ import {
 	WEB_CHART_COLORS,
 } from "@omp-app/visuals";
 import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
-import type { MouseEvent, ReactNode } from "react";
+import type { ComponentType, MouseEvent, ReactNode } from "react";
 import { createContext, memo, use, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { isFileHref, linkedFiles } from "./fileHref";
+import { cutPictures, type TextPicture } from "./pictureText";
 import { escapeHtml } from "../../lib/format";
 import { highlightCode } from "../../tool-render/highlight";
 import { mathExtension } from "./math";
@@ -51,11 +52,14 @@ export const ThreadLinkContext = createContext<((id: string) => void) | null>(nu
 
 /**
  * omp-app: how the app draws a reply's figures (` ```mermaid `, ` ```svg `, ` ```ui `, ` ```widget `; its `visuals`
- * folder), given at the page's root: the figure's component, and the build-up of the charts under tables drawn live.
- * Without it (Markdown outside the app) a figure's fence shows as the code block it is.
+ * folder) and the pictures of the chat's folder, given at the page's root: their components, and the build-up of the
+ * charts under tables drawn live. Without it (Markdown outside the app) a figure's fence shows as the code block it is,
+ * a picture as a link.
  */
 export interface FigureDrawing {
 	readonly Figure: (props: { fence: VisualFence; streaming: boolean }) => ReactNode;
+	/** A picture that stands on a line of its own (`cutPictures`). */
+	readonly Picture: ComponentType<TextPicture>;
 	/** Charts under tables in `root` (`[data-vc]`): those drawn live build up. `streaming`: the reply still streams. */
 	readonly chartsDrawn: (root: Element, streaming: boolean) => void;
 	/** A chart's room is held while its table streams (`tr-chart is-pending`). */
@@ -299,7 +303,8 @@ const md = new Marked({
 			return `<a href="${escapeHtml(url)}"${titleAttr} target="_blank" rel="noopener">${inner}</a>`;
 		},
 		// An image is a link, never fetched by itself: a reply is shown with omp's Hide Secrets values filled in, so an
-		// image address holding a placeholder would hand the secret to that server with no click.
+		// image address holding a placeholder would hand the secret to that server with no click. The folder's own, on
+		// lines of their own, are drawn before they get here (`cutPictures`).
 		image({ href, title, text }) {
 			const label = escapeHtml(text.trim() === "" ? "Image" : `Image: ${text}`);
 			if (isFileHref(href)) {
@@ -470,31 +475,43 @@ function sayForAMoment(button: HTMLButtonElement, said: string): void {
 	}, 1500);
 }
 
+type Part = { readonly kind: "figure"; readonly fence: VisualFence } | ReturnType<typeof cutPictures>[number];
+
+/** omp-app: a reply's parts, in order: its figures (`splitFigures`), its pictures (`cutPictures`), and the Markdown between. */
+const partsOf = (text: string, streaming: boolean): Part[] =>
+	splitFigures(text, streaming).flatMap((segment): Part[] =>
+		segment.kind === "text" ? cutPictures(segment.text) : [segment],
+	);
+
 /**
- * A reply's Markdown. omp-app: cut at its figures (`splitFigures`): the Markdown runs are HTML as before, each figure is
- * drawn by a component of its own (`Figure`), so its source never shows in the reading flow.
+ * A reply's Markdown. omp-app: cut at its figures and pictures (`partsOf`): the Markdown runs are HTML as before, each
+ * figure is drawn by a component of its own (`Figure`), so its source never shows in the reading flow.
  */
 export const Markdown = memo(function Markdown({ text }: { text: string }): ReactNode {
+	return <Parts text={text} streaming={false} />;
+});
+
+/** omp-app: a reply's parts drawn; `streaming`: the last run of Markdown is still being written. */
+function Parts({ text, streaming }: { text: string; streaming: boolean }): ReactNode {
 	const drawing = use(FigureContext);
-	const segments = useMemo(() => (drawing === null ? null : splitFigures(text, false)), [text, drawing]);
-	if (segments === null || drawing === null) return <MarkdownBlock text={text} />;
-	const { Figure } = drawing;
-	const only = segments.length === 1 ? segments[0] : undefined;
-	if (only?.kind === "text") return <MarkdownBlock text={only.text} />;
+	const parts = useMemo(() => (drawing === null ? null : partsOf(text, streaming)), [text, streaming, drawing]);
+	const Open = streaming ? StreamingBlock : MarkdownBlock;
+	if (parts === null || drawing === null) return <Open text={text} />;
+	const { Figure, Picture } = drawing;
+	const only = parts.length === 1 ? parts[0] : undefined;
+	if (only?.kind === "text") return <Open text={only.text} />;
 	return (
 		<div className="tr-mdx">
-			{segments.map((segment, index) =>
-				segment.kind === "text" ? (
-					// biome-ignore lint/suspicious/noArrayIndexKey: a reply's parts keep their order
-					<MarkdownBlock key={index} text={segment.text} />
-				) : (
-					// biome-ignore lint/suspicious/noArrayIndexKey: as above
-					<Figure key={index} fence={segment.fence} streaming={false} />
-				),
-			)}
+			{parts.map((part, index) => {
+				// A reply's parts keep their order.
+				if (part.kind === "figure") return <Figure key={index} fence={part.fence} streaming={streaming} />;
+				if (part.kind === "picture") return <Picture key={index} href={part.href} alt={part.alt} />;
+				const Block = index === parts.length - 1 ? Open : MarkdownBlock;
+				return <Block key={index} text={part.text} />;
+			})}
 		</div>
 	);
-});
+}
 
 /** One run of Markdown as HTML; a chart under a table in it builds up when drawn live (`stageCharts`). */
 const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }): ReactNode {
@@ -626,29 +643,7 @@ export function renderStreamingMarkdown(
  * {@link Markdown} for the same text.
  */
 export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: { text: string }): ReactNode {
-	const drawing = use(FigureContext);
-	const segments = useMemo(() => (drawing === null ? null : splitFigures(text, true)), [text, drawing]);
-	if (segments === null || drawing === null) return <StreamingBlock text={text} />;
-	const { Figure } = drawing;
-	const only = segments.length === 1 ? segments[0] : undefined;
-	if (only?.kind === "text") return <StreamingBlock text={only.text} />;
-	const last = segments.length - 1;
-	return (
-		<div className="tr-mdx">
-			{segments.map((segment, index) =>
-				segment.kind === "figure" ? (
-					// biome-ignore lint/suspicious/noArrayIndexKey: a reply's parts keep their order
-					<Figure key={index} fence={segment.fence} streaming />
-				) : index === last ? (
-					// biome-ignore lint/suspicious/noArrayIndexKey: as above
-					<StreamingBlock key={index} text={segment.text} />
-				) : (
-					// biome-ignore lint/suspicious/noArrayIndexKey: as above
-					<MarkdownBlock key={index} text={segment.text} />
-				),
-			)}
-		</div>
-	);
+	return <Parts text={text} streaming />;
 });
 
 /** The streaming run of Markdown (the last one): settled leading blocks rendered once and reused. */

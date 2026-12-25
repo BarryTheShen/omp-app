@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { picturesAsLinks, picturesOn } from "../src/pictureText";
+import { expect, test } from "vitest";
+import { cutPictures, picturesAsLinks, picturesOn } from "./pictureText";
 
 test("a line of the folder's own pictures is drawn; any other picture is not", () => {
   expect(picturesOn("![The new page](/home/me/docs/look.png)")).toEqual([
@@ -39,4 +39,23 @@ test("pictures written in code stay as they are", () => {
   // A block still being written.
   const open = "~~~\n![a](https://a.test/x.png)\n";
   expect(picturesAsLinks(open)).toBe(open);
+});
+
+test("a text is cut at its lines of pictures, not at one in a code block or a sentence", () => {
+  const text = [
+    "Before:",
+    "![Old](docs/old.png)",
+    "",
+    "![New](docs/new.png) ![Both](docs/both.png)",
+    "```md",
+    "![Code](docs/code.png)",
+    "```",
+    "As in ![this](docs/this.png).",
+  ].join("\n");
+  const parts = cutPictures(text).map((part) => (part.kind === "picture" ? part.alt : part.text));
+  expect(parts.slice(0, 4)).toEqual(["Before:", "Old", "New", "Both"]);
+  expect(parts[4]).toContain("![Code](docs/code.png)");
+  expect(parts).toHaveLength(5);
+  // Nothing to cut: the text as it came.
+  expect(cutPictures("a\n\nb")).toEqual([{ kind: "text", text: "a\n\nb" }]);
 });

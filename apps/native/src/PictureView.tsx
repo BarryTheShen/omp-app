@@ -17,6 +17,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import type { TextPicture } from "../../ui/src/vendor/collab-web/components/transcript/pictureText";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
 import { useHoldBelow } from "./FigureView";
@@ -24,7 +25,6 @@ import { failureText } from "./fileTransfer";
 import { type NamedFile, useFollowLink, useNamedFile } from "./links";
 import { useRowsWidth } from "./panePlace";
 import { NotShown, type Picture, pictureKept, pictureNow } from "./pictures";
-import type { TextPicture } from "./pictureText";
 import { colors } from "./theme";
 
 /** The most of the screen's height a picture takes among the text. */
