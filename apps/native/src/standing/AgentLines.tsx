@@ -1,23 +1,32 @@
-/** An agent's row in the chat list, and under it the rows of its open jobs' chats. */
-import type { FolderPath, ThreadId } from "@omp-app/contracts";
+/** An agent's row in the chat list, which opens its page, and under it the rows of its open jobs' chats. */
+import type { AgentId, FolderPath, ThreadId } from "@omp-app/contracts";
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { AgentMark, JobChat } from "../../ui/src/standing/words";
-import { Icon } from "./chrome";
-import { colors } from "./theme";
+import type { AgentMark, JobChat } from "../../../ui/src/standing/words";
+import { Icon } from "../chrome";
+import { colors } from "../theme";
 
 /** One agent, with what it does now or what wakes it next. Its values are plain: it is drawn again only for another. */
 export const AgentLine = memo(function AgentLine({
+  id,
   name,
   line,
   mark,
+  onOpen,
 }: {
+  id: AgentId;
   name: string;
   line: string;
   mark: AgentMark;
+  onOpen: (id: AgentId) => void;
 }) {
   return (
-    <View accessible accessibilityLabel={`${name}, ${line}`} style={styles.row}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${line}`}
+      onPress={() => onOpen(id)}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
       <View style={styles.words}>
         <Text style={styles.name} numberOfLines={1}>
           {name}
@@ -26,8 +35,8 @@ export const AgentLine = memo(function AgentLine({
           {line}
         </Text>
       </View>
-      <Mark mark={mark} />
-    </View>
+      <AgentSign mark={mark} />
+    </Pressable>
   );
 });
 
@@ -60,13 +69,13 @@ export const JobLine = memo(function JobLine({
       <Text style={[styles.words, styles.title]} numberOfLines={1}>
         {title}
       </Text>
-      <Mark mark={mark} />
+      <AgentSign mark={mark} />
     </Pressable>
   );
 });
 
-/** At the row's end, as a chat's mark is, with the same signs for the same things. */
-function Mark({ mark }: { mark: AgentMark }) {
+/** The sign of what it does, at the row's end as a chat's is, and the same for the same things. */
+export function AgentSign({ mark }: { mark: AgentMark }) {
   if (mark === "asks")
     return <Icon name="questionmark.circle.fill" size={16} color={colors.warning} />;
   if (mark === "working") return <View style={styles.dot} />;

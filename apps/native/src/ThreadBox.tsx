@@ -1,5 +1,6 @@
 /**
- * Workbench's boxes, a thread's reply and the list's "Message the Workbench" (which opens a thread): the app's one box
+ * Workbench's boxes, a thread's reply and the list's "Message the Workbench" (which opens a thread), and the box on an
+ * agent's page that gives it a job: the app's one box
  * (`MessageBox`) for a chat that need not be open here. What is typed is kept as the web's box keeps it (`useKeptText`,
  * under the same key), so it survives leaving the screen or the app and shows on the web too; its pictures and files are
  * kept on the phone. With `chat` (the chat the box's thread goes to, while its screen is open), `@` offers its files and
@@ -34,7 +35,7 @@ export const ThreadBox = memo(function ThreadBox({
 }: {
   client: AppClient;
   /** Which box it is, in its jump reports. */
-  box: "workbench" | "thread";
+  box: "workbench" | "thread" | "agent";
   /** The room between the bottom of its view and the window's (`useRoomBelow`). */
   below?: SharedValue<number>;
   /** What it writes to, for other boxes while this one records: the thread's title, or Workbench. */
@@ -42,9 +43,9 @@ export const ThreadBox = memo(function ThreadBox({
   label: string;
   placeholder: string;
   sendLabel: string;
-  /** Where its text is kept: `compose:<chat>` for the Workbench's box, `reply:<thread>` for a thread's. */
+  /** Where its text is kept: `compose:<chat>` for the Workbench's box, `reply:<thread>` for a thread's, `new:agent:<agent>`. */
   kept: WorkDraftKey;
-  /** What the person wrote here before, oldest first (⚡'s Sent); null for Workbench's box: each of those is a thread. */
+  /** What the person wrote here before, oldest first (⚡'s Sent); null where each of those is a thread of its own. */
   sent: readonly string[] | null;
   /** The folder its files go up into (`chatFolder`); undefined: it takes none. */
   localFolder: (() => Promise<FolderPath>) | undefined;
@@ -149,8 +150,9 @@ export const ThreadBox = memo(function ThreadBox({
       placeholder={sending === 0 ? placeholder : "Sending… you can type the next one"}
       sendLabel={sendLabel}
       testID={testID}
-      // Workbench's message opens the thread it starts; one in a thread leaves you writing in it, as a chat's does.
-      downOnSend={kind === "workbench"}
+      // One in a thread leaves you writing in it, as a chat's does. Workbench's opens the thread it starts, and a job
+      // stands in the list the keyboard is over.
+      downOnSend={kind !== "thread"}
       onSend={(message) =>
         send(
           message.text,

@@ -1,6 +1,14 @@
 import { Agent, type AgentJob, type AgentWake } from "@omp-app/contracts";
 import { describe, expect, it } from "vitest";
-import { daysWords, newAgent, rowLine, spanWords, stateWords, wakeWords } from "./words";
+import {
+  daysWords,
+  jobsInOrder,
+  newAgent,
+  rowLine,
+  spanWords,
+  stateWords,
+  wakeWords,
+} from "./words";
 
 const NOW = new Date(2026, 11, 26, 8, 0).getTime();
 const job = (state: AgentJob["state"], over: Partial<AgentJob> = {}): AgentJob => ({
@@ -31,6 +39,16 @@ describe("the agents' words", () => {
     expect(line([job("working")], false)).toBe("Working");
     expect(line([], false)).toBe("Off");
     expect(rowLine({ on: true, jobs: [], next: null }, NOW)).toBe("When you give it a job");
+  });
+
+  it("lists the open jobs before those that ended, each part as it came", () => {
+    const jobs = [job("done"), job("waiting"), job("failed"), job("working")];
+    expect(jobsInOrder(jobs).map(({ state }) => state)).toEqual([
+      "waiting",
+      "working",
+      "done",
+      "failed",
+    ]);
   });
 
   it("names days as people do, a week from Monday on", () => {

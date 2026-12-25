@@ -10,7 +10,7 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import type { AgentRow, ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
+import type { AgentId, AgentRow, ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
 import { useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -41,7 +41,6 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
 import { hasAgents, useAgents } from "../../ui/src/standing/useAgents";
 import { markOf, rowLine } from "../../ui/src/standing/words";
-import { AgentLine, JobLine } from "./AgentLines";
 import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
@@ -55,6 +54,7 @@ import { SightContext, useInSight, useMinutes, usePart } from "./inView";
 import { useLatest } from "./latest";
 import { SwipeRow } from "./SwipeRow";
 import { Sight } from "./sight";
+import { AgentLine, JobLine } from "./standing/AgentLines";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
@@ -82,6 +82,8 @@ export interface ChatListCalls {
   readonly onNew: () => void;
   readonly onServer: () => void;
   readonly onDashboard: () => void;
+  /** An agent's page. */
+  readonly onAgent: (id: AgentId) => void;
   /** A chat by its id: an inbox row, a match by meaning. */
   readonly onOpenChatId: (threadId: ThreadId, folder?: FolderPath) => void;
   readonly onSettings: () => void;
@@ -182,7 +184,7 @@ const ChatDrawer = memo(function ChatDrawer({
   currentId,
   calls,
 }: ChatDrawerProps) {
-  const { onOpen, onNew, onServer, onDashboard, onOpenChatId, onSettings, onGo } = calls;
+  const { onOpen, onNew, onServer, onDashboard, onAgent, onOpenChatId, onSettings, onGo } = calls;
   const insets = useSafeAreaInsets();
   useDrawn("chat list");
   // How long ago each chat changed is said anew each minute it is looked at, and as the drawer is opened again; only the
@@ -396,9 +398,11 @@ const ChatDrawer = memo(function ChatDrawer({
                   const { agent } = item;
                   return (
                     <AgentLine
+                      id={agent.id}
                       name={agent.name}
                       line={rowLine(agent, minute * 60_000)}
                       mark={markOf(agent)}
+                      onOpen={onAgent}
                     />
                   );
                 }
