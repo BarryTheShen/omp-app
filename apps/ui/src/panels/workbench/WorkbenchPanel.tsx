@@ -47,8 +47,10 @@ import {
 } from "lucide-react";
 import {
   type KeyboardEvent,
+  memo,
   type ReactNode,
   use,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -135,6 +137,7 @@ import {
   useWorkThreadList,
   waitsOnYou,
 } from "./threads";
+import { useDrawnFrom } from "./useDrawnFrom";
 import { showEntry, WaitingAway } from "./WaitingAway";
 import { WorkbenchBox } from "./WorkbenchBox";
 import { WorkbenchSearch } from "./WorkbenchSearch";
@@ -242,6 +245,7 @@ const listPlaceOf = (chat: ThreadId | null): ListPlace =>
   (chat === null ? undefined : LISTS.get(chat)) ?? { filter: "Open", search: "", top: 0 };
 /** Where each thread was left, unless at its end. */
 const PLACES = new Map<WorkThreadId, ReadingPlace>();
+const NO_ENTRIES: readonly WorkThreadEntry[] = [];
 const viewOf = (chat: ThreadId | null): View =>
   (chat === null ? undefined : SHOWN.get(chat)) ?? { kind: "list" };
 /** The open panels, told when a thread is shown from outside (`showThreadIn`). */
@@ -1131,7 +1135,13 @@ export function ThreadView({
   const now = useMinute();
   // Until it is read, its head shows as the list has it.
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
-  const thread = read ?? (listed === undefined ? null : { summary: listed, entries: [] });
+  const thread = read ?? (listed === undefined ? null : { summary: listed });
+  const entries = read?.entries ?? NO_ENTRIES;
+  const { asks, timed, waiting } = useMemo(() => {
+    const asks = asksIn(entries);
+    const timed = readingOrder(entries);
+    return { asks, timed, waiting: waitingIn(timed, asks) };
+  }, [entries]);
   const replyBox = `reply:${id}` as const;
   const [working, setBusy] = useState(false);
   const busy = working || arriving;
@@ -1159,20 +1169,34 @@ export function ThreadView({
   const timeline = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
   const atEnd = useRef(true);
-  const count = read?.entries.length ?? 0;
+  const count = entries.length;
+  const seenAt = read?.summary.seenAt ?? 0;
+  /** The entry it opens at, and how far under the view's top; null: at its end. */
+  const opening = (): { readonly entry: string; readonly under?: number } | null => {
+    const left = PLACES.get(id);
+    if (opensWhereLeft(timed, seenAt, left)) return left;
+    const at = opensAt(timed, asks, seenAt);
+    return at === null ? null : { entry: at.id };
+  };
+  // The entries get one for good: a new one with every drawing of the page around them drew each of them again.
+  const chatOpens = useRef(openChat);
+  chatOpens.current = openChat;
+  const openChatNow = useCallback((target: ChatTarget) => chatOpens.current?.(target), []);
+  const drawnFrom = useDrawnFrom(timeline, timed.length, () => {
+    // With what waits on you above it, for the arrow that leads there, and a few entries more over the top.
+    const shown = [opening()?.entry, waiting.asks[0]];
+    const first = timed.findIndex((entry) => shown.includes(entry.id));
+    return first === -1 ? timed.length : first - 3;
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed as entries come, not as one of them changes
   useLayoutEffect(() => {
     const list = timeline.current;
-    if (list === null || read === null || count === 0) return;
+    if (list === null || count === 0) return;
     if (!placed.current) {
       placed.current = true;
-      const shown = readingOrder(read.entries);
-      const seenAt = read.summary.seenAt ?? 0;
-      const left = PLACES.get(id);
-      const from = opensAt(shown, asksIn(read.entries), seenAt);
-      if (opensWhereLeft(shown, seenAt, left)) showEntry(list, left.entry, left.under);
-      else if (from !== null) showEntry(list, from.id);
-      else list.scrollTop = list.scrollHeight;
+      const at = opening();
+      if (at === null) list.scrollTop = list.scrollHeight;
+      else showEntry(list, at.entry, at.under);
       atEnd.current = isAtEnd(list);
       return;
     }
@@ -1196,7 +1220,6 @@ export function ThreadView({
   // and on Workbench's button). A page in the background marks it once it is looked at.
   const lookedAt = useOnScreen(timeline, shown) && !glance;
   const heardAt = read?.summary.heardAt ?? null;
-  const seenAt = read?.summary.seenAt ?? 0;
   useEffect(() => {
     if (!lookedAt || heardAt === null || heardAt <= seenAt) return;
     const mark = (): void => {
@@ -1235,10 +1258,8 @@ export function ThreadView({
         <p className="px-1 text-sm text-t3">Reading the thread…</p>
       </div>
     );
-  const { summary, entries } = thread;
+  const { summary } = thread;
   const due = dueOf(summary, etas, now);
-  const asks = asksIn(entries);
-  const timed = readingOrder(entries);
   const chatId = threadChat(summary.owner, list?.mainChat);
   const others = shares[id]?.with ?? [];
   const here = hereOf(summary.owner, others, chat?.threadId ?? null);
@@ -1559,23 +1580,24 @@ export function ThreadView({
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
             {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
-            {timed.map((entry) => (
+            {timed.slice(drawnFrom).map((entry) => (
               <TimelineEntry
                 key={entry.id}
                 client={client}
                 thread={id}
                 entry={entry}
                 ask={entry.type === "question" ? asks.get(entry.id) : undefined}
-                openChat={openChat}
+                openChat={openChat === undefined ? undefined : openChatNow}
                 here={here}
                 filesIn={chatId}
+                now={now}
               />
             ))}
           </ol>
         </OwnerLinks>
       </div>
       <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
-        <WaitingAway timeline={timeline} {...waitingIn(timed, asks)} />
+        <WaitingAway timeline={timeline} {...waiting} />
         <WorkbenchBox
           client={client}
           kept={replyBox}
@@ -1672,7 +1694,7 @@ function eventText(
  * One entry of a thread's timeline. Words (the opening, messages, updates, asks) under their author's name and time,
  * yours on a card of their own; events (closed, reopened, a link, a step) as one muted line.
  */
-function TimelineEntry({
+const TimelineEntry = memo(function TimelineEntry({
   client,
   thread,
   entry,
@@ -1680,6 +1702,7 @@ function TimelineEntry({
   openChat,
   here,
   filesIn,
+  now,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
@@ -1690,6 +1713,8 @@ function TimelineEntry({
   readonly here: ThreadId | null;
   /** The chat whose folder holds the files its messages name. */
   readonly filesIn: ThreadId | null;
+  /** The minute it is, for how long ago. */
+  readonly now: number;
 }): ReactNode {
   const who = authorName(entry.by, here);
   const event = eventText(entry, openChat);
@@ -1702,7 +1727,7 @@ function TimelineEntry({
           <span className="font-medium text-t2">{who}</span> {event.text}
         </span>
         <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(entry.at)}>
-          {isStandIn(entry.id) ? SENDING : sinceText(entry.at)}
+          {isStandIn(entry.id) ? SENDING : sinceText(entry.at, now)}
         </time>
       </li>
     );
@@ -1713,7 +1738,7 @@ function TimelineEntry({
       <span className="flex items-baseline gap-1.5 text-xs">
         <span className="font-medium text-t2">{who}</span>
         <time className="text-t3" title={WHEN.format(entry.at)}>
-          {isStandIn(entry.id) ? SENDING : sinceText(entry.at)}
+          {isStandIn(entry.id) ? SENDING : sinceText(entry.at, now)}
         </time>
       </span>
       <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>
@@ -1721,7 +1746,7 @@ function TimelineEntry({
       </div>
     </li>
   );
-}
+});
 
 function EntryBody({
   client,
