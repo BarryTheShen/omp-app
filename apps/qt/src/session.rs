@@ -353,7 +353,7 @@ pub mod qobject {
         #[cxx_name = "readWhole"]
         fn read_whole(self: Pin<&mut Session>, call_id: &QString);
 
-        /// What was asked for whole (a call's id, an entry's) could not be read.
+        /// The chat is open on the server, again too after a lost link: what waited to be read can be.
         #[qsignal]
         #[cxx_name = "chatOpened"]
         fn chat_opened(self: Pin<&mut Session>);
