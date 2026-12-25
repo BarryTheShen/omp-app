@@ -1,5 +1,6 @@
 import type { ThreadId, WorkBriefing, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
 import type { PutAway } from "./put-away";
+import type { QuestionTypes } from "./question-types";
 import type { WorkThreadStore } from "./store";
 
 /** The hour of the day the briefing is written, in the server's own time. */
@@ -44,26 +45,22 @@ export type SetAside = () => Promise<ReadonlySet<WorkThreadId>>;
 
 /**
  * The headers of a thread's questions with no answer yet (the question itself when it has none), oldest first; not the
- * ones the person put away.
+ * ones the person put away. Apart: what they have to do themselves before they can answer (`QuestionTypes`).
  */
 function openQuestions(
   store: WorkThreadStore,
   thread: WorkThreadSummary,
   away: PutAway | undefined,
-): string[] {
-  const headers: string[] = [];
-  for (const entry of store.read(thread.id)?.entries ?? []) {
-    if (entry.type !== "question") continue;
-    const ask = store.askOf(thread.id, entry.id);
-    if (ask === null) continue;
-    for (const question of ask.questions)
-      if (
-        !ask.answers.has(question.id) &&
-        away?.until(thread.id, entry.id, question.id) === undefined
-      )
-        headers.push(question.header ?? question.question);
+  types: QuestionTypes | undefined,
+): { readonly answer: readonly string[]; readonly toDo: readonly string[] } {
+  const answer: string[] = [];
+  const toDo: string[] = [];
+  for (const { ask, question } of store.unansweredOf(thread.id)) {
+    if (away?.until(thread.id, ask, question.id) !== undefined) continue;
+    const list = types?.of(thread.id, ask, question) === "do" ? toDo : answer;
+    list.push(question.header ?? question.question);
   }
-  return headers;
+  return { answer, toDo };
 }
 
 const more = (count: number): string[] =>
@@ -71,9 +68,10 @@ const more = (count: number): string[] =>
 
 /**
  * Writes the day's briefing over every chat's threads, for the dashboard, in tiers, each thread once in its highest:
- * a focus line with the counts; what needs the person (open threads with questions, each question's header); what is
- * in progress (open and moved in the 24 hours before `now`, with its step bar); what was done since yesterday (closed
- * in those hours, titles only); how many open threads have been quiet longer; and the ones whose questions were set
+ * a focus line with the counts; what needs the person (open threads with questions, each question's header), and apart
+ * what they have to do themselves; what is in progress (open and moved in the 24 hours before `now`, with its step bar);
+ * what was done since yesterday (closed in those hours, titles only); how many open threads have been quiet longer; and
+ * the ones whose questions were set
  * aside. Every title links to its thread (`omp-thread:<id>`). Nothing when the day's is written already (a restart after 09:00), so a day has one. Answers
  * it, or null when there was nothing to write.
  */
@@ -83,6 +81,7 @@ export async function writeBriefing(
   titleOf?: ChatTitleOf,
   setAside?: SetAside,
   away?: PutAway,
+  types?: QuestionTypes,
 ): Promise<WorkBriefing | null> {
   /** A thread waits on the person while it is open and holds questions with no answer that they did not put away. */
   const questionsIn = (thread: WorkThreadSummary): number =>
@@ -112,7 +111,9 @@ export async function writeBriefing(
   const going = open.filter(recent);
   const quiet = open.filter((thread) => !recent(thread));
   const done = threads.filter((thread) => thread.state === "closed" && recent(thread));
-  const questions = needs.reduce((sum, thread) => sum + questionsIn(thread), 0);
+  const asked = needs.map((thread) => ({ thread, ...openQuestions(store, thread, away, types) }));
+  const questions = asked.reduce((sum, { answer }) => sum + answer.length, 0);
+  const things = asked.reduce((sum, { toDo }) => sum + toDo.length, 0);
 
   const day = new Intl.DateTimeFormat("en", {
     weekday: "long",
@@ -121,22 +122,27 @@ export async function writeBriefing(
   }).format(now);
   const focus = [
     `${questions} question${questions === 1 ? "" : "s"} for you`,
+    ...(things === 0 ? [] : [`${things} thing${things === 1 ? "" : "s"} to do yourself`]),
     `${going.length} in progress`,
     `${done.length} done since yesterday`,
     `${quiet.length} quiet`,
   ].join(" · ");
   const parts = [`**${day}:** ${focus}.`];
-  if (needs.length > 0)
-    parts.push(
-      [
-        "**Needs you**",
-        ...needs.map((thread) => {
-          const asked = openQuestions(store, thread, away);
-          const what = asked.length > 0 ? asked.join(", ") : `${questionsIn(thread)} question(s)`;
-          return `- ${threadLink(thread)}${chatOf(thread)} — ${what}`;
-        }),
-      ].join("\n"),
-    );
+  for (const [title, of] of [
+    ["Needs you", "answer"],
+    ["To do yourself", "toDo"],
+  ] as const) {
+    const rows = asked.filter((each) => each[of].length > 0);
+    if (rows.length > 0)
+      parts.push(
+        [
+          `**${title}**`,
+          ...rows.map(
+            (each) => `- ${threadLink(each.thread)}${chatOf(each.thread)} — ${each[of].join(", ")}`,
+          ),
+        ].join("\n"),
+      );
+  }
   if (going.length > 0)
     parts.push(
       [
@@ -190,6 +196,7 @@ export interface BriefingSchedule {
   readonly titleOf?: ChatTitleOf;
   readonly setAside?: SetAside;
   readonly away?: PutAway;
+  readonly types?: QuestionTypes;
   /** Told after each briefing is written, so every device reads it. */
   readonly onWritten?: (briefing: WorkBriefing) => void;
   readonly now?: () => number;
@@ -205,8 +212,8 @@ export function startBriefings(schedule: BriefingSchedule): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const run = async (): Promise<void> => {
-    const { store, titleOf, setAside, away } = schedule;
-    const written = await writeBriefing(store, now(), titleOf, setAside, away);
+    const { store, titleOf, setAside, away, types } = schedule;
+    const written = await writeBriefing(store, now(), titleOf, setAside, away, types);
     if (written !== null) schedule.onWritten?.(written);
   };
   const plan = (): void => {

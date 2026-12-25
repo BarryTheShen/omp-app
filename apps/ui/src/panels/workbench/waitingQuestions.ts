@@ -4,11 +4,17 @@
  * says. No DOM: the phone shows them one at a time (`round.ts`).
  */
 import type { AppClient } from "@omp-app/client";
-import { WAITING_WORDS_MAX, type WaitingQuestion, WorkThreadsPort } from "@omp-app/contracts";
-import { useMemo, useSyncExternalStore } from "react";
+import {
+  WAITING_WORDS_MAX,
+  type WaitingQuestion,
+  type WorkThreadQuestionType,
+  WorkThreadsPort,
+} from "@omp-app/contracts";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import { useOpenQuestions } from "../../dashboard/openQuestions";
 import { follow } from "../../follow";
-import { isAway, itemsOf, type RoundItem } from "./round";
+import { sortsQuestions, typeOf, useQuestionTypes } from "./questionTypes";
+import { isAway, itemsOf, threadKey, type WaitingItems } from "./round";
 import type { ThreadChange } from "./threads";
 
 /**
@@ -174,16 +180,27 @@ export function waitingOf(client: AppClient): WaitingList {
   return list;
 }
 
-/** What a round would ask now, in its order; null until it is read, and on a server that cannot say. */
-export function useRoundItems(client: AppClient): readonly RoundItem[] | null {
+/** What waits on the person now, in a round's order; null until it is read, and on a server that cannot say. */
+export function useWaitingItems(client: AppClient): WaitingItems | null {
   const list = waitingOf(client);
   const waiting = useSyncExternalStore(list.subscribe, list.getSnapshot);
   const { chats, problem } = useOpenQuestions(client);
-  return useMemo(
-    () =>
-      waiting === null || (chats === null && problem === null)
-        ? null
-        : itemsOf(chats ?? [], waiting, Date.now()),
-    [waiting, chats, problem],
-  );
+  const types = useQuestionTypes(client);
+  // Without the types every question would be one to answer for a moment.
+  const sorting = types === null && sortsQuestions(client);
+  // An answered question may lose its type a moment before it leaves the list: it stays what it was.
+  const last = useRef(new Map<string, WorkThreadQuestionType>());
+  return useMemo(() => {
+    if (waiting === null || sorting || (chats === null && problem === null)) return null;
+    const typed = (asked: WaitingQuestion): WorkThreadQuestionType | null => {
+      if (types === null) return null;
+      const { thread, ask, question } = asked;
+      const key = threadKey(asked);
+      const now = typeOf(types, { thread, ask, question: question.id });
+      if (now !== null) last.current.set(key, now);
+      // One just asked has none yet.
+      return now ?? last.current.get(key) ?? "decide";
+    };
+    return itemsOf(chats ?? [], waiting, typed, Date.now());
+  }, [waiting, types, sorting, chats, problem]);
 }

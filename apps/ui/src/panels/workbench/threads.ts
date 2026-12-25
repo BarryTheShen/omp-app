@@ -22,6 +22,7 @@ import { slowLink } from "../../slowLink";
 import { followStatusSection } from "../../status/feed";
 import { formBack, postBack, renameKept } from "./kept";
 import { entryOf, isStandIn, messagesOnTheWay, Outbox, threadsOnTheWay } from "./outbox";
+import type { ToAnswer } from "./questionTypes";
 import { isOf, NO_SHARES } from "./shares";
 import { editsOnTheWay, withEdits } from "./threadEdits";
 
@@ -59,21 +60,29 @@ export const litOf = (waiting: boolean, fresh: boolean): Lit =>
 export const litColor = (lit: Lit, quiet: string): string =>
   lit === "waits" ? "text-warn-ink" : lit === "news" ? "text-accent-ink" : quiet;
 
-/** How many of a chat's threads wait on the person. */
-export const waitsIn = (here: string | null, { list, shares }: ListState): number =>
+/** How many of a chat's threads hold something the person can answer (`useToAnswer`). */
+export const waitsIn = (
+  here: string | null,
+  { list, shares }: ListState,
+  toAnswer: ToAnswer,
+): number =>
   here === null
     ? 0
-    : (list?.threads ?? []).filter((thread) => isOf(thread, here, shares) && waitsOnYou(thread))
+    : (list?.threads ?? []).filter((thread) => isOf(thread, here, shares) && toAnswer(thread))
         .length;
 
 /**
  * What of a chat waits on you, as its Workbench counts it everywhere (the side panel's button, the phone's Details):
- * what stops the chat (omp's questions, a plan) and its threads that wait on you.
+ * what stops the chat (omp's questions, a plan) and its threads with something to answer.
  */
-export function useWorkbenchWaiting(chat: ChatController | null, threads: ListState): number {
+export function useWorkbenchWaiting(
+  chat: ChatController | null,
+  threads: ListState,
+  toAnswer: ToAnswer,
+): number {
   const stops = useWaiting(chat);
   const here = chat?.threadId ?? null;
-  return here === null ? 0 : stops + waitsIn(here, threads);
+  return here === null ? 0 : stops + waitsIn(here, threads, toAnswer);
 }
 
 /** The list's tabs, as a repository's issues have them. */

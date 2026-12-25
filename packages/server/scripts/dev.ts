@@ -14,6 +14,7 @@ import {
   streamKey,
   ThreadId,
   WORK_THREAD_ETAS_SECTION,
+  WORK_THREAD_QUESTION_TYPES_SECTION,
   WORK_THREAD_SHARES_SECTION,
   withAppNotice,
 } from "@omp-app/contracts";
@@ -173,6 +174,7 @@ import { carryOverQuestions } from "../src/threads/carry-over";
 import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
 import { backMessage, PutAway } from "../src/threads/put-away";
+import { QuestionTypes } from "../src/threads/question-types";
 import { SharedThreads } from "../src/threads/shared";
 import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall } from "../src/todos/agent";
@@ -567,6 +569,7 @@ export async function createCompositionServer(
   const threadEtas = await ThreadEtas.open(workThreadStore);
   const sharedThreads = await SharedThreads.open(workThreadStore);
   const putAway = await PutAway.open(workThreadStore);
+  const questionTypes = await QuestionTypes.open(workThreadStore, putAway);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
@@ -659,7 +662,13 @@ export async function createCompositionServer(
           workThreadStore,
           { ...chat, title: await chatTitle(chat.threadId) },
           call,
-          { relay: threadRelay, call: id, etas: threadEtas, shared: sharedThreads },
+          {
+            relay: threadRelay,
+            call: id,
+            etas: threadEtas,
+            shared: sharedThreads,
+            types: questionTypes,
+          },
         ),
     },
     leaseProbe,
@@ -1080,6 +1089,12 @@ export async function createCompositionServer(
         watch: (_threadId, changed) => sharedThreads.subscribe(changed),
       },
       {
+        name: WORK_THREAD_QUESTION_TYPES_SECTION,
+        scope: "threads",
+        read: async () => questionTypes.all(),
+        watch: (_threadId, changed) => questionTypes.subscribe(changed),
+      },
+      {
         // When the providers' sign-ins end, for the chats on them and Settings. omp's file is read again now and then:
         // a sign-in in one chat takes the warning out of all the others.
         name: SIGN_INS_SECTION,
@@ -1169,6 +1184,7 @@ export async function createCompositionServer(
     store: workThreadStore,
     etas: threadEtas,
     away: putAway,
+    types: questionTypes,
     shared: sharedThreads,
     publish,
     titleOf: chatTitle,
@@ -1198,6 +1214,7 @@ export async function createCompositionServer(
     titleOf: chatTitle,
     setAside: () => workThreads.setAside(),
     away: putAway,
+    types: questionTypes,
     onWritten: () => workThreads.refreshed(),
     onProblem: (problem) => logger.warn("threads.briefing_failed", { problem }),
   });
@@ -1521,6 +1538,7 @@ export async function createCompositionServer(
           stopLateThreads();
           threadEtas.close();
           sharedThreads.close();
+          questionTypes.close();
           putAway.close();
           signInReminders.stop();
           workThreads.stop();

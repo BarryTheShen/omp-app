@@ -15,6 +15,7 @@ import {
   type WorkThreadEntry,
   type WorkThreadImageUpload,
   type WorkThreadQuestion,
+  type WorkThreadQuestionType,
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
@@ -37,6 +38,11 @@ import {
 } from "../../ui/src/panels/workbench/keptForms";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
+import {
+  setQuestionType,
+  typeOf,
+  useQuestionTypes,
+} from "../../ui/src/panels/workbench/questionTypes";
 import { hereOf } from "../../ui/src/panels/workbench/shares";
 import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import {
@@ -67,6 +73,7 @@ import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { useSharedWith } from "./ThreadChats";
 import { LinkLine, ThreadHead } from "./ThreadHead";
+import { TypeMark } from "./TypeMark";
 import { colors } from "./theme";
 import { KnownThreadsContext, linkPieces } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
@@ -661,6 +668,7 @@ function AskQuestions({
   const waits = ask.questions.some((question) => answered(question) === null);
   const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
   const [kept, keep, forget] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const types = useQuestionTypes(client);
   const shown = useRef(key);
   shown.current = key;
   /** One question's answer is with the server: what was kept of it goes. */
@@ -689,6 +697,7 @@ function AskQuestions({
       threadId={threadId}
       ask={ask}
       question={question}
+      type={typeOf(types, { thread: threadId, ask: ask.id, question: question.id })}
       answered={answered(question)}
       draft={kept[question.id] ?? null}
       onDraft={(draft) => keep({ ...kept, [question.id]: draft })}
@@ -703,6 +712,7 @@ function QuestionView({
   threadId,
   ask,
   question,
+  type,
   answered,
   draft,
   onDraft,
@@ -712,6 +722,8 @@ function QuestionView({
   threadId: WorkThreadSummary["id"];
   ask: QuestionEntry;
   question: WorkThreadQuestion;
+  /** What it needs of the person; null where nobody sorts them, and for one put away. */
+  type: WorkThreadQuestionType | null;
   answered: WorkThreadAnswer | null;
   /** What was picked and written so far; null while nothing was, and the recommended choice stands. */
   draft: Draft | null;
@@ -780,7 +792,28 @@ function QuestionView({
 
   return (
     <View style={styles.question}>
-      {question.header === undefined ? null : <Text style={styles.meta}>{question.header}</Text>}
+      {question.header === undefined && type === null ? null : (
+        <View style={styles.questionHead}>
+          {question.header === undefined ? null : (
+            <Text style={[styles.meta, styles.header]}>{question.header}</Text>
+          )}
+          {type === null ? null : (
+            <TypeMark
+              type={type}
+              onPick={(next) => {
+                setProblem(null);
+                setQuestionType(
+                  client,
+                  { thread: threadId, ask: ask.id, question: question.id },
+                  next,
+                ).catch((error: unknown) =>
+                  setProblem(error instanceof Error ? error.message : String(error)),
+                );
+              }}
+            />
+          )}
+        </View>
+      )}
       {question.context === undefined ? null : <Md text={question.context} selectable />}
       <Text style={styles.questionText}>{question.question}</Text>
       {question.options.map((option, at) =>
@@ -889,6 +922,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   questionText: { color: colors.text, fontSize: 16, fontWeight: "600" },
+  questionHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  header: { flexShrink: 1 },
   away: {
     flexDirection: "row",
     alignSelf: "center",

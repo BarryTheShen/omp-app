@@ -36,6 +36,7 @@ import { lastSection, type OpenSettings, partPage } from "./settings/place";
 import { SettingsColumns } from "./settings/SettingsColumns";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
+import { ToDoScreen } from "./ToDoScreen";
 import { clockStyle, colors } from "./theme";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
@@ -53,8 +54,10 @@ export type Screens = {
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
   Dashboard: DrawerOpened;
-  /** Every question that waits, one at a time, over everything. */
-  Questions: undefined;
+  /** Every question that waits, one at a time, over everything; `toDo`: those to do yourself, from this one on. */
+  Questions: { readonly toDo?: string } | undefined;
+  /** What the person has to do themselves, in a list. */
+  ToDo: undefined;
   /** `open`: the page at the right in a wide window, where none of those below is a screen of its own (`place.ts`). */
   Settings: { readonly open?: OpenSettings; readonly fromDrawer?: true } | undefined;
   SettingsTab: { readonly tabId: string; readonly title: string; readonly fromDrawer?: true };
@@ -276,6 +279,7 @@ export const Pages = memo(function Pages({
                 })
               }
               onAnswer={() => navigation.navigate("Questions")}
+              onToDo={() => navigation.navigate("ToDo")}
             />
           </Page>
         )}
@@ -284,17 +288,39 @@ export const Pages = memo(function Pages({
         name="Questions"
         options={{ headerShown: false, presentation: "fullScreenModal" }}
       >
-        {({ navigation }) => (
+        {({ route, navigation }) => (
           <PanePlaceContext.Provider value={null}>
             <QuestionRound
               client={client}
+              toDo={route.params?.toDo}
               onClose={() => navigation.goBack()}
+              onToDo={() => {
+                navigation.goBack();
+                navigation.navigate("ToDo");
+              }}
               onOpenChat={(threadId) => {
                 onOpenChat(threadId);
                 navigation.popToTop();
               }}
             />
           </PanePlaceContext.Provider>
+        )}
+      </Stack.Screen>
+      <Stack.Screen
+        name="ToDo"
+        options={{
+          title: "To do yourself",
+          headerBackTitle: "Dashboard",
+          fullScreenGestureEnabled: true,
+        }}
+      >
+        {({ navigation }) => (
+          <Page>
+            <ToDoScreen
+              client={client}
+              onOpen={(toDo) => navigation.navigate("Questions", { toDo })}
+            />
+          </Page>
         )}
       </Stack.Screen>
       <Stack.Screen

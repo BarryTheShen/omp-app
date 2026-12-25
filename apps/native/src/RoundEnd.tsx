@@ -15,14 +15,25 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { endWords, type Round } from "../../ui/src/panels/workbench/round";
+import { endWords, type Round, thingsToDo } from "../../ui/src/panels/workbench/round";
 import { Icon } from "./chrome";
 import { CONFETTI_S, confetti, type Piece, pieceAt } from "./confetti";
 import { colors } from "./theme";
 
 const WARM = ["#ffb35c", "#ff8a65", "#ffd76a"];
 
-export function RoundEnd({ round, onDone }: { round: Round; onDone: () => void }) {
+export function RoundEnd({
+  round,
+  toDo,
+  onToDo,
+  onDone,
+}: {
+  round: Round;
+  /** How many things the person has to do themselves are left. */
+  toDo: number;
+  onToDo: () => void;
+  onDone: () => void;
+}) {
   const { cheer, title, line, away } = endWords(round);
   const ring = useSharedValue(0);
   useEffect(() => {
@@ -57,6 +68,17 @@ export function RoundEnd({ round, onDone }: { round: Round; onDone: () => void }
           </Animated.Text>
         )}
       </View>
+      {toDo === 0 ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={thingsToDo(toDo)}
+          onPress={onToDo}
+          style={({ pressed }) => [styles.toDo, pressed && styles.pressed]}
+        >
+          <Text style={styles.toDoText}>{thingsToDo(toDo)}</Text>
+          <Icon name="chevron.right" size={12} color={colors.muted} />
+        </Pressable>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Done"
@@ -148,6 +170,17 @@ const styles = StyleSheet.create({
   titleQuiet: { fontSize: 28, fontWeight: "700" },
   line: { color: colors.text, fontSize: 18, lineHeight: 25, textAlign: "center" },
   away: { color: colors.muted, fontSize: 16, lineHeight: 22, textAlign: "center" },
+  toDo: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 56,
+    marginBottom: 10,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+  },
+  toDoText: { color: colors.text, fontSize: 17, fontWeight: "500" },
   done: {
     minHeight: 56,
     borderRadius: 16,

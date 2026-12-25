@@ -8,12 +8,14 @@ import {
   type TaskTarget,
   ThreadId,
   type WaitingQuestions,
+  type WorkThreadGlance,
   WorkThreadId,
   type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { PutAway } from "../../threads/put-away";
+import { QuestionTypes } from "../../threads/question-types";
 import { SET_ASIDE_MS } from "../../threads/set-aside";
 import { WorkThreadStore } from "../../threads/store";
 import { createWorkThreadsRuntime, GLANCE_CLIENT, recentOf } from "./work-threads";
@@ -50,6 +52,8 @@ async function setup(
     root?: string;
     /** Questions can be put away. */
     away?: boolean;
+    /** And have a type. */
+    typed?: boolean;
   } = {},
 ) {
   await Bun.write(join(DATA, ".keep"), "");
@@ -69,9 +73,11 @@ async function setup(
   };
   const events: unknown[] = [];
   const away = options.away === true ? await PutAway.open(store, options.now) : undefined;
+  const types = options.typed === true ? await QuestionTypes.open(store, away) : undefined;
   const runtime = createWorkThreadsRuntime({
     store,
     ...(away === undefined ? {} : { away }),
+    ...(types === undefined ? {} : { types }),
     publish: (_stream, payload) => events.push(payload),
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -95,8 +101,45 @@ async function setup(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
   const { hook, refreshed, setAside, cameBack } = runtime;
-  return { root, store, sent, events, call, hook, refreshed, setAside, cameBack };
+  return { root, store, types, sent, events, call, hook, refreshed, setAside, cameBack };
 }
+
+test("the person moves a question to what they do themselves: the widget asks and counts the others, the app has them all", async () => {
+  const { call, store, types } = await setup({ away: true, typed: true });
+  const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+  const { id } = await store.open({ title: "Plan", kind: "task", text: "", owner: CHAT }, by);
+  const questions = ["one", "two", "three"].map((one) => ({
+    id: one,
+    question: `${one}?`,
+    options: [],
+    multi: false,
+  }));
+  const { entry } = await store.post(id, { type: "question", questions }, by);
+  const move = (questionId: string) =>
+    call<WorkThreadSummary>("setQuestionType", { id, ask: entry.id, questionId, type: "do" });
+  expect((await move("one")).unanswered).toBe(3);
+  await move("two");
+  await expect(move("four")).rejects.toThrow("has no such question");
+  expect(types?.all()).toEqual({ [id]: { "e2/one": "do", "e2/two": "do", "e2/three": "tell" } });
+  // Put away, it does not wait: it is not taken off twice.
+  let told = 0;
+  types?.subscribe(() => {
+    told += 1;
+  });
+  const until = Date.now() + 60_000;
+  await call("putAway", { id, ask: entry.id, questionId: "two", until });
+  expect(told).toBe(1);
+  expect(types?.all()).toEqual({ [id]: { "e2/one": "do", "e2/three": "tell" } });
+
+  const glance = await call<WorkThreadGlance>("glance", {});
+  expect(glance.list.threads.map((thread) => thread.unanswered)).toEqual([1]);
+  expect(
+    glance.reads[id]?.entries.flatMap((each) =>
+      each.type === "question" ? each.questions.map((question) => question.id) : [],
+    ),
+  ).toEqual(["three"]);
+  expect((await call<WorkThreadList>("list", {})).threads[0]?.unanswered).toBe(2);
+});
 
 describe("a page's start list (closed: recent)", () => {
   const DAY = 24 * 60 * 60 * 1000;

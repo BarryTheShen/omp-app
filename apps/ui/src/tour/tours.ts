@@ -5465,11 +5465,40 @@ const OMP_19_8_14_TOUR: Tour = {
   ],
 };
 
+/** Each question says what it needs of the person (2026-12-25). */
+const QUESTION_TYPES_TOUR: Tour = {
+  id: "question-types",
+  title: "Questions sorted by what they need of you",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("dashboard-button"),
+      title: "What waits for you",
+      text: "The number counts what you can answer. What you have to do yourself first is not in it. Open the dashboard with {dashboard}.",
+      action: { kind: "appears", selector: DASHBOARD },
+    },
+    {
+      target: `${DASHBOARD} [aria-label="Questions in threads"]`,
+      title: "Decide, Tell, Do yourself",
+      text: "Every question your chats ask, by what it needs: a choice, something only you know, or something you have to do first. Click one to open it in its thread; click its label to say that it needs something else. The iPhone asks the first two one by one and keeps the third in a list of its own.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-question-types",
+    when: "2026-12-25T19:50:00Z",
+    summary:
+      "Every question your chats ask says what it needs of you: Decide, Tell or Do yourself. What you have to do yourself is no longer counted, nor asked one by one on the iPhone; it has a list of its own.",
+    tours: [QUESTION_TYPES_TOUR],
+  },
   {
     id: "2026-12-25-omp-19-8-14",
     when: "2026-12-25T14:21:41Z",

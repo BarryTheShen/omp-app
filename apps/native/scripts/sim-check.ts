@@ -12,7 +12,16 @@ import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { type Line, reportsTold, startLine, type Wait, waitsTold, waitTable } from "./over-line";
+import {
+  type Line,
+  limitOf,
+  reportsTold,
+  startLine,
+  stoodStill,
+  type Wait,
+  waitsTold,
+  waitTable,
+} from "./over-line";
 import { pictureOf, plainPng, type Rgb, shareOf } from "./picture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
@@ -917,6 +926,7 @@ await step(
       questions: [
         {
           id: "way",
+          type: "decide",
           question: "Which way?",
           options: [{ label: "Left" }, { label: "Right" }],
           multi: false,
@@ -994,12 +1004,13 @@ await step(
 );
 
 await step(
-  "Workbench: every question that waits, one at a time: picked, written, skipped, put away, and the end",
+  "Workbench: every question that waits, one at a time: picked, written, skipped, put away, and the end; what is to do yourself apart, until it is said to need something else",
   async () => {
     const title = "One at a time";
     const id = await threadThatAsks(title, [
       {
         id: "way",
+        type: "decide",
         question: "Which way first?",
         context:
           "Both ways lead to the same place. **Left** is shorter and has the steps; **right** goes around and is flat.",
@@ -1012,15 +1023,31 @@ await step(
       },
       {
         id: "which",
+        type: "decide",
         question: "Which of them?",
         options: [{ label: "One" }, { label: "Two" }, { label: "Three" }],
         multi: true,
       },
-      { id: "name", question: "What should it be called?", options: [], multi: false },
+      {
+        id: "name",
+        type: "tell",
+        question: "What should it be called?",
+        options: [],
+        multi: false,
+      },
       {
         id: "ship",
+        type: "decide",
         question: "Ship it today?",
         options: [{ label: "Yes" }, { label: "No" }],
+        multi: false,
+      },
+      {
+        id: "ring",
+        type: "do",
+        question: "Does it ring on your own phone?",
+        context: "Open the app, lock the phone and wait for a minute.",
+        options: [{ label: "It rings" }, { label: "It does not" }],
         multi: false,
       },
     ]);
@@ -1047,9 +1074,11 @@ await step(
       throw new Error(
         `${hung}the thread does not hold ${wrong.join(", ")}: ${JSON.stringify(got)}`,
       );
-    const [away, ...others] = await waitingIn(title);
-    if (away?.question.id !== "ship" || others.length > 0 || !((away.until ?? 0) > Date.now()))
-      throw new Error(`${hung}waiting: ${JSON.stringify([away, ...others])}`);
+    const waiting = await waitingIn(title);
+    const away = waiting.find((each) => each.question.id === "ship");
+    const others = waiting.filter((each) => each !== away).map((each) => each.question.id);
+    if (away === undefined || others.join() !== "ring" || !((away.until ?? 0) > Date.now()))
+      throw new Error(`${hung}waiting: ${JSON.stringify(waiting)}`);
     return `${hung}put away until ${new Date(away.until ?? 0).toISOString()}`;
   },
 );
@@ -1195,6 +1224,7 @@ await step(
       const id = await threadThatAsks(title, [
         {
           id: "when",
+          type: "decide",
           question: "When should it go out?",
           context:
             "Both parts are ready. The second one still waits for its test over a slow line.",
@@ -1702,6 +1732,8 @@ const lineName = process.env.SIM_LINE ?? "evening";
 let line: Line | undefined;
 /** What the app waited for as each place was opened the first time, and once more. */
 const waited: [Wait[], Wait[]] = [[], []];
+/** A server that stands still for longer than this has a Mac out of breath under it. */
+const BREATHLESS_MS = 3_000;
 
 /**
  * What the server itself takes, the line has no part in: omp's start for each chat (17 s on a busy build Mac) and omp's
@@ -1737,6 +1769,7 @@ for (const [round, times] of (["the first time", "once more"] as const).entries(
     ["line-settings", "the settings' pages"],
   ] as const)
     await step(`Line: ${what}, ${times}`, async () => {
+      const began = Date.now();
       const [waits, reports] = [waitsTold(dirs.logs).length, reportsTold(dirs.logs)];
       const hung = flow(name, { ROUND: String(round + 1) });
       // The flow's last step puts the app away, and it tells its waits then. Without them a long wait would read as none.
@@ -1746,9 +1779,18 @@ for (const [round, times] of (["the first time", "once more"] as const).entries(
       }
       await sleep(3_000);
       const these = waitsTold(dirs.logs).slice(waits);
-      waited[round as 0 | 1].push(...these);
+      const still = stoodStill(dirs.logs, began);
+      const counted =
+        still < BREATHLESS_MS ? these : these.filter(({ name, ms }) => ms <= limitOf(name, round));
+      waited[round as 0 | 1].push(...counted);
       const longest = these.toSorted((one, other) => other.ms - one.ms)[0];
-      return `${hung}${these.length} waits${longest === undefined ? "" : `, the longest ${longest.name}, ${longest.ms} ms`}`;
+      return [
+        `${hung}${these.length} waits`,
+        ...(longest === undefined ? [] : [`the longest ${longest.name}, ${longest.ms} ms`]),
+        ...(counted.length === these.length
+          ? []
+          : [`${these.length - counted.length} left out: the server stood still for ${still} ms`]),
+      ].join(", ");
     });
 
 await step("Line: nothing was waited for longer than it may take on this line", async () => {

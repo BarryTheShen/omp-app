@@ -52,6 +52,16 @@ interface FormQuestion {
   readonly checked?: number;
 }
 
+/**
+ * The specs of a release from before question types ask in a thread without one: `FAKE_ASK_TYPE` says it for them, as a
+ * model that read the tool's description would.
+ */
+function withAskType(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  const type = process.env.FAKE_ASK_TYPE;
+  if (tool !== "thread_ask" || type === undefined || !Array.isArray(args.questions)) return args;
+  return { ...args, questions: args.questions.map((question: object) => ({ type, ...question })) };
+}
+
 /** omp's `ask` takes one HTML form (omp 18.18.3): a fieldset per question, each option's label its value. */
 function askForm(questions: readonly FormQuestion[]): { readonly html: string } {
   const fieldset = (question: FormQuestion): string => {
@@ -742,7 +752,7 @@ function reply(request: Request): Reply {
   if (toolProbe?.[1] !== undefined && toolProbe[2] !== undefined) {
     return {
       tool: toolProbe[1],
-      args: JSON.parse(toolProbe[2]) as Record<string, unknown>,
+      args: withAskType(toolProbe[1], JSON.parse(toolProbe[2]) as Record<string, unknown>),
       id: `call_${toolProbe[1]}_${messages.length}`,
     };
   }

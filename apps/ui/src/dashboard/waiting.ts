@@ -8,7 +8,8 @@ import {
 import { isOmpQuestion } from "@omp-app/contracts/chat-host";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { follow } from "../follow";
-import { sharedListOf, waitsOnYou } from "../panels/workbench/threads";
+import { useToAnswer } from "../panels/workbench/questionTypes";
+import { sharedListOf } from "../panels/workbench/threads";
 
 /** Today as `YYYY-MM-DD`, in this device's own time. */
 function today(now: Date = new Date()): string {
@@ -31,18 +32,20 @@ export function dueIn(board: TodoBoard, on: string = today()): number {
 }
 
 /**
- * What waits for you on the dashboard (D7): omp's questions that stop a chat, Workbench's threads that wait on you, and
- * the to-dos due today or before, kept current from the server's events; read again each hour, so a day that turns
- * counts the next day's. An older server has none.
+ * What waits for you on the dashboard (D7): omp's questions that stop a chat, Workbench's threads with something to
+ * answer (not those that only wait for something you have to do yourself), and the to-dos due today or before, kept
+ * current from the server's events; read again each hour, so a day that turns counts the next day's. An older server has
+ * none.
  */
 export function useDashboardWaiting(client: AppClient): number {
   const [questions, setQuestions] = useState(0);
   const [due, setDue] = useState(0);
   // Only their number is followed: the list is new with each thing any agent writes in any thread.
   const shared = sharedListOf(client);
+  const toAnswer = useToAnswer(client);
   const threads = useSyncExternalStore(
     shared.subscribe,
-    () => shared.getSnapshot().list?.threads.filter(waitsOnYou).length ?? 0,
+    () => shared.getSnapshot().list?.threads.filter(toAnswer).length ?? 0,
   );
   useEffect(() => {
     let active = true;

@@ -67,6 +67,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "image",
     "waiting",
     "putAway",
+    "setQuestionType",
     "answer",
     "setState",
     "setKind",

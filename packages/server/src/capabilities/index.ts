@@ -83,6 +83,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.threads-waiting",
   /** `A0.threads.share`: a thread stands in the Workbench of several chats (`WorkThreadShares`). */
   "host.threads-shared",
+  /** Each question a thread waits with has a type (`WorkThreadQuestionTypes`), and the person can change it. */
+  "host.question-types",
   /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
   "host.threads-since",
   /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */
