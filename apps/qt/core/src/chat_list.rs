@@ -65,6 +65,8 @@ pub struct ChatList {
     pin_revision: Option<String>,
     /// The pins on their way to the server.
     presses: Arc<Mutex<Pressed<bool>>>,
+    /// The chats being deleted: they have no row.
+    leaving: Arc<Mutex<Pressed<()>>>,
     on_server: Vec<Running>,
     /// Where `listSessions`' first page ended: a search reads the older chats from there.
     first_cursor: Option<String>,
@@ -328,6 +330,10 @@ impl ChatList {
         Arc::clone(&self.presses)
     }
 
+    pub fn leaving(&self) -> Arc<Mutex<Pressed<()>>> {
+        Arc::clone(&self.leaving)
+    }
+
     /// `sessionPinStore.set`'s answer for `id`.
     pub fn pinned(&mut self, id: &str, result: &Value) {
         if result["pinned"] == true {
@@ -457,6 +463,7 @@ impl ChatList {
     pub fn sections(&self) -> Value {
         // A running chat writes nothing while a reply streams, so a chat that is not running could pass it in the
         // server's order: running chats first, each part in that order.
+        let leaving: HashSet<String> = self.leaving.lock().unwrap().now().iter().map(|press| press.on.clone()).collect();
         let shown: Vec<&Saved> = self
             .saved
             .iter()
@@ -464,6 +471,7 @@ impl ChatList {
             .chain(self.saved.iter().filter(|saved| !self.running.contains(&saved.id)))
             // (One just unpinned is among the older chats again.)
             .chain(self.pinned_older.iter().filter(|saved| self.is_pinned(&saved.id)))
+            .filter(|saved| !leaving.contains(&saved.id))
             .collect();
         let needs: Vec<Value> = shown.iter().filter(|saved| self.waiting(&saved.id)).map(|saved| self.saved_row(saved)).collect();
         let pinned: Vec<Value> = shown
@@ -488,7 +496,7 @@ impl ChatList {
             .filter(|saved| !self.is_pinned(&saved.id) && !self.waiting(&saved.id))
             .map(|saved| self.saved_row(saved));
         // Marked: the sidebar shows them only for its own search, the palette for its words (`chatlist.mjs`).
-        let older = self.older.iter().filter(|older| !listed.contains(older.id.as_str())).map(|older| {
+        let older = self.older.iter().filter(|older| !listed.contains(older.id.as_str()) && !leaving.contains(&older.id)).map(|older| {
             let mut row = self.saved_row(older);
             row["older"] = json!(true);
             row

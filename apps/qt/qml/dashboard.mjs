@@ -168,30 +168,25 @@ export function withEdited(items, opened) {
     : items.concat([opened]);
 }
 
-/** The list as it is with the changes on their way to the server (`session.todoEdits`), made as the server makes them. */
-export function withTodoEdits(items, edits) {
-  let shown = items;
-  for (const { on, makes } of edits) {
-    const item = shown.find((one) => one.id === on);
-    if (item === undefined) continue;
-    if (makes.fields !== undefined) {
-      const { state } = makes.fields;
-      // The day it was done counts from the press, as the server counts it from its answer.
-      const doneAt = state === undefined ? item.doneAt : state === "done" ? Date.now() : null;
-      const next = Object.assign({}, item, makes.fields, { doneAt });
-      shown = shown.map((one) => (one === item ? next : one));
-      continue;
-    }
-    const rest = shown.filter((one) => one !== item);
-    const at =
-      makes.gone || makes.before === null ? -1 : rest.findIndex((one) => one.id === makes.before);
-    shown = makes.gone
-      ? rest
-      : at === -1
-        ? rest.concat([item])
-        : rest.slice(0, at).concat([item], rest.slice(at));
-  }
-  return shown;
+/** A to-do with its changed fields. The day it was done counts from the press, as the server counts it from its answer. */
+export function changedTodo(item, fields) {
+  const { state } = fields;
+  const doneAt = state === undefined ? item.doneAt : state === "done" ? Date.now() : null;
+  return Object.assign({}, item, fields, { doneAt });
+}
+
+/**
+ * The running chats, each with `words` for what it does and with the pause pressed on it. Continued, whether it then works or
+ * is idle is the server's to say.
+ */
+export function heldNow(chats, presses) {
+  return chats.map((chat) => {
+    const as = presses.filter(({ on }) => on === chat.threadId).pop()?.makes.state;
+    if (as === "working" && chat.state === "paused")
+      return Object.assign({}, chat, { state: as, words: "Continuing\u2026" });
+    const state = as === "paused" ? as : chat.state;
+    return Object.assign({}, chat, { state, words: STATE_WORDS[state] || state });
+  });
 }
 
 /** The items shown, list by list in the board's order, as the web's list has them; a list with none to show is left out. */

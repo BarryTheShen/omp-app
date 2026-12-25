@@ -33,10 +33,10 @@ QtObject {
     function forChat(port, method, args, then, fail) {
         send(true, port, method, args, then, fail)
     }
-    /** A change to a to-do, shown at once (`session.todoEdits`); `then` is given the list with it. */
-    function editTodo(method, args, then, fail) {
+    /** A change that shows from the press on (`session.press` says what `change` has, `pressed.mjs` shows it). */
+    function press(change, then, fail) {
         const tag = ask(then, fail)
-        if (tag !== "") session.editTodo(tag, method, JSON.stringify(args))
+        if (tag !== "") session.press(tag, JSON.stringify(change))
     }
     function send(chat, port, method, args, then, fail) {
         const tag = ask(then, fail)

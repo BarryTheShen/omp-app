@@ -215,6 +215,26 @@ fn written(id: &str, minute: u32) -> Value {
 }
 
 #[test]
+fn a_chat_being_deleted_has_no_row_wherever_it_stands() {
+    let mut chats = ChatList::new(FOLDER);
+    let page = json!({ "sessions": [written("a", 9), written("b", 8)], "pinned": [written("old", 1)], "nextCursor": "a.1.x.b" });
+    chats.read_sessions(&page);
+    chats.read_pins(&json!({ "pins": [{ "sessionId": "old" }], "revision": "r1" }));
+    chats.set_searching(true);
+    chats.add_older(&json!({ "sessions": [written("older", 2)] }));
+    let leaving = chats.leaving();
+    for id in ["b", "old", "older"] {
+        leaving.lock().unwrap().press(id, (), id);
+    }
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["a"]))]);
+    // The list read again while the server still has them.
+    chats.read_sessions(&page);
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["a"]))]);
+    // Its file is still known: it is what is deleted.
+    assert!(chats.saved_file("b").is_some());
+}
+
+#[test]
 fn a_pinned_chat_older_than_the_page_stands_in_pinned_and_can_be_opened_renamed_and_deleted() {
     let mut chats = ChatList::new(FOLDER);
     chats.read_sessions(&json!({ "sessions": [written("a", 9), written("b", 8)], "pinned": [written("old", 1)], "nextCursor": "a.1.x.b" }));

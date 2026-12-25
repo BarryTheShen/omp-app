@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "dashboard.mjs" as D
+import "pressed.mjs" as Pressed
 import "mdblocks.mjs" as Md
 
 // Dashboard: overview, chats, questions, tasks, to-dos and usage, read from the same server ports as the web page.
@@ -23,9 +24,9 @@ Item {
     /** The to-do list as the server had it, and with what was pressed since. */
     property var boardRead: null
     readonly property var board: {
-        const edits = JSON.parse(session.todoEdits || "[]")
-        return boardRead === null || edits.length === 0 ? boardRead
-            : Object.assign({}, boardRead, { items: D.withTodoEdits(boardRead.items, edits) })
+        const presses = Pressed.pressesOf(session.presses, "todos")
+        return boardRead === null || presses.length === 0 ? boardRead
+            : Object.assign({}, boardRead, { items: Pressed.pressedItems(boardRead.items, presses, D.changedTodo) })
     }
     property var todoMirror: null
     property bool mirrorOpen: false
@@ -52,14 +53,26 @@ Item {
     readonly property bool taskToNew: editedTask !== null ? editedTask.target.kind === "new" : taskTarget.startsWith("new:")
     /** Where the notice being edited came from; "" for the person's own message. */
     property string taskNotice: ""
-    readonly property var doneTasks: tasks === null ? [] : tasks.tasks.filter((task) => task.state !== "waiting")
-    readonly property var waitingTasks: tasks === null ? [] : tasks.tasks.filter((task) => task.state === "waiting")
-    function moveTask(id, before) {
-        calls.call("A0.tasks", "move", { id: id, before: before }, () => dashboard.done(), (words) => dashboard.problem = words)
+    /** The queue with what was pressed since. */
+    readonly property var queue: tasks === null ? [] : Pressed.pressedItems(tasks.tasks, Pressed.pressesOf(session.presses, "tasks"))
+    readonly property var doneTasks: queue.filter((task) => task.state !== "waiting")
+    readonly property var waitingTasks: queue.filter((task) => task.state === "waiting")
+    /** In their order: a place is named by a task that may have moved just before. */
+    function pressTask(id, makes, step) {
+        taskPressedAt = Date.now()
+        calls.press({ kind: "tasks", on: id, makes: makes, steps: [step], read: ["A0.tasks", "list", {}], inOrder: true }, (listed) => {
+            if (listed !== null) dashboard.tasks = listed
+            dashboard.done()
+        }, (words) => dashboard.problem = words)
     }
+    function moveTask(id, before) { pressTask(id, { before: before }, ["A0.tasks", "move", { id: id, before: before }]) }
+    function sendTask(id) { pressTask(id, { fields: { when: { kind: "free" }, after: null } }, ["A0.tasks", "sendNow", { id: id }]) }
     function removeTask(id) {
-        calls.call("A0.tasks", "remove", { id: id }, () => dashboard.done(), (words) => dashboard.problem = words)
+        // The task below moves up at the press, under the pointer.
+        if (Date.now() - taskPressedAt < Pressed.DOUBLE_MS) return
+        pressTask(id, { gone: true }, ["A0.tasks", "remove", { id: id }])
     }
+    property real taskPressedAt: 0
     property bool doneOpen: false
     property string taskProblem: ""
     property bool taskSaving: false
@@ -202,7 +215,11 @@ Item {
     function notHeldSo(words) { heldFailure = D.problemWords(words, D.HELD_LATER, "change that") }
     /** A change to a to-do on its way: `could` begins the words for one that is refused. */
     function editTodoNow(method, args, could) {
-        calls.editTodo(method, args, (list) => {
+        const fields = Object.assign({}, args)
+        delete fields.id
+        const makes = method === "remove" ? { gone: true } : method === "move" ? { before: args.before } : { fields: fields }
+        // In their order: a place is named by an item that may have moved just before.
+        calls.press({ kind: "todos", on: args.id, makes: makes, steps: [["A0.todos", method, args]], read: ["A0.todos", "list", {}], inOrder: true }, (list) => {
             if (list !== null) boardRead = list
             done()
         }, (words) => problem = could + words)
@@ -252,16 +269,22 @@ Item {
     // connection's, counted by the server, so a tab of it stays open), the request, and let go after. The port has no
     // pause of its own: a call of `A0.chatSession.pause` was refused (live test, round 6).
     function hold(threadId, method) {
-        const ask = method === "pause" ? "pause it" : "continue it"
-        const failed = (words) => dashboard.problem = "Could not " + ask + ": " + words
+        // Pause turns into Continue at the press.
+        if (Date.now() - heldAt < Pressed.DOUBLE_MS) return
+        heldAt = Date.now()
         dashboard.problem = ""
-        calls.call("A0.chatSession", "open", { threadId: threadId }, () => {
-            const release = (then) => calls.call("A0.chatSession", "close", { threadId: threadId }, then, then)
-            calls.call("A0.chatSession", "request", { threadId: threadId, method: method, params: {} },
-                () => release(() => dashboard.read()),
-                (words) => release(() => failed(words)))
-        }, failed)
+        calls.press({
+            kind: "holds", on: threadId, makes: { state: method === "pause" ? "paused" : "working" },
+            steps: [["A0.chatSession", "open", { threadId: threadId }], ["A0.chatSession", "request", { threadId: threadId, method: method, params: {} }]],
+            last: ["A0.chatSession", "close", { threadId: threadId }],
+            read: ["A0.runningChats", "list", {}]
+        }, (listed) => {
+            if (listed !== null) dashboard.running = listed.chats
+        }, (words) => dashboard.problem = "Could not " + (method === "pause" ? "pause it" : "continue it") + ": " + words)
     }
+    property real heldAt: 0
+    /** The running chats with the pauses pressed since. */
+    readonly property var runningNow: D.heldNow(running, Pressed.pressesOf(session.presses, "holds"))
 
     /** The questions omp asks that are answered here; the others need their chat. */
     function askedHere(request) { return ["ui.ask", "ui.form", "ui.confirm", "ui.select"].includes(request.method) }
@@ -862,7 +885,7 @@ Item {
                     Label { visible: !dashboard.runningReady; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: running chats"; screen: "dashboard"; waiting: !dashboard.runningReady } }
                     Label { visible: dashboard.runningReady && dashboard.running.length === 0; text: "No chat is running now."; color: Theme.t3; font.pixelSize: Theme.body }
                     KeyedRepeater {
-                        items: dashboard.running
+                        items: dashboard.runningNow
                         keyOf: (item) => item.threadId
                         delegate: ColumnLayout {
                             required property string json
@@ -876,7 +899,7 @@ Item {
                                 Layout.bottomMargin: 8
                                 spacing: 12
                                 Accessible.role: Accessible.ListItem
-                                Accessible.name: (modelData.title || "New chat") + ", " + (D.STATE_WORDS[modelData.state] || modelData.state)
+                                Accessible.name: (modelData.title || "New chat") + ", " + modelData.words
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
@@ -894,7 +917,7 @@ Item {
                                     Label {
                                         Layout.fillWidth: true
                                         leftPadding: 16
-                                        text: (D.STATE_WORDS[modelData.state] || modelData.state)
+                                        text: modelData.words
                                               + (dashboard.runningModels.find((each) => each.threadId === modelData.threadId) === undefined
                                                  ? "" : " · " + dashboard.runningModels.find((each) => each.threadId === modelData.threadId).name)
                                               + dashboard.chatUsage(modelData.threadId)
@@ -1172,7 +1195,7 @@ Item {
                                         shape: "send"
                                         text: "Send now"
                                         enabled: taskCard.modelData.when.kind !== "free"
-                                        onClicked: dashboard.calls.call("A0.tasks", "sendNow", { id: taskCard.modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
+                                        onClicked: dashboard.sendTask(taskCard.modelData.id)
                                     }
                                     TaskButton {
                                         shape: "pencil"

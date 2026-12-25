@@ -4,6 +4,7 @@ import {
   asNotice,
   axisDollars,
   changedFields,
+  changedTodo,
   chartSpan,
   chartWindows,
   chatName,
@@ -14,6 +15,7 @@ import {
   durationWords,
   fromLocalInput,
   HELD_LATER,
+  heldNow,
   isClock,
   listMarkdown,
   localInput,
@@ -52,8 +54,8 @@ import {
   usedAt,
   whenWords,
   withEdited,
-  withTodoEdits,
 } from "../qml/dashboard.mjs";
+import { pressedItems } from "../qml/pressed.mjs";
 
 test("task choices match the web: running chats followed by unique new-chat folders", () => {
   expect(
@@ -308,8 +310,8 @@ test("an item's editor sends what was changed in it alone, and stays while its i
 test("what was pressed on a to-do shows in the list, as the server makes it", () => {
   const item = (id, more = {}) => ({ id, title: id, state: "open", doneAt: null, ...more });
   const items = [item("a"), item("b"), item("c")];
-  const ids = (edits) => withTodoEdits(items, edits).map(({ id }) => id);
-  expect(withTodoEdits(items, [])).toBe(items);
+  const ids = (edits) => pressedItems(items, edits, changedTodo).map(({ id }) => id);
+  expect(pressedItems(items, [], changedTodo)).toBe(items);
   expect(ids([{ on: "c", makes: { before: "a" } }])).toEqual(["c", "a", "b"]);
   expect(ids([{ on: "a", makes: { before: null } }])).toEqual(["b", "c", "a"]);
   expect(ids([{ on: "a", makes: { before: "gone meanwhile" } }])).toEqual(["b", "c", "a"]);
@@ -322,14 +324,42 @@ test("what was pressed on a to-do shows in the list, as the server makes it", ()
       { on: "b", makes: { fields: { state: "done" } } },
     ]),
   ).toEqual(["c", "a"]);
-  const [done] = withTodoEdits(items, [{ on: "a", makes: { fields: { state: "done" } } }]);
+  const [done] = pressedItems(
+    items,
+    [{ on: "a", makes: { fields: { state: "done" } } }],
+    changedTodo,
+  );
   expect(done.state).toBe("done");
   expect(Date.now() - done.doneAt).toBeLessThan(1_000);
   const over = [item("a", { state: "done", doneAt: 5 })];
-  expect(withTodoEdits(over, [{ on: "a", makes: { fields: { title: "A" } } }])[0].doneAt).toBe(5);
-  expect(withTodoEdits(over, [{ on: "a", makes: { fields: { state: "open" } } }])[0].doneAt).toBe(
-    null,
-  );
+  expect(
+    pressedItems(over, [{ on: "a", makes: { fields: { title: "A" } } }], changedTodo)[0].doneAt,
+  ).toBe(5);
+  expect(
+    pressedItems(over, [{ on: "a", makes: { fields: { state: "open" } } }], changedTodo)[0].doneAt,
+  ).toBe(null);
+});
+
+test("a chat paused or continued says so before the server does", () => {
+  const chats = [
+    { threadId: "a", state: "working" },
+    { threadId: "b", state: "paused" },
+  ];
+  const says = (presses) => heldNow(chats, presses).map(({ state, words }) => [state, words]);
+  expect(says([])).toEqual([
+    ["working", "Working"],
+    ["paused", "Paused"],
+  ]);
+  const [pause, go] = ["paused", "working"].map((state) => (on) => ({ on, makes: { state } }));
+  expect(says([pause("a"), go("b")])).toEqual([
+    ["paused", "Paused"],
+    ["working", "Continuing\u2026"],
+  ]);
+  // The last press counts; what a chat that runs already does is the server's to say.
+  expect(says([pause("a"), go("a"), go("b"), pause("b")])).toEqual([
+    ["working", "Working"],
+    ["paused", "Paused"],
+  ]);
 });
 
 test("to-dos stand list by list, and move among the ones their list shows", () => {

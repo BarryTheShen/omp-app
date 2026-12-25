@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import app.omp.desktop
 import "browser.mjs" as Browser
 import "signin.mjs" as SignIn
+import "pressed.mjs" as Pressed
 
 ScrollView {
     id: panel
@@ -32,9 +33,10 @@ ScrollView {
     function readStatus() {
         calls.call("A0.browser", "status", {}, (answer) => {
             statusValue = answer
+            const closing = Pressed.pressesOf(session.presses, "pages")
             chosen = answer.target
             problem = ""
-            const tabs = answer.app.tabs
+            const tabs = Pressed.pressedItems(answer.app.tabs, closing)
             const front = answer.app.front
             if (pickedId !== "" && tabs.some((page) => page.id === pickedId) && front !== pickedId && Date.now() - pickedAt <= 3000) {
                 shownId = pickedId
@@ -55,11 +57,16 @@ ScrollView {
                 : "Could not reach the app's browser: " + words
         })
     }
-    function shownTab() {
-        if (statusValue === null) return null
-        for (let i = 0; i < statusValue.app.tabs.length; i++)
-            if (statusValue.app.tabs[i].id === shownId) return statusValue.app.tabs[i]
-        return null
+    /** The browser's pages; one being closed is gone from the press on, until the list is read without it. */
+    readonly property var tabs: statusValue === null ? [] : Pressed.pressedItems(statusValue.app.tabs, Pressed.pressesOf(session.presses, "pages"))
+    function shownTab() { return tabs.find((page) => page.id === shownId) ?? null }
+    function closePage(id) {
+        calls.press({ kind: "pages", on: id, makes: { gone: true }, steps: [["A0.browser", "close", { id: id }]], read: ["A0.browser", "status", {}] }, (answer) => {
+            if (answer !== null) statusValue = answer
+            readStatus()
+        }, (words) => problem = words)
+        syncAddress()
+        watchShown()
     }
     function syncAddress() {
         const page = shownTab()
@@ -362,7 +369,7 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 4
                     Repeater {
-                        model: panel.statusValue === null ? [] : panel.statusValue.app.tabs
+                        model: panel.tabs
                         delegate: RowLayout {
                             required property var modelData
                             spacing: 2
@@ -379,7 +386,7 @@ ScrollView {
                                     panel.act("A0.browser", "show", { id: modelData.id })
                                 }
                             }
-                            PanelButton { text: "×"; tip: "Close " + (modelData.title || "the page"); onClicked: panel.act("A0.browser", "close", { id: modelData.id }) }
+                            PanelButton { text: "×"; tip: "Close " + (modelData.title || "the page"); onClicked: panel.closePage(modelData.id) }
                         }
                     }
                     PanelButton {
@@ -423,7 +430,7 @@ ScrollView {
                 Layout.topMargin: 12
                 Layout.bottomMargin: 12
                 visible: panel.shownTab() === null
-                text: "No page is open."
+                text: panel.tabs.length === 0 ? "No page is open." : ""
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
             }

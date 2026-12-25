@@ -16,7 +16,8 @@ pub const PORT: &str = "A0.threads";
 pub const CHANGED: &str = "A0.threads/changed";
 
 /// What a call makes of the thread it names, as the person's own changes to one do (the web's `threadEdits`): the fields of
-/// its summary as they will be, `pinnedAt` null for no pin. None for any other call.
+/// its summary as they will be, `pinnedAt` null for no pin; a chat it is shared with or not any more is `share`, the call's
+/// own arguments (`with_shares`). None for any other call.
 pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
     let field = |name: &str| Some(json!({ name: args[name] }));
     match method {
@@ -25,6 +26,7 @@ pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
         "setKind" => field("kind"),
         "setState" => field("state"),
         "setTags" => field("tags"),
+        "share" => Some(json!({ "share": args })),
         _ => None,
     }
 }
@@ -36,7 +38,7 @@ pub fn with_edits(summary: &mut Value, edits: &[Press<Value>]) {
         if summary.get("id").and_then(Value::as_str) != Some(&edit.on) {
             continue;
         }
-        let Some(fields) = edit.makes.as_object() else { continue };
+        let Some(fields) = edit.makes.as_object().filter(|fields| !fields.contains_key("share")) else { continue };
         for (field, value) in fields {
             if value.is_null() {
                 summary.remove(field);
@@ -44,6 +46,26 @@ pub fn with_edits(summary: &mut Value, edits: &[Press<Value>]) {
                 summary.insert(field.clone(), value.clone());
             }
         }
+    }
+}
+
+/// The chats that share threads (`thread-shares`) with what was pressed on them since.
+pub fn with_shares(shares: &Value, edits: &[Press<Value>]) -> Value {
+    let mut shares = shares.clone();
+    for args in edits.iter().filter_map(|edit| edit.makes.get("share")) {
+        share(&mut shares, args);
+    }
+    shares
+}
+
+/// Shares a thread with a chat, or takes it off it, as `share`'s arguments `{id, chat, on}` say.
+pub fn share(shares: &mut Value, args: &Value) {
+    let (Some(shares), Some(id)) = (shares.as_object_mut(), args["id"].as_str()) else { return };
+    let thread = shares.entry(id).or_insert_with(|| json!({ "with": [] }));
+    let Some(with) = thread["with"].as_array_mut() else { return };
+    with.retain(|chat| *chat != args["chat"]);
+    if args["on"] == true {
+        with.push(args["chat"].clone());
     }
 }
 
@@ -280,6 +302,22 @@ mod tests {
         assert!(!names_all(&list, &shares));
         assert!(names_all(&list, &json!({ "t1": { "with": ["b"] } })));
         assert!(names_all(&list, &Value::Null));
+    }
+
+    #[test]
+    fn a_thread_shared_with_a_chat_or_taken_off_it_is_so_at_the_press() {
+        let mut pressed = crate::pressed::Pressed::default();
+        for (id, chat, on) in [("t1", "c", true), ("t1", "b", false), ("t2", "a", true)] {
+            let share = edit_of("share", &json!({ "id": id, "chat": chat, "on": on }), 1).unwrap();
+            pressed.press(id, share, id);
+        }
+        let shares = json!({ "t1": { "with": ["b"], "steps": { "s": "b" } } });
+        let shown = with_shares(&shares, pressed.now());
+        assert_eq!(shown, json!({ "t1": { "with": ["c"], "steps": { "s": "b" } }, "t2": { "with": ["a"] } }));
+        // The thread itself is as it was.
+        let mut summary = json!({ "id": "t1", "title": "One" });
+        with_edits(&mut summary, pressed.now());
+        assert_eq!(summary, json!({ "id": "t1", "title": "One" }));
     }
 
     #[test]

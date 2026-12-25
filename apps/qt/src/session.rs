@@ -160,9 +160,9 @@ pub mod qobject {
         /// The threads chats share (`thread-shares` of the status hub, JSON: `{id: {with: [chat], steps?: {name: chat}}}`);
         /// empty on a server that shares none (`host.threads-shared`).
         #[qproperty(QString, thread_shares, cxx_name = "threadShares")]
-        /// The changes to to-dos on their way to the server (`editTodo`), in their order: `[{on, makes}]`, `on` an item's id,
-        /// `makes` its `{fields}`, its place `{before}` or `{gone: true}`; empty for none.
-        #[qproperty(QString, todo_edits, cxx_name = "todoEdits")]
+        /// What was pressed on the pages and is on its way to the server (`press`), in its order: `[{kind, on, makes}]`, with
+        /// `on` an item of the `kind` and `makes` what it is from the press on (`pressed.mjs`); empty for none.
+        #[qproperty(QString, presses)]
         /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown: the side
         /// panel's, and the dashboard's, which shows one of its own beside it.
         #[qproperty(QString, thread)]
@@ -178,9 +178,8 @@ pub mod qobject {
         #[qproperty(bool, local_available, cxx_name = "localAvailable")]
         /// A window made beside the first: it begins with a workspace of its own, and what it had goes with it.
         #[qproperty(bool, another)]
-        /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`), and why an answer failed.
+        /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`).
         #[qproperty(QString, pairing_requests, cxx_name = "pairingRequests")]
-        #[qproperty(QString, pairing_problem, cxx_name = "pairingProblem")]
         /// While this app asks a paired device to allow it (`askToPair`): the six digits that device shows; empty else.
         #[qproperty(QString, ask_digits, cxx_name = "askDigits")]
         /// This computer's agent access as the tray says it ("Agent access on · 1 h 42 min left"), empty while off.
@@ -813,16 +812,6 @@ pub mod qobject {
         #[cxx_name = "setSharesShown"]
         fn set_shares_shown(self: Pin<&mut Session>, shown: bool);
 
-        /// Shares a service of the server's machine, by its port.
-        #[qinvokable]
-        #[cxx_name = "shareService"]
-        fn share_service(self: Pin<&mut Session>, port: i32);
-
-        /// Stops a share.
-        #[qinvokable]
-        #[cxx_name = "stopShare"]
-        fn stop_share(self: Pin<&mut Session>, id: &QString);
-
         /// Makes a share's one-time address for this device; it comes as `shareLinkMade`.
         #[qinvokable]
         #[cxx_name = "makeShareLink"]
@@ -1367,11 +1356,12 @@ pub mod qobject {
         #[cxx_name = "setPlanMode"]
         fn set_plan_mode(self: Pin<&mut Session>, enabled: bool);
 
-        /// Changes a to-do (`A0.todos`: `update`, `move` or `remove`, `args` JSON), shown at once by `todoEdits`. Its end
-        /// comes as `portAnswered` with `tag`: the list as the server has it now, or why it was refused.
+        /// Sends a page's change to the server and shows it from the press on (`presses`). `change` (JSON): `kind`, `on` and
+        /// `makes`; `steps`, its calls `[port, method, args]` one after another; `last`, one made after them whatever became of
+        /// them; `read`, what is read again before the press lets go; `inOrder`, that all of the kind go one after another. Its
+        /// end comes as `portAnswered` with `tag`: what was read (null when that failed), else the answer, or why it was refused.
         #[qinvokable]
-        #[cxx_name = "editTodo"]
-        fn edit_todo(self: Pin<&mut Session>, tag: &QString, method: &QString, args: &QString);
+        fn press(self: Pin<&mut Session>, tag: &QString, change: &QString);
 
         /// Shows one Workbench thread in the side panel, or on the dashboard (`thread` or `dashboardThread` holds it once
         /// read, then keeps it current); an empty id shows none.
@@ -1459,11 +1449,6 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "chatNotice"]
         fn chat_notice(self: Pin<&mut Session>, summary: QString, body: QString);
-
-        /// Allows or denies a device that asked to pair.
-        #[qinvokable]
-        #[cxx_name = "answerPairing"]
-        fn answer_pairing(self: Pin<&mut Session>, request_id: &QString, allow: bool);
 
         /// Raises a desktop notification.
         #[qinvokable]
@@ -2084,9 +2069,9 @@ struct Shared {
     /// What the person posted in Workbench that the server has not answered yet; read from this computer's copy once.
     outbox: Mutex<Outbox>,
     outbox_read: AtomicBool,
-    /// What the person changed of a thread, and of a to-do, that is on its way (`omp_core::pressed`).
+    /// What the person changed of a thread, and on the pages (`Session::press`), that is on its way (`omp_core::pressed`).
     thread_presses: Mutex<Pressed<Value>>,
-    todo_presses: Mutex<Pressed<Value>>,
+    page_presses: Mutex<Pressed<Value>>,
     /// The Ports panel shows: the shares are read again as they change.
     shares_shown: AtomicBool,
     /// What of the disk is followed: for the Files panel, and for the viewer's file.
@@ -2528,7 +2513,7 @@ async fn take_shares(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
         workbench.list.as_ref().is_some_and(|list| threads::names_all(list, &shares))
     };
     shared.last_shown().keep(SHARES_SHOWN, &shares);
-    apply(qt, generation, mine, vec![Change::ThreadShares(shares.to_string())]);
+    apply(qt, generation, mine, shares_now(shared).into_iter().collect());
     if !named {
         read_list(qt, shared, generation, mine, connection).await;
     }
@@ -3619,7 +3604,7 @@ pub struct SessionRust {
     thread_etas: QString,
     sign_in_ends: QString,
     thread_shares: QString,
-    todo_edits: QString,
+    presses: QString,
     threads_waiting: i32,
     thread: QString,
     dashboard_thread: QString,
@@ -3629,7 +3614,6 @@ pub struct SessionRust {
     local_available: bool,
     another: bool,
     pairing_requests: QString,
-    pairing_problem: QString,
     ask_digits: QString,
     access_tray: QString,
     inbox: QString,
@@ -3878,7 +3862,6 @@ enum Change {
     ReadingOlder(bool),
     LocalAvailable(bool),
     PairingRequests(String),
-    PairingProblem(String),
     AskDigits(String),
     Machines(String),
     MachinesProblem(String),
@@ -3986,7 +3969,6 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::ReadingOlder(on) => session.as_mut().set_reading_older(on),
                 Change::LocalAvailable(available) => session.as_mut().set_local_available(available),
                 Change::PairingRequests(list) => session.as_mut().set_pairing_requests(QString::from(list.as_str())),
-                Change::PairingProblem(words) => session.as_mut().set_pairing_problem(QString::from(words.as_str())),
                 Change::AskDigits(digits) => session.as_mut().set_ask_digits(QString::from(digits.as_str())),
                 Change::Machines(list) => {
                     if let Ok(shown) = serde_json::from_str(&list) {
@@ -7014,18 +6996,44 @@ impl qobject::Session {
     pub fn delete_chat(self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
         let qt = self.qt_thread();
-        self.list_action("Could not delete it", None, move |shared| async move {
-            let Some((file, folder)) =
-                shared.list.lock().unwrap().saved_file(&id).map(|(file, folder)| (file.to_owned(), folder.to_owned()))
-            else {
-                return Err("the list no longer has it.".to_owned());
+        let generation = Arc::clone(&self.rust().generation);
+        let mine = generation.load(Ordering::SeqCst);
+        let shared = Arc::clone(&self.rust().shared);
+        let leaving = shared.list.lock().unwrap().leaving();
+        let turn = leaving.lock().unwrap().press(&id, (), &id);
+        publish_chat_list(&qt, &shared, &generation, mine);
+        runtime().spawn(async move {
+            let sending = async {
+                let Some((file, folder)) =
+                    shared.list.lock().unwrap().saved_file(&id).map(|(file, folder)| (file.to_owned(), folder.to_owned()))
+                else {
+                    return Err("the list no longer has it.".to_owned());
+                };
+                // The chat's own folder is the one whose listing returns its file, so the server checks it there.
+                match ask(&shared, SESSION_FILES, "deleteSession", json!({ "folder": folder, "sessionFile": file })).await {
+                    // Gone already: deleted from another device, or here and the answer was lost.
+                    Err(CallError::App(error)) if error.code == "not_found" => {}
+                    other => drop(other.map_err(|error| error.to_string())?),
+                }
+                shared.list.lock().unwrap().removed(&id);
+                Ok(())
             };
-            // The chat's own folder is the one whose listing returns its file, so the server checks it there.
-            ask(&shared, SESSION_FILES, "deleteSession", json!({ "folder": folder, "sessionFile": file }))
-                .await
-                .map_err(|e| e.to_string())?;
-            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.chat_deleted(QString::from(id.as_str())));
-            Ok(())
+            let said = |answer: Result<(), String>| async {
+                if let Err(why) = answer {
+                    let text = format!("Could not delete it: {why}");
+                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.list_said(QString::from(text.as_str()), true));
+                    return;
+                }
+                let deleted = id.clone();
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.chat_deleted(QString::from(deleted.as_str())));
+                // A list read while it was still there may be on its way: the row stays away until one read after it is in.
+                if let Some(connection) = shared.connection() {
+                    let folder = shared.folder.borrow().clone();
+                    let answers = ask_chat_list(&connection, &folder).await;
+                    take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
+                }
+            };
+            pressed::send(&leaving, turn, sending, said, || publish_chat_list(&qt, &shared, &generation, mine)).await;
         });
     }
 
@@ -7509,16 +7517,6 @@ impl qobject::Session {
         self.rust().shared.shares_shown.store(shown, Ordering::SeqCst);
     }
 
-    pub fn share_service(self: Pin<&mut Self>, port: i32) {
-        let done = format!("Port {port} is shared.");
-        self.with_connection(move |connection, qt| share_act(connection, qt, "share", json!({ "port": port }), done));
-    }
-
-    pub fn stop_share(self: Pin<&mut Self>, id: &QString) {
-        let asked = json!({ "id": id.to_string() });
-        self.with_connection(move |connection, qt| share_act(connection, qt, "stop", asked, "Stopped sharing.".into()));
-    }
-
     pub fn share_page(self: Pin<&mut Self>, folder: &QString, path: &QString) {
         let asked = json!({ "folder": folder.to_string(), "path": path.to_string() });
         self.with_connection(move |connection, qt| share_act(connection, qt, "sharePage", asked, "Shared as a page.".into()));
@@ -7988,42 +7986,52 @@ impl qobject::Session {
         });
     }
 
-    pub fn edit_todo(mut self: Pin<&mut Self>, tag: &QString, method: &QString, args: &QString) {
-        let (tag, method) = (tag.to_string(), method.to_string());
-        let args = serde_json::from_str::<Value>(&args.to_string()).unwrap_or_default();
-        let on = args["id"].as_str().unwrap_or_default().to_owned();
-        let makes = match method.as_str() {
-            "remove" => json!({ "gone": true }),
-            "move" => json!({ "before": args["before"] }),
-            _ => {
-                let mut fields = args.clone();
-                fields.as_object_mut().map(|fields| fields.remove("id"));
-                json!({ "fields": fields })
-            }
-        };
+    pub fn press(mut self: Pin<&mut Self>, tag: &QString, change: &QString) {
+        let (tag, change) = (tag.to_string(), serde_json::from_str::<Value>(&change.to_string()).unwrap_or_default());
+        let [kind, on] = ["kind", "on"].map(|part| change[part].as_str().unwrap_or_default().to_owned());
         let shared = Arc::clone(&self.rust().shared);
-        // All in one lane: a place is named by an item that may have moved just before.
-        let turn = shared.todo_presses.lock().unwrap().press(&on, makes, "todos");
-        self.as_mut().set_todo_edits(QString::from(todo_edits(&shared).as_str()));
+        let lane = if change["inOrder"] == true { kind.clone() } else { format!("{kind} {on}") };
+        let shows = json!({ "kind": kind, "on": on, "makes": change["makes"] });
+        let turn = shared.page_presses.lock().unwrap().press(&on, shows, &lane);
+        self.as_mut().set_presses(QString::from(presses_shown(&shared).as_str()));
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let (reads, tell) = (Arc::clone(&shared), qt.clone());
-            // What was pressed shows until the list read after it is there.
-            let said = |answer: Result<Value, CallError>| async move {
+            let (change, asked) = (&change, &shared);
+            let step = |call: &Value| {
+                let [port, method] = [0, 1].map(|at| call[at].as_str().unwrap_or_default().to_owned());
+                let args = call[2].clone();
+                async move { ask(asked, &port, &method, args).await }
+            };
+            let sending = async {
+                let (mut answer, mut any) = (Ok(Value::Null), false);
+                for call in change["steps"].as_array().into_iter().flatten() {
+                    answer = step(call).await;
+                    if answer.is_err() {
+                        break;
+                    }
+                    any = true;
+                }
+                if any && change["last"].is_array() {
+                    let _ = step(&change["last"]).await;
+                }
+                answer
+            };
+            // What was pressed shows until what is read after it is there.
+            let said = |answer: Result<Value, CallError>| async {
                 let (failed, answer) = match answer {
-                    Ok(_) => (false, ask(&reads, "A0.todos", "list", json!({})).await.unwrap_or(Value::Null).to_string()),
+                    Ok(_) if change["read"].is_array() => (false, step(&change["read"]).await.unwrap_or(Value::Null).to_string()),
+                    Ok(answer) => (false, answer.to_string()),
                     Err(why) => (true, why.to_string()),
                 };
-                let _ = tell.on_window(move |session: Pin<&mut qobject::Session>| {
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     session.port_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
                 });
             };
-            let sending = ask(&shared, "A0.todos", &method, args);
             let draw = || {
-                let edits = todo_edits(&shared);
-                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_todo_edits(QString::from(edits.as_str())));
+                let presses = presses_shown(&shared);
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_presses(QString::from(presses.as_str())));
             };
-            pressed::send(&shared.todo_presses, turn, sending, said, draw).await;
+            pressed::send(&shared.page_presses, turn, sending, said, draw).await;
         });
     }
 
@@ -9363,25 +9371,6 @@ impl qobject::Session {
         }
     }
 
-    pub fn answer_pairing(self: Pin<&mut Self>, request_id: &QString, allow: bool) {
-        let id = request_id.to_string();
-        let shared = Arc::clone(&self.rust().shared);
-        let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
-        let mine = generation.load(Ordering::SeqCst);
-        let Some(connection) = shared.connection() else {
-            return apply(&qt, &generation, mine, vec![Change::PairingProblem("Not connected to the server.".into())]);
-        };
-        apply(&qt, &generation, mine, vec![Change::PairingProblem(String::new())]);
-        runtime().spawn(async move {
-            let method = if allow { "allow" } else { "deny" };
-            // The overview comes back with the requests left; the `changed` every device hears says the same.
-            match connection.call(DEVICES_PORT, method, json!({ "requestId": id })).await {
-                Ok(overview) => apply(&qt, &generation, mine, vec![Change::PairingRequests(requests_json(&overview))]),
-                Err(error) => apply(&qt, &generation, mine, vec![Change::PairingProblem(error.to_string())]),
-            }
-        });
-    }
-
     pub fn notify(self: Pin<&mut Self>, summary: &QString, body: &QString) {
         let (summary, body) = (summary.to_string(), body.to_string());
         runtime().spawn(async move {
@@ -9842,7 +9831,11 @@ impl qobject::Session {
             show_posts(&qt, &shared, &generation, mine);
             runtime().spawn(async move {
                 let sending = async {
-                    let summary = ask(&shared, threads::PORT, &method, args).await.map_err(|error| error.to_string())?;
+                    let summary = ask(&shared, threads::PORT, &method, args.clone()).await.map_err(|error| error.to_string())?;
+                    if method == "share" {
+                        // The server's word on it comes on its own (`thread-shares`), maybe later than its answer.
+                        threads::share(&mut shared.workbench.lock().unwrap().shares, &args);
+                    }
                     if let Some(connection) = shared.connection() {
                         let news = json!({ "id": summary["id"], "at": summary["updatedAt"], "summary": summary });
                         take_change(&qt, &shared, &generation, mine, &connection, &news).await;
@@ -11387,13 +11380,20 @@ fn list_shown(shared: &Shared) -> ListShown {
     }
 }
 
-/// The changes to to-dos on their way, as `Session.todoEdits` gives them.
-fn todo_edits(shared: &Shared) -> String {
-    let presses = shared.todo_presses.lock().unwrap();
+/// What was pressed on the pages and is on its way, as `Session.presses` gives it.
+fn presses_shown(shared: &Shared) -> String {
+    let presses = shared.page_presses.lock().unwrap();
     if presses.now().is_empty() {
         return String::new();
     }
-    Value::from(presses.now().iter().map(|press| json!({ "on": press.on, "makes": press.makes })).collect::<Vec<_>>()).to_string()
+    Value::from(presses.now().iter().map(|press| press.makes.clone()).collect::<Vec<_>>()).to_string()
+}
+
+/// The chats that share threads, with what was pressed on them since; None before they are read.
+fn shares_now(shared: &Shared) -> Option<Change> {
+    let workbench = shared.workbench.lock().unwrap();
+    let presses = shared.thread_presses.lock().unwrap();
+    (!workbench.shares.is_null()).then(|| Change::ThreadShares(threads::with_shares(&workbench.shares, presses.now()).to_string()))
 }
 
 /// The thread open in `place`, with the messages on their way into it and what was pressed on it; empty for none.
@@ -11414,6 +11414,7 @@ fn show_posts(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) 
     if !list.json.is_empty() {
         changes.insert(0, Change::Threads(list));
     }
+    changes.extend(shares_now(shared));
     apply(qt, generation, mine, changes);
 }
 

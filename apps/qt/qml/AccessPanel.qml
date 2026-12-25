@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "access.mjs" as A
+import "pressed.mjs" as Pressed
 
 // Agent access (#20), as the web app's side panel shows it (`panels/access/AccessPanel.tsx`, `ThisComputer.tsx`,
 // `DirectGrants.tsx`): this computer's own section (set up and link, the switch, requests, review, the sessions agents
@@ -36,9 +37,11 @@ ScrollView {
     readonly property var sessions: A.sessionsList(told)
 
     // —— The server's computers ——
+    readonly property PortCalls calls: PortCalls {}
     readonly property var machines: {
         try {
-            return session.machines === "" ? null : JSON.parse(session.machines)
+            const read = session.machines === "" ? null : JSON.parse(session.machines)
+            return read === null ? null : Pressed.pressedItems(read, Pressed.pressesOf(session.presses, "machines"))
         } catch (error) {
             return null
         }
@@ -101,11 +104,16 @@ ScrollView {
         session.machinesCall("mc:history:" + machineId, "history", JSON.stringify({ machineId: machineId, limit: 100 }))
     }
     function turnOff(machine) {
+        said = { text: machine.alias + " is turning off.", failed: false }
         session.machinesCall("mc:off:" + machine.alias, "off", JSON.stringify({ machineId: machine.id }))
     }
     function removeMachine(machine) {
         removingMachine = ""
-        session.machinesCall("mc:remove:" + machine.alias, "remove", JSON.stringify({ machineId: machine.id }))
+        calls.press({ kind: "machines", on: machine.id, makes: { gone: true }, steps: [["A0.deviceAccess", "remove", { machineId: machine.id }]] }, (left) => {
+            session.machines = JSON.stringify(left.machines)
+            if (openMachine === machine.id) openMachine = ""
+            said = { text: machine.alias + " was removed from this server; its keys no longer work.", failed: false }
+        }, (words) => { said = { text: words, failed: true } })
     }
 
     // This computer is read when the panel shows and each time the window gets in: an answer asked for before the
@@ -174,10 +182,7 @@ ScrollView {
                 if (tag === "mc:history:" + panel.openMachine) panel.history = A.oneRowPerRun(answer.activity || [])
             } else if (tag.startsWith("mc:off:")) {
                 const alias = tag.slice(7)
-                panel.said = { text: answer && answer.sent ? alias + " is turning off." : alias + " is already off.", failed: false }
-            } else if (tag.startsWith("mc:remove:")) {
-                const alias = tag.slice(10)
-                panel.said = { text: alias + " was removed from this server; its keys no longer work.", failed: false }
+                if (!answer || !answer.sent) panel.said = { text: alias + " is already off.", failed: false }
             }
         }
         function onAccessFailed(tag, words) {

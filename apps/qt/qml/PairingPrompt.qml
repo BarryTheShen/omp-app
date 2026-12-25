@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "pairing.mjs" as P
+import "pressed.mjs" as Pressed
 
 // A device asking to pair, as the web app's prompt asks (`pairing/RequestPrompt.tsx`): its name and kind, the 6 digits
 // it shows, what a panel's request means, Allow and Deny. While the window is in the background a desktop notification
@@ -21,8 +22,18 @@ Popup {
     }
     /** The requests put away with Esc (by id). */
     property var putAway: ({})
-    property bool pending: false
+    property string problem: ""
+    readonly property PortCalls calls: PortCalls {}
+    /**
+     * Answered, it closes at the press; refused, it is back with why. The next request asks once this one's answer is in: a
+     * double click never answers that one too.
+     */
+    readonly property bool answering: {
+        const answered = Pressed.pressesOf(session.presses, "requests")
+        return requests.some((each) => answered.some((press) => press.on === each.id))
+    }
     readonly property var request: {
+        if (answering) return null
         for (const each of requests) {
             if (putAway[each.id] !== true) return each
         }
@@ -31,7 +42,6 @@ Popup {
     readonly property string warning: request === null ? "" : (P.panelWarning(request) || "")
 
     onRequestsChanged: {
-        pending = false
         const active = prompt.parent && prompt.parent.Window.window ? prompt.parent.Window.window.active : true
         // Each request is told once in the app, whichever window hears it first.
         for (const each of requests) {
@@ -42,17 +52,12 @@ Popup {
         if (request !== null && !opened) open()
         else if (request === null && opened) close()
     }
-    Connections {
-        target: prompt.session
-        function onPairingProblemChanged() {
-            if (prompt.session.pairingProblem !== "") prompt.pending = false
-        }
-    }
-
     function answer(allow) {
         if (request === null) return
-        pending = true
-        session.answerPairing(request.id, allow)
+        problem = ""
+        const step = ["A0.devices", allow ? "allow" : "deny", { requestId: request.id }]
+        calls.press({ kind: "requests", on: request.id, makes: { gone: true }, steps: [step] },
+                    (overview) => { session.pairingRequests = JSON.stringify(overview.requests) }, (words) => { prompt.problem = words })
     }
 
     parent: Overlay.overlay
@@ -136,8 +141,8 @@ Popup {
         }
         Label {
             Layout.fillWidth: true
-            visible: prompt.session.pairingProblem !== ""
-            text: prompt.session.pairingProblem
+            visible: prompt.problem !== ""
+            text: prompt.problem
             color: Theme.bad
             font.pixelSize: Theme.body
             wrapMode: Text.WordWrap
@@ -148,7 +153,6 @@ Popup {
             Button {
                 id: deny
                 text: "Deny"
-                enabled: !prompt.pending
                 onClicked: prompt.answer(false)
                 contentItem: Label {
                     text: deny.text
@@ -168,7 +172,6 @@ Popup {
             Button {
                 id: allow
                 text: "Allow"
-                enabled: !prompt.pending
                 onClicked: prompt.answer(true)
                 contentItem: Label {
                     text: allow.text

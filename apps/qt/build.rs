@@ -43,6 +43,7 @@ fn main() {
         QmlFile::from("qml/KeysSheet.qml"),
         QmlFile::from("qml/DashboardView.qml"),
         QmlFile::from("qml/dashboard.mjs"),
+        QmlFile::from("qml/pressed.mjs"),
         QmlFile::from("qml/speed.mjs"),
         QmlFile::from("qml/SettingsSheet.qml"),
         QmlFile::from("qml/SetupDialog.qml"),
