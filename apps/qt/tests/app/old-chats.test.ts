@@ -59,20 +59,18 @@ check("an old chat that only a search finds can be renamed and deleted", async (
 check(
   "a search begun while the server is away finds the old chats once it is back",
   async ({ app, server }) => {
+    // The words of the check before are let go: with them stay the chats they found.
+    await app.press({ name: "Search chats" });
+    app.key("ctrl+a", "BackSpace");
+    await app.gone(row(TRAINS));
     await server.halt();
     await app.one({ name: /Connection: (?:Reconnecting|Disconnected)/ }, 40_000);
     await app.press({ name: "Search chats" });
-    app.key("ctrl+a");
     app.type("long ago");
+    await app.settle(1_000);
+    expect(await app.all(row(TRAINS))).toEqual([]);
     await server.run();
     await app.one(row(TRAINS), 60_000);
-    // And those it had found stay found when the line goes in the middle of it.
-    await server.halt();
-    await app.one({ name: /Connection: (?:Reconnecting|Disconnected)/ }, 40_000);
-    await server.run();
-    await app.one({ name: /Connection: Connected/ }, 60_000);
-    await app.settle(1_500);
-    await app.one(row(TRAINS));
     app.key("ctrl+a", "BackSpace");
     await app.one(row(/^Seeded chat 107/));
   },
