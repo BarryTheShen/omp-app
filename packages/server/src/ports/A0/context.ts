@@ -168,6 +168,14 @@ export interface A0PortContext {
     ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
   };
   /**
+   * Asked before a chat goes by what its host says it is: refuses a host in an agent's folder that names another chat's id
+   * or file (`agents/fence.ts`).
+   */
+  readonly admitChat?: (
+    folder: FolderPath,
+    chat: { readonly threadId: ThreadId; readonly sessionFile: SessionFilePath },
+  ) => Promise<void>;
+  /**
    * Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. `id` names the
    * call, the same when the chat's host asks it again of the next server.
    */

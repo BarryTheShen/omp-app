@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
 import { AgentRefused } from "./store";
+import { refusedWords } from "./words";
 
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
@@ -40,6 +41,8 @@ export const KeptJob = AgentJob.extend({
   nudged: z.boolean(),
   /** Its chat was ended after the job. */
   left: z.boolean(),
+  /** The hosts it asked for and may not reach that its thread told of. */
+  refused: z.array(z.string()).default([]),
 });
 export type KeptJob = z.infer<typeof KeptJob>;
 
@@ -89,6 +92,8 @@ export interface AgentJobsDeps {
   readonly tell: (chat: ThreadId, text: string) => Promise<void>;
   /** Says something in a job's thread, as the app; `state`: and closes it, or opens it again. */
   readonly post: (thread: WorkThreadId, text: string, state?: WorkThreadState) => Promise<void>;
+  /** The hosts a chat's programs asked for and may not reach. */
+  readonly refused: (chat: ThreadId) => Promise<readonly string[]>;
   /** Stops what a chat does: its turn, and all it left running. */
   readonly stop: (chat: ThreadId) => Promise<void>;
   /**
@@ -219,6 +224,7 @@ export class AgentJobs {
       tries: 0,
       nudged: false,
       left: false,
+      refused: [],
     };
     this.#jobs.push(job);
     this.#trim();
@@ -413,6 +419,7 @@ export class AgentJobs {
       if (isOpen(job)) this.#fail(id, "Its thread is gone.");
       return;
     }
+    if (isOpen(job)) await this.#tellRefused(job, threadId, chat);
     if (!isOpen(job)) {
       // Its thread was opened again, by the person or its chat: the job goes on, before any that waits.
       if (!thread.closed && job.state !== "failed" && !this.#stopping.has(id))
@@ -455,6 +462,15 @@ export class AgentJobs {
       threadId,
       "This job's chat ended twice without closing this thread or asking you anything. Write here to have it go on.",
     );
+  }
+
+  /** Says in the thread, once each, which hosts the job's programs asked for and may not reach. */
+  async #tellRefused(job: KeptJob, thread: WorkThreadId, chat: ThreadId): Promise<void> {
+    const hosts = (await this.#deps.refused(chat)).filter((host) => !job.refused.includes(host));
+    if (hosts.length === 0) return;
+    this.#set(job.id, { refused: [...job.refused, ...hosts] });
+    const name = this.#deps.agent(job.agent)?.name ?? job.agent;
+    await this.#deps.post(thread, refusedWords(name, hosts));
   }
 
   #job(id: string): KeptJob | undefined {

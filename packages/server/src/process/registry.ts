@@ -402,6 +402,11 @@ export class OmpProcessRegistry {
     return this.#entries.get(threadId)?.busy;
   }
 
+  /** The hosts a thread's programs asked for and may not reach (an agent's chat). */
+  async refusedOf(threadId: ThreadId): Promise<readonly string[]> {
+    return (await this.#entries.get(threadId)?.process.refused?.()) ?? [];
+  }
+
   /** The folder registered for a thread, including a first turn before omp writes its session file. */
   folderOf(threadId: ThreadId): string | undefined {
     return this.#entries.get(threadId)?.folder;
@@ -607,6 +612,7 @@ export class OmpProcessRegistry {
     this.#entries.delete(from);
     entry.key = to;
     this.#entries.set(to, entry);
+    entry.process.serves?.(to);
     // A paused chat's mark moves with it to omp's own id.
     if (entry.pausedAt !== null) {
       this.#notifyPause(from, entry.folder, null);

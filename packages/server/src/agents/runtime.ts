@@ -66,6 +66,8 @@ export interface AgentChats {
   readonly name: (chat: ThreadId, name: string) => Promise<void>;
   /** Whether a chat has nothing left to do: no turn, command, helper or background job. */
   readonly settled: (chat: ThreadId) => Promise<boolean>;
+  /** The hosts a chat's programs asked for and may not reach. */
+  readonly refused: (chat: ThreadId) => Promise<readonly string[]>;
   /** Pauses a chat once its provider's 5-hour window is this full. */
   readonly pauseAt: (chat: ThreadId, percent: number) => Promise<void>;
   /** Ends a chat's turn, as Stop does, and what it left running when nobody looks at it. */
@@ -238,6 +240,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           withAppNotice(JOB_NOTICE_SOURCE, `Thread ${id} "${summary.title}": ${text}`),
         );
     },
+    refused: chats.refused,
     stop: chats.stop,
     leave: chats.leave,
     changed: tellApps,

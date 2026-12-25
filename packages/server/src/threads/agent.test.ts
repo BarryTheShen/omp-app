@@ -637,3 +637,53 @@ describe("a job handed to an agent", () => {
     expect(list).toContain("- scout: Looks at the boards.");
   });
 });
+
+describe("an agent's chat in Workbench", () => {
+  test("sees its own agent's threads only, and hands nothing to another chat", async () => {
+    const { store, call } = await setup();
+    await call(OWNER, "thread_open", { title: "My plans", kind: "task", text: "For next year" });
+    const told: string[] = [];
+    const relay = {
+      tell: async (threadId: ThreadId) => void told.push(threadId),
+      known: async () => true,
+      titleOf: async () => null,
+    };
+    const ask = async (tool: string, params: unknown) =>
+      words(
+        await answerThreadCall(
+          store,
+          OTHER,
+          { tool, agent: "main", params },
+          { relay, own: (thread) => thread.owner === OTHER.threadId },
+        ),
+      );
+    const found = { title: "What I found", kind: "task", text: "Two new ones" };
+    expect(await ask("thread_open", found)).toContain("Opened thread thread2");
+    const list = await ask("thread_read", {});
+    expect(list).toContain("What I found");
+    expect(list).not.toContain("My plans");
+    expect(list).not.toContain(OWNER.threadId);
+    for (const [tool, params] of [
+      ["thread_read", {}],
+      ["thread_update", { text: "Hello" }],
+      ["thread_state", { state: "closed" }],
+      ["thread_link", { kind: "thread", thread: "thread2" }],
+      ["thread_resolve", { text: "Yes" }],
+    ] as const)
+      expect([tool, await ask(tool, { ...params, id: "thread1" })]).toEqual([
+        tool,
+        expect.stringContaining("There is no thread thread1"),
+      ]);
+    for (const beside of [
+      { chat: OWNER.threadId },
+      { share_with: OWNER.threadId },
+      { agent: "scout" },
+    ])
+      expect(await ask("thread_open", { ...found, ...beside })).toContain("for itself only");
+    expect(await ask("thread_update", { id: "thread2", share_with: OWNER.threadId })).toContain(
+      "for itself only",
+    );
+    expect(store.list().map(({ title }) => title)).toEqual(["What I found", "My plans"]);
+    expect(told).toEqual([]);
+  });
+});

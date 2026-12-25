@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, rename } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, readdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AGENT_NOTES_MAX,
@@ -9,8 +10,9 @@ import {
 } from "@omp-app/contracts";
 import { z } from "zod";
 import { readKept, writeFileAtomic, writeKept } from "../modules/A1/fs";
-import { homeFiles, NOTES_FILE } from "./home";
+import { madeFiles, NOTES_FILE } from "./home";
 import { isZone } from "./next-wake";
+import type { WallSpec } from "./wall/spec";
 
 /** A change an agent cannot take, in words for whoever asked for it. */
 export class AgentRefused extends Error {}
@@ -31,8 +33,9 @@ export interface AgentStoreOptions {
 }
 
 /**
- * The agents, each in a folder of its own: `agent.json` says what it is, and its chats start in `home/`, whose files are
- * made from that at each change (`home.ts`).
+ * The agents, each in a folder of its own: `agent.json` says what it is, `made/` holds what its chats read as they start,
+ * made from that at each change (`home.ts`), and its chats work in `home/`. What they write there is theirs: nothing
+ * outside their wall (`wall/`) follows a link in it or runs what it holds.
  */
 export class AgentStore {
   readonly folder: string;
@@ -102,6 +105,39 @@ export class AgentStore {
     return join(this.folder, id, "home");
   }
 
+  /** The folder with what the app wrote for its chats, which they only read. */
+  madeOf(id: AgentId): string {
+    return join(this.folder, id, "made");
+  }
+
+  /** omp's folder as its chats have it, in place of the person's. */
+  ompOf(id: AgentId): string {
+    return join(this.folder, id, "omp");
+  }
+
+  /** Whether a folder lies among the agents' own. */
+  holds(folder: string): boolean {
+    return folder.startsWith(`${this.folder}/`);
+  }
+
+  /** What stands inside the wall around its chats. */
+  wallOf(
+    { id, can }: Agent,
+    person: { readonly home: string; readonly agentDir: string },
+  ): WallSpec {
+    const own = join(this.folder, id);
+    return {
+      ...person,
+      folder: this.homeOf(id),
+      ownHome: join(own, "user"),
+      ownOmp: this.ompOf(id),
+      made: this.madeOf(id),
+      reads: can.reads,
+      writes: can.writes,
+      hosts: can.hosts,
+    };
+  }
+
   /** The agent whose chats start in this folder. */
   ofFolder(folder: string): Agent | undefined {
     return this.list().find((agent) => this.homeOf(agent.id) === folder);
@@ -123,8 +159,20 @@ export class AgentStore {
 
   /** The page its jobs leave for the next one. */
   async notesOf(id: AgentId): Promise<string> {
-    const notes = await readFile(join(this.homeOf(id), NOTES_FILE), "utf8").catch(() => "");
-    return notes.slice(0, AGENT_NOTES_MAX);
+    try {
+      // A link here could lead to any file of the person's.
+      const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+      const file = await open(join(this.homeOf(id), NOTES_FILE), flags);
+      try {
+        const notes = Buffer.alloc(AGENT_NOTES_MAX * 4);
+        const { bytesRead } = await file.read(notes, 0, notes.length, 0);
+        return notes.toString("utf8", 0, bytesRead).slice(0, AGENT_NOTES_MAX);
+      } finally {
+        await file.close();
+      }
+    } catch {
+      return "";
+    }
   }
 
   /** Makes an agent (`revision` null) or changes it; the same save sent again changes nothing. */
@@ -154,9 +202,10 @@ export class AgentStore {
       };
       const kept = { revision: (before?.revision ?? 0) + 1, agent };
       // Its folder first: an agent that is there always has a home to start in.
-      const home = this.homeOf(agent.id);
-      await mkdir(home, { recursive: true, mode: 0o700 });
-      for (const [file, text] of homeFiles(agent)) await writeFileAtomic(join(home, file), text);
+      const made = this.madeOf(agent.id);
+      for (const folder of [this.homeOf(agent.id), made])
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+      for (const [file, text] of madeFiles(agent)) await writeFileAtomic(join(made, file), text);
       await writeKept(join(this.folder, agent.id, DEFINITION), kept);
       this.#agents.set(agent.id, kept);
       this.#tell(agent.id);

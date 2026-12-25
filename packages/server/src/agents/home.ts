@@ -1,7 +1,17 @@
+import { join } from "node:path";
 import type { Agent } from "@omp-app/contracts";
+import { WORK_THREAD_TOOLS } from "@omp-app/contracts/chat-host";
+import { AGENT_NOTE_VARIABLE } from "./wall/spec";
 
-/** The page one job leaves for the next, in the agent's folder. */
+/** The page one job leaves for the next, in the folder its chats work in. */
 export const NOTES_FILE = "NOTES.md";
+
+/** What the app writes for an agent's chats, in a folder they cannot change. */
+const INSTRUCTIONS = "instructions.md";
+const SETTINGS_FILE = "settings.yml";
+
+/** What every agent has beside the tools its page names: its thread, and a list of its own steps. */
+const ALWAYS: readonly string[] = [...WORK_THREAD_TOOLS, "todo"];
 
 /**
  * How every job goes, whatever the agent does. It stands after the person's own words, which decide.
@@ -28,22 +38,34 @@ autolearn:
 /** What one agent's chat, and all it starts, may take of the computer's memory: many small ones run beside the person's. */
 export const AGENT_MEMORY_MAX = "3G";
 
-/** How an agent's chats start, beside what every chat's start says. */
-export function startArgs({ model }: Agent): readonly string[] {
-  return model === null ? [] : ["--model", model];
+/** How an agent's chats start, beside what every chat's start says; `made`: the folder with the files below. */
+export function startOf(
+  { model, can }: Agent,
+  made: string,
+): { readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> } {
+  return {
+    // Nothing omp finds by itself (extensions, MCP servers, memory), and of its tools only these.
+    args: [
+      "--no-tools",
+      "--tools",
+      [...new Set([...can.tools, ...ALWAYS])].join(","),
+      ...(model === null ? [] : ["--model", model]),
+    ],
+    env: {
+      [AGENT_NOTE_VARIABLE]: join(made, INSTRUCTIONS),
+      PI_CONFIG_FILES: join(made, SETTINGS_FILE),
+    },
+  };
 }
 
-/**
- * The files an agent's chats read as they start, made from what its page says. Its instructions stand in omp's own folder:
- * an `AGENTS.md` beside it is another tool's file to omp, which leaves it out when the person's settings say so.
- */
-export function homeFiles(agent: Agent): readonly (readonly [file: string, text: string])[] {
+/** The files an agent's chats read as they start, made from what its page says. */
+export function madeFiles(agent: Agent): readonly (readonly [file: string, text: string])[] {
   const about = agent.about === "" ? "" : ` ${agent.about}`;
   return [
     [
-      ".omp/AGENTS.md",
+      INSTRUCTIONS,
       `# ${agent.name}\n\nYou are "${agent.name}", an agent of the user's omp app.${about}\n\n## What you do\n\n${agent.brief.trim()}\n\n${HOW_A_JOB_GOES}\n`,
     ],
-    [".omp/config.yml", SETTINGS],
+    [SETTINGS_FILE, SETTINGS],
   ];
 }

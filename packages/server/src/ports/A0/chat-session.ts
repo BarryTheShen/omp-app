@@ -2548,13 +2548,14 @@ export class ChatSessionPortRuntime {
         retryable: false,
       });
     }
-    // What waits already in a chat an earlier server started: omp tells its queue only as it changes.
-    entry.queue = state.queuedMessages;
-    return {
+    const chat = {
       threadId: ThreadId.parse(state.sessionId),
       sessionFile: SessionFilePath.parse(state.sessionFile),
-      messageCount: state.messageCount,
     };
+    await this.#context.admitChat?.(entry.bootstrap.folderPath, chat);
+    // What waits already in a chat an earlier server started: omp tells its queue only as it changes.
+    entry.queue = state.queuedMessages;
+    return { ...chat, messageCount: state.messageCount };
   }
 
   /** Moves the chat from its provisional id to its own, then publishes the events that waited for it. */

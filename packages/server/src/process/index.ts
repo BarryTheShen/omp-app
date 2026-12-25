@@ -4,6 +4,7 @@ export {
   handBackHosts,
   limitAllChats,
   restartsWhenSettled,
+  resumedFile,
   spawnDetachedOmpProcess,
   systemdUserScopes,
 } from "./detached-process";

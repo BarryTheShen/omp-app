@@ -105,6 +105,7 @@ async function rig(root?: string) {
       tell: async (chat, text) => void told.push([chat, text]),
       name: async (chat, name) => void names.set(chat, name),
       settled: async (chat) => settled.has(chat),
+      refused: async () => [],
       stop: async (chat) => void settled.add(chat),
       leave: async (chat) => left.push(chat) > 0,
       pauseAt: async (chat, percent) => void marks.set(chat, percent),

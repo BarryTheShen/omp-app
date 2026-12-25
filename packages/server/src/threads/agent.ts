@@ -330,7 +330,16 @@ export interface ThreadCallContext {
   readonly etas?: ThreadEtas;
   readonly shared?: SharedThreads;
   readonly agents?: ThreadAgents;
+  /**
+   * Set for an agent's chat: the threads that are its agent's. It finds no other, and gives no other chat work: that one
+   * has the person's whole computer, and the agent only what the person allowed it.
+   */
+  readonly own?: (thread: WorkThreadSummary) => boolean;
 }
+
+/** What an agent's chat may not say to other chats. */
+const OWN_CHAT_ONLY =
+  "An agent's chat opens threads for itself only: it hands no work to other chats and shares no thread with them. Say in your thread what you found and what you would have done.";
 
 /** A step's name that ends in whose it is: ` @me`, ` @<chat id>`. */
 const STEP_OF = /\s+@(\S+)$/;
@@ -344,7 +353,7 @@ export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
-  { relay, call, etas, shared, agents }: ThreadCallContext = {},
+  { relay, call, etas, shared, agents, own }: ThreadCallContext = {},
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -357,7 +366,7 @@ export async function answerThreadCall(
   const by: WorkThreadAuthor = { kind: "chat", threadId: chat.threadId, title: chat.title };
   const thread = (id: WorkThreadId): WorkThreadSummary => {
     const summary = store.read(id)?.summary;
-    if (summary === undefined)
+    if (summary === undefined || own?.(summary) === false)
       throw new WorkThreadRefused(`There is no thread ${id}; thread_read lists them.`);
     return summary;
   };
@@ -432,6 +441,7 @@ export async function answerThreadCall(
   };
   /** Shares a thread with another chat, says so in it, and tells that chat; what became of it, in words. */
   const shareWith = async (id: WorkThreadId, other: ThreadId): Promise<string> => {
+    if (own !== undefined) throw new WorkThreadRefused(OWN_CHAT_ONLY);
     if (shared === undefined || relay === undefined)
       throw new WorkThreadRefused("share_with: this server shares no threads");
     const summary = thread(id);
@@ -520,6 +530,11 @@ export async function answerThreadCall(
         const parsed = OpenParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
         const { tags, chat: forChat, eta, share_with: sharing, agent, ...opening } = parsed.data;
+        if (own !== undefined) {
+          if (agent !== undefined || forChat !== undefined || sharing !== undefined)
+            return refused(OWN_CHAT_ONLY);
+          if (opening.parent !== undefined) thread(opening.parent);
+        }
         if (agent !== undefined) {
           if (agents === undefined) return refused("This server has no agents.");
           if (forChat !== undefined || sharing !== undefined || opening.parent !== undefined)
@@ -614,12 +629,14 @@ export async function answerThreadCall(
           const rows = store
             .list()
             .filter(
-              (summary) => parsed.data.state === undefined || summary.state === parsed.data.state,
+              (summary) =>
+                (parsed.data.state === undefined || summary.state === parsed.data.state) &&
+                own?.(summary) !== false,
             );
-          const taking = agents?.list() ?? [];
+          const taking = own === undefined ? (agents?.list() ?? []) : [];
           // The chats with threads, latest first: the ids an agent opens a thread for another chat with.
           const chats: string[] = [];
-          if (relay !== undefined) {
+          if (relay !== undefined && own === undefined) {
             const seen = new Set<ThreadId>([chat.threadId]);
             for (const summary of store.list()) {
               if (summary.owner === null || seen.has(summary.owner)) continue;
@@ -653,7 +670,7 @@ export async function answerThreadCall(
             ].join("\n"),
           );
         }
-        const read = store.read(parsed.data.id);
+        const read = store.read(thread(parsed.data.id).id);
         if (read === null)
           return refused(`There is no thread ${parsed.data.id}; thread_read lists them.`);
         return said(

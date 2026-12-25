@@ -22,11 +22,14 @@ import {
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
+import { ChatBook } from "../src/agents/chat-book";
+import { AgentsFence } from "../src/agents/fence";
 import { heldBack } from "../src/agents/held-back";
-import { AGENT_MEMORY_MAX, startArgs } from "../src/agents/home";
+import { AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
 import { createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
+import { whyNoWall } from "../src/agents/wall/check";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
@@ -93,6 +96,7 @@ import { searchWorkspaceFiles } from "../src/modules/A1/file-search";
 import { FileWatchRegistry } from "../src/modules/A1/fs";
 import { type CommandSession, createOmpCommandGateway } from "../src/modules/A1/gateway";
 import { readWorkspaceState } from "../src/modules/A1/git";
+import { neverRunGitIn } from "../src/modules/A1/git/trust";
 import { createGithubRefs } from "../src/modules/A1/github-refs";
 import { readHostMetadata } from "../src/modules/A1/host";
 import { createMemoryStore } from "../src/modules/A1/memory";
@@ -161,6 +165,7 @@ import {
   logOmpProcess,
   OmpProcessRegistry,
   restartsWhenSettled,
+  resumedFile,
   sessionLeaseProbe,
   spawnDetachedOmpProcess,
   spawnOmpProcess,
@@ -183,7 +188,7 @@ import { startIdleQuestionCloser } from "../src/threads/idle";
 import { backMessage, PutAway } from "../src/threads/put-away";
 import { SharedThreads } from "../src/threads/shared";
 import { WorkThreadStore } from "../src/threads/store";
-import { answerAgentCall } from "../src/todos/agent";
+import { answerAgentCall, NOT_THIS_AGENTS_LIST } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
 import { TodoStore } from "../src/todos/store";
 
@@ -509,6 +514,20 @@ export async function createCompositionServer(
   const agentStore = await AgentStore.open(join(appDataDir, "agents"), {
     onUnreadable: (folder, reason) => logger.warn("agents.unreadable", { folder, reason }),
   });
+  const agentChats = await ChatBook.open(join(agentStore.folder, "chats.txt"), (problem) =>
+    logger.warn("agents.chat_book", { problem }),
+  );
+  const sessionsRoot = join(agentDir, "sessions");
+  const fence = new AgentsFence({
+    store: agentStore,
+    book: agentChats,
+    home: homeDir,
+    sessionsRoot,
+  });
+  neverRunGitIn(agentStore.folder);
+  // Why agents' chats run without their wall here; null: they are behind one.
+  const noWall = detachedHosts ? await whyNoWall() : "This server's chats end with it.";
+  if (noWall !== null) logger.info("agents.no_wall", { reason: noWall });
   const processRegistry = new OmpProcessRegistry({
     ...(options.idleCloseMs === undefined ? {} : { idleCloseMs: options.idleCloseMs }),
     // A chat that never got a message has no session file yet (omp writes it after the first reply), and holds nothing
@@ -520,22 +539,29 @@ export async function createCompositionServer(
       return file !== undefined && !existsSync(file) && !holdsBesidesFile(threadId);
     },
     createProcess: (processOptions) => {
-      const agent = agentStore.ofFolder(processOptions.folder);
+      const agent = fence.starting(processOptions.folder, resumedFile(processOptions.args ?? []));
+      const own = agent === undefined ? null : startOf(agent, agentStore.madeOf(agent.id));
       const spawnOptions = {
         ...processOptions,
         chatCommand: chats,
         args: [
           ...(processOptions.args ?? []),
           ...(options.ompArgs ?? []),
-          ...(agent === undefined ? [] : startArgs(agent)),
+          ...(own === null ? [] : own.args),
         ],
-        env: { ...env, ...processOptions.env },
-        ...(agent === undefined ? {} : { memoryMax: AGENT_MEMORY_MAX }),
+        env: { ...env, ...processOptions.env, ...own?.env },
       };
+      if (!detachedHosts) return logOmpProcess(spawnOmpProcess(spawnOptions), logger);
       return logOmpProcess(
-        detachedHosts
-          ? spawnDetachedOmpProcess({ ...spawnOptions, hostsDir, systemdScope })
-          : spawnOmpProcess(spawnOptions),
+        spawnDetachedOmpProcess({
+          ...spawnOptions,
+          hostsDir,
+          systemdScope,
+          ...(agent === undefined ? {} : { memoryMax: AGENT_MEMORY_MAX }),
+          ...(agent === undefined || noWall !== null
+            ? {}
+            : { wall: agentStore.wallOf(agent, { home: homeDir, agentDir }) }),
+        }),
         logger,
       );
     },
@@ -670,13 +696,26 @@ export async function createCompositionServer(
     usageShares,
     usageLimits: usageLimitStore,
     usagePace: () => usageReadings.pace(),
+    admitChat: (folder, chat) =>
+      fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
     todos: {
-      agentCall: async (chat, call, name) =>
-        answerAgentCall(todoStore, { ...chat, title: await chatTitle(chat.threadId) }, call, name),
+      agentCall: async (chat, call, name) => {
+        // Asked for by whatever runs behind an agent's wall, whether or not the chat has the tool.
+        const agent = chat.folder === null ? undefined : agentStore.ofFolder(chat.folder);
+        return agent?.can.tools.includes("shared_todos") === false
+          ? NOT_THIS_AGENTS_LIST
+          : answerAgentCall(
+              todoStore,
+              { ...chat, title: await chatTitle(chat.threadId) },
+              call,
+              name,
+            );
+      },
     },
     threads: {
-      agentCall: async (chat, call, id) =>
-        answerThreadCall(
+      agentCall: async (chat, call, id) => {
+        const agent = chat.folder === null ? undefined : agentStore.ofFolder(chat.folder);
+        return answerThreadCall(
           workThreadStore,
           { ...chat, title: await chatTitle(chat.threadId) },
           call,
@@ -687,10 +726,19 @@ export async function createCompositionServer(
             shared: sharedThreads,
             agents: {
               list: () => agents.taking(),
-              hand: (agent, given) => agents.hand(agent, given),
+              hand: (to, given) => agents.hand(to, given),
             },
+            ...(agent === undefined
+              ? {}
+              : {
+                  own: (thread) =>
+                    sharedThreads
+                      .chatsOf(thread)
+                      .some((each) => agentChats.agentOf(each) === agent.id),
+                }),
           },
-        ),
+        );
+      },
     },
     leaseProbe,
     replay,
@@ -750,10 +798,12 @@ export async function createCompositionServer(
       hostsDir,
       protocol: CHAT_HOST_PROTOCOL_VERSION,
       closing: closing.signal,
-      adopt: (process, hello) =>
+      adopt: (process, hello) => {
+        fence.found(hello.session);
         a0Runtime.adopt(logOmpProcess(process, logger), hello, {
           restartWhenSettled: restartsWhenSettled(hello, own),
-        }),
+        });
+      },
       handingBack: (threadId) => a0Runtime.handingBack(threadId),
       onFailed: (threadId, error) =>
         logger.warn("omp.host_adopt_failed", {
@@ -764,7 +814,8 @@ export async function createCompositionServer(
     if (found.adopted + found.handedBack + found.silent > 0) logger.info("omp.hosts_found", found);
   }
   const sessionFileStore = createServerSessionFileStore({
-    sessionsRoot: join(agentDir, "sessions"),
+    sessionsRoot,
+    fenced: (bucket, chat) => fence.chat(bucket, chat),
     home: homeDir,
     appDataDir,
     chats: processRegistry,
@@ -1250,6 +1301,7 @@ export async function createCompositionServer(
       // A message on its way to it counts as work left.
       settled: async (threadId) =>
         !taskQueue.hasWaitingFor(threadId) && (await a0Runtime.jobChats.settled(threadId)),
+      refused: (threadId) => processRegistry.refusedOf(threadId),
       pauseAt: (threadId, percent) => a0Runtime.jobChats.pauseAt(threadId, percent),
       stop: async (threadId) => {
         await a0Runtime.jobChats.stopTurn(threadId);
@@ -1264,7 +1316,7 @@ export async function createCompositionServer(
         limits ?? (await usageLimitStore.read()),
         agent.model?.split("/")[0] ?? (await defaultProvider()),
       ),
-    open: () => null,
+    open: () => noWall,
     github: askWithGh(),
     publish,
     logger,

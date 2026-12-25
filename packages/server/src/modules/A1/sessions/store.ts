@@ -48,6 +48,7 @@ import {
 } from "./summary-cache";
 import { type ResumeState, readSummary, resumeSummary, type SummaryRead } from "./summary-resume";
 import type {
+  FencedChat,
   ListFoldersArgs,
   ListSessionsArgs,
   ParseWarning,
@@ -421,6 +422,21 @@ export class SessionFileStore {
     void this.#subagentScans.ready();
   }
 
+  /** What the server knows of an agent's chat by where its file lies; null: a file no chat of the server's; undefined: no agent's. */
+  #fence(file: string): FencedChat | null | undefined {
+    return this.#options.fenced?.(path.basename(path.dirname(file)), generatedFileName(file)?.id);
+  }
+
+  /** A header as far as it is believed; undefined for an agent's file that says it is another chat. */
+  #believed<T extends { readonly id: string; readonly cwd: string }>(
+    file: string,
+    header: T,
+  ): T | undefined {
+    const fence = this.#fence(file);
+    if (fence === undefined) return header;
+    return fence === null || fence.id !== header.id ? undefined : { ...header, cwd: fence.folder };
+  }
+
   /** Apply omp's exact cwd-to-bucket rule without touching the filesystem. */
   bucketName(folder: string): string {
     return sessionBucketName(folder, this.#options);
@@ -640,6 +656,11 @@ export class SessionFileStore {
     );
   }
 
+  /** Whether a chat's file is named after this id: a look at the names alone. */
+  async named(sessionId: string): Promise<boolean> {
+    return (await this.#namedAfter(sessionId, false)).length > 0;
+  }
+
   /**
    * The session with this id, or undefined. omp names a file after its session id, so the files
    * whose names contain the id are looked at first, and only they; if none is the one, every file's first lines
@@ -675,7 +696,8 @@ export class SessionFileStore {
       candidate: SessionCandidate,
     ): Promise<{ readonly cwd: string; readonly sessionFile: string } | undefined> => {
       try {
-        const header = await readSessionHeader(candidate.file);
+        const read = await readSessionHeader(candidate.file);
+        const header = read === undefined ? undefined : this.#believed(candidate.file, read);
         return header?.id === sessionId
           ? { cwd: header.cwd, sessionFile: candidate.file }
           : undefined;
@@ -719,7 +741,7 @@ export class SessionFileStore {
       ...(args.countOlder === true ? { countOlder: true } : {}),
       ...(args.prepareOlder === true ? { prepareOlder: true } : {}),
       ...(args.since === undefined ? {} : { since: args.since }),
-      blobsDir: this.blobsDir,
+      blobsDir: this.#blobsOf(sessionFile),
     });
     return { sessionFile: args.sessionFile, ...window };
   }
@@ -731,12 +753,18 @@ export class SessionFileStore {
         throw failure;
       }),
     );
+    const blobsDir = this.#blobsOf(sessionFile);
     return {
       entry:
         "entryId" in args
-          ? await readOutputFromFile(sessionFile, args.entryId, this.blobsDir)
-          : await readResultOutput(sessionFile, args.toolCallId, this.blobsDir),
+          ? await readOutputFromFile(sessionFile, args.entryId, blobsDir)
+          : await readResultOutput(sessionFile, args.toolCallId, blobsDir),
     };
+  }
+
+  /** Where a chat's pictures are kept: an agent's omp has a folder of its own for them. */
+  #blobsOf(sessionFile: string): string {
+    return this.#fence(sessionFile)?.blobsDir ?? this.blobsDir;
   }
 
   /**
@@ -951,7 +979,8 @@ export class SessionFileStore {
   async #isListed(sessionFile: string): Promise<boolean> {
     const sessionDir = path.dirname(sessionFile);
     if (path.dirname(sessionDir) !== this.sessionsRoot) return false;
-    if (!isSessionName(path.basename(sessionFile))) return false;
+    if (!isSessionName(path.basename(sessionFile)) || this.#fence(sessionFile) === null)
+      return false;
     try {
       const [dir, file] = await Promise.all([fs.lstat(sessionDir), fs.lstat(sessionFile)]);
       return dir.isDirectory() && file.isFile();
@@ -1130,12 +1159,9 @@ export class SessionFileStore {
         continue;
       }
       for (const entry of entries) {
-        if (entry.isFile() && isSessionName(entry.name)) {
-          names.push({
-            file: path.join(sessionDir, entry.name),
-            real: path.join(realDir, entry.name),
-          });
-        }
+        const file = path.join(sessionDir, entry.name);
+        if (entry.isFile() && isSessionName(entry.name) && this.#fence(file) !== null)
+          names.push({ file, real: path.join(realDir, entry.name) });
       }
     }
     return names;
@@ -1453,14 +1479,9 @@ export class SessionFileStore {
           ...(read.resume === undefined ? {} : { resume: read.resume }),
         });
         this.#earlierSummaries.delete(real);
-        if (summary.header !== null) {
-          report = {
-            kind: "refreshed",
-            sessionFile: file,
-            id: summary.header.id,
-            cwd: summary.header.cwd,
-          };
-        }
+        const header = summary.header === null ? undefined : this.#believed(file, summary.header);
+        if (header !== undefined)
+          report = { kind: "refreshed", sessionFile: file, id: header.id, cwd: header.cwd };
       }
     } catch (error) {
       if (!job.cancelled) {
@@ -1512,6 +1533,8 @@ export class SessionFileStore {
 
   /** The working folder a session was started in, from the start of its file. */
   async #cwdOf(candidate: SessionCandidate): Promise<string | undefined> {
+    const fence = this.#fence(candidate.file);
+    if (fence) return fence.folder;
     const cached = this.#cwds.get(candidate.file);
     if (cached && cached.size === candidate.size && cached.mtimeMs === candidate.mtimeMs) {
       return cached.cwd;
@@ -1545,7 +1568,7 @@ export class SessionFileStore {
       if (isMissing(error)) return { parseWarnings: [], missing: true };
       return { parseWarnings: [warningForReadFailure(candidate.file, error)], missing: false };
     }
-    const header = summary.header;
+    const header = summary.header && this.#believed(candidate.file, summary.header);
     if (!header) return { parseWarnings: summary.parseWarnings, missing: false };
     const mtimeIso = new Date(candidate.mtimeMs).toISOString();
     const serverProcess = serverOwnsSession(this.#options, header.id, candidate.file);
@@ -1588,7 +1611,7 @@ export class SessionFileStore {
     } catch (error) {
       return { parseWarnings: [warningForReadFailure(sessionFile, error)], missing: false };
     }
-    const header = summary.header;
+    const header = summary.header && this.#believed(sessionFile, summary.header);
     if (header === undefined) return { parseWarnings: summary.parseWarnings, missing: false };
     const serverProcess = serverOwnsSession(this.#options, header.id, sessionFile);
     const lease = serverProcess

@@ -23,6 +23,9 @@ const refused = (text: string): ToolCallAnswer => ({
   isError: true,
 });
 
+/** What an agent's chat hears whose page does not name the to-do list. */
+export const NOT_THIS_AGENTS_LIST = refused("The user has not given this agent their to-do list.");
+
 /** A refused field, in a few words: "title: Too big: expected string to have <=200 characters". */
 function issues(error: z.ZodError): string {
   return error.issues

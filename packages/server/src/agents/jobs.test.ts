@@ -13,6 +13,8 @@ class World {
   agents = new Map<string, Agent>();
   threads = new Map<string, { closed: boolean; asks: boolean; said: string[] }>();
   chats = new Map<string, { busy: boolean; told: string[]; stopped: number; left: boolean }>();
+  /** The hosts each chat asked for and may not reach. */
+  refused = new Map<string, string[]>();
   /** Beginnings that fail before one works. */
   failing = 0;
   watched = false;
@@ -46,6 +48,7 @@ class World {
       },
       threadOf: (id) => (this.threads.get(id) as JobThread | undefined) ?? null,
       settled: async (chat) => this.chats.get(chat)?.busy !== true,
+      refused: async (chat) => this.refused.get(chat) ?? [],
       tell: async (chat, text) => {
         const there = this.chats.get(chat);
         if (there === undefined) throw new Error("no such chat");
@@ -160,6 +163,26 @@ describe("a job", () => {
     expect(world.chats.get(`c-${job.id}`)?.left).toBe(false);
     await world.later(MINUTE);
     expect(world.chats.get(`c-${job.id}`)?.left).toBe(true);
+  });
+
+  test("says in its thread, once each, which hosts its agent asked for and may not reach", async () => {
+    const agent = world.agent("issues", { name: "Issue keeper" });
+    const job = await world.give(agent);
+    await settle();
+    const said = () => world.threads.get(`thread${job.id}`)?.said ?? [];
+    world.refused.set(`c-${job.id}`, ["api.example.org"]);
+    await world.later(MINUTE);
+    world.refused.set(`c-${job.id}`, ["api.example.org", "a.example.org", "b.example.org:22"]);
+    // Kept with the job: a server that starts meanwhile does not say it again.
+    world.jobs.close();
+    world.jobs = world.server();
+    await world.jobs.restore();
+    await world.later(MINUTE);
+    await world.later(MINUTE);
+    expect(said()).toEqual([
+      "Issue keeper tried to reach `api.example.org`, which it is not allowed. If its work needs it, add it to the web hosts on its page.",
+      "Issue keeper tried to reach `a.example.org` and `b.example.org:22`, which it is not allowed. If its work needs them, add them to the web hosts on its page.",
+    ]);
   });
 
   test("a chat somebody looks at does not end under them", async () => {

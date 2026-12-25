@@ -20,3 +20,9 @@ export const CHAT_HOST_SOCKET_ARG = "--app-host-socket";
  * stdout, until stdin closes. The server keeps one such program while it asks.
  */
 export const CHAT_HOST_LEASES_ARG = "__omp_app_leases";
+
+/**
+ * The first argument that makes the chat host program keep the wall around an agent's chat (`agents/wall/keeper.ts` in the
+ * server): the wall's file follows, then the whole command of the chat that runs behind it.
+ */
+export const CHAT_HOST_WALL_ARG = "__omp_app_wall";

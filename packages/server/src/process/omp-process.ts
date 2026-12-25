@@ -98,6 +98,10 @@ export interface OmpProcess extends LineDuplex {
    * `detached-process.ts`) keeps its chat. A piped host has none: the server stops it.
    */
   release?(): Promise<void>;
+  /** The chat it runs has its own id now: a new chat gets one once omp made it. */
+  serves?(threadId: ThreadId): void;
+  /** The hosts its programs asked for and may not reach, behind an agent's wall (`agents/wall/`). */
+  refused?(): Promise<readonly string[]>;
   onEvent(listener: OmpProcessListener): () => void;
 }
 

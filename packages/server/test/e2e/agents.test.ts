@@ -4,68 +4,12 @@
  * starts nothing twice.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  AGENT_WAKE_PATH,
-  type Agent,
-  type AgentJob,
-  AgentsPort,
-  ChatSessionPort,
-  FolderPath,
-  type WorkThreadId,
-  WorkThreadsPort,
-} from "@omp-app/contracts";
-import { endServers, type RunningServer, setup, until } from "./whole-server";
+import { AGENT_WAKE_PATH, ChatSessionPort, FolderPath } from "@omp-app/contracts";
+import { on, scout, tool } from "./agents-rig";
+import { endServers, setup, until } from "./whole-server";
 
 const realTest = Bun.env.OMP_APP_REAL_OMP === "1" ? test : test.skip;
 afterEach(endServers, 90_000);
-
-const scout: Agent = {
-  id: "scout",
-  name: "Scout",
-  about: "Looks at the boards.",
-  brief: "Say what you find, never more than a line.",
-  model: null,
-  on: true,
-  wakes: [
-    { id: "w1", kind: "program", on: true, text: "", name: "watcher" },
-    { id: "w2", kind: "chat", on: true, text: "" },
-  ],
-  can: { tools: [], reads: [], writes: [], hosts: [] },
-  jobsADay: 20,
-  createdAt: 0,
-  updatedAt: 0,
-};
-
-/** What a test does with one running server. */
-function on({ client }: RunningServer) {
-  const agents = client.port(AgentsPort);
-  const threads = client.port(WorkThreadsPort);
-  const jobs = async () => (await agents.read({ id: "scout" })).jobs;
-  /** The job of this title, once `ready` holds of it. */
-  const job = async (title: string, ready: (job: AgentJob) => boolean) => {
-    let found: AgentJob | undefined;
-    await until(async () => {
-      found = (await jobs()).find((each) => each.title === title);
-      return found !== undefined && ready(found);
-    }, 60_000);
-    return found as AgentJob & { readonly thread: WorkThreadId };
-  };
-  const entries = async (id: WorkThreadId) => (await threads.read({ id })).entries;
-  /** What the job's chat posted in its thread, once it holds `words`. */
-  const posted = async (id: WorkThreadId, words: string) => {
-    await until(
-      async () =>
-        (await entries(id)).some((entry) => entry.type === "update" && entry.text.includes(words)),
-      60_000,
-    );
-    return (await entries(id)).find(
-      (entry) => entry.type === "update" && entry.text.includes(words),
-    );
-  };
-  return { agents, threads, jobs, job, entries, posted };
-}
-
-const tool = (name: string, args: unknown): string => `call_tool ${name} ${JSON.stringify(args)}`;
 
 describe("agents on real omp", () => {
   realTest(

@@ -53,6 +53,19 @@ function giver({ kind, from }: AgentJob["why"]): string {
   }
 }
 
+/** How many refused hosts one line names. */
+const HOSTS_NAMED = 6;
+
+/** What a job's thread says of hosts its agent asked for and may not reach. */
+export function refusedWords(name: string, hosts: readonly string[]): string {
+  const named = hosts.slice(0, HOSTS_NAMED).map((host) => `\`${host}\``);
+  const more = hosts.length - named.length;
+  const all = [...named, ...(more === 0 ? [] : [`${more} more`])];
+  const last = all.pop();
+  const said = all.length === 0 ? last : `${all.join(", ")} and ${last}`;
+  return `${name} tried to reach ${said}, which it is not allowed. If its work needs ${hosts.length === 1 ? "it, add it" : "them, add them"} to the web hosts on its page.`;
+}
+
 /** Whether an entry is something the person wrote in a thread after it was opened. */
 export const isPersonsMessage = (
   entry: WorkThreadEntry,

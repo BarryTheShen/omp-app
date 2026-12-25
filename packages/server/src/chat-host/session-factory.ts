@@ -129,7 +129,7 @@ import {
 } from "@oh-my-pi/pi-utils/dirs";
 import { $env, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
-import { MESSAGES_NOTE, readAccessNote, withNote } from "./access-note";
+import { MESSAGES_NOTE, readAccessNote, readAgentNote, withNote } from "./access-note";
 import { LiveSecrets } from "./live-secrets";
 import { NO_MODEL_HINT } from "./no-model";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
@@ -317,12 +317,19 @@ export async function createChatSession(
   );
   sessionOptions.authStorage = authStorage;
   sessionOptions.modelRegistry = modelRegistry;
-  // How messages in omp-app are made, and the computers agent access reaches, after what omp itself appends (PLAN §7e).
-  const appended = withNote(
-    withNote(sessionOptions.appendSystemPrompt, MESSAGES_NOTE),
-    await readAccessNote(process.env),
-  );
+  // How messages in omp-app are made, and the computers agent access reaches, after what omp itself appends (PLAN §7e);
+  // an agent's chat gets its instructions instead.
+  const agentNote = await readAgentNote(process.env);
+  const appended =
+    agentNote === null
+      ? withNote(
+          withNote(sessionOptions.appendSystemPrompt, MESSAGES_NOTE),
+          await readAccessNote(process.env),
+        )
+      : withNote(sessionOptions.appendSystemPrompt, agentNote);
   if (appended !== undefined) sessionOptions.appendSystemPrompt = appended;
+  // An agent has only the tools its start names (`--no-tools --tools …`); the app's own may be among them.
+  if (agentNote !== null) sessionOptions.allowRestrictedCustomTools = true;
   // The values omp gives a `--mode rpc-ui` launch: a UI exists (the app), and nothing terminal-only runs.
   sessionOptions.hasUI = true;
   sessionOptions.allowSessionModelFallback = false;

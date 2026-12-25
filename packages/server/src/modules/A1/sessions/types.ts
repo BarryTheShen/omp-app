@@ -187,9 +187,26 @@ export type SessionLeaseProbe = (
   sessionFile: string,
 ) => LeaseProbeResult | Promise<LeaseProbeResult>;
 
+/** A chat whose file an agent's own programs can write: what the server knows of it, against what its file says. */
+export interface FencedChat {
+  readonly id: string;
+  /** The folder it works in, whatever its header says. */
+  readonly folder: string;
+  /** Where its pictures are kept. */
+  readonly blobsDir: string;
+}
+
 export interface SessionFileStoreOptions {
   /** Defaults to omp's resolved `~/.omp/agent/sessions` equivalent. */
   readonly sessionsRoot?: string;
+  /**
+   * The chat of a file in this folder of the sessions root, by the id its name says, when agents' programs write there:
+   * null for a file that is no chat the server started. Undefined: a folder as any other.
+   */
+  readonly fenced?: (
+    bucket: string,
+    sessionId: string | undefined,
+  ) => FencedChat | null | undefined;
   /** Overrides home only for bucket classification and deterministic tests. */
   readonly home?: string;
   /** Overrides the temporary root only for bucket classification and tests. */

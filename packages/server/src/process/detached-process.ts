@@ -6,9 +6,9 @@
  * it; `stop` ends it, as for a piped host.
  */
 import { closeSync, existsSync, openSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 import type { AppError, OmpProcessId, ProcessStatus } from "@omp-app/contracts";
 import {
   AppFailure,
@@ -18,9 +18,13 @@ import {
 } from "@omp-app/contracts";
 import {
   CHAT_HOST_SOCKET_ARG,
+  CHAT_HOST_WALL_ARG,
   type ChatHostHello,
   parseHostLine,
 } from "@omp-app/contracts/chat-host";
+import { refusedBeside, WallFile, type WallSpec } from "../agents/wall/spec";
+import { writeFileAtomic } from "../modules/A1/fs/atomic-file";
+import { type HostFiles, hostFiles, hostsIn, removeHostFiles } from "./host-files";
 import { hostsFolderIsPrivate } from "./hosts-folder";
 import {
   buildChatEnv,
@@ -77,10 +81,16 @@ export async function limitAllChats(): Promise<boolean> {
   }
 }
 
-/** The size of the chat's file its omp loads (`--resume`); 0 for a new chat. */
+/** The chat's file its omp loads; undefined for a new chat. */
+export function resumedFile(args: readonly string[]): string | undefined {
+  const at = args.indexOf("--resume");
+  return at === -1 ? undefined : args[at + 1];
+}
+
+/** The size of the chat's file its omp loads; 0 for a new chat. */
 async function resumedBytes(args: readonly string[]): Promise<number> {
-  const file = args[args.indexOf("--resume") + 1];
-  if (!args.includes("--resume") || file === undefined) return 0;
+  const file = resumedFile(args);
+  if (file === undefined) return 0;
   return stat(file).then(
     ({ size }) => size,
     () => 0,
@@ -101,21 +111,24 @@ function alive(pid: number): boolean {
   }
 }
 
-/** The systemd scope of the host behind a socket. */
-const scopeOf = (socketPath: string) => `omp-app-chat-${basename(socketPath, ".sock")}`;
+/** The systemd scope of a host. */
+const scopeOf = ({ id }: HostFiles) => `omp-app-chat-${id}`;
+
+/** What is known of a walled host outside its wall; null when its file says nothing. */
+async function wallOf(file: string): Promise<WallFile | null> {
+  try {
+    return WallFile.parse(JSON.parse(await readFile(file, "utf8")));
+  } catch {
+    return null;
+  }
+}
 
 /** Whether the system ended a host for its memory just now, by its scope's journal: the scope may be gone with it. */
-async function endedForMemory(socketPath: string): Promise<boolean> {
+async function endedForMemory(files: HostFiles): Promise<boolean> {
   if (process.platform !== "linux") return false;
   try {
     const journal = Bun.spawn(
-      [
-        "journalctl",
-        "--user",
-        `--unit=${scopeOf(socketPath)}.scope`,
-        "--since=-1min",
-        "--output=cat",
-      ],
+      ["journalctl", "--user", `--unit=${scopeOf(files)}.scope`, "--since=-1min", "--output=cat"],
       { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 2_000 },
     );
     return /oom-kill|OOM killer/.test(await journal.stdout.text());
@@ -125,8 +138,8 @@ async function endedForMemory(socketPath: string): Promise<boolean> {
 }
 
 /** Ends what a host left running in its scope. */
-function stopScope(socketPath: string): void {
-  Bun.spawn(["systemctl", "--user", "stop", "--no-block", `${scopeOf(socketPath)}.scope`], {
+function stopScope(files: HostFiles): void {
+  Bun.spawn(["systemctl", "--user", "stop", "--no-block", `${scopeOf(files)}.scope`], {
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
@@ -142,6 +155,8 @@ export interface DetachedOmpProcessOptions extends SpawnOmpProcessOptions {
   readonly connectTimeoutMs?: number;
   /** What it may take of the computer's memory, as systemd writes it; without it a chat's own share (`chatMemoryMax`). */
   readonly memoryMax?: string;
+  /** An agent's chat runs behind a wall with this inside it (`agents/wall/`). */
+  readonly wall?: WallSpec;
 }
 
 /** Whether the user's systemd service manager answers here: its bus in the runtime folder, and `systemd-run`. */
@@ -168,7 +183,7 @@ class DetachedOmpProcess implements OmpProcess {
   #processId: OmpProcessId | undefined;
   #child: Bun.Subprocess | undefined;
   #socket: Bun.Socket<undefined> | undefined;
-  #socketPath: string | undefined;
+  #files: HostFiles | undefined;
   /** Its limit (`chatMemoryMax`); none known for one an earlier server started. */
   #memoryMax: string | undefined;
   #outgoing: Uint8Array[] = [];
@@ -199,10 +214,11 @@ class DetachedOmpProcess implements OmpProcess {
    * Attaches to a host already running (D2: a server that starts finds the hosts an earlier one left): connects to its
    * socket and reads its hello, which names the chat. The hello stays first in what the chat's client reads.
    * `"absent"` when nothing listens on the socket (its host is gone); null when something does but sends no hello in
-   * time (a host still held by another server closes a second connection at once): that socket must stay.
+   * time (a host still held by another server closes a second connection at once): that socket must stay. A walled host
+   * that names another chat than its own is no host of an agent's any more, but something the agent put there: it is ended.
    */
   static async attach(options: {
-    readonly socketPath: string;
+    readonly files: HostFiles;
     readonly timer?: ProcessTimer;
     readonly terminationGraceMs?: number;
     readonly helloTimeoutMs?: number;
@@ -212,10 +228,13 @@ class DetachedOmpProcess implements OmpProcess {
     let target: DetachedOmpProcess | undefined;
     const early: Uint8Array[] = [];
     let ended = false;
+    const { files } = options;
+    const wall = files.walled === null ? undefined : await wallOf(files.walled.file);
+    if (wall === null) return "absent";
     let socket: Bun.Socket<undefined>;
     try {
       socket = await Bun.connect({
-        unix: options.socketPath,
+        unix: files.socket,
         socket: {
           data: (_socket, data) => {
             if (target === undefined) early.push(data);
@@ -248,12 +267,18 @@ class DetachedOmpProcess implements OmpProcess {
           return null;
         }
         const hello = parsed.value;
+        if (wall !== undefined && !saysItsOwn(hello, wall)) {
+          socket.end();
+          endKeeper(wall);
+          return "absent";
+        }
         const attached = new DetachedOmpProcess({
           threadId: ThreadId.parse(hello.session.id),
           folder: FolderPath.parse(hello.session.cwd),
           chatCommand: [],
-          hostsDir: dirname(options.socketPath),
+          hostsDir: "",
           systemdScope: false,
+          ...(wall === undefined ? {} : { wall }),
           ...(options.timer === undefined ? {} : { timer: options.timer }),
           ...(options.terminationGraceMs === undefined
             ? {}
@@ -261,8 +286,8 @@ class DetachedOmpProcess implements OmpProcess {
         });
         attached.#processId = OmpProcessIdSchema.parse(crypto.randomUUID());
         attached.#socket = socket;
-        attached.#socketPath = options.socketPath;
-        attached.#adoptedPid = hello.pid;
+        attached.#files = files;
+        attached.#adoptedPid = wall === undefined ? hello.pid : wall.pid;
         attached.#startPromise = Promise.resolve();
         attached.#status = "running";
         for (const chunk of early) attached.#deliver(chunk);
@@ -296,10 +321,9 @@ class DetachedOmpProcess implements OmpProcess {
 
   /** Reads the host's log into the tail: what it said before it ended. */
   async stderrSettled(): Promise<void> {
-    const path = this.#socketPath;
-    if (path === undefined) return;
+    if (this.#files === undefined) return;
     try {
-      const text = await readFile(`${path}.log`, "utf8");
+      const text = await readFile(this.#files.log, "utf8");
       this.#logTail = text.slice(Math.max(0, text.length - MAX_LOG_TAIL));
     } catch {
       // No log yet: nothing to show.
@@ -325,8 +349,9 @@ class DetachedOmpProcess implements OmpProcess {
         "omp_exited",
         `The chat hosts' folder ${options.hostsDir} is not this user's alone; another user may have made it.`,
       );
-    const socketPath = join(options.hostsDir, `${processId}.sock`);
-    this.#socketPath = socketPath;
+    const { wall } = options;
+    const files = hostFiles(options.hostsDir, processId, wall !== undefined);
+    this.#files = files;
     let child: Bun.Subprocess;
     try {
       const env = await buildChatEnv({
@@ -334,12 +359,21 @@ class DetachedOmpProcess implements OmpProcess {
         homeDir,
         folder: this.folder,
       });
-      const command = [
+      const chat = [
         ...options.chatCommand,
-        `${CHAT_HOST_SOCKET_ARG}=${socketPath}`,
+        `${CHAT_HOST_SOCKET_ARG}=${files.socket}`,
         ...(await homeFolderArguments(this.folder, homeDir)),
         ...(options.args ?? []),
       ];
+      const command =
+        files.walled === null
+          ? chat
+          : [...options.chatCommand.slice(0, -1), CHAT_HOST_WALL_ARG, files.walled.file, ...chat];
+      if (files.walled !== null) {
+        const known = this.threadId.startsWith("provisional-") ? {} : { chat: this.threadId };
+        const said = JSON.stringify({ ...wall, run: files.walled.folder, ...known });
+        await writeFile(files.walled.file, said, { mode: 0o600 });
+      }
       this.#memoryMax = options.memoryMax ?? chatMemoryMax(await resumedBytes(options.args ?? []));
       const launcher = options.systemdScope
         ? [
@@ -354,14 +388,15 @@ class DetachedOmpProcess implements OmpProcess {
             // A command that takes too much ends alone, and its chat goes on.
             "-p",
             "OOMPolicy=continue",
-            `--unit=${scopeOf(socketPath)}`,
+            `--unit=${scopeOf(files)}`,
             "--",
           ]
         : ["setsid"];
-      const log = openSync(`${socketPath}.log`, "a", 0o600);
+      const log = openSync(files.log, "a", 0o600);
       try {
         child = (options.spawn ?? Bun.spawn)([...launcher, ...command], {
-          cwd: this.folder,
+          // Bun reads a `.env` and a `bunfig.toml` where a program starts: a keeper never starts where an agent writes.
+          cwd: files.walled === null ? this.folder : options.hostsDir,
           env,
           stdin: "ignore",
           stdout: log,
@@ -380,7 +415,7 @@ class DetachedOmpProcess implements OmpProcess {
     this.#child = child;
     void child.exited.then(() => this.#onChildExited());
     try {
-      this.#socket = await this.#connect(socketPath, child);
+      this.#socket = await this.#connect(files.socket, child);
     } catch (error) {
       await this.stderrSettled();
       this.#setStatus("error");
@@ -478,6 +513,24 @@ class DetachedOmpProcess implements OmpProcess {
   onEvent(listener: OmpProcessListener): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** Writes down, outside the wall, which chat a walled host is for: a server that finds it later goes by that. */
+  serves(threadId: ThreadId): void {
+    const file = this.#files?.walled?.file;
+    if (file === undefined) return;
+    void wallOf(file).then((wall) =>
+      wall === null
+        ? undefined
+        : writeFileAtomic(file, JSON.stringify({ ...wall, chat: threadId })),
+    );
+  }
+
+  async refused(): Promise<readonly string[]> {
+    const file = this.#files?.walled?.file;
+    if (file === undefined) return [];
+    const text = await readFile(refusedBeside(file), "utf8").catch(() => "");
+    return text.split("\n").filter((host) => host !== "");
   }
 
   /** Lets go of the host without ending it: it keeps its chat until a server attaches again or it hands it back. */
@@ -597,9 +650,9 @@ class DetachedOmpProcess implements OmpProcess {
   /** Tells that the host ended by itself, and why as far as the system knows it. */
   async #toldEnded(reason: string): Promise<void> {
     this.#status = "exited";
-    const path = this.#socketPath;
-    const memory = path !== undefined && (await endedForMemory(path));
-    if (memory) stopScope(path);
+    const files = this.#files;
+    const memory = files !== undefined && (await endedForMemory(files));
+    if (memory) stopScope(files);
     const failed = failure(
       "omp_exited",
       memory
@@ -624,9 +677,7 @@ class DetachedOmpProcess implements OmpProcess {
   }
 
   async #removeFiles(): Promise<void> {
-    const path = this.#socketPath;
-    if (path === undefined) return;
-    await Promise.all([rm(path, { force: true }), rm(`${path}.log`, { force: true })]);
+    if (this.#files !== undefined) await removeHostFiles(this.#files);
   }
 
   #setStatus(status: ProcessStatus): void {
@@ -645,6 +696,21 @@ class DetachedOmpProcess implements OmpProcess {
 
   #notifyClose(cause: unknown): void {
     for (const listener of [...this.#closeListeners]) listener(cause);
+  }
+}
+
+/** Whether a walled host names the chat it was started for, in the agent's folder: its hello is all it can say of itself. */
+function saysItsOwn({ session }: ChatHostHello, wall: WallFile): boolean {
+  return session.cwd === wall.folder && session.id === wall.chat;
+}
+
+/** Ends a walled host for good, with everything behind its wall. */
+function endKeeper({ pid }: WallFile): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // Already gone.
   }
 }
 
@@ -700,22 +766,12 @@ export async function adoptRunningHosts(options: {
   readonly againMs?: number;
 }): Promise<{ readonly adopted: number; readonly handedBack: number; readonly silent: number }> {
   const none = { adopted: 0, handedBack: 0, silent: 0 };
-  let names: string[];
   if (!hostsFolderIsPrivate(options.hostsDir)) return none;
-  try {
-    names = await readdir(options.hostsDir);
-  } catch {
-    return none;
-  }
-  const take = async (
-    socketPath: string,
-  ): Promise<"adopted" | "handedBack" | "silent" | "none"> => {
-    const attached = await DetachedOmpProcess.attach({ socketPath });
+  const hosts = await hostsIn(options.hostsDir);
+  const take = async (files: HostFiles): Promise<"adopted" | "handedBack" | "silent" | "none"> => {
+    const attached = await DetachedOmpProcess.attach({ files });
     if (attached === "absent") {
-      await Promise.all([
-        rm(socketPath, { force: true }),
-        rm(`${socketPath}.log`, { force: true }),
-      ]);
+      await removeHostFiles(files);
       return "none";
     }
     if (attached === null) return "silent";
@@ -738,20 +794,17 @@ export async function adoptRunningHosts(options: {
       return "none";
     }
   };
-  const again = async (socketPath: string): Promise<void> => {
+  const again = async (files: HostFiles): Promise<void> => {
     const until = Date.now() + SILENT_FOR_MS;
     do {
       await new Promise<void>((resolve) => {
         setTimeout(resolve, options.againMs ?? SILENT_AGAIN_MS).unref();
       });
-      if (options.closing?.aborted === true || (await take(socketPath)) !== "silent") return;
+      if (options.closing?.aborted === true || (await take(files)) !== "silent") return;
     } while (Date.now() < until);
   };
-  const paths = names
-    .filter((name) => name.endsWith(".sock"))
-    .map((name) => join(options.hostsDir, name));
-  const found = await Promise.all(paths.map(take));
-  for (const [at, path] of paths.entries()) if (found[at] === "silent") void again(path);
+  const found = await Promise.all(hosts.map(take));
+  for (const [at, files] of hosts.entries()) if (found[at] === "silent") void again(files);
   const count = (what: (typeof found)[number]): number =>
     found.filter((each) => each === what).length;
   return {
@@ -772,17 +825,10 @@ export async function handBackHosts(options: {
   /** Told how many hosts were asked, before the wait. */
   readonly onAsked?: (count: number) => void;
 }): Promise<{ readonly handedBack: number; readonly finishing: number }> {
-  let names: string[];
   if (!hostsFolderIsPrivate(options.hostsDir)) return { handedBack: 0, finishing: 0 };
-  try {
-    names = await readdir(options.hostsDir);
-  } catch {
-    return { handedBack: 0, finishing: 0 };
-  }
   const asked: DetachedOmpProcess[] = [];
-  for (const name of names) {
-    if (!name.endsWith(".sock")) continue;
-    const attached = await DetachedOmpProcess.attach({ socketPath: join(options.hostsDir, name) });
+  for (const files of await hostsIn(options.hostsDir)) {
+    const attached = await DetachedOmpProcess.attach({ files });
     if (attached === "absent" || attached === null) continue;
     attached.process.handBack();
     asked.push(attached.process);

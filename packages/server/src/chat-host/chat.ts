@@ -23,6 +23,7 @@ import { isSessionSettled } from "@oh-my-pi/pi-coding-agent/session/session-sett
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { CHAT_HOST_SOCKET_ARG } from "@omp-app/contracts/chat-host/args";
+import { openWaysOut } from "./behind-wall";
 import { startHandback } from "./handback";
 import { linesOf } from "./input";
 import { runChatLoop } from "./loop";
@@ -68,6 +69,7 @@ interface Transport {
 }
 
 export async function runChat(args: readonly string[]): Promise<never> {
+  openWaysOut(process.env);
   const { socketPath, rest } = socketOf(args);
   const transport = socketPath === undefined ? stdio() : await socket(socketPath);
   if (transport === null) return exit(1);
