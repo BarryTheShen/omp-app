@@ -917,6 +917,7 @@ await step(
       questions: [
         {
           id: "way",
+          type: "decide",
           question: "Which way?",
           options: [{ label: "Left" }, { label: "Right" }],
           multi: false,
@@ -994,12 +995,13 @@ await step(
 );
 
 await step(
-  "Workbench: every question that waits, one at a time: picked, written, skipped, put away, and the end",
+  "Workbench: every question that waits, one at a time: picked, written, skipped, put away, and the end; what is to do yourself apart, until it is said to need something else",
   async () => {
     const title = "One at a time";
     const id = await threadThatAsks(title, [
       {
         id: "way",
+        type: "decide",
         question: "Which way first?",
         context:
           "Both ways lead to the same place. **Left** is shorter and has the steps; **right** goes around and is flat.",
@@ -1012,15 +1014,31 @@ await step(
       },
       {
         id: "which",
+        type: "decide",
         question: "Which of them?",
         options: [{ label: "One" }, { label: "Two" }, { label: "Three" }],
         multi: true,
       },
-      { id: "name", question: "What should it be called?", options: [], multi: false },
+      {
+        id: "name",
+        type: "tell",
+        question: "What should it be called?",
+        options: [],
+        multi: false,
+      },
       {
         id: "ship",
+        type: "decide",
         question: "Ship it today?",
         options: [{ label: "Yes" }, { label: "No" }],
+        multi: false,
+      },
+      {
+        id: "ring",
+        type: "do",
+        question: "Does it ring on your own phone?",
+        context: "Open the app, lock the phone and wait for a minute.",
+        options: [{ label: "It rings" }, { label: "It does not" }],
         multi: false,
       },
     ]);
@@ -1047,9 +1065,11 @@ await step(
       throw new Error(
         `${hung}the thread does not hold ${wrong.join(", ")}: ${JSON.stringify(got)}`,
       );
-    const [away, ...others] = await waitingIn(title);
-    if (away?.question.id !== "ship" || others.length > 0 || !((away.until ?? 0) > Date.now()))
-      throw new Error(`${hung}waiting: ${JSON.stringify([away, ...others])}`);
+    const waiting = await waitingIn(title);
+    const away = waiting.find((each) => each.question.id === "ship");
+    const others = waiting.filter((each) => each !== away).map((each) => each.question.id);
+    if (away === undefined || others.join() !== "ring" || !((away.until ?? 0) > Date.now()))
+      throw new Error(`${hung}waiting: ${JSON.stringify(waiting)}`);
     return `${hung}put away until ${new Date(away.until ?? 0).toISOString()}`;
   },
 );

@@ -38,7 +38,10 @@ describe("a thread two chats work in", () => {
     const state = { list: { threads, mainChat: null }, missing: false, shares } as ListState;
     expect(threads.map((one) => isOf(one, research, shares))).toEqual([true, false, false]);
     expect([app, research, mail, null].map((chat) => newIn(chat, state))).toEqual([2, 1, 0, 0]);
-    expect([app, research, mail, null].map((chat) => waitsIn(chat, state))).toEqual([2, 1, 0, 0]);
+    const waits = (toAnswer: (thread: WorkThreadSummary) => boolean) =>
+      [app, research, mail, null].map((chat) => waitsIn(chat, state, toAnswer));
+    expect(waits(({ unanswered }) => unanswered > 0)).toEqual([2, 1, 0, 0]);
+    expect(waits(({ id, unanswered }) => unanswered > 0 && id !== "both")).toEqual([1, 0, 0, 0]);
   });
 
   test("names the other chats wherever it is listed, the one that owns it first", () => {
