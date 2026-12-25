@@ -128,7 +128,8 @@ Item {
 
     // What a send is doing, and what the server refused, in each place.
     property string rowProblem: ""
-    property bool threadBusy: false
+    /** The threads with a change on its way: their own buttons wait, the others' do not. */
+    property var threadsBusy: []
     property string threadProblem: ""
     property string askBusy: ""
     property var askProblems: ({})
@@ -208,9 +209,13 @@ Item {
     }
     /** The open thread's state, title, kind or tags. */
     function threadEdit(method, args) {
-        threadBusy = true
+        threadsBusy = threadsBusy.concat([args.id])
         threadProblem = ""
-        call(method, args, () => { bench.threadBusy = false }, (words) => { bench.threadBusy = false; bench.threadProblem = words })
+        const over = () => {
+            const at = bench.threadsBusy.indexOf(args.id)
+            bench.threadsBusy = bench.threadsBusy.filter((_, one) => one !== at)
+        }
+        call(method, args, over, (words) => { over(); bench.threadProblem = words })
     }
     function reply(id, text, typed, images) {
         threadProblem = ""
