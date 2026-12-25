@@ -200,7 +200,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
           /tool said: Posted/,
         );
       await run(
-        `call_tool thread_ask ${JSON.stringify({ id, questions: [{ id: "limit", header: "Limit", question: "30 s or 10 s?" }] })}`,
+        `call_tool thread_ask ${JSON.stringify({ id, questions: [{ id: "limit", type: "decide", header: "Limit", question: "30 s or 10 s?" }] })}`,
         /tool said: Asked in thread/,
       );
       await page.getByRole("button", { name: "Details" }).tap();

@@ -21,6 +21,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -47,14 +48,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { baseName } from "../../ui/src/panels/files/names";
 import {
   answerOf,
+  askedNow,
   endWords,
   heldWords,
   type OmpItem,
   placeIn,
   type Round,
+  startingAt,
 } from "../../ui/src/panels/workbench/round";
 import { RoundRun } from "../../ui/src/panels/workbench/roundRun";
-import { useRoundItems } from "../../ui/src/panels/workbench/waitingQuestions";
+import { useWaitingItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { Icon } from "./chrome";
 import { FileScreen } from "./FileScreen";
@@ -68,6 +71,7 @@ import { Confetti, RoundEnd } from "./RoundEnd";
 import { canAnswer, RoundQuestion } from "./RoundQuestion";
 import { ThreadScreen } from "./ThreadScreen";
 import { clockStyle, colors } from "./theme";
+import { useToDoAsked } from "./toDoAsked";
 
 type Pages = {
   Round: undefined;
@@ -82,11 +86,17 @@ const Stack = createNativeStackNavigator<Pages>();
 
 export function QuestionRound({
   client,
+  toDo,
   onClose,
+  onToDo,
   onOpenChat,
 }: {
   client: AppClient;
+  /** Only what the person has to do themselves, from this one on (its key); absent: what they can answer. */
+  toDo?: string | undefined;
   onClose: () => void;
+  /** To the list of what they have to do themselves, from the end. */
+  onToDo: () => void;
   /** Open its chat, in a question's thread: the round is left for it. */
   onOpenChat: (threadId: ThreadId) => void;
 }) {
@@ -115,7 +125,9 @@ export function QuestionRound({
             <RoundScreen
               client={client}
               run={run}
+              toDo={toDo}
               onClose={onClose}
+              onToDo={onToDo}
               onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
               onOpenThread={(thread) => {
                 run.lookAway();
@@ -170,18 +182,27 @@ export function QuestionRound({
 function RoundScreen({
   client,
   run,
+  toDo,
   onClose,
+  onToDo,
   onOpenThread,
   onOpenFile,
 }: {
   client: AppClient;
   run: RoundRun;
+  toDo: string | undefined;
   onClose: () => void;
+  onToDo: () => void;
   onOpenThread: (thread: Pages["Thread"]) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const items = useRoundItems(client);
+  const waiting = useWaitingItems(client);
+  const toDoAsked = useToDoAsked();
+  const items = useMemo(() => {
+    if (waiting === null) return null;
+    return toDo === undefined ? askedNow(waiting, toDoAsked) : startingAt(waiting.toDo, toDo);
+  }, [waiting, toDo, toDoAsked]);
   useEffect(() => {
     if (items !== null) run.heard(items);
   }, [items, run]);
@@ -224,7 +245,13 @@ function RoundScreen({
             <ActivityIndicator style={styles.body} color={colors.muted} />
           ) : ended ? (
             <View style={styles.body} onLayout={() => setDrawn(true)}>
-              <RoundEnd key={round.endedAt} round={round} onDone={onClose} />
+              <RoundEnd
+                key={round.endedAt}
+                round={round}
+                toDo={toDo === undefined && !toDoAsked ? (waiting?.toDo.length ?? 0) : 0}
+                onToDo={onToDo}
+                onDone={onClose}
+              />
             </View>
           ) : item === undefined ? null : (
             <Animated.View
@@ -256,6 +283,16 @@ function RoundScreen({
                     item={item}
                     below={room.below}
                     onLayout={() => setDrawn(true)}
+                    onType={(type) =>
+                      run
+                        .move(type, toDo === undefined ? type !== "do" || toDoAsked : type === "do")
+                        .catch((failure: unknown) =>
+                          Alert.alert(
+                            "Not changed",
+                            failure instanceof Error ? failure.message : String(failure),
+                          ),
+                        )
+                    }
                     onOpenThread={() =>
                       onOpenThread({
                         id: item.asked.thread,

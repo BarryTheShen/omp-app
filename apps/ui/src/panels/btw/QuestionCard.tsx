@@ -50,12 +50,15 @@ export const decided = (draft: Draft): boolean =>
 export function QuestionFields({
   record,
   draft,
+  mark,
   onChange,
   onEnter,
   onReadAll,
 }: {
   readonly record: QuestionRecord;
   readonly draft: Draft;
+  /** What stands after its header: what it needs of you (`TypeMark`). */
+  readonly mark?: ReactNode;
   readonly onChange: (draft: Draft) => void;
   readonly onEnter: (event: KeyboardEvent<HTMLElement>) => void;
   readonly onReadAll?: () => void;
@@ -86,6 +89,7 @@ export function QuestionFields({
             {record.header}
           </span>
         )}
+        {mark}
         <span className="flex-1" />
         <Button
           type="button"

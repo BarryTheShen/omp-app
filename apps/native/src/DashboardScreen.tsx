@@ -12,7 +12,7 @@ import type {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRoundItems } from "../../ui/src/panels/workbench/waitingQuestions";
+import { useWaitingItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { AnswerQuestions } from "./dashboard/AnswerQuestions";
 import { BriefingPart } from "./dashboard/BriefingPart";
@@ -46,6 +46,7 @@ export function DashboardScreen({
   onOpenThread,
   onOpenFile,
   onAnswer,
+  onToDo,
 }: {
   client: AppClient;
   onOpenChat: (threadId: ThreadId, folder: FolderPath | null) => void;
@@ -54,13 +55,15 @@ export function DashboardScreen({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   /** Every question that waits, one at a time. */
   onAnswer: () => void;
+  /** The list of what the person has to do themselves. */
+  onToDo: () => void;
 }) {
   const [part, setPart] = useState<Part>("Overview");
   const { row, placed } = useTabRow(part);
   const running = useRunningChats(client);
   const list = useThreads(client, (threads) => threads.list);
-  const waiting = useRoundItems(client);
-  const asks = <AnswerQuestions items={waiting} onOpen={onAnswer} />;
+  const waiting = useWaitingItems(client);
+  const asks = <AnswerQuestions waiting={waiting} onOpen={onAnswer} onToDo={onToDo} />;
   return (
     <View style={styles.screen}>
       <ScrollView

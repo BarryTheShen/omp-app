@@ -74,6 +74,7 @@ import { ChatDetails } from "./panels/ChatDetails";
 import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
 import { SidePaneContext } from "./panels/SidePane";
+import { useToAnswer } from "./panels/workbench/questionTypes";
 import { useShowThread } from "./panels/workbench/showThread";
 import { browserThreadKeep } from "./panels/workbench/threadKeep";
 import {
@@ -538,6 +539,7 @@ function Shell({
   const dashboardWaiting = useDashboardWaiting(client);
   /** Workbench's threads, for the rail: its button counts the focused chat's that wait on you. */
   const workThreads = useWorkThreadList(client);
+  const toAnswer = useToAnswer(client);
   /** A chat's row menu: an item named after the chat, linked to it, in the dashboard's to-do list. */
   const addChatTodo = useCallback(
     async (chat: TodoChat): Promise<void> => {
@@ -653,8 +655,8 @@ function Shell({
   useEffect(() => {
     setFocusedChat(workspace.current?.focused()?.controller ?? null);
   }, [view]);
-  /** What of the focused chat waits on you: on a phone its Details button carries it (the rail is a computer's). */
-  const focusedWaiting = useWorkbenchWaiting(focusedChat, workThreads);
+  /** What of the focused chat waits on you: on the rail's Workbench button, on a phone on its Details button. */
+  const focusedWaiting = useWorkbenchWaiting(focusedChat, workThreads, toAnswer);
   const focusedNew = newIn(focusedChat?.threadId ?? null, workThreads);
   // Once the focused chat is live, its open threads are read and kept current: any of them opens at once.
   usePreloadThreads(client, focusedChat);
@@ -872,6 +874,7 @@ function Shell({
                   chat={focusedChat}
                   onDashboard={showDashboard}
                   dashboardWaiting={dashboardWaiting}
+                  workbenchWaiting={focusedWaiting}
                   workThreads={workThreads}
                 />
               )}

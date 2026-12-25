@@ -38,13 +38,19 @@ import { Switch } from "@/components/ui/switch";
 import type { ChatTarget } from "../chat/controller";
 import { AccountsSection } from "../panels/usage/UsagePanel";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
-import { DashboardWorkbench, WORKBENCH_HEIGHT } from "../panels/workbench/DashboardWorkbench";
+import {
+  DashboardWorkbench,
+  type ThreadAsk,
+  WORKBENCH_HEIGHT,
+} from "../panels/workbench/DashboardWorkbench";
+import { sortsQuestions } from "../panels/workbench/questionTypes";
 import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
 import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { ChatsSection } from "./ChatsSection";
 import { Overview } from "./Overview";
 import { problemWords } from "./problems";
+import { QuestionsInThreads } from "./QuestionsInThreads";
 import { QuestionsSection } from "./QuestionsSection";
 import { SpeedSection } from "./SpeedSection";
 import { StatsSummaryView } from "./StatsSummary";
@@ -860,14 +866,15 @@ export function DashboardBody({
     const part = page.current?.querySelector<HTMLElement>(`#dashboard-${id}`);
     if (page.current !== null && part) stayAt(page.current, part);
   };
-  // A briefing's thread link: the Workbench below picks that thread and comes into view.
+  // A briefing's thread link, or a question's row: the Workbench picks that thread and comes into view.
   const workbench = useRef<HTMLDivElement>(null);
-  const [threadAsk, setThreadAsk] = useState<{ id: string; at: number } | null>(null);
-  const openThread = useCallback((id: string): void => {
-    setThreadAsk({ id, at: Date.now() });
+  const [threadAsk, setThreadAsk] = useState<ThreadAsk | null>(null);
+  const showThread = useCallback((id: string, entry?: string): void => {
+    setThreadAsk({ id, at: Date.now(), ...(entry === undefined ? {} : { entry }) });
     if (page.current !== null && workbench.current !== null)
       stayAt(page.current, workbench.current);
   }, []);
+  const openThread = useCallback((id: string): void => showThread(id), [showThread]);
   // From the top of the page down; Workbench, the longest, is one of its own.
   const drawn = useStages(6);
   return (
@@ -943,6 +950,14 @@ export function DashboardBody({
                   {...(onOpenChat === undefined ? {} : { onOpenChat })}
                 />
               </Section>
+              {sortsQuestions(client) && (
+                <Section
+                  title="Questions in threads"
+                  hint="What the chats ask you in Workbench, by what it needs of you. A click opens it."
+                >
+                  <QuestionsInThreads client={client} onOpen={showThread} />
+                </Section>
+              )}
             </Part>
           </div>
           <div className="flex min-w-0 flex-col gap-4">

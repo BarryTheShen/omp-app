@@ -17,6 +17,7 @@ import {
   type WorkThreadKind,
   type WorkThreadLink,
   type WorkThreadProgress,
+  type WorkThreadQuestionTypes,
   type WorkThreadSortedKind,
   type WorkThreadState,
   type WorkThreadSummary,
@@ -110,11 +111,20 @@ import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture } from "./pictures";
+import {
+  answerWords,
+  setQuestionType,
+  toDoWords,
+  typeOf,
+  useQuestionTypes,
+  waitsFor,
+} from "./questionTypes";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { chatName, hereOf, isOf, sharedWith, withWords } from "./shares";
 import { ThreadChats } from "./ThreadChats";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
+import { TypeMark } from "./TypeMark";
 import { threadEdits } from "./threadEdits";
 import {
   FILTERS,
@@ -300,6 +310,7 @@ export function WorkbenchPanel({
 }): ReactNode {
   const { list, missing, shares } = useWorkThreadList(client);
   const etas = useThreadEtas(client);
+  const types = useQuestionTypes(client);
   /** The chat you are in, once omp gave it its id: the Workbench is its. */
   const here = chat?.threadId ?? null;
   const [view, setShownView] = useState<View>(() => viewOf(here));
@@ -535,6 +546,7 @@ export function WorkbenchPanel({
                   partOf={titleOf(list.threads, thread.parent)}
                   sharedWith={sharedWith(thread, shares, here).map((one) => chatName(list, one))}
                   etas={etas}
+                  types={types}
                   onOpen={() => setView({ kind: "thread", id: thread.id })}
                   edits={isStandIn(thread.id) ? undefined : edits}
                 />
@@ -705,8 +717,8 @@ const ROW_ACTION =
 /**
  * A thread in the list: its kind's mark, lit amber while it waits on you and in the accent while its chat added something
  * since you read it (`litOf`), its title and how long ago it moved (a pin before it when pinned); under them what waits
- * on you (its unanswered questions) or how far it is, how many of its sub-threads are closed, which other chats work in
- * it, and its latest words. A
+ * on you (its questions to answer, and quieter what you have to do yourself) or how far it is, how many of its
+ * sub-threads are closed, which other chats work in it, and its latest words. A
  * sub-thread sits indented under its parent (`under`); one listed apart from it names it ("Part of …"). With `edits`,
  * hovering or focusing the row shows its actions in place of the time: pin, rename (the title becomes a field), its
  * kind and close or reopen, without opening the thread.
@@ -719,6 +731,7 @@ export function ThreadRow({
   partOf = null,
   sharedWith: names = [],
   etas,
+  types,
   edits,
 }: {
   readonly thread: WorkThreadSummary;
@@ -733,6 +746,8 @@ export function ThreadRow({
   readonly sharedWith?: readonly string[];
   /** When the open threads' work is there (`useThreadEtas`). */
   readonly etas: WorkThreadEtas;
+  /** What the questions that wait need of the person (`useQuestionTypes`). */
+  readonly types: WorkThreadQuestionTypes | null;
   /** The row's own actions; none: the row only opens its thread. */
   readonly edits?: RowEdits;
 }): ReactNode {
@@ -745,8 +760,12 @@ export function ThreadRow({
   const fresh = isNew(thread);
   const lit = litOf(waiting, fresh);
   const pinned = thread.pinnedAt !== undefined;
-  const questions = `${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`;
-  const waits = waiting ? `, waiting on you: ${questions}` : "";
+  const { answer, toDo } = waitsFor(thread, types);
+  const questions = answerWords(answer);
+  const doing = toDoWords(toDo);
+  const waits = waiting
+    ? `, waiting on you: ${[questions, doing].filter((words) => words !== null).join(", ")}`
+    : "";
   const due = dueOf(thread, etas, now);
   const parentSaid = partOf === null ? "" : `, sub-thread of ${partOf}`;
   const sharedSaid = names.length === 0 ? "" : `, shared ${withWords(names)}`;
@@ -799,9 +818,14 @@ export function ThreadRow({
           </span>
           {(waiting || thread.progress !== null || due !== null) && (
             <span className="flex min-w-0 items-center gap-2 pl-5 text-xs">
-              {waiting && (
+              {waiting && questions !== null && (
                 <span className="shrink-0 rounded-full bg-warn/15 px-1.5 font-medium text-warn-ink">
                   {questions} for you
+                </span>
+              )}
+              {waiting && doing !== null && (
+                <span className="shrink-0 rounded-full bg-l2 px-1.5 font-medium text-t2">
+                  {doing}
                 </span>
               )}
               {thread.progress !== null && (
@@ -1107,6 +1131,7 @@ export function ThreadView({
   listBeside = false,
   glance = false,
   focusReply = false,
+  at: asked,
 }: {
   readonly client: AppClient;
   readonly id: WorkThreadId;
@@ -1122,6 +1147,8 @@ export function ThreadView({
   readonly glance?: boolean;
   /** You just opened it (the message box, New thread): its reply box takes the keys, so you can write on at once. */
   readonly focusReply?: boolean;
+  /** The entry it was opened for (a question picked elsewhere): it opens there. */
+  readonly at?: string | undefined;
 }): ReactNode {
   // Opened while on its way to the server, it goes on under the id it got there.
   const id = useRealThreadId(client, opened);
@@ -1132,6 +1159,7 @@ export function ThreadView({
   const { list, shares } = useWorkThreadList(client);
   const all = list?.threads ?? [];
   const etas = useThreadEtas(client);
+  const types = useQuestionTypes(client);
   const now = useMinute();
   // Until it is read, its head shows as the list has it.
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
@@ -1179,7 +1207,9 @@ export function ThreadView({
     if (opens.current === undefined) {
       const left = PLACES.get(id);
       const at = opensAt(timed, asks, seenAt);
-      if (opensWhereLeft(timed, seenAt, left)) opens.current = left;
+      if (asked !== undefined && timed.some((entry) => entry.id === asked))
+        opens.current = { entry: asked };
+      else if (opensWhereLeft(timed, seenAt, left)) opens.current = left;
       else opens.current = at === null ? null : { entry: at.id };
     }
     return opens.current;
@@ -1576,7 +1606,12 @@ export function ThreadView({
                 .filter((one) => one.parent === id)
                 .map((one) => (
                   <li key={one.id}>
-                    <ThreadRow thread={one} etas={etas} onOpen={() => onOpenThread(one.id)} />
+                    <ThreadRow
+                      thread={one}
+                      etas={etas}
+                      types={types}
+                      onOpen={() => onOpenThread(one.id)}
+                    />
                   </li>
                 ))}
             </ul>
@@ -1945,6 +1980,23 @@ export function AskCard({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const formId = useId();
+  const types = useQuestionTypes(client);
+  const markOf = (question: string): ReactNode => {
+    const place = { thread, ask: entry.id, question };
+    const type = typeOf(types, place);
+    if (type === null) return null;
+    return (
+      <TypeMark
+        type={type}
+        onPick={(next) => {
+          setProblem(null);
+          setQuestionType(client, place, next).catch((failure: unknown) =>
+            setProblem(`Not changed: ${failureText(failure)}`),
+          );
+        }}
+      />
+    );
+  };
   const open = records.filter((record) => !sent.has(record.questionId));
   if (open.length === 0) {
     const inChat = records.some(
@@ -2075,6 +2127,7 @@ export function AskCard({
           key={record.id}
           record={record}
           draft={drafts.get(record.questionId) as Draft}
+          mark={markOf(record.questionId)}
           onChange={(draft) => keep({ ...kept, [record.questionId]: draft })}
           onEnter={() => undefined}
         />
