@@ -180,6 +180,13 @@ FocusScope {
                 }
                 continue
             }
+            // What was on its way is there: its row stays, or it was gone until the server's was drawn.
+            if (at < ids.length && !held.has(id) && JSON.parse(jsons[at]).sending === true) {
+                entryRows.set(at, { json: json })
+                ids[at] = id
+                jsons[at] = json
+                continue
+            }
             const found = held.has(id) ? ids.indexOf(id, at + 1) : -1
             if (found >= 0) {
                 entryRows.remove(at, found - at)

@@ -176,6 +176,8 @@ Flickable {
         take()
     }
     function toEnd() {
+        // A scroll still on its way ends here: as it came to rest over what was just written, the end was no longer kept.
+        smooth.mode = ""
         atEnd = true
         hold()
     }

@@ -148,6 +148,20 @@ Item {
             comesIn(list, "after", 600 - 12 - 100)
         }
 
+        function test_aScrollUnderWayDoesNotLeaveTheEnd() {
+            const list = fill(20)
+            list.show(-1)
+            whole(list)
+            list.go(list.contentY - 900)
+            mouseWheel(list, 100, 100, 0, -240)
+            waitForRendering(list)
+            list.toEnd()
+            rows.append({ name: "mine", tall: 250 })
+            comesIn(list, "mine", 600 - 12 - 250)
+            wait(400)
+            compare(topNow(list, "mine"), 600 - 12 - 250)
+        }
+
         function test_fewRowsStartAtTheTop() {
             const list = fill(0)
             rows.append({ name: "only", tall: 50 })
