@@ -67,10 +67,8 @@ function callsOf(row: TranscriptRow): readonly string[] {
 
 /** The place `into` points down into `row`. */
 export function placeIn(row: TranscriptRow, into: number): KeptPlace {
-  // A reply being read while it is written has the finished one's key by the next opening.
-  const key = row.key.replace(/^live:stream:/, "m:assistant:");
   const call = row.kind === "toolgroup" || row.kind === "tools" ? callsOf(row)[0] : undefined;
-  return { key, into, ...(call === undefined ? {} : { call }) };
+  return { key: row.key, into, ...(call === undefined ? {} : { call }) };
 }
 
 /** Which of `rows` the place is in; -1 while none is. */

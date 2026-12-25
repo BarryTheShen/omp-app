@@ -27,6 +27,7 @@ import {
   countsByTool,
   type GroupItem,
   leadTitle,
+  replyOf,
   type ShellRunView,
   type TranscriptRow,
 } from "../../ui/src/chat/rows";
@@ -846,13 +847,7 @@ function Notice({
   );
 }
 
-function Entry({
-  entry,
-  results,
-}: {
-  entry: SessionEntry;
-  results: ReadonlyMap<string, ToolResultMessage>;
-}) {
+function Entry({ entry }: { entry: SessionEntry }) {
   switch (entry.type) {
     case "message": {
       const role: string = entry.message.role;
@@ -861,15 +856,6 @@ function Entry({
           <UserMessage
             content={contentText(entry.message.content)}
             pictures={picturesOf(entry.message.content)}
-            entryId={entry.id}
-          />
-        );
-      if (role === "assistant")
-        return (
-          <Reply
-            message={entry.message as AssistantMessage}
-            results={results}
-            streaming={false}
             entryId={entry.id}
           />
         );
@@ -1032,19 +1018,18 @@ interface RowViewProps {
   readonly results: ReadonlyMap<string, ToolResultMessage>;
 }
 
-/** A row's view, drawn again only when the row or a result it shows is another (`TranscriptRows`). */
-export const RowView = memo(function RowView({ row, results }: RowViewProps) {
-  useRowDrawn();
-  let body: React.ReactNode;
+/** What a row other than a reply (`replyOf`) shows. */
+function otherBody(
+  row: TranscriptRow,
+  results: ReadonlyMap<string, ToolResultMessage>,
+): React.ReactNode {
   switch (row.kind) {
-    case "entry":
-      body = <Entry entry={row.entry} results={results} />;
-      break;
     case "stream":
-      body = <Reply message={row.message} results={results} streaming />;
-      break;
+      return null;
+    case "entry":
+      return <Entry entry={row.entry} />;
     case "tools":
-      body = (
+      return (
         <View>
           {row.tools.map((tool) => (
             <CallLine
@@ -1061,32 +1046,44 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
           ))}
         </View>
       );
-      break;
     case "toolgroup":
-      body = <Group id={row.key} items={row.items} busy={row.busy === true} results={results} />;
-      break;
+      return <Group id={row.key} items={row.items} busy={row.busy === true} results={results} />;
     case "working":
       // That omp works shows in the box (Pause and Stop); here only a spinner where its next words will come.
-      body = (
+      return (
         <View style={styles.callLine} accessibilityLabel={row.said ?? "Working"}>
           <ActivityIndicator size="small" color={colors.muted} />
           {row.said === null ? null : <Text style={styles.muted}>{row.said}</Text>}
         </View>
       );
-      break;
     case "failure":
-      body = <FailureStrip error={row.error} latest={row.latest} />;
-      break;
+      return <FailureStrip error={row.error} latest={row.latest} />;
     case "notice":
-      body = <NoticeLine notice={row.notice} />;
-      break;
+      return <NoticeLine notice={row.notice} />;
     case "shell":
-      body = <ShellRow run={row.run} />;
-      break;
+      return <ShellRow run={row.run} />;
   }
+}
+
+/** A row's view, drawn again only when the row or a result it shows is another (`TranscriptRows`). */
+export const RowView = memo(function RowView({ row, results }: RowViewProps) {
+  useRowDrawn();
+  // The reply being written and the one saved are the same elements: as it ends, nothing of it is made again.
+  const reply = replyOf(row);
   return (
     <RowKeyContext.Provider value={row.key}>
-      <View style={styles.row}>{body}</View>
+      <View style={styles.row}>
+        {reply === null ? (
+          otherBody(row, results)
+        ) : (
+          <Reply
+            message={reply.message}
+            results={results}
+            streaming={reply.pending}
+            {...(row.kind === "entry" ? { entryId: row.entry.id } : {})}
+          />
+        )}
+      </View>
     </RowKeyContext.Provider>
   );
 }, sameView);

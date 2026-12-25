@@ -46,7 +46,7 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
+import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
 import {
@@ -136,7 +136,8 @@ const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 const AT_END = { toEnd: true } as const;
 const FROM_THE_END = { startRenderingFromBottom: true } as const;
 const keyOfRow = (row: TranscriptRow): string => row.key;
-const kindOfRow = (row: TranscriptRow): string => row.kind;
+// A reply is one kind of row from its first word on: of another kind once saved, the list would make its view anew.
+const kindOfRow = (row: TranscriptRow): string => (replyOf(row) === null ? row.kind : "reply");
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
 /** "Jump to latest" is animated: its glide is over by then. */

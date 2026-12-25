@@ -304,6 +304,11 @@ export class EntryRows {
     return this.#calls.has(callId) || this.#before?.holds(callId) === true;
   }
 
+  /** Whether the entry of this key is one of them. */
+  has(key: string): boolean {
+    return this.#keys.has(key) || this.#before?.has(key) === true;
+  }
+
   /** Whether the notice stands after one of the entries. */
   places(notice: ChatNotice): boolean {
     return this.#notices.has(notice) || this.#before?.places(notice) === true;
@@ -385,11 +390,12 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   const { stream } = source;
   if (stream !== null) {
+    // The key its entry will have: once it is written the row goes on as it stands. Under a key of its own the whole
+    // reply was made again as it ended, its pictures and figures with it.
+    const key = keyOfMessage(stream);
     rows.push({
       kind: "stream",
-      // A key of each reply's own: the list keeps a key's measured height, and a reply under the key of the one before
-      // started at that reply's height (a frame 5,000 px too tall after a long reply, and the view jumping with it).
-      key: `live:stream:${stream.timestamp}`,
+      key: key === null || saved.has(key) ? `live:stream:${stream.timestamp}` : key,
       message: stream,
       pending: !source.streamDone,
     });
@@ -516,13 +522,14 @@ function blockItem(
   }
 }
 
-/**
- * The reply a row draws, when its blocks may go in a group: a saved reply or the one being written. A reply that
- * failed or was stopped stays whole, as its stop chip speaks for all of it.
- */
-function replyOf(
-  row: TranscriptRow,
-): { readonly message: AssistantMessage; readonly pending: boolean } | null {
+interface ReplyDrawn {
+  readonly message: AssistantMessage;
+  /** It is still being written. */
+  readonly pending: boolean;
+}
+
+/** The reply a row draws: a saved one, or the one being written; null for any other row. */
+export function replyOf(row: TranscriptRow): ReplyDrawn | null {
   if (row.kind === "stream") return { message: row.message, pending: row.pending };
   if (
     row.kind !== "entry" ||
@@ -530,10 +537,18 @@ function replyOf(
     row.entry.message.role !== "assistant"
   )
     return null;
-  const message = row.entry.message as AssistantMessage;
-  return message.stopReason === "error" || message.stopReason === "aborted"
-    ? null
-    : { message, pending: false };
+  return { message: row.entry.message as AssistantMessage, pending: false };
+}
+
+/**
+ * The reply a row draws, when its blocks may go in a group. One that failed or was stopped stays whole, as its stop chip
+ * speaks for all of it.
+ */
+function groupedReplyOf(row: TranscriptRow): ReplyDrawn | null {
+  const reply = replyOf(row);
+  if (reply === null || reply.pending || row.kind === "stream") return reply;
+  const { stopReason } = reply.message;
+  return stopReason === "error" || stopReason === "aborted" ? null : reply;
 }
 
 const THINKING: ReadonlySet<string> = new Set(["thinking", "redactedThinking"]);
@@ -585,7 +600,7 @@ function makePieces(row: TranscriptRow): Piece[] {
         pending: true,
       },
     }));
-  const reply = replyOf(row);
+  const reply = groupedReplyOf(row);
   const pieces: Piece[] = [];
   reply?.message.content.forEach((block, index) => {
     // A blank text block draws nothing; it neither breaks a run nor needs a row.
