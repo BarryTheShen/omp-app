@@ -5,6 +5,7 @@
 #include "applog.h"
 #include "clicks.h"
 
+#include <QColor>
 #include <QCursor>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -262,6 +263,13 @@ QString textWithin(QQuickItem *item, int depth = 4)
     return {};
 }
 
+/** A frame drawn over other items: every click inside a window named the window's own (Dec 25). */
+bool onlyLine(const QQuickItem *item)
+{
+    return item->childItems().isEmpty() && item->inherits("QQuickRectangle")
+        && item->property("color").value<QColor>().alpha() == 0;
+}
+
 /**
  * The topmost, deepest visible item under `point` (window coordinates): every child is searched, the last painted
  * first, since a container may have no size of its own while its children do (a parent that does not hold the point
@@ -282,7 +290,7 @@ QQuickItem *deepestAt(QQuickItem *item, const QPointF &point)
         if (QQuickItem *found = deepestAt(*it, point))
             return found;
     }
-    return holds && !item->inherits("QQuickOverlay") ? item : nullptr;
+    return holds && !item->inherits("QQuickOverlay") && !onlyLine(item) ? item : nullptr;
 }
 
 qint64 monotonicMs()

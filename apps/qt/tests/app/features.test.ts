@@ -121,6 +121,13 @@ check(
   },
 );
 
+check("a click in the message box is written down as the box's", async ({ app }) => {
+  await app.press(await app.box());
+  await until("its line", () =>
+    /omp\.probe: click .*"name":"Message"/.test(app.log().slice(-2_000)),
+  );
+});
+
 check(
   "a message's Copy and a code block's Copy put exactly that on the clipboard",
   async ({ app }) => {
