@@ -1385,6 +1385,7 @@ ApplicationWindow {
                     KeyedRows {
                         id: chatRows
                         view: chatList
+                        atOnce: 6
                         items: chatList.shown
                         keyOf: (item) => item.kind + " " + (item.kind === "header" ? item.label : item.kind === "workspace" ? item.tab.id : item.id)
                     }

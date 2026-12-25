@@ -15,6 +15,9 @@ QtObject {
     /** The view over them, when it scrolls: at its top it stays there as rows come in above, and a list of new rows comes
      *  in a few at a time until the view is full. */
     property var view: null
+    /** A list with fewer rows than this gets as many at once, however much its turn has made already: the window's first
+     *  frame on a busy computer was without its chats, for the third of a second its other parts took. */
+    property int atOnce: 0
     readonly property ListModel model: ListModel {}
     property var held: []
     property var next: []
@@ -29,7 +32,7 @@ QtObject {
     function put() {
         let now = next
         if (view !== null && view.contentHeight <= view.height + view.cacheBuffer && Keyed.part(held, next, 0) !== next)
-            now = Keyed.part(held, next, Pace.room(rows, 40) === 0 ? 0 : 6)
+            now = Keyed.part(held, next, Pace.room(rows, 40) > 0 ? 6 : held.length < atOnce ? atOnce : 0)
         if (now.length < next.length) more.start()
         const steps = Keyed.steps(held, now)
         held = now
