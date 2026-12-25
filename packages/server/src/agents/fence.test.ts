@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Agent, type FolderPath, type SessionFilePath, ThreadId } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
+import { sessionBucketPath } from "../modules/A1/sessions/paths";
 import { SessionFileStore } from "../modules/A1/sessions/store";
 import { ChatBook } from "./chat-book";
 import { AgentsFence } from "./fence";
@@ -150,6 +151,29 @@ describe("what the server believes of agents' chats", () => {
     expect(() => fence.found({ ...session, id: MINE })).toThrow("another chat");
     expect(() => fence.found({ ...session, file: mine })).toThrow("another chat");
     expect(() => fence.found({ id: MINE, cwd: work, file: mine })).not.toThrow();
+  });
+
+  test("the first agent's chats are its own where the app's data lies behind a link", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const home = await mkdtemp(join(DATA, "fence-"));
+    roots.push(home);
+    await mkdir(join(home, "disk/app"), { recursive: true });
+    await symlink(join(home, "disk"), join(home, "data"), "junction");
+    // The server starts before there is any agent, and so any folder of agents.
+    const store = await AgentStore.open(join(home, "data/app/agents"));
+    const book = await ChatBook.open(join(home, "chats.txt"), () => undefined);
+    const sessionsRoot = join(home, "sessions");
+    const fence = new AgentsFence({ store, book, home, sessionsRoot });
+    await store.save(agent("scout"), null);
+    const scout = store.homeOf("scout");
+    // omp names the folder of its chats after the folder the link leads to.
+    const own = join(
+      sessionBucketPath(scout, sessionsRoot, { home }),
+      `2026-12-26T08-00-00-000Z_${JOB}.jsonl`,
+    );
+    expect(own).toContain("disk-app");
+    await fence.admit(scout, { threadId: JOB, sessionFile: own }, async () => false);
+    expect(book.agentOf(JOB)).toBe("scout");
   });
 
   test("an agent's chat starts in its own folder only, and none does once its agent is gone", async () => {
