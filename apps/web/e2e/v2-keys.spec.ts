@@ -98,7 +98,10 @@ realTest.describe("new UI chat keys", () => {
       await send(page, "provider_failure_long");
       await expect(page.getByText("The request failed")).toHaveCount(1, { timeout: 60_000 });
       await box(page).press("Alt+r");
-      await expect(page.getByText("The request failed")).toHaveCount(2, { timeout: 60_000 });
+      await expect(page.getByText("The request failed 2 times")).toBeVisible({ timeout: 60_000 });
+      // Tried again, it is the same row counting up, not one more.
+      await expect(page.getByText("The request failed")).toHaveCount(1);
+      await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
 
       expect(realApp.problems).toEqual([]);
     },

@@ -121,6 +121,33 @@ realTest.describe("new UI: ports and pages on your devices", () => {
   );
 
   realTest(
+    "the services a chat starts are one row, with a link to each, and it goes as the last one stops",
+    async ({ realApp }) => {
+      const first = await pickedPort();
+      const second = await pickedPort();
+      const page = await realApp.open({ path: "/" });
+      await newChat(page);
+      const row = page.getByRole("status").filter({ hasText: /is listening on ports? \d+/ });
+      await box(page).fill(`serve_probe ${first} for 50 s`);
+      await box(page).press("Enter");
+      await expect(row).toContainText(`is listening on port ${first}.`, { timeout: 90_000 });
+      await box(page).fill(`serve_probe ${second} for 30 s`);
+      await box(page).press("Enter");
+      await expect(row).toContainText(`is listening on ports ${first} and ${second}.`, {
+        timeout: 40_000,
+      });
+      await expect(row).toHaveCount(1);
+      const open = row.getByRole("link", { name: `Open port ${second}` });
+      await expect(open).toBeVisible({ timeout: 15_000 });
+      const [shown] = await Promise.all([newTab(page), open.click()]);
+      await expect(shown.locator("body")).toHaveText("served-by-chat");
+      await shown.close();
+      await expect(row).toHaveCount(0, { timeout: 90_000 });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "with Share services that chats start turned off in Settings, a chat's service on a picked port is only listed",
     async ({ realApp }) => {
       const port = await pickedPort();

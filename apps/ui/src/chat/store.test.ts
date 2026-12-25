@@ -205,6 +205,24 @@ describe("ChatStore", () => {
     expect(heard).toHaveLength(1);
   });
 
+  test("the chat's opening says how many messages came since the copy shown, once", () => {
+    const store = new ChatStore();
+    const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T };
+    const landed = () => store.getSnapshot().landed;
+    // The copy the device kept.
+    store.setWindow([fileEntry("u1", user)], false);
+    expect(landed()).toBeNull();
+    const again = new ChatStore();
+    again.setWindow([fileEntry("u1", user)], false);
+    again.extendWindow("u1", []);
+    expect(again.getSnapshot().landed).toBe(0);
+    store.extendWindow("u1", [fileEntry("a2", { ...assistant([], T + 1) }), fileEntry("u3", user)]);
+    expect(landed()).toBe(2);
+    // A turn's end read later is no opening.
+    store.extendWindow("u3", []);
+    expect(landed()).toBe(2);
+  });
+
   test("a message the file already holds is not added again when the live stream ends it", () => {
     const store = new ChatStore();
     const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T };
@@ -895,21 +913,77 @@ describe("ChatStore", () => {
 
   test("the same words again with nothing between are one notice; closing it names each time they were said", () => {
     const store = new ChatStore();
-    const retrying = event({ type: "command_output", text: "Retrying the last failed turn." });
+    const nothing = event({ type: "command_output", text: "Nothing to retry." });
     const shown = () => store.getSnapshot().notices.map(({ text }) => text);
-    for (const seq of [7, 9, 12]) store.apply(retrying, true, seq);
+    for (const seq of [7, 9, 12]) store.apply(nothing, true, seq);
     store.apply(event({ type: "command_output", text: "Active tools: bash" }), false, 13);
-    store.apply(retrying, false, 14);
-    expect(shown()).toEqual([
-      "Retrying the last failed turn.",
-      "Active tools: bash",
-      "Retrying the last failed turn.",
-    ]);
+    store.apply(nothing, false, 14);
+    expect(shown()).toEqual(["Nothing to retry.", "Active tools: bash", "Nothing to retry."]);
     expect(store.dismissNotice(store.getSnapshot().notices[0]?.id ?? 0)).toEqual([7, 9, 12]);
-    expect(shown()).toEqual(["Active tools: bash", "Retrying the last failed turn."]);
+    expect(shown()).toEqual(["Active tools: bash", "Nothing to retry."]);
     // The page's own words have no number: closing them tells the server nothing.
     store.addNotice("omp stopped", "error");
     expect(store.dismissNotice(store.getSnapshot().notices.at(-1)?.id ?? 0)).toEqual([]);
+  });
+
+  test("a retry leaves no row; a warning said with every turn stands once, where it was said last", () => {
+    const store = new ChatStore();
+    const warning = event({
+      type: "notice",
+      level: "error",
+      message: "disk full",
+      source: "session-persistence",
+    });
+    const say = (words: string, timestamp: number) =>
+      store.apply(
+        event({
+          type: "message_end",
+          message: { role: "assistant", content: [{ type: "text", text: words }], timestamp },
+        } as never),
+      );
+    say("One.", 1);
+    store.apply(warning, false, 3);
+    store.apply(
+      event({ type: "command_output", text: "Retrying the last failed turn." }),
+      false,
+      4,
+    );
+    store.apply(event({ type: "command_output", text: "Active tools: bash" }), false, 5);
+    say("Two.", 2);
+    store.apply(warning, false, 6);
+    const notices = store.getSnapshot().notices;
+    expect(notices.map(({ text, seqs }) => [text, seqs])).toEqual([
+      ["Active tools: bash", [5]],
+      ["session-persistence: disk full", [3, 6]],
+    ]);
+    expect(notices[1]?.after).not.toBe(notices[0]?.after);
+  });
+
+  test("a chat's shared services are one row: a new one brings it to the newest place, the last one takes it away", () => {
+    const store = new ChatStore();
+    const service = (port: number, url: string | null = null) => ({
+      id: `s${port}`,
+      program: "python3",
+      port,
+      url,
+    });
+    const shown = () => store.getSnapshot().notices;
+    store.setServices([service(3000)]);
+    const [first] = shown();
+    store.setServices([service(3000, "https://a/1")]);
+    expect(shown()).toMatchObject([{ id: first?.id, services: [{ url: "https://a/1" }] }]);
+    store.addNotice("omp stopped", "error");
+    store.setServices([service(3000), service(3001)]);
+    expect(shown().map(({ text }) => text)).toEqual([
+      "omp stopped",
+      "python3 is listening on ports 3000 and 3001. They open on your paired devices.",
+    ]);
+    store.setServices([service(3001)]);
+    expect(shown().at(-1)?.text).toBe(
+      "python3 is listening on port 3001. It opens on your paired devices.",
+    );
+    store.setServices([]);
+    expect(shown().map(({ text }) => text)).toEqual(["omp stopped"]);
   });
 
   test("a command's output stays where it came as the chat goes on: after the reply being written then", () => {

@@ -502,6 +502,28 @@ export const WaitingQuestions = z.strictObject({ questions: z.array(WaitingQuest
 export type WaitingQuestions = z.infer<typeof WaitingQuestions>;
 
 /**
+ * What a question needs of the person. `decide`: a choice, an opinion or a yes or no they can give from what it says;
+ * `tell`: something only they know; `do`: something they have to do first (run, test, sign in, plug in), so it cannot be
+ * answered where it is read.
+ */
+export const WorkThreadQuestionType = z.enum(["decide", "tell", "do"]);
+export type WorkThreadQuestionType = z.infer<typeof WorkThreadQuestionType>;
+
+/**
+ * The type of every question that waits on the person (with no answer, and not put away), by its thread, then by
+ * `questionTypeKey`: a section of the status hub's scope `threads`, as `WORK_THREAD_ETAS_SECTION`
+ * (`host.question-types`). A type this app does not know reads as one to answer: no question is left out for it.
+ */
+export const WORK_THREAD_QUESTION_TYPES_SECTION = "question-types";
+export const WorkThreadQuestionTypes = z.record(
+  z.string(),
+  z.record(z.string(), WorkThreadQuestionType.catch("decide")),
+);
+export type WorkThreadQuestionTypes = z.infer<typeof WorkThreadQuestionTypes>;
+/** A question in its thread: the `question` entry it was asked in, and its own id. */
+export const questionTypeKey = (ask: string, question: string): string => `${ask}/${question}`;
+
+/**
  * When the person will have each open thread's work, by thread id: a section of the status hub's scopes `threads` and
  * `app` (for the apps from before the other), as a field of its own on a thread would make every app from before refuse
  * it. `was`: the time first promised, once it moved.
@@ -675,6 +697,17 @@ export const WorkThreadsPort = definePort({
       }),
       result: WorkThreadSummary,
       capability: "host.threads-waiting",
+    },
+    /** The person says what a question needs of them (`WorkThreadQuestionType`): their word stays over its chat's. */
+    setQuestionType: {
+      args: z.strictObject({
+        ...ById,
+        ask: z.string().min(1).max(64),
+        questionId: z.string().min(1).max(64),
+        type: WorkThreadQuestionType,
+      }),
+      result: WorkThreadSummary,
+      capability: "host.question-types",
     },
     /** Sends the ask's answers ready so far, without waiting for the rest. */
     sendAnswers: {

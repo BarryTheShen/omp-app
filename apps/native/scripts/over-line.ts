@@ -60,6 +60,18 @@ function logged(logs: string, words: string): string[] {
 export const waitsTold = (logs: string): Wait[] =>
   logged(logs, '"ev":"wait"').map((line) => JSON.parse(line) as Wait);
 
+/**
+ * How long the server stood still at most since `from`, in ms: it says so itself every half minute. On a build Mac out of
+ * breath every program can stand for 20 s, and what the app waited for then says nothing of the line.
+ */
+export function stoodStill(logs: string, from: number): number {
+  const lags = readFileSync(join(logs, "omp-app.log"), "utf8")
+    .split("\n")
+    .filter((line) => line.includes(" stats ") && Date.parse(line.split(" ")[0] ?? "") >= from)
+    .map((line) => Number(/ loop_lag_ms=(\d+)/.exec(line)?.[1] ?? 0));
+  return Math.max(0, ...lags);
+}
+
 /** How many times the app told of its use so far: once a minute, and as it leaves the front. */
 export const reportsTold = (logs: string): number => logged(logs, '"ev":"device"').length;
 

@@ -57,9 +57,11 @@ async function leaveTemporaryFile(directory: string, ageMs: number): Promise<str
   return name;
 }
 
-async function waitForFilesystemEvents(): Promise<void> {
-  // Real fs.watch delivery and debounce timers are the integration under test.
-  await Bun.sleep(180);
+async function waitForFilesystemEvents(come: () => boolean = () => true): Promise<void> {
+  // Real fs.watch delivery and debounce timers are the integration under test; a busy Mac tells of a change late.
+  const until = performance.now() + 5_000;
+  do await Bun.sleep(180);
+  while (!come() && performance.now() < until);
 }
 
 /** Replaces a file the way an editor or omp does: write a temporary file, then rename it over the target. */
@@ -462,7 +464,7 @@ describe("file watching", () => {
 
     await writeFile(path, "external");
     await writeFile(path, "external");
-    await waitForFilesystemEvents();
+    await waitForFilesystemEvents(() => events.length > 0);
     expect(events).toEqual([hashContent("external")]);
 
     await writeFile(path, "external");
@@ -492,7 +494,7 @@ describe("file watching", () => {
     expect(await readdir(root)).toEqual([]);
     await mkdir(join(root, "missing", "nested"), { recursive: true });
     await writeFile(path, "appeared");
-    await waitForFilesystemEvents();
+    await waitForFilesystemEvents(() => events.length > 0);
 
     expect(events).toEqual([hashContent("appeared")]);
     expect(errors).toEqual([]);

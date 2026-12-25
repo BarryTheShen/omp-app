@@ -54,7 +54,10 @@ fn server_origin(text: &str) -> Option<String> {
 /// A one-time pairing code as the app shows it (`K7F3-QX9M`): letters, digits and dashes, starting with a letter or digit.
 fn code_shaped(code: &str) -> bool {
     code.len() <= 20
-        && code.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && code
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
         && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
@@ -104,7 +107,11 @@ fn start(app: &AppHandle, server: &str, code: Option<&str>) -> Result<(), String
         if let Ok(Some(_)) = child.try_wait() {
             thread::sleep(Duration::from_millis(100));
             let why = last_line().lock().expect("the relay line lock").clone();
-            return Err(if why.is_empty() { "the relay stopped".to_owned() } else { why });
+            return Err(if why.is_empty() {
+                "the relay stopped".to_owned()
+            } else {
+                why
+            });
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -126,7 +133,10 @@ pub async fn relay_carry(
     // The server is the one the asking window opened, and the page asking is that server's: a page brings this
     // computer's browser to its own server only.
     let opened = crate::server::window_origin(&app, window.label());
-    let shown = window.url().ok().map(|url| url.origin().ascii_serialization());
+    let shown = window
+        .url()
+        .ok()
+        .map(|url| url.origin().ascii_serialization());
     let server = match (opened, shown) {
         (Some(opened), Some(shown)) if opened == shown => server_origin(&opened),
         _ => None,
@@ -204,9 +214,21 @@ mod tests {
 
     #[test]
     fn only_an_https_server_at_its_root_and_a_code_shaped_code_are_taken() {
-        assert_eq!(server_origin("https://omp.example.com/").as_deref(), Some("https://omp.example.com"));
-        assert_eq!(server_origin("https://omp.example.com:8443").as_deref(), Some("https://omp.example.com:8443"));
-        for bad in ["http://omp.example.com", "https://omp.example.com/x", "https://a/?q", "file:///x", "nonsense"] {
+        assert_eq!(
+            server_origin("https://omp.example.com/").as_deref(),
+            Some("https://omp.example.com")
+        );
+        assert_eq!(
+            server_origin("https://omp.example.com:8443").as_deref(),
+            Some("https://omp.example.com:8443")
+        );
+        for bad in [
+            "http://omp.example.com",
+            "https://omp.example.com/x",
+            "https://a/?q",
+            "file:///x",
+            "nonsense",
+        ] {
             assert_eq!(server_origin(bad), None, "{bad}");
         }
         assert!(code_shaped("ABCD-1234"));

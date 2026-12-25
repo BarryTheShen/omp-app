@@ -199,11 +199,11 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
       // This one stops while the server runs: a message it had, tried again.
       await chats.getByRole("button", { name: /^Nod hello/ }).click();
       await expect(transcript).toContainText("Nod hello", { timeout: 60_000 });
-      const stopped = transcript.getByText("The chat stopped here: stand-in is signed out.");
       await expect(async () => {
         await row.getByRole("button", { name: "Retry" }).click({ timeout: 5_000 });
-        await expect(stopped).toHaveCount(1, { timeout: 5_000 });
+        await expect(row).toContainText(/Tried \d+ times/, { timeout: 5_000 });
       }).toPass({ timeout: 60_000 });
+      await expect(row).toHaveCount(1);
       await expect(row).toContainText("stand-in is signed out");
 
       await chats.getByRole("button", { name: /^Wave hello/ }).click();

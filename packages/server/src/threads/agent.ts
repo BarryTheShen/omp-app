@@ -14,6 +14,8 @@ import {
   WorkThreadKind,
   WorkThreadLink,
   WorkThreadPost,
+  type WorkThreadQuestion,
+  WorkThreadQuestionType,
   WorkThreadStateWritten,
   type WorkThreadSummary,
   WorkThreadTags,
@@ -22,6 +24,7 @@ import {
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import { etaWords, readEta, type ThreadEtas } from "./etas";
+import type { QuestionTypes } from "./question-types";
 import type { SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 
@@ -233,11 +236,15 @@ function rowOf(
   return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: "${summary.title}", owner ${ownerIn(summary, chat)}${shared}${waits}${under}${tags}`;
 }
 
-/** One entry of a timeline as the agent reads it; a message's images by where their files are (`imagePath`). */
+/**
+ * One entry of a timeline as the agent reads it; a message's images by where their files are (`imagePath`), and what a
+ * question that still waits needs of the person (`typeOf`; null for one that has its answer).
+ */
 function entryLines(
   entry: WorkThreadEntry,
   chat: ThreadId,
   imagePath: (name: string) => string,
+  typeOf: (ask: string, question: WorkThreadQuestion) => WorkThreadQuestionType | null,
 ): string {
   const head = `${entry.id} ${new Date(entry.at).toISOString()} ${whoIn(entry.by, chat)}`;
   const images =
@@ -255,7 +262,12 @@ function entryLines(
     case "progress":
       return `${head} progress ${entry.progress.done}/${entry.progress.total}`;
     case "question":
-      return `${head} asked (ask ${entry.id}):\n${entry.questions.map((question) => `- ${question.id}: ${question.question}`).join("\n")}`;
+      return `${head} asked (ask ${entry.id}):\n${entry.questions
+        .map((question) => {
+          const type = typeOf(entry.id, question);
+          return `- ${question.id}${type === null ? "" : ` (${type}, waits)`}: ${question.question}`;
+        })
+        .join("\n")}`;
     case "answer":
       return `${head} answered ${entry.questionId} of ask ${entry.ask}: ${
         entry.answer.skipped
@@ -288,6 +300,31 @@ function entryLines(
     case "title":
       return `${head} named it "${entry.title}"`;
   }
+}
+
+/**
+ * The questions a `thread_ask` call asks, as a thread keeps them, and what each needs of the person (`type`), which is
+ * kept beside it (`QuestionTypes`). A chat of the version before does not say it.
+ */
+function askedIn(params: unknown): {
+  readonly questions: unknown;
+  readonly asked: ReadonlyMap<string, WorkThreadQuestionType>;
+} {
+  const { questions = [] } = params as { questions?: unknown };
+  const asked = new Map<string, WorkThreadQuestionType>();
+  if (!Array.isArray(questions)) return { questions, asked };
+  const kept = questions.map((question: unknown) => {
+    if (typeof question !== "object" || question === null) return question;
+    const { type, ...own } = question as { readonly type?: unknown; readonly id?: unknown };
+    if (type !== undefined) {
+      const read = WorkThreadQuestionType.safeParse(type);
+      if (!read.success)
+        throw new WorkThreadRefused('a question\'s type is "decide", "tell" or "do"');
+      if (typeof own.id === "string") asked.set(own.id.trim(), read.data);
+    }
+    return { options: [], multi: false, ...own };
+  });
+  return { questions: kept, asked };
 }
 
 /** The link a `thread_link` call names, checked by the contract. */
@@ -329,6 +366,7 @@ export interface ThreadCallContext {
   readonly call?: string;
   readonly etas?: ThreadEtas;
   readonly shared?: SharedThreads;
+  readonly types?: QuestionTypes;
   readonly agents?: ThreadAgents;
   /**
    * Set for an agent's chat: the threads that are its agent's. It finds no other, and gives no other chat work: that one
@@ -353,7 +391,7 @@ export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
-  { relay, call, etas, shared, agents, own }: ThreadCallContext = {},
+  { relay, call, etas, shared, types, agents, own }: ThreadCallContext = {},
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -679,7 +717,16 @@ export async function answerThreadCall(
             ...read.summary.links.map((link) => `link: ${JSON.stringify(link)}`),
             "",
             ...read.entries.map((entry) =>
-              entryLines(entry, chat.threadId, (name) => store.imagePath(read.summary.id, name)),
+              entryLines(
+                entry,
+                chat.threadId,
+                (name) => store.imagePath(read.summary.id, name),
+                (ask, question) =>
+                  types === undefined ||
+                  store.askOf(read.summary.id, ask)?.answers.has(question.id) === true
+                    ? null
+                    : types.of(read.summary.id, ask, question),
+              ),
             ),
           ].join("\n"),
         );
@@ -743,17 +790,9 @@ export async function answerThreadCall(
             `Thread ${summary.id} is ${ownerIn(summary, chat.threadId)}'s: only the chat that owns a thread, or shares it, asks in it, so the answers come back to it.`,
           );
         }
-        const questions = ((params as { questions?: unknown }).questions ?? []) as unknown[];
-        const entry = await post(summary.id, {
-          type: "question",
-          questions: Array.isArray(questions)
-            ? questions.map((question) =>
-                typeof question === "object" && question !== null
-                  ? { options: [], multi: false, ...question }
-                  : question,
-              )
-            : questions,
-        });
+        const { questions, asked } = askedIn(params);
+        const entry = await post(summary.id, { type: "question", questions });
+        await types?.said(summary.id, entry.id, asked);
         await relayPost(
           summary.id,
           "question",

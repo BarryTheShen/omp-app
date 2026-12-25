@@ -48,6 +48,7 @@ export class PutAway {
   readonly #now: () => number;
   readonly #stopHearing: () => void;
   #away: readonly Away[] = [];
+  readonly #listeners = new Set<() => void>();
   #onBack: ((back: readonly Away[]) => void) | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #writing: Promise<unknown> = Promise.resolve();
@@ -87,8 +88,15 @@ export class PutAway {
     this.#wait();
   }
 
+  /** `changed`: a question was put away, or waits again. */
+  subscribe(changed: () => void): () => void {
+    this.#listeners.add(changed);
+    return () => void this.#listeners.delete(changed);
+  }
+
   close(): void {
     this.#stopHearing();
+    this.#listeners.clear();
     this.#onBack = null;
     clearTimeout(this.#timer);
   }
@@ -140,7 +148,12 @@ export class PutAway {
         ? others
         : [...others, { thread, ask, question, until }];
     this.#wait();
+    this.#changed();
     await this.#write();
+  }
+
+  #changed(): void {
+    for (const listener of [...this.#listeners]) listener();
   }
 
   #forget(gone: (each: Away) => boolean): void {
@@ -169,6 +182,7 @@ export class PutAway {
     if (back.length > 0) {
       this.#away = this.#away.map((each) => (back.includes(each) ? { ...each, told: true } : each));
       this.#write().catch(() => undefined);
+      this.#changed();
       this.#onBack?.(back);
     }
     this.#wait();

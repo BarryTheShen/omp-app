@@ -4,7 +4,7 @@
  * choices, a note) are written or said in the shared message box, over the keyboard.
  */
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadQuestion } from "@omp-app/contracts";
+import type { WorkThreadQuestion, WorkThreadQuestionType } from "@omp-app/contracts";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -29,6 +29,7 @@ import { Icon } from "./chrome";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { Md } from "./Rows";
 import { spokenAt } from "./spoken";
+import { TypeMark } from "./TypeMark";
 import { colors, translucent } from "./theme";
 
 /** The mentions' links of a box that has none. */
@@ -56,6 +57,7 @@ export function RoundQuestion({
   state,
   item,
   below,
+  onType,
   onOpenThread,
   onLayout,
 }: {
@@ -65,6 +67,8 @@ export function RoundQuestion({
   item: ThreadItem;
   /** The room under this view (`useRoomBelow`), for the box. */
   below: SharedValue<number>;
+  /** It needs something else of the person than its chat said. */
+  onType: (type: WorkThreadQuestionType) => void;
   onOpenThread: () => void;
   /** It is drawn. */
   onLayout: () => void;
@@ -146,17 +150,20 @@ export function RoundQuestion({
         keyboardDismissMode="interactive"
         onLayout={onLayout}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Open the thread ${title}`}
-          onPress={onOpenThread}
-          style={({ pressed }) => [styles.from, pressed && styles.pressed]}
-        >
-          <Text style={styles.fromText} numberOfLines={1}>
-            {chatTitle === null ? title : `${chatTitle} · ${title}`}
-          </Text>
-          <Icon name="chevron.right" size={11} color={colors.muted} />
-        </Pressable>
+        <View style={styles.head}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Open the thread ${title}`}
+            onPress={onOpenThread}
+            style={({ pressed }) => [styles.from, pressed && styles.pressed]}
+          >
+            <Text style={styles.fromText} numberOfLines={1}>
+              {chatTitle === null ? title : `${chatTitle} · ${title}`}
+            </Text>
+            <Icon name="chevron.right" size={11} color={colors.muted} />
+          </Pressable>
+          {item.type === null ? null : <TypeMark type={item.type} onPick={onType} />}
+        </View>
         {refused === null ? null : (
           <Text style={styles.refused} accessibilityLiveRegion="polite">
             Not sent: {refused}
@@ -307,7 +314,8 @@ function Card({
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 12, gap: 12 },
-  from: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 44 },
+  head: { flexDirection: "row", alignItems: "center", gap: 14 },
+  from: { flex: 1, flexDirection: "row", alignItems: "center", gap: 5, minHeight: 44 },
   fromText: { flexShrink: 1, color: colors.muted, fontSize: 14 },
   refused: { color: colors.danger, fontSize: 15, lineHeight: 21 },
   question: { color: colors.text, fontSize: 23, lineHeight: 30, fontWeight: "600" },

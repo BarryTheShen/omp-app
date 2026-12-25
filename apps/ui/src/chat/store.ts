@@ -22,6 +22,7 @@ import {
 } from "@omp-app/contracts/chat-host";
 import { agentsInOrder, byStart } from "../agents/agentOrder";
 import { SAID_AFTER_MS } from "../late";
+import { type ChatService, servicesWords } from "../shares/chatServices";
 import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types";
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
 import { entryKey, FIRST, keyOfMessage } from "./rows";
@@ -132,11 +133,8 @@ export interface ChatNotice {
   readonly after: string | null;
   /** `status`: one of omp's status lines, too long for a toast: a dim line in the chat, as omp's terminal shows it. */
   readonly level: "output" | "status" | "info" | "warning" | "error";
-  /**
-   * A service this chat started, shared by itself (#2788): its one-time link, null while a new one is made, and whether
-   * the share has ended (#2836).
-   */
-  readonly share?: { readonly id: string; readonly url: string | null; readonly ended: boolean };
+  /** The services this chat started that are shared by themselves (#2788), all in one row, the newest last. */
+  readonly services?: readonly ChatService[];
   /** The chat could not open: the row offers Try again (`reopen`) or New chat (`new-chat`). */
   readonly action?: "reopen" | "new-chat";
   /** The numbers its events have on the chat's stream, one for each time it was said; none for the page's own. */
@@ -203,6 +201,8 @@ export interface ChatSnapshot {
   readonly usagePause: ChatUsagePause | null;
   readonly phase: ConnectionPhase;
   readonly process: ProcessStatus | null;
+  /** How many messages the file held beyond those shown as the chat was opened; null until its newest ones are read. */
+  readonly landed: number | null;
   /** Whether the session file holds entries older than the first one shown. */
   readonly hasOlder: boolean;
   /** The read of the next older window: under way, or failed (the transcript offers Try again). */
@@ -303,6 +303,7 @@ const EMPTY: ChatSnapshot = {
   usagePause: null,
   phase: "connecting",
   process: null,
+  landed: null,
   hasOlder: false,
   olderLoad: "idle",
   model: null,
@@ -337,6 +338,12 @@ export function transcriptOnly(
   older: { readonly hasOlder: boolean; readonly olderLoad: OlderLoad },
 ): ChatSnapshot {
   return { ...EMPTY, entries, working, phase: "live", ...older };
+}
+
+/** How many messages of a window were not shown yet. */
+function newMessages(shown: readonly SessionEntry[], window: readonly SessionEntry[]): number {
+  const ids = new Set(shown.map((entry) => entry.id));
+  return window.filter((entry) => entry.type === "message" && !ids.has(entry.id)).length;
 }
 
 /** omp's job frame: a backgrounded command's report on the call that started it, with the job's state (`details.async`). */
@@ -441,6 +448,12 @@ function waitingProposal(
   }
   return null;
 }
+
+/**
+ * What omp prints for `/retry`, which Retry sends. The work it starts shows by itself, or the failure's next try does: a
+ * row for every press filled a chat whose sign-in had ended (Dec 24).
+ */
+const RETRYING = "Retrying the last failed turn.";
 
 /**
  * A toast is a status line. A note longer than two lines' worth, or one on several lines (such as the list of tools an
@@ -606,6 +619,7 @@ export class ChatStore {
     pause: 0,
   };
   #phase: ConnectionPhase = "connecting";
+  #landed: number | null = null;
   #process: ProcessStatus | null = null;
   #model: ChatModel | null = null;
   #thinkingLevel: string | null = null;
@@ -775,6 +789,7 @@ export class ChatStore {
         notice.after === FIRST ? { ...notice, after: this.#newest() } : notice,
       );
     this.#hasOlder = kept.length > 0 ? this.#hasOlder : hasOlder;
+    if (keepLive) this.#landed ??= newMessages(before, entries);
     // A window read again came over a working link: an older window that failed may be read again.
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
     this.#beyondWindow = live.length > 0;
@@ -1258,33 +1273,32 @@ export class ChatStore {
   addNotice(text: string, level: ChatNotice["level"], action?: ChatNotice["action"]): void {
     this.#notify(text, level, { after: null });
     if (action !== undefined)
-      this.#notices = this.#notices.map((notice, at, all) =>
-        at === all.length - 1 ? { ...notice, action } : notice,
+      this.#notices = this.#notices.map((notice) =>
+        notice.text === text && notice.level === level ? { ...notice, action } : notice,
       );
     this.#publish();
   }
 
-  /** A service this chat started was shared (#2788): a row that says so, with a link the controller keeps fresh. */
-  addShareNotice(text: string, shareId: string): void {
-    this.#notices = [
-      ...this.#notices,
-      {
-        id: (this.#notices.at(-1)?.id ?? 0) + 1,
-        text,
-        after: this.#newest(),
-        level: "info",
-        share: { id: shareId, url: null, ended: false },
-      },
-    ];
-    this.#publish();
-  }
-
-  /** The shared service's one-time link changed: made again, or taken; or the share ended. */
-  setShareLink(shareId: string, url: string | null, ended: boolean): void {
-    if (!this.#notices.some((notice) => notice.share?.id === shareId)) return;
-    this.#notices = this.#notices.map((notice) =>
-      notice.share?.id === shareId ? { ...notice, share: { id: shareId, url, ended } } : notice,
-    );
+  /**
+   * The services this chat started that are shared by themselves (#2788, `followChatServices`): one row for all of them.
+   * It comes under what is newest when one more starts, stays there as their links change, and goes with the last one.
+   */
+  setServices(services: readonly ChatService[]): void {
+    const shown = this.#notices.find((notice) => notice.services !== undefined);
+    const known = new Set(shown?.services?.map(({ id }) => id));
+    const text = servicesWords(services);
+    if (shown !== undefined && services.length > 0 && services.every(({ id }) => known.has(id)))
+      this.#notices = this.#notices.map((notice) =>
+        notice === shown ? { ...shown, text, services } : notice,
+      );
+    else {
+      const id = (this.#notices.at(-1)?.id ?? 0) + 1;
+      const others = this.#notices.filter((notice) => notice !== shown);
+      this.#notices =
+        services.length === 0
+          ? others
+          : [...others, { id, text, after: this.#newest(), level: "info", services }];
+    }
     this.#publish();
   }
 
@@ -1544,7 +1558,7 @@ export class ChatStore {
         this.#requests = this.#requests.filter((open) => open.id !== event.requestId);
         return false;
       case "command_output":
-        this.#notify(event.text, "output", { seq });
+        if (event.text !== RETRYING) this.#notify(event.text, "output", { seq });
         return false;
       case "goal_updated":
         this.#goal = event.goal;
@@ -1629,17 +1643,19 @@ export class ChatStore {
     level: ChatNotice["level"],
     { after = this.#newest(), seq }: { after?: string | null; seq?: number | undefined } = {},
   ): void {
-    const last = this.#notices.at(-1);
-    const seqs = seq === undefined ? [] : [seq];
-    // Said again with nothing between (a `/retry` pressed four times): one row, which one press closes.
-    if (last?.text === text && last.level === level && last.after === after) {
-      this.#notices = [
-        ...this.#notices.slice(0, -1),
-        { ...last, seqs: [...(last.seqs ?? []), ...seqs] },
-      ];
-      return;
-    }
-    this.#notices = [...this.#notices, { id: (last?.id ?? 0) + 1, text, after, level, seqs }];
+    const same = (notice: ChatNotice): boolean => notice.text === text && notice.level === level;
+    // The same words again are one row, which one press closes. What a command printed belongs to its place in the chat;
+    // a status, a warning or an error said with every turn stands once, where it was said last.
+    const said =
+      level === "output"
+        ? this.#notices.slice(-1).find((notice) => same(notice) && notice.after === after)
+        : this.#notices.find(same);
+    const seqs = [...(said?.seqs ?? []), ...(seq === undefined ? [] : [seq])];
+    const id = (this.#notices.at(-1)?.id ?? 0) + 1;
+    this.#notices =
+      said?.after === after
+        ? this.#notices.map((notice) => (notice === said ? { ...said, seqs } : notice))
+        : [...this.#notices.filter((notice) => notice !== said), { id, text, after, level, seqs }];
   }
 
   /** The newest entry's key, the reply being written ahead of it. */
@@ -1850,6 +1866,7 @@ export class ChatStore {
       usagePause: this.#usagePause,
       phase: this.#phase,
       process: this.#process,
+      landed: this.#landed,
       hasOlder: this.#hasOlder,
       olderLoad: this.#olderLoad,
       model: this.#model,

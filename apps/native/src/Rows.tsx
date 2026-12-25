@@ -34,6 +34,7 @@ import {
 import type { ChatNotice } from "../../ui/src/chat/store";
 import { readsSame } from "../../ui/src/chat/transcriptRows";
 import { useRowDrawn } from "../../ui/src/perf/drawn";
+import { linkedServices } from "../../ui/src/shares/chatServices";
 import { picturesAsLinks } from "../../ui/src/vendor/collab-web/components/transcript/pictureText";
 import {
   contentText,
@@ -1057,7 +1058,7 @@ function otherBody(
         </View>
       );
     case "failure":
-      return <FailureStrip error={row.error} latest={row.latest} />;
+      return <FailureStrip error={row.error} latest={row.latest} tries={row.tries} />;
     case "notice":
       return <NoticeLine notice={row.notice} />;
     case "shell":
@@ -1094,8 +1095,8 @@ function sameView(was: RowViewProps, now: RowViewProps): boolean {
 
 /**
  * What a built-in command printed, or omp's notification, as the web's notice row: in its level's colour, kept until ×
- * dismisses it; omp's status lines stay one dim line. A service this chat shared has Open (a one-time link into it, in
- * Safari), or says its share ended.
+ * dismisses it; omp's status lines stay one dim line. The services this chat shared have a link each (one-time, opened
+ * in Safari).
  */
 function NoticeLine({ notice }: { notice: ChatNotice }) {
   const actions = useContext(NoticeActionsContext);
@@ -1113,7 +1114,7 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
         onDismiss={actions === null ? undefined : () => actions.dismiss(notice.id)}
       />
     );
-  const share = notice.share;
+  const services = linkedServices(notice.services ?? []);
   return (
     <View
       style={styles.noticeBox}
@@ -1130,26 +1131,31 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
       >
         {notice.text}
       </Text>
-      {share === undefined ? null : share.ended ? (
-        <Text style={styles.noticeEnded}>The service stopped: share ended</Text>
-      ) : (
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Open the shared service"
-          disabled={share.url === null}
-          onPress={() => {
-            if (share.url === null) return;
-            void Linking.openURL(share.url);
-            actions?.shareUsed(share.id);
-          }}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.noticeOpen,
-            (pressed || share.url === null) && styles.dimmed,
-          ]}
-        >
-          <Text style={styles.noticeOpenText}>Open</Text>
-        </Pressable>
+      {services.length === 0 ? null : (
+        <View style={styles.noticeLinks}>
+          {services.map(({ id, port, url }) => (
+            <Pressable
+              key={id}
+              accessibilityRole="link"
+              accessibilityLabel={
+                services.length === 1 ? "Open the shared service" : `Open port ${port}`
+              }
+              disabled={url === null}
+              onPress={() => {
+                if (url === null) return;
+                void Linking.openURL(url);
+                actions?.shareUsed(id);
+              }}
+              hitSlop={services.length === 1 ? 8 : 4}
+              style={({ pressed }) => [
+                styles.noticeOpen,
+                (pressed || url === null) && styles.dimmed,
+              ]}
+            >
+              <Text style={styles.noticeOpenText}>{services.length === 1 ? "Open" : port}</Text>
+            </Pressable>
+          ))}
+        </View>
       )}
       {actions === null ? null : (
         <Pressable
@@ -1334,7 +1340,7 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 19 },
   noticeOutput: { fontFamily: "Menlo", fontSize: 12, lineHeight: 17, color: colors.muted },
   noticeWarning: { color: colors.warning },
-  noticeEnded: { color: colors.muted, fontSize: 12, alignSelf: "center" },
+  noticeLinks: { alignSelf: "center", gap: 6 },
   noticeOpen: {
     alignSelf: "center",
     paddingHorizontal: 10,

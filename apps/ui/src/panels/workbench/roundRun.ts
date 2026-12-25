@@ -8,12 +8,14 @@ import {
   ChatSessionPort,
   type WorkDraftKey,
   type WorkThreadAnswer,
+  type WorkThreadQuestionType,
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import type { HostDialogAnswer } from "@omp-app/contracts/chat-host";
 import { timedSend } from "../../perf/sends";
 import { changeKept } from "./kept";
 import { type Draft, keptDrafts, NO_DRAFTS, withoutAnswers } from "./keptForms";
+import { setQuestionType } from "./questionTypes";
 import {
   beginRound,
   type DoneThread,
@@ -113,6 +115,20 @@ export class RoundRun {
   putAway(until: number): void {
     this.#give({ kind: "away", until });
   }
+  /**
+   * The question on the screen needs something else of the person than its chat said. `stays`: this round asks that kind
+   * too, and the change goes at once; else it leaves, and can be taken back as an answer can.
+   */
+  async move(type: WorkThreadQuestionType, stays: boolean): Promise<void> {
+    const item = this.#state.round?.left[0];
+    if (item?.kind !== "thread" || item.type === type) return;
+    if (stays) await this.#move(item, type);
+    else this.#give({ kind: "moved", type });
+  }
+  #move({ asked }: ThreadItem, type: WorkThreadQuestionType): Promise<unknown> {
+    const { thread, ask, question } = asked;
+    return setQuestionType(this.#client, { thread, ask, question: question.id }, type);
+  }
   #give(given: Given): void {
     this.#sendHeld();
     this.#change((round) => give(round, given, Date.now()));
@@ -188,7 +204,13 @@ export class RoundRun {
     const going =
       given.kind === "answer"
         ? timedSend(this.#client, "workbench answer", port.answer({ ...at, answer: given.answer }))
-        : timedSend(this.#client, "question put away", port.putAway({ ...at, until: given.until }));
+        : given.kind === "moved"
+          ? timedSend(this.#client, "question moved", this.#move(held.item, given.type))
+          : timedSend(
+              this.#client,
+              "question put away",
+              port.putAway({ ...at, until: given.until }),
+            );
     going.then(
       () => {
         if (given.kind === "answer") void this.#forget(held.item);

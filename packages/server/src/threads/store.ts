@@ -551,6 +551,17 @@ export class WorkThreadStore {
     };
   }
 
+  /** A thread's questions with no answer yet, in the order they were asked, each with the entry it was asked in. */
+  unansweredOf(
+    id: WorkThreadId,
+  ): readonly { readonly ask: string; readonly question: WorkThreadQuestion }[] {
+    return [...(this.#threads.get(id)?.asks ?? [])].flatMap(([ask, { questions, answers }]) =>
+      [...questions.values()]
+        .filter((question) => !answers.has(question.id))
+        .map((question) => ({ ask, question })),
+    );
+  }
+
   /** What a call posted, if it did; null for one that is new. */
   taken(call: string): TakenCall | null {
     return this.#calls.get(call) ?? null;

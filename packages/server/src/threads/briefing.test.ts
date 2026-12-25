@@ -5,6 +5,7 @@ import { ThreadId, type WorkThreadAuthor } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { nextBriefingAt, writeBriefing } from "./briefing";
 import { PutAway } from "./put-away";
+import { QuestionTypes } from "./question-types";
 import { WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
@@ -179,6 +180,33 @@ describe("the daily briefing", () => {
     const needs = written?.text.split("**In progress**")[0] ?? "";
     expect(needs).toMatch(/One put away.* — Now$/m);
     expect(needs).not.toContain("Both put away");
+  });
+
+  test("what the person has to do themselves is counted and listed apart from the questions", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const root = await mkdtemp(join(DATA, "briefing-"));
+    roots.push(root);
+    const store = await WorkThreadStore.open(root, { now: () => at(26, 12) });
+    const types = await QuestionTypes.open(store);
+    const thread = await store.open(
+      { title: "Voice", kind: "task", text: "plan", owner: OWNER },
+      CHAT,
+    );
+    const questions = ["Which", "Try it"].map((header) => ({
+      id: header,
+      header,
+      question: `${header}?`,
+      options: [],
+      multi: false,
+    }));
+    await store.post(thread.id, { type: "question", questions }, CHAT);
+    await types.said(thread.id, "e2", new Map([["Try it", "do"]]));
+    const written = await writeBriefing(store, at(27, 9), titleOf, undefined, undefined, types);
+    types.close();
+    expect(written?.text).toContain("1 question for you · 1 thing to do yourself · ");
+    expect(written?.text).toMatch(
+      /\*\*Needs you\*\*\n- .* — Which\n\n\*\*To do yourself\*\*\n- .* — Try it/,
+    );
   });
 
   test("comes at the next 09:00 of the server's own time", () => {

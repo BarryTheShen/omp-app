@@ -13,6 +13,7 @@ import type { ChatTarget } from "../../chat/controller";
 import { useStages } from "../../dashboard/useStages";
 import { TabButton } from "../btw/BtwPanel";
 import { useThreadEtas } from "./etas";
+import { useQuestionTypes } from "./questionTypes";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { chatName, isOf, sharedWith } from "./shares";
 import {
@@ -34,6 +35,13 @@ interface ChatGroup {
   readonly threadId: ThreadId | null;
   readonly title: string;
   readonly threads: readonly WorkThreadSummary[];
+}
+
+/** A thread asked for elsewhere on the page, when, and the entry to open it at. */
+export interface ThreadAsk {
+  readonly id: string;
+  readonly at: number;
+  readonly entry?: string;
 }
 
 const ALL = "all";
@@ -64,23 +72,30 @@ export function DashboardWorkbench({
 }: {
   readonly client: AppClient;
   readonly onOpenChat?: (target: ChatTarget) => void;
-  /** A thread to show, asked from elsewhere on the page (a briefing's link): picked once per ask. */
-  readonly open?: { readonly id: string; readonly at: number } | null;
+  /** A thread to show, asked from elsewhere on the page (a briefing's link, a question's row): picked once per ask. */
+  readonly open?: ThreadAsk | null;
 }): ReactNode {
   const { list, missing, shares } = useWorkThreadList(client);
   const etas = useThreadEtas(client);
+  const types = useQuestionTypes(client);
   // Every chat's threads, closed ones too: the page's start list holds only open and recent closed ones.
   useEveryThread(client, true);
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
-  const [picked, setPicked] = useState<WorkThreadId | null>(null);
+  const [picked, setPickedThread] = useState<WorkThreadId | null>(null);
+  /** The ask that picked it: the thread opens at its entry, and anew for another one of the same thread. */
+  const [by, setBy] = useState<ThreadAsk | null>(null);
+  const setPicked = (thread: WorkThreadId | null, ask: ThreadAsk | null = null): void => {
+    setPickedThread(thread);
+    setBy(ask);
+  };
   /** The thread shown while none is picked. */
   const [first, setFirst] = useState<WorkThreadId | null>(null);
   // Once per ask: an effect runs again when the page is back from a workspace behind.
   const [taken, setTaken] = useState<typeof open>(null);
   if (taken !== open) {
     setTaken(open);
-    if (open !== null) setPicked(open.id as WorkThreadId);
+    if (open !== null) setPicked(open.id as WorkThreadId, open);
   }
   // The side panel's search (#146), over every chat's threads; the chat picker narrows them as before.
   const [searchText, setSearchText] = useState("");
@@ -236,6 +251,7 @@ export function DashboardWorkbench({
                         chatName(list, one),
                       )}
                       etas={etas}
+                      types={types}
                       onOpen={() => setPicked(thread.id)}
                       edits={edits}
                     />
@@ -259,13 +275,14 @@ export function DashboardWorkbench({
       >
         {drawn < 2 ? null : reading !== null ? (
           <ThreadView
-            key={reading}
+            key={`${reading} ${by?.at ?? ""}`}
             client={client}
             id={reading}
             chat={null}
+            at={by?.entry}
             {...(onOpenChat === undefined ? {} : { openChat: onOpenChat })}
             onBack={() => setPicked(null)}
-            onOpenThread={setPicked}
+            onOpenThread={(thread) => setPicked(thread)}
             listBeside
             glance={!shownPicked}
           />

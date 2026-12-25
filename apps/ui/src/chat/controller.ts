@@ -20,7 +20,6 @@ import {
   type SessionEntryWindow,
   type SessionFilePath,
   SessionFileStore,
-  SharesPort,
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
@@ -80,7 +79,7 @@ import { timedSend } from "../perf/sends";
 import { timedWait } from "../perf/waits";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
-import { keepShareLink } from "../shares/link";
+import { followChatServices } from "../shares/chatServices";
 import { slowLink } from "../slowLink";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
@@ -343,10 +342,8 @@ export class ChatController {
   #stopContinue: (() => void) | null = null;
   /** Stops following this chat's usage pause (#2781 part 3). */
   #stopUsagePause: (() => void) | null = null;
-  /** Stops following the services this chat started that were shared (#2788). */
-  #stopShares: (() => void) | null = null;
-  /** Each shared service's one-time link, kept fresh for the chat's row. */
-  readonly #shareLinks = new Map<string, ReturnType<typeof keepShareLink>>();
+  /** The services this chat started that are shared by themselves (#2788), followed. */
+  #services: ReturnType<typeof followChatServices> | null = null;
   /** The chat's own folder on the server (`localFolder`), with the chat it was asked for. */
   #localFolder: { readonly threadId: ThreadId; readonly folder: Promise<FolderPath> } | null = null;
   /** The app's client: the pane opens a page the chat wrote through its shares (#2836). */
@@ -776,39 +773,21 @@ export class ChatController {
     onTheLink(() => this.#refreshRole()).catch(() => undefined);
     this.#followContinue();
     this.#followUsagePause();
-    this.#followShares();
+    this.#followServices();
   }
 
-  /**
-   * A service this chat started is shared by itself (#2788): the chat gets a row that says so, with its link. When the
-   * shares change (one ended, say), each link is made again, so a row whose share ended says so at once (#2836).
-   */
-  #followShares(): void {
-    const stopShared = follow(this.client.subscribe(SharesPort, "sharedForChat"), (shared) => {
-      if (shared.threadId !== this.#threadId || this.#shareLinks.has(shared.share.id)) return;
-      this.store.addShareNotice(
-        `${shared.program ?? "A service"} is listening on port ${shared.share.port}. It opens on your paired devices.`,
-        shared.share.id,
-      );
-      this.#shareLinks.set(
-        shared.share.id,
-        keepShareLink(this.client, shared.share.id, (url, ended) =>
-          this.store.setShareLink(shared.share.id, url, ended),
-        ),
-      );
-    });
-    const stopChanged = follow(this.client.subscribe(SharesPort, "changed"), () => {
-      for (const link of this.#shareLinks.values()) link.refresh();
-    });
-    this.#stopShares = () => {
-      stopShared();
-      stopChanged();
-    };
+  /** The services this chat starts that are shared by themselves (#2788): the chat's one row of them. */
+  #followServices(): void {
+    this.#services ??= followChatServices(
+      this.client,
+      () => this.#threadId,
+      (services) => this.store.setServices(services),
+    );
   }
 
-  /** A share's link in the chat was followed: its ticket is taken, so a new one is made. */
+  /** A service's link in the chat was followed: its ticket is taken, so a new one is made. */
   shareLinkUsed(shareId: string): void {
-    this.#shareLinks.get(shareId)?.used();
+    this.#services?.used(shareId);
   }
 
   /** The questions omp waits on now, in place of the ones shown. */
@@ -899,6 +878,8 @@ export class ChatController {
 
   /** × on a notice: it goes, and the server brings it to no page that opens the chat again (an older one still does). */
   closeNotice(id: number): void {
+    if (this.store.getSnapshot().notices.find((notice) => notice.id === id)?.services !== undefined)
+      this.#services?.close();
     const seqs = this.store.dismissNotice(id);
     if (this.#threadId === null || seqs.length === 0) return;
     this.client
@@ -2515,9 +2496,7 @@ export class ChatController {
     this.#heldListeners.clear();
     this.#stopContinue?.();
     this.#stopUsagePause?.();
-    this.#stopShares?.();
-    for (const link of this.#shareLinks.values()) link.stop();
-    this.#shareLinks.clear();
+    this.#services?.stop();
     this.#draft.dispose();
     this.store.dispose();
     // A stream that ended with its chat (a deleted chat) has nothing left to unsubscribe.

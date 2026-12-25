@@ -5,6 +5,7 @@ import { AgentId, AppFailure, FolderPath, ThreadId, WorkThreadId } from "@omp-ap
 import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { answerThreadCall, type ThreadAgents } from "./agent";
+import { QuestionTypes } from "./question-types";
 import { WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
@@ -83,6 +84,31 @@ describe("Workbench's tools, as the server answers them", () => {
     await call(OWNER, "thread_state", { id, state: "closed" });
     // Closed, its steps read complete.
     expect(words(await call(OWNER, "thread_read", { state: "closed" }))).toContain("[closed, 3/3]");
+  });
+
+  test("what a question needs of the person is kept beside the thread, and read back while it waits", async () => {
+    const { store, call: ask } = await setup();
+    const types = await QuestionTypes.open(store);
+    const call = (tool: string, params: unknown) =>
+      answerThreadCall(store, OWNER, { tool, agent: "main", params }, { types });
+    await ask(OWNER, "thread_open", { title: "Voice", kind: "feature", text: "plan" });
+    const id = WorkThreadId.parse("thread1");
+    const question = (name: string, type?: string) => ({
+      id: name,
+      question: `${name}?`,
+      ...(type === undefined ? {} : { type }),
+    });
+    const wrong = await call("thread_ask", { id, questions: [question("tap", "action")] });
+    expect(wrong.isError).toBe(true);
+    expect(words(wrong)).toContain('"decide", "tell" or "do"');
+    // A chat of the version before says no type.
+    await call("thread_ask", { id, questions: [question("tap", "do"), question("name")] });
+    expect(types.all()).toEqual({ [id]: { "e2/tap": "do", "e2/name": "tell" } });
+    const read = () => call("thread_read", { id }).then(words);
+    expect(await read()).toContain("- tap (do, waits): tap?\n- name (tell, waits): name?");
+    await call("thread_resolve", { id, text: "Done", ask: "e2" });
+    expect(await read()).toContain("- tap: tap?\n- name: name?");
+    types.close();
   });
 
   test("only the owner asks, a subagent only reads, and a call that does not fit is refused in words", async () => {

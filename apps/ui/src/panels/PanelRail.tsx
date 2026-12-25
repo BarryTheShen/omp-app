@@ -7,7 +7,7 @@ import { dashboardLabel } from "../dashboard/waiting";
 import { KEYS, keycap } from "../keys/table";
 import { hidePanel, showPanel, usePanelState } from "./panel-state";
 import { PANELS } from "./registry";
-import { type ListState, litColor, litOf, newIn, useWorkbenchWaiting } from "./workbench/threads";
+import { type ListState, litColor, litOf, newIn } from "./workbench/threads";
 
 /**
  * The side panel's opener, along the window's right edge where the panel opens: one button per panel. A click shows the
@@ -18,19 +18,20 @@ export function PanelRail({
   chat,
   onDashboard,
   dashboardWaiting,
+  workbenchWaiting,
   workThreads,
 }: {
-  /** The focused pane's chat: the Questions and Workbench buttons count what of it waits for you. */
+  /** The focused pane's chat: Workbench's button tells of it. */
   readonly chat: ChatController | null;
   readonly onDashboard: () => void;
   /** Every chat's open questions and the to-dos due, for the dashboard button's count. */
   readonly dashboardWaiting: number;
-  /** Every chat's Workbench threads: the focused chat's that wait on you are counted. */
+  /** What of the focused chat waits on you (`useWorkbenchWaiting`): counted on Workbench's button. */
+  readonly workbenchWaiting: number;
+  /** Every chat's Workbench threads: the button lights up for the focused chat's with news. */
   readonly workThreads: ListState;
 }): ReactNode {
   const { open, panel } = usePanelState();
-  // What stops the chat (omp's questions, a plan) and its threads that wait on you: counted on Workbench's button.
-  const workbenchWaiting = useWorkbenchWaiting(chat, workThreads);
   // Its threads with something new since you read them: the button's icon lights up for them (in the accent), as it
   // does amber while something waits on you there (the count says how much).
   const workbenchNew = newIn(chat?.threadId ?? null, workThreads);

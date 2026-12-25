@@ -27,8 +27,9 @@ const items = (...ids: string[]) =>
   itemsOf(
     [],
     ids.map((id) => asked(id)),
+    () => "decide",
     0,
-  );
+  ).answer;
 
 /** A server that keeps drafts, and what it was told of the questions; `refuses`: why it takes no answer. */
 function server() {
@@ -54,6 +55,10 @@ function server() {
     },
     putAway: async (args: { questionId: string; until: number }) =>
       void told.push([args.questionId, args.until]),
+    setQuestionType: async (args: { questionId: string; type: string }) => {
+      if (state.refuses !== null) throw new Error(state.refuses);
+      told.push([args.questionId, args.type]);
+    },
     waiting: async () => ({ questions: state.waits.map((id) => asked(id)) }),
   };
   const client = {
@@ -110,6 +115,29 @@ test("taken back it never went; the next answer sends the one before, and leavin
     ["b", 99],
     ["c", { picked: ["Right"], skipped: false }],
   ]);
+});
+
+test("a question moved out of the round leaves it, can be taken back, and goes after that; one that stays goes at once", async () => {
+  const { client, told, state } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b", "c"));
+  await run.move("do", false);
+  expect([left(run), run.getSnapshot().round?.held?.given]).toEqual([
+    ["b", "c"],
+    { kind: "moved", type: "do" },
+  ]);
+  run.takeBack();
+  await wait(TAKE_BACK_MS);
+  expect([left(run), told]).toEqual([["a", "b", "c"], []]);
+  await run.move("do", false);
+  await wait(TAKE_BACK_MS);
+  expect(told).toEqual([["a", "do"]]);
+  await run.move("tell", true);
+  // The type it has already is no change.
+  await run.move("decide", true);
+  expect([left(run), told.slice(1)]).toEqual([["b", "c"], [["b", "tell"]]]);
+  state.refuses = "No such question";
+  await expect(run.move("tell", true)).rejects.toThrow("No such question");
 });
 
 test("an answer the server refuses comes back with its words; one answered elsewhere does not", async () => {

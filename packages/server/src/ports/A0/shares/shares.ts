@@ -15,6 +15,7 @@ import {
   type SharesSettings,
   type StreamKey,
   streamKey,
+  type ThreadId,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
 import { z } from "zod";
@@ -33,6 +34,17 @@ import { type ChatHost, listServices } from "./services";
  */
 export const SHARE_AFTER_MS = 5_000;
 export const END_AFTER_MS = 10_000;
+
+/**
+ * A chat that tests servers of its own starts and stops them by the dozen (42 shares in four minutes, each a row in the
+ * chat, Dec 25). So a chat has at most this many services shared by themselves at once, and once this many of its ports
+ * were each gone within `BRIEF_MS`, a new one is shared by itself only after it has listened that long. Ports lists every
+ * one all the same, with Share.
+ */
+export const BY_THEMSELVES_AT_ONCE = 3;
+export const BRIEF_MS = 10 * 60_000;
+/** A chat is known for such services this long after the last of them. */
+export const BRIEF_KNOWN_MS = 24 * 60 * 60_000;
 
 /**
  * The ports a debugger listens on unless told otherwise: Go's Delve (2345), Java's JDWP as most tools set it (5005),
@@ -178,8 +190,10 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
   const held = new Map<string, Held>();
   /** Services stopped by hand, by port and start: not shared again by themselves. */
   const stoppedByHand = new Set<string>();
-  /** A chat's service not shared yet, by port and start: when it was first seen listening. */
-  const firstSeen = new Map<string, number>();
+  /** A chat's service not shared yet, by port and start: when it is, if it still listens. */
+  const sharedAt = new Map<string, number>();
+  /** By chat, its ports whose share by itself was over within `BRIEF_MS`, and when the last one of each was. */
+  const brief = new Map<ThreadId, Map<number, number>>();
   /** A service share whose service is not listening, by share: since when. */
   const goneSince = new Map<string, number>();
   const changed = streamKey(SharesPort.name, "changed");
@@ -389,6 +403,23 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
     return entry;
   };
 
+  /** How long a chat's service listens before it is shared by itself: longer in a chat known for brief ones. */
+  const shareAfter = (chat: ThreadId): number => {
+    const ports = brief.get(chat);
+    if (ports === undefined) return SHARE_AFTER_MS;
+    for (const [port, at] of ports) if (now() - at > BRIEF_KNOWN_MS) ports.delete(port);
+    return ports.size < BY_THEMSELVES_AT_ONCE ? SHARE_AFTER_MS : BRIEF_MS;
+  };
+  /** A share ended as its service stopped: one by itself that was brief is its chat's habit. */
+  const stoppedBriefly = ({ share }: Held): void => {
+    if (!share.automatic || share.threadId === null || share.port === null) return;
+    if (now() - share.createdAt > BRIEF_MS) return;
+    const ports = brief.get(share.threadId) ?? new Map<number, number>();
+    brief.set(share.threadId, ports.set(share.port, now()));
+  };
+  const byThemselves = (chat: ThreadId): number =>
+    [...held.values()].filter(({ share }) => share.automatic && share.threadId === chat).length;
+
   let signature: string | null = null;
   let polling = false;
   const poll = async (): Promise<void> => {
@@ -407,9 +438,13 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
       )
         keep();
       const next = await (context.signature?.() ?? listeningSignature());
-      // The sockets as they were, and nothing waiting on its time: nothing to look at.
+      // The sockets as they were, and nothing whose time has come: nothing to look at.
       const moved = next !== signature;
-      if (!moved && firstSeen.size === 0 && goneSince.size === 0) return;
+      const due = Math.min(
+        ...sharedAt.values(),
+        ...[...goneSince.values()].map((since) => since + END_AFTER_MS),
+      );
+      if (!moved && now() < due) return;
       signature = next;
       const listed = await services();
       const ports = new Set(listed.map((service) => service.port));
@@ -421,7 +456,9 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
         }
         const since = goneSince.get(entry.share.id) ?? now();
         goneSince.set(entry.share.id, since);
-        if (now() - since >= END_AFTER_MS) end(entry.share.id, "the service stopped");
+        if (now() - since < END_AFTER_MS) continue;
+        stoppedBriefly(entry);
+        end(entry.share.id, "the service stopped");
       }
       const waiting = new Set<string>();
       for (const service of listed) {
@@ -435,13 +472,14 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
           continue;
         const key = `${service.port}:${service.startedAt}`;
         if (stoppedByHand.has(key) || address() === null) continue;
-        const since = firstSeen.get(key) ?? now();
-        if (now() - since < SHARE_AFTER_MS) {
-          firstSeen.set(key, since);
+        if (byThemselves(service.threadId) >= BY_THEMSELVES_AT_ONCE) continue;
+        const at = sharedAt.get(key) ?? now() + shareAfter(service.threadId);
+        if (now() < at) {
+          sharedAt.set(key, at);
           waiting.add(key);
           continue;
         }
-        firstSeen.delete(key);
+        sharedAt.delete(key);
         const entry = await shareService(service, true);
         context.publish(sharedForChat, {
           threadId: service.threadId,
@@ -450,7 +488,7 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
         });
       }
       // A service gone before its time came is forgotten.
-      for (const key of [...firstSeen.keys()]) if (!waiting.has(key)) firstSeen.delete(key);
+      for (const key of [...sharedAt.keys()]) if (!waiting.has(key)) sharedAt.delete(key);
       if (moved) announce();
     } catch (error) {
       context.logger?.warn("share.poll_failed", {

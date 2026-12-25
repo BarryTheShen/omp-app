@@ -51,12 +51,13 @@ realTest.describe("Workbench", () => {
           questions: [
             {
               id: "order",
+              type: "decide",
               header: "Order",
               question: "Build it before or after?",
               options: [{ label: "Before" }, { label: "After" }],
               recommended: 1,
             },
-            { id: "change", question: "Anything to change?" },
+            { id: "change", type: "tell", question: "Anything to change?" },
           ],
         })}`,
       );
@@ -163,12 +164,13 @@ realTest.describe("Workbench", () => {
           questions: [
             {
               id: "order",
+              type: "decide",
               header: "Order",
               question: "Before or after?",
               options: [{ label: "Before" }, { label: "After" }],
               recommended: 1,
             },
-            { id: "change", header: "Change", question: "Anything to change?" },
+            { id: "change", type: "tell", header: "Change", question: "Anything to change?" },
           ],
         })}`,
       );
@@ -590,7 +592,14 @@ realTest.describe("Workbench", () => {
       await post("First words.", 1);
       const ask = {
         id,
-        questions: [{ id: "opens", question: "Does it open now?", context: "Leave the rest on." }],
+        questions: [
+          {
+            id: "opens",
+            type: "tell",
+            question: "Does it open now?",
+            context: "Leave the rest on.",
+          },
+        ],
       };
       await send(page, `call_tool thread_ask ${JSON.stringify(ask)}`);
       await expect(transcript(page).getByText(/tool said: Asked in thread/)).toBeVisible({
@@ -742,7 +751,7 @@ realTest.describe("Workbench", () => {
       const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
       await send(
         page,
-        `call_tool thread_ask ${JSON.stringify({ id, questions: [{ id: "limit", header: "Limit", question: "30 s or 10 s?" }] })}`,
+        `call_tool thread_ask ${JSON.stringify({ id, questions: [{ id: "limit", type: "decide", header: "Limit", question: "30 s or 10 s?" }] })}`,
       );
       await expect(transcript(page).getByText(/tool said: Asked in thread/)).toBeVisible({
         timeout: 90_000,

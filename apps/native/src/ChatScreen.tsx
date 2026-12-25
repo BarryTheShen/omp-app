@@ -49,6 +49,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
+import { useToAnswer } from "../../ui/src/panels/workbench/questionTypes";
 import {
   litOf,
   loadKeptThreads,
@@ -1018,7 +1019,8 @@ export const ChatScreen = memo(function ChatScreen({
   // as the web's Workbench button shows them.
   // Only the two numbers are followed: the list is new with each thing any agent writes in any thread.
   const here = chat.threadId;
-  const workWaiting = useThreads(client, (threads) => waitsIn(here, threads), sight);
+  const toAnswer = useToAnswer(client);
+  const workWaiting = useThreads(client, (threads) => waitsIn(here, threads, toAnswer), sight);
   const workNew = useThreads(client, (threads) => newIn(here, threads) > 0, sight);
   const workLit = litOf(workWaiting > 0, workNew);
   // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).
@@ -1260,7 +1262,10 @@ export const ChatScreen = memo(function ChatScreen({
           client={client}
           sight={sight}
           reached={reached}
-          opening={opening ? (rows.length === 0 ? "first" : "newest") : null}
+          opening={
+            opening ? (rows.length === 0 ? "first" : snapshot.landed ? null : "newest") : null
+          }
+          nothingNew={snapshot.landed === 0 && !snapshot.working && snapshot.stream === null}
           older={olderLoad === "loading"}
         />
         <ThreadLinks onOpenThread={openLinkedThread}>
@@ -1508,19 +1513,22 @@ function ChatWaits({
   sight,
   reached,
   opening,
+  nothingNew,
   older,
 }: {
   client: AppClient;
   sight: Sight;
   reached: Held<{ readonly top: boolean }>;
-  /** The chat is being opened, with nothing on the screen yet or with what the phone kept of it. */
+  /** The chat is being opened, with nothing on the screen yet or with what the phone kept of it, until what came since shows. */
   opening: "first" | "newest" | null;
+  /** Nothing came since, in the file or as a reply being written: nobody waits for that. */
+  nothingNew: boolean;
   older: boolean;
 }) {
   const seen = useInSight(sight);
   const { top } = useSyncExternalStore(reached.subscribe, reached.getSnapshot);
   useWaitProbe(client, "chat: first messages", seen && opening === "first", "chat");
-  useWaitProbe(client, "chat: newest messages", seen && opening === "newest", "chat");
+  useWaitProbe(client, "chat: newest messages", seen && opening === "newest", "chat", nothingNew);
   useWaitProbe(client, "chat: older messages", seen && top && older, "chat");
   return null;
 }
