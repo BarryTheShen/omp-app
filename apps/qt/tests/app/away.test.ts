@@ -316,6 +316,9 @@ check(
   "a message still waiting behind another as Stop is pressed comes back into the box, and never goes",
   async ({ app, line, server }) => {
     await app.newChat();
+    // A chat still opening has nothing to stop yet.
+    await app.say("hello");
+    await app.one({ kind: "Rich", text: "pong" }, 20_000);
     line.become({ delayMs: 1_200, bytesPerSecond: 1e9 });
     await app.say("slow_tool");
     await write(app, "it never went");
