@@ -183,6 +183,7 @@ export function PairScreen({
             onChangeText={setCode}
             placeholder="One-time code"
             placeholderTextColor={colors.muted}
+            autoFocus
             autoCapitalize="characters"
             autoCorrect={false}
             accessibilityLabel="One-time code"
