@@ -779,6 +779,14 @@ export function LiveView({
   const touch = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const button = (event: PointerEvent) =>
     event.button === 2 ? "right" : event.button === 1 ? "middle" : "left";
+  /** The mouse's last press and how many came in a row: a second one selects a word, a third the paragraph. */
+  const presses = useRef({ at: 0, x: 0, y: 0, count: 1 });
+  const countPress = ({ timeStamp: at, clientX: x, clientY: y }: PointerEvent): number => {
+    const last = presses.current;
+    const again = at - last.at < 500 && Math.hypot(x - last.x, y - last.y) < 5 && last.count < 3;
+    presses.current = { at, x, y, count: again ? last.count + 1 : 1 };
+    return presses.current.count;
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -802,7 +810,7 @@ export function LiveView({
             type: "mousePressed",
             ...at,
             button: button(event),
-            clickCount: 1,
+            clickCount: countPress(event),
             modifiers: modifiersOf(event),
           });
         }}
@@ -835,7 +843,7 @@ export function LiveView({
             type: "mouseReleased",
             ...at,
             button: button(event),
-            clickCount: 1,
+            clickCount: presses.current.count,
             modifiers: modifiersOf(event),
           });
         }}
