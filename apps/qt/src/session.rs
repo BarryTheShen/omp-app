@@ -7955,7 +7955,9 @@ impl qobject::Session {
             args["threadId"] = json!(thread_id);
         }
         let server = self.server().to_string();
-        runtime().spawn(async move {
+        // What is typed into a page of the browser goes out in the order it was typed: tasks overtake one another.
+        let in_order = port == "A0.browser" && method == "input";
+        let going = async move {
             // A Workbench post (the Dashboard's reply box) is sent once even on a bad link, as `threadsCall` sends it.
             if port == threads::PORT && (method == "open" || method == "message") {
                 match post_once(&shared, &method, args, None, None).await {
@@ -7986,7 +7988,15 @@ impl qobject::Session {
                 }
                 Err(failure) => said(true, failure.to_string()),
             }
-        });
+        };
+        if !in_order {
+            runtime().spawn(going);
+            return;
+        }
+        let _within = runtime().enter();
+        if let Some(rest) = omp_core::client::begun(going) {
+            runtime().spawn(rest);
+        }
     }
 
     pub fn press(mut self: Pin<&mut Self>, tag: &QString, change: &QString) {

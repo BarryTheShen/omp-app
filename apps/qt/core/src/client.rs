@@ -15,6 +15,7 @@ use crate::protocol::{
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -232,6 +233,14 @@ fn ended_by_close(code: u16, reason: &str, origin: &str) -> Ended {
         _ if reason.is_empty() => Ended::Lost(format!("The server closed the connection ({code}).")),
         _ => Ended::Lost(format!("The server closed the connection: {reason}.")),
     }
+}
+
+/// `work`, begun here and now: a call in it has gone out as this returns, ahead of any made after it. What is left of it, to
+/// be spawned; None when that was all.
+pub fn begun<Work: Future<Output = ()>>(work: Work) -> Option<Pin<Box<Work>>> {
+    let mut work = Box::pin(work);
+    let waker = futures_util::task::noop_waker();
+    work.as_mut().poll(&mut Context::from_waker(&waker)).is_pending().then_some(work)
 }
 
 impl Connection {
@@ -756,6 +765,28 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn what_is_begun_goes_out_in_its_order_and_what_is_left_ends_when_spawned() {
+        let (out, mut sent) = mpsc::unbounded_channel();
+        let (answer, answered) = oneshot::channel::<()>();
+        let (over, ended) = oneshot::channel();
+        let key = |key: char| {
+            let out = out.clone();
+            async move { out.send(key).unwrap() }
+        };
+        let pressed = key('a');
+        let first = begun(async move {
+            pressed.await;
+            let _ = answered.await;
+            let _ = over.send(());
+        });
+        assert!(begun(key('b')).is_none());
+        assert_eq!((sent.try_recv(), sent.try_recv()), (Ok('a'), Ok('b')));
+        tokio::spawn(first.expect("its answer is not here yet"));
+        answer.send(()).unwrap();
+        ended.await.unwrap();
+    }
 
     #[tokio::test]
     async fn bytes_of_a_frame_still_arriving_count_as_the_link_answering() {
