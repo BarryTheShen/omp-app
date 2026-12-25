@@ -3,8 +3,8 @@
 //! `ui_answered`); an approval's choices and details as its card shows them (`apps/ui/src/chat/asks.ts`); and what Stop
 //! hands back to the message box (`apps/ui/src/chat/restored.ts`, the composer's `restoreMessages`).
 //!
-//! Dialogs come by the chat's events only once the open's replay is over (a replayed history cannot tell open dialogs
-//! from answered ones); those still open at the open come from the server's list (`openRequests`).
+//! Those open as the chat opens come from the server's list (`openRequests`): the open's replay of the events cannot tell
+//! open dialogs from answered ones. Later ones come by the events.
 
 use serde_json::{json, Value};
 
@@ -38,13 +38,13 @@ impl Asks {
         self.open = restored.into_iter().chain(kept).collect();
     }
 
-    /// One payload of the chat's events; `live`: after the open's replay. Whether the open dialogs changed.
-    pub fn apply(&mut self, payload: &Value, live: bool) -> bool {
+    /// One payload of the chat's events. Whether the open dialogs changed.
+    pub fn apply(&mut self, payload: &Value) -> bool {
         match str_of(payload, "kind") {
             Some("host_request") => {
                 let request = &payload["request"];
                 let Some(id) = str_of(request, "id") else { return false };
-                if !live || !is_dialog(request) || self.open.iter().any(|open| str_of(open, "id") == Some(id)) {
+                if !is_dialog(request) || self.open.iter().any(|open| str_of(open, "id") == Some(id)) {
                     return false;
                 }
                 self.open.push(request.clone());
@@ -59,6 +59,11 @@ impl Asks {
             },
             _ => false,
         }
+    }
+
+    /// Whether every dialog of `told` is among these.
+    pub fn holds(&self, told: &Asks) -> bool {
+        told.open.iter().all(|request| self.open.iter().any(|open| open["id"] == request["id"]))
     }
 
     /// The dialog answered here. Whether it was open.
@@ -195,22 +200,21 @@ mod tests {
     #[test]
     fn dialogs_come_live_once_each_and_go_when_omp_or_another_page_closes_them() {
         let mut asks = Asks::default();
-        assert!(!asks.apply(&asked("r0", "ui.select"), false), "a replayed dialog may have been answered");
-        assert!(asks.apply(&asked("r1", "ui.select"), true));
-        assert!(!asks.apply(&asked("r1", "ui.select"), true));
-        assert!(!asks.apply(&asked("t1", "tool.call"), true), "a tool's call is not a person's to answer");
-        assert!(asks.apply(&asked("r2", "ui.confirm"), true));
+        assert!(asks.apply(&asked("r1", "ui.select")));
+        assert!(!asks.apply(&asked("r1", "ui.select")));
+        assert!(!asks.apply(&asked("t1", "tool.call")), "a tool's call is not a person's to answer");
+        assert!(asks.apply(&asked("r2", "ui.confirm")));
         assert_eq!(ids(&asks), ["r1", "r2"]);
-        assert!(asks.apply(&json!({ "kind": "event", "event": { "type": "ui_answered", "requestId": "r1" } }), true));
-        assert!(asks.apply(&json!({ "kind": "event", "event": { "type": "ui_cancel", "requestId": "r2" } }), false));
+        assert!(asks.apply(&json!({ "kind": "event", "event": { "type": "ui_answered", "requestId": "r1" } })));
+        assert!(asks.apply(&json!({ "kind": "event", "event": { "type": "ui_cancel", "requestId": "r2" } })));
         assert!(ids(&asks).is_empty());
     }
 
     #[test]
     fn the_servers_list_at_the_open_comes_first_and_keeps_those_asked_since() {
         let mut asks = Asks::default();
-        asks.apply(&asked("late", "ui.input"), true);
-        asks.apply(&asked("both", "ui.input"), true);
+        asks.apply(&asked("late", "ui.input"));
+        asks.apply(&asked("both", "ui.input"));
         asks.restore(&[
             json!({ "seq": 3, "request": { "id": "both", "method": "ui.input", "params": {} } }),
             json!({ "seq": 1, "request": { "id": "tool", "method": "tool.call", "params": {} } }),
@@ -218,6 +222,19 @@ mod tests {
         assert_eq!(ids(&asks), ["both", "late"]);
         assert!(asks.remove("both"));
         assert!(!asks.remove("both"));
+    }
+
+    #[test]
+    fn a_dialog_opened_after_the_list_was_asked_for_is_missed_from_it() {
+        let (mut told, mut asks) = (Asks::default(), Asks::default());
+        told.apply(&asked("r1", "ui.select"));
+        asks.restore(&[]);
+        assert!(!asks.holds(&told));
+        asks.restore(&[json!({ "seq": 1, "request": { "id": "r1", "method": "ui.select", "params": {} } })]);
+        assert!(asks.holds(&told));
+        // Answered as the chat opened: nothing to ask for.
+        told.apply(&json!({ "kind": "event", "event": { "type": "ui_answered", "requestId": "r1" } }));
+        assert!(Asks::default().holds(&told));
     }
 
     #[test]
@@ -237,7 +254,7 @@ mod tests {
         );
         assert_eq!(approval_choices(&granted)[1]["answer"], json!({ "grant": "folder", "always": true }));
         assert_eq!(approval_details(&granted, false), "/a/b.ts");
-        assert_eq!(approval_details(&granted, true), "/a/b.ts\nmore");
+        assert_eq!(approval_details(&granted), "/a/b.ts\nmore");
         let card = view(&json!({ "id": "a", "method": "ui.approve", "params": { "prompt": granted } }));
         assert_eq!((card["title"].as_str(), card["hasMore"].as_bool()), (Some("Write file"), Some(true)));
     }

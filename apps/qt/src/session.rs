@@ -1906,6 +1906,8 @@ enum FileRead {
     Named(Option<String>),
     /// Where the first event is that this chat does not show (`ShownWhere`), or empty: it shows them all.
     Behind(String),
+    /// The dialogs still open (`openRequests`).
+    Asks(Vec<Value>),
 }
 
 /// Reads what opened cards wait for (`Command::Whole`, `Command::WholeEntry`) beside the chat. Gives back those of which
@@ -4853,6 +4855,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
+        // Those the replay tells of, open or not.
+        let mut told = Asks::default();
         let mut proposal = still_up(state.waiting_proposal()).unwrap_or(Value::Null);
         let mut widgets = Vec::<Value>::new();
         let mut tool_args = HashMap::<String, Value>::new();
@@ -4869,7 +4873,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             history_lost |= event.payload["kind"] == HISTORY_LOST;
             queue = follow::queue_of(&event.payload).or(queue);
             state.hear(&event.payload, event.seq);
-            asks.apply(&event.payload, false);
+            told.apply(&event.payload);
             details.apply(&event.payload);
             btw.apply(&event.payload);
             let payload = &event.payload;
@@ -4892,9 +4896,11 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             }
         }
         // The rest of the chat, asked for beside the open when the server allows it and the open kept the chat's id, else now.
+        let mut listed_since = false;
         let (listed, omp_state, goal, agents, roles, plan, beside) = match early_rest {
             Some((asked, rest)) if asked == thread_id => rest,
             _ => {
+                listed_since = true;
                 asked_turns = state.turns();
                 read_rest(&connection, &thread_id, session_file.as_deref()).await
             }
@@ -4903,6 +4909,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         if let Ok(listed) = listed {
             asks.restore(&listed);
         }
+        // Asked before the events came, the list may lack one omp opened since: it is read again, or nobody is asked.
+        let list_again = !listed_since && !asks.holds(&told);
         // The server keeps the latest of what each extension shows; what the chat's events brought since stands.
         let came: HashSet<String> = widgets.iter().filter_map(|widget| widget["key"].as_str().map(str::to_owned)).collect();
         for event in beside.iter().flat_map(|shown| shown.as_array().into_iter().flatten()).map(|item| &item["event"]) {
@@ -5010,6 +5018,11 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // Reads of the chat's file, each beside the chat: over a slow link one takes seconds, and the chat's events and
         // the reader's commands waited for it (Dec 22).
         let mut reads = tokio::task::JoinSet::<FileRead>::new();
+        if list_again {
+            let (connection, thread_id) = (Arc::clone(&connection), thread_id.clone());
+            let read = async move { FileRead::Asks(follow::open_requests(&connection, &thread_id).await.unwrap_or_default()) };
+            reads.spawn_on(read, runtime().handle());
+        }
         let (mut newest_due, mut newest_out) = (history_lost && file.is_some(), false);
         // Steps opened in a new chat before its file was known: read once it is (they said "Reading…" for good, Dec 23).
         let (mut wholes_wanted, mut naming) = (Vec::new(), false);
@@ -5136,6 +5149,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         }
                     }
                     Some(Ok(FileRead::Entry(entry))) => dirty |= state.replace_entry(entry),
+                    Some(Ok(FileRead::Asks(listed))) => {
+                        asks.restore(&listed);
+                        dirty = true;
+                    }
                     Some(Ok(FileRead::Named(found))) => {
                         naming = false;
                         newest_due |= found.is_some();
@@ -5226,7 +5243,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     if event.payload["event"]["type"] == "agent_start" {
                         send_notices(&qt, &shared, &thread_id, file.as_deref());
                     }
-                    asks.apply(&event.payload, true);
+                    asks.apply(&event.payload);
                     details_dirty |= details.apply(&event.payload);
                     btw_dirty |= btw.apply(&event.payload);
                     let payload = &event.payload;
