@@ -6,7 +6,8 @@
 //! has an id, `Going` once a window sends it, and `Left` when that window let its new chat go, closed, or belonged to an
 //! earlier run of the app. The ones left are sent apart from any
 //! window (`session.rs` `send_left`), under the same id, which the server takes once. One that could not go, or was taken
-//! back, while no window showed its chat waits here too (`Back`), with its pictures, for that chat's box to show.
+//! back, while no window showed its chat waits here too (`Back`), with its pictures, for that chat's box to show. Stop does
+//! the same with those of its chat that are not `Out` yet: they would begin a reply after it.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -15,6 +16,7 @@ use serde_json::{json, Value};
 use tokio::sync::Notify;
 
 use crate::kept;
+use crate::notices::split_app_notice;
 use crate::sending::copy_after;
 
 /// Where they are kept (`kept::state_file`).
@@ -30,8 +32,10 @@ enum With {
     Held,
     /// It goes once the one before it in its chat went (`session.rs` `in_order`), whatever its window shows by then.
     InLine,
-    /// A sender has it.
+    /// A sender has it; it waits there for its pictures, for a link, or for its chat to open again.
     Going,
+    /// The server may have it: it went, and was not turned down.
+    Out,
     /// Nobody has it: the next one to look sends it.
     Left,
     /// It goes to no chat any more, but into its chat's box when that shows next.
@@ -105,6 +109,7 @@ pub struct Messages {
     /// One write at a time, each of what is held then.
     file: Mutex<Option<PathBuf>>,
     left: Notify,
+    stopped: Notify,
 }
 
 impl Messages {
@@ -118,7 +123,7 @@ impl Messages {
         };
         let messages =
             kept.as_array().into_iter().flatten().filter_map(|kept| Some((Unsent::of(kept)?, with(kept)))).collect();
-        Messages { state: Mutex::new(State { messages }), file: Mutex::new(file), left: Notify::new() }
+        Messages { state: Mutex::new(State { messages }), file: Mutex::new(file), ..Messages::default() }
     }
 
     /// Writes what is on its way now.
@@ -166,6 +171,73 @@ impl Messages {
             }
             None => false,
         }
+    }
+
+    /// Its sender sends it now: false when a Stop took it since.
+    pub fn goes_out(&self, send_id: &str) -> bool {
+        self.turns(send_id, |with| matches!(with, With::Going | With::Out), With::Out)
+    }
+
+    /// The server turned it down, so it has not taken it: it waits to go again.
+    pub fn turned_down(&self, send_id: &str) {
+        self.turns(send_id, |with| with == With::Out, With::Going);
+    }
+
+    fn turns(&self, send_id: &str, from: impl Fn(With) -> bool, to: With) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let found = state.messages.iter_mut().find(|(one, with)| one.send_id == send_id && from(*with));
+        found.map(|(_, with)| *with = to).is_some()
+    }
+
+    /// Whether its sender still has it.
+    pub fn is_going(&self, send_id: &str) -> bool {
+        let state = self.state.lock().unwrap();
+        state.messages.iter().any(|(one, with)| one.send_id == send_id && matches!(with, With::Going | With::Out))
+    }
+
+    /// Returns once a Stop took it from its sender.
+    pub async fn stopped(&self, send_id: &str) {
+        loop {
+            let mut told = std::pin::pin!(self.stopped.notified());
+            told.as_mut().enable();
+            if !self.is_going(send_id) {
+                return;
+            }
+            told.await;
+        }
+    }
+
+    /// Stop in `chat`: what has not gone out there does not go any more, whoever would have sent it. A notice waits for the
+    /// next reply; the person's own wait for the chat's box, also after a restart. Their ids, in the order they were written.
+    pub fn stop(&self, same: impl Fn(&str) -> bool, chat: &str) -> Vec<String> {
+        let mut own = Vec::new();
+        for (one, with) in self.state.lock().unwrap().messages.iter_mut() {
+            let waits = matches!(with, With::Held | With::InLine | With::Going | With::Left);
+            if !waits || one.chat != chat || !same(&one.server) {
+                continue;
+            }
+            if split_app_notice(&one.text).is_some() {
+                *with = With::NextReply;
+            } else {
+                *with = With::Back;
+                own.push(one.send_id.clone());
+            }
+        }
+        self.stopped.notify_waiters();
+        own
+    }
+
+    /// Those of `stop` for the box now, with what omp gave back; not the ones the chat's box has taken since (`back_for`).
+    pub fn take_stopped(&self, send_ids: &[String]) -> Vec<Unsent> {
+        self.take_back(|one| send_ids.contains(&one.send_id))
+    }
+
+    fn take_back(&self, which: impl Fn(&Unsent) -> bool) -> Vec<Unsent> {
+        let mut state = self.state.lock().unwrap();
+        let (back, others): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut state.messages).into_iter().partition(|(one, with)| *with == With::Back && which(one));
+        state.messages = others;
+        back.into_iter().map(|(one, _)| one).collect()
     }
 
     /// What it goes with in the end: the chat's copy of it is known by that.
@@ -237,12 +309,7 @@ impl Messages {
 
     /// Takes what waits for the box of `chat` (none: of a new chat), which shows now, in the order it came back.
     pub fn back_for(&self, same: impl Fn(&str) -> bool, chat: Option<&str>) -> Vec<Unsent> {
-        let mut state = self.state.lock().unwrap();
-        let (back, others): (Vec<_>, Vec<_>) = std::mem::take(&mut state.messages)
-            .into_iter()
-            .partition(|(one, with)| *with == With::Back && same(&one.server) && one.thread_id() == chat);
-        state.messages = others;
-        back.into_iter().map(|(one, _)| one).collect()
+        self.take_back(|one| same(&one.server) && one.thread_id() == chat)
     }
 
     /// A thread's news or a wake-up that Stop took out of omp's queue: not the person's to send again, and it was lost. omp
@@ -304,6 +371,66 @@ mod tests {
         assert_eq!(messages.take_waiting(|_| true, "chat-1").len(), 1);
         assert!(messages.take_waiting(|_| true, "chat-1").is_empty(), "one window sends it");
         assert!(messages.waiting_in(|_| true, "chat-1").is_empty());
+    }
+
+    /// A chat with one message out, one its sender still has, one in line, one a closed window left, and another chat's.
+    fn sending() -> Messages {
+        let messages = Messages::default();
+        for send_id in ["out", "going", "line", "left"] {
+            messages.hold(message(send_id, "t1"));
+            messages.in_line(send_id);
+        }
+        messages.hold(message("other", "t2"));
+        assert!(messages.goes("out") && messages.goes_out("out") && messages.goes("going"));
+        messages.leave_message("left");
+        messages
+    }
+
+    #[test]
+    fn stop_takes_what_has_not_gone_out_and_the_box_gets_it_once() {
+        let messages = sending();
+        let taken = messages.stop(|server| server == "https://a", "t1");
+        assert_eq!(taken, ["going", "line", "left"]);
+        assert!(!messages.goes("line") && !messages.goes_out("going"), "their senders end");
+        assert!(messages.take_left(|_| true).is_empty(), "nor does another send them");
+        assert!(messages.goes_out("out") && messages.goes("other"));
+        // Another Stop before the first is answered has none of them.
+        assert!(messages.stop(|_| true, "t1").is_empty());
+        let words = |back: Vec<Unsent>| back.into_iter().map(|one| one.send_id).collect::<Vec<_>>();
+        assert_eq!(words(messages.take_stopped(&taken)), ["going", "line", "left"]);
+        assert!(messages.take_stopped(&taken).is_empty());
+        // The chat's box showed anew meanwhile: it has them already.
+        let messages = sending();
+        let taken = messages.stop(|_| true, "t1");
+        assert_eq!(messages.back_for(|_| true, Some("t1")).len(), 3);
+        assert!(messages.take_stopped(&taken).is_empty());
+    }
+
+    #[test]
+    fn stop_takes_one_the_server_turned_down_and_leaves_a_notice_to_the_next_reply() {
+        let messages = sending();
+        messages.turned_down("out");
+        assert_eq!(messages.stop(|_| true, "t1"), ["out", "going", "line", "left"]);
+        let notice = Unsent { text: "<app-notice source=\"wake\">\nx\n</app-notice>".into(), ..message("n", "t1") };
+        assert!(split_app_notice(&notice.text).is_some());
+        messages.wait_for_reply(notice);
+        assert_eq!(messages.take_waiting(|_| true, "t1").len(), 1);
+        assert!(messages.stop(|_| true, "t1").is_empty());
+        assert_eq!(messages.waiting_in(|_| true, "t1").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_sender_hears_that_stop_took_its_message() {
+        let messages = sending();
+        let (stopped, ()) = tokio::join!(
+            tokio::time::timeout(std::time::Duration::from_secs(5), messages.stopped("going")),
+            async {
+                tokio::task::yield_now().await;
+                messages.stop(|_| true, "t1");
+            }
+        );
+        assert!(stopped.is_ok());
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(20), messages.stopped("out")).await.is_err());
     }
 
     fn ids(chats: &[Vec<Unsent>]) -> Vec<Vec<&str>> {
