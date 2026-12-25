@@ -51,7 +51,7 @@ namespace {
  * Qt cleans its JavaScript up whole (`main.rs`) once enough was made, most often in the middle of building a chat: 25 to 80
  * ms on top of a part that has its 40. Done as soon as the building is over and the person rests, it seldom comes then.
  */
-void cleanAtRest(QQmlEngine *engine)
+QTimer *restOf(QQmlEngine *engine)
 {
     static QTimer *const rest = [engine] {
         auto *timer = new QTimer(engine);
@@ -70,7 +70,7 @@ void cleanAtRest(QQmlEngine *engine)
         });
         return timer;
     }();
-    rest->start();
+    return rest;
 }
 }
 
@@ -78,7 +78,7 @@ void build_for(QObject *item, std::int32_t ms)
 {
     QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
     if (engine)
-        cleanAtRest(engine);
+        restOf(engine)->start();
     if (QQmlIncubationController *controller = engine ? engine->incubationController() : nullptr)
         controller->incubateFor(ms);
 }
@@ -335,8 +335,12 @@ public:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType()
-            || object->metaObject()->indexOfProperty("goesInParts") == -1)
+        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType())
+            return false;
+        // What was let go is given back too: with nothing built after it the memory of a closed file stayed, 90 MB.
+        if (QTimer *rest = restOf(static_cast<QQmlEngine *>(parent())); !rest->isActive())
+            rest->start();
+        if (object->metaObject()->indexOfProperty("goesInParts") == -1)
             return false;
         // The timer ends the turn's count too.
         if (!more.isActive()) {
