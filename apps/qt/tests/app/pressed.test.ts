@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { type Desktop, type Item, keep, type Which } from "./desktop";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Desktop, type Item, keep, type Rect, type Which } from "./desktop";
 import { first } from "./features";
 import { chatRow, close, menuOf, type OverLine, overLine, saidOnServer } from "./line";
 import { PATIENCE, type Server, until } from "./server";
@@ -45,6 +47,17 @@ const server = (): Server => {
   if (world === undefined) throw new Error("the app did not open");
   return world.server;
 };
+/** Asks the server as a device that is not paired yet does. */
+async function post(path: string, body: object): Promise<Record<string, string>> {
+  const { origin } = server();
+  const answer = await fetch(`${origin}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: JSON.stringify(body),
+  });
+  expect(answer.ok).toBe(true);
+  return (await answer.json()) as Record<string, string>;
+}
 const far = (): void => world?.line.become({ delayMs: TRIP / 2, bytesPerSecond: 1e9 });
 
 /** Presses it, and says how long `shows` took from then. */
@@ -296,16 +309,6 @@ check(
 check(
   "a device let in: the window that asks closes, the next asks later, a double click never lets both in",
   async (app) => {
-    const { origin } = server();
-    const post = async (path: string, body: object): Promise<Record<string, string>> => {
-      const answer = await fetch(`${origin}${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", origin },
-        body: JSON.stringify(body),
-      });
-      expect(answer.ok).toBe(true);
-      return (await answer.json()) as Record<string, string>;
-    };
     const asked: Record<string, string> = {};
     for (const name of ["First laptop", "Second laptop"])
       asked[name] = (await post("/pair/ask", { name, kind: "desktop-window" })).requestId ?? "";
@@ -329,14 +332,30 @@ check(
     expect(taken.status).toBe("paired");
     await app.press({ name: "Settings" });
     const page = await app.still({ text: /^Its version, how it looks/, top: true });
-    const row: Which = { name: /^First laptop$/, top: true, at: 0 };
+    const row: Which = { name: "Old laptop", top: true, at: 0 };
     await until("the devices", async () => {
       app.wheel({ x: page.x, y: page.y + 200, w: 200, h: 20 }, 4);
       await app.settle();
       return (await app.all({ says: /^Pair a new device$/, top: true })).length > 0;
     });
-    const { y } = await app.still(row);
-    await app.press({ says: "Remove", in: { x: page.x, y: y - 8, w: 830, h: 56 }, at: 0 });
+    const inRow = async (name: string): Promise<Rect> => {
+      const { y } = await app.still({ name, top: true, at: 0 });
+      return { x: page.x, y: y - 8, w: 830, h: 56 };
+    };
+    await app.press({ says: "Rename", in: await inRow("First laptop"), at: 0 });
+    const field = await app.still({ name: "Device name", kind: /Field/, top: true, at: 0 });
+    await app.press(field);
+    app.key("ctrl+a");
+    app.type("Old laptop");
+    const save = await app.still({ says: "Save", kind: /Button/, in: { ...field, w: 830 }, at: 0 });
+    const renamed: Which = { name: "Old laptop", kind: "Label", top: true, at: 0 };
+    far();
+    expect(await took(app, save, async () => (await app.all(renamed)).length > 0)).toBeLessThan(
+      AT_ONCE,
+    );
+    for (const until = Date.now() + 3 * TRIP; Date.now() < until; await Bun.sleep(20))
+      expect((await app.all(renamed)).length).toBe(1);
+    await app.press({ says: "Remove", in: await inRow("Old laptop"), at: 0 });
     const sure = await app.still({ says: "Remove", kind: /Button/, top: true, at: -1 });
     far();
     expect(await took(app, sure, async () => (await app.all(row)).length === 0)).toBeLessThan(
@@ -347,6 +366,112 @@ check(
     app.key("Escape");
   },
 );
+
+check(
+  "a request denied in Settings goes, and the next one's buttons wait for its answer",
+  async (app) => {
+    for (const name of ["Third laptop", "Fourth laptop"])
+      expect((await post("/pair/ask", { name, kind: "desktop-window" })).requestId).toBeDefined();
+    const prompt: Which = { text: /asks to pair with this app/, top: true };
+    // Put away, a request waits in Settings.
+    for (const name of ["Third laptop", "Fourth laptop"]) {
+      await app.one({ text: new RegExp(`^<b>${name}`), top: true }, 20_000);
+      app.key("Escape");
+      await app.gone({ text: new RegExp(`^<b>${name}`), top: true });
+    }
+    expect(await app.all(prompt)).toEqual([]);
+    await app.press({ name: "Settings" });
+    const page = await app.still({ text: /^Its version, how it looks/, top: true });
+    const denies = async (): Promise<Item[]> =>
+      (await app.see()).filter((item) => item.name === "Deny" && /Button/.test(item.kind));
+    await until("both requests", async () => {
+      app.wheel({ x: page.x, y: page.y + 200, w: 200, h: 20 }, 4);
+      await app.settle();
+      return (await denies()).length === 2;
+    });
+    const [first] = await denies();
+    far();
+    await app.press(first as Item, { times: 2 });
+    await until(
+      "one to go, the other to wait",
+      async () => {
+        const left = await denies();
+        return left.length === 1 && left[0]?.disabled === true;
+      },
+      AT_ONCE,
+    );
+    await until("the other's turn", async () => (await denies())[0]?.disabled !== true, 5_000);
+    expect(await denies()).toHaveLength(1);
+    await app.press((await denies())[0] as Item);
+    await until("it to go", async () => (await denies()).length === 0, AT_ONCE);
+    app.key("Escape");
+  },
+);
+
+check("an MCP server removed is out of the list, and stays out", async (app) => {
+  const folder = join(server().folder, ".omp");
+  mkdirSync(folder, { recursive: true });
+  const one = { type: "stdio", command: "true", enabled: false };
+  writeFileSync(
+    join(folder, "mcp.json"),
+    JSON.stringify({ mcpServers: { "keeps-on": one, "goes-away": one } }),
+  );
+  await app.press({ name: "Settings" });
+  await app.press({ id: "settings-tab-tools" });
+  const row = (name: string): Which => ({ text: name, kind: "Label", top: true, at: 0 });
+  const page = await app.still({ id: "settings-tab-tools" });
+  await until("the servers", async () => {
+    if ((await app.all(row("goes-away"))).length > 0) return true;
+    app.wheel({ x: page.x + 400, y: 400, w: 200, h: 20 }, 4);
+    await app.settle();
+    return false;
+  });
+  const { x, y } = await app.still(row("goes-away"));
+  await app.press({ says: "Remove", in: { x: x - 20, y, w: 830, h: 90 }, at: 0 });
+  const sure = await app.still({ says: "Remove", kind: /Button/, top: true, at: -1 });
+  far();
+  const gone = async (): Promise<boolean> => (await app.all(row("goes-away"))).length === 0;
+  // The question names it too, until it is closed.
+  expect(await took(app, sure, gone)).toBeLessThan(2 * AT_ONCE);
+  for (const until = Date.now() + 5 * TRIP; Date.now() < until; await Bun.sleep(20))
+    expect(await gone()).toBe(true);
+  expect((await app.all(row("keeps-on"))).length).toBe(1);
+  expect(
+    Object.keys(JSON.parse(readFileSync(join(folder, "mcp.json"), "utf8")).mcpServers),
+  ).toEqual(["keeps-on"]);
+  app.key("Escape");
+});
+
+check("a page of the browser closed is out of its row, and another shows", async (app) => {
+  await app.press({ kind: /RailButton|ToolButton/, name: "Browser" });
+  await app.press({ says: "Start the browser" });
+  const panel = await app.one({ id: "side-panel" });
+  const more: Which = { says: "+", kind: /Button/, in: panel, at: 0 };
+  await app.one(more, 60_000);
+  const crosses = async (): Promise<Item[]> => app.all({ kind: /Button/, says: "×", in: panel });
+  for (let pages = (await crosses()).length + 1; pages <= 3; pages++) {
+    await app.press(more);
+    await until("one more page", async () => (await crosses()).length === pages, 20_000);
+  }
+  far();
+  const [cross] = await crosses();
+  expect(await took(app, cross as Item, async () => (await crosses()).length === 2)).toBeLessThan(
+    AT_ONCE,
+  );
+  for (const until = Date.now() + 4 * TRIP; Date.now() < until; await Bun.sleep(20))
+    expect(await crosses()).toHaveLength(2);
+  expect(await app.all({ text: "No page is open.", in: panel })).toEqual([]);
+});
+
+check("the Usage panel says nothing is wrong while a chat opens", async (app) => {
+  await app.press({ kind: /RailButton|ToolButton/, name: "Usage" });
+  far();
+  for (const name of ["Seeded chat 20", "Seeded chat 19"]) {
+    await app.press(chatRow(name));
+    for (const until = Date.now() + 8 * TRIP; Date.now() < until; await Bun.sleep(20))
+      expect(await app.all({ text: /^Could not read this chat's usage/ })).toEqual([]);
+  }
+});
 
 check("a switch stays as pressed", async (app) => {
   await app.press({ kind: /RailButton|ToolButton/, name: "Usage" });
