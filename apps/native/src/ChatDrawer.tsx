@@ -456,7 +456,7 @@ function DashboardKey({ client, onPress }: { client: AppClient; onPress: () => v
       style={({ pressed }) => [styles.item, styles.foot, styles.grow, pressed && styles.pressed]}
     >
       <Icon name="gauge.with.dots.needle.50percent" size={16} color={colors.muted} />
-      <Text style={styles.footText} numberOfLines={1}>
+      <Text style={styles.footText} numberOfLines={1} maxFontSizeMultiplier={1.6}>
         Dashboard
       </Text>
       {waiting > 0 ? (
@@ -519,7 +519,11 @@ const ChatLine = memo(function ChatLine({
           )}
         </View>
         <Mark mark={row.mark} />
-        {when === null ? null : <Text style={styles.when}>{when}</Text>}
+        {when === null ? null : (
+          <Text style={styles.when} maxFontSizeMultiplier={1.6}>
+            {when}
+          </Text>
+        )}
       </Pressable>
     </ChatSwipe>
   );

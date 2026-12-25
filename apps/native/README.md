@@ -72,6 +72,10 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
 - **Sharing by link:** an HTML file has **Share as a page** in the bar over it, and the dashboard's Statistics have
   **Show omp's statistics**; both then show **Open** (in Safari), **Copy link** and **Stop sharing** (`src/pageShares.ts`,
   `src/SharedRow.tsx`). A link works once, within a minute. **Share** on a file hands over the file itself.
+- **Pictures in text:** a picture of the chat's folder that a reply, a thread or a note names by its path, alone on its
+  line (`![The new page](docs/look.png)`), shows in the text (`src/PictureView.tsx`); a tap opens its file. It comes over
+  a connection of its own and stays on the phone, so it is there at once the next time. A picture from elsewhere, or one
+  inside a sentence, is a link, as on the web: no address in a reply is fetched by itself.
 - **The message box** is one (`src/MessageBox.tsx`): the card with its photos and files, voice, the panels in the
   keyboard's place and their keys. A chat's (`src/Composer.tsx`) adds what only a chat has: the model, plan mode, `/`
   commands, Pause and Stop, the queue. A thread's and Workbench's (`src/ThreadBox.tsx`) hold what the server takes (8

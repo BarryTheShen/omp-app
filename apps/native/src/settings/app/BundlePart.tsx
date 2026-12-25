@@ -86,6 +86,11 @@ export function BundlePart() {
             </>
           ) : (
             <>
+              <Button
+                label="Check for updates"
+                disabled={isChecking || isDownloading}
+                onPress={check}
+              />
               <Text style={[kit.muted, kit.grow]}>
                 {isChecking
                   ? "Looking for an update…"
@@ -93,11 +98,6 @@ export function BundlePart() {
                     ? "Downloading an update…"
                     : (note ?? " ")}
               </Text>
-              <Button
-                label="Check for updates"
-                disabled={isChecking || isDownloading}
-                onPress={check}
-              />
             </>
           )}
         </View>

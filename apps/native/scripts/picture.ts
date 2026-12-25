@@ -1,6 +1,6 @@
-/** The colours of a simulator's screenshot (`simctl io … screenshot`), for a check that has to see one. */
+/** The colours of a simulator's screenshot (`simctl io … screenshot`), and pictures to show in one, for a check that has to see them. */
 import { readFile } from "node:fs/promises";
-import { inflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 
 export type Rgb = readonly [red: number, green: number, blue: number];
 
@@ -39,4 +39,41 @@ function nearest(a: number, b: number, c: number): number {
   const [toA, toB, toC] = [Math.abs(b - c), Math.abs(a - c), Math.abs(a + b - 2 * c)];
   if (toA <= toB && toA <= toC) return a;
   return toB <= toC ? b : c;
+}
+
+/** The share of a picture's points within `off` of a colour, each channel (a display's own colours differ a little). */
+export function shareOf(at: (x: number, y: number) => Rgb, colour: Rgb, off = 32): number {
+  let [seen, near] = [0, 0];
+  for (let y = 0.005; y < 1; y += 0.01)
+    for (let x = 0.0125; x < 1; x += 0.025) {
+      seen++;
+      if (at(x, y).every((value, channel) => Math.abs(value - (colour[channel] ?? 0)) <= off))
+        near++;
+    }
+  return near / seen;
+}
+
+/** A PNG of one colour; `packed` false keeps every byte of it, for a file as long as a photo's. */
+export function plainPng(width: number, height: number, colour: Rgb, packed: boolean): Buffer {
+  const row = Buffer.concat([Buffer.from([0]), ...Array(width).fill(Buffer.from(colour))]);
+  const rows = Buffer.concat(Array(height).fill(row));
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  // 8 bits a channel, red, green and blue.
+  head.set([8, 2], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", head),
+    chunk("IDAT", deflateSync(rows, { level: packed ? 9 : 0 })),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function chunk(name: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(name, "latin1"), data]);
+  const [length, check] = [Buffer.alloc(4), Buffer.alloc(4)];
+  length.writeUInt32BE(data.length);
+  check.writeUInt32BE(Bun.hash.crc32(body));
+  return Buffer.concat([length, body, check]);
 }

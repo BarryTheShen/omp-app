@@ -255,12 +255,33 @@ export async function downloadToShare(
     return;
   }
   const file = new File(Paths.cache, link.name);
+  await downloadInto(client, origin, folder, path, link, file, progress, signal);
+  ready(link.size);
+  await Share.share({ url: file.uri });
+}
+
+/**
+ * A file of the chat's folder downloaded into `file` by its link, part by part: a line that drops costs the part it was
+ * at. `signal` cancels it.
+ */
+export async function downloadInto(
+  client: AppClient,
+  origin: string,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  first: WorkspaceDownloadLink,
+  file: File,
+  progress: DownloadProgress = () => undefined,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<void> {
+  const files = client.port(WorkspaceFilesPort);
+  let link = first;
   if (file.exists) file.delete();
   file.create();
   const { size } = link;
   const handle = file.open(FileMode.ReadWrite);
   // iOS fetches each part into a file of its own: one the line breaks off is not there at all.
-  const part = new File(Paths.cache, `${link.name}.part`);
+  const part = new File(`${file.uri}.part`);
   try {
     for (let start = 0, tries = 0; start < size; ) {
       const length = Math.min(PART_BYTES, size - start);
@@ -297,8 +318,6 @@ export async function downloadToShare(
     handle.close();
     if (part.exists) part.delete();
   }
-  ready(size);
-  await Share.share({ url: file.uri });
 }
 
 /** Resolves after `ms`, or at once when `signal` ends the wait. */

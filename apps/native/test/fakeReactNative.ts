@@ -28,6 +28,7 @@ mock.module("react-native", () => ({
     },
   },
   I18nManager: { isRTL: false },
+  Image: { getSize: async () => ({ width: 1200, height: 600 }) },
   Linking: { openSettings: async () => undefined },
   // An iPhone draws three pixels to a point.
   PixelRatio: { getPixelSizeForLayoutSize: (points: number) => Math.round(points * 3) },

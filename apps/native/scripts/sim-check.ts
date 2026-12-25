@@ -13,7 +13,7 @@ import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { type Line, reportsTold, startLine, type Wait, waitsTold, waitTable } from "./over-line";
-import { pictureOf, type Rgb } from "./picture";
+import { pictureOf, plainPng, type Rgb, shareOf } from "./picture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -888,6 +888,20 @@ await step(
     };
     const thread = list.threads.find((each) => each.title === "Native check");
     if (thread === undefined) throw new Error("the chat's thread was not opened");
+    // The page's bar has all a thread can have: waiting, a kind, how far it is, more tags than fit (`thread-question`).
+    const far = {
+      id: thread.id,
+      progress: { done: 4, total: 6 },
+      tags: ["phone", "pictures", "workbench"],
+    };
+    await port("ChatSessionPort").request?.({
+      threadId: (await madeThread()).owner,
+      method: "prompt",
+      params: {
+        text: `call_tool thread_update ${JSON.stringify(far)}`,
+        streamingBehavior: "followUp",
+      },
+    });
     const ask = {
       id: thread.id,
       questions: [
@@ -1269,6 +1283,50 @@ await step(
   async () => {
     await recordElsewhere([tone(440), tone(660)]);
     return flow("f20-recordings");
+  },
+);
+
+await step(
+  "F21: a reply shows its chat's pictures, a tap opens one; one from elsewhere is a link and is not fetched",
+  async () => {
+    // The small one comes with the answer about its file, the larger one (360 KB) over a link of its own.
+    const pictures: readonly [string, Rgb, boolean][] = [
+      ["small", [40, 90, 200], true],
+      ["larger", [200, 60, 90], false],
+    ];
+    await mkdir(join(dirs.workspace, "shots"), { recursive: true });
+    for (const [name, colour, packed] of pictures)
+      await writeFile(
+        join(dirs.workspace, `shots/${name}.png`),
+        plainPng(600, 200, colour, packed),
+      );
+    let fetched = 0;
+    const elsewhere = Bun.serve({
+      port: 0,
+      fetch() {
+        fetched++;
+        return new Response("", { status: 404 });
+      },
+    });
+    try {
+      const hung = flow("f21-pictures", {
+        ELSEWHERE: `http://127.0.0.1:${elsewhere.port}/map.png`,
+      });
+      const file = join(root, "pictures.png");
+      spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+      const at = await pictureOf(file);
+      const shares = pictures.map(([name, colour]) => [name, shareOf(at, colour)] as const);
+      const words = shares.map(([name, share]) => `${name} ${Math.round(share * 100)} %`).join();
+      // Each is about an eighth of the screen.
+      if (shares.some(([, share]) => share < 0.08))
+        throw new Error(`${hung}not drawn: of the screen ${words}`);
+      // A request made while the flow held this process is heard now.
+      await sleep(1_000);
+      if (fetched > 0) throw new Error(`${hung}the picture elsewhere was fetched ${fetched} times`);
+      return `${hung}${words}`;
+    } finally {
+      await elsewhere.stop(true);
+    }
   },
 );
 

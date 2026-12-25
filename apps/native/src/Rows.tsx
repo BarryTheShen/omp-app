@@ -61,6 +61,8 @@ import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
 import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
 import { openMessageMenu } from "./messageMenu";
+import { PictureView } from "./PictureView";
+import { picturesAsLinks } from "./pictureText";
 import { replyParts } from "./replyParts";
 import { SentFiles } from "./SentFiles";
 import { styleLook, webLookOf } from "./styleLook";
@@ -252,6 +254,9 @@ function markdownFor(style: string, bubble: boolean): MarkdownStyle {
   return next;
 }
 
+/** What the text itself still holds as a picture (`picturesAsLinks` makes links of them) is not fetched by itself. */
+const neverLoaded = () => ({ uri: "" });
+
 /** A tapped formula's LaTeX, with Copy, as the web app's formula box (`mathLinks.ts`). */
 function showTex(tex: string): void {
   Alert.alert("LaTeX", tex, [
@@ -277,7 +282,6 @@ export function Md({
   selectable?: boolean;
 }) {
   const follow = useFollowLink();
-  useLinkedFiles(streaming || bubble ? "" : text);
   const { style } = useLookPrefs();
   const known = useContext(KnownThreadsContext);
   // A reply's figures and the charts under its tables are drawn by the web app's code (`FigureView`); a person's own
@@ -286,10 +290,17 @@ export function Md({
     () => (bubble ? [{ kind: "text" as const, text }] : replyParts(text, streaming)),
     [text, streaming, bubble],
   );
+  // The files it links to; its pictures load themselves.
+  useLinkedFiles(
+    streaming || bubble
+      ? ""
+      : parts.map((part) => (part.kind === "text" ? part.text : "")).join("\n"),
+  );
   const words = (markdown: string, last: boolean, key?: number) => (
     <EnrichedMarkdownText
       key={key}
-      markdown={linkThreadIds(linkMath(bracketMath(markdown)), known)}
+      markdown={linkThreadIds(linkMath(bracketMath(picturesAsLinks(markdown))), known)}
+      resolveImageSource={neverLoaded}
       flavor="github"
       markdownStyle={markdownFor(style, bubble)}
       streamingAnimation={streaming && last}
@@ -308,6 +319,9 @@ export function Md({
       {parts.map((part, index) =>
         part.kind === "text" ? (
           words(part.text, index === parts.length - 1, index)
+        ) : part.kind === "picture" ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the same picture may stand in a reply twice
+          <PictureView key={`${index}:${part.href}`} href={part.href} alt={part.alt} />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a reply's parts keep their order
           <FigureView key={index} part={part} streaming={streaming} />

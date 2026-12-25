@@ -81,7 +81,7 @@ test("a theme is found in whichever of the server page's stylesheets has it", as
     expect(await themeTokens(origin, "nord-dark")).toEqual(themeTokensIn(CSS, "nord-dark"));
     expect(await themeTokens(origin, "no-such-theme")).toBeNull();
     served["/"] = "<html></html>";
-    expect(themeTokens(origin, "nord-dark")).rejects.toThrow("links no stylesheet");
+    await expect(themeTokens(origin, "nord-dark")).rejects.toThrow("links no stylesheet");
   } finally {
     await server.stop(true);
   }

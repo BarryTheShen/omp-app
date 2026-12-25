@@ -1,6 +1,6 @@
 import { chartSize, estimateFigureHeight } from "@omp-app/visuals";
 import { useFlashListContext, useLayoutState } from "@shopify/flash-list";
-import { createContext, useContext, useMemo, useRef } from "react";
+import { createContext, type RefObject, useContext, useMemo, useRef } from "react";
 import { View, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,11 +19,25 @@ export const RowKeyContext = createContext("");
 const TOP_BAR = 58;
 
 /**
+ * For a part of a row that turns out taller or shorter than the room held for it. Where its top (`place`) is off the
+ * screen already (it comes in from above, as the reader goes back), the text under it is what is read, and stays put.
+ */
+export function useHoldBelow(place: RefObject<ViewInstance | null>): (grows: number) => void {
+  const list = useFlashListContext();
+  const row = useContext(RowKeyContext);
+  const insets = useSafeAreaInsets();
+  return (grows) => {
+    const top = place.current?.getBoundingClientRect().top;
+    if (grows !== 0 && top !== undefined && top < insets.top + TOP_BAR)
+      list?.getRef()?.holdBelow(row, grows);
+  };
+}
+
+/**
  * A reply's figure or chart in the chat (`FigureDom`): the room it will take is held from the start (an estimate from
  * its source, the chart's proportions) and becomes the web view's own height once it has drawn, so the list does not
  * jump when it appears. A figure drawn before has that height from the start (`figureHeights.ts`). One drawn for the
- * first time may still turn out taller or shorter: where its top is off the screen already (it comes in from above, as
- * the reader goes back), the text under it is what is read, and stays put.
+ * first time may still turn out taller or shorter (`useHoldBelow`).
  */
 export function FigureView({
   part,
@@ -37,10 +51,8 @@ export function FigureView({
   const figure = figureId(part, width);
   // The list lays out again in the same frame.
   const [told, setTold] = useLayoutState<FigureReport | null>(null);
-  const list = useFlashListContext();
-  const row = useContext(RowKeyContext);
-  const insets = useSafeAreaInsets();
   const place = useRef<ViewInstance>(null);
+  const holdBelow = useHoldBelow(place);
   const shownFigure = useRef(figure);
   shownFigure.current = figure;
   const reserved =
@@ -80,9 +92,7 @@ export function FigureView({
           if (!hearFigure(report, shownFigure.current)) return;
           const grows = report.height - room.current;
           room.current = report.height;
-          const top = place.current?.getBoundingClientRect().top;
-          if (grows !== 0 && top !== undefined && top < insets.top + TOP_BAR)
-            list?.getRef()?.holdBelow(row, grows);
+          holdBelow(grows);
           setTold(report);
         }}
         dom={{ scrollEnabled: false, containerStyle: { height: shown } }}
