@@ -91,6 +91,9 @@ ColumnLayout {
      */
     readonly property var parts: was.parts = Md.parts(cutAt < markdown.length ? markdown.slice(0, cutAt) : markdown, 2000, was.parts)
     readonly property var was: ({ parts: undefined })
+    /** The links the text defines, as a text of its own: read from `parts`, which is another with each word that comes, all
+     *  the parts of a reply were read and drawn anew each time, 5 s in one go for one of 18,000 characters with tables. */
+    readonly property string defined: parts.defined
     /** The first part's blocks: all of a text that is not long. */
     readonly property alias blocks: beginning.blocks
     /** For a text by itself (a file): its first parts show at once, the others follow one after another. */
@@ -159,7 +162,7 @@ ColumnLayout {
         Layout.fillWidth: true
         readonly property string words: md.parts.parts[0]
         readonly property bool alone: md.parts.starts.length === 1
-        blocks: Md.blocks(words, md.knownIds, alone ? md.endStyle : md.inlineStyle, { first: true, last: alone, defined: md.parts.defined })
+        blocks: Md.blocks(words, md.knownIds, alone ? md.endStyle : md.inlineStyle, { first: true, last: alone, defined: md.defined })
         of: ({ owner: md })
     }
     // The rest of a long text.
@@ -188,7 +191,7 @@ ColumnLayout {
                     readonly property bool last: index + 2 === md.parts.starts.length
                     Layout.fillWidth: true
                     Layout.topMargin: above === null ? 0 : Md.between(above.blocks, blocks)
-                    blocks: Md.blocks(words, md.knownIds, last ? md.endStyle : md.inlineStyle, { first: false, last: last, defined: md.parts.defined })
+                    blocks: Md.blocks(words, md.knownIds, last ? md.endStyle : md.inlineStyle, { first: false, last: last, defined: md.defined })
                     of: ({ owner: md })
                 }
             }
