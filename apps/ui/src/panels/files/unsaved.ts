@@ -16,8 +16,8 @@ export interface Unsaved {
 /** What an open file's editor holds. */
 export interface Edited {
   /**
-   * The file is read whole and its kept edits were looked for: only then is an editor without edits a reason to drop
-   * the kept ones. A file still on its way over a slow line has none to show yet.
+   * The file is read whole and its kept edits were looked for: only then does an editor say anything of them. A file
+   * still on its way over a slow line has none to show yet.
    */
   readonly known: boolean;
   readonly dirty: boolean;
@@ -32,14 +32,20 @@ export const keptEdits = (key: string): Promise<Unsaved | undefined> =>
 
 export const forgetEdits = (key: string): Promise<void> => del(key, store).catch(() => undefined);
 
-/** Keeps what `now` says is typed, every 2 seconds and once more at the end, until the returned function is called. */
+/**
+ * Keeps what `now` says is typed, every 2 seconds and once more at the end, until the returned function is called. Edits
+ * taken back by hand are forgotten. A view that nothing was typed in leaves the kept ones alone: they are another view's,
+ * as a file open over the chat stands in the side panel too, and that one dropped them once the first was closed.
+ */
 export function keepEdits(key: string, now: () => Edited): () => void {
+  let keeps = false;
   const keep = (): void => {
     const { known, dirty, mine, baseHash } = now();
     if (!known) return;
     if (dirty)
       void set(key, { text: mine, hash: baseHash } satisfies Unsaved, store).catch(() => undefined);
-    else void forgetEdits(key);
+    else if (keeps) void forgetEdits(key);
+    keeps = dirty;
   };
   const timer = setInterval(keep, KEEP_MS);
   return () => {

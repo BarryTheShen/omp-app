@@ -67,7 +67,7 @@ const errorText = (error: unknown): string =>
 /** A typed `/pause` (omp's takes no arguments and ignores any). */
 const PAUSE_TEXT = /^\/pause(?:\s|$)/;
 
-/** What the palette, and the lite view's suggestions, can do with a pane's message box. */
+/** What the palette, the lite view's suggestions and the page can do with a chat's message box. */
 export interface ComposerHandle {
   /** Puts text at the caret (over a selection), then the caret after it. */
   readonly insert: (text: string) => void;
@@ -77,6 +77,8 @@ export interface ComposerHandle {
    * typed stays.
    */
   readonly suggest: (text: string) => void;
+  /** Whether it holds words, pictures or files of a message not sent. */
+  readonly holds: () => boolean;
 }
 
 /**
@@ -241,10 +243,19 @@ export const Composer = memo(function Composer({
   const shell = shellRun(text);
   /** Where Up and Down are in the history, and what the box held before; null while not going through it. */
   const browsing = useRef<{ readonly index: number; readonly kept: string } | null>(null);
-  const suggestRef = useRef<(text: string) => void>(() => undefined);
+  const holds = (): boolean => {
+    const { pictures, files: held, reading } = files.now();
+    return words.now().trim() !== "" || reading || pictures.length > 0 || held.length > 0;
+  };
+  /** What the handle does, as the box is now. */
+  const does = useRef<Pick<ComposerHandle, "suggest" | "holds">>({ suggest: () => {}, holds });
   useEffect(() => {
     if (onHandle === undefined) return;
-    onHandle({ insert, suggest: (suggestion) => suggestRef.current(suggestion) });
+    onHandle({
+      insert,
+      suggest: (suggestion) => does.current.suggest(suggestion),
+      holds: () => does.current.holds(),
+    });
     return () => onHandle(null);
   }, [onHandle, insert]);
   // Text asked into this chat from elsewhere (the Files panel's Mention in chat) goes in at the caret, as `@` does.
@@ -390,14 +401,16 @@ export const Composer = memo(function Composer({
     await controller.queueTask(value, when);
     leaves(sent);
   };
-  suggestRef.current = (suggestion) => {
-    const held = files.now();
-    if (words.now().trim() !== "" || held.pictures.length > 0 || held.files.length > 0) {
-      insert(suggestion);
-      return;
-    }
-    words.change(suggestion);
-    box.send("auto");
+  does.current = {
+    holds,
+    suggest: (suggestion) => {
+      if (holds()) {
+        insert(suggestion);
+        return;
+      }
+      words.change(suggestion);
+      box.send("auto");
+    },
   };
 
   // Only the Stop button stops a reply: Esc no longer does, as a stray Esc (in a side panel's box, say) stopped chats.

@@ -31,7 +31,8 @@ const keep = embed?.keepsCredential === true ? "host" : null;
  */
 function openApp(key: string | undefined): void {
   if (key !== undefined) embed?.keepCredential(key);
-  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+  const { history, location } = window;
+  history.replaceState(history.state, "", `${location.pathname}${location.search}`);
   reloadPage("paired");
 }
 

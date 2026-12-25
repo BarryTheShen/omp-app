@@ -37,7 +37,7 @@ realTest.describe("set up omp-app", () => {
 
       await openApp(page);
       await page.getByRole("button", { name: "Set up", exact: true }).click();
-      await expect(dialog(page)).toContainText("Set up omp-app · 1 of 10");
+      await expect(dialog(page)).toContainText("Set up omp-app · 1 of 9");
       await dialog(page).getByRole("checkbox", { name: "Study and notes" }).click();
       await next(page).click();
       await skip(page).click(); // where
@@ -46,7 +46,6 @@ realTest.describe("set up omp-app", () => {
       await pick(page, "Light");
       await skip(page).click(); // style
       await skip(page).click(); // tool calls
-      await pick(page, "Keep them open");
       await skip(page).click(); // approval: the preset's
       await skip(page).click(); // usage limits
 
@@ -55,7 +54,6 @@ realTest.describe("set up omp-app", () => {
       const changes = dialog(page).getByRole("list", { name: "Changes" });
       // A new app starts dark.
       await expect(changes).toContainText("Light or dark: dark → light");
-      await expect(changes).toContainText("Close workspaces not used for: 12 hours → never");
       await expect(changes).toContainText("omp: thinking level: high → medium");
       await expect(changes).toContainText(
         "omp: ask before acting: never (just work) → before every action",
@@ -67,7 +65,7 @@ realTest.describe("set up omp-app", () => {
       await changes.getByRole("checkbox", { name: "omp: thinking level" }).click();
       await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
       await expect(dialog(page)).toContainText("omp-app is set up");
-      await expect(dialog(page)).toContainText("3 settings changed");
+      await expect(dialog(page)).toContainText("2 settings changed");
       await expect(html).toHaveAttribute("data-theme", /light/);
       await expect.poll(settings).toMatch(/approvalMode: always-ask/);
       expect(await settings()).not.toMatch(/defaultThinkingLevel/);
@@ -97,7 +95,7 @@ realTest.describe("set up omp-app", () => {
 
       await openApp(page);
       await page.getByRole("button", { name: "Set up", exact: true }).click();
-      for (let step = 0; step < 10; step++) await skip(page).click();
+      for (let step = 0; step < 9; step++) await skip(page).click();
       await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
       await dialog(page).getByRole("button", { name: "Fine-tune with omp", exact: true }).click();
 

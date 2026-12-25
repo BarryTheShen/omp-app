@@ -1,11 +1,13 @@
-import type { SessionFilePath, ThreadId } from "@omp-app/contracts";
+import type { FolderPath, SessionFilePath, ThreadId } from "@omp-app/contracts";
 import { useSyncExternalStore } from "react";
 import type { Attention } from "./attention";
 
-/** A chat the inbox names: its pane's title, and where it lives, to open it again. */
+/** A chat the inbox names: its title, and where it lives, to open it again. */
 export interface InboxChat {
   readonly threadId: ThreadId;
-  readonly sessionFile: SessionFilePath;
+  /** Null while omp has written none. */
+  readonly sessionFile: SessionFilePath | null;
+  readonly folder?: FolderPath;
   readonly title: string;
 }
 
@@ -31,7 +33,7 @@ const newestFirst = (entries: Iterable<InboxEntry>): InboxEntry[] =>
   [...entries].sort((a, b) => b.at - a.at);
 
 /**
- * Tern's attention inbox, for the open chats: one row per chat. A chat waiting for you (an approval, a question) shows
+ * Tern's attention inbox: one row per chat. A chat waiting for you (an approval, a question) shows
  * for as long as it waits. What a run settled with (done, failed, omp gone) is added only while you were elsewhere,
  * replaces the chat's earlier row, and goes when you look at the chat or clear the inbox. Waiting rows come first, then
  * the newest.
@@ -103,7 +105,7 @@ export class Inbox {
   }
 }
 
-/** This page's inbox: every pane reports to it, and the bell in the sidebar shows it. */
+/** This page's inbox: `feed.ts` fills it, and the bell in the chat list shows it. */
 export const inbox = new Inbox();
 
 let open = false;

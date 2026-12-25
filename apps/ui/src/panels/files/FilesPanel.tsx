@@ -145,8 +145,8 @@ export interface FilesPanelProps {
   readonly client: AppClient;
   readonly folder: FolderPath;
   readonly chat: ChatController | null;
-  /** Opens a file as a pane of the workspace, beside the chats. */
-  readonly openFileTab?: (path: WorkspaceRelativePath) => void;
+  /** Opens a file over the chat's room. */
+  readonly openFileWide?: (path: WorkspaceRelativePath) => void;
 }
 
 /**
@@ -154,7 +154,7 @@ export interface FilesPanelProps {
  * never overwrite silently. Everything goes over the app's socket, so it works from a laptop or a phone on another
  * computer than the server.
  */
-export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProps): ReactNode {
+export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelProps): ReactNode {
   const files = useMemo(() => client.port(WorkspaceFilesPort), [client]);
   // The code editor loads while the list shows, so the first file opened draws in it at once.
   useEffect(() => {
@@ -602,7 +602,7 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
         path={open}
         change={change}
         onClose={() => (openDirty ? setAskClose(null) : setOpen(null))}
-        {...(openFileTab === undefined ? {} : { onOpenAsTab: () => openFileTab(open) })}
+        {...(openFileWide === undefined ? {} : { onOpenWide: () => openFileWide(open) })}
         onDirtyChange={setOpenDirty}
         onCopySaved={(copy) => void list(parentOf(copy))}
         pageShare={<PageShare client={client} folder={folder} path={open} />}

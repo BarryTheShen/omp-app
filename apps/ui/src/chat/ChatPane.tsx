@@ -292,7 +292,7 @@ export function ChatPane({
         );
       return;
     }
-    // Open or fold every tool card, show or hide thinking: on Alt since Ctrl+O and Ctrl+T are the workspace's (#2831).
+    // Open or fold every tool card, show or hide thinking: on Alt, as Ctrl+O is New chat's and Ctrl+T a browser's (#2831).
     const which = matchesHotkey(event.nativeEvent, KEYS.foldTools.hotkey)
       ? "tools"
       : matchesHotkey(event.nativeEvent, KEYS.foldThinking.hotkey)

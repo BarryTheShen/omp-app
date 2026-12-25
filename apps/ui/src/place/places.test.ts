@@ -10,11 +10,13 @@ import {
   arrive,
   became,
   canGo,
+  chatUnder,
   forget,
   freshIn,
   fromWorkspaces,
   further,
   go,
+  lost,
   NEW_CHAT,
   now,
   type Place,
@@ -124,17 +126,43 @@ describe("places", () => {
 
   test("a deleted chat is passed over, and one in front gives way to the new chat", () => {
     const all = through([chat("a"), chat("gone"), chat("a"), chat("b"), chat("gone")]);
-    const after = forget(all, "gone" as ThreadId);
+    const after = forget(all, chat("gone"));
     expect(now(after).place).toEqual(NEW_CHAT);
     // Both steps to chat a are there: from the later one the way goes on to what is not chat a.
     expect(wayBack(after)).toEqual(["chat b", "chat a", "new"]);
     // Nothing beyond it: the browser comes back to where it was.
-    const only = forget(through([chat("a")], through([chat("gone")])), "gone" as ThreadId);
+    const only = forget(through([chat("a")], through([chat("gone")])), chat("gone"));
     const first = { ...only, steps: only.steps.slice(1), at: only.at - 1 };
     expect(canGo(first, -1, false)).toBe(false);
     expect(further(first, first.steps[0] as never, false)).toBe(1);
     // An entry no longer kept here, to a deleted chat: on to the nearest step kept beyond it, of which there is none.
     expect(further(after, { n: -4, place: chat("gone") }, false)).toBe(now(after).n + 4);
+  });
+
+  test("a deleted agent is passed over; a chat only stopped is there again once it was opened", () => {
+    const all = through([agent("nightly"), chat("a"), chat("b")]);
+    expect(wayBack(forget(all, { kind: "agent", id: "nightly" as AgentId }))).toEqual([
+      "chat a",
+      "new",
+    ]);
+    const stopped = forget(all, chat("a"));
+    expect(wayBack(stopped)).toEqual(["agent nightly", "new"]);
+    expect(wayBack(through([chat("a"), chat("b")], stopped))).toEqual([
+      "chat a",
+      "chat b",
+      "chat a",
+      "agent nightly",
+      "new",
+    ]);
+  });
+
+  test("under the dashboard and an agent's page lies the chat gone to last", () => {
+    expect(chatUnder(through([chat("a"), DASHBOARD, agent("nightly")]))).toEqual(chat("a"));
+    expect(chatUnder(through([chat("a"), chat("gone"), DASHBOARD]))).toEqual(chat("gone"));
+    expect(chatUnder(forget(through([chat("a"), chat("gone"), DASHBOARD]), chat("gone")))).toEqual(
+      chat("a"),
+    );
+    expect(chatUnder(placesAt(DASHBOARD, begun().fresh))).toBeNull();
   });
 
   test("a new chat left before it had an id is that chat once it has", () => {
@@ -153,7 +181,13 @@ describe("places", () => {
     expect(now(known).place).toEqual(DASHBOARD);
     expect(wayBack(known)).toEqual(["chat b", "chat a", "new"]);
     // Told again once it is known: nothing changes.
-    expect(became(known, "box-1", chat("b")).fresh).toEqual(known.fresh);
+    expect(became(known, "box-1", chat("b"))).toBe(known);
+  });
+
+  test("a new chat whose first message never went is the new chat again", () => {
+    const left = go(sent(begun(), "box-1"), { place: chat("a") });
+    expect(wayBack(lost(left, "box-1"))).toEqual(["new"]);
+    expect(lost(left, "box-7")).toBe(left);
   });
 
   test("the new chat begins in the folder chosen last, with what stands in its box", () => {
@@ -164,7 +198,7 @@ describe("places", () => {
 
   test("it is there again after a reload", () => {
     const all = step(through([chat("a", "/s/a.jsonl"), chat("b"), agent("nightly")]), -1);
-    const kept = forget({ ...sent(all, "box-1"), left: ["box-7"] }, "x" as ThreadId);
+    const kept = forget({ ...sent(all, "box-1"), left: ["box-7"] }, chat("x"));
     expect(readPlaces(JSON.stringify(kept))).toEqual(kept);
     expect(readPlaces(null)).toBeNull();
     expect(readPlaces("{")).toBeNull();

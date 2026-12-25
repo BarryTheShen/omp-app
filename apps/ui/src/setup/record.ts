@@ -1,4 +1,4 @@
-import type { BrowserSetting, Change, SettingValue } from "./plan";
+import { BROWSER_SETTINGS, type BrowserSetting, type Change, type SettingValue } from "./plan";
 
 /**
  * What the setup changed, kept in this browser so **Undo setup** puts every value back: a browser setting to the value
@@ -55,7 +55,12 @@ export function keptRecord(): SetupRecord | null {
     const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (typeof kept !== "object" || kept === null) return null;
     const { at, changes } = kept as Partial<SetupRecord>;
-    return typeof at === "string" && Array.isArray(changes) ? { at, changes } : null;
+    if (typeof at !== "string" || !Array.isArray(changes)) return null;
+    // A setting the app had when the setup ran, and has no more, is not put back.
+    const still = (changes as readonly Change[]).filter(
+      (change) => change.where !== "browser" || BROWSER_SETTINGS.includes(change.setting),
+    );
+    return still.length === 0 ? null : { at, changes: still };
   } catch {
     return null;
   }

@@ -160,9 +160,8 @@ export function FormDialog({
   };
   const skip = (): void => onAnswer({ cancelled: true });
 
-  // omp's Alt+H (`app.ask.hide`) anywhere in this chat's window (the workspace's `data-chat-pane`; the whole page where
-  // no window holds the chat), as the questions dialog takes it; an open menu that takes the key first keeps it. The
-  // chat's own card only.
+  // omp's Alt+H (`app.ask.hide`) anywhere in this chat (`data-chat-pane`; in the lite view the whole page), as the
+  // questions dialog takes it; an open menu that takes the key first keeps it. The chat's own card only.
   useEffect(() => {
     if (inPanel) return;
     const onKey = (event: globalThis.KeyboardEvent): void => {

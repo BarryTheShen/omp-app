@@ -13,7 +13,7 @@ import {
 import { listArgs } from "../../sidebar/listArgs";
 import { titleOf } from "../../sidebar/title";
 
-/** How many of the workspace's recent chats the list offers. */
+/** How many of the folder's recent chats the list offers. */
 const RECENT = 20;
 
 /** A chat that may be given access: its id and its name as the chat list shows it. */
@@ -23,7 +23,7 @@ interface Pick {
 }
 
 /**
- * Agent access, given by the person without an agent's asking (2026-11-22): a chat picked from the workspace's recent
+ * Agent access, given by the person without an agent's asking (2026-11-22): a chat picked from the folder's recent
  * chats (the one open beside the panel first), and a folder of theirs, to read or also to change. Each goes through
  * this computer's agent and asks the person's password, as allowing a request does.
  */
@@ -37,7 +37,7 @@ export function DirectGrants({
   onShareFolder,
 }: {
   readonly client: AppClient;
-  /** The workspace whose recent chats are offered. */
+  /** The folder whose recent chats are offered. */
   readonly folder: FolderPath;
   /** The chat open beside the panel, offered first; null when none is. */
   readonly current: ThreadId | null;

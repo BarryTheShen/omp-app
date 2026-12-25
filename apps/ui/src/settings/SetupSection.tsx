@@ -6,7 +6,6 @@ import { setSetupOpen } from "../setup/open";
 import { keptRecord, type Setters, undoSetup } from "../setup/record";
 import { setStyle } from "../theme/style";
 import { setThemeMode, type ThemeMode } from "../theme/theme";
-import { setCloseAfter } from "../workspace/closeIdle";
 import { Line } from "./Line";
 import { useConfig } from "./useConfig";
 
@@ -19,8 +18,7 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
     browser: (setting, value) => {
       if (setting === "themeMode") setThemeMode(value as ThemeMode);
       else if (setting === "style") setStyle(String(value));
-      else if (setting === "groupTools") setGroupTools(value === true);
-      else setCloseAfter(value === null ? null : Number(value));
+      else setGroupTools(value === true);
     },
     omp: (key, value) => config.write(key, value === "unset" ? "unset" : { secret: false, value }),
   };
