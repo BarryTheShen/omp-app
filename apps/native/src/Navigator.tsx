@@ -384,6 +384,7 @@ export function Navigator({
     },
     onServer: onForget,
     onDashboard: () => toPage("Dashboard", { fromDrawer: true }),
+    onAgent: (id) => toPage("Agent", { id, fromDrawer: true }),
     onOpenChatId: (threadId, folder) => {
       openChat(threadId, folder);
       toPage("Chat");
@@ -408,6 +409,10 @@ export function Navigator({
     onDashboard: () => {
       toChats();
       chatsRoute.current?.navigate("Dashboard", { fromDrawer: true });
+    },
+    onAgent: (id) => {
+      toChats();
+      chatsRoute.current?.navigate("Agent", { id, fromDrawer: true });
     },
     onOpenChatId: (threadId, folder) => {
       openChat(threadId, folder);

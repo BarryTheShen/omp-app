@@ -42,7 +42,7 @@ import { Mark } from "./AgentRows";
 import { Limits, MayUse } from "./MayUse";
 import { type AgentPageState, useAgentPage } from "./useAgents";
 import { Field, Wakes } from "./Wakes";
-import { isOpen, rowLine, stateWords, whyWords } from "./words";
+import { isOpen, jobsInOrder, rowLine, stateWords, whyWords } from "./words";
 
 /** The jobs its page shows before "All of them". */
 const JOBS_SHOWN = 8;
@@ -361,7 +361,7 @@ function Jobs({
   const now = useMinute();
   const [all, setAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const jobs = [...page.jobs.filter(isOpen), ...page.jobs.filter((job) => !isOpen(job))];
+  const jobs = jobsInOrder(page.jobs);
   const shown = all ? jobs : jobs.slice(0, JOBS_SHOWN);
   const nothing = jobs.length === 0 && state.onItsWay.length === 0;
   const stop = (job: string): void => {

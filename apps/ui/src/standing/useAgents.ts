@@ -13,6 +13,7 @@ import {
   AgentsPort,
   AgentsResult,
   AppFailure,
+  type FolderPath,
   type WorkThreadImageUpload,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -63,6 +64,10 @@ export const agentNamed = (id: AgentId): string =>
   keptPage(id).get()?.agent.name ??
   keptList.get()?.agents.find((agent) => agent.id === id)?.name ??
   "Agent";
+
+/** The folder its chats work in, where the links in its texts start; null while this device does not know it. */
+export const agentFolder = (id: AgentId): FolderPath | null =>
+  keptList.get()?.agents.find((agent) => agent.id === id)?.folder ?? null;
 
 /** Makes an agent and gives back its id; its page is there at once. */
 export async function makeAgent(

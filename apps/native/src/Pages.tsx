@@ -6,6 +6,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import type {
+  AgentId,
   FolderPath,
   ThreadId,
   WorkspaceRelativePath,
@@ -18,6 +19,7 @@ import {
 import { createContext, memo, type ReactNode, type RefObject, useContext } from "react";
 import { StyleSheet, Text } from "react-native";
 import { baseName } from "../../ui/src/panels/files/names";
+import { agentNamed } from "../../ui/src/standing/useAgents";
 import { DashboardScreen } from "./DashboardScreen";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
@@ -35,6 +37,7 @@ import { RolesScreen } from "./settings/models/RolesScreen";
 import { lastSection, type OpenSettings, partPage } from "./settings/place";
 import { SettingsColumns } from "./settings/SettingsColumns";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
+import { AgentScreen } from "./standing/AgentScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { ToDoScreen } from "./ToDoScreen";
 import { clockStyle, colors } from "./theme";
@@ -54,6 +57,8 @@ export type Screens = {
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
   Dashboard: DrawerOpened;
+  /** An agent's page. */
+  Agent: { readonly id: AgentId; readonly fromDrawer?: true };
   /** Every question that waits, one at a time, over everything; `toDo`: those to do yourself, from this one on. */
   Questions: { readonly toDo?: string } | undefined;
   /** What the person has to do themselves, in a list. */
@@ -280,6 +285,31 @@ export const Pages = memo(function Pages({
               }
               onAnswer={() => navigation.navigate("Questions")}
               onToDo={() => navigation.navigate("ToDo")}
+            />
+          </Page>
+        )}
+      </Stack.Screen>
+      <Stack.Screen
+        name="Agent"
+        options={({ route }) => ({
+          title: agentNamed(route.params.id),
+          headerBackTitle: "Chat",
+          fullScreenGestureEnabled: true,
+          ...drawerOpenedOptions(route),
+        })}
+        listeners={drawerOpenedListeners}
+      >
+        {({ route, navigation }) => (
+          <Page>
+            <AgentScreen
+              // One agent's page after another's starts anew: what was open in it is not the next one's.
+              key={route.params.id}
+              client={client}
+              id={route.params.id}
+              onOpenThread={({ id, title }, folder) =>
+                navigation.push("Thread", { id, title, chatId: null, folder })
+              }
+              onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
             />
           </Page>
         )}

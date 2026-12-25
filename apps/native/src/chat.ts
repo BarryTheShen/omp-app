@@ -92,6 +92,7 @@ import { followChatServices } from "../../ui/src/shares/chatServices";
 import { stepDone } from "./appTimes";
 import { boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
 import { backToBox } from "./boxBack";
+import { callId } from "./callId";
 import type { ChatCache } from "./chatCache";
 import type { ChatHistory, KeptEntries } from "./chatHistory";
 import { linkSpeed } from "./linkSpeed";
@@ -151,10 +152,6 @@ export type ChatTarget =
       /** The name its box and messages are kept under until it has an id (`freeHome`); the phone's one without. */
       readonly home?: string;
     };
-
-/** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
-const operationId = (): string =>
-  `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export class NativeChat {
   readonly store = new ChatStore();
@@ -943,7 +940,7 @@ export class NativeChat {
       throw new Error("Open a chat first: omp runs MCP servers inside a chat.");
     return await this.client
       .port(McpCommandsPort)
-      .action({ threadId, operationId: operationId(), operation: "test", name, scope });
+      .action({ threadId, operationId: `mcp-${callId()}`, operation: "test", name, scope });
   }
 
   /** Has this chat's omp read its MCP servers again (`/mcp reload`); null before the chat is open. */
@@ -952,7 +949,7 @@ export class NativeChat {
     if (threadId === null) return null;
     return await this.client
       .port(McpCommandsPort)
-      .action({ threadId, operationId: operationId(), operation: "reload" });
+      .action({ threadId, operationId: `mcp-${callId()}`, operation: "reload" });
   }
 
   /** Queue for later (#14): the message becomes a task for this chat, sent when `when` comes. */

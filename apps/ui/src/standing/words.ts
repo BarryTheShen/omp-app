@@ -150,6 +150,12 @@ export function spanWords(ms: number): string {
 export const isOpen = ({ state }: Pick<AgentJob, "state">): boolean =>
   state === "waiting" || state === "working" || state === "asks";
 
+/** A page's jobs: the open ones first, then the others, each part as the server lists it (the newest first). */
+export const jobsInOrder = (jobs: readonly AgentJob[]): readonly AgentJob[] => [
+  ...jobs.filter(isOpen),
+  ...jobs.filter((job) => !isOpen(job)),
+];
+
 /** How a job stands. */
 export function stateWords(job: AgentJob, now: number): string {
   const ended = job.endedAt === null ? "" : ` ${moment(job.endedAt, now)}`;
