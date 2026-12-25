@@ -13,6 +13,8 @@ const box = (page: Page) => page.getByRole("textbox", { name: "Message", exact: 
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 /** Shorter than the wait for any answer: there is none to wait for. */
 const AT_ONCE = { timeout: 2_000 };
+/** The time a person takes between two presses: sooner, the second is the other half of a double click. */
+const NEXT_PRESS_MS = 400;
 
 realTest.describe("a press shows before the server has answered", () => {
   realTest.setTimeout(240_000);
@@ -219,7 +221,9 @@ realTest.describe("a press shows before the server has answered", () => {
       link.stall();
       await waiting.nth(2).getByRole("button", { name: "Move up" }).click();
       await expect(waiting.nth(1)).toContainText("third in an hour", AT_ONCE);
-      await waiting.nth(0).getByRole("button", { name: "Remove task" }).click();
+      await page.waitForTimeout(NEXT_PRESS_MS);
+      // The other half of a double click meets the task below, which moved up, and leaves it.
+      await waiting.nth(0).getByRole("button", { name: "Remove task" }).dblclick();
       await expect(waiting).toHaveCount(2, AT_ONCE);
       await expect(waiting.nth(0)).toContainText("third in an hour", AT_ONCE);
       link.release();
@@ -242,15 +246,14 @@ realTest.describe("a press shows before the server has answered", () => {
       const chat = dashboard.getByRole("region", { name: "Chats" }).getByRole("listitem").first();
       await expect(chat).toContainText("Idle", { timeout: 60_000 });
       link.stall();
-      await chat.getByRole("button", { name: /^Pause / }).click();
+      // The other half of a double click meets Continue, and does not take it back.
+      await chat.getByRole("button", { name: /^Pause / }).dblclick();
       await expect(chat).toContainText("Paused", AT_ONCE);
-      // The other half of a double click does not take it back.
-      await chat.getByRole("button", { name: /^Continue / }).click();
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(NEXT_PRESS_MS);
       await expect(chat).toContainText("Paused");
       await chat.getByRole("button", { name: /^Continue / }).click();
       await expect(chat).toContainText("Continuing…", AT_ONCE);
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(NEXT_PRESS_MS);
       await chat.getByRole("button", { name: /^Pause / }).click();
       await expect(chat).toContainText("Paused", AT_ONCE);
       link.release();
