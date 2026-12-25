@@ -54,6 +54,8 @@ export interface NewJob {
   readonly once?: string;
   /** Pictures the person sent with it: they go into its thread. */
   readonly images?: readonly WorkThreadImageUpload[];
+  /** The thread it has already: another chat opened it. */
+  readonly thread?: WorkThreadId;
 }
 
 /** How a job's thread stands: open or closed, and whether something in it waits for the person. */
@@ -168,6 +170,11 @@ export class AgentJobs {
       .map(shown);
   }
 
+  /** Whether a thread is an open job's whose chat has not started. */
+  waitsForChat(thread: WorkThreadId): boolean {
+    return this.#jobs.some((job) => job.thread === thread && isOpen(job) && job.chat === null);
+  }
+
   /** An agent's last jobs, the newest first. */
   lastOf(agent: AgentId, count: number): readonly AgentJob[] {
     return this.#jobs
@@ -197,7 +204,7 @@ export class AgentJobs {
       why: given.why,
       title: given.title,
       state: "waiting",
-      thread: null,
+      thread: given.thread ?? null,
       chat: null,
       createdAt: now,
       startedAt: null,
@@ -215,7 +222,8 @@ export class AgentJobs {
     // Kept once it is on disk: a server that ends now finds it at its start, and opens its thread as it begins.
     await this.#saving;
     try {
-      this.#set(job.id, { thread: await this.#deps.openThread(agent, job, given.images ?? []) });
+      if (job.thread === null)
+        this.#set(job.id, { thread: await this.#deps.openThread(agent, job, given.images ?? []) });
     } finally {
       void this.fill();
     }
@@ -459,8 +467,12 @@ export class AgentJobs {
     this.#deps.changed(agent);
   }
 
-  /** Lets the oldest ended jobs go; an open one always stays. */
+  /** Lets the oldest ended jobs go, and what an ended one said once its thread alone needs it; an open one stays. */
   #trim(): void {
+    const old = this.#deps.now() - SAME_ALARM_MS;
+    this.#jobs = this.#jobs.map((job) =>
+      job.left && job.text !== "" && job.createdAt < old ? { ...job, text: "" } : job,
+    );
     const over = this.#jobs.length - JOBS_KEPT;
     if (over <= 0) return;
     const gone = new Set(

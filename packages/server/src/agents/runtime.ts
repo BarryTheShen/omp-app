@@ -1,0 +1,389 @@
+import { join } from "node:path";
+import {
+  type Agent,
+  type AgentId,
+  type AgentJob,
+  type AgentPage,
+  AgentsPort,
+  type AgentsResult,
+  AppFailure,
+  FolderPath,
+  type StreamKey,
+  streamKey,
+  type ThreadId,
+  type WorkThreadAuthor,
+  type WorkThreadId,
+  type WorkThreadImageUpload,
+  type WorkThreadKind,
+  withAppNotice,
+} from "@omp-app/contracts";
+import type { ChatHostImage } from "@omp-app/contracts/chat-host";
+import { z } from "zod";
+import type { Logger } from "../logging/logger";
+import { readKept, writeKept } from "../modules/A1/fs";
+import type { TaskDelivery } from "../ports/A0/tasks";
+import { messageNotice } from "../ports/A0/work-threads";
+import type { PortRegistration } from "../registry/ports";
+import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
+import { Alarms } from "./alarms";
+import { AgentJobs, JobMustWait, KeptJob } from "./jobs";
+import { nextWake } from "./next-wake";
+import { AgentRefused, type AgentStore } from "./store";
+import { isPersonsMessage, JOB_NOTICE_SOURCE, jobWords, quoted, timeIn, titleOf } from "./words";
+
+const PERSON: WorkThreadAuthor = { kind: "person" };
+const APP: WorkThreadAuthor = { kind: "app" };
+/** The jobs a page of an agent lists. */
+const JOBS_ON_PAGE = 50;
+const NAME_MAX = 120;
+
+const KeptJobs = z.object({ jobs: z.array(KeptJob) });
+const KeptClock = z.object({ lookedUntil: z.number() });
+
+/** What `omp-app agent wake` sends (`AGENT_WAKE_PATH`). */
+const WakeCall = z.object({
+  agent: z.string().trim().min(1).max(64),
+  from: z.string().trim().min(1).max(64),
+  text: z.string().trim().min(1).max(20_000),
+});
+
+/** The chats an agent's jobs run in, as the server runs them. */
+export interface AgentChats {
+  /** Starts a new chat in a folder with its first words. */
+  readonly start: (
+    folder: FolderPath,
+    text: string,
+    images: readonly ChatHostImage[],
+  ) => Promise<TaskDelivery>;
+  /** Says something to a chat, now or once it is free. */
+  readonly tell: (chat: ThreadId, text: string) => Promise<void>;
+  readonly name: (chat: ThreadId, name: string) => Promise<void>;
+  /** Whether a chat has nothing left to do: no turn, command, helper or background job. */
+  readonly settled: (chat: ThreadId) => Promise<boolean>;
+  /** Ends a chat's turn, as Stop does. */
+  readonly stop: (chat: ThreadId) => Promise<void>;
+  /** Ends a chat's omp when nobody looks at it and it has settled; whether it has ended. */
+  readonly leave: (chat: ThreadId) => Promise<boolean>;
+  readonly onTurnEnd: (listener: (chat: ThreadId) => void) => () => void;
+}
+
+export interface AgentsContext {
+  readonly store: AgentStore;
+  readonly threads: WorkThreadStore;
+  readonly chats: AgentChats;
+  /** Why no job of this agent may begin now (its provider's limit); null: it may. */
+  readonly heldBack: (agent: Agent) => Promise<string | null>;
+  /** Why this agent's chats are not walled in on this computer; null when they are. */
+  readonly open: (agent: Agent) => string | null;
+  /** Publishes an event into the replay hub. */
+  readonly publish: (stream: StreamKey, payload: unknown) => unknown;
+  readonly now?: () => number;
+  readonly logger?: Logger;
+}
+
+/** A job another chat hands to an agent: the thread it opens for it, in its own name. */
+export interface HandedJob {
+  readonly title: string;
+  readonly kind: WorkThreadKind;
+  readonly text: string;
+  readonly by: WorkThreadAuthor & { readonly kind: "chat" };
+  /** The chat as a sentence names it. */
+  readonly from: string;
+  /** The tool call: the same one asked again gives the job it gave. */
+  readonly call?: string;
+}
+
+export interface AgentsRuntime {
+  readonly registration: PortRegistration;
+  readonly jobs: AgentJobs;
+  /** Takes up the kept jobs and the clock: once the chats of the server before are taken over. */
+  readonly start: () => Promise<void>;
+  readonly close: () => void;
+  /** The agent whose chats start in this folder. */
+  readonly ofFolder: (folder: string) => Agent | undefined;
+  /** Whether a thread is a job's whose chat has not started: what is written there waits for it. */
+  readonly waitsForChat: (thread: WorkThreadId) => boolean;
+  /** A program's word (`omp-app agent wake`); refuses, with why, what does not wake the agent. */
+  readonly wake: (args: unknown) => Promise<{ readonly job: AgentJob }>;
+  /** Another chat's job for an agent; refuses, with why, one that takes none. */
+  readonly hand: (agent: string, given: HandedJob) => Promise<AgentJob>;
+}
+
+/** What cannot be done reaches whoever asked in its own words, not as a server fault. */
+async function refusedAsArgs<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof AgentRefused || error instanceof WorkThreadRefused)
+      throw new AppFailure({ code: "invalid_args", message: error.message, retryable: false });
+    throw error;
+  }
+}
+
+const notThere = (message: string): AppFailure =>
+  new AppFailure({ code: "not_found", message, retryable: false });
+
+/**
+ * The agents at work: what wakes them gives them jobs, each job is a Workbench thread and a fresh chat in the agent's own
+ * folder, and the apps read and change them through `A0.agents`.
+ */
+export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
+  const { store, threads, chats, logger } = context;
+  const now = context.now ?? Date.now;
+  const changed = streamKey(AgentsPort.name, "changed");
+  const tellApps = (agent: AgentId | null): void => {
+    context.publish(changed, { agent, at: now() });
+  };
+  const jobsFile = join(store.folder, "jobs.json");
+  const clockFile = join(store.folder, "clock.json");
+
+  /** The pictures the person put into a job's thread: its chat cannot reach their files. */
+  const picturesOf = async (thread: WorkThreadId): Promise<ChatHostImage[]> => {
+    const names = (threads.read(thread)?.entries ?? []).flatMap((entry) =>
+      entry.type === "created" || isPersonsMessage(entry) ? (entry.images ?? []) : [],
+    );
+    const read = await Promise.all(names.map(({ name }) => threads.image(thread, name)));
+    return read.flatMap((image) => (image === null ? [] : [{ type: "image" as const, ...image }]));
+  };
+
+  const startChat = async (agent: Agent, job: KeptJob, thread: WorkThreadId): Promise<ThreadId> => {
+    const before = threads.read(thread);
+    if (before === null) throw new Error("Its thread is gone.");
+    // The server ended between the chat's start and its note here: the thread names the chat already.
+    if (before.summary.owner !== null) return before.summary.owner;
+    const added = before.entries.filter(isPersonsMessage).map(({ text }) => text);
+    const words = jobWords(agent, job, thread, added);
+    const source = job.why.kind === "person" ? "thread" : JOB_NOTICE_SOURCE;
+    const delivery = await chats.start(
+      FolderPath.parse(store.homeOf(agent.id)),
+      withAppNotice(source, words),
+      await picturesOf(thread),
+    );
+    if (delivery.outcome === "shut" || delivery.outcome === "gone")
+      throw new Error(delivery.problem);
+    if (delivery.outcome !== "sent")
+      throw new JobMustWait(
+        delivery.outcome === "held"
+          ? "Chats are held just now; it begins once they go on."
+          : "Its chat could not take it yet.",
+      );
+    const chat = delivery.threadId;
+    await threads.post(thread, { type: "owner", owner: chat }, APP);
+    // What the person wrote there while the chat started.
+    const since = threads.read(thread);
+    for (const entry of since?.entries.slice(before.entries.length).filter(isPersonsMessage) ?? [])
+      await chats.tell(
+        chat,
+        withAppNotice("thread", messageNotice((since ?? before).summary, entry.text)),
+      );
+    void chats
+      .name(chat, `${agent.name}: ${job.title}`.slice(0, NAME_MAX))
+      .catch((error: unknown) =>
+        logger?.warn("agents.chat_not_named", { chat, error: String(error) }),
+      );
+    return chat;
+  };
+
+  const jobs = new AgentJobs({
+    now,
+    load: () => readKept(jobsFile, [], (saved) => KeptJobs.parse(saved).jobs),
+    save: (kept) => writeKept(jobsFile, { jobs: kept }),
+    agent: (id) => store.get(id),
+    atWork: () => store.atWork,
+    heldBack: context.heldBack,
+    openThread: async (agent, job, images) => {
+      const by = job.why.kind === "person" ? PERSON : APP;
+      const opening = { title: job.title, kind: "task", text: job.text, owner: null } as const;
+      const { id, tags } = await threads.open(opening, by, images, `agent-job:${job.id}`);
+      if (tags?.includes(agent.id) !== true)
+        await threads.post(id, { type: "tags", tags: [...(tags ?? []), agent.id] }, APP);
+      return id;
+    },
+    startChat,
+    threadOf: (id) => {
+      const summary = threads.read(id)?.summary;
+      return summary === undefined
+        ? null
+        : { closed: summary.state === "closed", asks: summary.unanswered > 0 };
+    },
+    settled: chats.settled,
+    tell: (chat, text) => chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, text)),
+    post: async (id, text, close = false) => {
+      await threads.post(id, { type: "update", text }, APP);
+      if (close && threads.read(id)?.summary.state !== "closed")
+        await threads.post(id, { type: "state", state: "closed" }, APP);
+    },
+    stop: chats.stop,
+    leave: chats.leave,
+    changed: tellApps,
+    ...(logger === undefined ? {} : { logger }),
+  });
+
+  const alarms = new Alarms({
+    now,
+    agents: () => store.list(),
+    lookedUntil: () => readKept(clockFile, null, (saved) => KeptClock.parse(saved).lookedUntil),
+    keepLookedUntil: (at) => writeKept(clockFile, { lookedUntil: at }),
+    ring: async (agent, wake, at) => {
+      const when = timeIn(wake.zone, at);
+      await jobs.give(agent, {
+        why: { kind: "time", wake: wake.id, from: when },
+        title: titleOf(wake.text, `${agent.name}, ${when}`),
+        text: wake.text,
+        once: `time:${wake.id}:${at}`,
+      });
+    },
+    onProblem: (problem) => logger?.warn("agents.alarm_failed", { problem }),
+  });
+
+  const stops = [
+    threads.subscribe((summary, entry) =>
+      jobs.onThread(summary.id, entry !== undefined && entry.by.kind === "person"),
+    ),
+    chats.onTurnEnd((chat) => jobs.onTurnEnd(chat)),
+    store.subscribe((agent) => {
+      tellApps(agent);
+      void alarms.look();
+      void jobs.fill();
+    }),
+  ];
+
+  const found = (id: unknown): Agent => {
+    const agent = store.get(id as AgentId);
+    if (agent === undefined) throw notThere("That agent is not there any more.");
+    return agent;
+  };
+  /** An agent another program or chat names, that takes jobs just now. */
+  const awake = (said: string): Agent => {
+    const agent = store.find(said);
+    if (agent === undefined) {
+      const names = store.list().map(({ id }) => id);
+      throw new AgentRefused(
+        `There is no agent "${said}"${names.length === 0 ? "" : `; there is ${names.join(", ")}`}.`,
+      );
+    }
+    if (!agent.on) throw new AgentRefused(`${agent.name} is turned off: it takes no jobs now.`);
+    return agent;
+  };
+  const page = async (agent: Agent): Promise<AgentPage> => ({
+    agent,
+    revision: store.revisionOf(agent.id),
+    notes: await store.notesOf(agent.id),
+    next: agent.on ? nextWake(agent.wakes, now()) : null,
+    jobs: [...jobs.lastOf(agent.id, JOBS_ON_PAGE)],
+    open: context.open(agent),
+  });
+
+  const handlers = {
+    list: (): AgentsResult => ({
+      agents: store.list().map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+        about: agent.about,
+        on: agent.on,
+        next: agent.on ? nextWake(agent.wakes, now()) : null,
+        jobs: [...jobs.openOf(agent.id)],
+      })),
+      atWork: store.atWork,
+    }),
+    read: (args: unknown): Promise<AgentPage> => page(found((args as { id: string }).id)),
+    save: (args: unknown): Promise<AgentPage> =>
+      refusedAsArgs(async () => {
+        const { agent, revision } = args as { agent: Agent; revision: number | null };
+        return page(await store.save(agent, revision));
+      }),
+    remove: async (args: unknown): Promise<null> => {
+      const { id } = args as { id: AgentId };
+      await jobs.stopAll(id);
+      await store.remove(id);
+      return null;
+    },
+    give: (args: unknown): Promise<AgentJob> =>
+      refusedAsArgs(async () => {
+        const { id, text, images, call } = args as {
+          id: string;
+          text: string;
+          images?: readonly WorkThreadImageUpload[];
+          call: string;
+        };
+        const agent = found(id);
+        return jobs.give(agent, {
+          why: { kind: "person", wake: null, from: null },
+          title: titleOf(text, agent.name),
+          text,
+          once: `call:${call}`,
+          ...(images === undefined ? {} : { images }),
+        });
+      }),
+    stopJob: async (args: unknown): Promise<null> => {
+      await refusedAsArgs(() => jobs.stop((args as { job: string }).job));
+      return null;
+    },
+    setAtWork: async (args: unknown): Promise<null> => {
+      await store.setAtWork((args as { atWork: number }).atWork);
+      return null;
+    },
+  };
+
+  return {
+    registration: { port: AgentsPort, context, handlers },
+    jobs,
+    start: async () => {
+      await jobs.restore();
+      await alarms.start();
+    },
+    close: () => {
+      for (const stop of stops) stop();
+      alarms.close();
+      jobs.close();
+    },
+    ofFolder: (folder) => store.list().find((agent) => store.homeOf(agent.id) === folder),
+    waitsForChat: (thread) => jobs.waitsForChat(thread),
+    wake: (args) =>
+      refusedAsArgs(async () => {
+        const call = WakeCall.safeParse(args);
+        if (!call.success)
+          throw new AgentRefused("Name the agent, who wakes it (--from) and what happened.");
+        const { agent: said, from, text } = call.data;
+        const agent = awake(said);
+        const wake = agent.wakes.find((each) => each.kind === "program" && each.name === from);
+        if (wake === undefined || !wake.on)
+          throw new AgentRefused(
+            `"${from}" does not wake ${agent.name}: ${wake === undefined ? "add it" : "turn it on"} under "Wakes it" on its page.`,
+          );
+        const words = [wake.text, quoted(`From ${from}`, text)].filter((each) => each !== "");
+        const job = await jobs.give(agent, {
+          why: { kind: "program", wake: wake.id, from },
+          title: titleOf(text, agent.name),
+          text: words.join("\n\n"),
+        });
+        return { job };
+      }),
+    hand: (said, given) =>
+      refusedAsArgs(async () => {
+        const agent = awake(said);
+        const wake = agent.wakes.find((each) => each.kind === "chat" && each.on);
+        if (wake === undefined)
+          throw new AgentRefused(`${agent.name} takes no jobs from other chats.`);
+        const opened = await threads.open(
+          { title: given.title, kind: given.kind, text: given.text, owner: null },
+          given.by,
+          [],
+          given.call,
+        );
+        if (opened.tags?.includes(agent.id) !== true)
+          await threads.post(
+            opened.id,
+            { type: "tags", tags: [...(opened.tags ?? []), agent.id] },
+            APP,
+          );
+        return jobs.give(agent, {
+          why: { kind: "chat", wake: wake.id, from: given.from.slice(0, 300) },
+          title: opened.title,
+          text: wake.text === "" ? given.text : `${wake.text}\n\n${given.text}`,
+          thread: opened.id,
+          once: `thread:${opened.id}`,
+        });
+      }),
+  };
+}

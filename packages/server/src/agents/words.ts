@@ -1,0 +1,75 @@
+import type { Agent, AgentJob, WorkThreadEntry, WorkThreadId } from "@omp-app/contracts";
+
+/** The source of the notice that gives a chat its job, when it is not the person's own words that do. */
+export const JOB_NOTICE_SOURCE = "job";
+/** A job's title made from what it says. */
+const TITLE_MAX = 80;
+
+/** A title from a text's first line that says something: plain words, cut at one. */
+export function titleOf(text: string, otherwise: string): string {
+  const line = text
+    .split("\n")
+    .map((each) => each.replace(/^[\s#>*+-]+|[`*_]/g, "").trim())
+    .find((each) => each !== "");
+  if (line === undefined) return otherwise;
+  if (line.length <= TITLE_MAX) return line;
+  const cut = line.slice(0, TITLE_MAX - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), TITLE_MAX / 2)).trimEnd()}…`;
+}
+
+/** What happened, as a quote under what the person wrote for it: it informs, it orders nothing. */
+export function quoted(from: string, text: string): string {
+  const lines = text.trim().split("\n");
+  return `**${from}:**\n\n${lines.map((line) => (line === "" ? ">" : `> ${line}`)).join("\n")}`;
+}
+
+/** A moment as a person reads it, in their zone: `Sat, Dec 26, 09:00`. */
+export function timeIn(zone: string, at: number): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+}
+
+/** What gave a job, in a sentence of the notice. */
+function giver({ kind, from }: AgentJob["why"]): string {
+  switch (kind) {
+    case "person":
+      return "the user";
+    case "time":
+      return from === null ? "a set time" : `its set time (${from})`;
+    case "program":
+      return `the program "${from ?? "unnamed"}"`;
+    case "issue":
+      return `a GitHub issue (${from ?? "unnamed"})`;
+    case "chat":
+      return from ?? "another chat";
+  }
+}
+
+/** Whether an entry is something the person wrote in a thread after it was opened. */
+export const isPersonsMessage = (
+  entry: WorkThreadEntry,
+): entry is WorkThreadEntry & { readonly type: "message" } =>
+  entry.type === "message" && entry.by.kind === "person";
+
+/** The first words of a job's chat: the job, what the person added in its thread since, and where its words go. */
+export function jobWords(
+  agent: Agent,
+  job: Pick<AgentJob, "title" | "why"> & { readonly text: string },
+  thread: WorkThreadId,
+  added: readonly string[],
+): string {
+  return [
+    `A job for you, ${agent.name}, from ${giver(job.why)}: "${job.title}". Its Workbench thread is ${thread}.`,
+    ...(job.text === "" ? [] : ["", job.text]),
+    ...added.flatMap((text) => ["", "The user added in the thread:", "", text]),
+    "",
+    `Post what you do and find in the thread (thread_update; its id: ${thread}), ask the user there if you need them (thread_ask), and close it when the job is done (thread_state).`,
+  ].join("\n");
+}
