@@ -57,6 +57,14 @@ QtObject {
             else model.setProperty(step.at, "json", step.json)
         }
         if (top && moved) view.positionViewAtBeginning()
-        else if (moved && more.running) view.forceLayout()
+        else if (moved && view !== null) {
+            view.forceLayout()
+            // As a search leaves fewer rows than fill it, Qt's list, scrolled down, goes to its top and at times makes none
+            // of them: it stayed empty. Placed at the top it already stands at it does nothing, so it is moved first.
+            if (now.length > 0 && view.contentHeight <= view.height && view.itemAtIndex(0) === null) {
+                view.contentY += 1
+                view.positionViewAtBeginning()
+            }
+        }
     }
 }
