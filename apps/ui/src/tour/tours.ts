@@ -5487,7 +5487,7 @@ const QUESTION_TYPES_TOUR: Tour = {
   ],
 };
 
-/** The agents (2026-12-28). */
+/** The agents (2026-12-26). */
 const AGENTS_TOUR: Tour = {
   id: "agents",
   title: "Agents",
@@ -5515,8 +5515,8 @@ const AGENTS_TOUR: Tour = {
  */
 export const UPDATES: readonly Update[] = [
   {
-    id: "2026-12-28-agents",
-    when: "2026-12-25T20:30:00Z",
+    id: "2026-12-26-agents",
+    when: "2026-12-25T22:15:00Z",
     summary:
       "Agents: helpers that stay, at the top of the chat list. Each has a page where you give it jobs and choose what wakes it, what it may use and what it may cost. The list is Agents, Pinned and Chats now; a chat that waits for you or runs stands first in its part.",
     tours: [AGENTS_TOUR],
