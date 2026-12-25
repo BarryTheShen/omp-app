@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expectInNotices } from "./notices";
@@ -634,6 +635,75 @@ realTest.describe("Workbench", () => {
       await expect(last).toContainText("Then these.");
       await timeline.getByText("First words.").scrollIntoViewIfNeeded();
       await expect(thread.getByRole("button", { name: /waits? for you/ })).toBeHidden();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a long thread opens at its end, or at what waits on you, and what was written before comes in above without moving it",
+    async ({ realApp }) => {
+      const COUNT = 120;
+      const chat = { kind: "chat", threadId: "01a00000-0000-7000-8000-000000000001" };
+      const entry = (title: string, asks: number, at: number) => {
+        if (at === 1)
+          return { type: "created", title, kind: "task", text: "It began.", owner: null, by: chat };
+        if (at === asks)
+          return {
+            type: "question",
+            questions: [{ id: "on", question: "Go on?", multi: false }],
+            by: chat,
+          };
+        return { type: "update", text: `Step ${at}.\n\n- one\n- two`, by: chat };
+      };
+      const threads = join(realApp.appDataDir, "threads");
+      await mkdir(threads, { recursive: true });
+      for (const [id, title, asks] of [
+        ["zz1", "Long work", 0],
+        ["zz2", "Long work that asks", 70],
+      ] as const) {
+        const lines = Array.from({ length: COUNT }, (_, before) =>
+          JSON.stringify({
+            id: `e${before + 1}`,
+            at: Date.now() - (COUNT - before) * 60_000,
+            ...entry(title, asks, before + 1),
+          }),
+        );
+        await writeFile(join(threads, `${id}.jsonl`), `${lines.join("\n")}\n`);
+      }
+      await realApp.restartServer();
+      const page = await realApp.open({ path: "/" });
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const list = page.getByRole("region", { name: "Every chat's threads" });
+
+      for (const [title, at] of [
+        ["Long work", COUNT],
+        ["Long work that asks", 70],
+      ] as const) {
+        /** Where the entry it opens at stands, in each frame from the first that shows it. */
+        await page.evaluate((entry) => {
+          const tops: number[] = [];
+          (window as unknown as { tops: number[] }).tops = tops;
+          const look = (): void => {
+            if ((window as unknown as { tops: number[] }).tops !== tops) return;
+            const place = document.querySelector(entry)?.getBoundingClientRect();
+            if (place !== undefined) tops.push(place.top);
+            requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }, `[aria-label="Thread: ${title}"] [data-entry="e${at}"]`);
+        await list.getByRole("button", { name: new RegExp(`^${title}, Open`) }).click();
+        const timeline = page
+          .getByRole("region", { name: `Thread: ${title}` })
+          .getByRole("list", { name: "Timeline" });
+        await expect(timeline.locator("> li")).toHaveCount(COUNT);
+        await expect(timeline.locator(`[data-entry="e${at}"]`)).toBeInViewport();
+        await page.waitForTimeout(300);
+        const tops = await page.evaluate(() => (window as unknown as { tops: number[] }).tops);
+        expect(tops.length).toBeGreaterThan(5);
+        expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+        await timeline.locator("> li").first().scrollIntoViewIfNeeded();
+        await expect(timeline.getByText("It began.")).toBeInViewport();
+      }
       expect(realApp.problems).toEqual([]);
     },
   );
