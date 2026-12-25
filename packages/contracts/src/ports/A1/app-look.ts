@@ -18,7 +18,7 @@ export const AppLookValues = z.strictObject({
   style: z.string().min(1).max(32).optional(),
   /** Runs of tool calls drawn as one card. */
   groupTools: z.boolean().optional(),
-  /** Hours a workspace may go unused before it closes, or never. */
+  /** Hours a workspace could go unused before it closed: looks kept by an app that had workspaces say it. */
   closeAfter: z.union([z.number().int().min(1).max(8760), z.literal("never")]).optional(),
 });
 export type AppLookValues = z.infer<typeof AppLookValues>;

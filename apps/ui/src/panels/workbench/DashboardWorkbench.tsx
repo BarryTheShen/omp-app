@@ -91,7 +91,7 @@ export function DashboardWorkbench({
   };
   /** The thread shown while none is picked. */
   const [first, setFirst] = useState<WorkThreadId | null>(null);
-  // Once per ask: an effect runs again when the page is back from a workspace behind.
+  // Once per ask: an effect runs again when the page is shown again.
   const [taken, setTaken] = useState<typeof open>(null);
   if (taken !== open) {
     setTaken(open);
@@ -137,8 +137,8 @@ export function DashboardWorkbench({
     if (!shownPicked && reading !== null) setPicked(reading);
   };
 
-  // A workspace of its own height, as a window's: the list scrolls in its column and the thread in its pane, so a
-  // thread's head (Close) and its reply box are on screen together however long the thread or the list.
+  // A height of its own, as a window's: the list scrolls in its column and the thread in its own, so a thread's head
+  // (Close) and its reply box are on screen together however long the thread or the list.
   return (
     <div
       data-tour="dashboard-workbench"

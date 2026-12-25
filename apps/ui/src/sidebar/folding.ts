@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-/** The chat list's folded sections (Workspaces, Pinned, Chats…), by label, kept in this browser. */
+/** The chat list's folded sections (Agents, Pinned, Chats…), by label, kept in this browser. */
 const KEY = "omp-app.ui.list.folded";
 
 function read(): ReadonlySet<string> {

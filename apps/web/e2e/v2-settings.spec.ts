@@ -149,7 +149,7 @@ realTest.describe("new UI settings", () => {
   );
 
   realTest(
-    "a divider between panes behind the settings takes no click meant for them",
+    "the side panel's edge behind the settings takes no click meant for them",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await page.setViewportSize({ width: 1600, height: 1000 });
@@ -161,13 +161,13 @@ realTest.describe("new UI settings", () => {
       await expect(sheet(page)).toBeVisible();
       const over = await sheet(page).evaluate((dialog) => {
         const sheet = dialog.getBoundingClientRect();
-        return [...document.querySelectorAll(".dv-sash.dv-enabled")]
-          .map((sash) => sash.getBoundingClientRect())
-          .map((sash) => ({ x: sash.x + sash.width / 2, y: sheet.y + sheet.height / 2 }))
+        return [...document.querySelectorAll('[aria-label="Resize the side panel"]')]
+          .map((edge) => edge.getBoundingClientRect())
+          .map((edge) => ({ x: edge.x + edge.width / 2, y: sheet.y + sheet.height / 2 }))
           .filter(({ x }) => x > sheet.left && x < sheet.right)
           .map(({ x, y }) => dialog.contains(document.elementFromPoint(x, y)));
       });
-      // One runs behind the settings, between the chat and the panel: the settings lie over it.
+      // It runs behind the settings, between the chat and the panel: the settings lie over it.
       expect(over).toEqual([true]);
     },
   );

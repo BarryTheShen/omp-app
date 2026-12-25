@@ -110,7 +110,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
         timeout: 60_000,
       });
 
-      // The server restarts (a release); the page opens again with its tabs and panes.
+      // The server restarts (a release); a new page opens at the same chat.
       const context = page.context();
       await page.close();
       await realApp.restartServer();

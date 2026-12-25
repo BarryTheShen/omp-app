@@ -459,11 +459,15 @@ export class ChatDraft {
   }
 }
 
-/**
- * A new chat's pane was closed: its text, kept under the pane's key only so a reload that reopens the pane finds it, goes
- * too. A chat's copies under its id stay, as they do for every closed chat. A pane that became a saved chat still has its
- * old key, and a missing key is not an error.
- */
+/** The words kept on this device for the new chat `paneChat`; empty when there are none. */
+export async function newChatText(paneChat: string): Promise<string> {
+  const kept = await deviceKeeper()
+    .get(newChatKey(paneChat))
+    .catch(() => undefined);
+  return decodeKept(kept)?.text ?? "";
+}
+
+/** The words kept on this device for the new chat `paneChat` go: nobody comes back to its box. */
 export function forgetNewChatDraft(paneChat: string): Promise<void> {
   return deviceKeeper()
     .del(newChatKey(paneChat))

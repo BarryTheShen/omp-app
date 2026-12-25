@@ -32,8 +32,6 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  type DragEvent,
-  type MouseEvent,
   memo,
   type PointerEvent,
   type ReactNode,
@@ -69,6 +67,7 @@ import { isImeEnter } from "../keys/ime";
 import { KEYS, keycap } from "../keys/table";
 import { useLongPress } from "../longPress";
 import { useDrawn } from "../perf/drawn";
+import type { PlaceStore } from "../place/placeStore";
 import { useUpdateAvailable } from "../settings/appUpdates";
 import { AgentRows } from "../standing/AgentRows";
 import { NewAgent } from "../standing/NewAgent";
@@ -76,14 +75,10 @@ import { hasAgents, useAgents } from "../standing/useAgents";
 import { useSwipe } from "../swipe";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { WhatsNew } from "../tour/WhatsNew";
-import { startChatDrag } from "../workspace/chatDrag";
-import type { OpenHow, WorkspaceHandle, WorkspaceView } from "../workspace/Workspace";
-import type { WorkspacesStore } from "../workspace/workspaces";
 import { useFolded } from "./folding";
 import { snippet, useMeaningSearch } from "./meaning";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
-import { useWorkspaceNamed, WorkspaceList } from "./WorkspaceList";
 
 /** How long the pointer rests on a chat before it is read ahead. */
 const PREFETCH_REST_MS = 120;
@@ -108,6 +103,15 @@ const startingTitleOf = (id: ThreadId): string => firstPromptOf(id) ?? "New chat
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** What is in the middle of the window, for the list's marks. */
+export interface InTheMiddle {
+  /** The chat shown. */
+  readonly chat: ThreadId | null;
+  /** That chat, or the one the dashboard or an agent's page lies over. */
+  readonly under: ThreadId | null;
+  readonly agent: AgentId | null;
+}
+
 /** Row buttons that show on hover or focus (always on a touch screen). */
 const REVEAL =
   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
@@ -115,10 +119,10 @@ const REVEAL =
 /**
  * The agents, each with its open jobs' chats, then the chosen folder's chats: the pinned ones, and the rest. In each part
  * those waiting for you come first, then the running ones, then the others, newest first. Each row has its state (running,
- * waiting for you) and whether a window shows it; search narrows every list. A click opens a chat in the focused window,
- * Alt+click beside it. Each row's menu renames or deletes its chat. A chat whose first reply still runs has its row before
- * omp has written its file, at the top, with no pin or menu until that file comes. The chats at work in other folders
- * (D1) stand after this folder's running ones, each with its folder's name.
+ * waiting for you), and the one shown is marked; search narrows every list. A click opens a chat. Each row's menu renames
+ * or deletes its chat. A chat whose first reply still runs has its row before omp has written its file, at the top, with
+ * no pin or menu until that file comes. The chats at work in other folders (D1) stand after this folder's running ones,
+ * each with its folder's name.
  */
 export function Sidebar({
   client,
@@ -127,11 +131,12 @@ export function Sidebar({
   home,
   list,
   running,
-  view,
+  middle,
   hidden,
   onOpen,
+  onNewChat,
   onPrefetch,
-  onDeleted,
+  onDelete,
   onStopRunning,
   onSettings,
   onAgent,
@@ -140,12 +145,11 @@ export function Sidebar({
   onAddTodo,
   onWhatsNew,
   onShortcuts,
-  workspace,
+  places,
   phone,
   connection,
   edge,
   onHide,
-  workspaces,
 }: {
   /** The server, for the search by meaning. */
   readonly client: AppClient;
@@ -157,14 +161,16 @@ export function Sidebar({
   readonly list: ChatList;
   /** The chats that run on the server now, from every folder (D1). */
   readonly running: readonly RunningChat[];
-  readonly view: WorkspaceView;
+  readonly middle: InTheMiddle;
   /** On a phone while a chat is shown; on a desktop while the list is hidden (#2805). */
   readonly hidden: boolean;
-  readonly onOpen: (target: ChatTarget, how: OpenHow) => void;
+  readonly onOpen: (target: ChatTarget) => void;
+  /** New chat, in the list's folder. */
+  readonly onNewChat: () => void;
   /** The pointer rests on a chat: read it ahead, so opening it shows it at once. */
   readonly onPrefetch: (session: SessionFile) => void;
-  /** A chat was deleted: the panes that showed it move on. */
-  readonly onDeleted: (id: ThreadId) => void;
+  /** A chat is being deleted: a page that shows it moves on at the press, and no step leads back to it. */
+  readonly onDelete: (id: ThreadId) => void;
   /** Ends a running chat's process (D1); refused with the reason when another tab has it open. */
   readonly onStopRunning: (id: ThreadId) => Promise<void>;
   readonly onSettings: () => void;
@@ -180,8 +186,8 @@ export function Sidebar({
   readonly onWhatsNew: () => void;
   /** Opens the list of every key (also Ctrl+/ and the palette's "Show the keys"). */
   readonly onShortcuts: () => void;
-  /** For the What's new card, which starts a tour in the workspace. */
-  readonly workspace: RefObject<WorkspaceHandle | null>;
+  /** For the What's new card, whose tours go to a new chat of their own. */
+  readonly places: PlaceStore;
   /** On a phone, where the side panel has no rail at the window's edge, its button sits here. */
   readonly phone: boolean;
   /** The link to the app's server, in the foot beside Settings (#2789). */
@@ -190,8 +196,6 @@ export function Sidebar({
   readonly edge?: ReactNode;
   /** On a desktop, hides the list (#2805); Ctrl+B does too. */
   readonly onHide?: () => void;
-  /** On a desktop, the workspaces to list at the top while the list shows (as Zen's sidebar lists spaces). */
-  readonly workspaces?: WorkspacesStore;
 }): ReactNode {
   useDrawn("chat list");
   const [query, setQuery] = useState("");
@@ -230,11 +234,13 @@ export function Sidebar({
   const { agents, read: agentsRead } = useAgents(client);
   /** Making an agent (`NewAgent`). */
   const [making, setMaking] = useState(false);
-  /** Workspaces, Agents, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
+  /** Agents, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
   const section = (label: string) => ({ folded: shut(label), onFold: () => fold(label) });
-  const workspaceShown = useWorkspaceNamed(workspaces, needle);
+  const waiting = new Set(
+    running.filter((chat) => chat.state === "waiting").map((chat) => chat.threadId),
+  );
   // The server lists chats by their file's latest write. A running chat writes nothing while a reply streams or a tool
   // runs, so a chat that is not running (renamed, or given a notice meanwhile) could pass it: those that wait for you
   // come first, then the running ones, each part in the list's order.
@@ -242,10 +248,10 @@ export function Sidebar({
     (session) => needle === "" || titleOf(session).toLowerCase().includes(needle),
   );
   const goesOn = (session: SessionFile): boolean =>
-    view.waiting.has(session.id) || list.running.has(session.id);
+    waiting.has(session.id) || list.running.has(session.id);
   const shown = [
-    ...matching.filter((session) => view.waiting.has(session.id)),
-    ...matching.filter((session) => goesOn(session) && !view.waiting.has(session.id)),
+    ...matching.filter((session) => waiting.has(session.id)),
+    ...matching.filter((session) => goesOn(session) && !waiting.has(session.id)),
     ...matching.filter((session) => !goesOn(session)),
   ];
   const pinned = shown.filter((session) => list.pinned.has(session.id));
@@ -258,13 +264,13 @@ export function Sidebar({
   );
   const runningTitleOf = (chat: RunningChat): string =>
     chat.title ?? startingTitleOf(chat.threadId);
-  // A chat at work in another folder, or one a window shows, stands among this one's with its folder's name; an agent's
-  // stands under it.
+  // A chat at work in another folder, or the one shown, stands among this one's with its folder's name; an agent's stands
+  // under it.
   const ofAgents = new Set<string>(agents.map((agent) => agent.folder));
   const elsewhere = running.filter(
     (chat) =>
       chat.folder !== folder &&
-      (chat.state !== "idle" || view.open.has(chat.threadId)) &&
+      (chat.state !== "idle" || middle.under === chat.threadId) &&
       !ofAgents.has(chat.folder) &&
       (needle === "" || runningTitleOf(chat).toLowerCase().includes(needle)),
   );
@@ -274,7 +280,7 @@ export function Sidebar({
       [name, ...jobs.map(({ title }) => title)].some((each) => each.toLowerCase().includes(needle)),
   );
   const stateOf = (id: ThreadId): ChatState =>
-    view.waiting.has(id)
+    waiting.has(id)
       ? "waiting"
       : list.paused.has(id)
         ? "paused"
@@ -296,8 +302,8 @@ export function Sidebar({
     setProblem(null);
     list
       .remove(session)
-      .then(() => onDeleted(session.id))
       .catch((failure: unknown) => setProblem(`Could not delete it: ${errorText(failure)}`));
+    onDelete(session.id);
   };
   const runningOf = new Map(running.map((chat) => [chat.threadId, chat]));
   const stopNow = (id: ThreadId): void => {
@@ -329,10 +335,10 @@ export function Sidebar({
   const doesNow = useRef<RowDeeds | null>(null);
   doesNow.current = {
     open: onOpen,
-    // A chat a window shows already has its transcript: nothing to read ahead.
+    // The chat shown has its transcript: nothing to read ahead.
     prefetch: (id) => {
       const session = sessionOf(id);
-      if (session !== undefined && !view.open.has(id)) onPrefetch(session);
+      if (session !== undefined && middle.under !== id) onPrefetch(session);
     },
     pin: (id) => {
       setProblem(null);
@@ -371,8 +377,7 @@ export function Sidebar({
       title={titleOf(session)}
       saving={list.naming.has(session.id)}
       state={stateOf(session.id)}
-      open={view.open.has(session.id)}
-      focused={view.focused === session.id}
+      current={middle.chat === session.id}
       phone={phone}
       swiped={swiped === session.id}
       saved
@@ -388,8 +393,7 @@ export function Sidebar({
       sessionFile={null}
       title={startingTitleOf(chat.id)}
       state={stateOf(chat.id)}
-      open={view.open.has(chat.id)}
-      focused={view.focused === chat.id}
+      current={middle.chat === chat.id}
       phone={phone}
       does={does}
     />
@@ -403,8 +407,7 @@ export function Sidebar({
       title={runningTitleOf(chat)}
       place={folderName(chat.folder, home)}
       state={RUNNING_MARK[chat.state]}
-      open={view.open.has(chat.threadId)}
-      focused={view.focused === chat.threadId}
+      current={middle.chat === chat.threadId}
       phone={phone}
       // A chat stopped before omp has written its file would leave no chat behind: Stop waits for the file.
       canStop={chat.sessionFile !== null}
@@ -446,10 +449,6 @@ export function Sidebar({
           </Button>
         </div>
       )}
-      {/*
-        On a phone, one chat at a time: New chat is at the foot of the list, in the thumb's reach. On a desktop the
-        workspaces head the list, with ＋ for a new one.
-      */}
       <label
         data-tour="search-chats"
         className="mt-1 flex h-8 items-center gap-2 rounded-md px-2 text-t3 focus-within:bg-l1 max-sm:h-11 tablet:h-11"
@@ -468,50 +467,19 @@ export function Sidebar({
         data-tour="chat-list"
         className="chat-list-scroll min-h-0 flex-1 overflow-y-auto short:min-h-44"
       >
-        {!phone && workspaces !== undefined && workspaceShown && (
-          <Section
-            label="Workspaces"
-            {...section("Workspaces")}
-            bare
-            action={
-              <button
-                type="button"
-                data-tour="new-workspace"
-                aria-label="New workspace"
-                title="New workspace"
-                className="grid size-6 shrink-0 place-items-center rounded-sm text-t3 hover:bg-l1 hover:text-t1 tablet:size-11"
-                onClick={() => workspace.current?.command("newTab")}
-              >
-                <Plus className="size-3.5" />
-              </button>
-            }
-          >
-            <WorkspaceList store={workspaces} needle={needle} />
-          </Section>
-        )}
         {hasAgents(client) && agentsRead && (needle === "" || agentsShown.length > 0) && (
           <Section
             label="Agents"
             {...section("Agents")}
             bare
-            action={
-              <button
-                type="button"
-                aria-label="New agent"
-                title="New agent"
-                className="grid size-6 shrink-0 place-items-center rounded-sm text-t3 hover:bg-l1 hover:text-t1 max-sm:size-11 tablet:size-11"
-                onClick={() => setMaking(true)}
-              >
-                <Plus className="size-3.5" />
-              </button>
-            }
+            action={<Add label="New agent" onClick={() => setMaking(true)} />}
           >
             <AgentRows
               agents={agentsShown}
-              agentShown={view.agent}
-              chatShown={view.focused}
+              agentShown={middle.agent}
+              chatShown={middle.chat}
               onAgent={onAgent}
-              onChat={(target) => onOpen(target, "front")}
+              onChat={onOpen}
             />
           </Section>
         )}
@@ -521,7 +489,12 @@ export function Sidebar({
           </Section>
         )}
         {/* One array, keyed by chat: a chat whose file comes keeps its row's element as it moves to its saved row. */}
-        <Section label="Chats" {...section("Chats")}>
+        <Section
+          label="Chats"
+          {...section("Chats")}
+          // A phone has New chat at the foot of the list, in the thumb's reach.
+          action={phone ? undefined : <Add label="New chat" tour="new-chat" onClick={onNewChat} />}
+        >
           {[
             ...starting.map(startingRow),
             ...rest.filter(goesOn).map(row),
@@ -547,7 +520,7 @@ export function Sidebar({
             ])
           }
           home={home}
-          view={view}
+          current={middle.chat}
           onOpen={onOpen}
           onSettings={onSettings}
         />
@@ -569,7 +542,7 @@ export function Sidebar({
         taken={agents.map(({ id }) => id)}
         onMade={onAgent}
       />
-      <WhatsNew workspace={workspace} onAllUpdates={onWhatsNew} />
+      <WhatsNew places={places} onAllUpdates={onWhatsNew} />
       {phone ? (
         // A phone's foot: New chat in the thumb's reach, the inbox and Settings (What's new and the theme are there).
         <div className="flex items-center gap-1 px-1 pt-2 [&_button]:min-h-11 [&_button]:min-w-11">
@@ -577,13 +550,13 @@ export function Sidebar({
             data-tour="new-chat"
             variant="secondary"
             className="flex-1 gap-2"
-            onClick={() => onOpen({ kind: "new", folder }, "front")}
+            onClick={onNewChat}
           >
             <SquarePen />
             New chat
           </Button>
           {connection}
-          <InboxButton onOpenChat={(target) => onOpen(target, "front")} />
+          <InboxButton onOpenChat={onOpen} />
           <Button
             data-tour="dashboard-button"
             variant="ghost"
@@ -659,7 +632,7 @@ export function Sidebar({
                 </TooltipTrigger>
                 <TooltipContent side="top">What's new: every update and its tours</TooltipContent>
               </Tooltip>
-              <InboxButton onOpenChat={(target) => onOpen(target, "front")} />
+              <InboxButton onOpenChat={onOpen} />
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -744,7 +717,7 @@ function ByMeaning({
   query,
   shownByTitle,
   home,
-  view,
+  current,
   onOpen,
   onSettings,
 }: {
@@ -752,8 +725,9 @@ function ByMeaning({
   readonly query: string;
   readonly shownByTitle: ReadonlySet<ThreadId>;
   readonly home: FolderPath | null;
-  readonly view: WorkspaceView;
-  readonly onOpen: (target: ChatTarget, how: OpenHow) => void;
+  /** The chat shown. */
+  readonly current: ThreadId | null;
+  readonly onOpen: (target: ChatTarget) => void;
   readonly onSettings: () => void;
 }): ReactNode {
   const search = useMeaningSearch(client, query);
@@ -783,18 +757,14 @@ function ByMeaning({
           <button
             type="button"
             className="flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1 text-left text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:text-t1 max-sm:min-h-11 tablet:min-h-11"
-            aria-current={view.focused === match.threadId ? "true" : undefined}
-            onClick={(event) =>
-              // As a chat row opens: Ctrl or ⌘ in a workspace behind this one, Alt in a window beside.
-              onOpen(
-                {
-                  kind: "existing",
-                  threadId: match.threadId,
-                  sessionFile: match.sessionFile,
-                  folder: match.folder,
-                },
-                event.altKey ? "beside" : event.ctrlKey || event.metaKey ? "behind" : "front",
-              )
+            aria-current={current === match.threadId ? "true" : undefined}
+            onClick={() =>
+              onOpen({
+                kind: "existing",
+                threadId: match.threadId,
+                sessionFile: match.sessionFile,
+                folder: match.folder,
+              })
             }
           >
             <span className="truncate text-[0.8125rem]">
@@ -818,6 +788,30 @@ function ByMeaning({
         </li>
       ))}
     </Section>
+  );
+}
+
+/** ＋ at a section's head. */
+function Add({
+  label,
+  tour,
+  onClick,
+}: {
+  readonly label: string;
+  readonly tour?: string;
+  readonly onClick: () => void;
+}): ReactNode {
+  return (
+    <button
+      type="button"
+      data-tour={tour}
+      aria-label={label}
+      title={label}
+      className="grid size-6 shrink-0 place-items-center rounded-sm text-t3 hover:bg-l1 hover:text-t1 max-sm:size-11 tablet:size-11"
+      onClick={onClick}
+    >
+      <Plus className="size-3.5" />
+    </button>
   );
 }
 
@@ -873,7 +867,7 @@ const SWIPE_WIDTH = 144;
 
 /** What a row can ask of the list, by the chat's id. */
 interface RowDeeds {
-  readonly open: (target: ChatTarget, how: OpenHow) => void;
+  readonly open: (target: ChatTarget) => void;
   readonly prefetch: (id: ThreadId) => void;
   readonly pin: (id: ThreadId) => void;
   readonly rename: (id: ThreadId, typed: string) => void;
@@ -885,7 +879,7 @@ interface RowDeeds {
 
 /** One object for good that does each deed as the list last drawn does it. */
 const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
-  open: (target, how) => now.current?.open(target, how),
+  open: (target) => now.current?.open(target),
   prefetch: (id) => now.current?.prefetch(id),
   pin: (id) => now.current?.pin(id),
   rename: (id, typed) => now.current?.rename(id, typed),
@@ -904,8 +898,7 @@ const ChatRow = memo(function ChatRow({
   place,
   state,
   saving = false,
-  open,
-  focused,
+  current,
   phone,
   swiped = false,
   saved = false,
@@ -924,8 +917,8 @@ const ChatRow = memo(function ChatRow({
   readonly state: ChatState;
   /** A new title is on its way to omp: shown already, muted until omp has saved it. */
   readonly saving?: boolean;
-  readonly open: boolean;
-  readonly focused: boolean;
+  /** It is the chat shown. */
+  readonly current: boolean;
   /** On a phone the row has no buttons: a touch-and-hold opens its menu, Pin there too. */
   readonly phone: boolean;
   /** On a phone: the row is swiped open, showing Pin and Delete. One row at a time: the list keeps which. */
@@ -940,7 +933,7 @@ const ChatRow = memo(function ChatRow({
   readonly canStop?: boolean;
   readonly does: RowDeeds;
 }): ReactNode {
-  /** The chat the row opens, and carries when dragged onto the workspace. */
+  /** The chat the row opens. */
   const target: ChatTarget = {
     kind: "existing",
     threadId: id,
@@ -981,7 +974,6 @@ const ChatRow = memo(function ChatRow({
           : state === "continuing"
             ? "continues after its usage limit"
             : null,
-    open ? "open in a window" : null,
   ].filter((part) => part !== null);
   return (
     <li
@@ -1026,58 +1018,36 @@ const ChatRow = memo(function ChatRow({
               // Up and down stay the list's scroll; left and right are the row's swipe.
               phone && "touch-pan-y",
             )}
-            aria-current={focused ? "true" : undefined}
+            aria-current={current ? "true" : undefined}
             aria-busy={saving ? "true" : undefined}
-            // One phrase for a screen reader: the title, its state, and whether a pane shows it.
+            // One phrase for a screen reader: the title and its state.
             aria-label={said.join(", ")}
-            onClick={(event) => {
+            onClick={() => {
               // Both are asked, so neither keeps a skip for a later click.
               const held = hold.endsHold();
               const shut = swipe.endsSwipe();
-              if (held || shut) return;
-              // As a browser opens a link (#2831): Ctrl or ⌘ in a workspace behind this one, Alt in a window beside.
-              does.open(
-                target,
-                event.altKey ? "beside" : event.ctrlKey || event.metaKey ? "behind" : "front",
-              );
+              if (!held && !shut) does.open(target);
             }}
-            {...(phone
-              ? {
-                  onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
-                    hold.onPointerDown(event);
-                    swipe.onPointerDown(event);
-                  },
-                  onPointerMove: swipe.onPointerMove,
-                  onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
-                    swipe.onPointerUp();
-                    hold.onPointerUp(event);
-                  },
-                  onPointerLeave: hold.onPointerLeave,
-                  onPointerCancel: () => {
-                    hold.onPointerCancel();
-                    swipe.onPointerCancel();
-                  },
-                  onContextMenu: hold.onContextMenu,
-                }
-              : {
-                  // Dropped on the workspace, the chat opens where it lands (the workspace's drop handling). A phone
-                  // has no workspace to drop on, and its touch-and-hold opens the row's menu.
-                  draggable: true,
-                  onDragStart: (event: DragEvent<HTMLButtonElement>) =>
-                    startChatDrag(event.dataTransfer, target),
-                  // A middle click opens it in a workspace behind, as a browser's link; it neither scrolls nor pastes.
-                  onMouseDown: (event: MouseEvent<HTMLButtonElement>) => {
-                    if (event.button === 1) event.preventDefault();
-                  },
-                  onAuxClick: (event: MouseEvent<HTMLButtonElement>) => {
-                    if (event.button !== 1) return;
-                    event.preventDefault();
-                    does.open(target, "behind");
-                  },
-                })}
+            {...(phone && {
+              onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+                hold.onPointerDown(event);
+                swipe.onPointerDown(event);
+              },
+              onPointerMove: swipe.onPointerMove,
+              onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
+                swipe.onPointerUp();
+                hold.onPointerUp(event);
+              },
+              onPointerLeave: hold.onPointerLeave,
+              onPointerCancel: () => {
+                hold.onPointerCancel();
+                swipe.onPointerCancel();
+              },
+              onContextMenu: hold.onContextMenu,
+            })}
           >
             {state === "paused" ? (
-              // The tab's mark too: a paused turn is still a turn, and the pause is what matters.
+              // A paused turn is still a turn, and the pause is what matters.
               <Pause aria-hidden="true" className="size-3 shrink-0 text-warn-ink" />
             ) : state === "continuing" ? (
               <Clock aria-hidden="true" className="size-3 shrink-0 text-t2" />
@@ -1100,7 +1070,6 @@ const ChatRow = memo(function ChatRow({
                 <span className="truncate text-[11px] text-t3">{place}</span>
               </span>
             )}
-            {open && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-t3" />}
           </button>
         )}
         {!editing && hasMenu && (

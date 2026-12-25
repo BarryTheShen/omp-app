@@ -134,9 +134,9 @@ function listen(page: Page): () => string {
 }
 
 /**
- * An app over the line `name`, as the owner's looks at its worst: a chat beside it pours out text the whole time. What is
- * there already (a chat with a thread, a long one, files) was made beside the server, so each feature is measured from
- * its first use on.
+ * An app over the line `name`, as the owner's looks at its worst: another chat it keeps open pours out text the whole
+ * time. What is there already (a chat with a thread, a long one, files) was made beside the server, so each feature is
+ * measured from its first use on.
  */
 export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   // What breaks on the way says so in the browser's console.
@@ -186,13 +186,10 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   await expect(page.getByRole("figure", { name: /^Shell run: for i in/ })).toBeVisible({
     timeout: 60_000,
   });
-  // Beside it, in a window of its own, the chat everything is done in.
-  await page.keyboard.press("Control+Shift+O");
+  // In its place the chat everything is done in; the page keeps the busy one open, and goes on hearing it.
   await chatRow(page, "hello").click();
-  await expect(messageBox(page)).toHaveCount(2);
-  await expect(messageBox(page).last()).toHaveAttribute("data-live", "true", {
-    timeout: 60_000,
-  });
+  await expect(chatRow(page, "hello")).toHaveAttribute("aria-current", "true");
+  await expect(messageBox(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
   await page.waitForTimeout(2_000);
   line.become(LINES[name]);
   return { page, line, name, near, heard };

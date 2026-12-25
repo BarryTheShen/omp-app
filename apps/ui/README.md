@@ -7,10 +7,10 @@ The omp app's web UI: a React 19 app built with Vite 8 and styled with Tailwind 
 | Path | What it is |
 |---|---|
 | `index.html` | The page, with a script that sets the theme before the first paint |
-| `src/main.tsx`, `src/App.tsx` | The entry, and the root that connects, watches the link and lays out the workspace |
+| `src/main.tsx`, `src/App.tsx` | The entry, and the root that connects, watches the link and lays out the list, the middle and the side panel |
 | `src/connection.ts` | Opens the WebSocket at `/ws` on the address that served the page, signed in with the launch link's `#token=` or with the device's cookie |
 | `src/chat/` | One chat: `controller.ts` talks to the chat session port and keeps the chat's state, with the composer and the transcript list |
-| `src/workspace/` | The tabs, windows and panes, and their saved layouts |
+| `src/place/` | What the middle of the window shows, and the way back and forward |
 | `src/panels/` | The side panels, each one file registered in `registry.tsx` |
 | `src/settings/` | The settings sheet; `omp-settings.json` is generated from the pinned omp by `packages/server/scripts/omp-settings-ui.ts` |
 | `src/styles/`, `src/theme/` | The design tokens and the themes ([docs/development.md](../../docs/development.md#design-tokens)) |

@@ -22,7 +22,7 @@ realTest.describe("chats through a server restart", () => {
       const transcript = page.getByRole("region", { name: "Transcript" });
       await expect(transcript).toContainText("Steady line 10:", { timeout: 60_000 });
 
-      // The server restarts while the reply streams; the page comes back with its tabs and panes.
+      // The server restarts while the reply streams; a new page comes back to the chat shown.
       const context = page.context();
       await page.close();
       await realApp.restartServer();

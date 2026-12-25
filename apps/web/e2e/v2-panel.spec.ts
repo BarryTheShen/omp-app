@@ -7,7 +7,7 @@ import { LateAnswers } from "./slow-link";
 
 /**
  * The new UI's side column (`apps/ui/src/panels`) on real omp, and Usage, its first panel: the key, the button and the
- * palette show and hide it, it stays open across a reload, it follows the focused pane's chat, Usage shows the chat's
+ * palette show and hide it, it stays open across a reload, it follows the chat shown, Usage shows the chat's
  * numbers (read again when a turn ends) and the accounts' limits from omp's usage report, and on a phone it is a sheet.
  */
 const MINUTE = 60_000;
@@ -94,7 +94,6 @@ realTest.describe("new UI side panel", () => {
 
       await page.keyboard.press("Control+Alt+KeyB");
       await expect(panel(page)).toBeVisible();
-      // A pane of the workspace: its title is in the pane's title bar, and the panel it shows is named.
       await expect(panel(page).getByRole("tabpanel", { name: "Usage" })).toBeVisible();
       await expect(railButton(page, "Usage")).toHaveAttribute("aria-pressed", "true");
       // The rail's button of the panel shown puts it away; another one shows its own panel.
@@ -193,14 +192,11 @@ realTest.describe("new UI side panel", () => {
       await expect(user).toHaveText("2", { timeout: 30_000 });
       await expect(replies).toHaveText("2", { timeout: 60_000 });
 
-      // A new window's chat is focused: its own numbers; back in the first window, the first chat's.
-      await page.keyboard.press("Control+Shift+O");
-      await page.keyboard.press("Enter");
-      await expect(boxes(page).nth(1)).toHaveAttribute("data-live", "true", {
-        timeout: 120_000,
-      });
+      // Another chat shown: its own numbers; back in the first one, that one's.
+      await startNewChat(page);
+      await expect(boxes(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect(user).toHaveText("0", { timeout: 30_000 });
-      await boxes(page).first().click();
+      await page.goBack();
       await expect(user).toHaveText("2", { timeout: 30_000 });
 
       expect(realApp.problems).toEqual([]);

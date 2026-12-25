@@ -202,7 +202,7 @@ const dashboardPart = (title: string, words: RegExp): Feature =>
       page.locator("[data-tour='dashboard']").getByRole("region", { name: title, exact: true }),
     words,
     (page) => page.keyboard.press("Control+Shift+D"),
-    (page) => page.keyboard.press("Control+Shift+W"),
+    (page) => page.keyboard.press("Control+Shift+D"),
   );
 
 const DASHBOARD: readonly Feature[] = [
@@ -213,7 +213,6 @@ const DASHBOARD: readonly Feature[] = [
   dashboardPart("Chats", /busy/),
 ];
 
-/** The chat shown in the window everything is done in; the busy one stays beside it. */
 const transcript = (page: Page): Locator => page.getByRole("region", { name: "Transcript" }).last();
 const chat = (name: string, words: RegExp): Feature => ({
   name: `Open the chat "${name}"`,
@@ -236,7 +235,7 @@ const CHATS: readonly Feature[] = [
     reacts: async ({ page }) => (await messageBox(page).count()) > 0,
     done: async ({ page }) =>
       (await there(page.getByText("What are we working on?"))) && (await boxOf(page).isEnabled()),
-    back: ({ page }) => page.keyboard.press("Control+Shift+W"),
+    back: ({ page }) => chatRow(page, "hello").click(),
   },
 ];
 
@@ -483,7 +482,7 @@ export const SENT: readonly Sent[] = [
     reacts: saidAtOnce,
     done: answered,
     arrived: async (app, text) => {
-      await app.page.keyboard.press("Control+Shift+W");
+      await chatRow(app.page, "hello").click();
       return saidIn(app, text, text);
     },
   },

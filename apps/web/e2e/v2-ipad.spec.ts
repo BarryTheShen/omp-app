@@ -1,9 +1,10 @@
 import type { BrowserContext, Locator, Page } from "@playwright/test";
+import { chatRow, welcome } from "./middle";
 import { expect, realTest } from "./real-omp";
 
 /**
  * The new UI on a tablet (an iPad's 820×1180 with touch), on real omp: the controls a finger takes are at least 44 px,
- * a pane's divider is taken from close to its line, and a desktop page keeps its sizes.
+ * a column's edge is taken from close to its line, and a desktop page keeps its sizes.
  */
 realTest.describe("new UI on a tablet", () => {
   realTest.setTimeout(240_000);
@@ -39,17 +40,14 @@ realTest.describe("new UI on a tablet", () => {
   }
 
   realTest(
-    "the list, the message box, a message, the panes and the side panels have controls a finger's size",
+    "the list, the message box, a message and the side panels have controls a finger's size",
     async ({ realApp, browser }) => {
       const { page, context } = await tablet(realApp, browser);
       const list = chats(page);
       await tall(list.getByRole("button", { name: "Seeded chat 2" }));
       await square(list.getByRole("button", { name: "Pin" }).first());
       await square(list.getByRole("button", { name: "More" }).first());
-      await tall(page.getByRole("button", { name: "New workspace" }).first());
-      // The workspaces on top: their tabs and + are a finger's size too.
-      await tall(page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab").first());
-      await square(page.getByRole("button", { name: "New workspace" }).last());
+      await square(list.getByRole("button", { name: "New chat", exact: true }));
       await square(page.getByRole("button", { name: "What's new" }));
       await square(page.getByRole("button", { name: "Settings", exact: true }).first());
       await square(page.getByRole("button", { name: "Hide the chat list" }));
@@ -80,52 +78,39 @@ realTest.describe("new UI on a tablet", () => {
       });
       expect(fits).toEqual({ pageWider: 0, outside: 0 });
 
-      await page.keyboard.press("Control+Shift+O");
-      // The split is a blank window with the caret on its New chat; its New chat and Close are a finger's size (#2814).
-      await square(page.getByRole("button", { name: "Close the window" }));
-      await tall(page.locator("[data-new-chat]").last());
-      await page.keyboard.press("Enter");
-      await expect(box(page)).toHaveCount(2, { timeout: 60_000 });
-      await tall(page.locator(".dv-tab").first());
-      await square(page.getByRole("button", { name: "Close Seeded chat 1" }));
-      // Two panes and a side panel: each pane's model chip gives way, but not below a finger's width.
+      // A side panel beside it: the chat's model chip gives way, but not below a finger's width.
       await page.getByRole("button", { name: "Files", exact: true }).click();
-      const models = page.getByRole("button", { name: /^Model: / });
-      await expect(models).toHaveCount(2);
-      for (const chip of await models.all()) await square(chip);
+      await expect(page.getByRole("complementary", { name: "Side panel" })).toBeVisible();
+      await square(page.getByRole("button", { name: /^Model: / }));
       expect(realApp.problems).toEqual([]);
       await context.close();
     },
   );
 
   realTest(
-    "a pane's divider is taken from close to its line, and Settings' rows are a finger's size",
+    "the side panel's edge is taken from close to its line, and Settings' rows are a finger's size",
     async ({ realApp, browser }) => {
       const { page, context } = await tablet(realApp, browser);
-      await page.keyboard.press("Control+Shift+O");
-      await page.keyboard.press("Enter");
-      await expect(box(page)).toHaveCount(2, { timeout: 60_000 });
-      const sash = page.locator(
-        ".dv-split-view-container.dv-horizontal > .dv-sash-container > .dv-sash.dv-enabled",
-      );
-      const line = await sash.first().boundingBox();
-      if (line === null) throw new Error("no divider between the panes");
-      const middle = { x: line.x + line.width / 2, y: line.y + line.height / 2 };
-      // 14 px from the line, the touch still lands on the divider.
+      await page.getByRole("button", { name: "Files", exact: true }).click();
+      const panel = page.getByRole("complementary", { name: "Side panel" });
+      await expect(panel).toBeVisible();
+      const before = await panel.boundingBox();
+      if (before === null) throw new Error("no side panel");
+      const line = { x: before.x, y: before.y + before.height / 2 };
+      // 24 px out from the line, over the chat, the touch still lands on the edge.
       const taken = await page.evaluate(
-        ({ x, y }) => document.elementFromPoint(x, y)?.closest(".dv-sash") !== null,
-        { x: middle.x + 14, y: middle.y },
+        ({ x, y }) =>
+          document.elementFromPoint(x, y)?.closest('[aria-label="Resize the side panel"]') !== null,
+        { x: line.x - 24, y: line.y },
       );
       expect(taken).toBe(true);
-      const left = page.locator(".dv-groupview").first();
-      const before = (await left.boundingBox())?.width ?? 0;
-      await page.mouse.move(middle.x + 14, middle.y);
+      await page.mouse.move(line.x - 24, line.y);
       await page.mouse.down();
-      await page.mouse.move(middle.x + 114, middle.y, { steps: 8 });
+      await page.mouse.move(line.x - 84, line.y, { steps: 8 });
       await page.mouse.up();
       await expect
-        .poll(async () => ((await left.boundingBox())?.width ?? 0) - before)
-        .toBeGreaterThan(80);
+        .poll(async () => Math.round(((await panel.boundingBox())?.width ?? 0) - before.width))
+        .toBe(60);
 
       await page.getByRole("button", { name: "Settings", exact: true }).first().tap();
       await tall(page.getByRole("button", { name: "App", exact: true }));
@@ -185,8 +170,8 @@ realTest.describe("new UI on a tablet", () => {
       const page = await realApp.open({ path: "/", context });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click({ timeout: 120_000 });
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      await page.keyboard.press("Meta+t");
-      await expect(page.locator("[data-tab]")).toHaveCount(2);
+      await page.keyboard.press("Meta+o");
+      await expect(welcome(page)).toBeVisible();
       await page.keyboard.press("Meta+Slash");
       const sheet = page.getByRole("dialog", { name: "Keys" });
       await expect(sheet.getByText("⌘O", { exact: true })).toBeVisible();
@@ -195,9 +180,10 @@ realTest.describe("new UI on a tablet", () => {
       const linux = await realApp.open({ path: "/" });
       await chats(linux).getByRole("button", { name: "Seeded chat 1" }).click({ timeout: 120_000 });
       await expect(box(linux)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      await linux.keyboard.press("Meta+t");
+      await linux.keyboard.press("Meta+o");
       await linux.waitForTimeout(500);
-      await expect(linux.locator("[data-tab]")).toHaveCount(1);
+      await expect(chatRow(linux, "Seeded chat 1")).toHaveAttribute("aria-current", "true");
+      await expect(welcome(linux)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );

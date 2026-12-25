@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
+import { pageStorages } from "../pageStorages";
 import { isPhone } from "../phone";
 
-/** Where this browser keeps the side panel's state. */
+/** Where this page keeps the side panel's state (`pageStorages`): each window of the desktop app has its own. */
 const STORAGE_KEY = "omp-app.ui.panel";
 
 export interface PanelState {
@@ -15,7 +16,11 @@ const CLOSED: PanelState = { open: false, panel: "usage" };
 
 function stored(): PanelState {
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+    const raw = pageStorages().reduce<string | null>(
+      (found, storage) => found ?? storage.getItem(STORAGE_KEY),
+      null,
+    );
+    const kept: unknown = JSON.parse(raw ?? "null");
     if (
       typeof kept === "object" &&
       kept !== null &&
@@ -41,7 +46,7 @@ const current = (): PanelState => {
 function update(next: PanelState): void {
   state = next;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    for (const storage of pageStorages()) storage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Storage may be off; the panel still opens for this page.
   }

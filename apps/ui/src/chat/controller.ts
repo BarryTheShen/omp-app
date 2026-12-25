@@ -243,9 +243,7 @@ export class ChatController {
   #disposed = false;
   /**
    * When this chat's open began (its first `#open`), for the times it reports (`#mark`). Not when the controller was
-   * made: a desktop's panes wait for their workspace to come to the front (`OpenGate`), and the wait was counted as the
-   * first step (a kept copy "shown after 24 s") or, past two minutes, as an open stuck before its first step (three at
-   * once, the owner's desktop window, 2026-12-19).
+   * made: one that waited to be opened counted its wait as the first step, or as an open stuck before it.
    */
   #openStartedAt: number | null = null;
   /** Each step of the open, in milliseconds since `#openStartedAt`; reported into the server's log once it is live. */

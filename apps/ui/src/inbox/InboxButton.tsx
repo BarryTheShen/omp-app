@@ -32,7 +32,7 @@ const time = (at: number): string =>
 export function InboxButton({
   onOpenChat,
 }: {
-  /** Goes to a chat: its pane where it is open, else it opens in the focused pane. */
+  /** Goes to a chat. */
   readonly onOpenChat: (target: ChatTarget) => void;
 }): ReactNode {
   const entries = useInbox();
@@ -41,7 +41,12 @@ export function InboxButton({
   const settled = entries.some((entry) => entry.state !== "waiting");
   const go = (entry: InboxEntry): void => {
     setInboxOpen(false);
-    onOpenChat({ kind: "existing", threadId: entry.threadId, sessionFile: entry.sessionFile });
+    onOpenChat({
+      kind: "existing",
+      threadId: entry.threadId,
+      sessionFile: entry.sessionFile,
+      ...(entry.folder === undefined ? {} : { folder: entry.folder }),
+    });
   };
   return (
     <Popover open={open} onOpenChange={setInboxOpen}>

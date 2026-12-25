@@ -7,7 +7,7 @@ import {
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
 } from "@omp-app/contracts";
-import { Download, ExternalLink, PanelTop, X } from "lucide-react";
+import { Download, ExternalLink, Maximize2, X } from "lucide-react";
 import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,18 +77,14 @@ export interface FileViewerProps {
   readonly path: WorkspaceRelativePath;
   readonly change: DiskChange | null;
   readonly onClose: () => void;
-  readonly onOpenAsTab?: () => void;
+  /** Shows it over the chat's room instead, for wide reading and editing. */
+  readonly onOpenWide?: () => void;
   /** Hears whether the open file has edits not saved. */
   readonly onDirtyChange?: (dirty: boolean) => void;
   /** A copy was saved beside the file (Save as copy). */
   readonly onCopySaved?: (copy: WorkspaceRelativePath) => void;
   /** For an HTML file: sharing it as a page, and opening it in the browser (#2788). */
   readonly pageShare?: ReactNode;
-  /**
-   * Shown in a pane whose tab names the file and closes it: the header keeps only its actions, so the name and the
-   * close button do not show twice (the pane's tab says "· edited" too).
-   */
-  readonly tabbed?: boolean;
 }
 
 /**
@@ -102,11 +98,10 @@ export function FileViewer({
   path,
   change,
   onClose,
-  onOpenAsTab,
+  onOpenWide,
   onDirtyChange,
   onCopySaved,
   pageShare,
-  tabbed = false,
 }: FileViewerProps): ReactNode {
   const name = baseName(path);
   const keptKey = unsavedKey(folder, path);
@@ -409,12 +404,10 @@ export function FileViewer({
     <section aria-label={`File ${name}`} className="flex h-full min-h-0 flex-col bg-panel">
       <header className="flex min-h-9 shrink-0 flex-wrap items-center gap-1 border-b border-l2 px-2 py-1">
         {/* At least 8rem for the name: in a narrow panel the actions go to a row of their own instead. */}
-        {!tabbed && (
-          <span className="min-w-0 flex-[1_1_8rem] truncate text-sm text-t1" title={path}>
-            {name}
-            {dirty && <span className="text-t3"> · edited</span>}
-          </span>
-        )}
+        <span className="min-w-0 flex-[1_1_8rem] truncate text-sm text-t1" title={path}>
+          {name}
+          {dirty && <span className="text-t3"> · edited</span>}
+        </span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {kind === "html" && pageShare}
           {(kind === "markdown" || kind === "html") && (
@@ -466,16 +459,20 @@ export function FileViewer({
               <Download />
             </Button>
           )}
-          {onOpenAsTab !== undefined && (
-            <Button variant="ghost" size="icon-sm" aria-label="Open as tab" onClick={onOpenAsTab}>
-              <PanelTop />
+          {onOpenWide !== undefined && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Open over the chat"
+              title="Open over the chat"
+              onClick={onOpenWide}
+            >
+              <Maximize2 />
             </Button>
           )}
-          {!tabbed && (
-            <Button variant="ghost" size="icon-sm" aria-label="Close the file" onClick={onClose}>
-              <X />
-            </Button>
-          )}
+          <Button variant="ghost" size="icon-sm" aria-label="Close the file" onClick={onClose}>
+            <X />
+          </Button>
         </div>
       </header>
       {banner === "changed" && (

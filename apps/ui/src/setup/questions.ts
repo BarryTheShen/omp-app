@@ -106,16 +106,6 @@ export const QUESTIONS: readonly SetupQuestion[] = [
     ],
   },
   {
-    id: "closeAfter",
-    title: "Workspaces you have not looked at for a while…",
-    detail: "A pinned workspace always stays.",
-    options: [
-      { value: "12", label: "Close after 12 hours" },
-      { value: "24", label: "Close after a day" },
-      { value: "never", label: "Keep them open" },
-    ],
-  },
-  {
     id: "approval",
     title: "Before omp changes files or runs commands, should it ask you?",
     options: [
@@ -134,7 +124,7 @@ export const QUESTIONS: readonly SetupQuestion[] = [
   },
 ];
 
-/** The answer a card's picks give: lists for several, true/false, hours or null, or the value as it is. */
+/** The answer a card's picks give: lists for several, true/false, or the value as it is. */
 export function answerOf(
   question: SetupQuestion,
   picked: readonly string[],
@@ -143,6 +133,5 @@ export function answerOf(
   const [one] = picked;
   if (one === undefined) return undefined;
   if (one === "true" || one === "false") return one === "true";
-  if (question.id === "closeAfter") return one === "never" ? null : Number(one);
   return one as never;
 }

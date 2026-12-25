@@ -9,7 +9,7 @@ const omp = (
   );
 
 const DEFAULTS: Current = {
-  browser: { themeMode: "system", style: "tern", groupTools: true, closeAfter: 12 },
+  browser: { themeMode: "system", style: "tern", groupTools: true },
   omp: omp({
     defaultThinkingLevel: ["high", false],
     "tools.approvalMode": ["yolo", false],

@@ -2,17 +2,15 @@ import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * The dashboard (#2836) on real omp: it opens from its button and with Ctrl+Shift+D, as a page of its own (a workspace
- * named Dashboard) that its button brings forward again and a reload keeps; a rule made on it pauses the chat it lists
- * while the clock is in the rule's hours (omp's `/pause`), the chat says why, the held chats list it with its prompt cache
- * still warm, Continue now lets it go, and the activity says both, newest first; a removed rule leaves no rules.
+ * The dashboard (#2836) on real omp: its button and Ctrl+Shift+D show it in the place of the chat, and pressed again give
+ * the chat back; a reload keeps it; a rule made on it pauses the chat it lists while the clock is in the rule's hours
+ * (omp's `/pause`), the chat says why, the held chats list it with its prompt cache still warm, Continue now lets it go,
+ * and the activity says both, newest first; a removed rule leaves no rules.
  */
 const dashboard = (page: Page) => page.locator('[data-tour="dashboard"]');
 const paused = (page: Page) => page.locator('[data-tour="paused"]');
-const workspaces = (page: Page) => page.getByRole("tablist", { name: "Workspaces" });
-/** The sidebar's Dashboard button; the dashboard's own workspace and pane have close buttons that name it too. */
-const openDashboard = (page: Page) =>
-  page.getByRole("button", { name: "Dashboard", exact: true }).click();
+const button = (page: Page) => page.getByRole("button", { name: "Dashboard", exact: true });
+const openDashboard = (page: Page) => button(page).click();
 
 /** The clock `minutes` from now in `zone`, as `HH:MM`. */
 function clockIn(page: Page, zone: string, minutes: number): Promise<string> {
@@ -44,9 +42,8 @@ realTest.describe("new UI: the dashboard", () => {
 
       await openDashboard(page);
       await expect(dashboard(page).getByRole("heading", { name: "Dashboard" })).toBeVisible();
-      // A page of its own: a workspace named after it, in front.
-      const own = workspaces(page).getByRole("tab", { name: "Dashboard" });
-      await expect(own).toHaveAttribute("aria-selected", "true");
+      await expect(button(page)).toHaveAttribute("aria-pressed", "true");
+      await expect(box).toHaveCount(0);
       for (const name of ["Usage windows", "Pace", "Rules", "Held chats", "Activity"])
         await expect(dashboard(page).getByRole("region", { name })).toBeVisible();
       const rules = dashboard(page).getByRole("region", { name: "Rules" });
@@ -68,14 +65,13 @@ realTest.describe("new UI: the dashboard", () => {
       await expect(rules.getByText("Day hours")).toBeVisible();
       await expect(rules).toContainText("accounts together");
       await expect(rules).toContainText("holding 1 now", { timeout: 60_000 });
-      // The chat, in its own workspace, says why it waits; the button brings the dashboard back as it was.
-      await workspaces(page).getByRole("tab").first().click();
+      // The button gives the chat back, which says why it waits; pressed again, the dashboard as it was.
+      await button(page).click();
+      await expect(button(page)).toHaveAttribute("aria-pressed", "false");
       await expect(paused(page)).toContainText("By a usage rule's hours · resumes at", {
         timeout: 30_000,
       });
       await openDashboard(page);
-      await expect(own).toHaveAttribute("aria-selected", "true");
-      await expect(workspaces(page).getByRole("tab")).toHaveCount(2);
       await expect(held).toContainText("Day hours: inside its hours until", { timeout: 30_000 });
       // The hold began a moment ago.
       await expect(held).toContainText("its prompt cache is likely still warm");
@@ -95,21 +91,18 @@ realTest.describe("new UI: the dashboard", () => {
       await rules.getByRole("button", { name: "Remove Day hours" }).click();
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
 
-      // A reload keeps it where it was; closed, Ctrl+Shift+D opens it again, in front.
+      // A reload keeps it where it was; its key gives the chat back, and opens it again.
       await page.reload();
       await expect(dashboard(page).getByRole("heading", { name: "Dashboard" })).toBeVisible({
         timeout: 60_000,
       });
-      await workspaces(page)
-        .locator("div")
-        .filter({ has: page.getByRole("tab", { name: "Dashboard" }) })
-        .getByRole("button", { name: "Close workspace" })
-        .click();
-      await expect(dashboard(page)).toHaveCount(0);
+      await page.keyboard.press("Control+Shift+KeyD");
+      await expect(dashboard(page)).toBeHidden();
+      await expect(box).toBeFocused();
       await expect(paused(page)).toHaveCount(0);
       await page.keyboard.press("Control+Shift+KeyD");
       await expect(dashboard(page)).toBeVisible();
-      await expect(own).toHaveAttribute("aria-selected", "true");
+      await expect(button(page)).toHaveAttribute("aria-pressed", "true");
       expect(realApp.problems).toEqual([]);
     },
   );

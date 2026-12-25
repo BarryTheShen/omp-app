@@ -1,6 +1,7 @@
 import type { FolderPath, SessionFilePath, ThreadId } from "@omp-app/contracts";
 import { desktopBridge } from "../desktop/bridge";
 import { writeOverCopies } from "../lastSeen";
+import { pageStorages } from "../pageStorages";
 import { isPhone } from "../phone";
 import {
   arrive,
@@ -11,6 +12,9 @@ import {
   fromWorkspaces,
   further,
   go,
+  isFresh,
+  lost,
+  type Named,
   NEW_CHAT,
   newBox,
   now,
@@ -22,30 +26,13 @@ import {
   type Step,
   samePlace,
   sent,
+  setAside,
   takeLeft,
 } from "./places";
 
 export const PLACES_KEY = "omp-app.ui.place";
 /** Where a version with workspaces kept them: read once and left as it is, so that such a version still starts from it. */
 const WORKSPACES_KEY = "omp-app.ui.workspace";
-/** The first desktop window's label, whose places the next start begins with. */
-const FIRST_WINDOW = "main";
-
-/**
- * Where this page keeps what it shows: every storage is written, and the first that holds any is read. A browser tab and
- * the first desktop window keep it in sessionStorage, which a reload brings back as it was, and in localStorage, which a
- * new tab and the next start begin with: whatever window wrote last. Any other desktop window, which the desktop app opens
- * at an address with `?window=<label>`, has sessionStorage only: closing the window drops it. A browser tab ignores the
- * query.
- */
-export function pageStorages(
-  inDesktopWindow: boolean = desktopBridge() !== null,
-  search: string = window.location.search,
-): readonly Storage[] {
-  const label = new URLSearchParams(search).get("window");
-  const another = label !== null && label !== "" && label !== FIRST_WINDOW;
-  return inDesktopWindow && another ? [sessionStorage] : [sessionStorage, localStorage];
-}
 
 /** What an entry of the browser's history that is the app's own carries. */
 interface Entry {
@@ -178,8 +165,25 @@ export class PlaceStore {
     this.#write(became(this.#places, key, { kind: "chat", ...chat }));
   }
 
-  forget(id: ThreadId): void {
-    this.#write(forget(this.#places, id));
+  /** The first message of the new chat `key` is not on its way, and no chat came of it. */
+  lost(key: string): void {
+    this.#write(lost(this.#places, key));
+  }
+
+  /** A chat or an agent was deleted. A page that shows the agent's goes back to what it showed before. */
+  forget(deleted: Named): void {
+    const next = forget(this.#places, deleted);
+    const { place } = now(this.#places);
+    const back = { ...this.#places, gone: next.gone };
+    if (
+      deleted.kind === "agent" &&
+      place.kind === "agent" &&
+      place.id === deleted.id &&
+      canGo(back, -1, this.#phone())
+    ) {
+      this.#places = back;
+      this.step(-1);
+    } else this.#write(next);
   }
 
   freshIn(folder: FolderPath): void {
@@ -190,14 +194,32 @@ export class PlaceStore {
     this.#write(takeLeft(this.#places, key));
   }
 
+  /**
+   * A new chat of its own for a tour, with an empty box. The returned end brings back New chat's own box, and what was
+   * shown before while the tour's chat is still the one shown.
+   */
+  aside(): () => void {
+    const before = now(this.#places).place;
+    const key = crypto.randomUUID();
+    this.#write(setAside(this.#places, key));
+    this.go({ place: NEW_CHAT });
+    return () => {
+      const { fresh, left } = this.#places;
+      // Written to, it is a chat of its own by now, and New chat has gone on already.
+      if (fresh.key !== key) return;
+      this.takeLeft(left[0] ?? null);
+      if (isFresh(now(this.#places).place) && !isFresh(before)) this.leave();
+    };
+  }
+
   /** A sheet lies over the app until the returned stop: a step back or forward closes it and goes nowhere. */
-  over(close: () => void): () => void {
+  readonly over = (close: () => void): (() => void) => {
     this.#sheets.push(close);
     return () => {
       const at = this.#sheets.lastIndexOf(close);
       if (at >= 0) this.#sheets.splice(at, 1);
     };
-  }
+  };
 
   /** What is shown has edits not saved until the returned stop: `ask` hears of each way out of it first. */
   askFirst(ask: (leave: () => void) => void): () => void {
@@ -227,8 +249,7 @@ export class PlaceStore {
     const here = now(this.#places);
     if (entry === null) {
       // An entry the browser made by itself (the address's `#…` was edited): what is shown stays, a step on.
-      this.#places = onwards(this.#places);
-      this.#write(this.#places);
+      this.#write(onwards(this.#places));
       return;
     }
     const more = further(this.#places, entry, this.#phone());
@@ -250,6 +271,7 @@ export class PlaceStore {
 
   /** The places changed, and with them maybe what the entry shown now is. */
   #write(places: Places): void {
+    if (places === this.#places) return;
     this.#places = places;
     this.#page.history.replaceState({ omp: now(places) } satisfies Entry, "");
     this.#tell();

@@ -53,7 +53,7 @@
   background: color-mix(in oklch, var(--t1) 4%, transparent);
   border-radius: 10px;
 }
-:root[data-style="paper"] [data-tour="workspace"] {
+:root[data-style="paper"] [data-tour="middle"] {
   border-color: transparent;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
 }
@@ -72,8 +72,8 @@
   --r-panel: 8px;
   --spacing: 0.22rem;
 }
-/* No floating pane: the workspace meets the list along one hairline. */
-:root[data-style="console"] [data-tour="workspace"] {
+/* No floating pane: the middle of the window meets the list along one hairline. */
+:root[data-style="console"] [data-tour="middle"] {
   margin: 0;
   border-width: 0 0 0 1px;
   border-radius: 0;
@@ -185,7 +185,7 @@
 :root[data-style="glass"] #root > * {
   background: transparent;
 }
-:root[data-style="glass"] [data-tour="workspace"] {
+:root[data-style="glass"] [data-tour="middle"] {
   margin: 10px 10px 10px 4px;
   background: color-mix(in oklch, var(--panel) 72%, transparent);
   backdrop-filter: blur(28px) saturate(1.4);
@@ -242,12 +242,12 @@
 }
 
 /*
- * A phone: the workspace fills the screen in every style, as without one (App.tsx's `max-sm:` classes, which these
+ * A phone: the chat fills the screen in every style, as without one (App.tsx's `max-sm:` classes, which these
  * rules would otherwise beat). No floating pane, hairline or shadow at the screen's edges; the style keeps its faces,
  * colours and turns.
  */
 @media (max-width: 639px) {
-  :root[data-style] [data-tour="workspace"] {
+  :root[data-style] [data-tour="middle"] {
     margin: 0;
     border-width: 0;
     border-radius: 0;

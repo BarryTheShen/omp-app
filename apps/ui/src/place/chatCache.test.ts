@@ -8,6 +8,8 @@ interface Shown {
   phase: string;
   process: string | null;
   entries: readonly unknown[];
+  working: boolean;
+  requests: readonly unknown[];
 }
 
 interface FakeChat {
@@ -24,7 +26,14 @@ interface FakeChat {
 /** A chat's controller as the cache sees it: its id, what it shows, and how often it was closed, parked and unparked. */
 function chat(id: string | null, shown: Partial<Shown> = {}): FakeChat {
   const calls = { disposed: 0, parked: 0, unparked: 0 };
-  const snapshot: Shown = { phase: "live", process: "running", entries: [{}], ...shown };
+  const snapshot: Shown = {
+    phase: "live",
+    process: "running",
+    entries: [{}],
+    working: false,
+    requests: [],
+    ...shown,
+  };
   const controller = {
     threadId: id === null ? null : ThreadId.parse(id),
     store: { getSnapshot: () => snapshot },
@@ -60,11 +69,26 @@ describe("ChatCache", () => {
     expect(disposed(a, b, c)).toEqual([1, 0, 0]);
     expect(cache.take(client, id("a"))).toBeUndefined();
     expect(cache.take(client, id("c"))).toBe(c.controller);
-    // Taken, it is the pane's: the cache no longer holds it.
+    // Taken, it is the page's: the cache no longer holds it.
     expect(cache.take(client, id("c"))).toBeUndefined();
   });
 
-  test("a kept chat lets go of its view, and takes it back when a pane shows it again", () => {
+  test("past the limit a chat that works or waits stays, unless all the others do", () => {
+    const cache = new ChatCache(2);
+    const [works, waits, rests] = [
+      chat("works", { working: true }),
+      chat("waits", { requests: [{}] }),
+      chat("rests"),
+    ];
+    for (const each of [works, rests, waits]) cache.keep(client, each.controller);
+    expect(disposed(works, waits, rests)).toEqual([0, 0, 1]);
+    // The chat just left stays, and of the others the one left longest ago goes.
+    const last = chat("last");
+    cache.keep(client, last.controller);
+    expect(disposed(works, waits, last)).toEqual([1, 0, 0]);
+  });
+
+  test("a kept chat lets go of its view, and takes it back when it is shown again", () => {
     const cache = new ChatCache(8);
     const a = chat("a");
     cache.keep(client, a.controller);
@@ -110,6 +134,10 @@ describe("ChatCache", () => {
 
     expect(disposed(a)).toEqual([1]);
     expect(cache.take(client, id("a"))).toBeUndefined();
+    // Opened again after all (it was only stopped), it is kept as any other.
+    const again = chat("a");
+    cache.keep(client, again.controller);
+    expect(cache.take(client, id("a"))).toBe(again.controller);
   });
 
   test("a kept chat whose omp stopped or that ended meanwhile, or of another connection, is closed instead of handed back", () => {
