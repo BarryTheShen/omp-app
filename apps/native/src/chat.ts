@@ -24,6 +24,7 @@ import {
   McpCommandsPort,
   type SessionEntryOutputArgs,
   type SessionEntryWindow,
+  type SessionFile,
   SessionFilePath,
   SessionFileStore,
   SharesPort,
@@ -378,11 +379,8 @@ export class NativeChat {
    * It was taken for one of the folder the list shows, whose files `@` and a file's link then offered.
    */
   #askFolder(): void {
-    const sessionFile = this.#sessionFile;
-    if (this.#folder !== null || sessionFile === null) return;
-    this.client
-      .port(SessionFileStore)
-      .readSessionRow({ sessionFile: sessionFile as SessionFilePath })
+    if (this.#folder !== null || this.#sessionFile === null) return;
+    this.readRow()
       .then(({ cwd }) => {
         if (this.#disposed) return;
         this.#folder = cwd;
@@ -393,6 +391,19 @@ export class NativeChat {
       // Not known then, as before the chat opened: its next opening asks again.
       .catch(() => undefined);
   }
+
+  /** What a list says of the chat, from its file: its folder, its name. Read once it is open, and only once. */
+  readRow(): Promise<SessionFile> {
+    this.#row ??= this.client
+      .port(SessionFileStore)
+      .readSessionRow({ sessionFile: this.#sessionFile as SessionFilePath })
+      .catch((failure: unknown) => {
+        this.#row = undefined;
+        throw failure;
+      });
+    return this.#row;
+  }
+  #row: Promise<SessionFile> | undefined;
 
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
   get threadId(): ThreadId | null {
@@ -1235,10 +1246,12 @@ export class NativeChat {
    * active, and the state shown goes back to omp's).
    */
   async setPlanMode(enabled: boolean): Promise<void> {
-    await this.#whenOpen();
+    // Before the server said which it is, too: on a slow line the switch did nothing until then.
     const shown = this.store.getSnapshot().planMode;
-    if (shown !== null) this.store.setPlanMode({ ...shown, enabled });
+    this.#planSets += 1;
+    this.store.setPlanMode({ available: true, ...shown, enabled });
     try {
+      await this.#whenOpen();
       this.store.setPlanMode(await this.#request("set_plan_mode", { enabled }));
     } catch (failure) {
       this.#readPlanMode().catch(() => undefined);
@@ -1263,9 +1276,12 @@ export class NativeChat {
     await this.#readPlanMode();
   }
 
+  /** How often plan mode was switched here: what was read before a switch does not take it back on the screen. */
+  #planSets = 0;
   async #readPlanMode(): Promise<void> {
+    const sets = this.#planSets;
     const status = await this.#request("get_plan_mode", {});
-    if (!this.#disposed) this.store.setPlanMode(status);
+    if (!this.#disposed && sets === this.#planSets) this.store.setPlanMode(status);
   }
 
   async #readGoal(): Promise<void> {

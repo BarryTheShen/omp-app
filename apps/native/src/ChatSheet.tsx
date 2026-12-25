@@ -109,7 +109,6 @@ export function ChatSheet({
                 <AppSwitch
                   accessibilityLabel="Plan mode"
                   value={planMode?.enabled === true}
-                  disabled={planMode === null}
                   onValueChange={(enabled) => void act(() => chat.setPlanMode(enabled))}
                 />
               </View>

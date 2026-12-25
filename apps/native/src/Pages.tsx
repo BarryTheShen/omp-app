@@ -29,10 +29,10 @@ import { type PanePlace, PanePlaceContext } from "./panePlace";
 import { QuestionRound } from "./QuestionRound";
 import { SettingsScreen } from "./SettingsScreen";
 import { useScreenSight } from "./screenSight";
-import { AppScreen } from "./settings/AppScreen";
+import { AppPartScreen, AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
 import { RolesScreen } from "./settings/models/RolesScreen";
-import { lastSection, type OpenSettings } from "./settings/place";
+import { lastSection, type OpenSettings, partPage } from "./settings/place";
 import { SettingsColumns } from "./settings/SettingsColumns";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
@@ -58,10 +58,14 @@ export type Screens = {
   /** `open`: the page at the right in a wide window, where none of those below is a screen of its own (`place.ts`). */
   Settings: { readonly open?: OpenSettings; readonly fromDrawer?: true } | undefined;
   SettingsTab: { readonly tabId: string; readonly title: string; readonly fromDrawer?: true };
-  /** Opened at one of its sections when a search found it; `back`: what it was opened over, when not the settings. */
-  SettingsApp:
-    | { readonly section?: string; readonly back?: string; readonly fromDrawer?: true }
-    | undefined;
+  SettingsApp: DrawerOpened;
+  /** One of the app's parts (`appParts.ts`); `back`: what it was opened over, when not the list of them. */
+  SettingsPart: {
+    readonly part: string;
+    readonly title: string;
+    readonly back?: string;
+    readonly fromDrawer?: true;
+  };
   SettingsRoles: DrawerOpened;
   SettingsRole: { readonly roleId: string; readonly title: string; readonly fromDrawer?: true };
 };
@@ -78,8 +82,8 @@ type DrawerOpened = { readonly fromDrawer?: true } | undefined;
 
 /** The page one of the app's places is, opened from the chat list. */
 export function pageOf(place: Exclude<Place, { readonly to: "panel" }>) {
-  return place.to === "SettingsApp"
-    ? ([place.to, { section: place.section, back: "Chat", fromDrawer: true }] as const)
+  return place.to === "SettingsPart"
+    ? ([place.to, { ...partPage(place.part).params, back: "Chat", fromDrawer: true }] as const)
     : ([place.to, { fromDrawer: true }] as const);
 }
 
@@ -310,11 +314,12 @@ export const Pages = memo(function Pages({
                     client={client}
                     folder={folder}
                     onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
-                    onApp={(section) =>
-                      navigation.push(
-                        "SettingsApp",
-                        section === undefined ? undefined : { section },
-                      )
+                    onApp={() => navigation.push("SettingsApp")}
+                    onPart={(part) =>
+                      navigation.push("SettingsPart", {
+                        ...partPage(part).params,
+                        back: "Settings",
+                      })
                     }
                   />
                 ) : (
@@ -337,7 +342,26 @@ export const Pages = memo(function Pages({
         name="SettingsApp"
         options={({ route }) => ({
           title: "App",
-          headerBackTitle: route.params?.back ?? "Settings",
+          headerBackTitle: "Settings",
+          fullScreenGestureEnabled: true,
+          ...drawerOpenedOptions(route, wide),
+        })}
+        listeners={drawerOpenedListeners}
+      >
+        {({ navigation }) => (
+          <Page>
+            <AppScreen
+              client={client}
+              onPart={(part) => navigation.push("SettingsPart", partPage(part).params)}
+            />
+          </Page>
+        )}
+      </Stack.Screen>
+      <Stack.Screen
+        name="SettingsPart"
+        options={({ route }) => ({
+          title: route.params.title,
+          headerBackTitle: route.params.back ?? "App",
           fullScreenGestureEnabled: true,
           ...drawerOpenedOptions(route, wide),
         })}
@@ -345,11 +369,12 @@ export const Pages = memo(function Pages({
       >
         {({ route }) => (
           <Page>
-            <AppScreen
+            <AppPartScreen
               client={client}
               origin={origin}
+              part={route.params.part}
+              title={route.params.title}
               onForget={onForget}
-              section={route.params?.section}
             />
           </Page>
         )}

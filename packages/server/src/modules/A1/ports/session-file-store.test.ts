@@ -31,13 +31,23 @@ interface Warning {
   readonly fields: Readonly<Record<string, unknown>> | undefined;
 }
 
-/** The registration's list handler over a fake store, and the lines it wrote to the debug log. */
-function lister(sessions: readonly unknown[]) {
+/** The registration's list handler over a fake store and its pins, and the lines it wrote to the debug log. */
+function lister(sessions: readonly unknown[], older: readonly { id: string }[] = [], pins = "[]") {
   const warnings: Warning[] = [];
   const context = {
     sessionFileStore: {
-      listSessions: async () => ({ sessions, nextCursor: null, running: [] }),
+      listSessions: async (args: { also?: ReadonlySet<string> }) => ({
+        sessions,
+        also: older.filter((chat) => args.also?.has(chat.id)),
+        nextCursor: null,
+        running: [],
+      }),
       onBackground: () => () => undefined,
+    },
+    sessionPinStore: {
+      list: async () => ({
+        pins: (JSON.parse(pins) as string[]).map((sessionId) => ({ sessionId, pinned: true })),
+      }),
     },
     publish: () => undefined,
     watchStreamActivity: () => () => undefined,
@@ -46,7 +56,7 @@ function lister(sessions: readonly unknown[]) {
     },
   } as unknown as A1PortContext;
   const registration = createSessionFileStoreRegistration(context);
-  const call = async (args: { withoutSubagents?: boolean } = {}) => {
+  const call = async (args: { withoutSubagents?: boolean; withPinned?: boolean } = {}) => {
     const handler = registration.handlers.listSessions;
     if (handler === undefined) throw new Error("no listSessions handler");
     return (await handler({ folder: "/w", ...args }, {
@@ -56,6 +66,7 @@ function lister(sessions: readonly unknown[]) {
       portContext: undefined,
     } as never)) as {
       sessions: { id: string; parentSession: string | null; subagents: unknown[] }[];
+      pinned?: { id: string; subagents: unknown[] }[];
       nextCursor: string | null;
     };
   };
@@ -95,6 +106,25 @@ describe("listing sessions", () => {
     const { call } = lister([internalSession("parent", { subagents: [worker] })]);
     expect((await call()).sessions[0]?.subagents).toHaveLength(1);
     expect((await call({ withoutSubagents: true })).sessions[0]?.subagents).toEqual([]);
+  });
+
+  test("the pinned chats older than the page come with it when they are asked for, also without their subagents", async () => {
+    const older = [
+      internalSession("pinned", { subagents: [{ key: "Reader" }] }),
+      internalSession("other"),
+    ];
+    const { call } = lister([internalSession("new")], older, '["pinned"]');
+    const asked = await call({ withPinned: true, withoutSubagents: true });
+    expect(asked.sessions.map((session) => session.id)).toEqual(["new"]);
+    expect(asked.pinned?.map((session) => [session.id, session.subagents])).toEqual([
+      ["pinned", []],
+    ]);
+    // An app from before it does not know the field.
+    expect(await call()).not.toHaveProperty("pinned");
+    // Pins that cannot be read do not take the list with them.
+    const damaged = await lister([internalSession("new")], older, "{").call({ withPinned: true });
+    expect(damaged.sessions.map((session) => session.id)).toEqual(["new"]);
+    expect(damaged.pinned).toEqual([]);
   });
 
   test("a chat without a parent is listed without one", async () => {

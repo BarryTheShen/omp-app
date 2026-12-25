@@ -34,7 +34,7 @@ import { SearchField } from "../SearchField";
 import { Problems, ScopeSwitch, SearchResults, Sections } from "../SettingsScreen";
 import { Sight } from "../sight";
 import { colors } from "../theme";
-import { AppScreen } from "./AppScreen";
+import { AppPartScreen, AppScreen } from "./AppScreen";
 import { RoleScreen } from "./models/RoleScreen";
 import { RolesScreen } from "./models/RolesScreen";
 import {
@@ -42,6 +42,7 @@ import {
   nameOf,
   type OpenSettings,
   openAt,
+  partPage,
   ROLES,
   type SettingsPage,
   sectionOf,
@@ -182,11 +183,7 @@ function FoundColumn({
     >
       {/* Which file a change to what is found goes to. */}
       <ScopeSwitch settings={settings} folder={folder} />
-      <SearchResults
-        settings={settings}
-        query={query}
-        onApp={(section) => onPick({ name: "SettingsApp", params: { section } })}
-      />
+      <SearchResults settings={settings} query={query} onPart={(part) => onPick(partPage(part))} />
     </ScrollView>
   );
 }
@@ -235,11 +232,13 @@ const PagesColumn = memo(function PagesColumn({
           </Pressable>
         )}
         {page.name === "SettingsApp" ? (
-          <AppScreen
+          <AppScreen client={client} onPart={(part) => upTo(index + 1, partPage(part))} />
+        ) : page.name === "SettingsPart" ? (
+          <AppPartScreen
             client={client}
             origin={origin}
+            part={page.params.part}
             onForget={onForget}
-            section={page.params.section}
           />
         ) : page.name === "SettingsTab" ? (
           <SettingsTabScreen

@@ -22,6 +22,7 @@ import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { lookChangeAsked } from "../../useThemeSync";
 import { failureWords, Line, Segments } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 const MODES = [
   { value: "system", label: "iPhone" },
@@ -71,8 +72,9 @@ function swatchOf(id: string): Swatch {
 }
 
 export function LookPart({ client }: { client: AppClient }) {
-  const [look, setLook] = useState<AppLook | null>(null);
+  const [look, setLook] = useKept<AppLook>("look");
   const [problem, setProblem] = useState<string | null>(null);
+  useReading(client, "look", look === null && problem === null);
   useEffect(() => {
     const stop = follow(client.subscribe(AppLookStore, "changed"), setLook);
     client
@@ -80,7 +82,7 @@ export function LookPart({ client }: { client: AppClient }) {
       .read({})
       .then(setLook, (failure: unknown) => setProblem(failureWords(failure)));
     return stop;
-  }, [client]);
+  }, [client, setLook]);
 
   /** Writes the look with `change`, read again once if another device changed it meanwhile. */
   const change = async (patch: Partial<AppLookValues>): Promise<void> => {

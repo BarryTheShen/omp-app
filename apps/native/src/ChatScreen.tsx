@@ -70,6 +70,7 @@ import { Composer, type Mention } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat, SLOW_FILL_WINDOW_BYTES } from "./chat";
 import { chatActions } from "./chatActions";
 import { chatCache } from "./chatCache";
+import { useChatName } from "./chatName";
 import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
 import { Glass, Icon } from "./chrome";
 import { serverOrigin } from "./connection";
@@ -114,6 +115,7 @@ import {
   readingPlaceOf,
   rowOfPlace,
 } from "./readingPlaces";
+import { SignInSoonStrip } from "./SignInSoonStrip";
 import { useScrollFrames } from "./scrollFrames";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
@@ -217,7 +219,8 @@ export interface ChatScreenProps {
   /** The chat's window (`chatPanes.ts`). */
   readonly paneKey: string;
   readonly target: ChatTarget;
-  readonly title: string;
+  /** Its name in the list; null for a chat the list does not hold. */
+  readonly listedTitle: string | null;
   /** How the link to the server is, when it is not open ("Reconnecting…"): shown in place of the name. */
   readonly status: string | null;
   /**
@@ -244,7 +247,7 @@ export const ChatScreen = memo(function ChatScreen({
   client,
   paneKey,
   target,
-  title,
+  listedTitle,
   status,
   reconnecting,
   host,
@@ -331,6 +334,7 @@ export const ChatScreen = memo(function ChatScreen({
   // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
   const keyboardRoom = useKeyboardRoom(insets.bottom, 0, undefined, sight);
   const snapshot = useChatPart(chat.store, whole, sight);
+  const title = useChatName(chat, target, listedTitle, snapshot.phase === "live");
   useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
   useEffect(
     () => chat.shown.start(() => AppState.currentState === "active" && sight.now()),
@@ -660,6 +664,7 @@ export const ChatScreen = memo(function ChatScreen({
     return () => clearTimeout(timer);
   }, [placing, hasRows]);
   useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
+  const swing = useSwingWatch(client, "chat");
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
    * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
@@ -674,11 +679,12 @@ export const ChatScreen = memo(function ChatScreen({
     if (!following.current || dragging.current) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
+    swing.put("end");
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
     });
-  }, []);
+  }, [swing]);
   pinned.current = pinEnd;
   /** Where the list is held while its rows are laid out: the place the chat was left at, or the text being read. */
   const held = useMemo(
@@ -698,11 +704,13 @@ export const ChatScreen = memo(function ChatScreen({
               measured: layout.isHeightMeasured === true,
             };
           },
-          scrollTo: (y) =>
+          scrollTo: (y) => {
+            swing.put("held");
             (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
               y,
               animated: false,
-            }),
+            });
+          },
           toEnd: pinEnd,
         },
         (off) => {
@@ -712,7 +720,7 @@ export const ChatScreen = memo(function ChatScreen({
           reading.rests();
         },
       ),
-    [client, pinEnd, reading],
+    [client, pinEnd, reading, swing],
   );
   useEffect(() => () => held.letGo(), [held]);
   /**
@@ -977,8 +985,8 @@ export const ChatScreen = memo(function ChatScreen({
     if (!front) setMenuOpen(false);
   }, [front]);
   const rowNow = () => {
-    const { rows: listed, elsewhere } = host.chats();
-    return [...listed, ...elsewhere].find((each) => each.id === chat.threadId);
+    const { rows: listed, elsewhere, older } = host.chats();
+    return [...listed, ...elsewhere, ...older].find((each) => each.id === chat.threadId);
   };
   const row = menuOpen ? rowNow() : undefined;
   const runAction = (what: string, action: () => Promise<void>) => {
@@ -1110,11 +1118,10 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
-  const watchSwing = useSwingWatch(client, "chat");
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     placeThumb(nativeEvent);
-    watchSwing(contentOffset.y);
+    swing.moved(nativeEvent);
     metrics.current = {
       offset: contentOffset.y,
       content: contentSize.height,
@@ -1395,6 +1402,13 @@ export const ChatScreen = memo(function ChatScreen({
                                         </Text>
                                       </Pressable>
                                     ) : null}
+                                    <SignInSoonStrip
+                                      chat={chat}
+                                      provider={snapshot.model?.provider}
+                                      hidden={
+                                        snapshot.requests.length > 0 || snapshot.proposal !== null
+                                      }
+                                    />
                                     <TourTarget name={tourName("message-box", front)}>
                                       <Composer
                                         client={client}

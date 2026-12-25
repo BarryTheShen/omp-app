@@ -1,6 +1,7 @@
 # A chat that stopped as its provider was signed out (the step seeds it): it says so, Sign in asks where, and the page
 # opens live over the whole screen, from the browser on the server's computer. A code typed there and Approve sign in, the
-# page goes, and the turn that stopped goes on by itself (screenshots sign-in-*).
+# page goes, and the turn that stopped goes on by itself. That sign-in lasts two days: the chat says so over its message
+# box, Sign in again asks the same way, Later puts it off, and Settings says until when (screenshots sign-in-*).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -17,7 +18,12 @@ appId: app.ompapp.native
     visible: "stand-in is signed out"
     timeout: 60000
 - takeScreenshot: sign-in-1-chat
-- tapOn: "Sign in"
+# (Asked already when a first try got this far on a swamped Mac.)
+- runFlow:
+    when:
+      notVisible: "Sign in here"
+    commands:
+      - tapOn: "Sign in"
 - extendedWaitUntil:
     visible: "Sign in here"
     timeout: 60000
@@ -31,7 +37,7 @@ appId: app.ompapp.native
 - takeScreenshot: sign-in-3-page
 # The page's own field is in front: what is typed goes there.
 - tapOn: "Type into the page"
-- inputText: "good-code"
+- inputText: "soon-code"
 - takeScreenshot: sign-in-4-typing
 - tapOn: "Type"
 - tapOn: "Hide keyboard"
@@ -47,3 +53,29 @@ appId: app.ompapp.native
     visible: "Copy reply"
     timeout: 120000
 - takeScreenshot: sign-in-6-goes-on
+- extendedWaitUntil:
+    visible: "stand-in's sign-in ends in 2 days.*"
+    timeout: 40000
+- takeScreenshot: sign-in-7-soon
+- tapOn: "Sign in again"
+- extendedWaitUntil:
+    visible: "Sign in here"
+    timeout: 60000
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Later"
+    timeout: 20000
+- tapOn: "Later"
+- extendedWaitUntil:
+    notVisible: "stand-in's sign-in ends.*"
+    timeout: 10000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Providers.*"
+    timeout: 20000
+- tapOn: "Providers.*"
+- extendedWaitUntil:
+    visible: "Signed in until .*"
+    timeout: 40000
+- takeScreenshot: sign-in-8-until

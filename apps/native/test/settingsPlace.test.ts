@@ -1,11 +1,14 @@
 /** The page of Settings that is open, as the window goes from a phone's width to columns and back. */
 import { expect, test } from "bun:test";
+import { APP_PARTS, partOf } from "../src/settings/appParts";
+import { SECTIONS } from "../src/settings/phoneSections";
 import {
   APP,
   asColumns,
   asScreens,
   lastSection,
   openAt,
+  partPage,
   ROLES,
   type Route,
   type SettingsPage,
@@ -16,6 +19,7 @@ const tab = (tabId: string, title: string): SettingsPage => ({
   name: "SettingsTab",
   params: { tabId, title },
 });
+const VOICE = partPage(partOf("voice"));
 const CHAT: Route = { key: "chat", name: "Chat" };
 const names = (routes: readonly Route[]) => routes.map(({ name }) => name);
 /** What the one screen of a wide window has open. */
@@ -31,10 +35,10 @@ test("App is open first, and after that the section that was open last", () => {
   expect(sectionOf(lastSection())).toBe("app");
   openAt([tab("tools", "Tools")]);
   expect(lastSection().pages).toEqual([tab("tools", "Tools")]);
-  // The section's own page, not the place in it a search found, nor a page further in.
+  // The section's own page, not one further in.
   openAt([ROLES]);
   expect(lastSection().pages).toEqual([tab("model", "Model")]);
-  openAt([{ name: "SettingsApp", params: { section: "voice" } }]);
+  openAt([VOICE]);
   expect(lastSection().pages).toEqual([APP]);
 });
 
@@ -61,18 +65,19 @@ test("a role's page stays open from the phone's screens to the columns and back"
   expect(openIn(asColumns(back)).pages).toEqual([tab("model", "Model"), ROLES, role]);
 });
 
-test("a place the search opened over a chat keeps its section, with the sections under it", () => {
+test("a part of the app's the search opened over a chat stays, with App and the sections under it", () => {
   const found: Route = {
     key: "app",
-    name: "SettingsApp",
-    params: { section: "voice", back: "Chat", fromDrawer: true },
+    name: VOICE.name,
+    params: { ...VOICE.params, back: "Chat", fromDrawer: true },
   };
   const columns = asColumns([CHAT, found]);
   expect(names(columns)).toEqual(["Chat", "Settings"]);
-  expect(openIn(columns).pages).toEqual([{ name: "SettingsApp", params: { section: "voice" } }]);
+  expect(openIn(columns).pages).toEqual([APP, VOICE]);
   expect(asScreens(columns).slice(1)).toMatchObject([
     { name: "Settings" },
-    { name: "SettingsApp", params: { section: "voice" } },
+    { name: "SettingsApp" },
+    { name: VOICE.name, params: VOICE.params },
   ]);
 });
 
@@ -99,4 +104,11 @@ test("pages that are not Settings', and the phone's list of sections alone, stay
   expect(asScreens(list)[2]).toMatchObject(tab("tasks", "Tasks"));
   const under = asColumns([CHAT, { key: "tab", ...tab("tasks", "Tasks") }, file]);
   expect(names(under)).toEqual(["Chat", "Settings", "File"]);
+});
+
+test("every section a search finds is on the page of a part that App lists", () => {
+  const listed = APP_PARTS.flat();
+  for (const { id } of SECTIONS) expect(listed).toContain(partOf(id));
+  expect(partOf("stay").title).toBe("Connection");
+  expect(partOf("group-tools").title).toBe("Look");
 });

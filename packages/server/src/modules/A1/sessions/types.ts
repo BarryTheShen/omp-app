@@ -141,10 +141,14 @@ export interface ListSessionsArgs {
   readonly folder?: string;
   readonly cursor?: string;
   readonly limit?: number;
+  /** Ids of chats to list with the first page however old they are (`also` of the result). */
+  readonly also?: ReadonlySet<string>;
 }
 
 export interface SessionListResult {
   readonly sessions: readonly SessionFile[];
+  /** The chats asked for by id (`ListSessionsArgs.also`) that come after this first page, in the listing's order. */
+  readonly also: readonly SessionFile[];
   readonly nextCursor: string | null;
   readonly parseWarnings: readonly ParseWarning[];
   /** On a folder's first page: the chats this server runs a turn for that have no session file yet (their ids). */

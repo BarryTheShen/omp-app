@@ -444,15 +444,14 @@ export const latestFailure = (source: RowSource, saved: EntryRows): FailureRow |
   source.working || source.stream !== null ? null : saved.lastFailure;
 
 /**
- * The rows without the notices after the chat's last failure, at `at`, that say again which provider is signed out: a
- * chat that stopped for it is told the same as it opens.
+ * The rows without the notices that say again which provider the chat's last word says is signed out: a chat that stopped
+ * for it is told the same as it opens, and stops once more after that when it is tried again.
  */
-export function saidOnce(rows: TranscriptRow[], at: number, failure: FailureRow): TranscriptRow[] {
+export function saidOnce(rows: TranscriptRow[], failure: FailureRow): TranscriptRow[] {
   const missing = signedOutOf(failure.error)?.name;
   if (missing === undefined) return rows;
   return rows.filter(
-    (row, index) =>
-      index < at || row.kind !== "notice" || signedOutOf(row.notice.text)?.name !== missing,
+    (row) => row.kind !== "notice" || signedOutOf(row.notice.text)?.name !== missing,
   );
 }
 
@@ -466,7 +465,7 @@ export function buildRows(source: RowSource): readonly TranscriptRow[] {
     ...saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row)),
     ...liveRows(source, saved),
   ];
-  return latest === null ? rows : saidOnce(rows, saved.rows.indexOf(latest), latest);
+  return latest === null ? rows : saidOnce(rows, latest);
 }
 
 type ReplyBlock = AssistantMessage["content"][number];

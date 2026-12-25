@@ -32,6 +32,7 @@ appId: app.ompapp.native
     timeout: 60000
 - tapOn: "Settings"
 - tapOn: "App"
+- tapOn: "Version and updates(, .*)?"
 - extendedWaitUntil:
     visible: "This server runs .*"
     timeout: 60000

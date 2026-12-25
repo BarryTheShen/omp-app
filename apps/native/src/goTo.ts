@@ -3,11 +3,12 @@
  * commands. "usage" gives the side panel's Usage, "dark" the settings of how the app looks.
  */
 import { PANEL_TABS, type PanelTab } from "./panelTabs";
+import { type AppPart, partOf } from "./settings/appParts";
 import { SECTIONS } from "./settings/phoneSections";
 
 export type Place =
   | { readonly to: "Dashboard" | "Settings" }
-  | { readonly to: "SettingsApp"; readonly section: string }
+  | { readonly to: "SettingsPart"; readonly part: AppPart }
   /** A tab of the side panel, which only a wide window has beside the chats. */
   | { readonly to: "panel"; readonly tab: PanelTab["id"] };
 
@@ -45,7 +46,7 @@ const PLACES: readonly NamedPlace[] = [
       label: `Settings: ${section.title}`,
       words: section.words,
       icon: "gearshape",
-      place: { to: "SettingsApp", section: section.id },
+      place: { to: "SettingsPart", part: partOf(section.id) },
     }),
   ),
 ];

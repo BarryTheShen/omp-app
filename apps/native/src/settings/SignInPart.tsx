@@ -5,6 +5,7 @@
  * through the chat on screen.
  */
 
+import { signInWarning } from "@omp-app/contracts";
 import {
   type HostDialogRequest,
   type InputDialog,
@@ -16,6 +17,8 @@ import {
 } from "@omp-app/contracts/chat-host";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
+import { useSignInEnds } from "../../../ui/src/chat/signInSoon";
+import { timeWords } from "../../../ui/src/chat/taskTime";
 import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
@@ -58,6 +61,7 @@ function Providers({ chat }: { chat: NativeChat }) {
   const [ended, setEnded] = useState<string | null>(null);
   const [busy, setBusy] = useState<LoginProvider | null>(null);
   const [changes, setChanges] = useState(0);
+  const ends = useSignInEnds(chat.client);
   const read = useCallback(
     () =>
       chat.loginProviders().then(setProviders, (failure: unknown) => {
@@ -111,6 +115,7 @@ function Providers({ chat }: { chat: NativeChat }) {
           chat={chat}
           provider={provider}
           changes={changes}
+          endsAt={ends.find((each) => each.provider === provider.id)?.endsAt}
           onAdd={busy === null ? () => login(provider) : null}
           onChanged={changed}
         />
@@ -135,12 +140,15 @@ function AccountsRow({
   chat,
   provider,
   changes,
+  endsAt,
   onAdd,
   onChanged,
 }: {
   chat: NativeChat;
   provider: LoginProvider;
   changes: number;
+  /** When its sign-in ends, when the provider says so. */
+  endsAt: number | undefined;
   onAdd: (() => void) | null;
   onChanged: () => void;
 }) {
@@ -188,12 +196,22 @@ function AccountsRow({
         { text: "Sign out", style: "destructive", onPress: () => signOut(account) },
       ],
     );
+  const soon = endsAt !== undefined && signInWarning(endsAt, Date.now()) !== null;
   return (
     <View style={kit.card} accessibilityLabel={provider.name}>
       <View style={kit.row}>
         <Text style={[kit.text, kit.grow]}>{provider.name}</Text>
-        <Button label="Add another account" disabled={onAdd === null} onPress={() => onAdd?.()} />
+        <Button
+          label={soon ? "Sign in again" : "Add another account"}
+          disabled={onAdd === null}
+          onPress={() => onAdd?.()}
+        />
       </View>
+      {endsAt === undefined ? null : (
+        <Text style={soon ? styles.soon : kit.muted}>
+          {`Signed in until ${timeWords(endsAt)}.${soon ? " Its chats stop then." : ""}`}
+        </Text>
+      )}
       {accounts === null ? null : (
         <>
           {accounts.accounts.map((account) => (
@@ -315,6 +333,7 @@ function SignInAnswer({ chat, question }: { chat: NativeChat; question: SignInQu
 }
 
 const styles = StyleSheet.create({
+  soon: { color: colors.warning, fontSize: 14, lineHeight: 20 },
   name: { color: colors.text, fontSize: 15, fontWeight: "600" },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

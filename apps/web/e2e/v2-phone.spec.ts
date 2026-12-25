@@ -863,11 +863,24 @@ realTest.describe("new UI on a phone", () => {
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("An old chat renamed", {
           timeout: 30_000,
         });
+        const title = page.getByRole("heading", { level: 1 }).getByRole("button");
+        await title.tap();
+        await page.getByRole("menuitem", { name: "Pin", exact: true }).tap();
         // Reopened after a reload, before any search: the window reads its name from the chat's file.
         await page.reload();
         await expect(page.getByRole("heading", { level: 1 })).toHaveText("An old chat renamed", {
           timeout: 60_000,
         });
+
+        // Pinned, it stays in the list however old it is: Pinned showed only those among the newest 50.
+        await page.getByRole("button", { name: "Chats", exact: true }).tap();
+        const pinned = list.getByRole("region", { name: "Pinned" });
+        await expect(pinned.getByRole("button", { name: "An old chat renamed" })).toBeVisible();
+        // The rest of the list is the newest chats still.
+        await expect(list.getByRole("button", { name: "Seeded chat 55" })).toBeVisible();
+        await expect(list.getByRole("button", { name: "Seeded chat 2", exact: true })).toHaveCount(
+          0,
+        );
         expect(realApp.problems).toEqual([]);
         await context.close();
       },

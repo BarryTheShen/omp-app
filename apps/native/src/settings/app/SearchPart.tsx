@@ -10,25 +10,31 @@ import {
   type ChatSearchTest,
   type SetChatSearchSettingsArgs,
 } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { indexWords, testWords } from "../../../../ui/src/settings/searchWords";
 import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
 import { Field, failureWords, Line } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 /** While the index is brought up to date, the part reads how far it is this often. */
 const FOLLOW_MS = 5_000;
 
 export function SearchPart({ client }: { client: AppClient }) {
-  const [state, setState] = useState<ChatSearchState | null>(null);
-  const [address, setAddress] = useState("");
-  const [model, setModel] = useState("");
+  const [state, setState] = useKept<ChatSearchState>("search");
+  const kept = useRef({
+    address: state?.settings.address ?? "",
+    model: state?.settings.model ?? "",
+  });
+  const [address, setAddress] = useState(kept.current.address);
+  const [model, setModel] = useState(kept.current.model);
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [test, setTest] = useState<ChatSearchTest | "testing" | null>(null);
+  useReading(client, "search by meaning", state === null && problem === null);
   useEffect(() => {
     let alive = true;
     client
@@ -38,8 +44,9 @@ export function SearchPart({ client }: { client: AppClient }) {
         (next) => {
           if (!alive) return;
           setState(next);
-          setAddress(next.settings.address);
-          setModel(next.settings.model);
+          // What was typed over the values kept from before stays.
+          setAddress((now) => (now === kept.current.address ? next.settings.address : now));
+          setModel((now) => (now === kept.current.model ? next.settings.model : now));
         },
         (failure: unknown) =>
           alive && setProblem(`Search by meaning could not be read: ${failureWords(failure)}`),
@@ -47,7 +54,7 @@ export function SearchPart({ client }: { client: AppClient }) {
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setState]);
   const following =
     state?.settings.enabled === true &&
     (state.status.indexing || state.status.indexed < state.status.chats);
@@ -67,7 +74,7 @@ export function SearchPart({ client }: { client: AppClient }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [client, following]);
+  }, [client, following, setState]);
 
   const save = (change: SetChatSearchSettingsArgs, failed: string): void => {
     setSaving(true);
@@ -100,7 +107,11 @@ export function SearchPart({ client }: { client: AppClient }) {
     (address.trim() !== settings.address || model.trim() !== settings.model || key !== "");
   return (
     <Section title="Search by meaning">
-      {settings === undefined || state === null ? null : (
+      {settings === undefined || state === null ? (
+        problem === null ? (
+          <Text style={kit.muted}>Reading…</Text>
+        ) : null
+      ) : (
         <View style={{ gap: 10 }}>
           <Line
             title="Search chats by meaning"

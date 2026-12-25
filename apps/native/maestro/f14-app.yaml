@@ -1,5 +1,6 @@
-# Settings → App: the server's omp-app and its updates, quick prompts kept on the phone, the omp the chats run on, the
-# paired devices with a one-time code for a new one, and the debug log.
+# Settings → App, a short list: the server's omp-app and its updates, quick prompts kept on the phone, the omp the chats
+# run on, the paired devices with a one-time code for a new one, notifications through Bark, and the debug log, each on
+# a page of its own.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -10,48 +11,43 @@ appId: app.ompapp.native
 - tapOn: "Chats"
 - tapOn: "Settings"
 - tapOn: "App"
+- tapOn: "Version and updates(, .*)?"
 - extendedWaitUntil:
     visible: "This server runs .*"
     timeout: 20000
 - takeScreenshot: f14-app
-# The box itself, at a slow swipe: a fast one carried the page past the short section.
-- scrollUntilVisible:
-    element:
-      id: "quick-prompts"
-    direction: DOWN
-    speed: 40
-    visibilityPercentage: 50
-    timeout: 60000
+- tapOn: "App"
+- tapOn: "Quick prompts"
 - tapOn:
     id: "quick-prompts"
 - inputText: "\nRun the tests"
-# A drag puts the keyboard away: where the page stood a little lower, Save was under it and the tap hit a key.
+# A drag puts the keyboard away: where Save was under it, the tap hit a key.
 - swipe:
-    start: 50%, 40%
-    end: 50%, 32%
+    start: 97%, 40%
+    end: 97%, 32%
     duration: 500
 - tapOn: "Save quick prompts"
-# A drag from under the box: one from the middle of the screen, where scrollUntilVisible's start, moves the box's own text.
-- swipe:
-    start: 50%, 88%
-    end: 50%, 30%
-    duration: 600
-- scrollUntilVisible:
-    element: "Your chats run on omp .*|This server found no omp to run."
-    direction: DOWN
-    timeout: 60000
-- scrollUntilVisible:
-    element: "Pair a new device"
-    direction: DOWN
+- tapOn: "App"
+- tapOn: "omp"
+- extendedWaitUntil:
+    visible: "Your chats run on omp .*|This server found no omp to run."
+    timeout: 20000
+- tapOn: "App"
+- tapOn: "Devices"
+- extendedWaitUntil:
+    visible: "Pair a new device"
+    timeout: 20000
 - tapOn: "Pair a new device"
 - extendedWaitUntil:
     visible: "On the new device, open .*"
     timeout: 20000
 - takeScreenshot: f14-devices
+- tapOn: "App"
 # Notifications through Bark: set (the key goes to the server, never shown again), then removed.
-- scrollUntilVisible:
-    element: "Save Bark"
-    direction: DOWN
+- tapOn: "Notifications"
+- extendedWaitUntil:
+    visible: "Save Bark"
+    timeout: 20000
 - tapOn:
     id: "bark-device-key"
 - inputText: "AbCdEfGh12"
@@ -66,7 +62,9 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Notifications no longer go to Bark."
     timeout: 20000
-- scrollUntilVisible:
-    element: "Share debug log"
-    direction: DOWN
+- tapOn: "App"
+- tapOn: "Debug log"
+- extendedWaitUntil:
+    visible: "Share debug log"
+    timeout: 10000
 - takeScreenshot: f14-debug

@@ -1,5 +1,5 @@
-# The server's update (1/3), with a made-up release (sim-check.ts): Settings → App offers it, and shows the download with
-# its share; the banner under the top bar tells the same on the settings' list; then the install.
+# The server's update (1/3), with a made-up release (sim-check.ts): Settings → App says it is out, its page offers it and
+# shows the download with its share; the banner under the top bar tells the same on App's list; then the install.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -10,6 +10,11 @@ appId: app.ompapp.native
 - tapOn: "Chats"
 - tapOn: "Settings"
 - tapOn: "App"
+- extendedWaitUntil:
+    visible: "Version and updates, 0.4.1 is out"
+    timeout: 20000
+- takeScreenshot: f14-server-list
+- tapOn: "Version and updates, 0.4.1 is out"
 - extendedWaitUntil:
     visible: "omp-app 0.4.1 is out.*"
     timeout: 20000
@@ -29,7 +34,11 @@ appId: app.ompapp.native
     timeout: 10000
 - assertVisible: "Downloading omp-app 0.4.1 .*%.*"
 - takeScreenshot: f14-server-banner
-- tapOn: "App"
+- tapOn: "Version and updates(, .*)?"
+# On the page, not only under its banner: what the last part looks for is there.
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
 - extendedWaitUntil:
     visible: "Installing omp-app 0.4.1: .*"
     timeout: 150000

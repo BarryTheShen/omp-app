@@ -21,16 +21,19 @@ import { relTime } from "../../../../ui/src/vendor/collab-web/lib/format";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
 import { failureWords } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 const day = (at: string): string =>
   new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 export function DevicesPart({ client }: { client: AppClient }) {
-  const [overview, setOverview] = useState<DeviceOverview | null>(null);
+  const [overview, setOverview] = useKept<DeviceOverview>("devices");
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [code, setCode] = useState<PairingCode | null>(null);
   const runs = useDeviceRuns(client);
+  const reading = overview === null && !older && problem === null;
+  useReading(client, "devices", reading);
   useEffect(() => {
     let alive = true;
     let stop: (() => void) | undefined;
@@ -63,7 +66,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
       alive = false;
       stop?.();
     };
-  }, [client]);
+  }, [client, setOverview]);
   const act = (run: () => Promise<DeviceOverview>): void => {
     setProblem(null);
     run().then(setOverview, (failure: unknown) => setProblem(failureWords(failure)));
@@ -107,7 +110,11 @@ export function DevicesPart({ client }: { client: AppClient }) {
       </Text>
       {older ? (
         <Text style={kit.muted}>This app server cannot pair devices yet; it needs an update.</Text>
-      ) : overview === null ? null : (
+      ) : overview === null ? (
+        reading ? (
+          <Text style={kit.muted}>Reading…</Text>
+        ) : null
+      ) : (
         <View style={{ gap: 8 }}>
           {overview.requests.map((request) => (
             <View key={request.id} style={kit.card}>

@@ -1,5 +1,5 @@
-# Settings on the iPad: the sections at the left stay, the chosen one's page is at the right. App first; Model, its roles
-# and back; the search shows what it finds in the page's place; upright, the side panel makes room for both columns.
+# Settings on the iPad: the sections at the left stay, the chosen one's page is at the right. App first, one of its parts
+# and back; Model, its roles and back; the search shows what it finds in the page's place; upright, the side panel makes room for both columns.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -13,15 +13,25 @@ appId: app.ompapp.native
     visible: "Appearance(, .*)?"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "This server runs .*"
+    visible: "Version and updates(, .*)?"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-settings-app
+- tapOn: "Version and updates(, .*)?"
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-settings-part
+- tapOn: "Back to App"
+- extendedWaitUntil:
+    visible: "What's new"
+    timeout: 10000
 - tapOn: "Model(, .*)?"
 - extendedWaitUntil:
     visible: "Roles and models"
     timeout: 20000
-- assertNotVisible: "This server runs .*"
+- assertNotVisible: "What's new"
 - tapOn: "Roles and models"
 - extendedWaitUntil:
     visible: "Back to Model"
@@ -57,7 +67,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Agent Reactions"
     timeout: 10000
-# A section of App that was found opens App at it, and empties the search.
+# A part of App that was found opens, one page in, and empties the search.
 - inputText: "debug"
 - extendedWaitUntil:
     visible: "Debug log"

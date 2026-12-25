@@ -14,9 +14,11 @@ import { ServerUpdateLine } from "../../ServerUpdateLine";
 import { serverUpdateOf, useServerUpdate } from "../../serverUpdate";
 import { Section } from "../../UsageTab";
 import { Command, dayOf, failureWords, timeOf } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 export function VersionPart({ client }: { client: AppClient }) {
-  const [server, setServer] = useState<string | null>(null);
+  const [server, setServer] = useKept<string>("version");
+  useReading(client, "app version", server === null);
   const { updates, step } = useServerUpdate(client);
   const [busy, setBusy] = useState(false);
   const [looking, setLooking] = useState(false);
@@ -41,7 +43,7 @@ export function VersionPart({ client }: { client: AppClient }) {
     return () => {
       alive = false;
     };
-  }, [client, back]);
+  }, [client, back, setServer]);
   const onScreen = useIsFocused();
   useEffect(() => (onScreen ? update.shownInSettings() : undefined), [onScreen, update]);
 
@@ -87,7 +89,7 @@ export function VersionPart({ client }: { client: AppClient }) {
   return (
     <Section title="omp-app">
       <Text style={kit.text}>
-        {server === null ? " " : `This server runs ${versionWords(server)}.`}
+        {server === null ? "Reading…" : `This server runs ${versionWords(server)}.`}
       </Text>
       {updates === null ? null : (
         <View style={{ gap: 8 }}>

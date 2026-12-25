@@ -6,10 +6,11 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FigureDom from "./FigureDom";
 import { type FigureReport, figureId, figureRoom, hearFigure } from "./figureHeights";
+import { useLookPrefs } from "./lookPrefs";
 import { useRowsWidth } from "./panePlace";
 import type { ReplyPart } from "./replyParts";
 import { widgetTouch } from "./sideSwipeScroll";
-import { webLook } from "./theme";
+import { webLookOf } from "./styleLook";
 
 /** The key of the list's row a figure is drawn in. */
 export const RowKeyContext = createContext("");
@@ -31,6 +32,7 @@ export function FigureView({
   part: Extract<ReplyPart, { kind: "figure" | "chart" }>;
   streaming: boolean;
 }) {
+  const { style } = useLookPrefs();
   const width = Math.max(200, useRowsWidth() - 32);
   const figure = figureId(part, width);
   // The list lays out again in the same frame.
@@ -72,7 +74,7 @@ export function FigureView({
       <FigureDom
         {...(part.kind === "chart" ? { chart: part.chart } : { fence: part.fence })}
         streaming={streaming}
-        look={webLook()}
+        look={webLookOf(style)}
         figure={figure}
         onHeight={async (report) => {
           if (!hearFigure(report, shownFigure.current)) return;

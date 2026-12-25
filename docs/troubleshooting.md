@@ -14,7 +14,7 @@ The first sentence is the app's reason. It is one of "omp was not found.", "omp 
 
 In a new chat with no model at all, the chat opens; a message you send is answered with "No model is set up yet. Sign in to a provider under Settings → Providers → Sign-in (or set an API key there), choose a model in the message box, then send the message again."
 
-A chat whose provider is signed out opens too, on its own model, and says "Claude is signed out" with **Sign in** and **Switch model**. A message you send meanwhile is answered with the same.
+A chat whose provider is signed out opens too, on its own model, and says "Claude is signed out" with **Sign in** and **Switch model**. A message you send meanwhile is answered with the same. Sign in from any one of them, and every chat that stopped for it goes on by itself some seconds later; one you stopped yourself does not. A sign-in to Claude ends about a month after it was made, however much you use it: the app says so three days before, in its chats and in a notification, and **Sign in again** there keeps them from stopping.
 
 In a chat that cannot open, the page says "Could not open this chat:" and one of these:
 

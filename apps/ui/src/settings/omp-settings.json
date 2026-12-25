@@ -4,7 +4,7 @@
     {
       "id": "appearance",
       "label": "Appearance",
-      "lead": "Theme, composer, status line and how the transcript renders.",
+      "lead": "What replies may show and how pictures reach the model. The app's own look is on the App page.",
       "groups": ["Theme", "Composer", "Status Line", "Display", "Images"]
     },
     {
@@ -24,7 +24,7 @@
     {
       "id": "interaction",
       "label": "Interaction",
-      "lead": "Input, approvals, notifications, speech and what happens at startup.",
+      "lead": "Input, approvals, notifications, speech and sharing.",
       "groups": [
         "Input",
         "Approvals",
@@ -3346,7 +3346,8 @@
           "label": "SmolLM",
           "description": "Small on-device language model blended with N-gram (downloads weights on first use)"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "composer.predictions",
@@ -3550,7 +3551,8 @@
           "value": "canary",
           "label": "Canary"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "marketplace.autoUpdate",
@@ -3577,7 +3579,8 @@
           "label": "Auto",
           "description": "Check on startup and auto-install updates"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "startup.changelogMode",
@@ -4092,7 +4095,8 @@
       "type": "string",
       "label": "Stream Server",
       "description": "Live stream server used by `omp stream` (https://host[:port]); viewers watch at <base>/<your Stencil username>",
-      "default": "https://live.omp.sh"
+      "default": "https://live.omp.sh",
+      "terminalOnly": true
     },
     {
       "key": "stream.redactPatterns",
@@ -4101,7 +4105,8 @@
       "type": "array",
       "label": "Extra Redaction Patterns",
       "description": "Additional regular expressions redacted from every streamed row, on top of env/secrets.yml values and built-in credential shapes",
-      "default": []
+      "default": [],
+      "terminalOnly": true
     },
     {
       "key": "workspace.additionalDirectories",
@@ -4922,22 +4927,22 @@
       "choices": [
         {
           "value": "always",
-          "label": "always",
+          "label": "Always",
           "description": "Interrupt on prose and tool streams"
         },
         {
           "value": "prose-only",
-          "label": "prose-only",
+          "label": "Prose only",
           "description": "Interrupt only on reply/thinking matches"
         },
         {
           "value": "tool-only",
-          "label": "tool-only",
+          "label": "Tool only",
           "description": "Interrupt only on tool-call argument matches"
         },
         {
           "value": "never",
-          "label": "never",
+          "label": "Never",
           "description": "Never interrupt; inject warning after completion"
         }
       ]

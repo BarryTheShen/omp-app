@@ -4,7 +4,7 @@
  * overrides); a style the phone does not know is drawn as Tern.
  */
 import type { TextStyle, ViewStyle } from "react-native";
-import { colors } from "./theme";
+import { colors, webLook } from "./theme";
 
 export interface StyleLook {
   /** A step card (`.tv-card`) and its head (`.tv-head`). */
@@ -139,4 +139,41 @@ const LOOKS: Readonly<Record<string, StyleLook>> = {
 
 export function styleLook(style: string): StyleLook {
   return LOOKS[style] ?? (LOOKS.tern as StyleLook);
+}
+
+/** How round a style's corners are: a chip's, a control's and a card's (`--r-chip`, `--r-ctl`, `--r-card` on the web). */
+export const CORNERS = {
+  tern: [6, 8, 12],
+  paper: [8, 10, 14],
+  console: [4, 5, 6],
+  blocks: [2, 3, 3],
+  glass: [999, 14, 18],
+  roomy: [10, 12, 14],
+} as const satisfies Readonly<Record<string, readonly [number, number, number]>>;
+
+const webLooks = new Map<string, Readonly<Record<string, string>>>();
+
+/**
+ * What a web view in a chat (a figure, an opened step) draws with: the theme's colours, the phone's faces and the
+ * style's corners. Without the faces its code stood in the words' own; without the corners its frames had none.
+ */
+export function webLookOf(style: string): Readonly<Record<string, string>> {
+  const kept = webLooks.get(style);
+  if (kept !== undefined) return kept;
+  const [chip, control, card] = CORNERS[style as keyof typeof CORNERS] ?? CORNERS.tern;
+  const look = {
+    ...webLook(),
+    "--sans": "-apple-system, system-ui, sans-serif",
+    "--font-ui": "-apple-system, system-ui, sans-serif",
+    "--mono": "ui-monospace, Menlo, monospace",
+    "--font-mono": "ui-monospace, Menlo, monospace",
+    "--r-chip": `${chip}px`,
+    "--r-ctl": `${control}px`,
+    "--r-card": `${card}px`,
+    "--radius-sm": `${chip}px`,
+    "--radius": `${control}px`,
+    "--radius-lg": `${card}px`,
+  };
+  webLooks.set(style, look);
+  return look;
 }

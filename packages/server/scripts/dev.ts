@@ -10,6 +10,7 @@ import {
   FolderPath,
   RunningChatsPort,
   SessionFilePath,
+  SIGN_INS_SECTION,
   streamKey,
   ThreadId,
   WORK_THREAD_ETAS_SECTION,
@@ -61,7 +62,12 @@ import {
   listProcesses,
   startStatsSampler,
 } from "../src/logging";
-import { createProviderAccountStore } from "../src/modules/A1/accounts";
+import {
+  createProviderAccountStore,
+  lastSignIn,
+  readSignInEnds,
+  SignInReminders,
+} from "../src/modules/A1/accounts";
 import { AppLookStoreService } from "../src/modules/A1/app-look";
 import { AttachmentStoreService } from "../src/modules/A1/attachments";
 import { BackgroundJobStopStoreService } from "../src/modules/A1/background-jobs";
@@ -617,6 +623,10 @@ export async function createCompositionServer(
     resting,
     links,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
+    signInResume: {
+      file: join(appDataDir, "sign-in-resume.json"),
+      signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
+    },
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
       status: join(appDataDir, "omp-update.json"),
@@ -1064,6 +1074,14 @@ export async function createCompositionServer(
         watch: (_threadId, changed) => sharedThreads.subscribe(changed),
       },
       {
+        // When the providers' sign-ins end, for the chats on them and Settings. omp's file is read again now and then:
+        // a sign-in in one chat takes the warning out of all the others.
+        name: SIGN_INS_SECTION,
+        scope: "threads",
+        read: async () => readSignInEnds(providerAccountStore.dbPath),
+        everyMs: 15_000,
+      },
+      {
         name: "jobs",
         scope: "chat",
         read: async (threadId) =>
@@ -1319,6 +1337,16 @@ export async function createCompositionServer(
       .send({ ...backMessage(workThreadStore, back), path: "/", tag: "questions-back" })
       .catch((error: unknown) => logger.warn("push.back_failed", { message: String(error) }));
   });
+  // Pushed too: a provider's sign-in that ends in three days, and in one.
+  const signInReminders = await SignInReminders.open({
+    file: join(appDataDir, "sign-ins.json"),
+    read: () => readSignInEnds(providerAccountStore.dbPath),
+    send: async (message) => {
+      const { sent, failed } = await push.send(message);
+      if (sent === 0 && failed > 0) throw new Error("no device was reached");
+    },
+  });
+  signInReminders.start((error) => logger.warn("push.sign_in_failed", { message: String(error) }));
   // Pushed: a chat that starts waiting for you, or a turn that ends, while no page shows that chat.
   watchForPush({
     send: (message) => push.send(message),
@@ -1488,6 +1516,7 @@ export async function createCompositionServer(
           threadEtas.close();
           sharedThreads.close();
           putAway.close();
+          signInReminders.stop();
           workThreads.stop();
           await workThreadStore.settled();
           siyuanCopy.stop();
