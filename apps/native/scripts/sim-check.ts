@@ -24,7 +24,7 @@ const APP_UPDATES = join(ROOT, "packages/server/src/ports/A0/app-updates.ts");
 const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
 const STAND_IN = join(ROOT, "packages/server/test/fake-provider/stand-in-sign-in.ts");
 /** The build Mac's Chrome, for the app's own browser: only the sign-in's check starts it. */
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const CHROME = process.env.SIM_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
   console.error("usage: sim-check.ts <simulator udid> <output folder>");

@@ -399,11 +399,11 @@ jobs:
         if: ${{ !cancelled() && env.SIM_UDID != '' && matrix.part == 3 }}
         run: |
           set -uo pipefail
-          (cd apps/web && bunx playwright install chromium-headless-shell 2>&1 | tail -2)
-          SHELL_CHROME=$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/*/* | grep -E '/(chrome-)?headless[-_]shell$' | head -1)
-          echo "shell: $SHELL_CHROME"; export SHELL_CHROME
-          sysctl -n vm.loadavg; system_profiler SPDisplaysDataType 2>/dev/null | grep -iE 'resolution|online|display' | head
-          pmset -g assertions | grep -i display | head -5
+          (cd apps/web && bun x playwright install chromium-headless-shell 2>&1 | tail -2) || true
+          SHELL_CHROME=$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/*/* | grep -E '/(chrome-)?headless[-_]shell$' | head -1) || true
+          echo "shell: $SHELL_CHROME"; export SHELL_CHROME; echo "SIM_CHROME=$SHELL_CHROME" >>"$GITHUB_ENV"
+          sysctl -n vm.loadavg; system_profiler SPDisplaysDataType 2>/dev/null | grep -iE 'resolution|online|display' | head || true
+          pmset -g assertions | grep -i display | head -5 || true
           WAYS="as now|disable-gpu|no vsync|headless shell" bun zz/mac.ts
           sysctl -n vm.loadavg
 
@@ -419,10 +419,10 @@ jobs:
         run: |
           set -uo pipefail
           true
-          SHELL_CHROME=$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/*/* | grep -E '/(chrome-)?headless[-_]shell$' | head -1)
-          echo "shell: $SHELL_CHROME"; export SHELL_CHROME
-          sysctl -n vm.loadavg; system_profiler SPDisplaysDataType 2>/dev/null | grep -iE 'resolution|online|display' | head
-          pmset -g assertions | grep -i display | head -5
+          SHELL_CHROME=$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/*/* | grep -E '/(chrome-)?headless[-_]shell$' | head -1) || true
+          echo "shell: $SHELL_CHROME"; export SHELL_CHROME; echo "SIM_CHROME=$SHELL_CHROME" >>"$GITHUB_ENV"
+          sysctl -n vm.loadavg; system_profiler SPDisplaysDataType 2>/dev/null | grep -iE 'resolution|online|display' | head || true
+          pmset -g assertions | grep -i display | head -5 || true
           WAYS="as now|disable-gpu|no vsync|headless shell" bun zz/mac.ts
           sysctl -n vm.loadavg
 
