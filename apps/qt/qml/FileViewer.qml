@@ -147,22 +147,29 @@ Rectangle {
     }
 
     function setMine(text) {
+        // As it is in the editor already, read again after a save: what can be undone and the cursor stay.
+        if (text === mine) return
         mine = text
-        if (editor.filled) fillEditor(text)
+        if (editor.filled) fillEditor(text, editor.below())
     }
     /** The editor holds the text only while it is edited: it lays out every line of it, seen or not. */
-    onEditingChanged: if (!editing && editor.filled) fillEditor("")
+    onEditingChanged: if (!editing && editor.filled) fillEditor("", 0)
     // Its colours are chosen while it is empty: chosen over words that are in, Qt lays the whole text out again for each
-    // line it colours, and 5,000 lines held the window for 5 s and more.
-    function fillEditor(text) {
+    // line it colours, and 5,000 lines held the window for 5 s and more. A long text goes in part by part: the first
+    // lines at once, up to the `least`-th character (what is on the screen, and the cursor), the others between frames.
+    function fillEditor(text, least) {
         const language = editing && file !== null ? Tools.syntaxName(Tools.languageFromPath(file.path)) : ""
         editor.filling = true
         if (language !== editor.language || Theme.dark !== editor.dark) editor.text = ""
         editor.language = language
         editor.dark = Theme.dark
-        editor.text = text
+        editor.numbers = ""
+        editor.whole = text
+        editor.put = editor.partEnd(text, 0, least)
+        editor.text = text.slice(0, editor.put)
         editor.filled = editing
         editor.filling = false
+        Pace.addText(editor.textDocument, "", editor.put === text.length)
     }
     // Another theme: a short text keeps what can be undone; a long one is put in again, where it was.
     Connections {
@@ -174,7 +181,7 @@ Rectangle {
             }
             const list = readScroll.contentItem
             const [top, cursor] = [list.contentY, editor.cursorPosition]
-            viewer.fillEditor(viewer.mine)
+            viewer.fillEditor(viewer.mine, Math.max(cursor, editor.below()))
             editor.cursorPosition = cursor
             Pace.settle(readScroll)
             list.contentY = top
@@ -659,7 +666,7 @@ Rectangle {
             onVisibleChanged: {
                 if (!visible || editor.filled) return
                 Pace.settle(parent)
-                viewer.fillEditor(viewer.mine)
+                viewer.fillEditor(viewer.mine, 0)
             }
             clip: true
             RowLayout {
@@ -685,6 +692,8 @@ Rectangle {
                     property string numbers: ""
                     property int had: 0
                     function count() {
+                        // Of the first part at once, then of all of it.
+                        if (comes && numbers !== "") return
                         if (viewer.wrap && viewer.showsSource && viewer.editing && width > 0) numbers = Pace.numbers(textDocument)
                     }
                     onLineCountChanged: Qt.callLater(count)
@@ -715,11 +724,49 @@ Rectangle {
                     /** Its text is being put in, not typed (it is the file's then, its line ends too). */
                     property bool filling: false
                     property bool filled: false
+                    /** What it is filled with, and how much of that is in. What is typed before all of it is waits (`Pace.addText`). */
+                    property string whole: ""
+                    property int put: 0
+                    readonly property bool comes: put < whole.length
+                    /** Where the part of `text` that goes in next ends, from `start` on: with a line, after `least` and 300 lines. */
+                    function partEnd(text, start, least) {
+                        let end = start
+                        for (let line = 0; line < 300 || end <= least; line++) {
+                            end = text.indexOf("\n", end) + 1
+                            if (end === 0) return text.length
+                        }
+                        return end
+                    }
+                    /** The last character on the screen. */
+                    function below() {
+                        const list = readScroll.contentItem
+                        return positionAt(width, list.contentY + list.height)
+                    }
+                    Timer {
+                        interval: 1
+                        repeat: true
+                        running: editor.comes
+                        onTriggered: {
+                            const text = editor.whole
+                            const start = editor.put
+                            const end = editor.partEnd(text, start, 0)
+                            editor.filling = true
+                            Pace.addText(editor.textDocument, text.slice(start, end), false)
+                            editor.filling = false
+                            editor.put = end
+                            if (editor.comes) return
+                            editor.whole = ""
+                            editor.put = 0
+                            Qt.callLater(editor.count)
+                            Pace.addText(editor.textDocument, "", true)
+                        }
+                    }
                     /** What its colours are for (`fillEditor`). */
                     property string language: ""
                     property bool dark: true
                     onTextChanged: {
-                        if (!filling) viewer.mine = text
+                        // Pasted or dropped with the mouse before all of it was in: the rest belongs to it.
+                        if (!filling) viewer.mine = comes ? text + whole.slice(put) : text
                         // More than a key: as many lines may break at other places.
                         if (Math.abs(length - had) > 1) Qt.callLater(count)
                         had = length
@@ -731,6 +778,8 @@ Rectangle {
                         }
                     }
                     SyntaxHighlighter {
+                        id: colours
+                        Component.onCompleted: Pace.holdColours(colours)
                         textEdit: editor
                         definition: editor.language
                         theme: Repository.defaultTheme(editor.dark ? Repository.DarkTheme : Repository.LightTheme)

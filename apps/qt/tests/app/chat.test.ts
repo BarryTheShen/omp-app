@@ -135,7 +135,9 @@ for (const [words, shown] of [
 check("over wide code the wheel moves the chat, and Shift with it the code", async ({ app }) => {
   await app.newChat();
   await app.say("stream_long_code");
-  await app.one({ kind: "TextEdit", in: await app.transcript() }, 30_000);
+  // The reply's last line: the button says "Send" too while the message is only on its way, and the code typed next went
+  // up with the reply still coming.
+  await app.one({ kind: "TextEdit", text: /value47: number/ }, 30_000);
   await app.one({ id: "send-button", name: "Send" }, 30_000);
   await app.press(await app.box());
   app.type("```");

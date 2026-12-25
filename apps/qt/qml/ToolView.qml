@@ -270,6 +270,8 @@ ColumnLayout {
                         font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                         selectionColor: Theme.accentFill
                         SyntaxHighlighter {
+                            id: colours
+                            Component.onCompleted: Pace.holdColours(colours)
                             textEdit: outText
                             definition: Tools.syntaxName(out.block.lang)
                             theme: Repository.defaultTheme(Theme.dark ? Repository.DarkTheme : Repository.LightTheme)

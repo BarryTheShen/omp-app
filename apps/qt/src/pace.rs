@@ -20,6 +20,16 @@ pub mod ffi {
         /// Has every layout in `item` take its size at once.
         unsafe fn settle_sizes(item: *mut QObject);
 
+        /// Loads a font file of the app's (`qml/fonts`, without its ending), once; no text is told.
+        fn add_face(file: &QString);
+
+        /// Puts `more` at the end of `text` (a `TextEdit`'s `textDocument`), as no change that can be undone. What is typed
+        /// before `all` of it is in waits, and comes then.
+        unsafe fn add_text(text: *mut QObject, more: &QString, all: bool);
+
+        /// Has a `SyntaxHighlighter` let go of the lines that leave its text.
+        unsafe fn hold_colours(colours: *mut QObject);
+
         /// Each line's number in `text` (a `TextEdit`'s `textDocument`), as many lines down as its words take.
         unsafe fn line_numbers(text: *const QObject) -> QString;
 
@@ -53,6 +63,28 @@ pub mod ffi {
         #[qinvokable]
         unsafe fn settle(self: &Pace, item: *mut QObject);
 
+        /// The look shown last on this computer (`omp_core::kept::shown_look`), as JSON; empty for none. `Theme` begins with it.
+        #[qinvokable]
+        #[cxx_name = "keptLook"]
+        fn kept_look(self: &Pace) -> QString;
+
+        /// Loads a font file of the app's (`qml/fonts`, without its ending), once. A `FontLoader` has every text of the app laid
+        /// out again with each file.
+        #[qinvokable]
+        #[cxx_name = "addFace"]
+        fn add_face_of(self: &Pace, file: &QString);
+
+        /// Puts more words at the end of a text (`text`: its `textDocument`), as no change that can be undone. What is typed
+        /// before `all` of them are in waits, and comes then.
+        #[qinvokable]
+        #[cxx_name = "addText"]
+        unsafe fn add_text_to(self: &Pace, text: *mut QObject, more: &QString, all: bool);
+
+        /// Has a `SyntaxHighlighter` let go of the lines that leave its text, as each one that is made has to.
+        #[qinvokable]
+        #[cxx_name = "holdColours"]
+        unsafe fn hold_colours_of(self: &Pace, colours: *mut QObject);
+
         /// The numbers beside a text's lines (`text`: its `textDocument`), with an empty line for each further one a long line
         /// goes on in. Read from its layout: asked for each line's place, Qt sets every line once more.
         #[qinvokable]
@@ -64,6 +96,10 @@ pub mod ffi {
 pub struct PaceRust;
 
 impl ffi::Pace {
+    pub fn add_face_of(&self, file: &cxx_qt_lib::QString) {
+        ffi::add_face(file)
+    }
+
     /// # Safety
     /// `item` is an object QML holds during the call, or null.
     pub unsafe fn build(&self, item: *mut cxx_qt::QObject, ms: i32) {
@@ -80,6 +116,23 @@ impl ffi::Pace {
     /// As for `build`.
     pub unsafe fn settle(&self, item: *mut cxx_qt::QObject) {
         unsafe { ffi::settle_sizes(item) }
+    }
+
+    pub fn kept_look(&self) -> cxx_qt_lib::QString {
+        let look = omp_core::kept::state_file(omp_core::kept::LOOK).and_then(|path| omp_core::kept::shown_look(&path));
+        cxx_qt_lib::QString::from(look.map(|look| look.to_string()).unwrap_or_default().as_str())
+    }
+
+    /// # Safety
+    /// As for `build`.
+    pub unsafe fn hold_colours_of(&self, colours: *mut cxx_qt::QObject) {
+        unsafe { ffi::hold_colours(colours) }
+    }
+
+    /// # Safety
+    /// As for `build`.
+    pub unsafe fn add_text_to(&self, text: *mut cxx_qt::QObject, more: &cxx_qt_lib::QString, all: bool) {
+        unsafe { ffi::add_text(text, more, all) }
     }
 
     /// # Safety

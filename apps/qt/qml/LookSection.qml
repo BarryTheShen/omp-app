@@ -9,13 +9,6 @@ import "look.mjs" as Look
 // style. The themes (`ThemesSection`) and tool calls (`GroupToolsSection`) come after it.
 LookPart {
     id: lookSection
-    // Each style's card is in its own faces: one file at a time, as all of them held the window still for 0.2 s.
-    Timer {
-        interval: 1
-        repeat: true
-        running: Theme.moreFaces < Theme.facesOfStyles
-        onTriggered: Theme.moreFaces += 1
-    }
     /** Why the server did not take the last change; the look it keeps shows again. */
     property string problem: ""
     Connections {
@@ -99,7 +92,7 @@ LookPart {
                 id: styleCard
                 required property var modelData
                 readonly property bool chosen: modelData.id === lookSection.styleId
-                readonly property string sansFace: modelData.id === "tern" ? Theme.geist.family : modelData.id === "roomy" ? Theme.systemSans : Theme.inter.family
+                readonly property string sansFace: modelData.id === "tern" ? Theme.face("geist", "Geist") : modelData.id === "roomy" ? Theme.systemSans : Theme.face("inter", Theme.interFace)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -124,7 +117,7 @@ LookPart {
                         text: styleCard.modelData.words
                         color: Theme.t3
                         font.pixelSize: Theme.small
-                        font.family: styleCard.modelData.id === "paper" ? Theme.sourceSerif.family : styleCard.sansFace
+                        font.family: styleCard.modelData.id === "paper" ? Theme.face("source-serif-4", Theme.serifFace) : styleCard.sansFace
                         wrapMode: Text.Wrap
                     }
                 }

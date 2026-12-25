@@ -143,8 +143,11 @@ export class Desktop {
   /** When it was last started (`Date.now()`). */
   began = 0;
 
+  /** What stood in the window as it first answered, about its first frame (`start`'s `first`). */
+  first: Item[] = [];
+
   /** Starts it (again, after `quit`) with the settings and keys it had; `settled: false` gives it back while it still draws. */
-  async start({ settled = true } = {}): Promise<void> {
+  async start({ settled = true, first = false } = {}): Promise<void> {
     const socket = join(this.root, "robot");
     const home = join(this.root, "home");
     const log = openSync(join(this.root, "app.log"), "a");
@@ -170,6 +173,7 @@ export class Desktop {
       stdio: ["ignore", log, log],
     });
     this.#robot = await until("the app's window", () => this.#reach(socket), 30_000);
+    if (first) this.first = await this.see();
     const window = await until("the app's window", () => {
       const pid = String(this.#app?.pid);
       const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", "omp app"];

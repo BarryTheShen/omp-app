@@ -15,6 +15,12 @@ function guide(): string {
   return `[${"Go to the far part. ".repeat(12)}](#the-far-part)\n\n${words(1)}\n\n## The far part\n\n${words(121)}\n`;
 }
 
+const source = (lines: number): string =>
+  Array.from(
+    { length: lines },
+    (_, at) => `const word${at} = picture(${at}, "words"); // ${at}\n`,
+  ).join("");
+
 /** The Files panel and its viewer, as the web's `v2-files.spec.ts` checks them. */
 const check = world({
   size: [1600, 900],
@@ -26,10 +32,9 @@ const check = world({
       "long.txt": `${Array.from({ length: 4_000 }, (_, at) => `line ${at + 1}`).join("\n")}\n`,
       "drop.txt": "to be dropped\n",
       "guide.md": guide(),
-      "source.ts": Array.from(
-        { length: 3_000 },
-        (_, at) => `const word${at} = picture(${at}, "words"); // ${at}\n`,
-      ).join(""),
+      "source.ts": source(3_000),
+      "typed.ts": source(5_000),
+      "rows.json": `[\n${Array.from({ length: 6_000 }, (_, id) => `  {\n    "id": ${id},\n    "name": "row ${id}"\n  }`).join(",\n")}\n]\n`,
     },
   },
 });
@@ -69,7 +74,10 @@ check(
     await until("the file", () =>
       readFileSync(join(server.folder, "docs/plan.md"), "utf8").includes("The second step."),
     );
-    await app.press(await inPanel(app, { says: /^(?:Rendered|Done|View)/, at: 0 }));
+    // Once Save has gone from beside it.
+    await app.press(
+      await app.still(await inPanel(app, { says: /^(?:Rendered|Done|View)/, at: 0 })),
+    );
     await app.one(await inPanel(app, { text: /The second step\./, kind: "Rich" }));
   },
 );
@@ -210,10 +218,87 @@ check("a long source is there to edit at once, and in another theme", async ({ a
   const theme = await app.pause(() => app.press({ name: "Light" }));
   await app.one({ name: "Edit source.ts", text: /^\/\/ mine const word0/ });
   const back = await app.pause(() => app.press({ name: "Dark" }));
+  // It asks first: something was typed.
+  await app.press(await inPanel(app, { name: "Close the file" }));
   const close = await app.pause(async () => {
-    await app.press(await inPanel(app, { name: "Close the file" }));
+    await app.press({ says: "Close it", top: true });
+    await app.gone(await inPanel(app, { name: "Edit source.ts" }));
   });
   console.log(`a source of 3,000 lines | edit ${edit} theme ${theme} and ${back} close ${close}`);
   // Seconds, when each line's colour laid the whole text out again.
   expect(Math.max(edit, theme, back, close)).toBeLessThan(1_000);
+});
+
+check(
+  "a long source comes in by parts, and what is typed meanwhile loses nothing",
+  async ({ app, server }) => {
+    const path = join(server.folder, "typed.ts");
+    const before = readFileSync(path, "utf8");
+    const saved = async (words: string): Promise<void> => {
+      app.key("ctrl+s");
+      await until("the file saved", async () => readFileSync(path, "utf8") !== before);
+      expect(readFileSync(path, "utf8") === words).toBe(true);
+    };
+    await app.press(await file(app, "typed.ts"));
+    await app.one(await inPanel(app, { text: /word0/ }));
+    const edit: Which = { name: "Edit typed.ts" };
+    await app.press(await inPanel(app, { name: "Edit" }));
+    app.type("// mine ");
+    await saved(`// mine ${before}`);
+    // Undo takes back what was typed, never a part of the file.
+    // The cursor is where it was before the save.
+    await app.settle();
+    app.type("abc");
+    await app.one({ ...edit, text: /^\/\/ mine abcconst word0/ });
+    for (let turn = 0; turn < 8; turn += 1) app.key("ctrl+z");
+    await until("undone", async () => !(await app.one(edit)).text?.includes("abc"));
+    await app.settle();
+    app.key("ctrl+End");
+    app.type("// the end");
+    await app.settle();
+    app.key("ctrl+s");
+    await until("the end saved", async () => readFileSync(path, "utf8").endsWith("// the end"));
+    expect(readFileSync(path, "utf8").split("\n").length).toBe(before.split("\n").length);
+  },
+);
+
+check(
+  "a file of 24,000 short lines comes in whole, and can be written in meanwhile",
+  async ({ app, server }) => {
+    const path = join(server.folder, "rows.json");
+    const before = readFileSync(path, "utf8");
+    await app.press(await file(app, "rows.json"));
+    await app.one(await inPanel(app, { text: /"id": 0/ }));
+    const edit: Which = { name: "Edit rows.json" };
+    const ms = await app.pause(async () => {
+      await app.press(await inPanel(app, { name: "Edit" }));
+      await until("the editor", async () => (await app.all(edit))[0]?.focus === true);
+      // Undone at once too, though it was typed before all of the file was in.
+      app.type("abc");
+      for (let turn = 0; turn < 4; turn += 1) app.key("ctrl+z");
+      app.type(" ");
+      await until(
+        "all of it",
+        async () =>
+          (await app.one(edit)).text?.trimEnd().endsWith('"name": "row 5999"\n  }\n]') === true,
+        20_000,
+      );
+    });
+    // Drawn anew with each part, it was not whole after a minute, and the window stood for seconds.
+    console.log(`24,000 short lines | still ${ms}`);
+    expect(ms).toBeLessThan(1_000);
+    app.key("ctrl+s");
+    await until("it saved", () => readFileSync(path, "utf8") === ` ${before}`);
+  },
+);
+
+check("a file closed while it is still coming into the editor", async ({ app }) => {
+  // The colours of a line that had gone meanwhile were asked for: the app ended, about once in ten of these.
+  for (let turn = 0; turn < 30; turn += 1) {
+    await app.press(await file(app, "rows.json"));
+    await app.press(await app.still(await inPanel(app, { name: "Edit" })));
+    await Bun.sleep(100 + turn * 40);
+    await app.press(await inPanel(app, { name: "Close the file" }));
+  }
+  expect(app.ended).toBeUndefined();
 });

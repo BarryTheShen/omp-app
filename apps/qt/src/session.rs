@@ -4000,10 +4000,9 @@ fn device_name() -> String {
 
 /// The list QML draws, from `listSessions`' answer: newest first, running chats marked.
 fn chat_rows(listed: &Value) -> String {
-    let mut rows: Vec<Value> = listed["sessions"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let mut rows: Vec<Value> = ["sessions", "pinned"]
+        .iter()
+        .flat_map(|part| listed[*part].as_array().into_iter().flatten())
         .map(|session| {
             json!({
                 "id": session["id"],
@@ -4972,6 +4971,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         let mut keys = HashMap::new();
         let busy = state.snapshot().working;
         holds(&state);
+        // Among the events that came during the open may be omp's copy of a message on its way and all of its turn: with
+        // nothing to come after them, the message stood there twice until something else happened in the chat.
+        settle_sending(&shared, &thread_id, &state);
         working.store(busy, Ordering::SeqCst);
         let older_left = older.take();
         apply_chat(
@@ -5675,6 +5677,40 @@ fn on_its_way(
     }
 }
 
+const KEYRING_WAITS: &str = "The key to your server is in this computer's keyring, which has not answered yet. If it asks for a \
+                             password, enter it there.";
+
+/// What the keyring answered last (the paired server), told to all who wait for it.
+static KEYRING_ANSWER: LazyLock<tokio::sync::watch::Sender<Result<Option<SavedServer>, String>>> =
+    LazyLock::new(|| tokio::sync::watch::Sender::new(Ok(None)));
+
+/// The paired server, from the keyring. A locked one asks for its password, and one whose question was lost never answers:
+/// `waiting` is told after 3 s, and from then on `reconnect_now` asks again. The first answer is for every window.
+async fn saved_server(shared: &Shared, waiting: impl Fn()) -> Result<Option<SavedServer>, String> {
+    let ask = || {
+        tokio::spawn(async {
+            let answer = match tokio::task::spawn_blocking(keystore::load).await {
+                Ok(answer) => answer.map_err(|error| error.to_string()),
+                Err(_) => Ok(None),
+            };
+            KEYRING_ANSWER.send_replace(answer);
+        });
+    };
+    let mut answer = KEYRING_ANSWER.subscribe();
+    ask();
+    if tokio::time::timeout(Duration::from_secs(3), answer.changed()).await.is_err() {
+        waiting();
+        loop {
+            tokio::select! {
+                _ = answer.changed() => break,
+                () = shared.reconnect_now.notified() => ask(),
+            }
+        }
+    }
+    let answer = answer.borrow().clone();
+    answer
+}
+
 impl qobject::Session {
     /// A new generation: older work stops at its next step.
     fn take_over(self: Pin<&mut Self>) -> (Qt, Arc<AtomicU64>, u64) {
@@ -5696,6 +5732,13 @@ impl qobject::Session {
         self.as_mut().set_state(QString::from("starting"));
         self.as_mut().set_app_version(QString::from(VERSION));
         self.as_mut().set_chat_state(QString::from("none"));
+        // The look shown last: Settings and a change made before the server's is read start from it (`Theme` drew with it).
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::LOOK) {
+            self.as_mut().set_look_scope(QString::from(omp_core::kept::look_scope(&path)));
+            if let Some(look) = omp_core::kept::shown_look(&path) {
+                self.as_mut().show_look_here(&look);
+            }
+        }
         self.as_mut().rust_mut().rows = "[]".to_owned();
         self.as_mut().show_rows();
         let folded = chat_list::folded_file().map(|path| chat_list::read_folded(&path)).unwrap_or_default();
@@ -5779,10 +5822,11 @@ impl qobject::Session {
             let here = tokio::task::spawn_blocking(|| local::running().is_some() || local::installed_command().is_some());
             let available = here.await.unwrap_or(false);
             apply(&qt, &generation, mine, vec![Change::LocalAvailable(available)]);
-            match tokio::task::spawn_blocking(keystore::load).await {
-                Ok(Ok(Some(mut saved))) => {
+            let waiting = || apply(&qt, &generation, mine, vec![Change::Problem(KEYRING_WAITS.into())]);
+            match saved_server(&shared, waiting).await {
+                Ok(Some(mut saved)) => {
                     // What it showed last is there at once, also while its server is looked for below.
-                    apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
+                    apply(&qt, &generation, mine, vec![Change::Problem(String::new()), Change::Server(saved.origin.clone())]);
                     // This computer's server may listen on another port since: its record says where; one that
                     // does not run is started.
                     if local::is_local_origin(&saved.origin) {
@@ -5796,14 +5840,8 @@ impl qobject::Session {
                     start_kept_relay(saved.origin.clone(), relay_qt.clone());
                     stay_connected(qt, shared, chats, generation, mine, saved).await;
                 }
-                Ok(Ok(None)) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
-                Ok(Err(error)) => apply(
-                    &qt,
-                    &generation,
-                    mine,
-                    vec![Change::State("unpaired"), Change::Problem(error.to_string())],
-                ),
-                Err(_) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
+                Ok(None) => apply(&qt, &generation, mine, vec![Change::State("unpaired"), Change::Problem(String::new())]),
+                Err(error) => apply(&qt, &generation, mine, vec![Change::State("unpaired"), Change::Problem(error)]),
             }
         });
     }
@@ -5819,8 +5857,8 @@ impl qobject::Session {
         SESSIONS.lock().unwrap().push((self.qt_thread(), Arc::downgrade(&shared)));
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
-            match tokio::task::spawn_blocking(keystore::load).await {
-                Ok(Ok(Some(mut saved))) => {
+            match saved_server(&shared, || ()).await {
+                Ok(Some(mut saved)) => {
                     if local::is_local_origin(&saved.origin) {
                         if let Ok(Ok(server)) = tokio::task::spawn_blocking(this_computers_server).await {
                             saved.origin = server.origin;
@@ -6763,10 +6801,9 @@ impl qobject::Session {
             return;
         }
         self.list_action("Could not rename it", None, move |shared| async move {
-            ask(&shared, "A0.chatSession", "rename", json!({ "threadId": id, "name": name }))
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            ask(&shared, "A0.chatSession", "rename", json!({ "threadId": id, "name": name })).await.map_err(|e| e.to_string())?;
+            shared.list.lock().unwrap().renamed(&id, &name);
+            Ok(())
         });
     }
 
@@ -8075,6 +8112,7 @@ impl qobject::Session {
                 let _ = chat.commands.send(Command::Regroup);
             }
         }
+        keep_shown_look(look);
         self.as_mut().set_look(QString::from(look.to_string().as_str()));
     }
 
@@ -10034,6 +10072,13 @@ fn server_look_came(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine:
     }
 }
 
+/// The look shown now, for the next start's first frame.
+fn keep_shown_look(look: &Value) {
+    if let (true, Some(path)) = (look.is_object(), omp_core::kept::state_file(omp_core::kept::LOOK)) {
+        omp_core::kept::keep_shown_look(&path, look);
+    }
+}
+
 /// A look read or changed: the window gets it (the theme), and a change of "Group tool calls" redraws the open chat.
 fn show_look(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, look: &Value) {
     let ungrouped = look["groupTools"] == false;
@@ -10042,6 +10087,7 @@ fn show_look(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, l
             let _ = chat.commands.send(Command::Regroup);
         }
     }
+    keep_shown_look(look);
     apply(qt, generation, mine, vec![Change::Look(look.to_string())]);
 }
 
@@ -10333,8 +10379,9 @@ async fn follow_machines(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
 
 /// The requests to pair over one connection: listed, then kept current by `changed`; none on an older server.
 const SESSION_FILES: &str = "A1.sessionFileStore";
-/// `listSessions`' question: a hundred of `folder`'s chats, the ones after `cursor` if given. Without their subagents,
-/// most of the answer and shown nowhere in the list, where the server can leave them out.
+/// `listSessions`' question: a hundred of `folder`'s chats, the ones after `cursor` if given; the first hundred with the
+/// pinned ones older than they. Without their subagents, most of the answer and shown nowhere in the list. Each where the
+/// server can.
 fn chats_asked(connection: &Connection, folder: &str, cursor: Option<&str>) -> Value {
     let mut asked = json!({ "folder": folder, "limit": 100 });
     if let Some(cursor) = cursor {
@@ -10342,6 +10389,9 @@ fn chats_asked(connection: &Connection, folder: &str, cursor: Option<&str>) -> V
     }
     if connection.has_capability("host.sessions-without-subagents") {
         asked["withoutSubagents"] = json!(true);
+    }
+    if cursor.is_none() && connection.has_capability("host.sessions-with-pinned") {
+        asked["withPinned"] = json!(true);
     }
     asked
 }
@@ -10611,6 +10661,7 @@ async fn follow_chat_list(
             Some(event) = files.recv() => {
                 if let (Some(id), Some(file)) = (event.payload["id"].as_str(), event.payload["sessionFile"].as_str()) {
                     let _ = keeper.send(if event.payload["kind"] == "removed" {
+                        shared.list.lock().unwrap().removed(id);
                         FileNews::Gone(id.to_owned())
                     } else {
                         FileNews::Grown(current::Chat { id: id.to_owned(), file: file.to_owned(), version: None })
@@ -10657,6 +10708,8 @@ async fn follow_chat_list(
                     shared.list.lock().unwrap().read_pins(&listed);
                     publish_chat_list(&qt, &shared, &generation, mine);
                 }
+                // A chat pinned just now can be older than the list's page: the list's answer brings it.
+                reread = Some(tokio::time::Instant::now() + SETTLE);
             }
             Some(_) = running.recv() => {
                 // The hub pushes the list itself.

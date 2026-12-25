@@ -64,7 +64,7 @@ ApplicationWindow {
     }
     Binding {
         target: Theme
-        property: "styleId"
+        property: "styleWanted"
         when: session.look !== ""
         value: Look.styleOf(Look.readLook(session.look), Theme.styles)
     }
@@ -74,6 +74,8 @@ ApplicationWindow {
     Session {
         id: session
         another: root.another
+        // After the theme and the style have taken it.
+        onLookChanged: Qt.callLater(() => { Theme.lookShown = true })
         // Links in Markdown text in the theme's accent, as the web's (set before the first text is drawn).
         Component.onCompleted: {
             if (Theme.systemSans === "") Theme.systemSans = Qt.application.font.family
@@ -552,6 +554,11 @@ ApplicationWindow {
             root.dashboardAhead = true
             settingsSheet.prepare()
         }
+    }
+    // Out of sight in another style, it is made anew, as after the start: a quarter of the window's texts are its own.
+    Connections {
+        target: Theme
+        function onRestylesChanged() { if (Theme.restyles && root.dashboardView === null) root.dashboardAhead = false }
     }
     /** Ctrl+Shift+D, the rail's gauge, the palette: the dashboard's workspace (a new one named Dashboard if none). */
     function openDashboard(then) {
@@ -1131,9 +1138,17 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: session.problem !== ""
                     text: session.problem
-                    color: Theme.bad
+                    color: session.state === "starting" ? Theme.t2 : Theme.bad
                     font.pixelSize: Theme.body
                     wrapMode: Text.WordWrap
+                }
+                AppButton {
+                    Layout.alignment: Qt.AlignRight
+                    visible: session.state === "starting" && session.problem !== ""
+                    size: "sm"
+                    variant: "outline"
+                    text: "Ask it again"
+                    onClicked: session.reconnectNow()
                 }
                 Button {
                     id: pairButton
