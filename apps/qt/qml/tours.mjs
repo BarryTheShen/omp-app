@@ -6883,7 +6883,7 @@ export const TOURS = [
 export const UPDATES = [
   {
     "id": "2026-12-25-question-types",
-    "when": "2026-12-25T19:00:00Z",
+    "when": "2026-12-25T19:50:00Z",
     "summary": "Every question your chats ask says what it needs of you: Decide, Tell or Do yourself. What you have to do yourself is no longer counted, nor asked one by one on the iPhone; it has a list of its own.",
     "tours": [
       "question-types"
