@@ -4,10 +4,11 @@ import { tellOfPart } from "./pageReload";
  * The parts of the app that load later (Settings, the dashboard, the editor), and the service worker they come through
  * (`public/sw.js`).
  *
- * WebKit ends a worker as a newer one takes over, with the answers it still owes; and WebKitGTK and Chromium remember a
- * script that did not come as lost for as long as the page lives. The dashboard's was on its way as an update's worker
- * took over: it "could not be shown", and Try again did nothing (the owner's desktop app, 2026-12-25). So a part is
- * fetched under a lock that all windows of the app share, and a newer worker waits until nobody holds it.
+ * WebKit ends a worker as a newer one takes over, with the answers it still owes; and WebKitGTK and Chrome 155 remember a
+ * script that did not come as lost for as long as the page lives (Safari and Chrome 158 ask again). The dashboard's was
+ * on its way as an update's worker took over: it "could not be shown", and Try again did nothing (the owner's desktop
+ * app, 2026-12-25). So a part is fetched under a lock that all windows of the app share, and a newer worker waits until
+ * nobody holds it.
  */
 const LOCK = "omp-app:parts";
 /** With a part on its way, the newer worker's turn is looked for again this much later. */
@@ -35,7 +36,7 @@ export class PartLost extends Error {
 
 /**
  * Fetches a part of the app, `name` for the log; no newer worker takes over meanwhile. One that does not come is asked for
- * once more: Safari then does, where WebKitGTK and Chromium fail at once.
+ * once more, which the browsers that remember it answer at once.
  */
 export async function fetchPart<T>(name: string, load: () => Promise<T>): Promise<T> {
   const fetched = async (): Promise<T> => {
