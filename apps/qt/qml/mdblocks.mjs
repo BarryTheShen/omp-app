@@ -521,7 +521,7 @@ const TELLS = 12;
 
 /**
  * A long Markdown in parts of `least` characters or a little more, each read and drawn by itself, and all of them as the
- * whole would be: a part ends where a block ends, not in a fence, a list or an equation, unless it is four times as long
+ * whole would be: a part ends where a block ends, not in a fence, a list or an equation, unless it is 8,000 characters long
  * by then (a paragraph's reading takes the square of its length). The text before it alone says where one ends, so the
  * parts of a reply stay as they are while it grows: with what this gave for the text before it as `was`, only the last is
  * gone over again. `{ text, starts, parts, links, defined }`: where each part starts, the parts, and the text's link
@@ -532,7 +532,7 @@ export function parts(text, least, was) {
     const starts = goesOn ? was.starts.slice() : [0];
     let from = starts[starts.length - 1];
     const links = goesOn ? was.links.filter(function (link) { return link.at < from; }) : [];
-    const most = 4 * least;
+    const most = Math.max(4 * least, 8000);
     let fence = "";
     let equation = false;
     let listed = false;

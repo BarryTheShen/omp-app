@@ -89,14 +89,15 @@ ColumnLayout {
      * What is formatted, in parts that are read and drawn one by one (`Md.parts`): a reply of 40,000 characters was read and
      * laid out anew as a whole with each word that came, and a plan of 90,000 opened after a second of standing still.
      */
-    readonly property var parts: was.parts = Md.parts(cutAt < markdown.length ? markdown.slice(0, cutAt) : markdown, 2000, was.parts)
+    readonly property var parts: was.parts = Md.parts(cutAt < markdown.length ? markdown.slice(0, cutAt) : markdown, gradual ? 700 : 2000, was.parts)
     readonly property var was: ({ parts: undefined })
     /** The links the text defines, as a text of its own: read from `parts`, which is another with each word that comes, all
      *  the parts of a reply were read and drawn anew each time, 5 s in one go for one of 18,000 characters with tables. */
     readonly property string defined: parts.defined
     /** The first part's blocks: all of a text that is not long. */
     readonly property alias blocks: beginning.blocks
-    /** For a text by itself (a file): its first parts show at once, the others follow one after another. */
+    /** For a text by itself (a file): its first parts show at once, the others follow one after another, each a small one:
+     *  one of 2,000 characters took 0.1 s and more to come, and to go. */
     property bool gradual: false
     /** How many of the parts under the first are there, and of the plain pieces under those. */
     property int partsMade: 1
@@ -148,7 +149,7 @@ ColumnLayout {
     function reveal(fragment) {
         const found = headings(md, [])
         const index = Links.headingIndex(found.map((each) => each.slug), fragment)
-        if (fragment !== wanted) again = toCome ? 4 : 0
+        if (fragment !== wanted) again = toCome ? 12 : 0
         else if (index !== -1) again -= 1
         wanted = (index === -1 ? toCome : again > 0) ? fragment : ""
         if (index === -1) return
