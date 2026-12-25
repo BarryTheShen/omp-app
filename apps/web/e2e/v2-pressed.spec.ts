@@ -88,6 +88,48 @@ realTest.describe("a press shows before the server has answered", () => {
         expect(realApp.problems).toEqual([]);
       },
     );
+
+    realTest(
+      "a chat renamed has its new name at once in the list and in a phone's top bar; one deleted next is not complained about",
+      async ({ realApp, browser }) => {
+        const link = new LateAnswers();
+        const context = await browser.newContext({
+          viewport: { width: 390, height: 844 },
+          hasTouch: true,
+          isMobile: true,
+        });
+        const page = await realApp.open({ path: "/", context, beforeLoad: link.attach });
+        const list = page.getByRole("button", { name: "Chats", exact: true });
+        const name = page.getByRole("heading", { level: 1 });
+        await list.tap();
+        await chats(page).getByRole("button", { name: "Seeded chat 2" }).tap();
+        await name.getByRole("button", { name: "Seeded chat 2" }).tap();
+        await page.getByRole("menuitem", { name: "Rename…" }).tap();
+        await page.getByRole("textbox", { name: "Chat title" }).fill("Release notes");
+        link.stall();
+        await page.getByRole("button", { name: "Rename", exact: true }).tap();
+        await expect(name).toHaveText("Release notes", AT_ONCE);
+        await list.tap();
+        await expect(chats(page).getByRole("button", { name: "Release notes" })).toBeVisible(
+          AT_ONCE,
+        );
+        await page.keyboard.press("Escape");
+
+        await name.getByRole("button", { name: "Release notes" }).tap();
+        await page.getByRole("menuitem", { name: "Delete…" }).tap();
+        await page
+          .getByRole("alertdialog", { name: "Delete this chat?" })
+          .getByRole("button", { name: "Delete" })
+          .tap();
+        await page.waitForTimeout(NEXT_PRESS_MS);
+        link.release();
+        await page.waitForTimeout(3_000);
+        await expect(page.getByRole("alert")).toHaveCount(0);
+        await expect(name).not.toHaveText(/Release notes|Seeded chat 2/);
+        expect(realApp.problems).toEqual([]);
+        await context.close();
+      },
+    );
   });
 
   realTest(

@@ -20,7 +20,7 @@ import { keepSameList, keepSameSet } from "../same";
 import { useGone, usePresses } from "../useAtPress";
 import { chatsOf, firstPageArgs } from "./listArgs";
 import { type OlderChats, useOlderChats } from "./olderChats";
-import { titleOf } from "./title";
+import { titleOf, withNames } from "./title";
 import { useCopiesCurrent } from "./useCopiesCurrent";
 
 /** How long a burst of file and turn changes is gathered before the list is read again. */
@@ -58,8 +58,13 @@ export interface ChatList extends OlderChats {
   readonly continuing: ReadonlySet<ThreadId>;
   readonly pinned: ReadonlySet<ThreadId>;
   readonly setPinned: (id: ThreadId, pinned: boolean) => Promise<void>;
-  /** Renames a chat, open or not; the list then shows the title omp saved (it trims and cleans what was typed). */
+  /**
+   * Renames a chat, open or not: the list shows the new name at once, then the title omp saved (it trims and cleans what
+   * was typed).
+   */
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
+  /** The chats whose new name is not saved yet. */
+  readonly naming: ReadonlySet<ThreadId>;
   /**
    * Deletes a chat and its files. The server refuses a chat whose turn runs or that another tab holds, with its own
    * sentence; this tab's own panes do not count, so a chat may be deleted while one of them shows it.
@@ -285,18 +290,28 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     [client, readPins, presses],
   );
 
-  const rename = useCallback(
-    async (id: ThreadId, name: string): Promise<void> => {
-      await client.port(ChatSessionPort).rename({ threadId: id, name });
-      await reread.current();
-      // An older chat (opened from a search) is named from the older pages: they are read again for the new name.
-      if (!listedIds.current.has(id)) readOlder();
-    },
-    [client, readOlder],
-  );
-
   // A chat deleted is out of the list from the press on.
   const { gone, away } = useGone<ThreadId>();
+  const goneNow = useRef(gone);
+  goneNow.current = gone;
+  const [names, named] = usePresses<ThreadId, string>();
+  const naming = useMemo(() => new Set(named.map(({ on }) => on)), [named]);
+  const rename = useCallback(
+    (id: ThreadId, name: string): Promise<void> =>
+      names.press(id, name, async () => {
+        await client
+          .port(ChatSessionPort)
+          .rename({ threadId: id, name })
+          .catch((failure: unknown) => {
+            // Deleted meanwhile, which ends the omp that was saving it.
+            if (!goneNow.current.has(id)) throw failure;
+          });
+        await reread.current();
+        // An older chat (opened from a search) is named from the older pages: they are read again for the new name.
+        if (!listedIds.current.has(id)) readOlder();
+      }),
+    [client, readOlder, names],
+  );
   const remove = useCallback(
     (session: SessionFile): Promise<void> =>
       away(session.id, async () => {
@@ -316,12 +331,12 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     [client, drop, away],
   );
   const left = useMemo(
-    () => (gone.size === 0 ? sessions : sessions.filter(({ id }) => !gone.has(id))),
-    [sessions, gone],
+    () => withNames(gone.size === 0 ? sessions : sessions.filter(({ id }) => !gone.has(id)), named),
+    [sessions, gone, named],
   );
   const olderLeft = useMemo(
-    () => (gone.size === 0 ? older : older.filter(({ id }) => !gone.has(id))),
-    [older, gone],
+    () => withNames(gone.size === 0 ? older : older.filter(({ id }) => !gone.has(id)), named),
+    [older, gone, named],
   );
 
   return {
@@ -333,6 +348,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     pinned,
     setPinned,
     rename,
+    naming,
     remove,
     older: olderLeft,
     readingOlder,
