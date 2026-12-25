@@ -28,6 +28,7 @@ function appHandlers(overrides: Partial<A0PortContext> = {}): HandlerSet {
     replay: new EventReplayHub(),
     capabilities: {},
     resolveThread: async () => undefined,
+    newestCopy: async () => undefined,
     externalOmp: async () => "none",
     latestThread: async () => undefined,
     serverInfo: {

@@ -658,8 +658,8 @@ realTest.describe("Workbench", () => {
       const threads = join(realApp.appDataDir, "threads");
       await mkdir(threads, { recursive: true });
       for (const [id, title, asks] of [
-        ["zz1", "Long work", 0],
-        ["zz2", "Long work that asks", 70],
+        ["longwork1", "Long work", 0],
+        ["longwork2", "Long work that asks", 70],
       ] as const) {
         const lines = Array.from({ length: COUNT }, (_, before) =>
           JSON.stringify({

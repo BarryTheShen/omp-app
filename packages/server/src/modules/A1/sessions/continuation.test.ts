@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { removeTree } from "../fs/remove-tree";
@@ -129,6 +130,39 @@ describe("a chat omp moved to another file", () => {
       const again = await restart().listSessions({ folder: cwd });
       expect(again.sessions.map((session) => session.id)).toEqual(["moved-chat"]);
     });
+  });
+
+  test("opens as its copy without reading the head of any chat that was listed", async () => {
+    await withMovedChat(
+      { oldWentOn: false },
+      async ({ old, copy, folder, cwd, store, restart }) => {
+        const other = await writeChat(folder, cwd, {
+          named: "2026-11-01T00-20-00-000Z",
+          id: "other-chat",
+          at: "2026-11-01T00:20:00.000Z",
+          messages: ["2026-11-01T00:20:00.000Z"],
+        });
+        await store.listSessions({ folder: cwd });
+        await store.flushSummaries();
+        const next = restart();
+        const opens = spyOn(fs, "open");
+        try {
+          expect(await next.newestCopy(old, "old-chat")).toEqual({ file: copy, id: "moved-chat" });
+          expect(opens.mock.calls.map(([file]) => file)).not.toContain(other);
+        } finally {
+          opens.mockRestore();
+        }
+        // A copy no listing has shown yet is found from its file.
+        const again = await writeChat(folder, cwd, {
+          named: "2026-11-01T00-30-00-000Z",
+          id: "moved-again",
+          at: "2026-11-01T00:30:00.000Z",
+          continues: "moved-chat",
+          messages: ["2026-11-01T00:31:00.000Z"],
+        });
+        expect(await next.newestCopy(old, "old-chat")).toEqual({ file: again, id: "moved-again" });
+      },
+    );
   });
 
   test("that this app runs stays listed: another omp moved its own copy aside", async () => {

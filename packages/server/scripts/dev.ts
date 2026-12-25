@@ -660,6 +660,7 @@ export async function createCompositionServer(
     leaseProbe,
     replay,
     resolveThread,
+    newestCopy: (sessionFile, threadId) => sessionFileStore.newestCopy(sessionFile, threadId),
     latestThread,
     externalOmp: (threadId, sessionFile, hostPid) =>
       findExternalOmp({ sessionId: threadId, sessionFile, lease: leaseProbe, ownPid: hostPid }),
