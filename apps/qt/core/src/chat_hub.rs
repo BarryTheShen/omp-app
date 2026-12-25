@@ -2,11 +2,47 @@
 //! panels share one stream: it carries every section of the chat, and a second subscription to it would take the first
 //! one's events away.
 
+use serde_json::{json, Value};
+
 /// A side panel that shows a section of the chat's status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
     Usage,
     Jobs,
+}
+
+/// What a panel shows of its section, as the hub's answer or a push has it.
+#[derive(Debug, PartialEq)]
+pub enum Section {
+    Is(Value),
+    /// What it showed last: the chat's omp is not running (yet), and its numbers come once it does. Asked for, the
+    /// server could only answer that no such chat is open.
+    Stays,
+    /// The hub could not read it and left it out: ask for it.
+    Ask,
+}
+
+impl Panel {
+    /// The section it shows.
+    pub fn name(self) -> &'static str {
+        match self {
+            Panel::Usage => "stats",
+            Panel::Jobs => "jobs",
+        }
+    }
+
+    pub fn shows(self, value: Option<&Value>) -> Section {
+        match (self, value) {
+            (_, None) => Section::Ask,
+            (Panel::Usage, Some(Value::Null)) => Section::Stays,
+            (Panel::Usage, Some(usage)) => Section::Is(json!({ "usage": usage })),
+            (Panel::Jobs, Some(jobs)) => {
+                // A chat whose omp is not running has none.
+                let jobs = if jobs.is_null() { json!({ "running": [], "recent": [] }) } else { jobs.clone() };
+                Section::Is(json!({ "jobs": jobs, "problem": null, "older": false }))
+            }
+        }
+    }
 }
 
 /// What to do on the link once a panel asked to follow: let `leave` go, then follow as number `turn`.
@@ -72,6 +108,16 @@ impl ChatHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_whose_omp_does_not_run_yet_is_not_asked_for_its_numbers() {
+        assert_eq!(Panel::Usage.shows(Some(&Value::Null)), Section::Stays);
+        assert_eq!(Panel::Usage.shows(Some(&json!({ "stats": 1 }))), Section::Is(json!({ "usage": { "stats": 1 } })));
+        let none = json!({ "jobs": { "running": [], "recent": [] }, "problem": null, "older": false });
+        assert_eq!(Panel::Jobs.shows(Some(&Value::Null)), Section::Is(none));
+        // Only a section the hub left out is asked for.
+        assert_eq!((Panel::Usage.shows(None), Panel::Jobs.shows(None)), (Section::Ask, Section::Ask));
+    }
 
     #[test]
     fn asking_again_changes_nothing_while_the_follow_runs() {
