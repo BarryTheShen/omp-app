@@ -267,9 +267,12 @@ check("the model's menu lists the models, the thinking menu its levels", async (
   expect((await app.all({ says: /Fake/ })).length).toBeGreaterThan(1);
   app.key("Escape");
   await app.press({ id: "thinking" });
+  await until(
+    "its levels",
+    async () => (await app.all({ says: /^(low|medium|high)$/i })).length > 1,
+  );
   await app.settle();
   app.picture("thinking-menu");
-  expect((await app.all({ says: /^(low|medium|high)$/i })).length).toBeGreaterThan(1);
   app.key("Escape");
 });
 

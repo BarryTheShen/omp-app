@@ -43,6 +43,12 @@ ToolButton {
     }
     background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
     onClicked: popup.visible ? popup.close() : popup.open()
+    // Opened before a new chat was: omp answers once it is there.
+    Connections {
+        target: chip.session
+        enabled: popup.visible
+        function onChatIdChanged() { chip.session.readThinkingLevels() }
+    }
 
     Popup {
         id: popup
