@@ -66,6 +66,8 @@ fn main() {
         QmlFile::from("qml/SignInPage.qml"),
         QmlFile::from("qml/SignInHere.qml"),
         QmlFile::from("qml/SignBack.qml"),
+        QmlFile::from("qml/SignInSoon.qml"),
+        QmlFile::from("qml/SignIns.qml").singleton(true),
         QmlFile::from("qml/SignedOutRow.qml"),
         QmlFile::from("qml/LiveView.qml"),
         QmlFile::from("qml/PortCalls.qml"),

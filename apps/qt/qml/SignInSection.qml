@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "settings.mjs" as S
+import "signin.mjs" as Words
+import "dashboard.mjs" as Dashboard
 
 // Sign-in to omp's providers, at the top of Settings' Providers tab, as the web page's (`SignIn.tsx`,
 // `SignInProgress.tsx`). omp signs in inside a chat, so this goes through the open chat (`session.hostRequest`): the
@@ -169,6 +171,8 @@ ColumnLayout {
         property string problem: ""
         property var leaving: null
         property bool signingOut: false
+        readonly property var endsAt: provider ? SignIns.endOf(provider.id) : undefined
+        readonly property bool soon: endsAt !== undefined && Words.signInWarning(endsAt, SignIns.now) !== null
         signal add()
         signal changed()
         spacing: 0
@@ -211,10 +215,20 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
             SettingRow.Plain {
-                text: "Add another account"
+                text: row.soon ? "Sign in again" : "Add another account"
                 enabled: row.canAdd
                 onClicked: row.add()
             }
+        }
+        // Until when, for a provider that says so: signed in again before then, no chat stops.
+        Label {
+            visible: row.endsAt !== undefined
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            text: row.endsAt === undefined ? "" : "Signed in until " + Dashboard.timeWords(row.endsAt) + "." + (row.soon ? " Its chats stop then." : "")
+            color: row.soon ? Theme.warn : Theme.t3
+            font.pixelSize: Theme.small
+            wrapMode: Text.Wrap
         }
         Label {
             visible: row.accounts === null && row.problem === ""

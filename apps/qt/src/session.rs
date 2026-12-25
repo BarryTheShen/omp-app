@@ -154,6 +154,9 @@ pub mod qobject {
         /// When each open thread's work is there, as its chat said (`thread-etas` of the status hub, JSON: `{id: {at,
         /// was?}}`); empty on a server that keeps none.
         #[qproperty(QString, thread_etas, cxx_name = "threadEtas")]
+        /// When the providers' sign-ins end (`sign-ins` of the status hub, JSON: `[{provider, name, endsAt}]`); empty on a
+        /// server that does not say.
+        #[qproperty(QString, sign_in_ends, cxx_name = "signInEnds")]
         /// The threads chats share (`thread-shares` of the status hub, JSON: `{id: {with: [chat], steps?: {name: chat}}}`);
         /// empty on a server that shares none (`host.threads-shared`).
         #[qproperty(QString, thread_shares, cxx_name = "threadShares")]
@@ -358,6 +361,7 @@ pub mod qobject {
         #[cxx_name = "chatOpened"]
         fn chat_opened(self: Pin<&mut Session>);
 
+        /// What was asked for whole (a call's id, an entry's) could not be read.
         #[qsignal]
         #[cxx_name = "stepUnread"]
         fn step_unread(self: Pin<&mut Session>, id: QString);
@@ -954,6 +958,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "clearSetupRecord"]
         fn clear_setup_record(self: &Session);
+
+        /// The warnings of a sign-in's end put off on this computer (JSON, by provider).
+        #[qinvokable]
+        #[cxx_name = "signInsPutOff"]
+        fn sign_ins_put_off(self: &Session) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "keepSignInsPutOff"]
+        fn keep_sign_ins_put_off(self: &Session, value: &QString);
 
         /// Sends the end of the app's own log to the server, which keeps it beside its log (`A0.app.reportClientLog`);
         /// it ends as `appLogSent`.
@@ -3505,6 +3518,7 @@ pub struct SessionRust {
     threads: QString,
     thread_ids: QString,
     thread_etas: QString,
+    sign_in_ends: QString,
     thread_shares: QString,
     threads_waiting: i32,
     thread: QString,
@@ -3749,6 +3763,7 @@ enum Change {
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
     Threads(ListShown),
     ThreadEtas(String),
+    SignInEnds(String),
     ThreadShares(String),
     Thread(Place, String),
     ThreadsProblem(String),
@@ -3852,6 +3867,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 }
                 Change::Threads(list) => session.as_mut().show_threads(&list),
                 Change::ThreadEtas(etas) => session.as_mut().set_thread_etas(QString::from(etas.as_str())),
+                Change::SignInEnds(ends) => session.as_mut().set_sign_in_ends(QString::from(ends.as_str())),
                 Change::ThreadShares(shares) => session.as_mut().set_thread_shares(QString::from(shares.as_str())),
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
@@ -7547,6 +7563,18 @@ impl qobject::Session {
             omp_core::kept::keep_tour_offered(&path, &id.to_string());
         }
     }
+    pub fn sign_ins_put_off(&self) -> QString {
+        let kept = omp_core::kept::state_file(omp_core::kept::SIGN_INS);
+        kept.map_or_else(QString::default, |path| QString::from(omp_core::kept::sign_ins_put_off(&path).to_string()))
+    }
+
+    pub fn keep_sign_ins_put_off(&self, value: &QString) {
+        let Ok(value) = serde_json::from_str(&value.to_string()) else { return };
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::SIGN_INS) {
+            omp_core::kept::keep_sign_ins_put_off(&path, &value);
+        }
+    }
+
     pub fn setup_record(&self) -> QString {
         omp_core::kept::state_file(omp_core::kept::SETUP)
             .and_then(|path| omp_core::kept::setup_record(&path))
@@ -10337,6 +10365,8 @@ const THREAD_ETAS: &str = "thread-etas";
 /// above, and who shares what (the contracts' `WORK_THREAD_SHARES_SECTION`).
 const STATUS_THREADS: &str = "A0.status/changed/threads";
 const THREAD_SHARES: &str = "thread-shares";
+/// And when the providers' sign-ins end (`SIGN_INS_SECTION`).
+const SIGN_INS: &str = "sign-ins";
 
 /// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
 /// (each a failure of its own: an older server without one of them still gives the rest).
@@ -10856,7 +10886,7 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
     } else {
         // An older server shares nothing, whatever was kept of a newer one.
         shared.workbench.lock().unwrap().shares = Value::Null;
-        apply(&qt, &generation, mine, vec![Change::ThreadShares(String::new())]);
+        apply(&qt, &generation, mine, vec![Change::ThreadShares(String::new()), Change::SignInEnds(String::new())]);
         None
     };
     let mut status_seq = 0;
@@ -10870,7 +10900,9 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
     let ((), said) = tokio::join!(read_list(&qt, &shared, &generation, mine, &connection), said);
     if let Some(read) = said {
         status_seq = read["seq"].as_u64().unwrap_or(0);
-        apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(&read["sections"][THREAD_ETAS]))]);
+        let (etas, ends) = (&read["sections"][THREAD_ETAS], &read["sections"][SIGN_INS]);
+        let changes = vec![Change::ThreadEtas(json_or_empty(etas)), Change::SignInEnds(json_or_empty(ends))];
+        apply(&qt, &generation, mine, changes);
         let shares = read["sections"].get(THREAD_SHARES).cloned().unwrap_or_else(|| json!({}));
         take_shares(&qt, &shared, &generation, mine, &connection, shares).await;
     }
@@ -10905,6 +10937,8 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
                     take_shares(&qt, &shared, &generation, mine, &connection, value.clone()).await;
                 } else if event.payload["section"] == THREAD_ETAS {
                     apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
+                } else if event.payload["section"] == SIGN_INS {
+                    apply(&qt, &generation, mine, vec![Change::SignInEnds(json_or_empty(value))]);
                 }
             }
         }

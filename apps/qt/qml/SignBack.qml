@@ -15,6 +15,8 @@ QtObject {
     /** Why the last sign-in did not go, and whose it was. */
     property string problem: ""
     property string problemOf: ""
+    /** Signed in again to the provider called `name`. */
+    signal done(string name)
 
     function which(what) { return what.name + " " + (what.account || "") }
     function know(what, is) {
@@ -53,6 +55,7 @@ QtObject {
                 over("")
                 if (answer.cancelled === true) return
                 session.signedIn(name)
+                done(name)
                 if (goesOn) session.send("/retry", false)
             }, (words) => { session.clearSignIn(); over(words) })
         }, over)

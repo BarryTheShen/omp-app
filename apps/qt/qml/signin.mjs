@@ -92,3 +92,29 @@ export function shownPage(browser, mine, before) {
     const popUp = browser.tabs.find((tab) => tab.id === browser.front && !before.includes(tab.id));
     return popUp || browser.tabs.find((tab) => tab.id === mine) || null;
 }
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** A sign-in's end is said this long before, and once more a day before. */
+const WARN_BEFORE_MS = [DAY_MS, 3 * DAY_MS];
+
+/**
+ * The warning a sign-in's end calls for now, `{endsAt, before}` (contracts' `sign-ins.ts`); null while it is far off, once
+ * it is past, and when `given` was this one or a later one. The end of one sign-in moves by some hours as its tokens are
+ * made anew: less than a day is the same one.
+ */
+export function signInWarning(endsAt, now, given) {
+    const left = endsAt - now;
+    const before = WARN_BEFORE_MS.find((ms) => left <= ms);
+    if (left <= 0 || before === undefined) return null;
+    if (given && Math.abs(given.endsAt - endsAt) < DAY_MS && given.before <= before) return null;
+    return { endsAt: endsAt, before: before };
+}
+
+/** How long until a sign-in ends: `in 3 days`, `in 20 hours`, `in less than an hour`. */
+export function signInEndsIn(endsAt, now) {
+    const hours = Math.round((endsAt - now) / HOUR_MS);
+    if (hours >= 36) return "in " + Math.round(hours / 24) + " days";
+    if (hours >= 2) return "in " + hours + " hours";
+    return hours === 1 ? "in an hour" : "in less than an hour";
+}

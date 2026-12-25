@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Desktop, Which } from "./desktop";
-import { type Server, until } from "./server";
+import { type Server, serverHas, until } from "./server";
 import { world } from "./world";
 
 // Beside the fake model, where `OMP_TEST_PROVIDER` is.
@@ -36,7 +36,7 @@ async function seed(server: Server): Promise<void> {
     totalTokens: 0,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   };
-  for (const [at, words] of ["Say hello", "Wave hello"].entries()) {
+  for (const [at, words] of ["Say hello", "Wave hello", "Nod hello"].entries()) {
     const id = `01a33333-0000-7000-8000-00000000000${at + 3}`;
     const when = Date.UTC(2026, 9, 3, 0, 0, at);
     const stamp = new Date(when).toISOString();
@@ -141,4 +141,72 @@ check(
     await app.gone(ROW);
   },
   120_000,
+);
+
+/** Signs in on the provider's page, live from the server's own browser, whose field takes `code`. */
+async function signInHere(app: Desktop, code: string): Promise<void> {
+  // In Settings the chat behind them asks the same.
+  await app.press({ name: "Sign in here", top: true }, { withinMs: 60_000 });
+  const page = await app.one({ name: "Page: Approve" }, 60_000);
+  await app.gone({ text: "Drawing the page…" }, 30_000);
+  await Bun.sleep(1_000);
+  await app.press({ ...page, h: page.h / 2 });
+  app.type(code);
+  app.key("Return");
+  await app.gone({ name: "Page: Approve" }, 60_000);
+}
+
+check(
+  "a sign-in that ends within days says so in its chats and in Settings, and is made again there",
+  async ({ app }) => {
+    // A server that says when a sign-in ends.
+    if (!serverHas("sign-in-resume.json")) return;
+    const soon: Which = { id: "sign-in-soon", name: "stand-in's sign-in" };
+    const providers = async (): Promise<void> => {
+      app.key("ctrl+comma");
+      await app.press({ id: "settings-tab-providers" });
+    };
+    // A sign-in from before, without an end, would go on.
+    await providers();
+    await app.press({ name: "Sign out API key #1" });
+    await app.press({ name: "Sign out", top: true });
+    await app.one({ text: "No provider is signed in." }, 30_000);
+    app.key("Escape");
+    await openChat(app, "Nod hello");
+    await app.press({ name: "Sign in", in: await app.one(ROW, 60_000) });
+    await signInHere(app, "soon-code");
+    await app.one({ text: "pong", in: await app.transcript() }, 60_000);
+
+    const strip = await app.one(soon, 30_000);
+    await app.one({
+      name: "stand-in's sign-in ends in 2 days. Its chats stop then.",
+      in: strip,
+    });
+    app.picture("sign-in-soon");
+    // Its page is the chat's question, as any sign-in's; given up, the words are back.
+    await app.press({ name: "Sign in again", in: strip });
+    await app.one({ text: "Sign in to Stand-in" }, 60_000);
+    await app.gone(soon);
+    await app.press({ name: "Cancel" });
+    await app.one({ name: "Sign in again", in: await app.one(soon, 30_000) });
+    // Put off, it stays away over a start, until the day before.
+    await app.press({ name: "Later", in: await app.still(soon) });
+    await app.gone(soon);
+    await app.quit();
+    await app.start();
+    await app.one({ text: "Nod hello", in: await app.transcript() }, 30_000);
+    await Bun.sleep(3_000);
+    expect(await app.all(soon)).toEqual([]);
+
+    await providers();
+    await app.one({ text: /^Signed in until .+\. Its chats stop then\.$/ }, 30_000);
+    await app.settle();
+    app.picture("sign-in-soon-settings");
+    await app.press({ name: "Sign in again" });
+    await signInHere(app, "good-code");
+    await app.one({ name: "Add another account" }, 60_000);
+    await app.gone({ text: /^Signed in until/ });
+    app.key("Escape");
+  },
+  240_000,
 );

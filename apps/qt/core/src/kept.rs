@@ -395,6 +395,19 @@ fn setup_record_is_kept_until_cleared() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The warnings of a sign-in's end put off on this computer.
+pub const SIGN_INS: &str = "sign-ins.json";
+
+/// Them, by provider: the end each was about and how long before it (`signin.mjs` `signInWarning`).
+pub fn sign_ins_put_off(path: &Path) -> Value {
+    let value = read(path);
+    if value.is_object() { value } else { json!({}) }
+}
+
+pub fn keep_sign_ins_put_off(path: &Path, value: &Value) {
+    write(path, value);
+}
+
 /// The window's zoom kept last time; none before the first change (which level is allowed is the window's: `zoom.mjs`).
 pub fn zoom(path: &Path) -> Option<f64> {
     read(path)["zoom"].as_f64()

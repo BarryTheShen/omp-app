@@ -3,6 +3,10 @@ import {
   providerWord as webProviderWord,
   signInWord as webSignInWord,
 } from "../../../packages/contracts/src/chat-host/signed-out";
+import {
+  signInEndsIn as webEndsIn,
+  signInWarning as webWarning,
+} from "../../../packages/contracts/src/ports/A0/sign-ins";
 import { SIGN_IN_HERE as WEB_HERE, siteOf as webSiteOf } from "../../ui/src/chat/signInHere";
 import {
   COPY_BACK_STEPS as WEB_STEPS,
@@ -91,4 +95,26 @@ describe("whether a sign-in still is missing", () => {
     ])
       expect(here.besideServer(address)).toBe(false);
   });
+});
+
+test("a sign-in's end is said three days before and once more the day before, in the web's words", () => {
+  const [now, hour] = [1_798_000_000_000, 3_600_000];
+  const warned: object[] = [];
+  for (const left of [-1, 0, 0.4, 1, 1.4, 2, 23, 24, 25, 35, 36, 60, 71, 72, 73, 700]) {
+    const end = now + left * hour;
+    expect(here.signInEndsIn(end, now)).toBe(webEndsIn(end, now));
+    const given = [
+      undefined,
+      { endsAt: end, before: 72 * hour },
+      { endsAt: end + 5 * hour, before: 24 * hour },
+      { endsAt: end, before: 0 },
+      { endsAt: end - 30 * 24 * hour, before: 0 },
+    ];
+    for (const before of given) {
+      expect(here.signInWarning(end, now, before)).toEqual(webWarning(end, now, before));
+      const said = webWarning(end, now, before);
+      if (said !== null) warned.push(said);
+    }
+  }
+  expect(warned.length).toBeGreaterThan(20);
 });

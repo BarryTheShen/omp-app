@@ -1385,6 +1385,14 @@ Rectangle {
                 }
             }
 
+            // Its page is the chat's question, as any sign-in's: it waits behind that.
+            SignInSoon {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 2
+                visible: soon !== null && view.asks.length === 0
+                soon: view.session.chatId === "" || signBack.modelProvider === "" ? null : SignIns.soon(signBack.modelProvider)
+                back: signBack
+            }
             // What omp waits on: the oldest dialog, one at a time (the web app's `HostRequests`).
             AskCard {
                 id: askCard
