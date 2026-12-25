@@ -217,7 +217,9 @@ Item {
             window.entries = { places: { value: ["p7", "p3"], source: "global", writable: true } }
             tryVerify(() => button("Show 18 more") !== null)
             compare(checks(row).length, 2)
+            waitForRendering(row)
             mouseClick(button("Show 18 more"))
+            tryVerify(() => button("Show 18 more") === null)
             tryVerify(() => checks(row).length === 20)
         }
 
