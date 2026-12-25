@@ -101,7 +101,6 @@ import {
   type CommandSessionEvent,
   withAdmission,
 } from "../../modules/A1/gateway/command-session";
-import { newestCopy } from "../../modules/A1/sessions/continuation";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
@@ -2597,7 +2596,7 @@ export class ChatSessionPortRuntime {
       }
       // omp moved the chat to another file while another omp held it: the newest copy is opened, as omp's own resume
       // opens it, or joined when it runs here (`modules/A1/sessions/continuation.ts`). The open's answer names it.
-      const copy = await newestCopy(resolved.sessionFile, args.threadId);
+      const copy = await this.#context.newestCopy(resolved.sessionFile, args.threadId);
       const threadId = copy === undefined ? resolved.threadId : ThreadId.parse(copy.id);
       if (copy !== undefined) {
         const running = this.#entries.get(threadId);

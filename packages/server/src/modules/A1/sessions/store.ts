@@ -20,6 +20,8 @@ import {
   continuationLink,
   generatedFileName,
   heldByCopy,
+  newestCopy,
+  type SessionCopy,
 } from "./continuation";
 import { detectSessionLiveness } from "./liveness";
 import { defaultSessionsRoot, sessionBucketName, sessionBucketPath } from "./paths";
@@ -583,6 +585,20 @@ export class SessionFileStore {
       this.#remember(candidate.real, identity, { continues: link ?? null });
     }
     return link;
+  }
+
+  /**
+   * The newest copy of a chat omp moved to another file (`continuation.ts`), from the links the listing kept: what a
+   * chat's file continues never changes. Read from the files, each opening of a chat that was not running went through
+   * the heads of every later one, 500 of them one after another: 0.15 s on a quiet server, over 2 s on a busy one.
+   */
+  async newestCopy(file: string, sessionId: string): Promise<SessionCopy | undefined> {
+    await this.#cache.ready();
+    const folder = await fs.realpath(path.dirname(file)).catch(() => path.dirname(file));
+    return newestCopy(file, sessionId, async (later) => {
+      const kept = this.#cache.get(path.join(folder, path.basename(later)))?.continues;
+      return kept === undefined ? continuationLink(later) : (kept ?? undefined);
+    });
   }
 
   /**

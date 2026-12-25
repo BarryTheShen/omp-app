@@ -664,8 +664,8 @@ realTest.describe("Workbench", () => {
       const began = Date.now() - COUNT * 60_000;
       const written = (at: number) => began + at * 60_000;
       for (const [id, title, asks] of [
-        ["zz1", "Long work", 0],
-        ["zz2", "Long work that asks", 70],
+        ["longwork1", "Long work", 0],
+        ["longwork2", "Long work that asks", 70],
       ] as const) {
         const lines = Array.from({ length: COUNT }, (_, before) =>
           JSON.stringify({
