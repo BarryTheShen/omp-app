@@ -39,6 +39,7 @@ import { WorkbenchBox } from "../panels/workbench/WorkbenchBox";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
 import { fmtCost } from "../vendor/collab-web/lib/format";
 import { Mark } from "./AgentRows";
+import { deleteWords } from "./forms";
 import { Limits, MayUse } from "./MayUse";
 import { type AgentPageState, useAgentPage } from "./useAgents";
 import { Field, Wakes } from "./Wakes";
@@ -181,6 +182,7 @@ function Head({
   const { agent } = page;
   const now = useMinute();
   const ids = useId();
+  const deleting = deleteWords(agent.name);
   const [naming, setNaming] = useState<{ readonly name: string; readonly about: string } | null>(
     null,
   );
@@ -291,11 +293,8 @@ function Head({
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {agent.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Nothing wakes it any more, and its open jobs stop. Its threads and chats stay, and its
-              folder is put aside on the server's computer.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{deleting.title}</AlertDialogTitle>
+            <AlertDialogDescription>{deleting.text}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

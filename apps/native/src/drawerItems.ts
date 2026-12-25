@@ -42,8 +42,8 @@ const inPlace = (rows: readonly ChatRow[]): ChatRow[] =>
  */
 export function drawerItems(
   list: Pick<ChatList, "rows" | "elsewhere" | "older" | "readingOlder">,
-  /** The server's agents; none on a server from before them. */
-  agents: readonly AgentRow[],
+  /** The server's agents; null on a server from before them: no section then. */
+  agents: readonly AgentRow[] | null,
   words: string,
   folded: ReadonlySet<string> = new Set(),
   /** The chats on the screen. */
@@ -52,17 +52,16 @@ export function drawerItems(
   const wanted = words.trim().toLowerCase();
   const keep = (row: ChatRow) => wanted === "" || row.title.toLowerCase().includes(wanted);
   const rows = (wanted === "" ? list.rows : [...list.rows, ...list.older]).filter(keep);
-  const ofAgents = new Set<string>(agents.map((agent) => agent.folder));
+  const ofAgents = new Set<string>((agents ?? []).map((agent) => agent.folder));
   const elsewhere = list.elsewhere.filter(
     (row) =>
       keep(row) &&
       (row.mark !== null || open.has(row.id)) &&
       !(row.elsewhere !== null && ofAgents.has(row.elsewhere)),
   );
-  const listed = agents.filter((agent) => agentHolds(agent, wanted));
+  const listed = (agents ?? []).filter((agent) => agentHolds(agent, wanted));
 
   const section = (title: string, count: number, inside: () => DrawerItem[]): DrawerItem[] => {
-    if (count === 0) return [];
     const shut = wanted === "" && folded.has(title);
     return [
       { kind: "header", key: `h:${title}`, title, folded: shut, count },
@@ -70,19 +69,24 @@ export function drawerItems(
     ];
   };
   const chats = (title: string, of: readonly ChatRow[]): DrawerItem[] =>
-    section(title, of.length, () =>
-      inPlace(of).map((row) => ({ kind: "row", key: `${title}:${row.id}`, row })),
-    );
+    of.length === 0
+      ? []
+      : section(title, of.length, () =>
+          inPlace(of).map((row) => ({ kind: "row", key: `${title}:${row.id}`, row })),
+        );
 
   const items = [
-    ...section("Agents", listed.length, () =>
-      listed.flatMap((agent): DrawerItem[] => [
-        { kind: "agent", key: `agent:${agent.id}`, agent },
-        ...chatsUnder(agent).map(
-          (job): DrawerItem => ({ kind: "job", key: `job:${job.chat}`, job }),
-        ),
-      ]),
-    ),
+    // There without an agent too: its ＋ makes the first.
+    ...(agents === null || (wanted !== "" && listed.length === 0)
+      ? []
+      : section("Agents", listed.length, () =>
+          listed.flatMap((agent): DrawerItem[] => [
+            { kind: "agent", key: `agent:${agent.id}`, agent },
+            ...chatsUnder(agent).map(
+              (job): DrawerItem => ({ kind: "job", key: `job:${job.chat}`, job }),
+            ),
+          ]),
+        )),
     ...chats(
       "Pinned",
       rows.filter((row) => row.pinned),

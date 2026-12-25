@@ -3,10 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { HourFace } from "../settings/HourDial";
-import { localInput, quickTimes, timeWords } from "./taskTime";
-
-/** The minutes a time can be set to. */
-export const MINUTES = [0, 15, 30, 45] as const;
+import { localInput, minutesToChoose, quickTimes, timeWords } from "./taskTime";
 
 const two = (value: number): string => String(value).padStart(2, "0");
 
@@ -92,19 +89,17 @@ export function TimeOfDay({
           if (picked !== undefined) onChange(hour, Number(picked));
         }}
       >
-        {[...new Set([...MINUTES, minute])]
-          .sort((a, b) => a - b)
-          .map((each) => (
-            <ToggleGroupItem
-              key={each}
-              value={String(each)}
-              size="sm"
-              aria-label={`:${two(each)}`}
-              className={`tabular-nums ${phone ? "h-11 min-w-11" : ""}`}
-            >
-              :{two(each)}
-            </ToggleGroupItem>
-          ))}
+        {minutesToChoose(minute).map((each) => (
+          <ToggleGroupItem
+            key={each}
+            value={String(each)}
+            size="sm"
+            aria-label={`:${two(each)}`}
+            className={`tabular-nums ${phone ? "h-11 min-w-11" : ""}`}
+          >
+            :{two(each)}
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
     </>
   );

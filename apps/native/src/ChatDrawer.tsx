@@ -55,6 +55,7 @@ import { useLatest } from "./latest";
 import { SwipeRow } from "./SwipeRow";
 import { Sight } from "./sight";
 import { AgentLine, JobLine } from "./standing/AgentLines";
+import { NewAgentSheet } from "./standing/NewAgentSheet";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
@@ -102,8 +103,8 @@ interface ChatDrawerProps {
   /** The server, for the search by meaning. */
   readonly client: AppClient;
   readonly list: ChatList;
-  /** The server's agents, in the order they were made; none on a server from before them. */
-  readonly agents: readonly AgentRow[];
+  /** The server's agents, in the order they were made; null on a server from before them, or while it has not said. */
+  readonly agents: readonly AgentRow[] | null;
   readonly currentId: string | null;
   readonly calls: ChatListCalls;
   /** As a column of a wide window; null in the drawer. */
@@ -115,12 +116,10 @@ interface ChatDrawerProps {
     | null;
 }
 
-const NO_AGENTS: readonly AgentRow[] = [];
-
 /** The agents the list shows: followed around it, so that one that changes draws nothing in a shut drawer. */
-function useListedAgents(client: AppClient): readonly AgentRow[] {
-  const { agents } = useAgents(client);
-  return hasAgents(client) ? agents : NO_AGENTS;
+function useListedAgents(client: AppClient): readonly AgentRow[] | null {
+  const { agents, read } = useAgents(client);
+  return read && hasAgents(client) ? agents : null;
 }
 
 /** The chats as a column of a wide window. */
@@ -192,6 +191,8 @@ const ChatDrawer = memo(function ChatDrawer({
   const minute = useMinutes();
   const inboxRows = usePart(inbox, wholeInbox);
   const [inboxOpen, setInboxOpen] = useState(false);
+  /** Making an agent (`NewAgentSheet`). */
+  const [making, setMaking] = useState(false);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -373,8 +374,8 @@ const ChatDrawer = memo(function ChatDrawer({
             }}
             renderItem={({ item, index }) => {
               const drawn = ((): ReactElement | null => {
-                if (item.kind === "header")
-                  return (
+                if (item.kind === "header") {
+                  const head = (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityState={{ expanded: !item.folded }}
@@ -393,6 +394,21 @@ const ChatDrawer = memo(function ChatDrawer({
                       {item.folded ? <Text style={styles.section}>{item.count}</Text> : null}
                     </Pressable>
                   );
+                  if (item.title !== "Agents") return head;
+                  return (
+                    <View style={styles.agentsHead}>
+                      {head}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="New agent"
+                        onPress={() => setMaking(true)}
+                        style={({ pressed }) => [styles.newAgent, pressed && styles.pressed]}
+                      >
+                        <Icon name="plus" size={15} color={colors.muted} />
+                      </Pressable>
+                    </View>
+                  );
+                }
                 if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
                 if (item.kind === "agent") {
                   const { agent } = item;
@@ -483,6 +499,13 @@ const ChatDrawer = memo(function ChatDrawer({
         visible={inboxOpen}
         onClose={() => setInboxOpen(false)}
         onOpenChat={onOpenChatId}
+      />
+      <NewAgentSheet
+        client={client}
+        visible={making}
+        taken={(agents ?? []).map(({ id }) => id)}
+        onMade={onAgent}
+        onClose={() => setMaking(false)}
       />
     </View>
   );
@@ -766,6 +789,16 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   section: { color: colors.muted, fontSize: 13, fontWeight: "600" },
+  agentsHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  newAgent: {
+    width: 44,
+    height: 44,
+    // The head's words stand 5 pt under its middle.
+    paddingTop: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+  },
   list: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   problem: { color: colors.danger, fontSize: 14, paddingHorizontal: 8, paddingTop: 6 },

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { newAgentLacks } from "./forms";
 import { makeAgent } from "./useAgents";
 import { Field } from "./Wakes";
 
@@ -73,15 +74,9 @@ function Form({
   const [problem, setProblem] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   const make = async (): Promise<void> => {
-    if (name.trim() === "") {
-      setProblem("Give it a name.");
-      return;
-    }
-    if (brief.trim() === "") {
-      setProblem("Say what it does.");
-      return;
-    }
-    setProblem(null);
+    const lacks = newAgentLacks(name, brief);
+    setProblem(lacks);
+    if (lacks !== null) return;
     setMaking(true);
     try {
       onMade(await makeAgent(client, name, brief, taken));

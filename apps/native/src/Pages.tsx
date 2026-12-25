@@ -310,6 +310,7 @@ export const Pages = memo(function Pages({
                 navigation.push("Thread", { id, title, chatId: null, folder })
               }
               onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+              onGone={() => navigation.popToTop()}
             />
           </Page>
         )}
