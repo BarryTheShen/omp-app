@@ -7,6 +7,7 @@
 //! subagents and plan are not here: other parts follow them.
 
 use crate::rows::{self, partial_text, ActiveTool, Snapshot};
+use crate::services::{self, Service};
 use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -21,6 +22,10 @@ pub enum CutResult {
     Entry(String),
     Call(String),
 }
+
+/// What omp prints for `/retry`, which Retry sends. The work it starts shows by itself, or the failure's next try does: a
+/// row for every press filled a chat whose sign-in had ended (Dec 24).
+const RETRYING: &str = "Retrying the last failed turn.";
 
 /// A status line longer than this, or on several lines, is a row in the chat instead of a toast (`TOAST_MAX_CHARACTERS`).
 const TOAST_MAX_CHARACTERS: usize = 160;
@@ -691,30 +696,47 @@ impl ChatState {
     }
 
     fn notify_after(&mut self, after: Option<String>, text: String, level: &str) {
-        // Said again with nothing between (a `/retry` pressed four times): one row, which one press closes.
-        if let Some(last) = self.notices.last_mut() {
-            if last.text == text && last.level == level && last.after == after && last.share.is_none() {
-                last.seqs.extend(self.seq);
-                return;
-            }
-        }
-        let id = self.notices.last().map_or(0, |last| last.id) + 1;
-        let seqs = self.seq.into_iter().collect();
-        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, share: None, seqs });
-    }
-
-    /// A service this chat started is shared (`A0.shares`' `sharedForChat`): a row that says so, with Open; one for each
-    /// share.
-    pub fn say_shared(&mut self, said: &Value) {
-        let (Some(id), Some(port)) = (said["share"]["id"].as_str(), said["share"]["port"].as_u64()) else { return };
-        if self.notices.iter().any(|notice| notice.share.as_deref() == Some(id)) {
+        // The same words again are one row, which one press closes. What a command printed belongs to its place in the chat;
+        // a status, a warning or an error said with every turn stands once, where it was said last.
+        let same = |notice: &rows::Notice| notice.text == text && notice.level == level;
+        let said = if level == "output" {
+            self.notices.len().checked_sub(1).filter(|at| same(&self.notices[*at]) && self.notices[*at].after == after)
+        } else {
+            self.notices.iter().position(same)
+        };
+        if let Some(at) = said.filter(|at| self.notices[*at].after == after) {
+            self.notices[at].seqs.extend(self.seq);
             return;
         }
-        let program = said["program"].as_str().unwrap_or("A service");
-        self.notify(format!("{program} is listening on port {port}. It opens on your paired devices."), "info");
-        if let Some(said) = self.notices.last_mut() {
-            said.share = Some(id.to_owned());
+        let id = self.notices.last().map_or(0, |last| last.id) + 1;
+        let mut seqs = said.map_or_else(Vec::new, |at| self.notices.remove(at).seqs);
+        seqs.extend(self.seq);
+        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, services: Vec::new(), seqs });
+    }
+
+    /// The services this chat started that are shared by themselves: one row for all of them. It comes under what is newest
+    /// when one more starts, stays there as one stops, and goes with the last one.
+    pub fn set_services(&mut self, services: &[Service]) {
+        let shown = self.notices.iter().position(|notice| !notice.services.is_empty());
+        let known = |service: &Service| shown.is_some_and(|at| self.notices[at].services.contains(service));
+        if let Some(at) = shown.filter(|_| !services.is_empty() && services.iter().all(known)) {
+            self.notices[at].text = services::words(services);
+            self.notices[at].services = services.to_vec();
+            return;
         }
+        let id = self.notices.last().map_or(0, |last| last.id) + 1;
+        if let Some(at) = shown {
+            self.notices.remove(at);
+        }
+        if !services.is_empty() {
+            let (text, after) = (services::words(services), Some(self.newest()));
+            self.notices.push(rows::Notice { id, text, level: "info".into(), after, services: services.to_vec(), seqs: Vec::new() });
+        }
+    }
+
+    /// The notice is the row of the chat's services.
+    pub fn is_services(&self, id: i64) -> bool {
+        self.notices.iter().any(|notice| notice.id == id && !notice.services.is_empty())
     }
 
     /// The newest entry's key, the reply being written ahead of it.
@@ -1059,7 +1081,12 @@ impl ChatState {
                     self.show_toast(message.to_owned(), &tone);
                 }
             }
-            "command_output" => self.notify(str_of(event, "text").unwrap_or_default().to_owned(), "output"),
+            "command_output" => {
+                let text = str_of(event, "text").unwrap_or_default();
+                if text != RETRYING {
+                    self.notify(text.to_owned(), "output");
+                }
+            }
             // omp's out-of-band notices: an error stays in the transcript until dismissed; anything else is a toast,
             // unless it is too long for one.
             "notice" => {

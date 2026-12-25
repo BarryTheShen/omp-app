@@ -2,7 +2,7 @@
 //! `buildRows` → `groupToolRuns` → `workingInGroup`, `fixtures/rows.ts`), the Rust rows in the same plain shape must be
 //! the same, key for key: grouped as `rows`, and with Group tool calls off as `plain`.
 
-use omp_core::rows::{named_as_written, shape, transcript, ActiveTool, Notice, Snapshot};
+use omp_core::rows::{build_rows, named_as_written, shape, transcript, ActiveTool, Notice, Row, Snapshot};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -34,7 +34,7 @@ fn snapshot(input: &Value) -> Snapshot {
             .into_iter()
             .flatten()
             .map(|notice| Notice {
-                share: None,
+                services: vec![],
                 seqs: vec![],
                 id: notice["id"].as_i64().unwrap_or(0),
                 text: text(notice, "text"),
@@ -103,4 +103,50 @@ fn a_reply_keeps_its_row_as_it_ends() {
         let both = keys(json!({ "entries": [ask, entry], "stream": reply, "streamDone": true }), grouping);
         assert_eq!((both.len(), both[1] == both[2]), (3, false), "{both:?}");
     }
+}
+
+/// A request that failed before its first word, as omp writes it.
+fn failed(id: &str, at: u64, error: &str) -> Value {
+    json!({ "type": "message", "id": id, "message": {
+        "role": "assistant", "content": [{ "type": "text", "text": "" }], "stopReason": "error", "errorMessage": error, "timestamp": at,
+    } })
+}
+
+fn asked(id: &str, at: u64) -> Value {
+    json!({ "type": "message", "id": id, "message": { "role": "user", "content": "hello", "timestamp": at } })
+}
+
+fn failures(rows: &[Row]) -> Vec<(usize, bool, &str)> {
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::Failure { tries, latest, error, .. } => Some((*tries, *latest, error.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_request_that_fails_again_as_it_is_retried_is_one_row_that_counts_its_tries() {
+    let mut chat = Snapshot {
+        entries: vec![asked("u1", 1), failed("a1", 2, "503 Overloaded"), failed("a2", 3, "503 Overloaded"), failed("a3", 4, "401 Invalid API key")],
+        ..Snapshot::default()
+    };
+    let rows = build_rows(&chat);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(failures(&rows), [(3, true, "401 Invalid API key")]);
+    // It stays the row of the first try, so its view stays as well.
+    let once = Snapshot { entries: chat.entries[..2].to_vec(), ..Snapshot::default() };
+    assert_eq!(rows[1].key(), build_rows(&once)[1].key());
+    // A message of the person's between them starts the count anew.
+    chat.entries.extend([asked("u2", 5), failed("a4", 6, "401 Invalid API key")]);
+    assert_eq!(failures(&build_rows(&chat)), [(3, false, "401 Invalid API key"), (1, true, "401 Invalid API key")]);
+}
+
+#[test]
+fn tries_with_the_same_missing_sign_in_told_between_them_are_one_row() {
+    let missing = "No API key for provider: anthropic";
+    let told = Notice { id: 1, text: missing.into(), level: "warning".into(), after: Some("m:assistant:2".into()), ..Notice::default() };
+    let chat = Snapshot { entries: vec![failed("a1", 2, missing), failed("a2", 3, missing)], notices: vec![told], ..Snapshot::default() };
+    let rows = build_rows(&chat);
+    assert_eq!((rows.len(), failures(&rows)), (1, vec![(2, true, missing)]));
 }

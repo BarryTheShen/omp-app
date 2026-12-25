@@ -223,15 +223,11 @@ export class Desktop {
     });
     this.#robot = await until("the app's window", () => this.#reach(socket), 30_000);
     if (first) this.first = await this.see();
-    const window = await until("the app's window", () => {
-      const pid = String(this.#app?.pid);
-      const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", "omp app"];
-      return spawnSync("xdotool", all, { encoding: "utf8" }).stdout.trim().split("\n").at(-1);
-    }).catch((failure: Error) => {
+    const window = await until("the app's window", () => this.#window()).catch((failure: Error) => {
       // A window that never came says why in the app's own words.
       throw new Error(`${failure.message}: ${this.log().slice(-1_500)}`);
     });
-    run("xdotool", "windowmove", window, "0", "0", "windowsize", window, ...this.size.map(String));
+    this.#sized(window, this.size);
     run("xdotool", "windowfocus", "--sync", window);
     // With OMP_TEST_GDB a debugger waits beside it, and writes where a crash was.
     if (process.env.OMP_TEST_GDB === "1") {
@@ -254,6 +250,22 @@ export class Desktop {
     if (!settled) return;
     await this.settle();
     await this.stood();
+  }
+
+  #window(): string | undefined {
+    const pid = String(this.#app?.pid);
+    const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", "omp app"];
+    return spawnSync("xdotool", all, { encoding: "utf8" }).stdout.trim().split("\n").at(-1);
+  }
+
+  #sized(window: string, size: readonly [number, number]): void {
+    run("xdotool", "windowmove", window, "0", "0", "windowsize", window, ...size.map(String));
+  }
+
+  /** Makes the window another size, as dragging its corner does. */
+  async resize(...size: readonly [number, number]): Promise<void> {
+    this.#sized(await until("the app's window", () => this.#window()), size);
+    await this.settle();
   }
 
   #reach(path: string): Promise<Socket | undefined> {

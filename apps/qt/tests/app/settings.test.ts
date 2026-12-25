@@ -177,6 +177,14 @@ check("the tour of the settings goes to a part further down its page", async ({ 
   if ((await app.all(SHEET)).length > 0) app.key("Escape");
   await app.gone(SHEET);
   await app.press({ name: "What's new", kind: "FootButton" });
+  // Below the newer ones.
+  const list = await app.still({ text: /^Every update, newest first/ });
+  await until("its line", async () => {
+    if ((await app.all({ text: /^Settings, tidied/ })).length > 0) return true;
+    app.wheel({ ...list, h: 400 }, 3);
+    await app.settle();
+    return false;
+  });
   const about = await app.still({ text: /^Settings, tidied/ });
   await app.press({
     says: "Take the tour",

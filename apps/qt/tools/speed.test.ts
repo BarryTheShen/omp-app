@@ -153,6 +153,26 @@ test("amounts, times, kinds and devices in words", () => {
     expect(qt.versionWords(version)).toBe(web.versionWords(version));
 });
 
+test("as many days are written under the graph as stand side by side, the chosen one always", () => {
+  const bars = Array.from({ length: 14 }, (_, at) => ({ key: `d${at}` }));
+  const named = (width: number, chosen: string | null): number[] => {
+    const which = qt.labelledBars(bars, chosen, qt.labelEvery(width, bars.length));
+    return bars.flatMap((bar, at) => (which.includes(bar.key) ? [at] : []));
+  };
+  expect(named(600, null)).toHaveLength(14);
+  expect(named(350, null)).toEqual([1, 3, 5, 7, 9, 11, 13]);
+  expect(named(200, null)).toEqual([1, 4, 7, 10, 13]);
+  // It stands in place of those it would run into.
+  expect(named(350, "d8")).toEqual([1, 3, 5, 8, 11, 13]);
+  expect(named(350, "d12")).toEqual([1, 3, 5, 7, 9, 12]);
+  for (let width = 120; width <= 900; width += 13)
+    for (const chosen of [null, ...bars.map(({ key }) => key)]) {
+      const at = named(width, chosen);
+      const apart = at.slice(1).map((one, before) => one - (at[before] ?? 0));
+      expect(Math.min(...apart) * (width / bars.length)).toBeGreaterThanOrEqual(39.9);
+    }
+});
+
 test("each step of a recording in words", () => {
   const steps = [
     { at: 0, what: "ping", took: 340 },

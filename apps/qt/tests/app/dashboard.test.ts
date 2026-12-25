@@ -1,11 +1,29 @@
 import { expect } from "bun:test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
 import { saidOnServer } from "./line";
-import { until } from "./server";
+import { type Server, until } from "./server";
 import { world } from "./world";
 
 /** The dashboard's parts, as the web's `v2-dashboard*`, `v2-tasks` and `v2-todos` specs check them. */
-const check = world({ size: [1600, 900] });
+const check = world({ size: [1600, 900], server: { before: twoWeeksOfUse } });
+
+/** A slow moment on each of the last fourteen days. */
+async function twoWeeksOfUse(server: Server): Promise<void> {
+  const dir = join(server.root, "state/omp-app/moments");
+  await mkdir(dir, { recursive: true });
+  for (let back = 0; back < 14; back += 1) {
+    const t = new Date(Date.now() - back * 86_400_000).toISOString();
+    const who = { t, device: "browser-blink", id: "d1", app: "index-a.js", server: "0.3.1" };
+    const day = [
+      { ...who, ev: "use", ms: 600_000 },
+      { ...who, ev: "moment", type: "hitch", ms: 300, noticed: true, blame: "app", why: "" },
+    ];
+    const lines = day.map((line) => `${JSON.stringify(line)}\n`).join("");
+    await writeFile(join(dir, `${t.slice(0, 10)}.jsonl`), lines);
+  }
+}
 
 const AREA: Which = { id: "dashboard" };
 const tab = async (app: Desktop, name: string): Promise<void> =>
@@ -133,6 +151,37 @@ check("the speed page draws what the devices told", async ({ app }) => {
   );
   expect(await app.stood()).toBeLessThan(200);
 });
+
+check(
+  "the speed graph writes as many days as stand side by side, however narrow it is",
+  async ({ app }) => {
+    const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const days = async (): Promise<Item[]> =>
+      (await app.all(await inIt(app, { kind: "Label", text: /^[A-Z][a-z]{2} \d{1,2}$/ }))).sort(
+        (a, b) => a.x - b.x,
+      );
+    const written: number[] = [];
+    for (const width of [1600, 1100, 900, 760]) {
+      await app.resize(width, 900);
+      // Its part stands elsewhere on the page now.
+      await tab(app, "Speed");
+      await until("its days", async () => (await days()).length > 2, 20_000);
+      await app.settle();
+      const shown = await days();
+      written.push(shown.length);
+      expect(shown.at(-1)?.text).toBe(today);
+      for (const [at, day] of shown.entries())
+        expect(day.x, `${day.text} at ${width} px`).toBeGreaterThan(
+          at === 0 ? 0 : (shown[at - 1] as Item).x + (shown[at - 1] as Item).w,
+        );
+      app.picture(`speed-${width}`);
+    }
+    await app.resize(1600, 900);
+    // All fourteen where there is room, fewer elsewhere.
+    expect(Math.max(...written)).toBe(14);
+    expect(Math.min(...written)).toBeLessThan(14);
+  },
+);
 
 /** The clock `minutes` from now as a rule's hours take it: the server runs beside the test, in its zone. */
 const clock = (minutes: number): string =>

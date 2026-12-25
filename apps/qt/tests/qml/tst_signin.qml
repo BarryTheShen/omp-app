@@ -87,6 +87,14 @@ Item {
             compare(chat.said, ["Claude"])
             compare(chat.sent, ["/retry"])
         }
+        function test_theRowCountsItsTries() {
+            row = createTemporaryObject(aRow, window, { stopped: true, tries: 3 })
+            verify(saying(row, "Sign in. Tried 3 times."))
+            row.back = null
+            verify(saying(row, "The chat stopped here 3 times: Claude is signed out."))
+            row.tries = 1
+            verify(saying(row, "The chat stopped here: Claude is signed out."))
+        }
         function test_aCancelledSignInLeavesTheRow() {
             row = createTemporaryObject(aRow, window, { stopped: true })
             waitFor("get_login_providers")

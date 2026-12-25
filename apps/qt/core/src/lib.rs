@@ -59,6 +59,7 @@ pub mod qr;
 pub mod queued;
 pub mod save;
 pub mod sending;
+pub mod services;
 pub mod signed_out;
 pub mod text_pictures;
 pub mod times;

@@ -2341,6 +2341,7 @@ Rectangle {
             width: parent ? parent.width : 0
             what: row.signedOut || what
             stopped: row.kind === "failure"
+            tries: row.tries || 1
             back: stopped && row.latest !== true ? null : signBack
             onRetry: view.session.send("/retry", false)
             onSwitchModel: modelChip.clicked()
@@ -2361,6 +2362,7 @@ Rectangle {
             width: parent ? parent.width : 0
             error: row.text || ""
             latest: row.latest === true
+            tries: row.tries || 1
             continuesAt: view.status !== null ? view.status.continuesAt : null
             onRetry: view.session.send("/retry", false)
             onDontContinue: view.session.cancelContinue()
@@ -2378,16 +2380,16 @@ Rectangle {
             width: parent ? parent.width : 0
             implicitHeight: r.row.level === "status" ? statusLine.implicitHeight : box.implicitHeight
             property bool whole: false
-            // A service this chat started: Open asks for a one-time link into it, on this computer, and opens that.
-            readonly property string share: r.row.share ?? ""
-            property bool opening: false
-            property bool ended: false
+            // The services this chat started: Open asks for a one-time link into one, on this computer, and opens that. One
+            // that has stopped leaves the row.
+            readonly property var services: r.row.services ?? []
+            /** The share whose link is asked for. */
+            property string opening: ""
             Connections {
-                target: r.share === "" ? null : view.session
+                target: r.services.length === 0 ? null : view.session
                 function onShareLinkMade(id, url, ended) {
-                    if (id !== r.share || !r.opening) return
-                    r.opening = false
-                    r.ended = ended
+                    if (id !== r.opening) return
+                    r.opening = ""
                     if (url !== "") Qt.openUrlExternally(url)
                     else if (!ended) view.say("Could not open it: the server made no link. Try again.")
                 }
@@ -2419,7 +2421,7 @@ Rectangle {
                     // 8 by 12 inside its 1 px border.
                     x: 13
                     y: 9
-                    width: parent.width - 52 - (r.share === "" ? 0 : (r.ended ? shareEnded : openShare).width + 8)
+                    width: parent.width - 52 - (r.services.length === 0 ? 0 : serviceLinks.width + 8)
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
@@ -2431,29 +2433,26 @@ Rectangle {
                     font.pixelSize: r.row.level === "output" ? Theme.px(12) : Theme.px(13)
                     selectionColor: Theme.accentFill
                 }
-                PanelButton {
-                    id: openShare
-                    visible: r.share !== "" && !r.ended
+                Row {
+                    id: serviceLinks
                     anchors.right: dismissNotice.left
                     anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    shape: "external-link"
-                    text: "Open"
-                    enabled: !r.opening && view.session.state === "connected"
-                    onClicked: {
-                        r.opening = true
-                        view.session.makeShareLink(r.share)
+                    spacing: 4
+                    Repeater {
+                        model: r.services
+                        PanelButton {
+                            required property var modelData
+                            shape: "external-link"
+                            text: r.services.length === 1 ? "Open" : modelData.port
+                            Accessible.name: r.services.length === 1 ? "Open" : "Open port " + modelData.port
+                            enabled: r.opening === "" && view.session.state === "connected"
+                            onClicked: {
+                                r.opening = modelData.id
+                                view.session.makeShareLink(modelData.id)
+                            }
+                        }
                     }
-                }
-                Label {
-                    id: shareEnded
-                    visible: r.ended
-                    anchors.right: dismissNotice.left
-                    anchors.rightMargin: 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "The service stopped: share ended"
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(12)
                 }
                 ToolButton {
                     id: dismissNotice
