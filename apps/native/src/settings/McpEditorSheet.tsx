@@ -7,7 +7,7 @@
  */
 import type { McpConfigServer, McpServerConfig } from "@omp-app/contracts";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   configOf,
   emptyForm,
@@ -19,6 +19,7 @@ import {
   type McpScope,
 } from "../../../ui/src/settings/mcpForm";
 import { Button, kit } from "../dashboard/kit";
+import { Sheet, SheetHead } from "../Sheet";
 import { colors } from "../theme";
 import { Field, failureWords } from "./app/kit";
 
@@ -187,163 +188,135 @@ export function McpEditorSheet({
   };
   const kept = editing?.scope ?? form.scope;
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.head}>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10}>
-            <Text style={styles.cancel}>Cancel</Text>
-          </Pressable>
-          <Text style={styles.heading} numberOfLines={1}>
-            {editing === null ? "Add an MCP server" : `Edit ${editing.name}`}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={editing === null ? "Add the server" : "Save the server"}
-            disabled={saving}
-            onPress={() => void save()}
-            hitSlop={10}
-          >
-            <Text style={[styles.done, saving && styles.off]}>
-              {saving ? "Saving…" : editing === null ? "Add" : "Save"}
-            </Text>
-          </Pressable>
-        </View>
-        <ScrollView
-          automaticallyAdjustsScrollIndicatorInsets={false}
-          contentContainerStyle={styles.body}
-          keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
-        >
-          <Text style={kit.muted}>
-            {kept === "user"
-              ? "Kept in your MCP file: every chat in every folder can use it."
-              : "Kept in this folder's MCP file: only chats in this folder use it."}
-          </Text>
-          <Choice
-            label="Fill it in"
-            value={view}
-            choices={[
-              { value: "form", label: "Form" },
-              { value: "json", label: "JSON" },
-            ]}
-            onChange={setView}
-          />
-          {view === "json" ? (
-            <>
-              <Field
-                label={`The server's JSON, as MCP pages publish it: {"mcpServers": {"name": {…}}}, VS Code's {"servers": …}, or one server's own object.`}
-                multiline
-                value={json}
-                placeholder={
-                  '{\n  "mcpServers": {\n    "github": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-github"]\n    }\n  }\n}'
-                }
-                onChangeText={setJson}
-                style={styles.area}
-              />
-              <View style={kit.row}>
-                <Button label="Fill the form" disabled={json.trim() === ""} onPress={fill} />
-              </View>
-            </>
-          ) : (
-            <>
-              <Field
-                label="Name (letters, digits, '.', ':', '-', '_' and single spaces)"
-                testID="mcp-name"
-                value={form.name}
-                onChangeText={(name) => change({ name })}
-              />
-              {editing === null && hasFolder ? (
-                <Choice
-                  label="Kept for"
-                  value={form.scope}
-                  choices={[
-                    { value: "user", label: "Every folder" },
-                    { value: "project", label: "This folder only" },
-                  ]}
-                  onChange={(scope) => change({ scope })}
-                />
-              ) : null}
+    <Sheet visible={visible} onClose={onClose}>
+      <SheetHead
+        title={editing === null ? "Add an MCP server" : `Edit ${editing.name}`}
+        left={{ label: "Cancel", onPress: onClose }}
+        right={{
+          label: saving ? "Saving…" : editing === null ? "Add" : "Save",
+          says: editing === null ? "Add the server" : "Save the server",
+          disabled: saving,
+          onPress: () => void save(),
+        }}
+      />
+      <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        <Text style={kit.muted}>
+          {kept === "user"
+            ? "Kept in your MCP file: every chat in every folder can use it."
+            : "Kept in this folder's MCP file: only chats in this folder use it."}
+        </Text>
+        <Choice
+          label="Fill it in"
+          value={view}
+          choices={[
+            { value: "form", label: "Form" },
+            { value: "json", label: "JSON" },
+          ]}
+          onChange={setView}
+        />
+        {view === "json" ? (
+          <>
+            <Field
+              label={`The server's JSON, as MCP pages publish it: {"mcpServers": {"name": {…}}}, VS Code's {"servers": …}, or one server's own object.`}
+              multiline
+              value={json}
+              placeholder={
+                '{\n  "mcpServers": {\n    "github": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-github"]\n    }\n  }\n}'
+              }
+              onChangeText={setJson}
+              style={styles.area}
+            />
+            <View style={kit.row}>
+              <Button label="Fill the form" disabled={json.trim() === ""} onPress={fill} />
+            </View>
+          </>
+        ) : (
+          <>
+            <Field
+              label="Name (letters, digits, '.', ':', '-', '_' and single spaces)"
+              testID="mcp-name"
+              value={form.name}
+              onChangeText={(name) => change({ name })}
+            />
+            {editing === null && hasFolder ? (
               <Choice
-                label="omp reaches it"
-                value={form.kind}
-                choices={KINDS.map((one) => ({ value: one.kind, label: one.label }))}
-                onChange={(kind) => change({ kind })}
+                label="Kept for"
+                value={form.scope}
+                choices={[
+                  { value: "user", label: "Every folder" },
+                  { value: "project", label: "This folder only" },
+                ]}
+                onChange={(scope) => change({ scope })}
               />
-              {form.kind === "stdio" ? (
-                <>
-                  <Field
-                    label="Command"
-                    testID="mcp-command"
-                    placeholder="npx"
-                    value={form.command}
-                    onChangeText={(command) => change({ command })}
-                  />
-                  <Field
-                    label="Arguments, one a line, as the server's page lists them"
-                    multiline
-                    placeholder={"-y\n@modelcontextprotocol/server-github"}
-                    value={form.args}
-                    onChangeText={(args) => change({ args })}
-                    style={styles.area}
-                  />
-                  <Pairs what="Variable" pairs={form.env} onChange={(env) => change({ env })} />
-                  <Field
-                    label="Folder it runs in (empty: the chat's folder)"
-                    value={form.cwd}
-                    onChangeText={(cwd) => change({ cwd })}
-                  />
-                </>
-              ) : (
-                <>
-                  <Field
-                    label="Address"
-                    keyboardType="url"
-                    placeholder="https://mcp.example.com/mcp"
-                    value={form.url}
-                    onChangeText={(url) => change({ url })}
-                  />
-                  <Pairs
-                    what="Header"
-                    pairs={form.headers}
-                    onChange={(headers) => change({ headers })}
-                  />
-                </>
-              )}
-              <Field
-                label="Timeout in seconds (empty: omp's own)"
-                keyboardType="decimal-pad"
-                value={form.timeout}
-                onChangeText={(timeout) => change({ timeout })}
-              />
-            </>
-          )}
-          {note === null ? null : <Text style={kit.muted}>{note}</Text>}
-          {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
-        </ScrollView>
-      </View>
-    </Modal>
+            ) : null}
+            <Choice
+              label="omp reaches it"
+              value={form.kind}
+              choices={KINDS.map((one) => ({ value: one.kind, label: one.label }))}
+              onChange={(kind) => change({ kind })}
+            />
+            {form.kind === "stdio" ? (
+              <>
+                <Field
+                  label="Command"
+                  testID="mcp-command"
+                  placeholder="npx"
+                  value={form.command}
+                  onChangeText={(command) => change({ command })}
+                />
+                <Field
+                  label="Arguments, one a line, as the server's page lists them"
+                  multiline
+                  placeholder={"-y\n@modelcontextprotocol/server-github"}
+                  value={form.args}
+                  onChangeText={(args) => change({ args })}
+                  style={styles.area}
+                />
+                <Pairs what="Variable" pairs={form.env} onChange={(env) => change({ env })} />
+                <Field
+                  label="Folder it runs in (empty: the chat's folder)"
+                  value={form.cwd}
+                  onChangeText={(cwd) => change({ cwd })}
+                />
+              </>
+            ) : (
+              <>
+                <Field
+                  label="Address"
+                  keyboardType="url"
+                  placeholder="https://mcp.example.com/mcp"
+                  value={form.url}
+                  onChangeText={(url) => change({ url })}
+                />
+                <Pairs
+                  what="Header"
+                  pairs={form.headers}
+                  onChange={(headers) => change({ headers })}
+                />
+              </>
+            )}
+            <Field
+              label="Timeout in seconds (empty: omp's own)"
+              keyboardType="decimal-pad"
+              value={form.timeout}
+              onChangeText={(timeout) => change({ timeout })}
+            />
+          </>
+        )}
+        {note === null ? null : <Text style={kit.muted}>{note}</Text>}
+        {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
+      </ScrollView>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background },
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    padding: 16,
-  },
-  heading: { flex: 1, textAlign: "center", color: colors.text, fontSize: 17, fontWeight: "600" },
-  cancel: { color: colors.muted, fontSize: 17 },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
-  off: { opacity: 0.4 },
-  body: { gap: 14, paddingHorizontal: 16, paddingBottom: 48 },
+  body: { gap: 14, padding: 16, paddingBottom: 48 },
   area: { minHeight: 120, textAlignVertical: "top", fontFamily: "Menlo", fontSize: 13 },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   choice: {

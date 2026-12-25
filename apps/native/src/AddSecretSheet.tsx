@@ -7,9 +7,10 @@
 import type { AppClient } from "@omp-app/client";
 import { SecretAddArgs, type SecretInfo, SecretStore } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { markSavedHere, useSecrets } from "../../ui/src/secrets/useSecrets";
 import { kit } from "./dashboard/kit";
+import { Sheet, SheetHead } from "./Sheet";
 import { Field, failureWords } from "./settings/app/kit";
 import { colors } from "./theme";
 
@@ -73,34 +74,18 @@ export function AddSecretSheet({
     }
   };
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={close}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.head}>
-          <Pressable accessibilityRole="button" onPress={close} hitSlop={10}>
-            <Text style={styles.cancel}>Cancel</Text>
-          </Pressable>
-          <Text style={styles.heading}>
-            {replacing === undefined ? "Add a secret" : `Replace ${replacing}`}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={saved === undefined ? "Save the secret" : "Replace the secret"}
-            disabled={saving || name.trim() === "" || value === ""}
-            onPress={() => void save()}
-            hitSlop={10}
-          >
-            <Text
-              style={[styles.done, (saving || name.trim() === "" || value === "") && styles.off]}
-            >
-              {saving ? "Saving…" : saved === undefined ? "Save" : "Replace"}
-            </Text>
-          </Pressable>
-        </View>
+    <Sheet visible={visible} onClose={close}>
+      <SheetHead
+        title={replacing === undefined ? "Add a secret" : `Replace ${replacing}`}
+        left={{ label: "Cancel", onPress: close }}
+        right={{
+          label: saving ? "Saving…" : saved === undefined ? "Save" : "Replace",
+          says: saved === undefined ? "Save the secret" : "Replace the secret",
+          disabled: saving || name.trim() === "" || value === "",
+          onPress: () => void save(),
+        }}
+      />
+      <View style={styles.body}>
         <Text style={kit.muted}>
           The AI is shown its placeholder, not the value, and omp puts the value in a command that
           uses it. {intro}
@@ -135,15 +120,10 @@ export function AddSecretSheet({
         </Text>
         {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background, padding: 16, gap: 14 },
-  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  heading: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  cancel: { color: colors.muted, fontSize: 17 },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
-  off: { opacity: 0.4 },
+  body: { padding: 16, gap: 14 },
 });

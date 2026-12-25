@@ -6,11 +6,12 @@
  */
 import type { WorkThreadSummary } from "@omp-app/contracts";
 import type { ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { Due } from "../../ui/src/panels/workbench/etas";
 import { isOpen, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import { kindLabel, STATE_LABELS } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 import { DueText, KindMark, ProgressLine } from "./threadMarks";
 
@@ -79,30 +80,16 @@ export function ThreadHeadSheet({
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <Modal
-      visible={open}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.sheetTop}>
-          <Text style={styles.sheetTitle} accessibilityRole="header">
-            Thread
-          </Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
-            <Text style={styles.done}>Done</Text>
-          </Pressable>
-        </View>
-        {/* A choice made while the keyboard is up counts at the first tap, also in what opens over it (`ThreadChats`). */}
-        <ScrollView
-          automaticallyAdjustsScrollIndicatorInsets={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {children}
-        </ScrollView>
-      </View>
-    </Modal>
+    <Sheet visible={open} onClose={onClose}>
+      <SheetHead title="Thread" right={{ label: "Done", onPress: onClose }} />
+      {/* A choice made while the keyboard is up counts at the first tap, also in what opens over it (`ThreadChats`). */}
+      <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+    </Sheet>
   );
 }
 
@@ -161,17 +148,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: colors.surface,
   },
-  sheet: { flex: 1, backgroundColor: colors.background },
-  sheetTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  sheetTitle: { flex: 1, color: colors.muted, fontSize: 13, fontWeight: "600" },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   titleButton: { flexDirection: "row", alignItems: "center", gap: 5, maxWidth: 240 },
   titleText: { color: colors.text, fontSize: 17, fontWeight: "600", flexShrink: 1 },
 });

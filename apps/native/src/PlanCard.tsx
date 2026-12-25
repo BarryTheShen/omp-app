@@ -6,7 +6,7 @@
  */
 import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import type { PlanProposal } from "../../ui/src/chat/store";
@@ -15,6 +15,7 @@ import { planName } from "../../ui/src/plan/planName";
 import type { NativeChat } from "./chat";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
 export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanProposal }) {
@@ -118,31 +119,20 @@ export function PlanCard({ chat, proposal }: { chat: NativeChat; proposal: PlanP
         </Pressable>
       )}
       {foot}
-      <Modal
-        visible={whole}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setWhole(false)}
-      >
-        <View style={styles.sheet}>
-          <View style={styles.sheetHead}>
-            <View style={styles.grow}>
-              <Text style={styles.heading}>Plan ready for review</Text>
-              <Text style={styles.name}>{name}</Text>
-            </View>
-            <Pressable accessibilityRole="button" onPress={() => setWhole(false)} hitSlop={8}>
-              <Text style={styles.link}>Done</Text>
-            </Pressable>
-          </View>
-          <ScrollView
-            automaticallyAdjustsScrollIndicatorInsets={false}
-            contentContainerStyle={styles.sheetBody}
-          >
-            <Md text={plan ?? ""} />
-          </ScrollView>
-          <View style={styles.sheetFoot}>{foot}</View>
-        </View>
-      </Modal>
+      <Sheet visible={whole} onClose={() => setWhole(false)}>
+        <SheetHead
+          title="Plan ready for review"
+          right={{ label: "Done", onPress: () => setWhole(false) }}
+        />
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          contentContainerStyle={styles.sheetBody}
+        >
+          <Text style={styles.name}>{name}</Text>
+          <Md text={plan ?? ""} />
+        </ScrollView>
+        <View style={styles.sheetFoot}>{foot}</View>
+      </Sheet>
     </Animated.View>
   );
 }
@@ -177,9 +167,6 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.55 },
   buttonText: { color: colors.text, fontSize: 15, fontWeight: "500" },
   primaryText: { color: colors.onAccent, fontWeight: "600" },
-  sheet: { flex: 1, backgroundColor: colors.background },
-  sheetHead: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
-  grow: { flex: 1 },
-  sheetBody: { paddingHorizontal: 16, paddingBottom: 24 },
+  sheetBody: { gap: 8, padding: 16, paddingBottom: 24 },
   sheetFoot: { padding: 16, gap: 6 },
 });

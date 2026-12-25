@@ -8,7 +8,6 @@ import type { FolderPath } from "@omp-app/contracts";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import {
   FlatList,
-  Modal,
   Pressable,
   ScrollView,
   type ScrollViewInstance,
@@ -24,6 +23,7 @@ import { useLate } from "../../ui/src/late";
 import { Icon } from "./chrome";
 import { kit } from "./dashboard/kit";
 import { sayFailure } from "./panelReads";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
 
@@ -64,16 +64,9 @@ export function FolderSheet({
   };
   const openLabel = `Open${target.ok ? ` ${folderName(target.folder, home)}` : ""}`;
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={styles.sheet}>
-        <View style={styles.head}>
-          <Text style={styles.heading} accessibilityRole="header">
-            Open a folder
-          </Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12}>
-            <Text style={styles.cancel}>Cancel</Text>
-          </Pressable>
-        </View>
+    <Sheet onClose={onClose}>
+      <SheetHead title="Open a folder" left={{ label: "Cancel", onPress: onClose }} />
+      <View style={styles.body}>
         <Text style={[kit.muted, styles.side]}>
           Its chats show in the list, and New chat starts one there.
         </Text>
@@ -173,7 +166,7 @@ export function FolderSheet({
           }
         />
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
@@ -211,15 +204,7 @@ function Reading() {
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background, paddingTop: 16, gap: 10 },
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-  },
-  heading: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  cancel: { color: colors.accent, fontSize: 17 },
+  body: { flex: 1, paddingTop: 12, gap: 10 },
   side: { paddingHorizontal: 16 },
   field: {
     marginHorizontal: 16,

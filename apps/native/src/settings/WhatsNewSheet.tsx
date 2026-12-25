@@ -6,8 +6,9 @@
  */
 import { FlashList } from "@shopify/flash-list";
 import { type ReactNode, useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { UPDATES } from "../../../ui/src/tour/tours";
+import { Sheet, SheetHead } from "../Sheet";
 import { colors } from "../theme";
 import { shownAtLaunch } from "../tours/launch";
 import { readSeen, writeSeen } from "../tours/seen";
@@ -57,18 +58,18 @@ export function WhatsNewSheet({
     setTimeout(() => tour.start(id), SHEET_GONE_MS);
   };
   return (
-    <Modal
-      visible={open}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={close}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.head}>
-          <View style={styles.headWords}>
-            <Text style={styles.title} accessibilityRole="header">
-              {welcome ? "Welcome to omp" : "What's new"}
-            </Text>
+    <Sheet visible={open} onClose={close}>
+      <SheetHead
+        title={welcome ? "Welcome to omp" : "What's new"}
+        right={{ label: "Done", onPress: close }}
+      />
+      <FlashList
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        data={UPDATES}
+        keyExtractor={(update) => update.id}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <View style={styles.tours}>
             <Text style={styles.small}>
               {welcome
                 ? "A short tour shows where things are. What's new lists every update, newest first."
@@ -76,59 +77,46 @@ export function WhatsNewSheet({
                   ? `${fresh.size === 1 ? "One update" : `${fresh.size} updates`} since you last looked, marked New.`
                   : "Every update, newest first."}
             </Text>
+            <Text style={styles.heading}>Tours of this app</Text>
+            {PHONE_TOURS.map((one) => (
+              <TourButton
+                key={one.id}
+                title={one.title}
+                steps={one.steps.length}
+                taken={done.includes(one.id)}
+                onPress={() => take(one.id)}
+              />
+            ))}
           </View>
-          <Pressable accessibilityRole="button" onPress={close} hitSlop={8}>
-            <Text style={styles.done}>Done</Text>
-          </Pressable>
-        </View>
-        <FlashList
-          automaticallyAdjustsScrollIndicatorInsets={false}
-          data={UPDATES}
-          keyExtractor={(update) => update.id}
-          contentContainerStyle={styles.list}
-          ListHeaderComponent={
-            <View style={styles.tours}>
-              <Text style={styles.heading}>Tours of this app</Text>
-              {PHONE_TOURS.map((one) => (
+        }
+        renderItem={({ item }) => (
+          <View style={styles.row}>
+            <View style={styles.rowHead}>
+              <Text style={styles.when}>{TIME.format(new Date(item.when))}</Text>
+              {fresh.has(item.id) ? <Text style={styles.fresh}>New</Text> : null}
+            </View>
+            <Text style={styles.summary}>{item.summary}</Text>
+            {(UPDATE_TOURS[item.id] ?? []).map((id) => {
+              const one = phoneTour(id);
+              return one === undefined ? null : (
                 <TourButton
-                  key={one.id}
+                  key={id}
                   title={one.title}
                   steps={one.steps.length}
-                  taken={done.includes(one.id)}
-                  onPress={() => take(one.id)}
+                  taken={done.includes(id)}
+                  onPress={() => take(id)}
                 />
-              ))}
-            </View>
-          }
-          renderItem={({ item }) => (
-            <View style={styles.row}>
-              <View style={styles.rowHead}>
-                <Text style={styles.when}>{TIME.format(new Date(item.when))}</Text>
-                {fresh.has(item.id) ? <Text style={styles.fresh}>New</Text> : null}
-              </View>
-              <Text style={styles.summary}>{item.summary}</Text>
-              {(UPDATE_TOURS[item.id] ?? []).map((id) => {
-                const one = phoneTour(id);
-                return one === undefined ? null : (
-                  <TourButton
-                    key={id}
-                    title={one.title}
-                    steps={one.steps.length}
-                    taken={done.includes(id)}
-                    onPress={() => take(id)}
-                  />
-                );
-              })}
-              {item.tours.length === 0 ? null : (
-                <Text style={styles.small}>
-                  Tour in the web app: {item.tours.map((web) => web.title).join(", ")}
-                </Text>
-              )}
-            </View>
-          )}
-        />
-      </View>
-    </Modal>
+              );
+            })}
+            {item.tours.length === 0 ? null : (
+              <Text style={styles.small}>
+                Tour in the web app: {item.tours.map((web) => web.title).join(", ")}
+              </Text>
+            )}
+          </View>
+        )}
+      />
+    </Sheet>
   );
 }
 
@@ -183,21 +171,9 @@ export function WhatsNewAtLaunch(): ReactNode {
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background },
-  head: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    padding: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  headWords: { flex: 1, gap: 2 },
-  title: { color: colors.text, fontSize: 20, fontWeight: "700" },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   list: { paddingHorizontal: 16, paddingBottom: 32 },
   tours: { gap: 8, paddingTop: 16, paddingBottom: 8 },
-  heading: { color: colors.muted, fontSize: 13, fontWeight: "600" },
+  heading: { color: colors.muted, fontSize: 13, fontWeight: "600", marginTop: 8 },
   tour: {
     gap: 2,
     padding: 12,

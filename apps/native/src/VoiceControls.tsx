@@ -7,7 +7,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   AppState,
-  Modal,
   Pressable,
   ScrollView,
   type StyleProp,
@@ -21,6 +20,7 @@ import Svg, { Rect } from "react-native-svg";
 import { follow } from "../../ui/src/follow";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { Icon, type IconName } from "./chrome";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors, translucent } from "./theme";
 import { type NativeVoice, recordsFor, type VoiceOwner, voiceFor, voiceUsable } from "./voice";
 import { voicePlayerFor } from "./voicePlayer";
@@ -166,131 +166,117 @@ export function RecentRecordings({
   }, [kept, player]);
   const voice = voiceFor(client);
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.modalHead}>
-          <Text style={styles.title}>Recent recordings</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close recent recordings"
-            onPress={onClose}
-            hitSlop={10}
-          >
-            <Text style={styles.done}>Done</Text>
-          </Pressable>
-        </View>
-        <Text style={styles.description}>
-          What you said, kept on the server with its audio. A part that couldn't be transcribed
-          keeps its audio for Retry.
-        </Text>
-        {error ? <Text style={styles.problem}>{error}</Text> : null}
-        <ScrollView contentContainerStyle={styles.list}>
-          {recordings.length === 0 && !error ? (
-            <Text style={styles.empty}>No recordings yet.</Text>
-          ) : (
-            recordings.map((recording) => {
-              const failed = recording.pieces.filter((piece) => piece.state === "failed");
-              const writing = recording.pieces.filter(
-                (piece) => piece.state === "stored" || piece.state === "transcribing",
-              ).length;
-              const noText = recording.text === "";
-              return (
-                <View key={recording.id} style={styles.card}>
-                  <Text style={styles.meta}>
-                    {when(recording.startedAt)} · {recordedLength(recording)}
-                    {writing > 0 ? ` · writing out ${writing}…` : ""}
-                    {failed.length > 0 ? (
-                      <Text
-                        style={styles.metaBad}
-                      >{` · ${failed.length} ${failed.length === 1 ? "part" : "parts"} not transcribed`}</Text>
-                    ) : null}
-                  </Text>
-                  <Text selectable style={[styles.recordingText, noText && styles.noText]}>
-                    {noText ? "No text yet." : recording.text}
-                  </Text>
-                  {playing.problem?.id === recording.id ? (
-                    <Text accessibilityLiveRegion="polite" style={styles.problem}>
-                      The audio could not be played: {playing.problem.words}
-                    </Text>
+    <Sheet visible={visible} onClose={onClose}>
+      <SheetHead
+        title="Recent recordings"
+        right={{ label: "Done", says: "Close recent recordings", onPress: onClose }}
+      />
+      <Text style={styles.description}>
+        What you said, kept on the server with its audio. A part that couldn't be transcribed keeps
+        its audio for Retry.
+      </Text>
+      {error ? <Text style={styles.problem}>{error}</Text> : null}
+      <ScrollView contentContainerStyle={styles.list}>
+        {recordings.length === 0 && !error ? (
+          <Text style={styles.empty}>No recordings yet.</Text>
+        ) : (
+          recordings.map((recording) => {
+            const failed = recording.pieces.filter((piece) => piece.state === "failed");
+            const writing = recording.pieces.filter(
+              (piece) => piece.state === "stored" || piece.state === "transcribing",
+            ).length;
+            const noText = recording.text === "";
+            return (
+              <View key={recording.id} style={styles.card}>
+                <Text style={styles.meta}>
+                  {when(recording.startedAt)} · {recordedLength(recording)}
+                  {writing > 0 ? ` · writing out ${writing}…` : ""}
+                  {failed.length > 0 ? (
+                    <Text
+                      style={styles.metaBad}
+                    >{` · ${failed.length} ${failed.length === 1 ? "part" : "parts"} not transcribed`}</Text>
                   ) : null}
-                  <View style={styles.actions}>
-                    {onInsert ? (
-                      <SmallButton
-                        label="Insert"
-                        icon="return"
-                        kind="primary"
-                        disabled={noText}
-                        onPress={() => {
-                          onInsert(recording.text);
-                          onClose();
-                        }}
-                      />
-                    ) : null}
+                </Text>
+                <Text selectable style={[styles.recordingText, noText && styles.noText]}>
+                  {noText ? "No text yet." : recording.text}
+                </Text>
+                {playing.problem?.id === recording.id ? (
+                  <Text accessibilityLiveRegion="polite" style={styles.problem}>
+                    The audio could not be played: {playing.problem.words}
+                  </Text>
+                ) : null}
+                <View style={styles.actions}>
+                  {onInsert ? (
                     <SmallButton
-                      label="Copy"
-                      icon="doc.on.doc"
-                      kind="outline"
+                      label="Insert"
+                      icon="return"
+                      kind="primary"
                       disabled={noText}
-                      onPress={() => void Clipboard.setStringAsync(recording.text)}
+                      onPress={() => {
+                        onInsert(recording.text);
+                        onClose();
+                      }}
                     />
+                  ) : null}
+                  <SmallButton
+                    label="Copy"
+                    icon="doc.on.doc"
+                    kind="outline"
+                    disabled={noText}
+                    onPress={() => void Clipboard.setStringAsync(recording.text)}
+                  />
+                  <SmallButton
+                    label={playing.id === recording.id ? "Stop" : "Play"}
+                    icon={playing.id === recording.id ? "pause" : "play"}
+                    kind="outline"
+                    busy={playing.id === recording.id && playing.fetching}
+                    disabled={recording.pieces.length === 0}
+                    onPress={() => {
+                      if (playing.id === recording.id) player.stop();
+                      else {
+                        // The microphone would hear it: its recording waits, and goes on at a tap.
+                        voice.pause();
+                        player.play(recording);
+                      }
+                    }}
+                  />
+                  {failed.length > 0 ? (
                     <SmallButton
-                      label={playing.id === recording.id ? "Stop" : "Play"}
-                      icon={playing.id === recording.id ? "pause" : "play"}
+                      label="Retry"
+                      icon="arrow.counterclockwise"
                       kind="outline"
-                      busy={playing.id === recording.id && playing.fetching}
-                      disabled={recording.pieces.length === 0}
                       onPress={() => {
-                        if (playing.id === recording.id) player.stop();
-                        else {
-                          // The microphone would hear it: its recording waits, and goes on at a tap.
-                          voice.pause();
-                          player.play(recording);
-                        }
+                        for (const piece of failed)
+                          void client
+                            .port(SpeechToTextPort)
+                            .retry({ recordingId: recording.id, index: piece.index })
+                            .catch(() => undefined);
                       }}
                     />
-                    {failed.length > 0 ? (
-                      <SmallButton
-                        label="Retry"
-                        icon="arrow.counterclockwise"
-                        kind="outline"
-                        onPress={() => {
-                          for (const piece of failed)
-                            void client
-                              .port(SpeechToTextPort)
-                              .retry({ recordingId: recording.id, index: piece.index })
-                              .catch(() => undefined);
-                        }}
-                      />
-                    ) : null}
-                    <View style={styles.grow} />
-                    <SmallButton
-                      label={deleting === recording.id ? "Delete it?" : "Delete"}
-                      icon="trash"
-                      kind="ghost"
-                      onPress={() => {
-                        if (deleting !== recording.id) {
-                          setDeleting(recording.id);
-                          return;
-                        }
-                        setDeleting(null);
-                        void voice
-                          .deleteRecording(recording.id)
-                          .catch(() => setError("Could not delete the recording."));
-                      }}
-                    />
-                  </View>
+                  ) : null}
+                  <View style={styles.grow} />
+                  <SmallButton
+                    label={deleting === recording.id ? "Delete it?" : "Delete"}
+                    icon="trash"
+                    kind="ghost"
+                    onPress={() => {
+                      if (deleting !== recording.id) {
+                        setDeleting(recording.id);
+                        return;
+                      }
+                      setDeleting(null);
+                      void voice
+                        .deleteRecording(recording.id)
+                        .catch(() => setError("Could not delete the recording."));
+                    }}
+                  />
                 </View>
-              );
-            })
-          )}
-        </ScrollView>
-      </View>
-    </Modal>
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
+    </Sheet>
   );
 }
 
@@ -827,22 +813,11 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.6 },
   problem: { color: colors.danger, fontSize: 13 },
-  sheet: { flex: 1, backgroundColor: colors.background },
-  modalHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 16,
-  },
-  title: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   description: {
     color: colors.muted,
     fontSize: 13,
     lineHeight: 18,
-    paddingHorizontal: 16,
-    paddingTop: 6,
+    padding: 16,
     paddingBottom: 12,
   },
   list: { gap: 12, paddingHorizontal: 16, paddingBottom: 40 },

@@ -25,7 +25,6 @@ import {
   AppState,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -51,6 +50,7 @@ import { pageOffer, sharePage, stopShare, useShares } from "./pageShares";
 import { sayFailure } from "./panelReads";
 import { Md } from "./Rows";
 import { SharedRow } from "./SharedRow";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors, webLook } from "./theme";
 import { decodeText, encodeUtf8 } from "./utf8";
 
@@ -590,29 +590,23 @@ export function FileContent({
           </Text>
         </View>
       )}
-      <Modal
-        visible={merging !== null}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setMerging(null)}
-      >
+      <Sheet visible={merging !== null} onClose={() => setMerging(null)}>
         {merging === null ? null : (
-          <View style={styles.screen}>
-            <View style={styles.bar}>
-              <Button label="Cancel" onPress={() => setMerging(null)} />
-              <View style={styles.grow} />
-              <Button
-                label="Save merged"
-                primary
-                disabled={busy}
-                onPress={() => {
+          <>
+            <SheetHead
+              title="Merge"
+              left={{ label: "Cancel", onPress: () => setMerging(null) }}
+              right={{
+                label: "Save merged",
+                disabled: busy,
+                onPress: () => {
                   const { merged, hash } = merging;
                   setMerging(null);
                   setDraft(merged);
                   void write(merged, hash, "Saved the merge");
-                }}
-              />
-            </View>
+                },
+              }}
+            />
             <MergeDom
               disk={merging.disk}
               mine={merging.mine}
@@ -623,9 +617,9 @@ export function FileContent({
               }
               dom={{ containerStyle: { flex: 1 } }}
             />
-          </View>
+          </>
         )}
-      </Modal>
+      </Sheet>
     </View>
   );
 }
