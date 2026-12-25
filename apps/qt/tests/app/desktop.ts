@@ -80,8 +80,22 @@ const run = (program: string, ...args: string[]): string => {
   return stdout;
 };
 
+/** `place` as it stands in this look: an item's turn is another one once a chat before it has more or fewer rows. */
+const now = (items: readonly Item[], place: Rect | Item): Rect | Item =>
+  ("turn" in place &&
+    items.find(
+      (item) =>
+        item.kind === place.kind &&
+        item.id === place.id &&
+        item.name === place.name &&
+        item.x === place.x &&
+        item.y === place.y,
+    )) ||
+  place;
+
 /** Those of `items` that are meant. */
 export function pick(items: readonly Item[], which: Which): Item[] {
+  const place = which.in && now(items, which.in);
   const found = items.filter(
     (item) =>
       (which.says === undefined || fits(which.says, item.text) || fits(which.says, item.name)) &&
@@ -89,7 +103,7 @@ export function pick(items: readonly Item[], which: Which): Item[] {
       fits(which.name, item.name) &&
       fits(which.kind, item.kind) &&
       (which.id === undefined || item.id === which.id) &&
-      (which.in === undefined || inside(which.in, item)),
+      (place === undefined || inside(place, item)),
   );
   if (which.top === true) return found.slice(-1);
   if (which.at === undefined) return found;
