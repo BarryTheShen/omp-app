@@ -6737,13 +6737,95 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "sign-in-ends",
+    "title": "Before a sign-in ends",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "settings",
+        "title": "Settings",
+        "text": "{settings} or this gear opens settings. Open them.",
+        "action": {
+          "kind": "appears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings"
+      },
+      {
+        "target": "settings-tab-providers",
+        "title": "Providers",
+        "text": "Your sign-ins are at the top of <b>Providers</b>. Open it.",
+        "action": {
+          "kind": "appears",
+          "selector": "provider-sign-in"
+        },
+        "qtTarget": "settings-tab-providers"
+      },
+      {
+        "target": "provider-sign-in",
+        "title": "Until when",
+        "text": "A provider that says how long a sign-in lasts (Claude: about a month) has <b>Signed in until</b> under its name, over this. Three days before, and once more the day before, its chats have <b>Sign in again</b> over their message box, and your devices with notifications on get one. <b>Later</b> puts it off.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "provider-sign-in"
+      },
+      {
+        "target": "settings-sheet",
+        "title": "If it ended",
+        "text": "Sign in from any one chat: every other one that stopped for it goes on by itself some seconds later. Esc closes settings.",
+        "action": {
+          "kind": "disappears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings-sheet"
+      }
+    ],
+    "supported": true
+  },
+  {
+    "id": "iphone-app-pages",
+    "title": "The iPhone's Settings → App, a page for each part",
+    "minutes": 1,
+    "sandbox": false,
+    "steps": [
+      {
+        "target": null,
+        "title": "The iPhone's Settings → App, a page for each part",
+        "text": "On the iPhone and the iPad, Settings → <b>App</b> is a short list: Look, Voice input, Notifications, Devices and the rest each open on a page of their own. The search in Settings goes straight to one.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": null
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
   {
+    "id": "2026-12-25-iphone-app-pages",
+    "when": "2026-12-25T03:00:00Z",
+    "summary": "On the iPhone, Settings → App is a short list, and each part of it opens on a page of its own.",
+    "tours": [
+      "iphone-app-pages"
+    ]
+  },
+  {
+    "id": "2026-12-25-sign-in-ends",
+    "when": "2026-12-25T00:10:00Z",
+    "summary": "Sign in once, and every chat that stopped for it goes on by itself. Three days before a sign-in ends its chats say so, and Settings → Providers says until when you are signed in.",
+    "tours": [
+      "sign-in-ends"
+    ]
+  },
+  {
     "id": "2026-12-25-setting-rows",
-    "when": "2026-12-25T02:10:00Z",
+    "when": "2026-12-24T23:30:00Z",
     "summary": "Settings you had to type as code have rows now: what a tool may do, the models to go on with when one fails, an agent's model.",
     "tours": [
       "setting-rows"
@@ -6751,7 +6833,7 @@ export const UPDATES = [
   },
   {
     "id": "2026-12-25-open-folder",
-    "when": "2026-12-25T02:00:00Z",
+    "when": "2026-12-24T23:29:00Z",
     "summary": "Open a folder shows the folders to click through, on the web and on the phone.",
     "tours": [
       "open-folder"
@@ -6759,7 +6841,7 @@ export const UPDATES = [
   },
   {
     "id": "2026-12-25-sign-in",
-    "when": "2026-12-25T01:00:00Z",
+    "when": "2026-12-24T23:05:00Z",
     "summary": "Signed out of Claude? The chat still opens and has Sign in, and the sign-in page opens live in the app, on any device: nothing to copy back.",
     "tours": [
       "sign-in-here"
@@ -6767,7 +6849,7 @@ export const UPDATES = [
   },
   {
     "id": "2026-12-25-settings",
-    "when": "2026-12-25T00:00:00Z",
+    "when": "2026-12-24T22:26:00Z",
     "summary": "Settings start with what this app uses: what only omp's terminal reads, and the themes, open when you want them.",
     "tours": [
       "settings-pages"

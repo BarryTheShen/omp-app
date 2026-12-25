@@ -209,6 +209,18 @@ Item {
             row.width = 600
         }
 
+        function test_aLongListShowsWhatIsInUse() {
+            const places = Array.from({ length: 20 }, (one, at) => ({ value: "p" + at, label: "Place " + at }))
+            const checks = (from) => Array.from(from.children).reduce((all, child) =>
+                all.concat(child.toggled !== undefined && /^Place/.test(child.Accessible.name) ? [child.Accessible.name] : checks(child)), [])
+            window.def = { key: "places", type: "array", label: "Places", description: "Words.", ordered: true, choices: places }
+            window.entries = { places: { value: ["p7", "p3"], source: "global", writable: true } }
+            tryVerify(() => button("Show 18 more") !== null)
+            compare(checks(row).length, 2)
+            mouseClick(button("Show 18 more"))
+            tryVerify(() => checks(row).length === 20)
+        }
+
         function test_aKeysFieldClosesOnceItIsSaved() {
             window.def = { key: "key", type: "string", label: "The key", description: "", secret: true }
             button("Set").clicked()

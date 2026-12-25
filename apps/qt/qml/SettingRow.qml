@@ -405,57 +405,74 @@ Item {
 
     Component {
         id: membersControl
-        GridLayout {
-            columns: 2
-            uniformCellWidths: true
-            columnSpacing: 4
-            rowSpacing: 4
-            Accessible.role: Accessible.List
-            Accessible.name: row.def.label
-            Repeater {
-                model: S.memberRows(row.def, row.value)
-                delegate: RowLayout {
-                    required property var modelData
-                    required property int index
-                    Layout.fillWidth: true
-                    spacing: 8
-                    AppCheck {
-                        implicitWidth: 16
-                        implicitHeight: 18
-                        checked: modelData.on
-                        enabled: row.variable === ""
-                        Accessible.name: modelData.label
-                        onToggled: row.save(S.toggled(row.value, modelData.value, checked))
-                    }
-                    Label {
+        ColumnLayout {
+            id: members
+            spacing: 8
+            readonly property var entries: S.memberRows(row.def, row.value)
+            readonly property int chosen: entries.filter((entry) => entry.on).length
+            property bool all: false
+            /** More entries than a dozen that are not chosen wait behind a button: fifty places for a picture filled a page. */
+            readonly property bool folded: row.def.ordered === true && !all && entries.length - chosen > 12
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                uniformCellWidths: true
+                columnSpacing: 4
+                rowSpacing: 4
+                Accessible.role: Accessible.List
+                Accessible.name: row.def.label
+                Repeater {
+                    model: members.folded ? members.entries.slice(0, members.chosen) : members.entries
+                    delegate: RowLayout {
+                        required property var modelData
+                        required property int index
                         Layout.fillWidth: true
-                        text: modelData.label
-                        elide: Text.ElideRight
-                        color: modelData.on ? Theme.t1 : Theme.t3
-                        font.pixelSize: Theme.body
-                    }
-                    AppButton {
-                        size: "xs"
-                        variant: "ghost"
-                        implicitWidth: 24
-                        Layout.rightMargin: -8
-                        visible: row.def.ordered === true && modelData.on
-                        shape: "arrow-up"
-                        enabled: row.variable === "" && index > 0
-                        Accessible.name: "Move " + modelData.label + " up"
-                        onClicked: row.save(S.moved(row.value, index, -1))
-                    }
-                    AppButton {
-                        size: "xs"
-                        variant: "ghost"
-                        implicitWidth: 24
-                        visible: row.def.ordered === true && modelData.on
-                        shape: "arrow-down"
-                        enabled: row.variable === "" && index < (Array.isArray(row.value) ? row.value.length : 0) - 1
-                        Accessible.name: "Move " + modelData.label + " down"
-                        onClicked: row.save(S.moved(row.value, index, 1))
+                        spacing: 8
+                        AppCheck {
+                            implicitWidth: 16
+                            implicitHeight: 18
+                            checked: modelData.on
+                            enabled: row.variable === ""
+                            Accessible.name: modelData.label
+                            onToggled: row.save(S.toggled(row.value, modelData.value, checked))
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: modelData.label
+                            elide: Text.ElideRight
+                            color: modelData.on ? Theme.t1 : Theme.t3
+                            font.pixelSize: Theme.body
+                        }
+                        AppButton {
+                            size: "xs"
+                            variant: "ghost"
+                            implicitWidth: 24
+                            Layout.rightMargin: -8
+                            visible: row.def.ordered === true && modelData.on
+                            shape: "arrow-up"
+                            enabled: row.variable === "" && index > 0
+                            Accessible.name: "Move " + modelData.label + " up"
+                            onClicked: row.save(S.moved(row.value, index, -1))
+                        }
+                        AppButton {
+                            size: "xs"
+                            variant: "ghost"
+                            implicitWidth: 24
+                            visible: row.def.ordered === true && modelData.on
+                            shape: "arrow-down"
+                            enabled: row.variable === "" && index < (Array.isArray(row.value) ? row.value.length : 0) - 1
+                            Accessible.name: "Move " + modelData.label + " down"
+                            onClicked: row.save(S.moved(row.value, index, 1))
+                        }
                     }
                 }
+            }
+            AppButton {
+                visible: members.folded
+                size: "sm"
+                variant: "outline"
+                text: "Show " + (members.entries.length - members.chosen) + " more"
+                onClicked: members.all = true
             }
         }
     }
