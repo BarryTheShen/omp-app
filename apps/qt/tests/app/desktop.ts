@@ -124,17 +124,24 @@ export class Desktop {
     readonly scale: number,
   ) {}
 
+  /** An app nobody has opened yet. */
+  static async installed(
+    options: { size?: readonly [number, number]; scale?: number } = {},
+  ): Promise<Desktop> {
+    const root = await mkdtemp(join(tmpdir(), "desk-app-"));
+    await mkdir(join(root, "home"));
+    return new Desktop(root, options.size ?? [1280, 800], options.scale ?? 1);
+  }
+
   /** Opens it for the first time, paired with `server`. */
   static async open(
     server: Server,
     options: { size?: readonly [number, number]; scale?: number; origin?: string } = {},
   ): Promise<Desktop> {
-    const root = await mkdtemp(join(tmpdir(), "desk-app-"));
-    await mkdir(join(root, "home"));
-    const app = new Desktop(root, options.size ?? [1280, 800], options.scale ?? 1);
+    const app = await Desktop.installed(options);
     await app.start();
     try {
-      await app.#pair(options.origin ?? server.origin, server.code());
+      await app.pair(options.origin ?? server.origin, server.code());
     } catch (failure) {
       await keep(app, "pairing");
       throw failure;
@@ -142,14 +149,20 @@ export class Desktop {
     return app;
   }
 
-  async #pair(origin: string, code: string): Promise<void> {
+  async pair(origin: string, code: string): Promise<void> {
+    await this.enter(origin, code);
+    await this.one({ says: /^New chat/ }, 30_000);
+  }
+
+  /** Asks to pair with the server at `origin`. */
+  async enter(origin: string, code: string): Promise<void> {
     await this.press({ name: "Server address" });
     this.key("ctrl+a");
     this.type(origin);
     await this.press({ name: "One-time code" });
+    this.key("ctrl+a");
     this.type(code);
     this.key("Return");
-    await this.one({ says: /^New chat/ }, 30_000);
   }
 
   /** What said last that it waits, in a place asked for (`words`). */
@@ -160,30 +173,52 @@ export class Desktop {
   /** What stood in the window as it first answered, about its first frame (`start`'s `first`). */
   first: Item[] = [];
 
-  /** Starts it (again, after `quit`) with the settings and keys it had; `settled: false` gives it back while it still draws. */
-  async start({ settled = true, first = false } = {}): Promise<void> {
-    const socket = join(this.root, "robot");
+  get #env(): Record<string, string> {
     const home = join(this.root, "home");
+    return {
+      ...(process.env as Record<string, string>),
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, ".config"),
+      XDG_DATA_HOME: join(home, ".local/share"),
+      XDG_STATE_HOME: join(home, ".local/state"),
+      XDG_CACHE_HOME: join(home, ".cache"),
+      // One app at a time is by its run folder: each test's app has its own.
+      XDG_RUNTIME_DIR: this.root,
+      DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? "",
+      QT_QPA_PLATFORM: "xcb",
+      QT_SCALE_FACTOR: String(this.scale),
+      OMP_DESKTOP_ROBOT: join(this.root, "robot"),
+      OMP_DESKTOP_STALLS: "1",
+      // What Qt says of itself, such as `qt.qml.gc.statistics.debug=true` (each run of its garbage collector).
+      ...(process.env.OMP_TEST_QT_LOG ? { QT_LOGGING_RULES: process.env.OMP_TEST_QT_LOG } : {}),
+    };
+  }
+
+  /** What the system runs for a link, or for another click on the app's icon: how it ended. */
+  async launch(...args: string[]): Promise<number | null> {
+    const log = openSync(join(this.root, "app.log"), "a");
+    const app = spawn("omp-desktop", args, { env: this.#env, stdio: ["ignore", log, log] });
+    return new Promise((resolve) => app.once("exit", resolve));
+  }
+
+  /**
+   * Starts it (again, after `quit`) with the settings and keys it had; `settled: false` gives it back while it still draws.
+   * `link`: by a link to a chat.
+   */
+  async start({
+    settled = true,
+    first = false,
+    link,
+  }: {
+    settled?: boolean;
+    first?: boolean;
+    link?: string;
+  } = {}): Promise<void> {
+    const socket = join(this.root, "robot");
     const log = openSync(join(this.root, "app.log"), "a");
     this.began = Date.now();
-    this.#app = spawn("omp-desktop", [], {
-      env: {
-        ...(process.env as Record<string, string>),
-        HOME: home,
-        XDG_CONFIG_HOME: join(home, ".config"),
-        XDG_DATA_HOME: join(home, ".local/share"),
-        XDG_STATE_HOME: join(home, ".local/state"),
-        XDG_CACHE_HOME: join(home, ".cache"),
-        // One app at a time is by its run folder: each test's app has its own.
-        XDG_RUNTIME_DIR: this.root,
-        DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS ?? "",
-        QT_QPA_PLATFORM: "xcb",
-        QT_SCALE_FACTOR: String(this.scale),
-        OMP_DESKTOP_ROBOT: socket,
-        OMP_DESKTOP_STALLS: "1",
-        // What Qt says of itself, such as `qt.qml.gc.statistics.debug=true` (each run of its garbage collector).
-        ...(process.env.OMP_TEST_QT_LOG ? { QT_LOGGING_RULES: process.env.OMP_TEST_QT_LOG } : {}),
-      },
+    this.#app = spawn("omp-desktop", link === undefined ? [] : [link], {
+      env: this.#env,
       stdio: ["ignore", log, log],
     });
     this.#robot = await until("the app's window", () => this.#reach(socket), 30_000);

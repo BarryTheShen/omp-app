@@ -192,7 +192,10 @@ check("the tour of the settings goes to a part further down its page", async ({ 
   const line = await app.still(words);
   expect(line.y + line.h).toBeLessThan(page.y + page.h);
   await app.one({ text: /^What only omp's terminal reads is here/ });
-  await app.press({ says: "Next", at: -1 });
+  // The card stands in the middle until its part is found, then above it.
+  const next = async (): Promise<Item> => app.still({ says: "Next", at: -1 });
+  await until("the card at its part", async () => line.y - (await next()).y < 200);
+  await app.press(await next());
   await app.one({ text: "Close settings" });
   app.key("Escape");
   await app.gone(SHEET);

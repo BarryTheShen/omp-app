@@ -193,6 +193,11 @@ export async function overLine(
   const server = await Server.start({
     line: true,
     files: { "README.md": "# Read me\n\nWords to read.\n", "src/main.ts": "export {};\n" },
+    env: {
+      OMP_APP_BROWSER_PORT: "0",
+      OMP_APP_BROWSER_NO_SANDBOX: "1",
+      OMP_APP_CHROME: process.env.OMP_TEST_CHROME ?? "",
+    },
   });
   const line = await lineTo(server);
   const app = await Desktop.open(server, { size });

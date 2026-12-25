@@ -203,6 +203,7 @@ fn main() {
         QmlFile::from("qml/TableControl.qml"),
         QmlFile::from("qml/TextPicture.qml"),
         QmlFile::from("qml/OpenFolder.qml"),
+        QmlFile::from("qml/PagesRow.qml"),
         QmlFile::from("qml/appsections.mjs"),
         QmlFile::from("qml/mcp.mjs"),
         QmlFile::from("qml/hub.mjs"),

@@ -365,35 +365,21 @@ ScrollView {
                 Layout.leftMargin: 16
                 Layout.rightMargin: 8
                 Label { text: "The app's browser"; color: Theme.t3; font.pixelSize: Theme.px(12) }
-                RowLayout {
+                PagesRow {
                     Layout.fillWidth: true
-                    spacing: 4
-                    Repeater {
-                        model: panel.tabs
-                        delegate: RowLayout {
-                            required property var modelData
-                            spacing: 2
-                            PanelButton {
-                                text: modelData.title || modelData.url || "New page"
-                                choice: true
-                                pressedLook: modelData.id === panel.shownId
-                                onClicked: {
-                                    panel.shownId = modelData.id
-                                    panel.pickedId = modelData.id
-                                    panel.pickedAt = Date.now()
-                                    panel.watchShown()
-                                    panel.syncAddress()
-                                    panel.act("A0.browser", "show", { id: modelData.id })
-                                }
-                            }
-                            PanelButton { text: "×"; tip: "Close " + (modelData.title || "the page"); onClicked: panel.closePage(modelData.id) }
-                        }
+                    Layout.leftMargin: 8
+                    pages: panel.tabs
+                    shownId: panel.shownId
+                    onPicked: (id) => {
+                        panel.shownId = id
+                        panel.pickedId = id
+                        panel.pickedAt = Date.now()
+                        panel.watchShown()
+                        panel.syncAddress()
+                        panel.act("A0.browser", "show", { id: id })
                     }
-                    PanelButton {
-                        text: "+"
-                        tip: "New page"
-                        onClicked: panel.newPage()
-                    }
+                    onClosed: (id) => panel.closePage(id)
+                    onAdded: panel.newPage()
                 }
             }
             RowLayout {

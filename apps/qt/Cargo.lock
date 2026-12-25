@@ -1491,6 +1491,7 @@ dependencies = [
  "ratex-types",
  "reqwest",
  "rquickjs",
+ "secret-service",
  "serde",
  "serde_json",
  "syntect",

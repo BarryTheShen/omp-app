@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 import type { Desktop } from "./desktop";
+import { FRONT } from "./front";
 import { saidOnServer } from "./line";
 import { until } from "./server";
 import { world } from "./world";
@@ -57,6 +58,17 @@ check("a start shows the last chat at once, and its box takes words", async ({ a
     async () => (await app.all({ kind: "Rich", text: "pong" })).length === 2,
     20_000,
   );
+});
+
+check("the link is begun while the window is still being made", async ({ app }) => {
+  // A server at this computer's own address is looked for first.
+  if (FRONT === undefined) return;
+  await app.quit();
+  await app.start();
+  await app.one(CONNECTED);
+  const told = (what: string): { ms: number; begun?: number } =>
+    JSON.parse(app.log().split(`omp.probe: ${what} `).at(-1)?.split("\n")[0] ?? "");
+  expect(told("connected").begun).toBeLessThan(told("shown").ms);
 });
 
 check("a new chat asked for at the start takes the first message", async ({ app, server }) => {

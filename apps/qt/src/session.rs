@@ -1781,6 +1781,7 @@ use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
 use omp_core::chat::{proposal_of, ChatState, CutResult};
+use omp_core::early::Early;
 use omp_core::chat_hub::{ChatHub, Panel, Section, Start};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
@@ -2783,7 +2784,8 @@ fn send_in_line(qt: Qt, shared: &Arc<Shared>, thread_id: String, file: Option<St
 
 async fn send_going(qt: Qt, shared: Arc<Shared>, server: String, thread_id: String, file: Option<String>, message: Message) {
     let Message { id, send_id, text, images, delivery, .. } = message;
-    let sent = send_once(&shared, &server, &thread_id, file.as_deref(), id, &send_id, &text, &images, delivery).await;
+    let sending = send_once(&shared, &server, &thread_id, file.as_deref(), id, &send_id, &text, &images, delivery);
+    let Some(sent) = unless_stopped(&send_id, sending).await else { return };
     if sent.is_err() && left_server(&shared, &server) {
         // The window closed, or another server's is open in it: whoever has a link to this one next sends it.
         UNSENT.leave_message(&send_id);
@@ -2808,6 +2810,38 @@ async fn send_going(qt: Qt, shared: Arc<Shared>, server: String, thread_id: Stri
     }
     tell_chat(&shared, &thread_id, Command::NoTurn);
     take_off(&qt, &shared, id, sent.err());
+}
+
+/// None when a Stop took the message before it went out (`Session::stop`), which has it from there.
+async fn unless_stopped<T>(send_id: &str, sending: impl std::future::Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = UNSENT.stopped(send_id) => None,
+        sent = sending => Some(sent),
+    }
+}
+
+/// These messages are on their way in no window any more: a Stop gives them back.
+fn no_longer_sending(send_ids: &[String]) {
+    for (qt, shared) in SESSIONS.lock().unwrap().iter() {
+        let Some(shared) = shared.upgrade() else { continue };
+        let of_here = {
+            let mut sending = shared.sending.lock().unwrap();
+            let before = sending.len();
+            sending.retain(|sending| !send_ids.contains(&sending.send_id));
+            sending.len() < before
+        };
+        if of_here {
+            if let Some(chat) = shared.chat.lock().unwrap().as_ref() {
+                // One of them may have been said to begin a reply.
+                let _ = chat.commands.send(Command::NoTurn);
+            }
+            let _ = qt.on_window(|mut session: Pin<&mut qobject::Session>| {
+                session.as_mut().show_rows();
+                session.show_queue();
+            });
+        }
+    }
 }
 
 /// A message asked back into the box while it was still on its way (`Session::take_queued`).
@@ -2874,24 +2908,27 @@ impl GivenBack {
 
     /// Into the box of the window that shows their chat, the one `qt` is of first; else to where they wait for it.
     fn to_box(self, qt: &Qt) {
-        let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
-            let Some(back) = self.into_box(session.as_mut()) else { return };
-            if !back.elsewhere.is_empty() {
-                session.set_chat_problem(QString::from(back.elsewhere.as_str()));
+        let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| self.to_box_from(session));
+    }
+
+    /// `to_box`, in the window's own thread.
+    fn to_box_from(self, mut session: Pin<&mut qobject::Session>) {
+        let Some(back) = self.into_box(session.as_mut()) else { return };
+        if !back.elsewhere.is_empty() {
+            session.set_chat_problem(QString::from(back.elsewhere.as_str()));
+        }
+        let shows = |shared: &Weak<Shared>| shared.upgrade().is_some_and(|shared| shared.chat_id().as_ref() == Some(&back.thread_id));
+        let other = SESSIONS.lock().unwrap().iter().find(|(_, shared)| shows(shared)).map(|(qt, _)| qt.clone());
+        match other {
+            Some(other) => {
+                let _ = other.on_window(move |session: Pin<&mut qobject::Session>| {
+                    if let Some(back) = back.into_box(session) {
+                        back.wait();
+                    }
+                });
             }
-            let shows = |shared: &Weak<Shared>| shared.upgrade().is_some_and(|shared| shared.chat_id().as_ref() == Some(&back.thread_id));
-            let other = SESSIONS.lock().unwrap().iter().find(|(_, shared)| shows(shared)).map(|(qt, _)| qt.clone());
-            match other {
-                Some(other) => {
-                    let _ = other.on_window(move |session: Pin<&mut qobject::Session>| {
-                        if let Some(back) = back.into_box(session) {
-                            back.wait();
-                        }
-                    });
-                }
-                None => back.wait(),
-            }
-        });
+            None => back.wait(),
+        }
     }
 }
 
@@ -2943,8 +2980,9 @@ fn send_notices(qt: &Qt, shared: &Arc<Shared>, thread_id: &str, file: Option<&st
             let Unsent { send_id, text, images, .. } = &notice;
             // No `Sending` of the person's stands for it.
             let id = shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1;
-            let sent =
-                send_once(&shared, &server, &thread_id, file.as_deref(), id, send_id, text, images, follow::Delivery::Steer).await;
+            let sending = send_once(&shared, &server, &thread_id, file.as_deref(), id, send_id, text, images, follow::Delivery::Steer);
+            // Taken by a Stop, it waits for the next reply again.
+            let Some(sent) = unless_stopped(send_id, sending).await else { return show(&qt) };
             UNSENT.done(send_id);
             if sent.is_err() {
                 // It waits for the reply after this one.
@@ -3093,6 +3131,10 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
     }
     let mut found = Vec::new();
     for message in messages {
+        // Stop took it (`Session::stop`).
+        if !UNSENT.is_going(&message.send_id) {
+            continue;
+        }
         let (id, late) = (shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1, old.saturating_sub(message.at) > unsent::KEPT_FOR_MS);
         // The server had it, only its answer was lost.
         let after = omp_core::sending::after_copies(&found, &message.text, message.after);
@@ -3234,7 +3276,7 @@ async fn send_once(
     delivery: follow::Delivery,
 ) -> Result<Value, String> {
     let ahead = pictures_ahead(server);
-    let ready = ahead.ready(thread_id, images).await;
+    let ready = ahead.ready(images).await;
     let sized = ready.as_ref().map(|ready| pictures_ahead::with_sizes(text, &ready.sizes));
     if let (Some(ready), Some(text)) = (ready.as_ref().filter(|ready| ready.lighter()), &sized) {
         // The chat's copy of it is known by what went.
@@ -3252,16 +3294,23 @@ async fn send_once(
     let shows = || shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == thread_id);
     // Opened for the message alone, over this link: it is let go again behind it.
     let beside = &Mutex::new(None::<Arc<Connection>>);
-    let shows = &shows;
+    let (shows, message_id) = (&shows, send_id);
     let sent = once(shared, server, "chat message", "host.send-once", Some(send_id), |connection, send_id| async move {
         // Its omp ended as it took the message, and the chat it is in again holds it (`settle_sending`).
         if ended.load(Ordering::SeqCst) && !shared.sending.lock().unwrap().iter().any(|sending| sending.id == id) {
             return Ok(Value::Null);
         }
+        if !UNSENT.goes_out(message_id) {
+            // A Stop took it: this ends here (`unless_stopped`).
+            std::future::pending::<()>().await;
+        }
         let goes = if gone.load(Ordering::SeqCst) { inside } else { named };
         let mut answer = follow::send(&connection, thread_id, text, goes, delivery, send_id.as_deref()).await;
         if picture_gone(&answer) && !gone.swap(true, Ordering::SeqCst) {
             answer = follow::send(&connection, thread_id, text, inside, delivery, send_id.as_deref()).await;
+        }
+        if matches!(answer, Err(CallError::App(_))) {
+            UNSENT.turned_down(message_id);
         }
         match answer {
             // The chat's omp ended before it answered (the server started again, an update, a crash): as the web's, the
@@ -4412,6 +4461,17 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
     let mut lost: Option<LostLink> = None;
     // A spare welcomed while the link went silent, which takes its place (no new connection's handshake).
     let mut ready: Option<Connection> = None;
+    // The one begun before the window was there, for the first try; one to another server is let go.
+    let taken = EARLY.lock().unwrap().take();
+    let mut early = match taken {
+        Some(begun) if begun.server == saved => Some(begun),
+        other => {
+            if let Some(begun) = other {
+                let_go_of_spare(begun.link).await;
+            }
+            None
+        }
+    };
     // How long tries usually take to be welcomed: a try gets a spare once it takes longer (`SPARE_AFTER` at least).
     let mut usual = Duration::ZERO;
     while current() {
@@ -4430,14 +4490,20 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         if !shared.pane_only.load(Ordering::SeqCst) {
             recorder::noted("link connecting");
         }
-        let tried = std::time::Instant::now();
-        let opened = match ready.take() {
-            Some(spare) => Ok(spare),
-            None => Connection::open_racing(&saved.origin, &saved.key, me(), within, SPARE_AFTER.max(usual)).await,
+        let mut tried = std::time::Instant::now();
+        let mut begun_before = false;
+        let opened = match (ready.take(), early.take()) {
+            (Some(spare), _) => Ok(spare),
+            (None, Some(begun)) => {
+                (tried, begun_before) = (begun.since, true);
+                begun.link.await.unwrap_or_else(|error| Err(Ended::Lost(format!("The server could not be reached: {error}"))))
+            }
+            (None, None) => Connection::open_racing(&saved.origin, &saved.key, me(), within, SPARE_AFTER.max(usual)).await,
         };
         let connection = match opened {
             Ok(connection) => {
-                let took = tried.elapsed();
+                // One begun before may have been ready for a while.
+                let took = if begun_before { connection.welcome_took() } else { tried.elapsed() };
                 within = (took * 3).clamp(WELCOME_WITHIN, LONGEST_WELCOME_WITHIN);
                 usual = if usual.is_zero() { took } else { (usual * 7 + took * 3) / 10 };
                 Arc::new(connection)
@@ -4511,7 +4577,10 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         }
         changes.push(Change::State("connected"));
         if !pane_only {
-            omp_core::probe::emit("connected", &json!({ "ms": crate::applog::STARTED.elapsed().as_millis() as u64 }));
+            let from_start = |at: std::time::Instant| at.saturating_duration_since(*crate::applog::STARTED).as_millis() as u64;
+            // `begun`: when this link was, so that what the app takes itself is told from the line.
+            let fields = json!({ "ms": from_start(std::time::Instant::now()), "begun": from_start(tried) });
+            omp_core::probe::emit("connected", &fields);
             if let Some(link) = lost.take() {
                 omp_core::probe::emit("link", &link.back());
             }
@@ -4633,6 +4702,28 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
         }
     }
+}
+
+/// The link begun before the window is there (`begin_link`).
+static EARLY: Mutex<Early<tokio::task::JoinHandle<Result<Connection, Ended>>>> = Mutex::new(Early::Not);
+
+/// Begins the link to the paired server while the window is still being made. Only with the key at hand: a keyring that has
+/// to ask the person does it once the window can say why (`saved_server`). A server of this computer is looked for first
+/// (`start`), and is near enough.
+pub fn begin_link() {
+    runtime().spawn_blocking(|| {
+        if !keystore::at_hand() {
+            return;
+        }
+        let Ok(Some(saved)) = keystore::load() else { return };
+        if local::is_local_origin(&saved.origin) {
+            return;
+        }
+        EARLY.lock().unwrap().begin(saved, |saved| {
+            let SavedServer { origin, key } = saved.clone();
+            runtime().spawn(async move { Connection::open_racing(&origin, &key, me(), WELCOME_WITHIN, SPARE_AFTER).await })
+        });
+    });
 }
 
 /// Lets a spare link go that the link it was opened for no longer needs: a finished one is closed, one still on its way
@@ -6763,9 +6854,24 @@ impl qobject::Session {
             }
         };
         let server = shared.server.lock().unwrap().clone();
-        let (to, chat) = (server.clone(), thread_id.clone());
-        let stop = async move {
+        // What waits in this app's own line has not gone out: it would begin a reply after the Stop. It comes into the box
+        // behind what omp gives back, being written later, and also when the Stop fails.
+        let waited = UNSENT.stop(same_server(&server), &thread_id);
+        keep_unsent();
+        runtime().spawn(async move {
             let id = thread_id.as_str();
+            let give_back = |mut messages: Vec<Value>| {
+                let back = GivenBack::of(&shared, id, Vec::new());
+                let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
+                    no_longer_sending(&waited);
+                    messages.extend(UNSENT.take_stopped(&waited).into_iter().map(|one| json!({ "text": one.text, "images": one.images })));
+                    keep_unsent();
+                    session.as_mut().show_queue();
+                    if !messages.is_empty() {
+                        GivenBack { messages, ..back }.to_box_from(session);
+                    }
+                });
+            };
             let sent = once(&shared, &server, "stop", "host.send-once", None, |connection, send_id| async move {
                 follow::stop(&connection, id, send_id.as_deref()).await
             });
@@ -6775,13 +6881,10 @@ impl qobject::Session {
             };
             match stopped {
                 Ok(messages) => {
-                    let own = after_stop(&shared, id, messages);
-                    let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_queue());
-                    if !own.is_empty() {
-                        GivenBack::of(&shared, id, own).to_box(&qt);
-                    }
+                    give_back(after_stop(&shared, id, messages));
                 }
                 Err(error) => {
+                    give_back(Vec::new());
                     over();
                     return say_in_chat(&qt, &shared, &chats, id, format!("Could not stop: {error}"));
                 }
@@ -6791,13 +6894,7 @@ impl qobject::Session {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 over();
             });
-        };
-        // A message that waits for its picture was sent before this: it does not begin after it.
-        if pictures_ahead(&to).waits(&chat) {
-            in_order(&to, &chat, stop);
-        } else {
-            runtime().spawn(stop);
-        }
+        });
     }
 
     pub fn show_whole(self: Pin<&mut Self>, key: &QString) {
@@ -7017,7 +7114,12 @@ impl qobject::Session {
         let shared = Arc::clone(&self.rust().shared);
         let leaving = shared.list.lock().unwrap().leaving();
         let turn = leaving.lock().unwrap().press(&id, (), &id);
-        publish_chat_list(&qt, &shared, &generation, mine);
+        // A start before the list is read again must not show it either.
+        let draw = move |qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>| {
+            publish_chat_list(qt, shared, generation, mine);
+            keep_rows(shared);
+        };
+        draw(&qt, &shared, &generation);
         runtime().spawn(async move {
             let sending = async {
                 let Some((file, folder)) =
@@ -7049,7 +7151,7 @@ impl qobject::Session {
                     take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
                 }
             };
-            pressed::send(&leaving, turn, sending, said, || publish_chat_list(&qt, &shared, &generation, mine)).await;
+            pressed::send(&leaving, turn, sending, said, || draw(&qt, &shared, &generation)).await;
         });
     }
 
@@ -8020,13 +8122,15 @@ impl qobject::Session {
         let shows = json!({ "kind": kind, "on": on, "makes": change["makes"] });
         let turn = shared.page_presses.lock().unwrap().press(&on, shows, &lane);
         self.as_mut().set_presses(QString::from(presses_shown(&shared).as_str()));
-        let qt = self.qt_thread();
+        let (qt, server) = (self.qt_thread(), self.server().to_string());
         runtime().spawn(async move {
-            let (change, asked) = (&change, &shared);
+            let (change, asked, server) = (&change, &shared, &server);
             let step = |call: &Value| {
                 let [port, method] = [0, 1].map(|at| call[at].as_str().unwrap_or_default().to_owned());
                 let args = call[2].clone();
-                async move { ask(asked, &port, &method, args).await }
+                // Kept: a page that reads its list again is shown what is kept first, and had what was removed back until the
+                // server's answer.
+                async move { ask_keeping(asked, server, &port, &method, args).await }
             };
             let sending = async {
                 let (mut answer, mut any) = (Ok(Value::Null), false);
@@ -8828,10 +8932,7 @@ impl qobject::Session {
         let (qt, last) = (self.qt_thread(), self.last_shown());
         runtime().spawn(async move {
             let show = |panel: Panel, shown: Value| {
-                // Why it could not be read now says nothing the next time.
-                if shown["problem"].is_null() {
-                    last.keep(&panel_shown(panel, &thread_id), &shown);
-                }
+                last.keep(&panel_shown(panel, &thread_id), &shown);
                 let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
                 let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     if chats.load(Ordering::SeqCst) != mine {
@@ -10834,6 +10935,17 @@ fn show_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, s
     apply(qt, generation, mine, vec![Change::ChatList { folder, sections, chats }]);
 }
 
+/// The kept list of the folder shown gets the rows there are now.
+fn keep_rows(shared: &Shared) {
+    let last = shared.last_shown();
+    let list = shared.list.lock().unwrap();
+    for name in [CHATS_SHOWN.to_owned(), chats_of(list.folder())] {
+        if let Some(kept) = last.value(&name).and_then(|kept| list.kept_now(kept)) {
+            last.keep(&name, &kept);
+        }
+    }
+}
+
 /// Chats just started, here or on another device, show their first message in the list until omp writes their file, as
 /// the web's rows do; a server from before it (`firstPrompts`) refuses, and they stay "New chat" until then.
 fn name_starting(qt: &Qt, shared: &Arc<Shared>, generation: &Arc<AtomicU64>, mine: u64, connection: &Arc<Connection>) {
@@ -11476,7 +11588,7 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
         None => {
             let ahead = pictures_ahead(&shared.server.lock().unwrap());
             let images = post.images().to_vec();
-            let inside = ahead.ready(POSTS, &images).await.map(|ready| {
+            let inside = ahead.ready(&images).await.map(|ready| {
                 args["images"] = json!(ready.named);
                 if ready.lighter() {
                     let text = json!(pictures_ahead::with_sizes(post.words(), &ready.sizes));

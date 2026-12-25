@@ -92,8 +92,6 @@ struct State {
     going: HashMap<Known, Arc<Going>>,
     /// One picture after the other: the first is there sooner than with all of them side by side.
     last: Option<Arc<Going>>,
-    /// The chats with a message that waits for its pictures.
-    waiting: Vec<String>,
 }
 
 /// A message's pictures as they go, all of them in both.
@@ -116,20 +114,6 @@ impl Ready {
 #[derive(Default)]
 pub struct PicturesAhead {
     state: Mutex<State>,
-}
-
-struct Waiting<'a> {
-    ahead: &'a PicturesAhead,
-    chat: &'a str,
-}
-
-impl Drop for Waiting<'_> {
-    fn drop(&mut self) {
-        let mut state = self.ahead.state.lock().unwrap();
-        if let Some(at) = state.waiting.iter().position(|chat| chat == self.chat) {
-            state.waiting.swap_remove(at);
-        }
-    }
 }
 
 impl PicturesAhead {
@@ -206,19 +190,17 @@ impl PicturesAhead {
         }
     }
 
-    /// The pictures of a message to `chat` as they go, once the last of them is up; None when none of them went ahead or
+    /// The pictures of a message as they go, once the last of them is up; None when none of them went ahead or
     /// has a light copy.
-    pub async fn ready(&self, chat: &str, images: &[Value]) -> Option<Ready> {
+    pub async fn ready(&self, images: &[Value]) -> Option<Ready> {
         self.claim(images);
-        let (going, _waiting) = {
-            let mut state = self.state.lock().unwrap();
-            let going: Vec<_> = images.iter().map(|image| state.going.get(&known_of(image)).cloned()).collect();
-            if going.iter().all(Option::is_none) {
-                return None;
-            }
-            state.waiting.push(chat.to_owned());
-            (going, Waiting { ahead: self, chat })
+        let going: Vec<_> = {
+            let state = self.state.lock().unwrap();
+            images.iter().map(|image| state.going.get(&known_of(image)).cloned()).collect()
         };
+        if going.iter().all(Option::is_none) {
+            return None;
+        }
         let mut ready = Ready { named: Vec::new(), inside: Vec::new(), sizes: Vec::new() };
         for (image, going) in images.iter().zip(going) {
             let there = match &going {
@@ -236,11 +218,6 @@ impl PicturesAhead {
             ready.sizes.push(copy.and_then(|copy| copy.size));
         }
         Some(ready)
-    }
-
-    /// Whether a message to `chat` waits for its pictures: what is asked there goes behind it.
-    pub fn waits(&self, chat: &str) -> bool {
-        self.state.lock().unwrap().waiting.iter().any(|each| each == chat)
     }
 
     /// The message with these is sent, or the server has let go of one: none of them is known any more.
@@ -369,7 +346,7 @@ mod tests {
         /// A message with `image`, once it is ready: what its picture goes as.
         fn send(&self, image: &Value) -> tokio::task::JoinHandle<Option<Value>> {
             let (ahead, images) = (Arc::clone(&self.ahead), vec![image.clone()]);
-            tokio::spawn(async move { ahead.ready("chat", &images).await.map(|ready| ready.named[0].clone()) })
+            tokio::spawn(async move { ahead.ready(&images).await.map(|ready| ready.named[0].clone()) })
         }
     }
 
@@ -390,7 +367,6 @@ mod tests {
         assert!((8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
         let sent = line.send(&image);
         settled().await;
-        assert!(line.ahead.waits("chat") && !line.ahead.waits("another"));
         line.take(Some(false)).await;
         assert_eq!(line.on_way(), [(1, 'a'), (2, 'a')]);
         line.take(Some(false)).await;
@@ -401,7 +377,6 @@ mod tests {
         line.take(Some(true)).await;
         let goes = json!({ "type": "image", "data": format!("ahead:{id}"), "mimeType": "image/png" });
         assert_eq!(sent.await.unwrap(), Some(goes));
-        assert!(!line.ahead.waits("chat"));
     }
 
     #[tokio::test(start_paused = true)]
@@ -474,7 +449,7 @@ mod tests {
             let ahead = PicturesAhead::default();
             let part = move |part: Value| std::future::ready((data(&part).starts_with('b') && there).then_some(true));
             tokio::spawn(ahead.start(data(&image), Some(std::future::ready(Some(copy.clone()))), Some(part)).unwrap());
-            let ready = ahead.ready("chat", &[image.clone()]).await.unwrap();
+            let ready = ahead.ready(&[image.clone()]).await.unwrap();
             assert_eq!(ready.inside, [copy.block()]);
             assert_eq!(ready.named[0]["mimeType"], "image/webp");
             assert_eq!(data(&ready.named[0]).starts_with("ahead:"), there);

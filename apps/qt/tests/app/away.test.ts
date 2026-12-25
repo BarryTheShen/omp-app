@@ -313,6 +313,33 @@ check(
 );
 
 check(
+  "a message still waiting behind another as Stop is pressed comes back into the box, and never goes",
+  async ({ app, line, server }) => {
+    await app.newChat();
+    // A chat still opening has nothing to stop yet.
+    await app.say("hello");
+    await app.one({ kind: "Rich", text: "pong" }, 20_000);
+    line.become({ delayMs: 1_200, bytesPerSecond: 1e9 });
+    await app.say("slow_tool");
+    await write(app, "it never went");
+    app.key("ctrl+Return");
+    await app.one({ name: "Queued messages" });
+    await app.press({ name: /^Stop/, at: -1 });
+    await until(
+      "it in the box",
+      async () => (await boxOf(app)).text?.includes("it never went") === true,
+      40_000,
+    );
+    line.become(USUAL);
+    await app.gone({ name: "Queued messages" });
+    // What it waited behind has its answer by now, and so would it.
+    await Bun.sleep(5_000);
+    expect(saidOnServer(server, "it never went")).toBe(0);
+    await emptyBox(app);
+  },
+);
+
+check(
   "a new chat and its words stay when the window is split, and over another workspace",
   async ({ app }) => {
     await app.newChat();

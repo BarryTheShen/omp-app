@@ -679,6 +679,11 @@ impl Connection {
         })));
         self.shared.end(Ended::Closed);
     }
+
+    /// How long it took from the first packet to the welcome.
+    pub fn welcome_took(&self) -> Duration {
+        self.welcome_took
+    }
 }
 
 /// A piece of news as the recording names it: its stream without what it is of, and which kind of event it holds.
