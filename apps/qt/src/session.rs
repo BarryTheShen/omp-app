@@ -8109,13 +8109,15 @@ impl qobject::Session {
         let shows = json!({ "kind": kind, "on": on, "makes": change["makes"] });
         let turn = shared.page_presses.lock().unwrap().press(&on, shows, &lane);
         self.as_mut().set_presses(QString::from(presses_shown(&shared).as_str()));
-        let qt = self.qt_thread();
+        let (qt, server) = (self.qt_thread(), self.server().to_string());
         runtime().spawn(async move {
-            let (change, asked) = (&change, &shared);
+            let (change, asked, server) = (&change, &shared, &server);
             let step = |call: &Value| {
                 let [port, method] = [0, 1].map(|at| call[at].as_str().unwrap_or_default().to_owned());
                 let args = call[2].clone();
-                async move { ask(asked, &port, &method, args).await }
+                // Kept: a page that reads its list again is shown what is kept first, and had what was removed back until the
+                // server's answer.
+                async move { ask_keeping(asked, server, &port, &method, args).await }
             };
             let sending = async {
                 let (mut answer, mut any) = (Ok(Value::Null), false);
