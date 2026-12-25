@@ -79,7 +79,11 @@ ColumnLayout {
             focusPolicy: Qt.TabFocus
             checked: row.state_ === "done"
             Accessible.name: "Done: " + row.title
-            onToggled: row.change({ state: checked ? "done" : "open" })
+            // The row may show another item once this one is done: it shows that one's state.
+            onToggled: {
+                row.change({ state: checked ? "done" : "open" })
+                checked = Qt.binding(() => row.state_ === "done")
+            }
             indicator: CheckMark { ticked: tick.checked; keyed: tick.visualFocus }
             contentItem: Item {}
         }

@@ -173,6 +173,17 @@ ScrollView {
             color: parent.tone === "danger" ? Theme.badBase : parent.tone === "warning" ? Theme.warnBase : Theme.accentInk
         }
     }
+    // Why a percent or its switch did not take.
+    component Wrong: Label {
+        required property PercentSwitch from
+        visible: text !== ""
+        Layout.fillWidth: true
+        text: from.mistake !== "" ? from.mistake : from.problem
+        textFormat: Text.PlainText
+        color: Theme.bad
+        font.pixelSize: Theme.px(12)
+        wrapMode: Text.Wrap
+    }
     // A percent field and its switch: the usage pause's and the budget's.
     component PercentSwitch: ColumnLayout {
         id: field
@@ -183,14 +194,17 @@ ScrollView {
         property string shownValue: ""
         property string draft: ""
         property bool editing: false
+        /** Why the server refused it, and what is wrong with the percent typed. */
         property string problem: ""
+        property string mistake: ""
+        onProblemChanged: if (problem !== "") turn.follow()
         signal turned(bool turnedOn, int percent)
         signal changedTo(int percent)
         function commit() {
             if (!editing) return
             const percent = U.percentOf(draft)
             if (percent === null) {
-                problem = "Type a whole number from 1 to 100."
+                mistake = "Type a whole number from 1 to 100."
                 return
             }
             editing = false
@@ -202,22 +216,22 @@ ScrollView {
             Layout.fillWidth: true
             Label { Layout.fillWidth: true; text: field.label; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
             AppSwitch {
-                checked: field.checkedNow
+                id: turn
+                on: field.checkedNow
                 enabled: field.enabledNow
                 focusPolicy: Qt.TabFocus
                 Accessible.name: field.label
-                // As the web's switch, it shows what the server keeps: a click asks for the change, and the switch
-                // follows `checkedNow` again (so a change from another device shows too).
+                // It stays as pressed until the server has it, and goes back when that refuses it (`problem`).
                 onToggled: {
-                    const turnedOn = checked
-                    checked = Qt.binding(() => field.checkedNow)
-                    if (!turnedOn) {
+                    field.mistake = ""
+                    if (!checked) {
                         field.turned(false, 0)
                         return
                     }
                     const percent = U.percentOf(field.editing ? field.draft : field.shownValue)
                     if (percent === null) {
-                        field.problem = "Type a whole number from 1 to 100."
+                        field.mistake = "Type a whole number from 1 to 100."
+                        follow()
                     } else {
                         field.editing = false
                         field.turned(true, percent)
@@ -239,11 +253,11 @@ ScrollView {
                 color: Theme.t2
                 font.pixelSize: Theme.px(13)
                 Accessible.name: field.fieldName
-                background: Rectangle { radius: Theme.radius(8); color: "transparent"; border.color: field.problem !== "" && field.editing ? Theme.bad : Theme.l3 }
+                background: Rectangle { radius: Theme.radius(8); color: "transparent"; border.color: field.mistake !== "" && field.editing ? Theme.bad : Theme.l3 }
                 onTextEdited: {
                     field.editing = true
                     field.draft = text
-                    field.problem = ""
+                    field.mistake = ""
                 }
                 onEditingFinished: field.commit()
             }
@@ -332,6 +346,7 @@ ScrollView {
             objectName: "usage-pause"
             SectionTitle { text: "Pause at the limit" }
             PercentSwitch {
+                id: pauseField
                 Layout.topMargin: 4
                 label: "Pause this chat at its usage limit"
                 fieldName: "Pause at this percent"
@@ -351,6 +366,7 @@ ScrollView {
                 font.pixelSize: Theme.px(12)
                 wrapMode: Text.Wrap
             }
+            Wrong { from: pauseField }
         }
 
         // Its own budget
@@ -379,6 +395,7 @@ ScrollView {
                 wrapMode: Text.Wrap
             }
             PercentSwitch {
+                id: budgetField
                 label: "Pause this chat after its own part"
                 fieldName: "Pause after this chat's own percent"
                 checkedNow: budgetBox.set
@@ -405,6 +422,7 @@ ScrollView {
                 font.pixelSize: Theme.px(12)
                 wrapMode: Text.Wrap
             }
+            Wrong { from: budgetField }
         }
 
         // Your accounts

@@ -6,13 +6,46 @@
 
 use std::cmp::Ordering;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::client::{CallError, Connection};
+use crate::pressed::Press;
 
 /// The port, and the stream every device hears a thread change on.
 pub const PORT: &str = "A0.threads";
 pub const CHANGED: &str = "A0.threads/changed";
+
+/// What a call makes of the thread it names, as the person's own changes to one do (the web's `threadEdits`): the fields of
+/// its summary as they will be, `pinnedAt` null for no pin. None for any other call.
+pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
+    let field = |name: &str| Some(json!({ name: args[name] }));
+    match method {
+        "setPinned" => Some(json!({ "pinnedAt": (args["pinned"] == true).then_some(now) })),
+        "setTitle" => field("title"),
+        "setKind" => field("kind"),
+        "setState" => field("state"),
+        "setTags" => field("tags"),
+        _ => None,
+    }
+}
+
+/// A thread's summary with what was pressed on it since (the web's `withEdits`).
+pub fn with_edits(summary: &mut Value, edits: &[Press<Value>]) {
+    let Some(summary) = summary.as_object_mut() else { return };
+    for edit in edits {
+        if summary.get("id").and_then(Value::as_str) != Some(&edit.on) {
+            continue;
+        }
+        let Some(fields) = edit.makes.as_object() else { continue };
+        for (field, value) in fields {
+            if value.is_null() {
+                summary.remove(field);
+            } else {
+                summary.insert(field.clone(), value.clone());
+            }
+        }
+    }
+}
 
 /// The list with a changed thread as the change has it, in the server's order (latest entry first); `None` when the list
 /// must be read again instead: the main chat changed, the server sent no summary, or the thread's chat is one the list
@@ -191,6 +224,31 @@ pub fn waiting(list: &Value) -> i32 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn what_was_pressed_on_a_thread_shows_in_it() {
+        let mut presses = crate::pressed::Pressed::default();
+        let mut press = |id: &str, method: &str, args: Value| {
+            presses.press(id, edit_of(method, &args, 5).unwrap(), id);
+        };
+        press("a", "setPinned", json!({ "id": "a", "pinned": true }));
+        press("a", "setTitle", json!({ "id": "a", "title": "Second" }));
+        press("a", "setState", json!({ "id": "a", "state": "closed" }));
+        press("b", "setPinned", json!({ "id": "b", "pinned": false }));
+        press("b", "setTags", json!({ "id": "b", "tags": ["x"] }));
+        let shown = |mut summary: Value| {
+            with_edits(&mut summary, presses.now());
+            summary
+        };
+        assert_eq!(
+            shown(json!({ "id": "a", "title": "First", "state": "open", "tags": [] })),
+            json!({ "id": "a", "title": "Second", "state": "closed", "tags": [], "pinnedAt": 5 })
+        );
+        assert_eq!(shown(json!({ "id": "b", "pinnedAt": 3, "tags": [] })), json!({ "id": "b", "tags": ["x"] }));
+        let other = json!({ "id": "c", "pinnedAt": 3 });
+        assert_eq!(shown(other.clone()), other);
+        assert_eq!(edit_of("message", &json!({ "id": "a", "text": "x" }), 5), None);
+    }
 
     #[test]
     fn a_threads_later_entries_go_after_the_ones_held() {

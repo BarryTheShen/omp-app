@@ -168,6 +168,32 @@ export function withEdited(items, opened) {
     : items.concat([opened]);
 }
 
+/** The list as it is with the changes on their way to the server (`session.todoEdits`), made as the server makes them. */
+export function withTodoEdits(items, edits) {
+  let shown = items;
+  for (const { on, makes } of edits) {
+    const item = shown.find((one) => one.id === on);
+    if (item === undefined) continue;
+    if (makes.fields !== undefined) {
+      const { state } = makes.fields;
+      // The day it was done counts from the press, as the server counts it from its answer.
+      const doneAt = state === undefined ? item.doneAt : state === "done" ? Date.now() : null;
+      const next = Object.assign({}, item, makes.fields, { doneAt });
+      shown = shown.map((one) => (one === item ? next : one));
+      continue;
+    }
+    const rest = shown.filter((one) => one !== item);
+    const at =
+      makes.gone || makes.before === null ? -1 : rest.findIndex((one) => one.id === makes.before);
+    shown = makes.gone
+      ? rest
+      : at === -1
+        ? rest.concat([item])
+        : rest.slice(0, at).concat([item], rest.slice(at));
+  }
+  return shown;
+}
+
 /** The items shown, list by list in the board's order, as the web's list has them; a list with none to show is left out. */
 export function todosByList(items, lists) {
   return Array.from(new Set(lists.concat(items.map((item) => item.list))))

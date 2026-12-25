@@ -33,22 +33,33 @@ QtObject {
     function forChat(port, method, args, then, fail) {
         send(true, port, method, args, then, fail)
     }
+    /** A change to a to-do, shown at once (`session.todoEdits`); `then` is given the list with it. */
+    function editTodo(method, args, then, fail) {
+        const tag = ask(then, fail)
+        if (tag !== "") session.editTodo(tag, method, JSON.stringify(args))
+    }
     function send(chat, port, method, args, then, fail) {
+        const tag = ask(then, fail)
+        if (tag === "") return
+        const question = JSON.stringify(args)
+        if (chat) session.chatPortCall(tag, port, method, question)
+        else session.portCall(tag, port, method, question)
+        showLast(chat, port, method, question, tag)
+    }
+    /** The tag a call goes under; "" when it cannot go. */
+    function ask(then, fail) {
         // A pane whose session is not made yet (two panes, the palette opened at once): the call fails, as one the server
         // could not answer, instead of a TypeError on the null session.
         if (!session) {
             if (fail) fail("Not connected yet.")
-            return
+            return ""
         }
         asked += 1
         const tag = prefix + asked
         const next = Object.assign({}, waiting)
         next[tag] = { then: then, fail: fail }
         waiting = next
-        const question = JSON.stringify(args)
-        if (chat) session.chatPortCall(tag, port, method, question)
-        else session.portCall(tag, port, method, question)
-        showLast(chat, port, method, question, tag)
+        return tag
     }
 
     function showLast(chat, port, method, question, tag) {

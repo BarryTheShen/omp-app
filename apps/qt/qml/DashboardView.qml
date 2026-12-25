@@ -20,7 +20,13 @@ Item {
     property var limits: null
     property var questions: null
     property var tasks: null
-    property var board: null
+    /** The to-do list as the server had it, and with what was pressed since. */
+    property var boardRead: null
+    readonly property var board: {
+        const edits = JSON.parse(session.todoEdits || "[]")
+        return boardRead === null || edits.length === 0 ? boardRead
+            : Object.assign({}, boardRead, { items: D.withTodoEdits(boardRead.items, edits) })
+    }
     property var todoMirror: null
     property bool mirrorOpen: false
     property string mirrorAddress: "http://127.0.0.1:6806"
@@ -194,6 +200,13 @@ Item {
         done()
     }
     function notHeldSo(words) { heldFailure = D.problemWords(words, D.HELD_LATER, "change that") }
+    /** A change to a to-do on its way: `could` begins the words for one that is refused. */
+    function editTodoNow(method, args, could) {
+        calls.editTodo(method, args, (list) => {
+            if (list !== null) boardRead = list
+            done()
+        }, (words) => problem = could + words)
+    }
     function done() {
         problem = ""
         read()
@@ -266,7 +279,7 @@ Item {
         calls.call("A0.stats", "summary", { range: "24h" }, (answer) => { dashboard.stats = answer; dashboard.stamp++ }, failed)
         calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, failed)
         calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, failed)
-        calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.todos", "list", {}, (answer) => { dashboard.boardRead = answer; dashboard.stamp++ }, failed)
         calls.call("A0.todos", "history", {}, (answer) => dashboard.todoChanges = answer.changes, failed)
         calls.call("A0.todos", "mirror", {}, (answer) => {
             dashboard.todoMirror = answer
@@ -494,7 +507,7 @@ Item {
         function onWaitingChanged() {
             if (!dashboard.visible) return
             dashboard.calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, null)
-            dashboard.calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, null)
+            dashboard.calls.call("A0.todos", "list", {}, (answer) => { dashboard.boardRead = answer; dashboard.stamp++ }, null)
             dashboard.calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, null)
         }
         // Back after a time away: what could not be read is read now, not at the next half minute.
@@ -1379,15 +1392,12 @@ Item {
                                     saving: draft !== null && dashboard.todoSaving
                                     problem: draft !== null ? dashboard.todoSaveProblem : ""
                                     onSaved: (fields) => dashboard.saveTodo(item, fields)
-                                    onChange: (fields) => dashboard.calls.call("A0.todos", "update", Object.assign({ id: item.id }, fields),
-                                        () => dashboard.done(), (words) => dashboard.problem = "Could not change it: " + words)
+                                    onChange: (fields) => dashboard.editTodoNow("update", Object.assign({ id: item.id }, fields), "Could not change it: ")
                                     onMove: (step) => {
                                         const before = D.todoBefore(oneList.held.items, item, step)
-                                        if (before !== undefined) dashboard.calls.call("A0.todos", "move", { id: item.id, before: before },
-                                            () => dashboard.done(), (words) => dashboard.problem = "Could not move it: " + words)
+                                        if (before !== undefined) dashboard.editTodoNow("move", { id: item.id, before: before }, "Could not move it: ")
                                     }
-                                    onRemove: dashboard.calls.call("A0.todos", "remove", { id: item.id },
-                                        () => dashboard.done(), (words) => dashboard.problem = "Could not remove it: " + words)
+                                    onRemove: dashboard.editTodoNow("remove", { id: item.id }, "Could not remove it: ")
                                     onEdit: (draft) => dashboard.editTodo(item, draft)
                                     onOpenChat: (threadId) => dashboard.Window.window.openChat(threadId, "")
                                 }

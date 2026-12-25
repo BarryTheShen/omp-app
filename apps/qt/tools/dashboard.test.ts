@@ -52,6 +52,7 @@ import {
   usedAt,
   whenWords,
   withEdited,
+  withTodoEdits,
 } from "../qml/dashboard.mjs";
 
 test("task choices match the web: running chats followed by unique new-chat folders", () => {
@@ -301,6 +302,33 @@ test("an item's editor sends what was changed in it alone, and stays while its i
   // The list it was opened in still shows, also when the board has it no more.
   expect(todosByList(withEdited(items, { id: "gone", list: "Its own" }), ["To do"])).toHaveLength(
     3,
+  );
+});
+
+test("what was pressed on a to-do shows in the list, as the server makes it", () => {
+  const item = (id, more = {}) => ({ id, title: id, state: "open", doneAt: null, ...more });
+  const items = [item("a"), item("b"), item("c")];
+  const ids = (edits) => withTodoEdits(items, edits).map(({ id }) => id);
+  expect(withTodoEdits(items, [])).toBe(items);
+  expect(ids([{ on: "c", makes: { before: "a" } }])).toEqual(["c", "a", "b"]);
+  expect(ids([{ on: "a", makes: { before: null } }])).toEqual(["b", "c", "a"]);
+  expect(ids([{ on: "a", makes: { before: "gone meanwhile" } }])).toEqual(["b", "c", "a"]);
+  // Two quick presses, the second on what the first made; one on an item that is gone.
+  expect(
+    ids([
+      { on: "c", makes: { before: "b" } },
+      { on: "c", makes: { before: "a" } },
+      { on: "b", makes: { gone: true } },
+      { on: "b", makes: { fields: { state: "done" } } },
+    ]),
+  ).toEqual(["c", "a"]);
+  const [done] = withTodoEdits(items, [{ on: "a", makes: { fields: { state: "done" } } }]);
+  expect(done.state).toBe("done");
+  expect(Date.now() - done.doneAt).toBeLessThan(1_000);
+  const over = [item("a", { state: "done", doneAt: 5 })];
+  expect(withTodoEdits(over, [{ on: "a", makes: { fields: { title: "A" } } }])[0].doneAt).toBe(5);
+  expect(withTodoEdits(over, [{ on: "a", makes: { fields: { state: "open" } } }])[0].doneAt).toBe(
+    null,
   );
 });
 

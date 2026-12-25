@@ -49,6 +49,7 @@ pub mod panes;
 pub mod pictures;
 pub mod pictures_ahead;
 pub mod pings;
+pub mod pressed;
 pub mod probe;
 pub mod protocol;
 pub mod rows;

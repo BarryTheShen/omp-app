@@ -160,6 +160,9 @@ pub mod qobject {
         /// The threads chats share (`thread-shares` of the status hub, JSON: `{id: {with: [chat], steps?: {name: chat}}}`);
         /// empty on a server that shares none (`host.threads-shared`).
         #[qproperty(QString, thread_shares, cxx_name = "threadShares")]
+        /// The changes to to-dos on their way to the server (`editTodo`), in their order: `[{on, makes}]`, `on` an item's id,
+        /// `makes` its `{fields}`, its place `{before}` or `{gone: true}`; empty for none.
+        #[qproperty(QString, todo_edits, cxx_name = "todoEdits")]
         /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown: the side
         /// panel's, and the dashboard's, which shows one of its own beside it.
         #[qproperty(QString, thread)]
@@ -1364,6 +1367,12 @@ pub mod qobject {
         #[cxx_name = "setPlanMode"]
         fn set_plan_mode(self: Pin<&mut Session>, enabled: bool);
 
+        /// Changes a to-do (`A0.todos`: `update`, `move` or `remove`, `args` JSON), shown at once by `todoEdits`. Its end
+        /// comes as `portAnswered` with `tag`: the list as the server has it now, or why it was refused.
+        #[qinvokable]
+        #[cxx_name = "editTodo"]
+        fn edit_todo(self: Pin<&mut Session>, tag: &QString, method: &QString, args: &QString);
+
         /// Shows one Workbench thread in the side panel, or on the dashboard (`thread` or `dashboardThread` holds it once
         /// read, then keeps it current); an empty id shows none.
         #[qinvokable]
@@ -1797,6 +1806,7 @@ use omp_core::text_pictures::{self, Picture, Pictures};
 use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf, OlderAsked};
 use omp_core::outbox::{self, Outbox, Outgoing};
+use omp_core::pressed::{self, Pressed};
 use omp_core::on_their_way::{Joined, OnTheirWay};
 use omp_core::owed::Look;
 use omp_core::times::SendLost;
@@ -2074,6 +2084,9 @@ struct Shared {
     /// What the person posted in Workbench that the server has not answered yet; read from this computer's copy once.
     outbox: Mutex<Outbox>,
     outbox_read: AtomicBool,
+    /// What the person changed of a thread, and of a to-do, that is on its way (`omp_core::pressed`).
+    thread_presses: Mutex<Pressed<Value>>,
+    todo_presses: Mutex<Pressed<Value>>,
     /// The Ports panel shows: the shares are read again as they change.
     shares_shown: AtomicBool,
     /// What of the disk is followed: for the Files panel, and for the viewer's file.
@@ -3606,6 +3619,7 @@ pub struct SessionRust {
     thread_etas: QString,
     sign_in_ends: QString,
     thread_shares: QString,
+    todo_edits: QString,
     threads_waiting: i32,
     thread: QString,
     dashboard_thread: QString,
@@ -3672,6 +3686,8 @@ pub struct SessionRust {
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
     chat_generation: Arc<AtomicU64>,
+    /// How often plan mode was pressed: only the last one's answer shows.
+    plan_presses: Arc<AtomicU64>,
     /// Each file opened in the viewer takes a new number: an older file's late read is dropped.
     file_generation: Arc<AtomicU64>,
     /// Which side panels follow the chat's status hub stream (on a server with `host.status`).
@@ -3913,6 +3929,8 @@ enum ChatChange {
     /// Extension widgets (JSON), as omp reports them.
     Widgets(String),
     Plan(String),
+    /// Plan mode as it was before a press that was refused, and why it was.
+    PlanRefused(String, String),
     /// omp's queue (JSON `{steering, followUp}`).
     Queue(Value),
     /// The working line and the toast (JSON, `chatStatus`).
@@ -4046,6 +4064,10 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                     keep_model_line(&session);
                 }
                 ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
+                ChatChange::PlanRefused(before, why) => {
+                    session.as_mut().set_plan(QString::from(before.as_str()));
+                    session.as_mut().set_chat_problem(QString::from(why.as_str()));
+                }
                 ChatChange::Proposal(proposal) => session.as_mut().set_proposal(QString::from(proposal.as_str())),
                 ChatChange::PlanContent(content) => session.as_mut().set_plan_content(QString::from(content.as_str())),
                 ChatChange::PlanProblem(problem) => session.as_mut().set_plan_problem(QString::from(problem.as_str())),
@@ -6935,25 +6957,38 @@ impl qobject::Session {
         let qt = self.qt_thread();
         let generation = Arc::clone(&self.rust().generation);
         let mine = generation.load(Ordering::SeqCst);
-        self.list_action("Could not change the pin", None, move |shared| async move {
+        let shared = Arc::clone(&self.rust().shared);
+        let presses = shared.list.lock().unwrap().presses();
+        // One after another: each names the revision the one before it made, and two at once were refused.
+        let turn = presses.lock().unwrap().press(&id, pinned, "pins");
+        publish_chat_list(&qt, &shared, &generation, mine);
+        runtime().spawn(async move {
             let set = |revision: Option<String>| {
-                json!({ "sessionId": id, "pinned": pinned, "expectedRevision": revision })
+                let args = json!({ "sessionId": id, "pinned": pinned, "expectedRevision": revision });
+                ask(&shared, PINS, "set", args)
             };
-            let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
-            let result = match ask(&shared, PINS, "set", set(revision)).await {
-                // Pinned elsewhere meanwhile (omp's terminal, another window): read the pins again and try once more.
-                Err(CallError::App(error)) if error.code == "conflict" => {
-                    let listed = ask(&shared, PINS, "list", json!({})).await.map_err(|e| e.to_string())?;
-                    shared.list.lock().unwrap().read_pins(&listed);
-                    let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
-                    ask(&shared, PINS, "set", set(revision)).await
+            let sending = async {
+                let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
+                let result = match set(revision).await {
+                    // Pinned elsewhere meanwhile (omp's terminal, another window): read the pins again and try once more.
+                    Err(CallError::App(error)) if error.code == "conflict" => {
+                        let listed = ask(&shared, PINS, "list", json!({})).await?;
+                        shared.list.lock().unwrap().read_pins(&listed);
+                        set(listed["revision"].as_str().map(str::to_owned)).await
+                    }
+                    other => other,
+                }?;
+                shared.list.lock().unwrap().pinned(&id, &result);
+                Ok(())
+            };
+            let said = |answer: Result<(), CallError>| {
+                if let Err(why) = answer {
+                    let text = format!("Could not change the pin: {why}");
+                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.list_said(QString::from(text.as_str()), true));
                 }
-                other => other,
-            }
-            .map_err(|e| e.to_string())?;
-            shared.list.lock().unwrap().pinned(&id, &result);
-            publish_chat_list(&qt, &shared, &generation, mine);
-            Ok(())
+                std::future::ready(())
+            };
+            pressed::send(&presses, turn, sending, said, || publish_chat_list(&qt, &shared, &generation, mine)).await;
         });
     }
 
@@ -7953,6 +7988,45 @@ impl qobject::Session {
         });
     }
 
+    pub fn edit_todo(mut self: Pin<&mut Self>, tag: &QString, method: &QString, args: &QString) {
+        let (tag, method) = (tag.to_string(), method.to_string());
+        let args = serde_json::from_str::<Value>(&args.to_string()).unwrap_or_default();
+        let on = args["id"].as_str().unwrap_or_default().to_owned();
+        let makes = match method.as_str() {
+            "remove" => json!({ "gone": true }),
+            "move" => json!({ "before": args["before"] }),
+            _ => {
+                let mut fields = args.clone();
+                fields.as_object_mut().map(|fields| fields.remove("id"));
+                json!({ "fields": fields })
+            }
+        };
+        let shared = Arc::clone(&self.rust().shared);
+        // All in one lane: a place is named by an item that may have moved just before.
+        let turn = shared.todo_presses.lock().unwrap().press(&on, makes, "todos");
+        self.as_mut().set_todo_edits(QString::from(todo_edits(&shared).as_str()));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let (reads, tell) = (Arc::clone(&shared), qt.clone());
+            // What was pressed shows until the list read after it is there.
+            let said = |answer: Result<Value, CallError>| async move {
+                let (failed, answer) = match answer {
+                    Ok(_) => (false, ask(&reads, "A0.todos", "list", json!({})).await.unwrap_or(Value::Null).to_string()),
+                    Err(why) => (true, why.to_string()),
+                };
+                let _ = tell.on_window(move |session: Pin<&mut qobject::Session>| {
+                    session.port_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
+                });
+            };
+            let sending = ask(&shared, "A0.todos", &method, args);
+            let draw = || {
+                let edits = todo_edits(&shared);
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_todo_edits(QString::from(edits.as_str())));
+            };
+            pressed::send(&shared.todo_presses, turn, sending, said, draw).await;
+        });
+    }
+
     pub fn send_app_log(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         let said = move |file: String, problem: String| {
@@ -8838,7 +8912,9 @@ impl qobject::Session {
         );
     }
 
-    pub fn set_usage_pause(self: Pin<&mut Self>, percent: i32) {
+    pub fn set_usage_pause(mut self: Pin<&mut Self>, percent: i32) {
+        // The same refusal twice is said twice.
+        self.as_mut().set_usage_said(QString::default());
         self.chat_read(
             move |thread_id, connection| async move {
                 let percent = if percent < 1 { Value::Null } else { json!(percent) };
@@ -8852,7 +8928,8 @@ impl qobject::Session {
         );
     }
 
-    pub fn set_usage_budget(self: Pin<&mut Self>, percent: i32) {
+    pub fn set_usage_budget(mut self: Pin<&mut Self>, percent: i32) {
+        self.as_mut().set_usage_said(QString::default());
         self.chat_read(
             move |thread_id, connection| async move {
                 let percent = if percent < 1 { Value::Null } else { json!(percent) };
@@ -9235,10 +9312,19 @@ impl qobject::Session {
         });
     }
 
-    pub fn set_plan_mode(self: Pin<&mut Self>, enabled: bool) {
-        let failed = |why: String| ChatChange::Problem(format!("Plan mode: {why}"));
-        self.act_in_chat(failed, move |connection, thread_id| async move {
+    pub fn set_plan_mode(mut self: Pin<&mut Self>, enabled: bool) {
+        // It shows at the press; refused, as omp has it.
+        let shown = self.plan().to_string();
+        let mut plan = serde_json::from_str::<Value>(&shown).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        plan["enabled"] = json!(enabled);
+        self.as_mut().set_plan(QString::from(plan.to_string().as_str()));
+        let press = self.rust().plan_presses.fetch_add(1, Ordering::SeqCst) + 1;
+        let presses = Arc::clone(&self.rust().plan_presses);
+        let failed = move |why: String| ChatChange::PlanRefused(shown, format!("Plan mode: {why}"));
+        self.act_in_chat(failed.clone(), move |connection, thread_id| async move {
             match models::set_plan_mode(&connection, &thread_id, enabled).await {
+                // Pressed again since: that one's answer says how it is.
+                Ok(_) if presses.load(Ordering::SeqCst) != press => Vec::new(),
                 Ok(status) => vec![plan_change(Some(status))],
                 Err(error) => vec![failed(error.to_string())],
             }
@@ -9748,6 +9834,32 @@ impl qobject::Session {
             if let Some(picture) = own {
                 return apply(&qt, &generation, mine, vec![Change::ThreadsAnswered(tag, picture.to_string())]);
             }
+        }
+        // The person's own change to a thread shows at the press.
+        if let Some(edit) = threads::edit_of(&method, &args, now() as u64) {
+            let on = args["id"].as_str().unwrap_or_default().to_owned();
+            let turn = shared.thread_presses.lock().unwrap().press(&on, edit, &on);
+            show_posts(&qt, &shared, &generation, mine);
+            runtime().spawn(async move {
+                let sending = async {
+                    let summary = ask(&shared, threads::PORT, &method, args).await.map_err(|error| error.to_string())?;
+                    if let Some(connection) = shared.connection() {
+                        let news = json!({ "id": summary["id"], "at": summary["updatedAt"], "summary": summary });
+                        take_change(&qt, &shared, &generation, mine, &connection, &news).await;
+                    }
+                    Ok(summary)
+                };
+                let said = |answer: Result<Value, String>| {
+                    let change = match answer {
+                        Ok(summary) => Change::ThreadsAnswered(tag, summary.to_string()),
+                        Err(why) => Change::ThreadsFailed(tag, why),
+                    };
+                    apply(&qt, &generation, mine, vec![change]);
+                    std::future::ready(())
+                };
+                pressed::send(&shared.thread_presses, turn, sending, said, || show_posts(&qt, &shared, &generation, mine)).await;
+            });
+            return;
         }
         runtime().spawn(async move {
             // A post (a thread opened, a message or an answer in one) goes until the server has it, and is timed; the rest
@@ -11257,23 +11369,41 @@ impl ListShown {
     }
 }
 
-/// The list as the window shows it: the server's, with the threads on their way in front.
+/// The list as the window shows it: the server's, with the threads on their way in front and what was pressed on one.
 fn list_shown(shared: &Shared) -> ListShown {
     let workbench = shared.workbench.lock().unwrap();
     let outbox = shared.outbox.lock().unwrap();
+    let presses = shared.thread_presses.lock().unwrap();
     match &workbench.list {
-        Some(list) if outbox.posts().is_empty() => ListShown::of(list),
-        Some(list) => ListShown::of(&outbox.with_threads(list)),
+        Some(list) if outbox.posts().is_empty() && presses.now().is_empty() => ListShown::of(list),
+        Some(list) => {
+            let mut list = outbox.with_threads(list);
+            for thread in list["threads"].as_array_mut().into_iter().flatten() {
+                threads::with_edits(thread, presses.now());
+            }
+            ListShown::of(&list)
+        }
         None => ListShown::default(),
     }
 }
 
-/// The thread open in `place`, with the messages on their way into it; empty for none.
+/// The changes to to-dos on their way, as `Session.todoEdits` gives them.
+fn todo_edits(shared: &Shared) -> String {
+    let presses = shared.todo_presses.lock().unwrap();
+    if presses.now().is_empty() {
+        return String::new();
+    }
+    Value::from(presses.now().iter().map(|press| json!({ "on": press.on, "makes": press.makes })).collect::<Vec<_>>()).to_string()
+}
+
+/// The thread open in `place`, with the messages on their way into it and what was pressed on it; empty for none.
 fn thread_shown(shared: &Shared, place: Place) -> String {
     let workbench = shared.workbench.lock().unwrap();
     let outbox = shared.outbox.lock().unwrap();
     let open = &workbench.open[place as usize];
-    outbox.with_messages(&open.id, open.thread.as_ref()).map(|thread| thread.to_string()).unwrap_or_default()
+    let Some(mut thread) = outbox.with_messages(&open.id, open.thread.as_ref()) else { return String::new() };
+    threads::with_edits(&mut thread["summary"], shared.thread_presses.lock().unwrap().now());
+    thread.to_string()
 }
 
 /// Shows what is on its way to Workbench, or no longer is.
