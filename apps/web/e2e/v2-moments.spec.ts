@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Page, WebSocketRoute } from "@playwright/test";
 import { expect, type RealApp, realTest, startNewChat } from "./real-omp";
@@ -97,4 +97,55 @@ realTest.describe("slow moments and whose they were", () => {
       expect(kept(realApp).some((line) => line.ev === "use" && line.ms > 0)).toBe(true);
     });
   }
+
+  realTest(
+    "the dashboard's speed graph writes as many days as stand side by side, however narrow it is",
+    async ({ realApp }) => {
+      const dir = join(dirname(realApp.appDataDir), "logs", "moments");
+      mkdirSync(dir, { recursive: true });
+      for (let back = 0; back < 14; back += 1) {
+        const t = new Date(Date.now() - back * 86_400_000).toISOString();
+        const who = { t, device: "browser-blink", id: "d1", app: "index-a.js", server: "0.3.1" };
+        const day = [
+          { ...who, ev: "use", ms: 600_000 },
+          { ...who, ev: "moment", type: "hitch", ms: 300, noticed: true, blame: "app", why: "" },
+        ];
+        writeFileSync(
+          join(dir, `${t.slice(0, 10)}.jsonl`),
+          day.map((line) => `${JSON.stringify(line)}\n`).join(""),
+        );
+      }
+      const page = await realApp.open({ path: "/" });
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const bars = page.getByRole("button", { name: /slow moments? in .* of use/ });
+      await expect(bars.first()).toBeAttached({ timeout: 30_000 });
+      await bars.last().scrollIntoViewIfNeeded();
+      /** The days written under the bars, each with where its words begin and end. */
+      const days = () =>
+        bars.evaluateAll((all) =>
+          all.flatMap((bar) => {
+            const under = bar.lastElementChild;
+            if (under === null || under.textContent === "") return [];
+            const words = document.createRange();
+            words.selectNodeContents(under);
+            const { left, right } = words.getBoundingClientRect();
+            return [{ day: under.textContent, left, right }];
+          }),
+        );
+      const last = await bars.last().getAttribute("aria-label");
+      for (const width of [1700, 1200, 960, 780]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(async () => {
+          const written = await days();
+          expect(written.length, `at ${width} px`).toBeGreaterThan(2);
+          expect(last).toContain(`${written.at(-1)?.day}:`);
+          for (const [index, { left, day }] of written.entries())
+            expect(left, `${day} at ${width} px`).toBeGreaterThan(
+              written[index - 1]?.right ?? -Infinity,
+            );
+        }).toPass({ timeout: 10_000 });
+      }
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

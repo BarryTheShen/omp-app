@@ -1,15 +1,15 @@
 import type { AppClient } from "@omp-app/client";
 import type { MomentBlame, MomentsSummary, MomentTold } from "@omp-app/contracts";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { usePhone } from "../phone";
 import { seriesColor } from "./palette";
 import {
   amountWords,
   BLAMES,
   deviceWords,
   kindWords,
+  labelEvery,
   labelledBars,
   type SpeedBar,
   speedBars,
@@ -63,6 +63,25 @@ function Choice<T extends string>({
 const blameColor = (id: MomentBlame, index: number): string =>
   id === "unexplained" ? "var(--t4)" : seriesColor(index);
 
+/** One in how many bars says its day (`labelEvery`) as wide as the graph is now; null before it is measured. */
+function useLabelEvery(bars: number): [RefObject<HTMLDivElement | null>, number | null] {
+  const graph = useRef<HTMLDivElement>(null);
+  const [every, setEvery] = useState<number | null>(null);
+  useEffect(() => {
+    const element = graph.current;
+    if (element === null) return;
+    const watch = new ResizeObserver((entries) => {
+      const width = entries.at(-1)?.contentRect.width ?? 0;
+      // The days are written in rem, which the text size of the app's Look changes.
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      if (width > 0) setEvery(labelEvery((width * 16) / rem, bars));
+    });
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [bars]);
+  return [graph, every];
+}
+
 /** The graph: a bar a day or a version, as high as its slow moments in a minute of use, coloured by whose they were. */
 function Bars({
   bars,
@@ -74,9 +93,10 @@ function Bars({
   readonly onChoose: (key: string) => void;
 }): ReactNode {
   const highest = Math.max(...bars.map((bar) => bar.rate ?? 0), 0.1);
-  const labelled = usePhone() ? labelledBars(bars, chosen) : null;
+  const [graph, every] = useLabelEvery(bars.length);
+  const labelled = labelledBars(bars, chosen, every);
   return (
-    <div className="flex h-36 items-end gap-1">
+    <div ref={graph} className="flex h-36 items-end gap-1">
       {bars.map((bar) => (
         <button
           key={bar.key}
@@ -110,7 +130,7 @@ function Bars({
             aria-hidden
             className={`flex h-4 justify-center border-t border-l2 pt-0.5 text-[0.625rem] whitespace-nowrap tabular-nums ${bar.key === chosen ? "text-t1" : "text-t3"}`}
           >
-            {labelled === null || labelled.has(bar.key) ? bar.label : null}
+            {labelled.has(bar.key) ? bar.label : null}
           </span>
         </button>
       ))}

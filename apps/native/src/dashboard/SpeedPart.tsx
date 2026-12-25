@@ -12,6 +12,7 @@ import {
   BLAMES,
   deviceWords,
   kindWords,
+  labelEvery,
   labelledBars,
   type SpeedBar,
   speedBars,
@@ -127,10 +128,11 @@ function Bars({
   onChoose: (key: string) => void;
 }) {
   const highest = Math.max(...bars.map((bar) => bar.rate ?? 0), 0.1);
-  // Fourteen "Dec 22" do not fit side by side: the chosen one, the first and the last say their day.
-  const labelled = labelledBars(bars, chosen);
+  const [width, setWidth] = useState<number | null>(null);
+  const every = width === null ? null : labelEvery(width, bars.length);
+  const labelled = labelledBars(bars, chosen, every);
   return (
-    <View style={styles.bars}>
+    <View style={styles.bars} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {bars.map((bar) => (
         <Pressable
           key={bar.key}
