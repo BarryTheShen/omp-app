@@ -36,7 +36,7 @@ function appSectionAnchor(id) {
   return `app-section-${id}`;
 }
 export {
-  appSectionsMatching,
+  APP_SECTIONS,
   appSectionAnchor,
-  APP_SECTIONS
+  appSectionsMatching
 };
