@@ -17,6 +17,7 @@ import {
 import type { FileHandle } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { type AppError, AppFailure } from "@omp-app/contracts";
+import { replaceFile } from "./replace-file";
 
 const ATOMIC_TEMP_FILE_PATTERN = /^\.omp-atomic-[a-f0-9]{32}\.tmp$/;
 const ATOMIC_LOCK_FILE_PATTERN = /^\.omp-atomic-lock-[a-f0-9]{32}\.lock$/;
@@ -448,7 +449,7 @@ export async function writeFileAtomic(
         if (options.beforeRename) {
           await options.beforeRename();
         }
-        await fs.rename(temporary.path, path);
+        await replaceFile(temporary.path, path);
         rememberSelfWrite(path, hash);
         if (unflushed !== true) await syncDirectory(directory);
         return { path, hash };

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   getSecretPlaceholderKey,
@@ -22,6 +22,7 @@ import { YAML } from "bun";
 import { syncDirectory } from "../fs/atomic-file";
 import type { FileWatchRegistry } from "../fs/file-watch-registry";
 import { type FileWatcher, watchFile } from "../fs/file-watcher";
+import { replaceFile } from "../fs/replace-file";
 
 /** omp's Hide Secrets (`secrets.enabled`), read and turned on through the app's config store. */
 export interface HideSecretsSetting {
@@ -297,7 +298,7 @@ export class SecretStoreService {
       } finally {
         await file.close();
       }
-      await rename(temp, this.path);
+      await replaceFile(temp, this.path);
     } catch (error) {
       await rm(temp, { force: true });
       throw error;

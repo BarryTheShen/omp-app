@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { UsageHistoryResult, UsageLimitsResult, UsagePaceResult } from "@omp-app/contracts";
+import { replaceFile } from "../fs";
 import { type WindowReading, windowPace } from "./pace";
 
 /** How long readings are kept: a day, past any 5-hour window, enough for a day's pattern. */
@@ -148,7 +149,7 @@ export class UsageReadings {
         await mkdir(dirname(this.#path), { recursive: true });
         const temporary = `${this.#path}.tmp`;
         await writeFile(temporary, `${JSON.stringify(file)}\n`);
-        await rename(temporary, this.#path);
+        await replaceFile(temporary, this.#path);
       })
       .catch((failure: unknown) => {
         this.#logger?.warn("usage_readings.save_failed", { error: String(failure) });

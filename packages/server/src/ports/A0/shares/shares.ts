@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
@@ -20,7 +20,7 @@ import {
 import { z } from "zod";
 import type { DevicePairing } from "../../../devices";
 import type { Logger } from "../../../logging";
-import { readKeptList, writeKept } from "../../../modules/A1/fs";
+import { readKeptList, replaceFile, writeKept } from "../../../modules/A1/fs";
 import type { PortHandlerContext, PortRegistration } from "../../../registry/ports";
 import { type Gate, type GateTarget, openGate } from "./gate";
 import { listeningSignature } from "./listening";
@@ -146,7 +146,7 @@ async function writeAutoShare(file: string, autoShare: boolean): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify({ version: 1, autoShare })}\n`);
-  await rename(temporary, file);
+  await replaceFile(temporary, file);
 }
 
 export interface SharesRuntime {
