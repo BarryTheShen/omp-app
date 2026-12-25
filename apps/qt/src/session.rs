@@ -7004,7 +7004,12 @@ impl qobject::Session {
         let shared = Arc::clone(&self.rust().shared);
         let leaving = shared.list.lock().unwrap().leaving();
         let turn = leaving.lock().unwrap().press(&id, (), &id);
-        publish_chat_list(&qt, &shared, &generation, mine);
+        // A start before the list is read again must not show it either.
+        let draw = move |qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>| {
+            publish_chat_list(qt, shared, generation, mine);
+            keep_rows(shared);
+        };
+        draw(&qt, &shared, &generation);
         runtime().spawn(async move {
             let sending = async {
                 let Some((file, folder)) =
@@ -7036,7 +7041,7 @@ impl qobject::Session {
                     take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
                 }
             };
-            pressed::send(&leaving, turn, sending, said, || publish_chat_list(&qt, &shared, &generation, mine)).await;
+            pressed::send(&leaving, turn, sending, said, || draw(&qt, &shared, &generation)).await;
         });
     }
 
@@ -8815,10 +8820,7 @@ impl qobject::Session {
         let (qt, last) = (self.qt_thread(), self.last_shown());
         runtime().spawn(async move {
             let show = |panel: Panel, shown: Value| {
-                // Why it could not be read now says nothing the next time.
-                if shown["problem"].is_null() {
-                    last.keep(&panel_shown(panel, &thread_id), &shown);
-                }
+                last.keep(&panel_shown(panel, &thread_id), &shown);
                 let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
                 let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     if chats.load(Ordering::SeqCst) != mine {
@@ -10814,6 +10816,17 @@ fn show_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, s
         last.keep(&chats_of(&folder), &kept);
     }
     apply(qt, generation, mine, vec![Change::ChatList { folder, sections, chats }]);
+}
+
+/// The kept list of the folder shown gets the rows there are now.
+fn keep_rows(shared: &Shared) {
+    let last = shared.last_shown();
+    let list = shared.list.lock().unwrap();
+    for name in [CHATS_SHOWN.to_owned(), chats_of(list.folder())] {
+        if let Some(kept) = last.value(&name).and_then(|kept| list.kept_now(kept)) {
+            last.keep(&name, &kept);
+        }
+    }
 }
 
 /// Chats just started, here or on another device, show their first message in the list until omp writes their file, as

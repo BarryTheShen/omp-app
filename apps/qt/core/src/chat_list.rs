@@ -231,6 +231,16 @@ impl ChatList {
         }
     }
 
+    /// `kept`, this folder's list as this computer keeps it (`folder`, `sections`), with the rows there are now. None when
+    /// it is another folder's, or the chats are not read yet.
+    pub fn kept_now(&self, mut kept: Value) -> Option<Value> {
+        if !self.is_read() || kept["folder"] != self.folder() {
+            return None;
+        }
+        kept["sections"] = json!(self.sections().to_string());
+        Some(kept)
+    }
+
     /// Where the first page ended, for a search's read of the older chats; None when the first page holds them all.
     pub fn first_cursor(&self) -> Option<String> {
         self.first_cursor.clone()

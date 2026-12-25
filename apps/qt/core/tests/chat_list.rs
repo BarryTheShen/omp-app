@@ -234,6 +234,27 @@ fn a_chat_being_deleted_has_no_row_wherever_it_stands() {
     assert!(chats.saved_file("b").is_some());
 }
 
+#[tokio::test]
+async fn the_kept_list_is_without_a_chat_from_the_press_that_deletes_it_and_has_it_again_when_refused() {
+    let mut chats = ChatList::new(FOLDER);
+    let kept = json!({ "folder": FOLDER, "sections": "[]", "chats": "[1]" });
+    // Not read yet: what is kept is all there is.
+    assert_eq!(chats.kept_now(kept.clone()), None);
+    chats.read_sessions(&json!({ "sessions": [written("a", 9), written("b", 8)] }));
+    let ids = |chats: &ChatList| {
+        let now = chats.kept_now(kept.clone()).unwrap();
+        assert_eq!((&now["folder"], &now["chats"]), (&kept["folder"], &kept["chats"]));
+        let sections: Value = serde_json::from_str(now["sections"].as_str().unwrap()).unwrap();
+        sections[0]["rows"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let leaving = chats.leaving();
+    let turn = leaving.lock().unwrap().press("a", (), "a");
+    assert_eq!(ids(&chats), strs(&["b"]));
+    omp_core::pressed::send(&leaving, turn, async { Err::<(), _>("refused") }, |_| async {}, || {}).await;
+    assert_eq!(ids(&chats), strs(&["a", "b"]));
+    assert_eq!(chats.kept_now(json!({ "folder": "/elsewhere", "sections": "[]" })), None);
+}
+
 #[test]
 fn a_pinned_chat_older_than_the_page_stands_in_pinned_and_can_be_opened_renamed_and_deleted() {
     let mut chats = ChatList::new(FOLDER);

@@ -59,7 +59,7 @@ check(
 
 check(
   "a chat is deleted after a question: its row and its window go, and it stays gone",
-  async ({ app }) => {
+  async ({ app, server }) => {
     await chatOf(app, "to be deleted");
     const row = /^(?:to be deleted|Fake chat title marker)/;
     await menuOf(app, { kind: "ChatListRow", name: row, at: 0 });
@@ -73,8 +73,10 @@ check(
     await app.press({ says: "Delete", kind: /Button/, top: true });
     await app.gone({ kind: "ChatListRow", name: row });
     await app.gone({ kind: "Rich", text: "to be deleted" });
+    await until("the server to delete it", () => saidOnServer(server, "to be deleted") === 0);
     await app.quit();
     await app.start();
+    // Its first frame shows the chats this computer keeps, before the server's list is read.
     await app.one({ kind: "ChatListRow", name: /^My own name/ });
     expect((await rows(app, row)).length).toBe(0);
   },
