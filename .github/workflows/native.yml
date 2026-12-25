@@ -395,12 +395,36 @@ jobs:
             sleep 5
           done
 
+      - name: "Trial: the server's browser beside the simulator"
+        if: ${{ !cancelled() && env.SIM_UDID != '' && matrix.part == 3 }}
+        run: |
+          set -uo pipefail
+          (cd apps/web && bunx playwright install chromium-headless-shell 2>&1 | tail -2)
+          SHELL_CHROME=$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/*/* | grep -E '/(chrome-)?headless[-_]shell$' | head -1)
+          echo "shell: $SHELL_CHROME"; export SHELL_CHROME
+          sysctl -n vm.loadavg; system_profiler SPDisplaysDataType 2>/dev/null | grep -iE 'resolution|online|display' | head
+          pmset -g assertions | grep -i display | head -5
+          WAYS="as now|disable-gpu|no vsync|headless shell" bun zz/mac.ts
+          sysctl -n vm.loadavg
+
       - name: Check the app against a server in the simulator
         if: ${{ !cancelled() && env.SIM_UDID != '' }}
         env:
           SIM_PART: ${{ (matrix.part == 'ipad' || matrix.part == 'line') && matrix.part || format('{0}/4', matrix.part) }}
           SIM_ONLY: ${{ inputs.only }}
         run: bun apps/native/scripts/sim-check.ts "$SIM_UDID" apps/native/sim-check
+
+      - name: "Trial: the server's browser beside the simulator, after the check"
+        if: ${{ !cancelled() && env.SIM_UDID != '' && matrix.part == 3 }}
+        run: |
+          set -uo pipefail
+          true
+          SHELL_CHROME=$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/*/* | grep -E '/(chrome-)?headless[-_]shell$' | head -1)
+          echo "shell: $SHELL_CHROME"; export SHELL_CHROME
+          sysctl -n vm.loadavg; system_profiler SPDisplaysDataType 2>/dev/null | grep -iE 'resolution|online|display' | head
+          pmset -g assertions | grep -i display | head -5
+          WAYS="as now|disable-gpu|no vsync|headless shell" bun zz/mac.ts
+          sysctl -n vm.loadavg
 
       - name: Say how each check went
         if: always()
