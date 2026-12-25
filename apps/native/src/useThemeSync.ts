@@ -1,15 +1,15 @@
 /**
- * Keeps the phone's theme in step with the look every device shares: the look's theme for the system's light or dark,
- * its colours read from the web app's stylesheet on the server. A theme other than the one shown is kept, then shown by
- * reloading the app: at once when it is heard just after launch or the person picked it on this phone (Settings → App
- * → Look, which opens again after the reload), else the next time the app comes back to the front (a reload mid-use
- * would lose the reading place), and never while a file has unsaved changes.
+ * Keeps the phone's theme in step with the look every device shares: the look's theme for its light or dark, its
+ * colours read from the web app's stylesheet on the server. A theme other than the one shown is kept, then shown by
+ * reloading the app: at once when it is heard just after launch or the person picked it on this phone (Settings → App →
+ * Look, which opens again after the reload), else the next time the app comes back to the front (a reload mid-use would
+ * lose the reading place), and never while a file has unsaved changes.
  */
 import type { AppClient } from "@omp-app/client";
 import { AppLookStore, type AppLookValues } from "@omp-app/contracts";
 import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
-import { Appearance, AppState } from "react-native";
+import { AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
 import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
@@ -19,6 +19,12 @@ import { chosenTheme, nativeTheme, themeTokens, webWhole } from "./themeCss";
 
 /** A theme heard this soon after launch is shown at once: the person has hardly started reading. */
 const AT_LAUNCH_MS = 8_000;
+
+/**
+ * The iPhone's own light or dark, for a look that follows it: the app is built dark (`userInterfaceStyle` in app.json), so
+ * iOS tells it no other, and what `Appearance` says is what the app set itself (`App.tsx`).
+ */
+const SYSTEM = "dark";
 
 /** How long a change the person makes in Settings → App → Look waits to be heard back before it no longer counts. */
 const ASKED_MS = 15_000;
@@ -40,7 +46,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
     let alive = true;
     const check = async (): Promise<void> => {
       if (look === null) return;
-      const id = chosenTheme(look, Appearance.getColorScheme() === "light" ? "light" : "dark");
+      const id = chosenTheme(look, SYSTEM);
       if (id === shownThemeId) {
         waiting = false;
         // A theme an older app kept lacks colours the web views read now: they are read once, no reload (the views take
@@ -81,9 +87,6 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       .port(AppLookStore)
       .read({})
       .then(take, () => undefined);
-    const scheme = Appearance.addChangeListener(() => {
-      check().catch(() => undefined);
-    });
     const front = AppState.addEventListener("change", (state) => {
       if (state === "active" && waiting && !hasUnsaved())
         reloadAppAsync("The theme changed.").catch(() => undefined);
@@ -91,7 +94,6 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
     return () => {
       alive = false;
       stopLook();
-      scheme.remove();
       front.remove();
     };
   }, [client, origin]);

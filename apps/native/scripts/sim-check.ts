@@ -788,7 +788,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
  * Runs a flow after the look changed and looks at the page it ends on: `right` says whether its background is the new
  * theme's. The app shows a theme it hears just after its start at once, and one it hears later (a swamped Mac) from the
  * next start, so the flow may run once more. Its last page's name alone said nothing: the look named a theme that was
- * not shown.
+ * not shown. The clock at the top has to stand out from the page: it was white on a light one's.
  */
 async function inTheme(run: () => string, right: (page: Rgb) => boolean): Promise<string> {
   let said = "";
@@ -800,10 +800,23 @@ async function inTheme(run: () => string, right: (page: Rgb) => boolean): Promis
     // The page's left edge, clear of its cards; a line between two rows may lie on one of the three.
     const [, page] = [0.35, 0.5, 0.65].map((y) => at(0.01, y)).sort(([a], [b]) => a - b);
     const words = `the page's background is rgb(${page})`;
-    if (page !== undefined && right(page)) return `${said}${words}`;
+    if (page !== undefined && right(page)) {
+      if (!clockShows(at, page))
+        throw new Error(`${said}${words}, and the clock is not to be read on it`);
+      return `${said}${words}`;
+    }
     if (again === 1) throw new Error(`${said}not in the theme chosen: ${words}`);
     said += `not in it at first (${words}). `;
   }
+}
+
+/** Whether iOS's clock, at the top left, stands out from the page behind it. */
+function clockShows(at: (x: number, y: number) => Rgb, page: Rgb): boolean {
+  for (let y = 0.03; y < 0.047; y += 0.001)
+    for (let x = 0.13; x < 0.24; x += 0.002)
+      if (at(x, y).some((value, channel) => Math.abs(value - (page[channel] ?? 0)) > 120))
+        return true;
+  return false;
 }
 
 /** Runs a break-it check with a video of the simulator's screen (`video-<name>.mp4`), to see jumps, not only results. */
