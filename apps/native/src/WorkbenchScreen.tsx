@@ -26,6 +26,12 @@ import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
 import { chatFolder, threadOpened } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
+  answerWords,
+  toDoWords,
+  useQuestionTypes,
+  waitsFor,
+} from "../../ui/src/panels/workbench/questionTypes";
+import {
   emptyQuery,
   hasFilter,
   matchesQuery,
@@ -103,6 +109,7 @@ export function WorkbenchScreen({
 }) {
   const { list, missing, shares } = useThreads(client, whole);
   const etas = useThreadEtas(client);
+  const types = useQuestionTypes(client);
   useDrawn("Workbench");
   useWaitProbe(client, "workbench: list", list === null && !missing, "workbench");
   // This chat's Workbench: `@` in its box offers the chat's files and extensions' rows.
@@ -459,10 +466,13 @@ export function WorkbenchScreen({
             const { thread, under } = entry;
             const subs = subsOf(own, thread.id);
             const due = dueOf(thread, etas, now);
+            const waits = waitsFor(thread, types);
             return (
               <ThreadRow
                 thread={thread}
                 under={under}
+                questions={answerWords(waits.answer)}
+                toDo={toDoWords(waits.toDo)}
                 dueText={due?.text ?? null}
                 late={due?.late ?? false}
                 since={isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
@@ -516,6 +526,8 @@ export function WorkbenchScreen({
 const ThreadRow = memo(function ThreadRow({
   thread,
   under,
+  questions,
+  toDo,
   dueText,
   late,
   since,
@@ -531,6 +543,9 @@ const ThreadRow = memo(function ThreadRow({
   thread: WorkThreadSummary;
   /** It stands under the thread it is a part of. */
   under: boolean;
+  /** "2 questions": what the person can answer; `toDo`: what they have to do themselves first. */
+  questions: string | null;
+  toDo: string | null;
   dueText: string | null;
   late: boolean;
   /** How long ago it moved. */
@@ -583,11 +598,10 @@ const ThreadRow = memo(function ThreadRow({
         </View>
         {waiting || thread.progress !== null || due !== null ? (
           <View style={styles.line}>
-            {waiting ? (
-              <Text style={styles.waits}>
-                {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"} for you
-              </Text>
+            {waiting && questions !== null ? (
+              <Text style={styles.waits}>{questions} for you</Text>
             ) : null}
+            {waiting && toDo !== null ? <Text style={styles.toDo}>{toDo}</Text> : null}
             {thread.progress === null ? null : <ProgressLine progress={thread.progress} />}
             <DueText due={due} />
           </View>
@@ -769,6 +783,7 @@ const styles = StyleSheet.create({
   when: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   line: { flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 22 },
   waits: { color: colors.warning, fontSize: 13, fontWeight: "600" },
+  toDo: { color: colors.text, fontSize: 13, fontWeight: "500" },
   // Under a thread's title, past its mark.
   meta: { color: colors.muted, fontSize: 13, paddingLeft: 22 },
   said: { color: colors.muted, fontSize: 13 },

@@ -49,6 +49,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
+import { useToAnswer } from "../../ui/src/panels/workbench/questionTypes";
 import {
   litOf,
   loadKeptThreads,
@@ -1018,7 +1019,8 @@ export const ChatScreen = memo(function ChatScreen({
   // as the web's Workbench button shows them.
   // Only the two numbers are followed: the list is new with each thing any agent writes in any thread.
   const here = chat.threadId;
-  const workWaiting = useThreads(client, (threads) => waitsIn(here, threads), sight);
+  const toAnswer = useToAnswer(client);
+  const workWaiting = useThreads(client, (threads) => waitsIn(here, threads, toAnswer), sight);
   const workNew = useThreads(client, (threads) => newIn(here, threads) > 0, sight);
   const workLit = litOf(workWaiting > 0, workNew);
   // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).

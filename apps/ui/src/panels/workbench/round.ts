@@ -11,9 +11,11 @@ import type {
   WaitingQuestion,
   WorkThreadAnswer,
   WorkThreadQuestion,
+  WorkThreadQuestionType,
 } from "@omp-app/contracts";
 import { isOmpQuestion, type OmpQuestionRequest } from "@omp-app/contracts/chat-host";
 import type { Draft } from "./keptForms";
+import { QUESTION_TYPES, typeName } from "./questionTypes";
 
 /** A question asked in a thread: it is answered here, or put away until later. */
 export interface ThreadItem {
@@ -21,6 +23,8 @@ export interface ThreadItem {
   readonly key: string;
   readonly chat: ThreadId | null;
   readonly asked: WaitingQuestion;
+  /** What it needs of the person; null on a server that does not sort them. */
+  readonly type: WorkThreadQuestionType | null;
 }
 /** omp's own question that stops its chat: its card answers it (`Questions.tsx`), and it cannot be put away. */
 export interface OmpItem {
@@ -33,34 +37,55 @@ export interface OmpItem {
 }
 export type RoundItem = ThreadItem | OmpItem;
 
-const threadKey = (asked: WaitingQuestion): string =>
+export const threadKey = (asked: WaitingQuestion): string =>
   `${asked.thread}:${asked.ask}:${asked.question.id}`;
 
-/** What a round asks, in its order: what stops a chat first, then the threads' questions in the server's order. */
+/** The questions that wait: those to answer, and apart what the person has to do themselves first. */
+export interface WaitingItems {
+  readonly answer: readonly RoundItem[];
+  readonly toDo: readonly ThreadItem[];
+}
+
+/**
+ * What waits, in a round's order: what stops a chat first, then the threads' questions by what they need (`typeOf`; to
+ * decide before what only the person knows), each kind in the server's order.
+ */
 export function itemsOf(
   chats: readonly OpenQuestionsChat[],
   waiting: readonly WaitingQuestion[],
+  typeOf: (asked: WaitingQuestion) => WorkThreadQuestionType | null,
   now: number,
-): readonly RoundItem[] {
-  return [
-    ...chats.flatMap((chat) =>
-      chat.requests.filter(isOmpQuestion).map(
-        (request): OmpItem => ({
-          kind: "omp",
-          key: `omp:${chat.threadId}:${request.id}`,
-          chat: chat.threadId,
-          title: chat.title,
-          folder: chat.folder,
-          request,
-        }),
+): WaitingItems {
+  const threads = waiting
+    .filter((asked) => !isAway(asked, now))
+    .map(
+      (asked): ThreadItem => ({
+        kind: "thread",
+        key: threadKey(asked),
+        chat: asked.chat,
+        asked,
+        type: typeOf(asked),
+      }),
+    );
+  return {
+    answer: [
+      ...chats.flatMap((chat) =>
+        chat.requests.filter(isOmpQuestion).map(
+          (request): OmpItem => ({
+            kind: "omp",
+            key: `omp:${chat.threadId}:${request.id}`,
+            chat: chat.threadId,
+            title: chat.title,
+            folder: chat.folder,
+            request,
+          }),
+        ),
       ),
-    ),
-    ...waiting
-      .filter((asked) => !isAway(asked, now))
-      .map(
-        (asked): ThreadItem => ({ kind: "thread", key: threadKey(asked), chat: asked.chat, asked }),
-      ),
-  ];
+      ...threads.filter(({ type }) => type !== "do" && type !== "tell"),
+      ...threads.filter(({ type }) => type === "tell"),
+    ],
+    toDo: threads.filter(({ type }) => type === "do"),
+  };
 }
 
 /** Put away until a time still to come. */
@@ -70,7 +95,9 @@ export const isAway = (asked: WaitingQuestion, now: number): boolean =>
 /** What the person did with a question. */
 export type Given =
   | { readonly kind: "answer"; readonly answer: WorkThreadAnswer }
-  | { readonly kind: "away"; readonly until: number };
+  | { readonly kind: "away"; readonly until: number }
+  /** It needs something else of them than its chat said, and is none of this round's. */
+  | { readonly kind: "moved"; readonly type: WorkThreadQuestionType };
 
 export type Done =
   /** `before`: what was picked and written as a tap, a skip or a wait took its place. */
@@ -205,7 +232,7 @@ export function takeBack(round: Round, note = false): Round {
   const { held } = round;
   if (held === null) return round;
   const { given, item, before } = held;
-  if (given.kind === "away" || given.answer.skipped) return backInFront(round, held, before);
+  if (given.kind !== "answer" || given.answer.skipped) return backInFront(round, held, before);
   const draft = draftOf(given.answer);
   if (note) return backInFront(round, held, { ...draft, note: draft.note ?? "" });
   const oneTap =
@@ -285,13 +312,37 @@ const count = (number: number, one: string): string => `${number} ${one}${number
 const chatsOf = (items: readonly RoundItem[]): string =>
   `from ${count(new Set(items.map(({ chat }) => chat)).size, "chat")}`;
 
-/** The button that opens a round of `items`. */
-export const offerWords = (
-  items: readonly RoundItem[],
-): { readonly title: string; readonly from: string } => ({
-  title: `Answer ${count(items.length, "question")}`,
-  from: chatsOf(items),
-});
+/** What a round asks: `toDo`, what the person has to do first too, behind the others. */
+export const askedNow = (waiting: WaitingItems, toDo: boolean): readonly RoundItem[] =>
+  toDo ? [...waiting.answer, ...waiting.toDo] : waiting.answer;
+/** The things to do, from the one that was opened on (`key`). */
+export function startingAt(items: readonly ThreadItem[], key: string): readonly ThreadItem[] {
+  const at = Math.max(
+    0,
+    items.findIndex((item) => item.key === key),
+  );
+  return [...items.slice(at), ...items.slice(0, at)];
+}
+export const thingsToDo = (many: number): string => `${count(many, "thing")} to do yourself`;
+
+/** The button that opens a round of `items`, with how many of each kind there are. */
+export function offerWords(items: readonly RoundItem[]): {
+  readonly title: string;
+  readonly from: string;
+} {
+  const sorted = items.some((item) => item.kind === "thread" && item.type !== null);
+  const kinds = QUESTION_TYPES.flatMap(({ type }) => {
+    // omp's own question is one to decide: it stops its chat for it.
+    const those = items.filter(
+      (item) => (item.kind === "omp" ? "decide" : (item.type ?? "decide")) === type,
+    ).length;
+    return !sorted || those === 0 ? [] : [`${those} to ${type}`];
+  });
+  return {
+    title: `Answer ${count(items.length, "question")}`,
+    from: [...kinds, chatsOf(items)].join(", "),
+  };
+}
 
 /** What the end says. `cheer`: at least one was answered. */
 export function endWords(round: Round): {
@@ -301,7 +352,7 @@ export function endWords(round: Round): {
   readonly away: string | null;
 } {
   const ended = round.endedAt ?? round.startedAt;
-  const answered = round.done.filter(({ given }) => given?.kind !== "away");
+  const answered = round.done.filter(({ given }) => given === null || given.kind === "answer");
   const untils = round.done.flatMap(({ given }) => (given?.kind === "away" ? [given.until] : []));
   const minutes = Math.round((ended - round.startedAt) / 60_000);
   const took =
@@ -328,6 +379,7 @@ function awayWords(untils: readonly number[], now: number): string | null {
 /** The line that offers to take the held one back. */
 export function heldWords({ given }: DoneThread, now: number): string {
   if (given.kind === "away") return `Back ${dayAndTime(given.until, now)}`;
+  if (given.kind === "moved") return `Moved to ${typeName(given.type)}`;
   const { picked, typed, skipped } = given.answer;
   return skipped ? "Skipped" : [...picked, ...(typed === undefined ? [] : [typed])].join(", ");
 }

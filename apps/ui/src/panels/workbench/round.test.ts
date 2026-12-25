@@ -1,7 +1,12 @@
-import type { OpenQuestionsChat, WaitingQuestion } from "@omp-app/contracts";
+import type {
+  OpenQuestionsChat,
+  WaitingQuestion,
+  WorkThreadQuestionType,
+} from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import {
   answerOf,
+  askedNow,
   beginRound,
   EMPTY_DRAFT,
   endWords,
@@ -19,6 +24,7 @@ import {
   reminders,
   sent,
   setDraft,
+  startingAt,
   takeBack,
   toTheEnd,
 } from "./round";
@@ -42,12 +48,15 @@ const stopped = {
 } as unknown as OpenQuestionsChat;
 
 const NOW = new Date(2026, 11, 24, 15, 30).getTime();
+/** A server that does not sort them. */
+const unsorted = () => null;
 const items = (...ids: string[]) =>
   itemsOf(
     [],
     ids.map((id) => asked(id)),
+    unsorted,
     NOW,
-  );
+  ).answer;
 const picked = (label: string): Given => ({
   kind: "answer",
   answer: { picked: [label], skipped: false },
@@ -57,17 +66,52 @@ const NOBODY = new Set<string>();
 
 describe("the order", () => {
   test("what stops a chat comes first, then the server's order; what is put away waits for its time", () => {
-    const list = itemsOf(
+    const { answer: list, toDo } = itemsOf(
       [stopped],
       [asked("b"), asked("away", { until: NOW + 1 }), asked("back", { until: NOW - 1 })],
+      unsorted,
       NOW,
     );
+    expect(toDo).toEqual([]);
     expect(list.map(({ key }) => key)).toEqual(["omp:chat-b:7", "t-b:e2:b", "t-back:e2:back"]);
     expect(offerWords(list)).toEqual({ title: "Answer 3 questions", from: "from 2 chats" });
     expect(offerWords(list.slice(0, 1))).toEqual({
       title: "Answer 1 question",
       from: "from 1 chat",
     });
+  });
+
+  test("what is to decide comes before what only the person knows; what they have to do first stands apart", () => {
+    const types: Record<string, WorkThreadQuestionType> = { a: "tell", b: "do", c: "decide" };
+    const { answer, toDo } = itemsOf(
+      [stopped],
+      ["a", "b", "c"].map((id) => asked(id)),
+      ({ question }) => types[question.id] ?? null,
+      NOW,
+    );
+    expect(answer.map(({ key }) => key)).toEqual(["omp:chat-b:7", "t-c:e2:c", "t-a:e2:a"]);
+    expect(toDo.map(({ key }) => key)).toEqual(["t-b:e2:b"]);
+    expect(offerWords(answer)).toEqual({
+      title: "Answer 3 questions",
+      from: "2 to decide, 1 to tell, from 2 chats",
+    });
+    expect(askedNow({ answer, toDo }, false)).toBe(answer);
+    expect(offerWords(askedNow({ answer, toDo }, true)).from).toBe(
+      "2 to decide, 1 to tell, 1 to do, from 2 chats",
+    );
+  });
+
+  test("a thing to do opened in its list comes first, the others after it in the list's order", () => {
+    const { toDo } = itemsOf(
+      [],
+      ["a", "b", "c"].map((id) => asked(id)),
+      () => "do",
+      NOW,
+    );
+    const from = (key: string) => startingAt(toDo, key).map((item) => item.asked.question.id);
+    expect(from("t-b:e2:b")).toEqual(["b", "c", "a"]);
+    // Done meanwhile: the list as it is.
+    expect(from("t-gone:e2:gone")).toEqual(["a", "b", "c"]);
   });
 
   test("at the end: behind the last one, and still as many", () => {
@@ -98,7 +142,7 @@ describe("taking back", () => {
     expect(
       takeBack(give(beginRound(items("a"), NOW), written, NOW)).drafts["t-a:e2:a"],
     ).toMatchObject({ typed: "Up" });
-    const several = beginRound(itemsOf([], [asked("m", {}, true)], NOW), NOW);
+    const several = beginRound(itemsOf([], [asked("m", {}, true)], unsorted, NOW).answer, NOW);
     expect(takeBack(give(several, picked("Left"), NOW)).drafts["t-m:e2:m"]).toMatchObject({
       picked: ["Left"],
     });
@@ -108,7 +152,11 @@ describe("taking back", () => {
     const half = { ...EMPTY_DRAFT, typed: "Hal" };
     const round = setDraft(beginRound(items("a", "b"), NOW), "t-a:e2:a", half);
     const skipped: Given = { kind: "answer", answer: { picked: [], skipped: true } };
-    for (const given of [picked("Left"), skipped, { kind: "away", until: NOW + 1 } as const])
+    const others = [
+      { kind: "away", until: NOW + 1 },
+      { kind: "moved", type: "do" },
+    ] as const;
+    for (const given of [picked("Left"), skipped, ...others])
       expect(takeBack(give(round, given, NOW)).drafts["t-a:e2:a"]).toBe(half);
   });
 
@@ -155,7 +203,7 @@ describe("what changes meanwhile", () => {
   });
 
   test("omp's question stays while its card sends the answer", () => {
-    const round = beginRound(itemsOf([stopped], [asked("a")], NOW), NOW);
+    const round = beginRound(itemsOf([stopped], [asked("a")], unsorted, NOW).answer, NOW);
     expect(names(follow(round, items("a"), new Set(["omp:chat-b:7"]), NOW))).toEqual(["7", "a"]);
     expect(names(ompAnswered(round, "omp:chat-b:7", NOW))).toEqual(["a"]);
   });

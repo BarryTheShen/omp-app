@@ -38,11 +38,17 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
         questions: [
           {
             id: "db",
+            type: "decide",
             header: "Database",
             question: "Which database should the app use?",
             options: [{ label: "Postgres" }, { label: "SQLite" }],
           },
-          { id: "name", header: "Name", question: "What should the service be called?" },
+          {
+            id: "name",
+            type: "tell",
+            header: "Name",
+            question: "What should the service be called?",
+          },
         ],
       };
       await box(page).fill(`call_tool thread_ask ${JSON.stringify(ask)}`);

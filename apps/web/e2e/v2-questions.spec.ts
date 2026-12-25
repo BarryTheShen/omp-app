@@ -88,6 +88,7 @@ realTest.describe("questions that wait for you", () => {
         questions: [
           {
             id: "store",
+            type: "decide",
             question: "Which database should the notes use?",
             options: [{ label: "Postgres" }, { label: "SQLite" }],
             recommended: 1,

@@ -1,6 +1,8 @@
-# One question at a time: the dashboard's button opens every question that waits, over the whole screen (four asks, made
-# by sim-check.ts). A tap answers and the next one comes; it is taken back and answered again; one waits until the end,
-# one is skipped, one put away until tomorrow morning; the last, with several to pick, takes words too. Then the end.
+# One question at a time: the dashboard's button opens every question that waits, over the whole screen (five asks, made
+# by sim-check.ts), first what is to decide, then what only the person knows. A tap answers and the next one comes; it is
+# taken back and answered again; one waits until the end, one is put away until tomorrow morning, one skipped; the last,
+# with several to pick, takes words too. Then the end. The fifth is something to do yourself: it is not among them but in
+# a list of its own, until its label says that it needs something else.
 # (A step on the line that goes after five seconds may come too late on a busy Mac: those are optional.)
 appId: app.ompapp.native
 ---
@@ -17,6 +19,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Answer 4 questions"
     timeout: 20000
+- assertVisible: "3 to decide, 1 to tell, from 1 chat"
+- assertVisible: "1 thing to do yourself"
 - waitForAnimationToEnd
 - takeScreenshot: round-dashboard
 - tapOn: "Answer 4 questions"
@@ -24,6 +28,7 @@ appId: app.ompapp.native
     visible: "Which way first\\?"
     timeout: 20000
 - assertVisible: "1 of 4"
+- assertVisible: "Needs of you: Decide"
 - waitForAnimationToEnd
 - takeScreenshot: round-first
 - tapOn:
@@ -43,15 +48,8 @@ appId: app.ompapp.native
 - assertVisible: "2 of 4"
 - tapOn: "At the end"
 - extendedWaitUntil:
-    visible: "What should it be called\\?"
-    timeout: 10000
-- assertVisible:
-    id: "round-answer"
-- tapOn: "Skip"
-- extendedWaitUntil:
     visible: "Ship it today\\?"
     timeout: 10000
-- assertVisible: "3 of 4"
 - tapOn: "Remind me"
 - extendedWaitUntil:
     visible: "In a day"
@@ -59,6 +57,13 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: round-later
 - tapOn: "Tomorrow morning"
+- extendedWaitUntil:
+    visible: "What should it be called\\?"
+    timeout: 10000
+- assertVisible: "3 of 4"
+- assertVisible:
+    id: "round-answer"
+- tapOn: "Skip"
 - extendedWaitUntil:
     visible: "Which of them\\?"
     timeout: 10000
@@ -80,11 +85,38 @@ appId: app.ompapp.native
 - takeScreenshot: round-done
 - assertVisible: "3 questions from 1 chat, in .*"
 - assertVisible: "1 comes back tomorrow at 09:00"
+- tapOn: "1 thing to do yourself"
+- extendedWaitUntil:
+    visible: "Ask these one at a time too"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: round-to-do
+- tapOn: "Does it ring on your own phone\\?"
+- extendedWaitUntil:
+    visible: "1 of 1"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Needs of you: Do yourself"
+- extendedWaitUntil:
+    visible: "What this needs of you"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: round-type
+- tapOn: "Tell"
+- extendedWaitUntil:
+    visible: "Nothing left for now"
+    timeout: 10000
 - tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Nothing here needs your hands."
+    timeout: 20000
+- takeScreenshot: round-to-do-none
+- tapOn: "Dashboard"
 - extendedWaitUntil:
     visible: "Spent in 24 hours.*"
     timeout: 20000
 - extendedWaitUntil:
-    notVisible: "Answer [0-9]+ questions?"
+    visible: "Answer 1 question"
     timeout: 20000
+- assertNotVisible: "1 thing to do yourself"
 - takeScreenshot: round-over
