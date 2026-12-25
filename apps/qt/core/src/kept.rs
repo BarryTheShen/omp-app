@@ -18,7 +18,7 @@ pub fn state_file(name: &str) -> Option<PathBuf> {
     Some(base.join("omp-desktop").join(name))
 }
 
-/// What the files hold next, until it is on the disk. The window's thread writes many of them (a workspace changed, a model
+/// What the files hold next, until it is on the disk. The window's thread writes many of them (a place gone to, a model
 /// line, a draft's place) and stood still for up to 0.7 s while other programs kept the disk busy (Dec 23).
 #[derive(Default)]
 struct Next {
@@ -240,31 +240,8 @@ pub fn keep_preview_height(path: &Path, height: i64) {
     write(path, &kept);
 }
 
-/// The window's kept state: `{zoom: n, widths: {list: px, panel: px, file: px}}`.
+/// The window's kept state: `{zoom: n, widths: {list: px, panel: px}}`.
 pub const WINDOW: &str = "window.json";
-
-/// The workspaces' close-after choice, kept on this computer.
-pub const CLOSE_AFTER: &str = "close-after.json";
-
-/// How many hours an unused workspace stays open; `None` means Never. Missing or unrecognized choices use 12 hours.
-pub fn close_after(path: &Path) -> Option<u64> {
-    let value = read(path);
-    if value["closeAfter"] == "never" {
-        return None;
-    }
-    let hours = value["closeAfter"]
-        .as_u64()
-        .or_else(|| value["closeAfter"].as_str().and_then(|raw| raw.parse().ok()));
-    match hours {
-        Some(hours @ (1 | 12 | 24 | 168)) => Some(hours),
-        _ => Some(12),
-    }
-}
-
-/// Keeps how long unused workspaces stay open; none means Never.
-pub fn keep_close_after(path: &Path, hours: Option<u64>) {
-    write(path, &json!({ "closeAfter": hours.map_or_else(|| json!("never"), |hours| json!(hours)) }));
-}
 
 /// The look kept on this computer (`look.json`): whose look the app shows, `global` (every device's, kept by the server)
 /// or `device` (this computer's own), and this computer's own look, kept while the app shows every device's too, so
@@ -747,29 +724,6 @@ mod tests {
         assert_eq!(zoom(&path), Some(1.1));
         settle();
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn close_after_is_kept_with_the_web_default_and_choices() {
-        let dir = std::env::temp_dir().join(format!("omp-kept-close-after-{}", std::process::id()));
-        let path = dir.join(CLOSE_AFTER);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(close_after(&path), Some(12));
-        keep_close_after(&path, Some(1));
-        assert_eq!(close_after(&path), Some(1));
-        keep_close_after(&path, Some(168));
-        assert_eq!(close_after(&path), Some(168));
-
-        settle();
-        std::fs::write(&path, r#"{"closeAfter":"24"}"#).unwrap();
-        assert_eq!(close_after(&path), Some(24));
-        keep_close_after(&path, None);
-        assert_eq!(close_after(&path), None);
-        settle();
-        std::fs::write(&path, r#"{"closeAfter":7}"#).unwrap();
-        assert_eq!(close_after(&path), Some(12));
-        settle();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -17,9 +17,7 @@ const namedTarget = (selector: string | null) => {
 const qtTarget = (selector: string | null, target: string | null) => {
   if (target === "btw-panel") return "questions";
   if (target !== null) return target;
-  return selector === "[data-blank-window]" ? "blank-window"
-    : selector === "[data-slot=\"dropdown-menu-content\"]" ? "thinking-menu"
-    : selector === "[data-tab][data-split]:not([data-hidden])" ? "pane-frame"
+  return selector === "[data-slot=\"dropdown-menu-content\"]" ? "thinking-menu"
     : selector === "chat-list" ? "chat-list" : null;
 };
 
@@ -51,8 +49,6 @@ describe("tours", () => {
     }
     expect(TOURS.find((tour) => tour.id === "omp-19-4-1")?.steps[0].target).toBe("message-box");
     expect(TOURS.find((tour) => tour.id === "setup-2026-11-23")?.steps[0].target).toBeNull();
-    expect(TOURS.find((tour) => tour.id === "workspaces-2026-11-02")?.steps[1].qtTarget).toBe("blank-window");
-    expect(TOURS.find((tour) => tour.id === "arrange-2026-10-30")?.steps[0].action.selector).toBe("pane-frame");
   });
 
   test("moves within the first and last supported tour steps", () => {

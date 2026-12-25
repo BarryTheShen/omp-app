@@ -10,7 +10,6 @@ var APP_SECTIONS = [
   },
   { id: "group-tools", title: "Group tool calls", words: "tool calls in a row one line" },
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
-  { id: "workspaces", title: "Workspaces", words: "idle workspace close reopen tabs" },
   {
     id: "voice",
     title: "Voice input",

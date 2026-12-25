@@ -41,13 +41,13 @@ pub fn retry_after(failures: u32) -> Duration {
 /// from China, until the link gave up (Dec 20).
 pub const MAX_SERVER_TEXT: usize = 500_000;
 
-/// Where a new chat's text is kept on this computer until the chat has an id: each window's new chat under its own pane
-/// (`new_chat_key`), and one of no pane under this.
+/// Where a new chat's text is kept on this computer until the chat has an id: the first app window's under this, that of
+/// one beside it under its own (`new_chat_key`).
 pub const NEW_CHAT_KEY: &str = "new-chat";
 
-/// Where the new chat of the window `pane` keeps its text: two new chats side by side showed each other's words (Dec 23).
-pub fn new_chat_key(pane: &str) -> String {
-    if pane.is_empty() { NEW_CHAT_KEY.to_owned() } else { format!("{NEW_CHAT_KEY}:{pane}") }
+/// Where the new chat of `window` keeps its text: two new chats side by side showed each other's words (Dec 23).
+pub fn new_chat_key(window: &str) -> String {
+    if window.is_empty() { NEW_CHAT_KEY.to_owned() } else { format!("{NEW_CHAT_KEY}:{window}") }
 }
 
 /// Whose text it is: a chat's box, or one of Workbench's (`WorkDraftKey`: `compose:<chat>`, `new:<chat>`,
@@ -186,6 +186,22 @@ impl LocalDrafts {
 
     pub fn remove(&self, key: &str) {
         self.change(key, None, |_| true);
+    }
+
+    /// When words were last kept under `key`, in ms since 1970; none while there are none.
+    pub fn kept_at(&self, key: &str) -> Option<u64> {
+        self.get(key).filter(|kept| !kept.text.is_empty())?;
+        let changed = std::fs::metadata(self.path(key)).and_then(|file| file.modified()).ok();
+        let since = changed.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+        Some(since.map_or(0, |since| since.as_millis() as u64))
+    }
+
+    /// What is kept under `from` is kept under `to` from now on.
+    pub fn rename(&self, from: &str, to: &str) {
+        if let Some(kept) = self.get(from) {
+            self.set(to, kept);
+            self.remove(from);
+        }
     }
 }
 
@@ -602,8 +618,8 @@ mod tests {
 
     #[test]
     fn a_new_chat_keeps_its_text_here_then_under_its_id_once_it_has_one() {
-        let key = new_chat_key("pane-2");
-        assert_ne!(key, new_chat_key("pane-3"));
+        let key = new_chat_key("window-2");
+        assert_ne!(key, new_chat_key("window-3"));
         let mut draft = DraftState::for_new_chat(key.clone());
         assert_eq!((draft.load_key(), draft.load_home()), (key.as_str(), None));
         assert_eq!(draft.loaded(unsent("half a thought"), None).text, "half a thought");
@@ -685,6 +701,10 @@ mod tests {
         assert_eq!(local.get(THREAD), unsent("typed on"));
         local.follow(THREAD, "typed on", Kept { text: "theirs".into(), unsent: false });
         assert_eq!(fresh(THREAD), written("theirs"));
+        assert_eq!((local.kept_at(NEW_CHAT_KEY), local.kept_at("nothing")), (None, None));
+        assert!(local.kept_at("work:reply:mx1") > Some(0));
+        local.rename("work:reply:mx1", NEW_CHAT_KEY);
+        assert_eq!((fresh("work:reply:mx1"), fresh(NEW_CHAT_KEY)), (None, unsent("half")));
         local.remove(THREAD);
         assert_eq!((local.get(THREAD), fresh(THREAD)), (None, None));
         assert_eq!(file_name("https://server.example:4451"), "https___server.example_4451");

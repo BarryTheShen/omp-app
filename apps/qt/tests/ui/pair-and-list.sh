@@ -1130,40 +1130,6 @@ dbus-run-session -- bash -s <<'INNER'
   shot 48f-whats-new
   xdotool key Escape
   sleep 1
-  # Panes (#14): split right, then down, each new pane blank and focused; then both closed again.
-  xdotool key ctrl+shift+o
-  sleep 5
-  shot 48h-two-panes
-  # Swap from the palette (Ctrl+Shift+F8 does not reach the app under Xvfb): the blank pane and the chat change
-  # places, then back.
-  xdotool key ctrl+k
-  sleep 1
-  xdotool type --delay 30 "Swap with"
-  sleep 1
-  xdotool key Return
-  sleep 4
-  shot 48h3-panes-swapped-by-palette
-  xdotool key ctrl+k
-  sleep 1
-  xdotool type --delay 30 "Swap with"
-  sleep 1
-  xdotool key Return
-  sleep 3
-  xdotool key ctrl+shift+e
-  sleep 5
-  shot 48i-three-panes
-  xdotool key ctrl+shift+w
-  sleep 2
-  xdotool key ctrl+shift+w
-  sleep 2
-  shot 48j-panes-closed
-  # Workspaces (#14 P5): Ctrl+T opens a new one (the strip shows both), Ctrl+W closes it again.
-  xdotool key ctrl+t
-  sleep 4
-  shot 48l-two-workspaces
-  xdotool key ctrl+w
-  sleep 3
-  shot 48m-workspace-closed
   # The Agent access and Browser panels are selected by palette commands, not old fixed rail coordinates.
   open_palette_command "Side panel: Browser"
   sleep 3

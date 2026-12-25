@@ -1,6 +1,6 @@
 import QtQuick
 
-// A column's edge that resizes it, as the web app's window splitters (`ListEdge.tsx`, the side pane's sash): a drag moves
+// A column's edge that resizes it, as the web app's (`ListEdge.tsx`, the side panel's sash): a drag moves
 // it, the arrow keys move it while it has the keys, and a double click gives the column its own width back. Laid over the
 // column's edge; `growsLeft` for an edge on the column's left (the side panel's), where a drag to the left widens it.
 Item {

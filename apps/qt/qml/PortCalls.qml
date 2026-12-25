@@ -48,7 +48,7 @@ QtObject {
     }
     /** The tag a call goes under; "" when it cannot go. */
     function ask(then, fail) {
-        // A pane whose session is not made yet (two panes, the palette opened at once): the call fails, as one the server
+        // A part whose session is not made yet: the call fails, as one the server
         // could not answer, instead of a TypeError on the null session.
         if (!session) {
             if (fail) fail("Not connected yet.")

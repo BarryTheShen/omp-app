@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Desktop, type Item, inside, type Which } from "./desktop";
-import { workspaces } from "./line";
+import { type Desktop, inside, type Which } from "./desktop";
 import { until } from "./server";
 import { world } from "./world";
 
@@ -11,9 +10,6 @@ const check = world({ size: [1600, 900], server: { files: { "README.md": "# Read
 
 const there = async (app: Desktop, which: Which): Promise<boolean> =>
   (await app.all(which)).length > 0;
-const boxes = async (app: Desktop): Promise<Item[]> =>
-  (await app.all({ name: "Message", kind: "TextArea" })).sort((a, b) => a.x - b.x || a.y - b.y);
-/** The windows in the frame, by the headers they have once there are several. */
 const toggles = (name: string, keys: string, part: Which): void =>
   check(`${keys}: ${name}, and again puts it away`, async ({ app }) => {
     const before = await there(app, part);
@@ -62,93 +58,29 @@ check("alt+w: the Workbench, with the keys in it", async ({ app }) => {
   await app.gone({ id: "side-panel" });
 });
 
-check("ctrl+shift+o and ctrl+shift+e split; ctrl+shift+w closes them again", async ({ app }) => {
-  await app.press(await app.box());
-  app.key("ctrl+shift+o");
-  await until("two windows", async () => (await app.windows()).length === 2);
-  app.key("ctrl+shift+e");
-  await until("three windows", async () => (await app.windows()).length === 3);
-  const [first, second, third] = await app.windows();
-  expect((second as Item).x).toBeGreaterThan((first as Item).x);
-  expect((third as Item).x).toBe((second as Item).x);
-  app.key("ctrl+shift+w");
-  await until("two windows", async () => (await app.windows()).length === 2);
-});
-
-check("super+ctrl+arrows go between the windows, ctrl+shift+enter zooms one", async ({ app }) => {
-  const active = async (): Promise<number | undefined> => {
-    const box = (await app.see()).find((item) => item.focus === true && item.kind === "TextArea");
-    return box?.x;
-  };
-  app.key("super+ctrl+Left");
-  await until("the left window", async () => ((await active()) ?? 10_000) < 900);
-  const wide = (await boxes(app))[0] as Item;
-  app.key("ctrl+shift+Return");
-  await until("one window over the frame", async () => {
-    const box = (await boxes(app))[0];
-    return box !== undefined && box.x > wide.x + 100;
-  });
-  app.key("ctrl+shift+Return");
-  await until("both again", async () => (await boxes(app))[0]?.x === wide.x);
-});
-
-check("super+ctrl+shift+arrows resize, super+ctrl+equal shares equally", async ({ app }) => {
-  const width = async (): Promise<number> => ((await app.windows())[0] as Item).w;
-  const before = await width();
-  app.key("super+ctrl+shift+Right");
-  await until("a wider window", async () => (await width()) > before + 10);
-  app.key("super+ctrl+equal");
-  await until("equal windows", async () => Math.abs((await width()) - before) <= 2);
-});
-
-check("ctrl+shift+f8 swaps the windows", async ({ app }) => {
-  const side = async (): Promise<number | undefined> =>
-    (await app.all({ kind: "Rich", text: "hello" }))[0]?.x;
-  const before = await until("the chat", side);
-  app.key("ctrl+shift+F8");
-  await until("the chat on the other side", async () => {
-    const now = await side();
-    return now !== undefined && Math.abs(now - before) > 300;
-  });
-  app.key("ctrl+shift+F8");
-  await until("the chat back", async () => (await side()) === before);
-});
-
-check("ctrl+shift+space: window mode says so, and Escape ends it", async ({ app }) => {
-  app.key("ctrl+shift+space");
-  await app.one({ text: /[Ww]indow mode/ });
-  app.key("Escape");
-  await app.gone({ text: /[Ww]indow mode/ });
-  await app.press({ name: "Close the window" });
-  await app.settle();
-});
-
 check(
-  "ctrl+t, ctrl+tab, ctrl+1, ctrl+w, ctrl+shift+t: workspaces come, are gone through, go and come back",
+  "alt+left and alt+right: back to what was shown before, and forward again",
   async ({ app }) => {
-    const before = (await workspaces(app)).length;
-    app.key("ctrl+t");
-    await until("one more", async () => (await workspaces(app)).length === before + 1);
-    await app.newChat();
-    await app.say("in the second");
-    await app.one({ kind: "Rich", text: "in the second" });
-    app.key("ctrl+1");
+    app.key("ctrl+shift+d");
+    await app.one({ id: "dashboard" });
+    app.key("alt+Left");
+    await app.gone({ id: "dashboard" });
     await app.one({ kind: "Rich", text: "hello" });
-    app.key("ctrl+Tab");
-    await app.one({ kind: "Rich", text: "in the second" });
-    app.key("ctrl+shift+Tab");
-    await app.one({ kind: "Rich", text: "hello" });
-    app.key("ctrl+2");
-    await app.one({ kind: "Rich", text: "in the second" });
-    app.key("ctrl+w");
-    await until("one less", async () => (await workspaces(app)).length === before);
-    app.key("ctrl+shift+t");
-    await until("back", async () => (await workspaces(app)).length === before + 1);
-    await app.one({ kind: "Rich", text: "in the second" });
-    app.key("ctrl+w");
-    await until("one less", async () => (await workspaces(app)).length === before);
+    app.key("alt+Right");
+    await app.one({ id: "dashboard" });
+    app.key("alt+Left");
+    await app.gone({ id: "dashboard" });
   },
 );
+
+check("the keys of the windows and workspaces of before do nothing", async ({ app }) => {
+  for (const key of ["ctrl+t", "ctrl+w", "ctrl+Tab", "ctrl+2", "ctrl+shift+e", "ctrl+shift+w"]) {
+    app.key(key);
+    await app.settle();
+    await app.one({ kind: "Rich", text: "hello" });
+    expect((await app.all({ id: "transcript" })).length).toBe(1);
+  }
+});
 
 check(
   "shift+tab goes to the next thinking level, alt+shift+p turns plan mode on and off",
@@ -230,30 +162,38 @@ check("alt+o opens and folds the tool cards, alt+t shows and hides thinking", as
   }
 });
 
-/** The workspaces kept for the next start. */
-const keptTabs = (app: Desktop): string[] => {
+/** The places kept for the next start. */
+const kept = (app: Desktop): string => {
   const state = join(app.root, "home/.local/state/omp-desktop");
-  const file = readdirSync(state).find((name) => name.startsWith("panes-"));
-  if (file === undefined) throw new Error("no workspaces kept");
-  const kept = JSON.parse(readFileSync(join(state, file), "utf8")) as { tabs: { id: string }[] };
-  return kept.tabs.map((tab) => tab.id);
+  const file = readdirSync(state).find((name) => name.startsWith("places-"));
+  if (file === undefined) throw new Error("no places kept");
+  return readFileSync(join(state, file), "utf8");
 };
 
 check(
-  "ctrl+shift+n opens a second window of the app, with an empty workspace of its own, which the next start does not have",
+  "ctrl+shift+n opens a second window of the app, with a place and a side panel of its own, which the next start does not have",
   async ({ app }) => {
-    const roots = async (): Promise<Item[]> =>
-      app.all({ kind: "RootItem", id: "ApplicationWindow" });
-    const chats = async (): Promise<number> => (await app.all({ id: "transcript" })).length;
     await app.settle();
-    const [before, open, kept] = [(await roots()).length, await chats(), keptTabs(app)];
-    app.key("ctrl+shift+n");
-    await until("another window", async () => (await roots()).length > before, 20_000);
-    await app.settle();
-    expect(await chats()).toBe(open);
-    app.key("ctrl+t");
-    await app.settle();
+    const before = kept(app);
+    await app.second();
+    await app.one({ text: "What are we working on?" });
+    await app.press({ kind: "ChatListRow", at: -1 });
+    await app.gone({ text: "What are we working on?" });
+    app.key("ctrl+shift+d");
+    await app.one({ id: "dashboard" });
+    app.key("ctrl+alt+b");
+    await app.one({ id: "side-panel" });
+    await app.toFirst();
+    expect(await there(app, { id: "dashboard" })).toBe(false);
+    expect(await there(app, { id: "side-panel" })).toBe(false);
     await Bun.sleep(1_000);
-    expect(keptTabs(app)).toEqual(kept);
+    expect(kept(app)).toBe(before);
+    // The first stays as it is while the second goes back, and when that one closes.
+    await app.toSecond();
+    app.key("alt+Left");
+    await app.gone({ id: "dashboard" });
+    await app.closeSecond();
+    await app.one({ id: "transcript" });
+    expect(kept(app)).toBe(before);
   },
 );

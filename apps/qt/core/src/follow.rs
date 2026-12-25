@@ -564,7 +564,7 @@ fn takeable(queue: &Value) -> Value {
     shown
 }
 
-/// Lets the chat's view go, as a closed pane does.
+/// Lets the chat's view go, as a window that goes elsewhere does.
 pub async fn close(connection: &Connection, thread_id: &str) {
     connection.unsubscribe(&stream_key(thread_id));
     let _ = connection.call(CHAT, "close", json!({ "threadId": thread_id })).await;

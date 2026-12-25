@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Desktop, type Item, keep, type Which } from "./desktop";
+import { type Desktop, keep, type Which } from "./desktop";
 import { boxOf, first } from "./features";
 import { NAME_AT } from "./front";
 import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer, USUAL } from "./line";
@@ -85,9 +85,6 @@ async function emptyBox(app: Desktop): Promise<void> {
   app.key("ctrl+a", "BackSpace");
   await until("an empty box", async () => (await boxOf(app)).text === "");
 }
-const leftBox = async (app: Desktop): Promise<Item | undefined> =>
-  (await app.all(BOXES)).sort((a, b) => a.x - b.x)[0];
-
 /** How many connections the app has to the server's address. */
 function links(server: Server): number {
   const hex = NAME_AT.split(".").map((part) => Number(part).toString(16).padStart(2, "0"));
@@ -176,12 +173,11 @@ const ORDERS: readonly Order[] = [
   {
     also: ", also when their window is closed meanwhile",
     into: async (app) => {
-      app.key("ctrl+shift+o");
-      await app.one({ text: /^Start a new chat, or open one/ });
+      await app.second();
       await open(app, "Seeded chat 25", "Seeded chat 25");
     },
     meanwhile: async (app) => {
-      app.key("ctrl+shift+w");
+      await app.closeSecond();
       await app.gone(NONE_SHOWN);
     },
   },
@@ -224,14 +220,10 @@ check(
       before = now;
       await Bun.sleep(1_000);
     }
-    // Chats no workspace shows yet: one that is open comes to the front instead.
     for (const name of ["Seeded chat 28", "Run the long job"]) {
-      app.key("ctrl+shift+o");
-      await app.one({ text: /^Start a new chat, or open one/ });
+      await app.second();
       await open(app, name, name);
-      await until("two windows", async () => (await app.windows()).length === 2);
-      app.key("ctrl+shift+w");
-      await until("one window", async () => (await app.windows()).length < 2);
+      await app.closeSecond();
     }
     // One more may stand: a ping's, kept 90 s, which is gone when nobody used the app a while (`pings.rs`).
     await until(
@@ -340,44 +332,29 @@ check(
 );
 
 check(
-  "a new chat and its words stay when the window is split, and over another workspace",
+  "a new chat's words stay while a chat is read, and in each window its own",
   async ({ app }) => {
     await app.newChat();
     await write(app, "half a thought");
-    app.key("ctrl+shift+o");
-    await app.one({ text: /^Start a new chat, or open one/ });
-    expect((await leftBox(app))?.text).toBe("half a thought");
-    app.key("ctrl+shift+w");
-    await app.gone({ text: /^Start a new chat, or open one/ });
-    expect((await boxOf(app)).text).toBe("half a thought");
-    await app.press({ kind: "ToolButton", name: "New workspace" });
-    await app.one({ text: /^Start a new chat, or open one/ });
-    await app.press({ kind: "Rectangle", name: "New workspace", at: 0 });
+    await open(app, "Seeded chat 30", "Seeded chat 30");
+    app.key("ctrl+o");
     await until(
       "the words again",
       async () => (await boxOf(app)).text === "half a thought",
       20_000,
     );
+    await app.second();
+    expect((await boxOf(app)).text).toBe("");
+    await write(app, "another thought");
+    await Bun.sleep(1_000);
+    await app.toFirst();
+    expect((await boxOf(app)).text).toBe("half a thought");
+    await app.toSecond();
+    expect((await boxOf(app)).text).toBe("another thought");
+    await app.closeSecond();
     await emptyBox(app);
   },
 );
-
-check("two new chats side by side have a box each", async ({ app }) => {
-  await app.newChat();
-  await write(app, "words on the left");
-  app.key("ctrl+shift+o");
-  await app.one({ text: /^Start a new chat, or open one/ });
-  app.key("ctrl+o");
-  await until("two boxes", async () => (await app.all(BOXES)).length === 2, 20_000);
-  await Bun.sleep(1_000);
-  expect((await boxOf(app)).text).toBe("");
-  await write(app, "words on the right");
-  expect((await leftBox(app))?.text).toBe("words on the left");
-  await emptyBox(app);
-  app.key("ctrl+shift+w");
-  await until("one window", async () => (await app.all(BOXES)).length === 1);
-  await emptyBox(app);
-});
 
 check("a picture in the box stays with its chat", async ({ app, server }) => {
   await first(app);

@@ -156,6 +156,21 @@ impl KeptBoxes {
         }
     }
 
+    /// When the box `name` of `server` was last kept, in ms since 1970; none while it holds nothing.
+    pub fn kept_at(&self, server: &str, name: &str) -> Option<u64> {
+        self.list().get(&place(server, name)).map(|kept| kept["at"].as_u64().unwrap_or(0))
+    }
+
+    /// What the box `from` of `server` holds is in the box `to` from now on.
+    pub fn rename(&self, server: &str, from: &str, to: &str) {
+        let _one = KEEPING.lock().unwrap();
+        let mut list = self.list();
+        if let Some(kept) = list.remove(&place(server, from)) {
+            list.insert(place(server, to), kept);
+            kept::write(&self.list_file(), &Value::Object(list));
+        }
+    }
+
     /// Lets go of the pictures no box has: of an app that ended between a picture and its box.
     pub fn tidy(&self) {
         let _one = KEEPING.lock().unwrap();
@@ -281,6 +296,11 @@ mod tests {
         boxes.keep("chat-1", &[], &[], 3);
         assert_eq!(boxes.back("chat-1"), None);
         assert_eq!(boxes.back("reply:t1").unwrap().0, ["a.png"]);
+        assert_eq!(boxes.on_disk(), 2);
+        boxes.kept.rename(HERE, "reply:t1", "new-chat");
+        assert_eq!((boxes.kept.kept_at(HERE, "reply:t1"), boxes.kept.kept_at(HERE, "new-chat")), (None, Some(2)));
+        assert_eq!((boxes.back("reply:t1"), boxes.back("new-chat").unwrap().0), (None, vec!["a.png".to_owned()]));
+        boxes.kept.rename(HERE, "new-chat", "reply:t1");
         assert_eq!(boxes.on_disk(), 2);
         // A picture that never came into a box.
         boxes.kept.put("left over");

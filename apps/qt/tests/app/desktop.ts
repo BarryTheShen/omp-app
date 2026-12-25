@@ -216,6 +216,7 @@ export class Desktop {
   } = {}): Promise<void> {
     const socket = join(this.root, "robot");
     const log = openSync(join(this.root, "app.log"), "a");
+    this.#more = [];
     this.began = Date.now();
     this.#app = spawn("omp-desktop", link === undefined ? [] : [link], {
       env: this.#env,
@@ -252,10 +253,52 @@ export class Desktop {
     await this.stood();
   }
 
-  #window(): string | undefined {
+  #windows(): string[] {
     const pid = String(this.#app?.pid);
     const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", "omp app"];
-    return spawnSync("xdotool", all, { encoding: "utf8" }).stdout.trim().split("\n").at(-1);
+    const found = spawnSync("xdotool", all, { encoding: "utf8" }).stdout.trim();
+    return found === "" ? [] : found.split("\n");
+  }
+  #window(): string | undefined {
+    return this.#windows().find((window) => !this.#more.includes(window));
+  }
+  /** The windows of the app opened after the first, in their order. */
+  #more: string[] = [];
+
+  /** Opens a second window of the app over the first. From then on what is seen and pressed is in the one with the keys. */
+  async second(): Promise<void> {
+    const before = this.#windows();
+    this.key("ctrl+shift+n");
+    const one = await until(
+      "a second window",
+      () => this.#windows().find((window) => !before.includes(window)),
+      20_000,
+    );
+    this.#more.push(one);
+    this.#sized(one, this.size);
+    await this.#toFront(one);
+  }
+  /** The first window over the second, or the second over the first again. */
+  async toFirst(): Promise<void> {
+    await this.#toFront(await until("the first window", () => this.#window()));
+  }
+  async toSecond(): Promise<void> {
+    const second = this.#more.at(-1);
+    if (second === undefined) throw new Error("there is no second window");
+    await this.#toFront(second);
+  }
+  async #toFront(window: string): Promise<void> {
+    run("xdotool", "windowactivate", "--sync", window, "windowfocus", "--sync", window);
+    await until("the window in front", async () => (await this.see()).length > 0);
+    await this.settle();
+  }
+  /** Closes the second window, by the window manager's key. */
+  async closeSecond(): Promise<void> {
+    await this.toSecond();
+    const second = this.#more.pop() as string;
+    this.key("alt+F4");
+    await until("the second window gone", () => !this.#windows().includes(second));
+    await this.toFirst();
   }
 
   #sized(window: string, size: readonly [number, number]): void {
@@ -331,7 +374,10 @@ export class Desktop {
 
   /** All that is on screen, from the top; `whole`: with what is scrolled out of view, icons and boxes. */
   async see(how: "see" | "whole" = "see"): Promise<Item[]> {
-    const { windows = [] } = await this.#ask<{ windows?: (Rect & { items: Item[] })[] }>(how);
+    const told = await this.#ask<{ windows?: (Rect & { active: boolean; items: Item[] })[] }>(how);
+    const all = told.windows ?? [];
+    // Of several windows of the app the one with the keys: the others lie under it.
+    const windows = this.#more.length === 0 ? all : all.filter((window) => window.active);
     const moved = <R extends Rect>(rect: R, by: Rect): R => ({
       ...rect,
       x: (rect.x + by.x) * this.scale,
@@ -397,10 +443,9 @@ export class Desktop {
   async press(
     which: Which | Item,
     options: {
-      button?: 1 | 2 | 3;
+      /** 8 and 9 are the ones at the mouse's side. */
+      button?: 1 | 2 | 3 | 8 | 9;
       times?: number;
-      /** A key held down meanwhile. */
-      hold?: "ctrl" | "alt";
       orElse?: Which;
       withinMs?: number;
     } = {},
@@ -418,7 +463,6 @@ export class Desktop {
     }
     const at = item.seen ?? item;
     this.move(at.x + at.w / 2, at.y + at.h / 2);
-    if (options.hold !== undefined) run("xdotool", "keydown", options.hold);
     run(
       "xdotool",
       "click",
@@ -428,7 +472,6 @@ export class Desktop {
       "60",
       String(options.button ?? 1),
     );
-    if (options.hold !== undefined) run("xdotool", "keyup", options.hold);
   }
 
   move(x: number, y: number): void {
@@ -493,15 +536,6 @@ export class Desktop {
     );
   }
 
-  /** The windows in the frame: those with a header, and the empty ones, which have none. */
-  async windows(): Promise<Item[]> {
-    const all = await this.see();
-    const panel = all.find((item) => item.id === "side-panel");
-    return all.filter(
-      (item) => (item.kind === "PaneHeader" && item.x !== panel?.x) || item.id === "blank-window",
-    );
-  }
-
   /** Turns the wheel over it, with `held` down: notches down, or up when negative. */
   wheel(over: Rect, notches: number, held?: "shift"): void {
     this.move(over.x + over.w / 2, over.y + over.h / 2);
@@ -553,14 +587,12 @@ export class Desktop {
     return this.one({ name: "Message", kind: "TextArea", at: -1 });
   }
 
-  /** A new chat in place of the one in front (each gets a workspace, and a list full of them has no room for chats). */
-  /** A new chat in the place of the one in front, or (`beside`) in a workspace of its own as Ctrl+O alone opens it. */
-  async newChat(beside = false): Promise<void> {
-    this.key(...(beside ? [] : ["ctrl+shift+w"]), "ctrl+o");
+  /** A new chat in the place of what is shown. */
+  async newChat(): Promise<void> {
+    this.key("ctrl+o");
     await until("an empty chat", async () => {
       const box = (await this.all({ name: "Message", kind: "TextArea" })).at(-1);
       if (box?.focus !== true || box.text !== "") return false;
-      // Nothing said in that window; another beside it may show a chat.
       const over = { x: box.x, y: 0, w: box.w, h: box.y };
       return (await this.all({ kind: "Rich", in: over })).length === 0;
     });

@@ -37,11 +37,6 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
       why: "How long it took so far: another number each run, and in parts of their own on the web.",
     },
     {
-      on: /^A-file-s-window$/,
-      what: /word "(?:\/\/ Answers everyone\.|call_tool thread_)/,
-      why: "The windows' widths (above), and a source's line told in one colour.",
-    },
-    {
       on: /^Dialog-search-engines$/,
       what: /extra .*word "No presets yet"/,
       why: "A native select's words are not told by the web.",
@@ -92,7 +87,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
       why: "The browser's scroll bar takes 6 px, so two rows' words break and what is under them stands lower.",
     },
     {
-      on: /^(?:Reply-ask_user|Reply-math_shapes|Questions-panel-asked|A-chat-s-row-menu|An-empty-workspace|the-chat|The-keys|Dashboard-a-to-do-being-edited)$/,
+      on: /^(?:Reply-ask_user|Reply-math_shapes|Questions-panel-asked|A-chat-s-row-menu|the-chat|The-keys|Dashboard-a-to-do-being-edited)$/,
       what: /missing {2}box (?:1\d×1\d|75×26|28×28|6×6) |extra {4}box (?:251×34|6×6|228×32) /,
       why: "A sign drawn as an icon in the app, an equation's frame inside its picture, a passing note, a row under the pointer, the ring of the button last pressed.",
     },

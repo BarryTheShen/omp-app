@@ -505,7 +505,7 @@ Item {
         const part = provider === undefined ? undefined : provider.chats.find((each) => each.threadId === threadId)
         return part === undefined ? "" : ` · ${D.partWords(part.share)} of ${modelInfo.provider}'s 5-hour window, ${D.spendWords(part.cost)}`
     }
-    /** Opened anew, it stands at its start; back in front of another workspace, where it was left, as the web's. */
+    /** Opened anew, it stands at its start; come back to, where it was left. */
     property bool fresh: true
     /** It may be made ahead of its first showing (`main.qml`): nothing is asked of the server until it shows. */
     function show() {

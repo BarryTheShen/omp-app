@@ -32,9 +32,8 @@ async function send(app: Desktop, words: string): Promise<void> {
   await until("the words in the box", async () => (await boxOf(app)).text === words, 30_000);
   app.key("Return");
 }
-/** In place of the chat in front: each new one gets a workspace, and a list full of them has no room for chats. */
 const newChat = async (app: Desktop): Promise<void> => {
-  app.key("ctrl+shift+w", "ctrl+o");
+  app.key("ctrl+o");
   await app.one({ text: "What are we working on?" }, 60_000);
 };
 
@@ -70,21 +69,10 @@ arrives("another chat is opened at once", newChat, async ({ app }) => {
   await app.press(chatRow("Seeded chat 30"));
   await app.one({ kind: "Rich", text: "Seeded chat 30" }, 60_000);
 });
-const windows = async (app: Desktop): Promise<number> =>
-  // The only window has no header.
-  Math.max(1, (await app.windows()).length);
-let before = 0;
 arrives(
   "its window is closed at once",
-  async (app) => {
-    before = await windows(app);
-    app.key("ctrl+shift+o");
-    await until("one more window", async () => (await windows(app)) === before + 1);
-  },
-  async ({ app }) => {
-    app.key("ctrl+shift+w");
-    await until("its window gone", async () => (await windows(app)) === before);
-  },
+  (app) => app.second(),
+  ({ app }) => app.closeSecond(),
 );
 arrives("the app is quit at once", newChat, async ({ app }) => {
   await app.quit();

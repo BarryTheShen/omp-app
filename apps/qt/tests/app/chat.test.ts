@@ -180,16 +180,12 @@ check("a table wraps its cells into a narrow window's column", async ({ app }) =
   await app.newChat();
   await app.say("table_probe");
   await app.one({ id: "send-button", name: "Send" }, 20_000);
-  // The chat beside an empty window: half as wide.
-  app.key("ctrl+shift+o");
-  await until("a second window", async () => (await app.windows()).length === 2);
-  await app.settle();
+  await app.resize(760, 800);
   const cell = await app.one({ kind: "TextEdit", text: /^A machine's access is never/ });
   const chat = await app.transcript();
   expect(cell.x + cell.w).toBeLessThanOrEqual(chat.x + chat.w);
   expect((cell.seen ?? cell).w).toBe(cell.w);
-  app.key("ctrl+shift+w");
-  await app.settle();
+  await app.resize(...app.size);
 });
 
 check("a question is a card in the chat, and the answer picked goes back", async ({ app }) => {
@@ -231,6 +227,12 @@ check(
     app.key("Return", "Return");
     await until("the empty box", async () => ((await app.box()).text ?? "") === "", 20_000);
     expect(await app.all({ text: "/pause", in: await app.transcript() })).toEqual([]);
+    // New chat stays in this one while nothing is said in it: it goes on for the checks after.
+    app.key("ctrl+k");
+    app.type("Resume this chat");
+    await app.one({ text: "Resume this chat", in: await app.one({ id: "Palette" }) });
+    app.key("Return");
+    await app.gone({ text: /^[Pp]aused/ });
   },
   60_000,
 );

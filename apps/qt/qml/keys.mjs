@@ -3,26 +3,9 @@
 // others come with their parity items (`KEYS-PLAN.md`) and are neither bound nor listed. ES2016, as every qml/*.mjs.
 
 export const BINDINGS = [
-    { id: "splitRight", group: "Windows", scope: "workspace", hotkey: "ctrl+shift+o", label: "Split right into a blank window" },
-    { id: "splitDown", group: "Windows", scope: "workspace", hotkey: "ctrl+shift+e", label: "Split down into a blank window" },
-    { id: "zoom", group: "Windows", scope: "workspace", hotkey: "ctrl+shift+enter", label: "Zoom the window, or back" },
-    { id: "focusPane", group: "Windows", scope: "workspace", hotkey: "meta+ctrl+left, meta+ctrl+right, meta+ctrl+up, meta+ctrl+down", label: "Go to the window in that direction" },
-    { id: "cyclePane", group: "Windows", scope: "workspace", hotkey: "meta+ctrl+bracketleft, meta+ctrl+bracketright", label: "Go to the previous or next window" },
-    { id: "resizePane", group: "Windows", scope: "workspace", hotkey: "meta+ctrl+shift+left, meta+ctrl+shift+right, meta+ctrl+shift+up, meta+ctrl+shift+down", label: "Make the window narrower, wider, taller or shorter" },
-    { id: "equalize", group: "Windows", scope: "workspace", hotkey: "meta+ctrl+equal", label: "Share the space equally" },
-    { id: "paneMode", group: "Windows", scope: "workspace", hotkey: "ctrl+shift+space", label: "Window mode, without Super: arrows go, Shift+arrows resize, = shares, [ ] cycle, Esc ends" },
-    { id: "swapPane", group: "Windows", scope: "workspace", hotkey: "ctrl+shift+f8", label: "Swap with the next window" },
-    { id: "closePane", group: "Windows", scope: "workspace", hotkey: "ctrl+shift+w", label: "Close the window" },
-    { id: "newTab", group: "Workspaces", scope: "workspace", hotkey: "ctrl+t", label: "New workspace" },
-    { id: "newChat", group: "Workspaces", scope: "workspace", hotkey: "ctrl+o", label: "New chat" },
-    { id: "closeTab", group: "Workspaces", scope: "workspace", hotkey: "ctrl+w, ctrl+shift+q", label: "Close the workspace" },
-    { id: "reopenTab", group: "Workspaces", scope: "workspace", hotkey: "ctrl+shift+t", label: "Reopen the workspace closed last" },
-    { id: "nextTab", group: "Workspaces", scope: "workspace", hotkey: "ctrl+tab, ctrl+pagedown, ctrl+shift+right", label: "Next workspace" },
-    { id: "previousTab", group: "Workspaces", scope: "workspace", hotkey: "ctrl+shift+tab, ctrl+pageup, ctrl+shift+left", label: "Previous workspace" },
-    { id: "goToTab", group: "Workspaces", scope: "workspace", hotkey: "ctrl+1, ctrl+2, ctrl+3, ctrl+4, ctrl+5, ctrl+6, ctrl+7, ctrl+8, ctrl+9", label: "Go to workspace 1 to 8; 9: the last one", appWindowOnly: true },
-    { id: "renameTab", group: "Workspaces", scope: "workspace", hotkey: "ctrl+shift+alt+t", label: "Rename the workspace" },
-    { id: "moveTabRight", group: "Workspaces", scope: "workspace", hotkey: "ctrl+shift+period", label: "Move the workspace right" },
-    { id: "moveTabLeft", group: "Workspaces", scope: "workspace", hotkey: "ctrl+shift+comma", label: "Move the workspace left" },
+    { id: "newChat", group: "App", scope: "workspace", hotkey: "ctrl+o", label: "New chat" },
+    { id: "back", group: "App", scope: "workspace", hotkey: "alt+left", label: "Back to what was shown before", desktopOnly: true },
+    { id: "forward", group: "App", scope: "workspace", hotkey: "alt+right", label: "Forward again", desktopOnly: true },
     { id: "palette", group: "App", scope: "workspace", hotkey: "ctrl+k, meta+k", label: "Open the palette" },
     { id: "shortcuts", group: "App", scope: "workspace", hotkey: "ctrl+slash, meta+slash", label: "Show the keys" },
     { id: "settings", group: "App", scope: "workspace", hotkey: "ctrl+comma, meta+comma", label: "Open the settings" },
@@ -65,13 +48,11 @@ export const BINDINGS = [
 
 /** The bindings whose target this app has: bound by the window and listed by the keys sheet and the palette. */
 const AVAILABLE = [
-    "newChat", "chatList", "sidePanel", "newWindow", "palette", "shortcuts", "settings", "dashboard", "zoomIn", "zoomOut", "zoomReset",
-    "splitRight", "splitDown", "focusPane", "cyclePane", "resizePane", "equalize", "swapPane", "closePane",
-    "newTab", "closeTab", "reopenTab", "nextTab", "previousTab", "goToTab", "renameTab", "moveTabRight", "moveTabLeft",
+    "newChat", "back", "forward", "chatList", "sidePanel", "newWindow", "palette", "shortcuts", "settings", "dashboard", "zoomIn", "zoomOut", "zoomReset",
     "workbench", "workbenchNew", "workbenchSearch", "workbenchMove", "workbenchBack", "workbenchReply", "workbenchClose",
     "foldTools", "foldThinking", "agentHub", "planMode",
     "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "voice", "retry", "takeBack",
-    "starModel", "hideModel", "askHide", "nextRole", "previousRole", "modelHub", "servers", "zoom", "paneMode",
+    "starModel", "hideModel", "askHide", "nextRole", "previousRole", "modelHub", "servers",
 ];
 
 export function available(id) {
@@ -84,7 +65,7 @@ export function binding(id) {
 }
 
 /** The keys sheet's groups, in the web sheet's order (`palette/Shortcuts.tsx`). */
-const SHEET_GROUPS = ["Windows", "Workspaces", "Message box", "Transcript", "Workbench", "App"];
+const SHEET_GROUPS = ["Message box", "Transcript", "Workbench", "App"];
 
 /**
  * What the keys sheet (Ctrl+/) lists: each group with its bindings this app has, each with its label and a keycap per

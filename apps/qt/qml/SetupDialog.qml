@@ -56,17 +56,12 @@ Popup {
     signal savedChanged()
     function currentValues() {
         const entries = configData && configData.entries ? configData.entries : ({})
-        let closeAfter = Look.closeAfterOf(lookData)
-        if (closeAfter === 0) closeAfter = null
-        else if (closeAfter === null)
-            closeAfter = session.closeAfter === 0 ? null : session.closeAfter
         const notifying = !entries["completion.notify"] || entries["completion.notify"].value !== "off"
         return {
             look: {
                 themeMode: lookMode,
                 style: lookStyle,
                 groupTools: lookData.groupTools !== false,
-                closeAfter: closeAfter,
             },
             lookTheirs: false,
             config: entries,
@@ -155,13 +150,7 @@ Popup {
     }
     function writeLook(change, value) {
         const look = Object.assign({}, Look.readLook(session.look))
-        if (change.key === "closeAfter") {
-            const hours = value === null ? 0 : Number(value)
-            session.chooseCloseAfter(hours)
-            look.closeAfter = hours === 0 ? "never" : hours
-        } else {
-            look[change.key] = value
-        }
+        look[change.key] = value
         session.changeLook(JSON.stringify(look))
     }
     function acceptConfigResult() {

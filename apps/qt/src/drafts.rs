@@ -12,7 +12,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use omp_core::client::{CallError, Connection};
 use omp_core::drafts::{
-    new_chat_key, retry_after, DraftState, Home, Kept, LocalDrafts, Write, NEW_CHAT_KEY, PORT, RETRIES, SERVER_DELAY,
+    retry_after, DraftState, Home, Kept, LocalDrafts, Write, PORT, RETRIES, SERVER_DELAY,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -234,18 +234,6 @@ fn settle(state: &mut DraftState, local: Option<&LocalDrafts>, write: Write, wro
     }
 }
 
-/// What an app before this one kept for every window's new chat goes to the first new chat since.
-fn take_old_new_chat(local: &LocalDrafts, key: &str) {
-    if key == NEW_CHAT_KEY || !key.starts_with(NEW_CHAT_KEY) || local.get(key).is_some() {
-        return;
-    }
-    let Some(old) = local.get(NEW_CHAT_KEY) else { return };
-    local.remove(NEW_CHAT_KEY);
-    if !old.text.is_empty() {
-        local.set(key, old);
-    }
-}
-
 /// Keeps the server's `text` here under each key the draft has, over `before`: what is typed is kept by the window
 /// itself, at once (`draft_changed`), and nothing older goes over it.
 fn follow_here(local: Option<&LocalDrafts>, state: &DraftState, before: &str, text: &str) {
@@ -268,9 +256,6 @@ async fn run(
     let local = LocalDrafts::for_server(&origin);
     let local = local.as_ref();
     let mut linked = shared.linked.subscribe();
-    if let Some(local) = local {
-        take_old_new_chat(local, state.load_key());
-    }
     let kept_here = local.and_then(|local| local.get(state.load_key()));
     // This computer's copy at once: over a slow link the server's answer takes seconds, in which the box looked empty,
     // and what was typed in it wrote over the kept text.
@@ -453,7 +438,7 @@ impl qobject::Session {
         if let Some(old) = shared.draft.lock().unwrap().take() {
             old.leave();
         }
-        let new_chat = thread_id.is_none().then(|| new_chat_key(&self.home_pane().to_string()));
+        let new_chat = thread_id.is_none().then(|| self.rust().new_chat_key());
         let state = match (thread_id, &new_chat) {
             (Some(thread_id), _) => DraftState::new(Home::Chat(thread_id.to_owned())),
             (None, key) => DraftState::for_new_chat(key.clone().unwrap_or_default()),
@@ -492,10 +477,10 @@ impl qobject::Session {
         local.set(thread_id, kept);
     }
 
-    /// What the message box is kept under: its chat's id, or the new chat of this pane.
+    /// What the message box is kept under: its chat's id, or this window's new chat.
     pub(super) fn box_key(&self) -> String {
         let chat = self.chat_id().to_string();
-        if chat.is_empty() { new_chat_key(&self.home_pane().to_string()) } else { chat }
+        if chat.is_empty() { self.rust().new_chat_key() } else { chat }
     }
 
     pub fn draft_changed(mut self: Pin<&mut Self>, text: &QString) {

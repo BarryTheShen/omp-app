@@ -31,7 +31,8 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]"
       },
       {
         "target": "tabs",
@@ -41,7 +42,8 @@ export const TOURS = [
           "kind": "next"
         },
         "desktopOnly": true,
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]"
       },
       {
         "target": "workspace",
@@ -52,7 +54,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "splitRight"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "splitRight"
       },
       {
         "target": "workspace",
@@ -63,7 +66,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "focusPane"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "focusPane"
       },
       {
         "target": "workspace",
@@ -74,7 +78,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "zoom"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "zoom"
       },
       {
         "target": "workspace",
@@ -85,7 +90,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "zoom"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "zoom"
       },
       {
         "target": "workspace",
@@ -96,7 +102,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "closePane"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "closePane"
       },
       {
         "target": "chat-list",
@@ -124,10 +131,12 @@ export const TOURS = [
           "kind": "keys",
           "key": "closeTab"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]",
+        "missingAction": "closeTab"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "message-box-2026-10-30",
@@ -244,10 +253,12 @@ export const TOURS = [
           "kind": "keys",
           "key": "closeTab"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]",
+        "missingAction": "closeTab"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "inside-a-chat-2026-10-30",
@@ -810,10 +821,11 @@ export const TOURS = [
         "text": "Drag a chat from this list onto the chat on the right: guides appear in its middle. Let go on an arrow and it opens on that side; on the middle guide it takes that chat's place. The guide it will take lights up while you drag.",
         "action": {
           "kind": "appears",
-          "selector": "pane-frame"
+          "selector": null
         },
         "throughOverlay": true,
-        "qtTarget": "chat-list"
+        "qtTarget": "chat-list",
+        "missingAction": "[data-tab][data-split]:not([data-hidden])"
       },
       {
         "target": "side-panel-rail",
@@ -835,7 +847,7 @@ export const TOURS = [
         "qtTarget": "side-panel"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "whats-new-2026-10-30",
@@ -1243,7 +1255,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "splitRight"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "splitRight"
       },
       {
         "target": "workspace",
@@ -1254,7 +1267,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "paneMode"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "paneMode"
       },
       {
         "target": "workspace",
@@ -1267,7 +1281,7 @@ export const TOURS = [
         "qtTarget": "workspace"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "chat-details-2026-10-31",
@@ -1734,7 +1748,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "splitRight"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "splitRight"
       },
       {
         "target": "workspace",
@@ -1757,7 +1772,7 @@ export const TOURS = [
         "qtTarget": "workspace"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "workspaces-2026-11-02",
@@ -1772,7 +1787,8 @@ export const TOURS = [
         "action": {
           "kind": "click"
         },
-        "qtTarget": "new-workspace"
+        "qtTarget": "new-workspace",
+        "missingTarget": "[data-tour=\"new-workspace\"]"
       },
       {
         "target": null,
@@ -1781,7 +1797,8 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "blank-window"
+        "qtTarget": null,
+        "missingTarget": "[data-blank-window]"
       },
       {
         "target": "workspace",
@@ -1792,7 +1809,8 @@ export const TOURS = [
           "kind": "keys",
           "key": "splitRight"
         },
-        "qtTarget": "workspace"
+        "qtTarget": "workspace",
+        "missingAction": "splitRight"
       },
       {
         "target": "tabs",
@@ -1801,7 +1819,8 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]"
       },
       {
         "target": "tabs",
@@ -1811,10 +1830,12 @@ export const TOURS = [
           "kind": "keys",
           "key": "closeTab"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]",
+        "missingAction": "closeTab"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "ports-2026-11-02",
@@ -2077,7 +2098,8 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]"
       },
       {
         "target": "workspace",
@@ -2098,7 +2120,9 @@ export const TOURS = [
           "kind": "keys",
           "key": "closeTab"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]",
+        "missingAction": "closeTab"
       },
       {
         "target": "chat-list",
@@ -2127,10 +2151,12 @@ export const TOURS = [
           "kind": "keys",
           "key": "closeTab"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]",
+        "missingAction": "closeTab"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "thinking-menu-2026-11-06",
@@ -4552,7 +4578,8 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]"
       },
       {
         "target": "new-workspace",
@@ -4561,7 +4588,8 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "new-workspace"
+        "qtTarget": "new-workspace",
+        "missingTarget": "[data-tour=\"new-workspace\"]"
       },
       {
         "target": "message-box",
@@ -4573,7 +4601,7 @@ export const TOURS = [
         "qtTarget": "message-box"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "workspace-tidy-2026-11-23",
@@ -4588,10 +4616,11 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "tabs"
+        "qtTarget": "tabs",
+        "missingTarget": "[data-tour=\"tabs\"]"
       }
     ],
-    "supported": true
+    "supported": false
   },
   {
     "id": "lite-theme-2026-11-23",

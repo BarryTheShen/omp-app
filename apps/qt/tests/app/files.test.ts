@@ -189,7 +189,7 @@ check("Mention in chat puts the file into the message", async ({ app }) => {
   app.key("ctrl+a", "BackSpace");
 });
 
-check("what was typed last goes along as the file opens as a tab", async ({ app }) => {
+check("what was typed last is there when the panel comes back", async ({ app }) => {
   await app.press(await file(app, "src"));
   await app.press(await file(app, "main.ts"));
   await app.press(await inPanel(app, { says: "Edit", kind: /Button/ }));
@@ -198,12 +198,10 @@ check("what was typed last goes along as the file opens as a tab", async ({ app 
   app.key("ctrl+End");
   app.type("// typed last");
   await until("the words", async () => /typed last/.test((await app.all(editors))[0]?.text ?? ""));
-  await app.press(await inPanel(app, { name: "Open as tab" }));
-  await until(
-    "the tab with the words",
-    async () =>
-      (await app.all(editors)).filter((item) => /typed last/.test(item.text ?? "")).length === 2,
-  );
+  app.key("ctrl+alt+b");
+  await app.gone(editors);
+  app.key("ctrl+alt+b");
+  await until("them again", async () => /typed last/.test((await app.all(editors))[0]?.text ?? ""));
 });
 
 check("a long source is there to edit at once, and in another theme", async ({ app }) => {

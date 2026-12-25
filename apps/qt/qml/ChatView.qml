@@ -43,13 +43,9 @@ Rectangle {
     property string chatFolder: ""
     /**
      * A transcript only, as the Agent Hub shows a subagent's log (the web's `TranscriptList` with read-only actions): no
-     * message box, no new chat's first screen, none of the pane's keys.
+     * message box, no new chat's first screen, none of the chat's keys.
      */
     property bool readOnly: false
-    /** One of several windows: with no chat in it, it draws its own × (it has no header then). */
-    property bool closable: false
-    signal closeWanted()
-    readonly property alias empty: blank.visible
     /** The words of the band at the transcript's beginning. */
     property string beginning: "Beginning of the chat"
     /** The line above the box and the toast (`session.chatStatus`), or null. */
@@ -115,7 +111,7 @@ Rectangle {
         function onChatIdChanged() { view.failureDismissed = false; view.heights = ({}); view.barTopsStale = true }
     }
     // The tool cards a click opened or folded, by call id: kept here, as a streaming row rebuilds its cards. Any other
-    // card follows the pane's last Alt+O (`foldTools`, its `epoch` counting them; none yet, folded), as the web's
+    // card follows the chat's last Alt+O (`foldTools`, its `epoch` counting them; none yet, folded), as the web's
     // `FoldContext`.
     property var openCalls: ({})
     property var foldTools: ({ open: false, epoch: 0 })
@@ -138,7 +134,7 @@ Rectangle {
         openCalls = ({})
         foldTools = ({ open: !foldTools.open, epoch: foldTools.epoch + 1 })
     }
-    // A reply's thinking, the same way: what a click opened or folded, by row key, else the pane's last Alt+T.
+    // A reply's thinking, the same way: what a click opened or folded, by row key, else the chat's last Alt+T.
     property var openThinking: ({})
     property var foldThinking: ({ open: false, epoch: 0 })
     function thinkingOpen(key) {
@@ -161,7 +157,7 @@ Rectangle {
             partialSeen[id] = Date.now()
         return partialSeen[id]
     }
-    // The pane's keys from the web app's table (`keys.mjs`): every tool card, every thinking block, omp's questions.
+    // The chat's keys from the web app's table (`keys.mjs`): every tool card, every thinking block, omp's questions.
     /** A key of the table ran its action here: the window passes it to a tour waiting for it (`main.qml` keyUsed). */
     signal keyUsed(string key)
     Shortcut {
@@ -326,8 +322,6 @@ Rectangle {
         if (!settingDraft) {
             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
             session.draftChanged(pointers.expanded(box.text))
-            // Written in, the workspace stays: the next chat opened takes no preview's place.
-            session.keepWorkspace()
         }
         if (!settingDraft && !givingBack && problem !== "") {
             boxProblem = ""
@@ -804,7 +798,7 @@ Rectangle {
         placeBarSoon.restart()
     }
     // The bar placed and the read row put back on the next turn of the event loop, by timers the view owns: a call
-    // queued with Qt.callLater ran after a pane's view was torn down ("readTops is not a function", round 7).
+    // queued with Qt.callLater ran after a view was torn down ("readTops is not a function", round 7).
     Timer { id: placeBarSoon; interval: 0; onTriggered: view.placeBar() }
     Timer { id: rewrapSoon; interval: 0; onTriggered: view.putRewrapped() }
     function readTops() {
@@ -998,7 +992,6 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 1
         spacing: 0
-        visible: !blank.visible
 
         ListView {
             id: transcript
@@ -2667,76 +2660,6 @@ Rectangle {
 
     // A message's small button: its sign, its words as a tooltip and for screen readers. "copy" is drawn (two
     // overlapping sheets, the web app's icon): no font on a plain desktop has a sign for it.
-    // No chat in this window (the web's `BlankWindow`): the logo, "Start a new chat, or open one from the list.", New chat,
-    // and the keys that start things, over the whole pane (no box).
-    Rectangle {
-        id: blank
-        objectName: "blank-window"
-        anchors.fill: parent
-        z: 50
-        visible: !view.readOnly && view.session.chatId === "" && !view.session.fresh && view.session.chatState === "none"
-        color: Theme.panel
-        radius: view.radius
-        Accessible.role: Accessible.Pane
-        AppButton {
-            visible: view.closable
-            anchors.top: parent.top
-            anchors.right: parent.right
-            anchors.margins: 6
-            implicitWidth: 28
-            size: "sm"
-            variant: "ghost"
-            shape: "x"
-            words: Theme.t3
-            Accessible.name: "Close the window"
-            onClicked: view.closeWanted()
-        }
-        ColumnLayout {
-            anchors.centerIn: parent
-            width: parent.width - 48
-            spacing: 12
-            Image {
-                Layout.alignment: Qt.AlignHCenter
-                source: "logo.svg"
-                sourceSize: Qt.size(36, 36)
-                opacity: 0.9
-            }
-            Label {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.maximumWidth: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: "Start a new chat, or open one from the list."
-                color: Theme.t1
-                font.pixelSize: Theme.px(16)
-                font.weight: Font.Medium
-            }
-            Button {
-                id: blankNewChat
-                Layout.alignment: Qt.AlignHCenter
-                Accessible.name: "New chat"
-                onClicked: view.session.newChat()
-                leftPadding: 10
-                rightPadding: 10
-                contentItem: RowLayout {
-                    spacing: 4
-                    Icon { shape: "square-pen"; size: 14; color: "#ffffff" }
-                    Label { text: "New chat"; color: "#ffffff"; font.pixelSize: Math.round(Theme.control); font.letterSpacing: Theme.tight(Theme.control); font.weight: Font.Medium }
-                }
-                background: Rectangle {
-                    implicitHeight: 28
-                    radius: Theme.radius(8)
-                    color: blankNewChat.hovered ? Qt.darker(Theme.accentFill, 1.2) : Theme.accentFill
-                }
-            }
-            KeyHints {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.min(parent.width, whole)
-                hints: ["newChat", "palette", "shortcuts", "settings"].map((id) => [KeyTable.keycap(KeyTable.binding(id).hotkey), KeyTable.binding(id).label.toLowerCase()])
-            }
-        }
-    }
-
     /** Keys and what they do, as the web's hint rows: each key in a bordered mono chip, its words after it, 16 px apart. */
     component KeyHints: Flow {
         property var hints: []

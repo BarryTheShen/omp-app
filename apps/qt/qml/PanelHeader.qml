@@ -3,9 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 
-// A window's header while the workspace shows more than one (dockview's tab, as the web draws it): 30 px on the page's
-// colour with a line under it, the window's own surface from edge to edge, the grip (14 px, t3), its title in 12 px (t1
-// for the focused window, t2 for the others) and × at its end.
+// The side panel's header: 30 px with a line under it, its title in 12 px (t1 while the panel has the focus, else t2) and ×
+// at its end.
 Rectangle {
     id: header
     property string title: ""
@@ -22,7 +21,6 @@ Rectangle {
         anchors.rightMargin: 6
         anchors.bottomMargin: 1
         spacing: 6
-        Icon { shape: "grip-vertical"; size: 14; color: Theme.t3 }
         Label {
             Layout.fillWidth: true
             text: header.title

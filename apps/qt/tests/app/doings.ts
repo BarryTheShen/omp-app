@@ -233,7 +233,7 @@ export const DOINGS: readonly Doing[] = [
       await shows(app, { id: "dashboard" }, "the dashboard", 0.1);
       app.wheel(dashboard, upTo(12) + 2);
       await app.settle(1_000);
-      app.key("ctrl+shift+w");
+      app.key("alt+Left");
       await app.gone({ id: "dashboard" });
     },
   },
@@ -292,7 +292,7 @@ export const DOINGS: readonly Doing[] = [
       await app.press(row);
       await until("the other chat", async () => (await app.one(BOX)).text !== words);
       await app.settle(500);
-      // By its place, as many chats have the same name after some hours; a workspace more above the list moves them all.
+      // By its place, as many chats have the same name after some hours.
       await pressBelow(app, here.y - row.y);
       await until("the words again", async () => (await app.one(BOX)).text === words, 15_000);
       await app.press(BOX);
@@ -300,31 +300,27 @@ export const DOINGS: readonly Doing[] = [
     },
   },
   {
-    name: "a workspace closed",
+    name: "back through what was shown, and forward",
     often: 4,
     run: async ({ app }) => {
-      // Each chat written in keeps a workspace of its own: they filled the list, and the chats under them went out of it.
-      for (let left = upTo(3) + 1; left > 0; left -= 1) {
-        app.key("ctrl+w");
-        await app.settle(400);
-      }
+      const steps = upTo(4) + 1;
+      for (const key of ["alt+Left", "alt+Right"])
+        for (let at = 0; at < steps; at += 1) {
+          app.key(key);
+          await app.settle(400);
+        }
       await shows(app, { id: "chat-list" }, "the list");
-      // Early in the night that can be all of them: what comes next wants a chat in front.
-      if ((await app.all({ id: "blank-window" })).length > 0) await longChat(app);
+      if ((await app.all({ id: "dashboard" })).length > 0) app.key("alt+Left");
+      await app.gone({ id: "dashboard" });
     },
   },
   {
     name: "a second window",
     often: 4,
     run: async ({ app }) => {
-      const before = (await app.all({ ...BOX, at: undefined } as Which)).length;
-      app.key("ctrl+shift+o");
-      await app.one({ text: /^Start a new chat, or open one/ });
-      app.key("ctrl+shift+w");
-      await until(
-        "the windows of before",
-        async () => (await app.all({ ...BOX, at: undefined } as Which)).length === before,
-      );
+      await app.second();
+      await app.one({ text: "What are we working on?" });
+      await app.closeSecond();
     },
   },
   {

@@ -47,8 +47,8 @@ LookPart {
         }
         Label {
             Layout.fillWidth: true
-            text: session.lookScope === "device" ? "Light or dark, the themes, the style, tool calls and idle workspaces: this device's own"
-                                                 : "Light or dark, the themes, the style, tool calls and idle workspaces: the same on every device set to Every device"
+            text: session.lookScope === "device" ? "Light or dark, the themes, the style and tool calls: this device's own"
+                                                 : "Light or dark, the themes, the style and tool calls: the same on every device set to Every device"
             color: Theme.t3
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap

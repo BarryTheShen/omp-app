@@ -121,7 +121,7 @@ const STEPS: readonly Step[] = [
       await app.settle(3_000);
       app.wheel(dashboard, 8);
       await app.settle(2_000);
-      app.key("ctrl+shift+w");
+      app.key("alt+Left");
       await app.gone({ id: "dashboard" });
     },
   })),

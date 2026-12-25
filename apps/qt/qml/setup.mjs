@@ -47,13 +47,6 @@ export const QUESTIONS = [
         { value: "true", label: "Show them as one line", detail: "Click it to see each call" },
         { value: "false", label: "Show every call" },
     ] },
-    { id: "closeAfter", title: "Workspaces you have not looked at for a while…",
-        detail: "A pinned workspace always stays.", options: [
-            { value: "12", label: "Close after 12 hours" },
-            { value: "24", label: "Close after a day" },
-            { value: "never", label: "Keep them open" },
-        ],
-    },
     { id: "approval", title: "Before omp changes files or runs commands, should it ask you?", options: [
         { value: "always-ask", label: "Ask before every action" },
         { value: "write", label: "Ask before changing files" },
@@ -70,7 +63,6 @@ export function answerOf(question, picked) {
     const one = picked[0];
     if (one === undefined) return undefined;
     if (one === "true" || one === "false") return one === "true";
-    if (question.id === "closeAfter") return one === "never" ? null : Number(one);
     return one;
 }
 
@@ -106,9 +98,8 @@ export function planFor(answers, current) {
         themeMode: answers.themeMode,
         style: answers.style,
         groupTools: answers.groupTools,
-        closeAfter: answers.closeAfter,
     };
-    for (const setting of ["themeMode", "style", "groupTools", "closeAfter"]) {
+    for (const setting of ["themeMode", "style", "groupTools"]) {
         const to = lookValues[setting];
         if (to === undefined || to === current.look[setting]) continue;
         out.push({ where: "look", key: setting, from: current.look[setting], to,
@@ -133,7 +124,7 @@ export function planFor(answers, current) {
 export function settingName(key) {
     const names = {
         themeMode: "Light or dark", style: "Style", groupTools: "Group tool calls",
-        closeAfter: "Close workspaces not used for", defaultThinkingLevel: "omp: thinking level",
+        defaultThinkingLevel: "omp: thinking level",
         "tools.approvalMode": "omp: ask before acting", "todo.eager": "omp: create to-dos by itself",
         "task.autoParallel": "omp: split work across agents", "retry.waitForUsageReset": "omp: wait out usage limits",
         "completion.notify": "omp: completion notifications",
@@ -142,10 +133,9 @@ export function settingName(key) {
 }
 
 export function settingWords(key, value) {
-    if (value === null || value === undefined) return key === "closeAfter" ? "never" : "not set";
+    if (value === null || value === undefined) return "not set";
     if (typeof value === "boolean") return value ? "on" : "off";
     if (key === "themeMode") return value === "system" ? "match the system" : value;
-    if (key === "closeAfter") return value === 24 ? "1 day" : value + " hours";
     const words = { "always-ask": "before every action", write: "before changing files", yolo: "never (just work)",
         suggest: "suggest", off: "off", on: "on", default: "omp's default" };
     return words[String(value)] ?? String(value);

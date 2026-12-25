@@ -213,7 +213,7 @@ check("a to-do started, moved, ticked and removed", async (app) => {
   expect(await rows()).toEqual([before[2] as string]);
   // The row that took the ticked one's place is not ticked.
   expect((await app.one({ name: /^Done: Buy bread/, in: area })).checked).not.toBe(true);
-  app.key("ctrl+shift+w");
+  app.key("alt+Left");
 });
 
 check("a chat deleted is out of the list, and stays out while the list is read", async (app) => {
@@ -276,7 +276,7 @@ check(
     expect(await took(app, await tool(two, "Send now"), free)).toBeLessThan(AT_ONCE);
     await until("it in a chat", () => saidOnServer(server(), two) === 1, 40_000);
     await until("it out of the queue", async () => (await queue()).length === 2, 20_000);
-    app.key("ctrl+shift+w");
+    app.key("alt+Left");
   },
 );
 
@@ -304,7 +304,7 @@ check(
       expect(await says(/Paused$/)).toBe(true);
     expect(await took(app, await button(), () => says(/Continuing\u2026$/))).toBeLessThan(AT_ONCE);
     await until("what it does", () => says(/Idle$/), 10_000);
-    app.key("ctrl+shift+w");
+    app.key("alt+Left");
   },
 );
 
@@ -412,6 +412,10 @@ check(
 );
 
 check("an MCP server removed is out of the list, and stays out", async (app) => {
+  // The page lists what the open chat has too: this one is read before the server is there.
+  await app.press(chatRow("Seeded chat 24"));
+  await app.one({ kind: "Rich", text: "Seeded chat 24" }, 20_000);
+  await app.settle();
   const folder = join(server().folder, ".omp");
   mkdirSync(folder, { recursive: true });
   const one = { type: "stdio", command: "true", enabled: false };
@@ -419,8 +423,6 @@ check("an MCP server removed is out of the list, and stays out", async (app) => 
     join(folder, "mcp.json"),
     JSON.stringify({ mcpServers: { "keeps-on": one, "goes-away": one } }),
   );
-  // An open chat has the server until it has read its own again, and the page lists what that chat has too.
-  app.key("ctrl+shift+w");
   await app.press({ name: "Settings" });
   await app.press({ id: "settings-tab-tools" });
   const row = (name: string): Which => ({ text: name, kind: "Label", top: true, at: 0 });
@@ -476,7 +478,8 @@ check("the Usage panel says nothing is wrong while a chat opens", async (app) =>
 });
 
 check("a switch stays as pressed", async (app) => {
-  await app.press({ kind: /RailButton|ToolButton/, name: "Usage" });
+  if ((await app.all({ name: "Close Usage" })).length === 0)
+    await app.press({ kind: /RailButton|ToolButton/, name: "Usage" });
   const turn: Which = { kind: "AppSwitch", name: "Pause this chat at its usage limit" };
   const on = async (): Promise<unknown> => (await app.one(turn)).checked;
   await app.still(turn);

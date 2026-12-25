@@ -167,15 +167,6 @@ export const chatRow = (name: string): Which => ({
   kind: "ChatListRow",
   name: new RegExp(`^${name}(?:,|$)`),
 });
-/** The names of the workspaces in the chat list, from its first to its last. */
-export async function workspaces(app: Desktop): Promise<string[]> {
-  const list = await app.one({ id: "chat-list" });
-  const chats = (await app.all({ text: "Chats", in: list }))[0]?.y ?? 10_000;
-  return (await app.all({ kind: "Label", in: list }))
-    .filter((item) => item.y < chats && item.x > 30 && item.x < 60)
-    .sort((a, b) => a.y - b.y)
-    .map((item) => item.text ?? "");
-}
 export const railButton = (panel: string): Which => ({
   kind: /RailButton|ToolButton/,
   name: new RegExp(`^${panel}(?:,|$)`),
@@ -243,17 +234,16 @@ async function furnish(app: Desktop, server: Server): Promise<void> {
   );
 }
 
-/** A chat of its own that never rests, in the window beside the first. */
+/** A chat of its own that never rests, in a second window under the first. */
 async function pourOut(app: Desktop): Promise<void> {
-  await app.newChat();
+  await app.second();
   await app.press(await app.box());
   app.type(
     '!for i in $(seq 1 6000); do echo "line $i $(head -c 90 /dev/urandom | base64 -w0)"; sleep 0.1; done',
   );
   app.key("Return");
   await app.one({ name: "Stop the command", top: true }, 30_000);
-  app.key("ctrl+shift+o");
-  await until("two windows", async () => (await app.windows()).length === 2);
+  await app.toFirst();
   await app.press(chatRow(FIRST));
   await app.one({ text: "hello", kind: "Rich" }, 20_000);
   await Bun.sleep(2_000);
@@ -265,10 +255,5 @@ export async function close({ app, server, line }: OverLine): Promise<void> {
   await server.stop();
 }
 
-/** The chat done in: the window on the right, or the only one. */
-export async function front(app: Desktop): Promise<Item> {
-  const all = await app.all({ id: "transcript" });
-  const right = all.sort((a, b) => b.x - a.x)[0];
-  if (right === undefined) throw new Error("no chat in front");
-  return right;
-}
+/** The chat shown. */
+export const front = (app: Desktop): Promise<Item> => app.one({ id: "transcript" });

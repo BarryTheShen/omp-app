@@ -23,12 +23,6 @@ Rectangle {
     property var knownIds: null
     signal openThread(string id)
     signal said(string text)
-    /** Offers Open as tab (#14 P6): the side panel's viewer does; a viewer in a pane of its own does not. */
-    property bool tabbable: false
-    /** Shown in a pane of its own: Close closes the pane. */
-    property bool tabbed: false
-    signal openAsTab(string folder, string path)
-    signal closeTab()
     color: "transparent"
 
     readonly property var file: session === null ? null : Files.viewedFile(session.viewedFile)
@@ -258,11 +252,16 @@ Rectangle {
         onTriggered: viewer.keepNow()
     }
 
-    /** Closes the file (its tab, or the panel's viewer), keeping unsaved edits first: the 2-second keep may not have run. */
+    /** Closes the file, keeping unsaved edits first: the 2-second keep may not have run. */
     function closeNow() {
         keepNow()
-        if (tabbed) closeTab()
-        else session.closeFile()
+        session.closeFile()
+    }
+    /** With unsaved edits it asks first, as the web's viewer does; the edits stay kept here either way and come back when
+     *  the file opens again (round 13: Qt closed without a word). */
+    function close() {
+        if (dirty) closeAsk.open()
+        else closeNow()
     }
     function save(recreate) {
         if (busy || !ready) return
@@ -398,8 +397,6 @@ Rectangle {
             Label {
                 x: 8
                 y: head.beside ? 9 : 4
-                // In a window of its own the window's title says it.
-                visible: !viewer.tabbed || viewer.dirty
                 width: head.width - 16 - (head.beside && actions.natural > 0 ? actions.natural + 4 : 0)
                 text: viewer.file === null ? "" : viewer.file.name + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
                 textFormat: Text.StyledText
@@ -482,26 +479,7 @@ Rectangle {
                     onClicked: viewer.download()
                 }
                 PanelButton {
-                    id: openTabButton
-                    visible: viewer.tabbable && viewer.file !== null
-                    tip: "Open as tab"
-                    Accessible.name: "Open as tab"
-                    leftPadding: 6
-                    rightPadding: 6
-                    contentItem: Icon {
-                        shape: "panel-top"
-                        size: 16
-                        color: Theme.t1
-                    }
-                    // The tab reads the file with the edits kept: those typed since the last keep are kept first.
-                    onClicked: {
-                        viewer.keepNow()
-                        viewer.openAsTab(viewer.file.folder, viewer.file.path)
-                    }
-                }
-                PanelButton {
                     id: closeButton
-                    visible: !viewer.tabbed
                     tip: "Close the file"
                     Accessible.name: "Close the file"
                     leftPadding: 6
@@ -511,9 +489,7 @@ Rectangle {
                         size: 16
                         color: Theme.t1
                     }
-                    // With unsaved edits it asks first, as the web's viewer does; the edits stay kept here either way and
-                    // come back when the file opens again (round 13: Qt closed without a word).
-                    onClicked: viewer.dirty ? closeAsk.open() : viewer.closeNow()
+                    onClicked: viewer.close()
                 }
                 AppAlert {
                     id: closeAsk
@@ -622,8 +598,8 @@ Rectangle {
             wrapMode: Text.Wrap
         }
 
-        // What the file is: reading, failed, shown in its viewer. It takes the rest of the pane, its words at the top:
-        // with nothing else filling the column, the layout spread the toolbar and these words over the pane (round 26).
+        // What the file is: reading, failed, shown in its viewer. It takes the rest of the room, its words at the top:
+        // with nothing else filling the column, the layout spread the toolbar and these words over it (round 26).
         Label {
             Layout.fillWidth: true
             Layout.fillHeight: true

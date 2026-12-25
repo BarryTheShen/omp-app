@@ -119,7 +119,7 @@ const openDashboard: Steps = async (hand) => {
 };
 const dashboardTab = (tab: string): Steps => (hand) =>
   hand.press(new RegExp(`^${tab}`), { in: "main", at: 0 });
-const closeWindow: Steps = (hand) => hand.key("ctrl+shift+w");
+const goBack: Steps = (hand) => hand.key("alt+Left");
 
 /** A chat with a thread, and what the update card says put away. */
 async function furnish(hand: Hand): Promise<void> {
@@ -205,7 +205,7 @@ export async function opened(hand: Hand): Promise<void> {
       await hand.sees("Read from the cache", { within: 60_000 });
       await dashboardTab("Overview")(hand);
     },
-    closeWindow,
+    goBack,
   );
   for (const tab of TABS)
     await screen(
@@ -216,7 +216,7 @@ export async function opened(hand: Hand): Promise<void> {
         await dashboardTab(tab)(hand);
         await hand.rest(2_500);
       },
-      closeWindow,
+      goBack,
     );
 }
 
@@ -227,7 +227,7 @@ const menuOf = async (hand: Hand, name: Name): Promise<void> => {
   await hand.sees("Rename");
 };
 
-/** The chat list's menus and dialogs, windows beside each other, and what the empty ones show. */
+/** The chat list's menus and dialogs, and what a new chat shows. */
 export async function lists(hand: Hand): Promise<void> {
   await furnish(hand);
   const chat = "Seeded chat 30";
@@ -379,7 +379,7 @@ export async function lists(hand: Hand): Promise<void> {
       await hand.key("Return");
       await hand.sees("Done: Buy the tickets");
     },
-    closeWindow,
+    goBack,
   );
   await screen(
     hand,
@@ -392,7 +392,7 @@ export async function lists(hand: Hand): Promise<void> {
     },
     async () => {
       await hand.press("Cancel", { in: "main", at: 0 });
-      await closeWindow(hand);
+      await goBack(hand);
     },
   );
   await screen(
@@ -405,7 +405,7 @@ export async function lists(hand: Hand): Promise<void> {
     },
     async () => {
       await hand.press("Cancel", { in: "main", at: 0 });
-      await closeWindow(hand);
+      await goBack(hand);
     },
   );
   await screen(hand, "Dashboard, a task for a time", async () => {
@@ -433,39 +433,9 @@ export async function lists(hand: Hand): Promise<void> {
     async () => {
       await hand.press("Remove task");
       await hand.gone("Send now");
-      await closeWindow(hand);
+      await goBack(hand);
     },
   );
-  await screen(
-    hand,
-    "Two windows, one empty",
-    async () => {
-      await hand.key("ctrl+shift+o");
-      await hand.sees(/^Start a new chat, or open one/);
-    },
-  );
-  await screen(hand, "Two chats side by side", async () => {
-    await hand.press(chat, { in: "list", at: -1 });
-    await hand.sees(chat, { in: "main" });
-    await hand.rest(1_500);
-  });
-  await screen(
-    hand,
-    "Two chats and a panel",
-    async () => {
-      await hand.press(panel("Usage"), { in: "rail" });
-      await hand.rest(800);
-    },
-    async () => {
-      await hand.press(panel("Usage"), { in: "rail" });
-      await closeWindow(hand);
-    },
-  );
-  await screen(hand, "An empty workspace", async () => {
-    await hand.key("ctrl+t");
-    await hand.sees(/^Start a new chat, or open one/);
-  });
-  await panels(hand, (name) => `Nothing open, ${name} panel`);
   await hand.newChat();
   await panels(hand, (name) => `A new chat, ${name} panel`);
 }
@@ -675,7 +645,7 @@ export async function threads(hand: Hand): Promise<void> {
         if (tab !== "Overview") await dashboardTab(tab)(hand);
         await hand.rest(2_000);
       },
-      closeWindow,
+      goBack,
     );
 
   await hand.press(panel("Files"), { in: "rail" });
@@ -703,9 +673,5 @@ export async function threads(hand: Hand): Promise<void> {
     await hand.press("src", { in: "panel" });
     await hand.press("server.ts", { in: "panel" });
     await hand.rest(1_500);
-  });
-  await screen(hand, "A file's window", async () => {
-    await hand.press("Open as tab", { in: "panel" });
-    await hand.rest(2_000);
   });
 }

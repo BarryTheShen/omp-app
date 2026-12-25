@@ -99,10 +99,7 @@ Item {
         visibleSteps = tour.steps.filter((item) => !item.phoneOnly && !item.tabletOnly)
         stepIndex = 0
         locate()
-        if (tour.sandbox && hostWindow && hostWindow.appSession) {
-            hostWindow.appSession.newWorkspace()
-            Qt.callLater(() => hostWindow.chatSession.newChat())
-        }
+        if (tour.sandbox && hostWindow) hostWindow.newChat()
     }
     function move(delta) {
         const next = Math.max(0, Math.min(visibleSteps.length - 1, stepIndex + delta))

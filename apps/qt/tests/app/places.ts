@@ -204,7 +204,7 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
       await Bun.sleep(150);
     },
     async newChat() {
-      await app.newChat(true);
+      await app.newChat();
       await one(/Fake Model/, { in: "box", within: 30_000 });
     },
     say: (words) => app.say(words),

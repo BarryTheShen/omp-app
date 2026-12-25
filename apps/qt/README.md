@@ -32,6 +32,11 @@ The version given is the package's; the app compares it with a newer release's t
   and enter a path on the server. The sidebar and **New chat** use that folder without closing the chat on screen.
   The app remembers the choice on this computer. If the folder no longer opens, the app shows the server's launch
   folder and says why.
+- **One place at a time:** the window's middle shows a chat, a new chat or the dashboard, and opening another takes its
+  place; **＋** beside **Chats** (or **Ctrl+O**) begins one. **Alt+←**, **Alt+→** and the buttons at the mouse's side go back and forward through the last 50, passing chats
+  deleted meanwhile; each chat keeps its reading place and what stands in its box. The place, the way back and the open
+  side panel are kept for the next start (`core/src/place.rs`, `src/place.rs`). **Ctrl+Shift+N** opens a second window,
+  with a place and a side panel of its own; the next start opens the first.
 - **The chat list:** as the web app's, in sections: chats running in other folders, **Needs you** (every chat that
   waits for an answer, open or not), **Pinned** and **Chats**, each chat marked waiting, paused, running or continuing
   after its usage limit. A section folds with a click on its name (kept on this computer). A right click on a chat, or
@@ -74,11 +79,11 @@ The version given is the package's; the app compares it with a newer release's t
 - **Replies and links:** replies, your own messages and threads' texts are Markdown; a code block shows in the theme's
   code colours (Sublime grammars through syntect, with bat's extra ones: `core/src/highlight.rs`) with **Copy** while
   the pointer is over it. A link does what the web app's does (`qml/links.mjs`): a Workbench thread's id opens that
-  thread; `#section` scrolls to that heading; a file of the chat's folder opens beside the chat, read over the app's
+  thread; `#section` scrolls to that heading; a file of the chat's folder opens over the chat (**Esc** or its × gives the chat back), read over the app's
   connection, a small one in one answer and those the last reply links to before the click (Markdown as Markdown, text and code in colour, a picture as itself, anything else with **Open with the
   system's app**, which keeps a copy under `~/.cache/omp-desktop/files`; `core/src/files.rs`, `FileViewer.qml`); a link
   out of the folder says why it does not open; a SiYuan block, a page or mail goes to the system. Links take the
-  theme's accent. The viewer is read-only: editing a file is the Files panel's.
+  theme's accent. While the Files panel shows, the file opens in it.
 - **Figures in replies** (as the web's, `packages/visuals`): a ` ```mermaid ` diagram is drawn by the core
   (`mermaid-rs-renderer`, `core/src/diagram.rs`) in the theme's colours; ` ```svg ` and a reply's numbers table (as a
   chart) are pictures; a ` ```ui ` card runs its program in QuickJS on a thread of its own (`core/src/cards.rs`: no
@@ -138,8 +143,8 @@ The version given is the package's; the app compares it with a newer release's t
   before asks only for its entries since, and the newest ones are read ahead (`core/src/threads.rs`, `qml/threads.mjs`, held
   to the web's by `tools/threads.test.ts`).
 - **Resizing:** the chat list's right edge and the side panel's left edge drag to resize them, as the web's splitters;
-  the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths (the file
-  viewer's apart) are kept for the next start (`Edge.qml`, `core/src/kept.rs`).
+  the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths
+  are kept for the next start (`Edge.qml`, `core/src/kept.rs`).
 - **Keys, palette and zoom:** the web app's key table (`qml/keys.mjs`, held to `apps/ui`'s by `tools/keys.test.ts`),
   bound wherever this app has the target; **Ctrl+K** opens the palette over its commands, the folder's files, the
   chats and the models (`Palette.qml`, `qml/palette.mjs`); **Ctrl+/** the keys sheet (`KeysSheet.qml`);

@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { UPDATES as WEB_UPDATES, TOURS as WEB_TOURS } from "../../ui/src/tour/tours";
+import { available } from "../qml/keys.mjs";
 
 // The tour vocabulary used by the web app. A new desktop step cannot silently acquire an unmapped selector.
 const TOUR_NAMES: Record<string, true> = {
@@ -24,19 +25,19 @@ const TOUR_NAMES: Record<string, true> = {
 // These are the objectNames actually installed in Qt QML. Names not present here remain visible in the generated source
 // data but make the tour unsupported instead of starting at the wrong element.
 const QT_TOUR_ITEMS: Record<string, true> = {
-  "access-panel": true, "add-secret": true, "attach-files": true, "blank-window": true, "browser-panel": true,
+  "access-panel": true, "add-secret": true, "attach-files": true, "browser-panel": true,
   "chat-list": true, "chat-list-edge": true, "chat-list-hide": true, "compaction-limit": true, "composer-menu": true,
   "connection": true, "dashboard": true, "dashboard-button": true, "debug-log": true, "devices": true,
   "files-panel": true, "folder": true, "folder-menu": true, "group-tools": true, "inbox": true,
   "inbox-button": true, "jobs-panel": true, "keys": true, "message-box": true, "model": true, "model-hub": true,
   "model-menu": true, "model-presets": true, "model-roles-link": true, "model-star": true,
-  "new-workspace": true, "omp-updates": true, "open-a-folder": true, "open-folder": true, "palette": true, "pane-frame": true, "paused": true,
+  "omp-updates": true, "open-a-folder": true, "open-folder": true, "palette": true, "paused": true,
   "pair-new-device": true, "plan": true, "ports-panel": true, "provider-accounts": true, "provider-sign-in": true,
   "questions": true, "questions-hidden": true, "role-fallbacks": true, "search-by-meaning": true,
   "search-chats": true, "search-engines": true, "search-order": true, "send-button": true, "server": true,
   "settings": true, "settings-sheet": true, "settings-tab-app": true, "settings-tab-appearance": true,
   "settings-tab-interaction": true, "settings-tab-providers": true, "setting-rows": true,
-  "shell-mode": true, "side-panel": true, "side-panel-rail": true, "style": true, "tabs": true, "terminal-fold": true, "theme": true,
+  "shell-mode": true, "side-panel": true, "side-panel-rail": true, "style": true, "terminal-fold": true, "theme": true,
   "theme-gallery": true, "thinking": true, "thinking-menu": true, "transcript": true, "usage-budget": true,
   "todos": true,
   "usage-pause": true, "voice-input": true, "whats-new-button": true, "whats-new-list": true,
@@ -55,9 +56,7 @@ const QT_TARGET_BY_WEB_NAME: Record<string, string> = {
 };
 const QT_TARGET_BY_SELECTOR: Record<string, string> = {
   "chat-list": "chat-list",
-  "[data-blank-window]": "blank-window",
   "[data-slot=\"dropdown-menu-content\"]": "thinking-menu",
-  "[data-tab][data-split]:not([data-hidden])": "pane-frame",
 };
 const qtTarget = (selector: string | null, webTarget: string | null): string | null => {
   if (webTarget !== null) return QT_TARGET_BY_WEB_NAME[webTarget] || webTarget;
@@ -80,6 +79,7 @@ const convertTour = (tour: (typeof WEB_TOURS)[number]) => {
       action = { ...step.action, selector: actionTarget };
       if (actionTarget === null || QT_TOUR_ITEMS[actionTarget] !== true) missingAction = step.action.selector;
     }
+    if (step.action.kind === "keys" && !available(step.action.key)) missingAction = step.action.key;
     const missingTarget = step.target !== null && (itemTarget === null || QT_TOUR_ITEMS[itemTarget] !== true)
       ? step.target
       : undefined;

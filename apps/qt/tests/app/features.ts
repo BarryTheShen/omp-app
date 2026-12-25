@@ -176,7 +176,7 @@ const dashboardPart = (title: string, words: RegExp): Feature =>
     DASHBOARD_AREA,
     words,
     (app) => app.key("ctrl+shift+d"),
-    (app) => app.key("ctrl+shift+w"),
+    (app) => app.key("alt+Left"),
   );
 const DASHBOARD: readonly Feature[] = [
   dashboardPart("Overview", /Spent in 24 hours[\s\S]*Chats running/),
@@ -213,7 +213,7 @@ const DASHBOARD: readonly Feature[] = [
         return shown.split("\n").length > 10 && !/Spent in 7 days/.test(shown) && words.test(shown);
       },
       back: async ({ app }) => {
-        app.key("ctrl+shift+w");
+        app.key("alt+Left");
         await app.gone(DASHBOARD_AREA);
       },
     }),
@@ -343,14 +343,11 @@ const withPicture: Omit<Sent, "name"> = {
   act: async ({ app }, text) => {
     app.key("ctrl+End");
     app.type(` ${text}`);
-    await until("the words in the box", async () =>
-      ((await boxOf(app)).text ?? "").includes(text),
-    );
+    await until("the words in the box", async () => ((await boxOf(app)).text ?? "").includes(text));
     app.key("Return");
   },
   reacts: async ({ app }, text) =>
-    (await boxOf(app)).text === "" &&
-    (await there(app, { kind: "Rich", text: new RegExp(text) })),
+    (await boxOf(app)).text === "" && (await there(app, { kind: "Rich", text: new RegExp(text) })),
   done: async ({ app }, text) => {
     const rows = (await app.all({ kind: "Rich", in: await front(app) })).map(
       (item) => item.text ?? "",

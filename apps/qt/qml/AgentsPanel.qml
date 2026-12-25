@@ -154,7 +154,7 @@ Item {
             // Its log, read by a session of its own: newest part first, followed while it runs.
             Session {
                 id: logSession
-                Component.onCompleted: logSession.startPane()
+                Component.onCompleted: logSession.startLog()
                 onStateChanged: log.follow()
             }
             function follow() {

@@ -102,13 +102,8 @@ pub mod qobject {
         #[qproperty(QString, transcript)]
         /// "none", "opening", "open" or "failed".
         #[qproperty(QString, chat_state, cxx_name = "chatState")]
-        /// A new chat was asked for (New chat, Ctrl+O): with no chat open, the pane shows the new chat's welcome and box;
-        /// else it is a blank window ("Start a new chat, or open one from the list.", the web's `BlankWindow`).
+        /// The chat shown is a new one (New chat, Ctrl+O).
         #[qproperty(bool, fresh)]
-        // The pane this session's chat shows in (`main.qml`, `PaneExtra.qml`): a new chat's text is kept under it.
-        #[qproperty(QString, home_pane, cxx_name = "homePane")]
-        // The pane whose new chat the window shows, while the layout keeps no chat for it (nothing was sent yet); else empty.
-        #[qproperty(QString, new_chat_in, cxx_name = "newChatIn")]
         /// What went wrong with the open chat (opening it, sending), in words for the person.
         #[qproperty(QString, chat_problem, cxx_name = "chatProblem")]
         /// omp works in the open chat.
@@ -179,7 +174,7 @@ pub mod qobject {
         #[qproperty(bool, reading_older, cxx_name = "readingOlder")]
         /// Whether this computer can serve the app itself (its server runs, or the omp-app command is here).
         #[qproperty(bool, local_available, cxx_name = "localAvailable")]
-        /// A window made beside the first: it begins with a workspace of its own, and what it had goes with it.
+        /// A window made beside the first: it begins with a new chat, and its places go with it.
         #[qproperty(bool, another)]
         /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`).
         #[qproperty(QString, pairing_requests, cxx_name = "pairingRequests")]
@@ -190,13 +185,9 @@ pub mod qobject {
         /// The attention inbox (JSON rows `{threadId, sessionFile, title, state, reason, at}`, `omp_core::inbox`): the
         /// chats waiting for you, then what runs settled with while you were elsewhere; empty before the first read.
         #[qproperty(QString, inbox)]
-        /// The window's panes (#14) as QML draws them: `{focused, panes: [{id, x, y, width, height, threadId,
-        /// sessionFile}]}` on a unit square, in reading order (`omp_core::panes`).
-        #[qproperty(QString, panes)]
-        /// How long unused workspaces stay open in hours; 0 means Never.
-        #[qproperty(u64, close_after, cxx_name = "closeAfter")]
-        /// The window's workspaces (#14 P5) for the tab strip: `[{id, active, firstThreadId}]`.
-        #[qproperty(QString, workspaces)]
+        /// What the window's middle shows (JSON `{kind, id, back, forward, panel}`: `chat` with its id, `new` or
+        /// `dashboard`; whether there is a step back and one forward; the side panel beside it).
+        #[qproperty(QString, place)]
         /// The computers this server lists for agent access (JSON, `A0.deviceAccess`' `machines`), and why they could
         /// not be read.
         #[qproperty(QString, machines)]
@@ -246,11 +237,11 @@ pub mod qobject {
         #[qinvokable]
         fn start(self: Pin<&mut Session>);
 
-        /// A pane's own session (#14): reads the keyring and connects for one chat only: none of the window's lists,
-        /// Workbench, devices or update checks, which the window's first session follows. Never shows pairing.
+        /// A session that follows an agent's log only (`followAgent`): none of the window's lists, chats, Workbench,
+        /// devices or update checks. Never shows pairing.
         #[qinvokable]
-        #[cxx_name = "startPane"]
-        fn start_pane(self: Pin<&mut Session>);
+        #[cxx_name = "startLog"]
+        fn start_log(self: Pin<&mut Session>);
 
         /// Pairs with the server at `address` with a one-time `code`.
         #[qinvokable]
@@ -313,32 +304,28 @@ pub mod qobject {
         #[cxx_name = "openChat"]
         fn open_chat(self: Pin<&mut Session>, id: &QString, session_file: &QString);
 
-        /// Brings the window that shows a chat to the front with its workspace (one window shows each chat, as the
-        /// web's); false when no window shows it.
-        #[qinvokable]
-        #[cxx_name = "frontShownChat"]
-        fn front_shown_chat(self: Pin<&mut Session>, id: &QString) -> bool;
-
-        /// A chat in a workspace of its own, right after the shown one: in front as a preview, in place of the preview open,
-        /// or `behind` it. Behind, one a window shows already stays where it is.
-        #[qinvokable]
-        #[cxx_name = "openInWorkspace"]
-        fn open_in_workspace(self: Pin<&mut Session>, id: &QString, session_file: &QString, behind: bool);
-
-        /// The shown workspace is used from now on, no preview: the next chat opened does not take its place.
-        #[qinvokable]
-        #[cxx_name = "keepWorkspace"]
-        fn keep_workspace(self: Pin<&mut Session>);
-
         /// Shows an empty chat: the next message starts a new one in the chosen folder.
         #[qinvokable]
         #[cxx_name = "newChat"]
         fn new_chat(self: Pin<&mut Session>);
 
-        /// Shows no chat: a blank window, until New chat or a chat from the list.
+        /// Shows the dashboard; the chat stays open under it.
         #[qinvokable]
-        #[cxx_name = "blankChat"]
-        fn blank_chat(self: Pin<&mut Session>);
+        #[cxx_name = "openDashboard"]
+        fn open_dashboard(self: Pin<&mut Session>);
+
+        /// The place before this one, or the one gone back from, as a browser's.
+        #[qinvokable]
+        #[cxx_name = "goBack"]
+        fn go_back(self: Pin<&mut Session>);
+        #[qinvokable]
+        #[cxx_name = "goForward"]
+        fn go_forward(self: Pin<&mut Session>);
+
+        /// Shows the place the window was at with this server.
+        #[qinvokable]
+        #[cxx_name = "restorePlace"]
+        fn restore_place(self: Pin<&mut Session>);
 
         /// Sends a message to the open chat (a new chat when none is open); while omp works it steers the reply, or
         /// with `follow_up` waits behind it (Ctrl+Enter).
@@ -613,11 +600,6 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "listSaid"]
         fn list_said(self: Pin<&mut Session>, text: QString, problem: bool);
-
-        /// A chat was deleted: a window that shows it moves on to a new chat.
-        #[qsignal]
-        #[cxx_name = "chatDeleted"]
-        fn chat_deleted(self: Pin<&mut Session>, id: QString);
 
         /// Opens a file of a chat's folder in the viewer (`viewedFile`), read over the app's connection.
         #[qinvokable]
@@ -1399,12 +1381,6 @@ pub mod qobject {
         #[cxx_name = "postFailed"]
         fn post_failed(self: Pin<&mut Session>, from: QString, words: QString, why: QString, pictures: QString);
 
-        /// A window shows `chat`: its open threads are kept for the Workbench, as this computer has them at once and, with
-        /// `read` (the chat is open), as the server has them.
-        #[qinvokable]
-        #[cxx_name = "keepThreads"]
-        fn keep_threads(self: &Session, chat: &QString, read: bool);
-
         /// A view shows closed threads (the Closed tab, a search): the list is read whole, once, and kept whole; until
         /// then it is the start list, with closed threads of long ago only by id.
         #[qinvokable]
@@ -1462,95 +1438,10 @@ pub mod qobject {
         #[qinvokable]
         fn notify(self: Pin<&mut Session>, summary: &QString, body: &QString);
 
-        /// The side panel shown in a workspace (its name on the rail), or "" once it is put away.
+        /// The side panel shown (its name on the rail), or "" once it is put away.
         #[qinvokable]
         #[cxx_name = "keepPanel"]
-        fn keep_panel(self: Pin<&mut Session>, id: &QString, panel: &QString);
-
-        // Panes (#14): the window's layout, kept on this computer; each op publishes `panes`.
-        /// Reads the kept layout (a blank pane when none).
-        #[qinvokable]
-        #[cxx_name = "restorePanes"]
-        fn restore_panes(self: Pin<&mut Session>);
-        /// Splits the focused pane: "right" or "down"; the new pane is blank and focused.
-        #[qinvokable]
-        #[cxx_name = "splitPane"]
-        fn split_pane(self: Pin<&mut Session>, direction: &QString);
-        /// Closes a pane; its neighbour takes the room (the last one turns blank).
-        #[qinvokable]
-        #[cxx_name = "closePane"]
-        fn close_pane(self: Pin<&mut Session>, id: &QString);
-        #[qinvokable]
-        #[cxx_name = "focusPane"]
-        fn focus_pane(self: Pin<&mut Session>, id: &QString);
-        /// Focuses the pane that way: "left", "right", "up" or "down".
-        #[qinvokable]
-        #[cxx_name = "focusPaneToward"]
-        fn focus_pane_toward(self: Pin<&mut Session>, direction: &QString);
-        #[qinvokable]
-        #[cxx_name = "cyclePane"]
-        fn cycle_pane(self: Pin<&mut Session>, step: i32);
-        /// Makes the focused pane narrower, wider, shorter or taller ("left", "right", "up", "down").
-        #[qinvokable]
-        #[cxx_name = "resizePane"]
-        fn resize_pane(self: Pin<&mut Session>, direction: &QString);
-        #[qinvokable]
-        #[cxx_name = "equalizePanes"]
-        fn equalize_panes(self: Pin<&mut Session>);
-        #[qinvokable]
-        #[cxx_name = "swapPane"]
-        fn swap_pane(self: Pin<&mut Session>);
-        /// Workspaces (#14 P5): a new blank one after the active one, close (the web's rules), go to, step, reopen.
-        #[qinvokable]
-        #[cxx_name = "newWorkspace"]
-        fn new_workspace(self: Pin<&mut Session>);
-        /// Pins a workspace (it never closes by itself, #14 idle close) or unpins it.
-        #[qinvokable]
-        #[cxx_name = "pinWorkspace"]
-        fn pin_workspace(self: Pin<&mut Session>, id: &QString, pinned: bool);
-        #[qinvokable]
-        #[cxx_name = "closeWorkspace"]
-        fn close_workspace(self: Pin<&mut Session>, id: &QString);
-        #[qinvokable]
-        #[cxx_name = "activateWorkspace"]
-        fn activate_workspace(self: Pin<&mut Session>, id: &QString);
-        #[qinvokable]
-        #[cxx_name = "stepWorkspace"]
-        fn step_workspace(self: Pin<&mut Session>, step: i32);
-        /// The dashboard (Ctrl+Shift+D, the rail's gauge): the workspace that shows it comes to the front with its pane
-        /// focused, else a workspace named Dashboard opens with it in its one window (the web's `dashboard()`).
-        #[qinvokable]
-        #[cxx_name = "openDashboard"]
-        fn open_dashboard(self: Pin<&mut Session>);
-        /// Moves the shown workspace one place left (`step` < 0) or right in the list (Ctrl+Shift+, and .).
-        #[qinvokable]
-        #[cxx_name = "moveWorkspace"]
-        fn move_workspace(self: Pin<&mut Session>, step: i32);
-        /// Names a workspace; an empty name gives it back its first chat's title.
-        #[qinvokable]
-        #[cxx_name = "renameWorkspace"]
-        fn rename_workspace(self: Pin<&mut Session>, id: &QString, title: &QString);
-        #[qinvokable]
-        #[cxx_name = "reopenWorkspace"]
-        fn reopen_workspace(self: Pin<&mut Session>);
-        /// A divider between panes dragged (#14): the split's path (JSON list of child indexes), the boundary after child
-        /// `index`, and where it goes (0 to 1 across the window's panes, along the split's axis).
-        #[qinvokable]
-        #[cxx_name = "dragPaneDivider"]
-        fn drag_pane_divider(self: Pin<&mut Session>, path: &QString, index: i32, to: f64);
-        /// The file viewer's Open as tab (#14 P6): a new pane beside the focused one shows the file.
-        #[qinvokable]
-        #[cxx_name = "openFileBeside"]
-        fn open_file_beside(self: Pin<&mut Session>, folder: &QString, path: &QString);
-
-        /// Keeps the close-after choice on this computer; 0 means Never.
-        #[qinvokable]
-        #[cxx_name = "chooseCloseAfter"]
-        fn choose_close_after(self: Pin<&mut Session>, hours: u64);
-        /// The chat a pane shows (empty thread id for none).
-        #[qinvokable]
-        #[cxx_name = "setPaneChat"]
-        fn set_pane_chat(self: Pin<&mut Session>, id: &QString, thread_id: &QString, session_file: &QString);
+        fn keep_panel(self: Pin<&mut Session>, panel: &QString);
 
         /// The inbox's Clear: every settled row goes; the chats waiting for you stay.
         #[qinvokable]
@@ -1835,6 +1726,9 @@ mod attachments;
 
 #[path = "drafts.rs"]
 mod drafts;
+
+#[path = "place.rs"]
+mod place;
 
 /// What `main` hands the window: the socket later launches reach this app on, and the first launch's link.
 static LAUNCH: Mutex<Option<(Option<std::os::unix::net::UnixListener>, Option<String>)>> = Mutex::new(None);
@@ -2127,14 +2021,10 @@ struct Shared {
     running: Mutex<Option<Vec<Running>>>,
     /// The window is in front: the open chat's outcomes are seen, not put in the inbox.
     window_active: AtomicBool,
-    /// A pane's session (#14): it follows its chat only; the window's first session follows the rest.
-    pane_only: AtomicBool,
+    /// It follows an agent's log only (`Session::start_log`).
+    log_only: AtomicBool,
     /// The subagent log this session shows, if it is the Agent Hub's.
     agent_log: Mutex<Option<AgentLog>>,
-    /// The window's workspaces, each with its panes (#14).
-    tabs: Mutex<omp_core::tabs::WorkspaceTabs>,
-    /// Close-after hours, 0 for Never.
-    close_after: AtomicU64,
     /// The cards of replies on screen, each running its program (`omp_core::cards`), by the id `cardStart` gave.
     cards: Mutex<HashMap<String, omp_core::cards::Card>>,
     next_card: AtomicU64,
@@ -2734,10 +2624,6 @@ struct Message {
 static UNSENT: LazyLock<unsent::Messages> =
     LazyLock::new(|| unsent::Messages::kept_in(omp_core::kept::state_file(unsent::FILE)));
 
-/// The window (its pane) each new chat was written in, by the chat's name until it has an id: one left before that is
-/// that window's chat once it has (`send_apart`). The window left stood empty, and the chat was in the list only (Dec 23).
-static WRITTEN_IN: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
-
 /// Keeps what is on its way now, beside whatever asked for it: the disk may take a while.
 fn keep_unsent() {
     runtime().spawn_blocking(|| UNSENT.save());
@@ -2874,7 +2760,7 @@ struct WantedBack {
     chats: Arc<AtomicU64>,
 }
 
-/// Each window's session, and each pane's, for as long as it is there: what comes back to a chat's box goes to the one
+/// Each window's session, for as long as it is there: what comes back to a chat's box goes to the one
 /// that shows the chat.
 static SESSIONS: Mutex<Vec<(Qt, Weak<Shared>)>> = Mutex::new(Vec::new());
 
@@ -3101,10 +2987,10 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
     let mut thread_id = messages[0].thread_id().unwrap_or_default().to_owned();
     let mut file = shared.list.lock().unwrap().chat_file(&thread_id).map(str::to_owned);
     let mut held = ChatState::new(now);
-    // Opened here, it is let go here. One this window shows opens by itself.
+    // Opened here, it is let go here. One this window shows opens by itself, unless the server has it no more.
     let mut opened = false;
     let mut failure = None;
-    if thread_id.is_empty() || !shows(&thread_id) {
+    if thread_id.is_empty() || !shows(&thread_id) || messages[0].starts {
         let known = if thread_id.is_empty() {
             None
         } else {
@@ -3133,10 +3019,7 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
                 opened = true;
                 thread_id = followed.thread_id;
                 file = followed.session_file.or(file);
-                if let Some(pane) = WRITTEN_IN.lock().unwrap().remove(&messages[0].chat) {
-                    let chat = omp_core::panes::PaneChat { thread_id: thread_id.clone(), session_file: file.clone() };
-                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.give_pane_chat(&pane, chat));
-                }
+                place::new_chat_has_id(&messages[0], &thread_id, file.as_deref());
                 UNSENT.named(&messages[0].chat, &thread_id);
                 // Kept under its id before anything is sent: the app closed meanwhile sent it into another new chat at its
                 // next start.
@@ -3657,8 +3540,6 @@ pub struct SessionRust {
     omp_queue: Value,
     chat_state: QString,
     fresh: bool,
-    home_pane: QString,
-    new_chat_in: QString,
     chat_problem: QString,
     working: bool,
     has_older: bool,
@@ -3695,8 +3576,7 @@ pub struct SessionRust {
     ask_digits: QString,
     access_tray: QString,
     inbox: QString,
-    panes: QString,
-    workspaces: QString,
+    place: QString,
     machines: QString,
     machines_problem: QString,
     look: QString,
@@ -3757,10 +3637,10 @@ pub struct SessionRust {
     /// The job whose output is being read: the panel asks every second, and on a slow link the reads piled up.
     job_asked: Arc<Mutex<Option<String>>>,
     shared: Arc<Shared>,
-    close_after: u64,
+    stand: place::Stand,
 }
 impl SessionRust {
-    /// Lets the server go for good, as the window or the pane closes: its chat, its link and all that follows over it. Each
+    /// Lets the server go for good, as the window closes: its chat, its link and all that follows over it. Each
     /// one that closed went on with them, so the app kept a link more for every window ever opened (Dec 23).
     fn let_go(&self) {
         let shared = Arc::clone(&self.shared);
@@ -4101,6 +3981,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                     }
                     session.as_mut().set_chat_id(QString::from(id.as_str()));
                     session.as_mut().keep_draft_for(&id);
+                    session.as_mut().chat_has_rows();
                 }
                 ChatChange::Folder(folder) => session.as_mut().set_chat_folder(QString::from(folder.as_str())),
                 ChatChange::State(state) => session.as_mut().set_chat_state(QString::from(state)),
@@ -4309,12 +4190,7 @@ async fn keep_current(
     mut news: tokio::sync::mpsc::UnboundedReceiver<FileNews>,
 ) {
     let Some(dir) = kept::state_file(kept::CHATS) else { return };
-    let on_screen = |id: &str| {
-        shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == id) || {
-            let layout = active_layout(&shared.tabs.lock().unwrap());
-            layout.panes().iter().any(|pane| layout.chat_of(pane).is_some_and(|chat| chat.thread_id == id))
-        }
-    };
+    let on_screen = |id: &str| shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == id);
     let mut grown: HashMap<String, current::Chat> = HashMap::new();
     let mut grown_at = std::time::Instant::now();
     let mut listed_at = std::time::Instant::now() + LISTED_AFTER;
@@ -4512,7 +4388,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             return;
         }
         apply(&qt, &generation, mine, vec![Change::State("connecting")]);
-        if !shared.pane_only.load(Ordering::SeqCst) {
+        if !shared.log_only.load(Ordering::SeqCst) {
             recorder::noted("link connecting");
         }
         let mut tried = std::time::Instant::now();
@@ -4546,9 +4422,8 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
         shared.linked.send_modify(|links| *links += 1);
         runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        // A pane's session follows its chat only; the window's first session follows the rest (#14).
-        let pane_only = shared.pane_only.load(Ordering::SeqCst);
-        if !pane_only {
+        let log_only = shared.log_only.load(Ordering::SeqCst);
+        if !log_only {
             recorder::noted("link open");
             runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
@@ -4570,7 +4445,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         let known = started.then(|| before.clone());
         // The chat list is read beside it, for the folder it will most likely be.
         let (settled, settles) = tokio::sync::oneshot::channel();
-        if !pane_only {
+        if !log_only {
             runtime().spawn(follow_chat_list(
                 qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
                 likely_folder(known.clone(), last_launch.as_deref()), settles,
@@ -4600,7 +4475,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
         }
         changes.push(Change::State("connected"));
-        if !pane_only {
+        if !log_only {
             let from_start = |at: std::time::Instant| at.saturating_duration_since(*crate::applog::STARTED).as_millis() as u64;
             // `begun`: when this link was, so that what the app takes itself is told from the line.
             let fields = json!({ "ms": from_start(std::time::Instant::now()), "begun": from_start(tried) });
@@ -4610,7 +4485,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
         }
         apply(&qt, &generation, mine, changes);
-        if !pane_only {
+        if !log_only {
             runtime().spawn(send_left(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         }
         if started {
@@ -4712,7 +4587,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
             Some(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
             Some(why) => {
-                if !pane_only {
+                if !log_only {
                     recorder::noted("link lost");
                     let quiet_ms = unanswered.load(Ordering::SeqCst);
                     lost = Some(LostLink {
@@ -4909,7 +4784,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             .or_else(|| Some(shared.folder_of(id)))
     }).unwrap_or_else(|| shared.folder.borrow().clone());
     let open_folder = folder.clone();
-    // A chat named without its file (a pane, a link, the dashboard) takes the list's: with it, the newest window is read
+    // A chat named without its file (a link, the dashboard) takes the list's: with it, the newest window is read
     // while the open runs, not after it (one more round trip, half a second from China: the owner's 0.2.88 log).
     let existing = existing.map(|(id, file)| {
         let file = file.or_else(|| shared.list.lock().unwrap().chat_file(&id).map(str::to_owned));
@@ -4978,6 +4853,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // server's window replaces it when it comes.
         let kept_chats = omp_core::kept::state_file(omp_core::kept::CHATS);
         let mut from_kept = false;
+        // Its open threads too, for the Workbench.
+        if let Some((id, _)) = &existing {
+            load_threads(&shared, id);
+        }
         if let (Some((id, _)), Some(dir)) = (&existing, &kept_chats) {
             if let Some((entries, has_older)) = omp_core::kept::kept_chat(dir, id) {
                 from_kept = true;
@@ -5141,7 +5020,6 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         UNSENT.named(&name, &thread_id);
         // As in `send_apart`.
         keep_unsent();
-        WRITTEN_IN.lock().unwrap().remove(&name);
         // The window's rows show as soon as it is read, while the rest of the chat (its dialogs, omp's state, the side
         // panels, the model) is asked for: on a link of half a second each way the rows waited behind five more answers,
         // about 3.5 s (the owner's 0.2.88 log, Dec 20).
@@ -5306,10 +5184,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         {
             let (shared, connection, thread_id) = (Arc::clone(&shared), Arc::clone(&connection), thread_id.clone());
             runtime().spawn(async move {
-                // A window beside the first shows them in the first one's Workbench (`keepThreads`).
-                if !shared.pane_only.load(Ordering::SeqCst) {
-                    preload_threads(Arc::clone(&shared), Arc::clone(&connection), thread_id.clone()).await;
-                }
+                preload_threads(Arc::clone(&shared), Arc::clone(&connection), thread_id.clone()).await;
                 preload_menu(&shared, &connection, &thread_id).await;
             });
         }
@@ -6024,6 +5899,9 @@ impl qobject::Session {
     }
 
     pub fn start(mut self: Pin<&mut Self>) {
+        if *self.another() {
+            self.as_mut().stands_beside();
+        }
         self.as_mut().set_state(QString::from("starting"));
         self.as_mut().set_app_version(QString::from(VERSION));
         self.as_mut().set_chat_state(QString::from("none"));
@@ -6056,60 +5934,7 @@ impl qobject::Session {
                 });
             }
         }
-        let close_after = omp_core::kept::state_file(omp_core::kept::CLOSE_AFTER)
-            .map(|path| omp_core::kept::close_after(&path))
-            .unwrap_or(Some(12))
-            .unwrap_or(0);
         let (shared, chats) = self.handles();
-        shared.close_after.store(close_after, Ordering::SeqCst);
-        self.as_mut().set_close_after(close_after);
-        let timer_qt = self.qt_thread();
-        let timer_shared = Arc::clone(&shared);
-        runtime().spawn(async move {
-            let mut tick = tokio::time::interval_at(
-                tokio::time::Instant::now() + Duration::from_secs(60),
-                Duration::from_secs(60),
-            );
-            loop {
-                tick.tick().await;
-                let hours = timer_shared.close_after.load(Ordering::SeqCst);
-                if hours == 0 {
-                    continue;
-                }
-                let ids = {
-                    let tabs = timer_shared.tabs.lock().unwrap();
-                    let running = timer_shared.running.lock().unwrap();
-                    let busy = |id: &str| {
-                        tabs.tabs
-                            .iter()
-                            .find(|tab| tab.id == id)
-                            .and_then(|tab| tab.layout.as_ref())
-                            .is_some_and(|layout| {
-                                layout.panes().iter().filter_map(|pane| layout.chat_of(pane)).any(|chat| {
-                                    running.as_deref().is_some_and(|runs| {
-                                        runs.iter().any(|run| {
-                                            run.chat.thread_id == chat.thread_id
-                                                && (run.state == "working" || run.state == "waiting")
-                                        })
-                                    })
-                                })
-                            })
-                    };
-                    tabs.idle(now().max(0) as u64, hours.saturating_mul(3_600_000), busy)
-                };
-                if !ids.is_empty()
-                    && timer_qt
-                        .on_window(move |mut session: Pin<&mut qobject::Session>| {
-                            session.as_mut().change_workspaces(|tabs| {
-                                ids.iter().fold(tabs.clone(), |next, id| next.close(id, None))
-                            });
-                        })
-                        .is_err()
-                {
-                    break;
-                }
-            }
-        });
         let relay_qt = self.qt_thread();
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
@@ -6141,15 +5966,14 @@ impl qobject::Session {
         });
     }
 
-    pub fn start_pane(mut self: Pin<&mut Self>) {
+    pub fn start_log(mut self: Pin<&mut Self>) {
         self.as_mut().set_state(QString::from("starting"));
         self.as_mut().set_app_version(QString::from(VERSION));
         self.as_mut().set_chat_state(QString::from("none"));
         self.as_mut().rust_mut().rows = "[]".to_owned();
         self.as_mut().show_rows();
         let (shared, chats) = self.handles();
-        shared.pane_only.store(true, Ordering::SeqCst);
-        SESSIONS.lock().unwrap().push((self.qt_thread(), Arc::downgrade(&shared)));
+        shared.log_only.store(true, Ordering::SeqCst);
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
             match saved_server(&shared, || ()).await {
@@ -6284,8 +6108,7 @@ impl qobject::Session {
             chat.task.abort();
         }
         recorder::place("");
-        self.as_mut().set_fresh(false);
-        self.as_mut().set_new_chat_in(QString::default());
+        self.as_mut().leave_place();
         self.as_mut().set_chat_id(QString::default());
         self.as_mut().set_chat_folder(QString::default());
         self.as_mut().rust_mut().rows = "[]".to_owned();
@@ -6457,8 +6280,7 @@ impl qobject::Session {
             chat.task.abort();
         }
         recorder::place("");
-        self.as_mut().set_fresh(false);
-        self.as_mut().set_new_chat_in(QString::default());
+        self.as_mut().leave_place();
         self.as_mut().set_chat_id(QString::default());
         self.as_mut().set_chat_folder(QString::default());
         self.as_mut().rust_mut().rows = "[]".to_owned();
@@ -6486,32 +6308,20 @@ impl qobject::Session {
         });
     }
 
-    pub fn open_chat(mut self: Pin<&mut Self>, id: &QString, session_file: &QString) {
-        let id = id.to_string();
-        if id.is_empty() {
-            return;
-        }
-        let file = session_file.to_string();
-        // The dashboard takes the first window's place, so the window's own chat would open hidden under it and the list,
-        // the palette and the dashboard's own links did nothing (the owner, round 28): the chat opens where a window shows
-        // it, or in a workspace of its own, whose first window then opens it here.
-        if self.rust().shared.tabs.lock().unwrap().dashboard_in_front() {
-            let chat = omp_core::panes::PaneChat { thread_id: id, session_file: (!file.is_empty()).then_some(file) };
-            self.change_workspaces(|tabs| tabs.show_chat(chat));
-            return;
-        }
+    /// Opens a chat of the list in the window, by its file when that is known.
+    fn follow_saved(mut self: Pin<&mut Self>, id: &str, file: &str) {
         let another = self.rust().shared.chat.lock().unwrap().as_ref().is_none_or(|chat| chat.thread_id != id);
         if another {
             let left = self.box_key();
             self.as_mut().leave_attachments(left);
         }
         recorder::noted("opens chat");
-        recorder::place(&id);
+        recorder::place(id);
+        self.as_mut().chat_opens(id, file);
         self.as_mut().set_fresh(false);
-        self.as_mut().set_new_chat_in(QString::default());
-        self.as_mut().set_chat_id(QString::from(id.as_str()));
+        self.as_mut().set_chat_id(QString::from(id));
         if another {
-            self.as_mut().take_attachments(&id);
+            self.as_mut().take_attachments(id);
         }
         self.as_mut().rust_mut().rows = "[]".to_owned();
         self.as_mut().show_rows();
@@ -6523,55 +6333,22 @@ impl qobject::Session {
         self.as_mut().clear_inchat();
         self.as_mut().clear_details();
         self.as_mut().clear_controls();
-        self.as_mut().show_kept_model_line(&id);
+        self.as_mut().show_kept_model_line(id);
         let (shared, chats) = self.handles();
-        follow_chat(self.qt_thread(), shared, chats, Opened::Saved(id.clone(), (!file.is_empty()).then_some(file)));
+        follow_chat(self.qt_thread(), shared, chats, Opened::Saved(id.to_owned(), (!file.is_empty()).then(|| file.to_owned())));
         self.as_mut().chat_switched();
-        self.as_mut().switch_draft(Some(&id));
+        self.as_mut().switch_draft(Some(id));
         self.as_mut().inbox_seen();
     }
 
-    pub fn front_shown_chat(self: Pin<&mut Self>, id: &QString) -> bool {
-        let id = id.to_string();
-        if self.rust().shared.tabs.lock().unwrap().shown_at(&id).is_none() {
-            return false;
-        }
-        self.change_workspaces(|tabs| tabs.show_chat(omp_core::panes::PaneChat { thread_id: id, session_file: None }));
-        true
-    }
-
-    pub fn open_in_workspace(self: Pin<&mut Self>, id: &QString, session_file: &QString, behind: bool) {
-        let file = session_file.to_string();
-        let chat = omp_core::panes::PaneChat { thread_id: id.to_string(), session_file: (!file.is_empty()).then_some(file) };
-        self.change_workspaces(|tabs| {
-            if !behind {
-                tabs.open_preview(chat)
-            } else if tabs.shown_at(&chat.thread_id).is_some() {
-                tabs.clone()
-            } else {
-                tabs.open_behind(chat)
-            }
-        });
-    }
-
-    pub fn keep_workspace(self: Pin<&mut Self>) {
-        let preview = {
-            let tabs = self.rust().shared.tabs.lock().unwrap();
-            tabs.preview().is_some_and(|tab| tab.id == tabs.active)
-        };
-        if preview {
-            self.change_workspaces(|tabs| tabs.keep(&tabs.active));
-        }
-    }
-
     /// Try again: the saved chat opens again; a new chat whose omp could not start (it has no id yet) starts again, with
-    /// what its box holds. It opened an empty id before, which the server refuses ("Too small … at threadId"), so the pane
+    /// what its box holds. It opened an empty id before, which the server refuses ("Too small … at threadId"), so it
     /// stayed failed (round 16).
     pub fn reopen(self: Pin<&mut Self>) {
         let open = self.rust().shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
         match open {
             Some((id, file)) if !id.is_empty() => {
-                self.open_chat(&QString::from(id.as_str()), &QString::from(file.unwrap_or_default().as_str()))
+                self.follow_saved(&id, &file.unwrap_or_default())
             }
             _ => {
                 let (shared, chats) = self.handles();
@@ -6580,39 +6357,13 @@ impl qobject::Session {
         }
     }
 
-    pub fn blank_chat(mut self: Pin<&mut Self>) {
-        self.as_mut().set_fresh(false);
-        self.as_mut().set_new_chat_in(QString::default());
-        self.as_mut().clear_window();
-        // The chat it showed is let go; none takes its place (a window split off made a chat of its own on the server).
-        let (shared, chats) = self.handles();
-        chats.fetch_add(1, Ordering::SeqCst);
-        let previous = shared.chat.lock().unwrap().take();
-        if let Some(previous) = previous {
-            leave_messages(&shared, &previous);
-            // A new one whose open is under way ends by itself, once it has an id to close.
-            if !previous.thread_id.is_empty() {
-                previous.task.abort();
-                if let Some(connection) = shared.connection() {
-                    runtime().spawn(async move { follow::close(&connection, &previous.thread_id).await });
-                }
-            }
-        }
-        // What waited in the chat left is not this one's.
-        self.as_mut().show_rows();
-        self.as_mut().show_queue();
-        self.as_mut().chat_switched();
-        self.as_mut().switch_draft(None);
-    }
-
     /// A new chat, open at once as the web app's New chat is (omp starts, so its model can be picked before the first
     /// message), in the chosen folder.
-    pub fn new_chat(mut self: Pin<&mut Self>) {
+    fn start_new_chat(mut self: Pin<&mut Self>) {
+        self.as_mut().new_chat_opens();
         self.as_mut().set_fresh(true);
-        // Before the chat's id goes: the window's layout looks at it as that changes (`sync` in `main.qml`).
-        let pane = self.home_pane().clone();
-        self.as_mut().set_new_chat_in(pane);
         self.as_mut().clear_window();
+        self.as_mut().take_begun();
         let key = self.box_key();
         self.as_mut().take_attachments(&key);
         self.as_mut().show_kept_model_line(kept::NEW_CHAT);
@@ -6769,7 +6520,7 @@ impl qobject::Session {
             send_id: send_id.clone(),
             server: self.server().to_string(),
             chat: chat.clone(),
-            starts: thread_id.is_empty(),
+            starts: thread_id.is_empty() || self.rust().is_new_chat(),
             folder: shared.folder.borrow().clone(),
             text: text.clone(),
             images: images.clone(),
@@ -6778,7 +6529,7 @@ impl qobject::Session {
         });
         keep_unsent();
         if thread_id.is_empty() {
-            WRITTEN_IN.lock().unwrap().insert(chat.clone(), self.home_pane().to_string());
+            self.as_mut().new_chat_goes(&chat);
         }
         self.as_mut().show_rows();
         self.as_mut().show_queue();
@@ -6798,14 +6549,15 @@ impl qobject::Session {
     }
 
     /// The open chat's rows as the list draws them, with the messages on their way into it.
-    fn show_rows(self: Pin<&mut Self>) {
+    fn show_rows(mut self: Pin<&mut Self>) {
         let chat = self.chat_id().to_string();
         let shown = {
             let rust = self.rust();
             let sending = rust.shared.sending.lock().unwrap();
             omp_core::sending::with_rows(&rust.rows, sending.iter().filter(|sending| sending.thread_id == chat))
         };
-        self.set_transcript(QString::from(shown.as_str()));
+        self.as_mut().set_transcript(QString::from(shown.as_str()));
+        self.chat_has_rows();
     }
 
     pub fn load_older(self: Pin<&mut Self>) {
@@ -7150,6 +6902,7 @@ impl qobject::Session {
             keep_rows(shared);
         };
         draw(&qt, &shared, &generation);
+        place::chat_goes(&id);
         runtime().spawn(async move {
             let sending = async {
                 let Some((file, folder)) =
@@ -7172,8 +6925,7 @@ impl qobject::Session {
                     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.list_said(QString::from(text.as_str()), true));
                     return;
                 }
-                let deleted = id.clone();
-                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.chat_deleted(QString::from(deleted.as_str())));
+                place::chat_is_gone(&id);
                 // A list read while it was still there may be on its way: the row stays away until one read after it is in.
                 if let Some(connection) = shared.connection() {
                     let folder = shared.folder.borrow().clone();
@@ -8887,7 +8639,7 @@ impl qobject::Session {
             self.as_mut().set_question_types(QString::from(types.to_string().as_str()));
             shared.workbench.lock().unwrap().types = types;
         }
-        if shared.pane_only.load(Ordering::SeqCst) {
+        if shared.log_only.load(Ordering::SeqCst) {
             return;
         }
         let threads = list_shown(&shared);
@@ -9507,238 +9259,6 @@ impl qobject::Session {
         });
     }
 
-    // Panes (#14): the active workspace's layout, changed and kept with the workspaces, both published.
-    fn change_panes(self: Pin<&mut Self>, change: impl FnOnce(&omp_core::panes::Layout) -> omp_core::panes::Layout) {
-        self.change_workspaces(|tabs| {
-            let active = tabs.active.clone();
-            let layout = active_layout(tabs);
-            tabs.save_layout(&active, change(&layout))
-        });
-    }
-
-    fn change_workspaces(mut self: Pin<&mut Self>, change: impl FnOnce(&omp_core::tabs::WorkspaceTabs) -> omp_core::tabs::WorkspaceTabs) {
-        let shared = self.handles().0;
-        let (server, another) = (self.server().to_string(), *self.another());
-        let (panes, strip) = {
-            let mut tabs = shared.tabs.lock().unwrap();
-            let before = tabs.active.clone();
-            *tabs = change(&tabs);
-            let now = now().max(0) as u64;
-            let mut front = vec![before, tabs.active.clone()];
-            front.sort();
-            front.dedup();
-            *tabs = tabs.touch(&front, now);
-            // A workspace without its own layout yet gets one now, so its pane ids stay.
-            let active = tabs.active.clone();
-            if tabs.tabs.iter().any(|tab| tab.id == active && tab.layout.is_none()) {
-                *tabs = tabs.save_layout(&active, omp_core::panes::Layout::blank());
-            }
-            if let Some(path) = omp_core::kept::state_file(&panes_file(&server)).filter(|_| !another) {
-                omp_core::kept::write(&path, &serde_json::from_str(&tabs.to_json()).unwrap_or(Value::Null));
-            }
-            let strip: Vec<Value> = tabs
-                .tabs
-                .iter()
-                .map(|tab| {
-                    let first = tab.layout.as_ref().and_then(|layout| {
-                        layout.panes().first().and_then(|id| layout.chat_of(id)).map(|chat| chat.thread_id)
-                    });
-                    json!({
-                        "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first, "pinned": tab.pinned,
-                        "title": tab.title, "firstTitle": tab.first_title, "preview": tab.preview, "panel": tab.panel,
-                        "dashboard": tab.layout.as_ref().is_some_and(|layout| layout.dashboard.is_some()),
-                    })
-                })
-                .collect();
-            (active_layout(&tabs).view().to_string(), Value::Array(strip).to_string())
-        };
-        self.as_mut().set_workspaces(QString::from(strip.as_str()));
-        self.as_mut().set_panes(QString::from(panes.as_str()));
-        if shared.window_active.load(Ordering::SeqCst) {
-            self.inbox_seen();
-        }
-    }
-
-    pub fn new_workspace(self: Pin<&mut Self>) {
-        self.change_workspaces(|tabs| {
-            let active = tabs.active.clone();
-            tabs.insert(omp_core::tabs::WorkspaceTab::blank(), &active, true)
-        });
-    }
-
-    pub fn pin_workspace(self: Pin<&mut Self>, id: &QString, pinned: bool) {
-        let id = id.to_string();
-        self.change_workspaces(|tabs| tabs.pin(&id, pinned));
-    }
-
-    pub fn close_workspace(self: Pin<&mut Self>, id: &QString) {
-        let id = id.to_string();
-        self.change_workspaces(|tabs| tabs.close(&id, None));
-    }
-
-    pub fn activate_workspace(self: Pin<&mut Self>, id: &QString) {
-        let id = id.to_string();
-        self.change_workspaces(|tabs| tabs.activate(&id));
-    }
-
-    pub fn step_workspace(self: Pin<&mut Self>, step: i32) {
-        self.change_workspaces(|tabs| tabs.step(if step < 0 { -1 } else { 1 }));
-    }
-
-    pub fn open_dashboard(self: Pin<&mut Self>) {
-        self.change_workspaces(|tabs| {
-            let showing = tabs.tabs.iter().find(|tab| tab.layout.as_ref().is_some_and(|layout| layout.dashboard.is_some()));
-            if let Some(tab) = showing {
-                let id = tab.id.clone();
-                let mut out = tabs.activate(&id);
-                if let Some(layout) = out.tabs.iter_mut().find(|tab| tab.id == id).and_then(|tab| tab.layout.as_mut()) {
-                    if let Some(pane) = layout.dashboard.clone() {
-                        layout.focused = pane;
-                    }
-                }
-                return out;
-            }
-            let mut tab = omp_core::tabs::WorkspaceTab::blank();
-            tab.title = Some("Dashboard".into());
-            tab.layout = Some(omp_core::panes::Layout::dashboard());
-            let active = tabs.active.clone();
-            tabs.insert(tab, &active, true)
-        });
-    }
-
-    pub fn move_workspace(self: Pin<&mut Self>, step: i32) {
-        self.change_workspaces(|tabs| tabs.move_active(if step < 0 { -1 } else { 1 }));
-    }
-
-    pub fn keep_panel(self: Pin<&mut Self>, id: &QString, panel: &QString) {
-        let (id, panel) = (id.to_string(), panel.to_string());
-        self.change_workspaces(|tabs| tabs.show_panel(&id, (!panel.is_empty()).then_some(&panel)));
-    }
-
-    pub fn rename_workspace(self: Pin<&mut Self>, id: &QString, title: &QString) {
-        let (id, title) = (id.to_string(), title.to_string());
-        self.change_workspaces(|tabs| tabs.rename(&id, &title));
-    }
-
-    pub fn reopen_workspace(self: Pin<&mut Self>) {
-        self.change_workspaces(omp_core::tabs::WorkspaceTabs::reopen);
-    }
-    pub fn choose_close_after(self: Pin<&mut Self>, hours: u64) {
-        let hours = if [1, 12, 24, 168].contains(&hours) { hours } else { 0 };
-        let shared = self.handles().0;
-        shared.close_after.store(hours, Ordering::SeqCst);
-        self.set_close_after(hours);
-        if let Some(path) = omp_core::kept::state_file(omp_core::kept::CLOSE_AFTER) {
-            omp_core::kept::keep_close_after(&path, (hours != 0).then_some(hours));
-        }
-    }
-
-    pub fn restore_panes(self: Pin<&mut Self>) {
-        // The server's own workspaces (each server's, as each server's page keeps its own in the web's window); a server
-        // with none kept yet takes the ones kept before workspaces were kept per server.
-        let server = self.server().to_string();
-        let own = omp_core::kept::state_file(&panes_file(&server)).filter(|path| omp_core::kept::holds(path));
-        let kept = own.or_else(|| omp_core::kept::state_file(PANES_FILE)).filter(|_| !*self.another()).map(|path| omp_core::kept::read(&path).to_string());
-        self.change_workspaces(|_| {
-            let mut tabs = omp_core::tabs::WorkspaceTabs::load(kept.as_deref().unwrap_or(""));
-            // Through `Layout::from_json`, so new panes take ids past the kept ones, a closed workspace's too.
-            for tab in tabs.tabs.iter_mut().chain(tabs.closed.iter_mut().map(|closed| &mut closed.tab)) {
-                tab.layout = tab.layout.as_ref().map(|layout| omp_core::panes::Layout::from_json(&layout.to_json()));
-            }
-            tabs
-        });
-    }
-
-    pub fn split_pane(self: Pin<&mut Self>, direction: &QString) {
-        let Some(direction) = pane_direction(&direction.to_string()) else { return };
-        self.change_panes(|layout| {
-            let focused = layout.focused.clone();
-            layout.split(&focused, direction).0
-        });
-    }
-
-    pub fn close_pane(self: Pin<&mut Self>, id: &QString) {
-        let id = id.to_string();
-        // A new chat that nothing was sent in is the window's own: the layout holds no chat for it.
-        let blank = !*self.fresh();
-        self.change_workspaces(|tabs| tabs.close_window(&id, blank));
-    }
-
-    pub fn focus_pane(self: Pin<&mut Self>, id: &QString) {
-        let id = id.to_string();
-        self.change_panes(|layout| layout.focus(&id));
-    }
-
-    pub fn focus_pane_toward(self: Pin<&mut Self>, direction: &QString) {
-        let Some(direction) = pane_direction(&direction.to_string()) else { return };
-        self.change_panes(|layout| layout.focus_toward(direction));
-    }
-
-    pub fn cycle_pane(self: Pin<&mut Self>, step: i32) {
-        self.change_panes(|layout| layout.cycle(if step < 0 { -1 } else { 1 }));
-    }
-
-    pub fn resize_pane(self: Pin<&mut Self>, direction: &QString) {
-        let Some(direction) = pane_direction(&direction.to_string()) else { return };
-        self.change_panes(|layout| {
-            let focused = layout.focused.clone();
-            layout.resize(&focused, direction, 0.05)
-        });
-    }
-
-    pub fn equalize_panes(self: Pin<&mut Self>) {
-        self.change_panes(omp_core::panes::Layout::equalize);
-    }
-
-    pub fn swap_pane(self: Pin<&mut Self>) {
-        self.change_panes(|layout| layout.swap_with_next().unwrap_or_else(|| layout.clone()));
-    }
-
-    pub fn drag_pane_divider(self: Pin<&mut Self>, path: &QString, index: i32, to: f64) {
-        let Ok(path) = serde_json::from_str::<Vec<usize>>(&path.to_string()) else { return };
-        let Ok(index) = usize::try_from(index) else { return };
-        self.change_panes(|layout| layout.drag(&path, index, to));
-    }
-
-    pub fn open_file_beside(self: Pin<&mut Self>, folder: &QString, path: &QString) {
-        let file = omp_core::panes::PaneFile { folder: folder.to_string(), path: path.to_string() };
-        self.change_panes(|layout| layout.open_file_beside(file).0);
-    }
-
-    pub fn set_pane_chat(self: Pin<&mut Self>, id: &QString, thread_id: &QString, session_file: &QString) {
-        let (id, thread_id, mut file) = (id.to_string(), thread_id.to_string(), session_file.to_string());
-        // The session that shows the chat, this one or a pane's own, names its file: kept with the pane, a start opens the
-        // chat by its file again (a chat found by its id alone can fail to open).
-        if file.is_empty() {
-            let sessions: Vec<_> = SESSIONS.lock().unwrap().iter().filter_map(|(_, shared)| shared.upgrade()).collect();
-            let open = sessions.iter().find_map(|shared| {
-                let chat = shared.chat.lock().unwrap();
-                chat.as_ref().filter(|chat| chat.thread_id == thread_id)?.session_file.clone()
-            });
-            if let Some(open) = open {
-                file = open;
-            }
-        }
-        // A chat kept ready (`provisional-…`) has no id of its own yet and is gone once the app lets it go: the pane
-        // stays blank until its first message gives it one (the web's chat list skips them the same way).
-        let chat = (!thread_id.is_empty() && !thread_id.starts_with("provisional-")).then(|| omp_core::panes::PaneChat {
-            thread_id,
-            session_file: (!file.is_empty()).then_some(file),
-        });
-        // Asked again until the chat's file is known: nothing new is not written down again.
-        if active_layout(&self.rust().shared.tabs.lock().unwrap()).chat_of(&id) == chat && chat.is_some() {
-            return;
-        }
-        self.change_panes(|layout| layout.set_chat(&id, chat));
-    }
-
-    /// A new chat left before it had an id is the chat of the window it was written in, unless that shows a new one again.
-    fn give_pane_chat(self: Pin<&mut Self>, pane: &str, chat: omp_core::panes::PaneChat) {
-        if self.new_chat_in().to_string() != pane {
-            self.change_workspaces(|tabs| tabs.give_chat(pane, chat));
-        }
-    }
-
     pub fn clear_inbox(mut self: Pin<&mut Self>) {
         let shared = self.handles().0;
         if shared.inbox.lock().unwrap().clear() {
@@ -9758,7 +9278,7 @@ impl qobject::Session {
     /// The chats in sight are seen: what they settled with leaves the inbox (a chat waiting for you stays until answered).
     fn inbox_seen(mut self: Pin<&mut Self>) {
         let shared = self.handles().0;
-        let sight = in_sight(&shared);
+        let sight = shared.chat_id();
         let rows = {
             let mut inbox = shared.inbox.lock().unwrap();
             if sight.iter().filter(|chat| inbox.seen(chat)).count() == 0 {
@@ -9887,19 +9407,6 @@ impl qobject::Session {
                 Err(error) => Change::AccessFailed(tag, error.to_string()),
             };
             apply(&qt, &generation, mine, vec![change]);
-        });
-    }
-
-    pub fn keep_threads(&self, chat: &QString, read: bool) {
-        let (shared, chat) = (Arc::clone(&self.rust().shared), chat.to_string());
-        if chat.is_empty() {
-            return;
-        }
-        runtime().spawn(async move {
-            load_threads(&shared, &chat);
-            if let Some(connection) = shared.connection().filter(|_| read) {
-                preload_threads(shared, connection, chat).await;
-            }
         });
     }
 
@@ -11324,57 +10831,10 @@ async fn follow_devices(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
     connection.unsubscribe(&format!("{DEVICES_PORT}/changed"));
 }
 
-/// Where the window's panes are kept (#14).
-const PANES_FILE: &str = "panes.json";
-
-/// The file a server's workspaces are kept in: `panes-<host and port>.json`, or `panes.json` before a server is known.
-fn panes_file(server: &str) -> String {
-    let host: String = server
-        .split("://")
-        .nth(1)
-        .unwrap_or("")
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
-        .collect();
-    if host.is_empty() { PANES_FILE.to_owned() } else { format!("panes-{host}.json") }
-}
-
-/// The active workspace's layout (a blank one when it has none yet).
-fn active_layout(tabs: &omp_core::tabs::WorkspaceTabs) -> omp_core::panes::Layout {
-    tabs.tabs
-        .iter()
-        .find(|tab| tab.id == tabs.active)
-        .and_then(|tab| tab.layout.clone())
-        .unwrap_or_default()
-}
-
-/// A pane direction as QML names it.
-fn pane_direction(name: &str) -> Option<omp_core::panes::Direction> {
-    use omp_core::panes::Direction;
-    match name {
-        "left" => Some(Direction::Left),
-        "right" => Some(Direction::Right),
-        "up" => Some(Direction::Up),
-        "down" => Some(Direction::Down),
-        _ => None,
-    }
-}
-
 /// The inbox as QML draws it, sent to the window.
 fn publish_inbox(qt: &Qt, shared: &Shared) {
     let rows = shared.inbox.lock().unwrap().to_json().to_string();
     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_inbox(QString::from(rows.as_str())));
-}
-
-/// The chats in front of the person: the window's own, and while the app is the one in use those of the windows beside
-/// it. A chat worked in there came to the bell at each finished turn, and stayed (Dec 23).
-fn in_sight(shared: &Shared) -> Vec<String> {
-    let mut chats: Vec<String> = shared.chat_id().into_iter().collect();
-    if shared.window_active.load(Ordering::SeqCst) {
-        let layout = active_layout(&shared.tabs.lock().unwrap());
-        chats.extend(layout.panes().iter().filter_map(|pane| layout.chat_of(pane)).map(|chat| chat.thread_id));
-    }
-    chats
 }
 
 /// Says that a control's change failed, in the words the web app's box uses.
@@ -11388,7 +10848,7 @@ fn could_not_change(why: impl std::fmt::Display) -> ChatChange {
 /// app starts tells the inbox who waits and notifies nothing.
 fn take_running(qt: &Qt, shared: &Arc<Shared>, connection: &Arc<Connection>, listed: &Value) {
     let after = inbox::running_of(listed);
-    let open = in_sight(shared);
+    let open: Vec<String> = shared.chat_id().into_iter().collect();
     let before = shared.running.lock().unwrap().replace(after.clone());
     let first = before.is_none();
     let changes = inbox::transitions(before.as_deref().unwrap_or(&[]), &after, &open);
@@ -11477,7 +10937,7 @@ async fn settled_notice(qt: Qt, folder: String, connection: Arc<Connection>, att
 async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     let Ok(mut events) = connection.subscribe(threads::CHANGED, None) else { return };
     // What an earlier run of the app still had on its way goes on: the server may have it already, and then takes it once.
-    if !shared.pane_only.load(Ordering::SeqCst) && !shared.outbox_read.swap(true, Ordering::SeqCst) {
+    if !shared.log_only.load(Ordering::SeqCst) && !shared.outbox_read.swap(true, Ordering::SeqCst) {
         let server = shared.server.lock().unwrap().clone();
         let here = |other: &str| other == server || (local::is_local_origin(other) && local::is_local_origin(&server));
         let (mut kept, late) = Outbox::resume(outbox::file(), here, now().max(0) as u64);

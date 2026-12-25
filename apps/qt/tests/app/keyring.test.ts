@@ -14,7 +14,7 @@ const signal = (name: "STOP" | "CONT" | "KILL"): void =>
       --method org.freedesktop.DBus.GetConnectionUnixProcessID org.freedesktop.secrets | tr -cd 0-9 | sed s/^32//)"`,
   );
 const WAITS = { text: /keyring, which has not answered yet/ };
-const OPEN = { text: /^Start a new chat, or open one/ };
+const OPEN = { text: "What are we working on?" };
 
 check(
   "a keyring that does not answer: the start says what it waits for, and asks it again",

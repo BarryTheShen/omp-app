@@ -281,7 +281,7 @@ check(
     app.type("Nothing else");
     await app.press({ kind: /Button/, says: /^Send/, in: await app.one(area), at: 0 });
     await until("the answer in the chat", () => saidOnServer(server, "Nothing else") > 0, 40_000);
-    app.key("ctrl+shift+w");
+    app.key("alt+Left");
     await app.gone(area);
   },
   90_000,
@@ -381,7 +381,7 @@ check(
     app.wheel(await app.one({ id: "dashboard" }), 4);
     await app.settle();
     app.picture("question-types-dashboard-narrow");
-    app.key("ctrl+shift+w");
+    app.key("alt+Left");
     await app.gone({ id: "dashboard" });
     await app.resize(1600, 900);
     await list(app);

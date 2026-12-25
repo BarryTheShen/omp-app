@@ -69,7 +69,7 @@ Popup {
     // An App section a search result opened (`appsections.mjs`, the web's list): the App page's line that holds it.
     readonly property var sectionLine: ({
         "version": "appVersion", "setup": "setup", "look": "look", "themes": "themes", "group-tools": "groupTools",
-        "workspaces": "workspaces", "voice": "voice", "notifications": "notifications", "server": "server",
+        "voice": "voice", "notifications": "notifications", "server": "server",
         "omp": "omp", "search": "meaning", "devices": "devices", "sharing": "sharing", "debug-log": "debugLog",
         "keys": "keys"
     })
@@ -116,7 +116,7 @@ Popup {
         } else if (tabId === "app") {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
             out.push({ kind: "head", tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
-                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "workspaces" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
+                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
                      { kind: "omp" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
@@ -464,7 +464,6 @@ Popup {
                                            : modelData.kind === "meaning" ? meaningLine
                                            : modelData.kind === "devices" ? devicesLine
                                            : modelData.kind === "sharing" ? sharingLine
-                                           : modelData.kind === "workspaces" ? workspacesLine
                                            : modelData.kind === "debugLog" ? debugLogLine
                                            : modelData.kind === "terminal" ? terminalLine
                                            : modelData.kind === "setup" ? setupLine : rowLine
@@ -579,10 +578,6 @@ Popup {
                             Component {
                                 id: sharingLine
                                 SharingSection {}
-                            }
-                            Component {
-                                id: workspacesLine
-                                WorkspacesSection {}
                             }
                             Component {
                                 id: debugLogLine

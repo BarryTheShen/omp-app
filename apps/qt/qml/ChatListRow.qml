@@ -12,20 +12,14 @@ Rectangle {
     objectName: row.item.mark === "paused" ? "paused" : ""
     required property var item
     property var session
-    /** The app's session: it changes the list, and says what came of it (a second window's told nobody). */
-    required property var appSession
-    /** A window of this workspace shows the chat: a small dot after its title (the web's `open`). */
-    property bool shown: false
     /** Delete and a running chat's Stop ask first: the window holds the dialogs. */
     signal askDelete(var item)
     signal askStop(var item)
     /** Something is asked of the list now: what was said of the last one goes. */
     signal acting()
-    /** Opening the chat: the window decides where (`openChat` in `main.qml`: the window showing it comes to the front);
-     *  `how` is "front", "behind" (Ctrl, the middle button) or "beside" (Alt), as the web's list. */
-    signal openWanted(string id, string sessionFile, string how)
+    signal openWanted(string id, string sessionFile)
 
-    /** The session's chat does not show (the dashboard is in its window's place): no row is the one in use. */
+    /** The session's chat does not show (the dashboard lies over it): no row is the one in use. */
     property bool covered: false
     readonly property bool selected: !covered && item.id === session.chatId
     readonly property var entries: ChatList.menuOf(item)
@@ -43,14 +37,10 @@ Rectangle {
     activeFocusOnTab: !renaming
     border.width: renaming ? 1 : activeFocus ? 2 : 0
     border.color: Theme.accent
-    function openIt(modifiers) {
-        if (renaming) return
-        const how = modifiers & Qt.AltModifier ? "beside" : modifiers & (Qt.ControlModifier | Qt.MetaModifier) ? "behind" : "front"
-        row.openWanted(item.id, item.sessionFile || "", how)
-    }
+    function openIt() { if (!renaming) row.openWanted(item.id, item.sessionFile || "") }
     function showMenu() { if (entries.length > 0) popMenu(row, 8, row.height) }
     // The menu is made the first time it opens: made with every row, its items took most of the time the list needed to
-    // draw again (a chat opened, a workspace changed: about 60 ms of every such change, round 28).
+    // draw again (about 60 ms of every change, round 28).
     property var menu: null
     readonly property bool menuOpen: menu !== null && menu.opened
     function popMenu(at, x, y) {
@@ -58,9 +48,9 @@ Rectangle {
         if (at === undefined) menu.popup()
         else menu.popup(at, x, y)
     }
-    Keys.onReturnPressed: (event) => openIt(event.modifiers)
-    Keys.onEnterPressed: (event) => openIt(event.modifiers)
-    Keys.onSpacePressed: (event) => openIt(event.modifiers)
+    Keys.onReturnPressed: openIt()
+    Keys.onEnterPressed: openIt()
+    Keys.onSpacePressed: openIt()
     Keys.onMenuPressed: showMenu()
     Keys.onTabPressed: stepFocus(1)
     Keys.onBacktabPressed: stepFocus(-1)
@@ -77,20 +67,20 @@ Rectangle {
     onItemChanged: if (pending !== "" && item.title === pending) pending = ""
     // Refused, or no server to ask: the old name is back (the list says why).
     Connections {
-        target: row.appSession
+        target: row.session
         enabled: row.pending !== ""
         function onListSaid(text, problem) { if (problem) row.pending = "" }
     }
 
     function act(action) {
         row.acting()
-        if (action === "pin") appSession.setPinned(item.id, !item.pinned)
+        if (action === "pin") session.setPinned(item.id, !item.pinned)
         else if (action === "rename") {
             renaming = true
         } else if (action === "stop") {
-            if (item.stop === "now") appSession.stopRunning(item.id)
+            if (item.stop === "now") session.stopRunning(item.id)
             else row.askStop(item)
-        } else if (action === "todo") appSession.addTodo(item.id, item.title)
+        } else if (action === "todo") session.addTodo(item.id, item.title)
         else if (action === "delete") row.askDelete(item)
     }
 
@@ -102,20 +92,14 @@ Rectangle {
         if (save && typed !== "" && typed !== item.title) {
             pending = typed
             row.acting()
-            appSession.renameChat(item.id, typed)
+            session.renameChat(item.id, typed)
         }
     }
 
     HoverHandler { id: hover; acceptedDevices: Theme.pointers }
     TapHandler {
-        id: press
         acceptedButtons: Qt.LeftButton
-        onTapped: row.openIt(press.point.modifiers)
-    }
-    TapHandler {
-        acceptedDevices: Theme.pointers
-        acceptedButtons: Qt.MiddleButton
-        onTapped: row.openIt(Qt.ControlModifier)
+        onTapped: row.openIt()
     }
     TapHandler {
         acceptedDevices: Theme.pointers
@@ -126,23 +110,6 @@ Rectangle {
         acceptedDevices: PointerDevice.TouchScreen
         onLongPressed: if (row.entries.length > 0) row.popMenu()
     }
-    /** The row is dragged onto the windows (`main.qml` chatDropAt): where the pointer is, in the window; then let go. */
-    signal dragMoved(point scene)
-    signal dragDropped(point scene)
-    property point dragAt
-    // A chat dragged from the list opens where it is let go (#2771), as the web's rows (`startChatDrag`). The list
-    // scrolls with the wheel; a drag of a row is the row's.
-    DragHandler {
-        target: null
-        enabled: !row.renaming
-        grabPermissions: PointerHandler.CanTakeOverFromAnything
-        onCentroidChanged: if (active) {
-            row.dragAt = centroid.scenePosition
-            row.dragMoved(row.dragAt)
-        }
-        onActiveChanged: if (!active) row.dragDropped(row.dragAt)
-    }
-
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 8
@@ -232,13 +199,6 @@ Rectangle {
             onActiveFocusChanged: if (!activeFocus) row.finishRename(true)
         } }
 
-        Rectangle {
-            visible: row.shown && !row.renaming
-            implicitWidth: 6
-            implicitHeight: 6
-            radius: 3
-            color: Theme.t3
-        }
         // Pin and ⋯, 24 px each, shown while the row is hovered (`REVEAL`: their room is kept, so the title never moves).
         Loader {
             Layout.preferredWidth: 24

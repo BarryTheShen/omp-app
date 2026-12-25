@@ -271,7 +271,7 @@ check(
       await app.settle();
       expect([name, (await app.stood()) < 200]).toEqual([name, true]);
     }
-    app.key("ctrl+shift+w");
+    app.key("alt+Left");
     await app.gone(AREA);
   },
   180_000,
