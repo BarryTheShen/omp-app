@@ -4,6 +4,7 @@ import {
   AgentJob,
   type ThreadId,
   type WorkThreadId,
+  type WorkThreadImageUpload,
 } from "@omp-app/contracts";
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
@@ -43,11 +44,16 @@ export type KeptJob = z.infer<typeof KeptJob>;
 
 export type JobWhy = AgentJob["why"];
 
+/** Why a job cannot begin just now, which counts as no failure: it waits, and is looked at again. */
+export class JobMustWait extends Error {}
+
 export interface NewJob {
   readonly why: JobWhy;
   readonly title: string;
   readonly text: string;
   readonly once?: string;
+  /** Pictures the person sent with it: they go into its thread. */
+  readonly images?: readonly WorkThreadImageUpload[];
 }
 
 /** How a job's thread stands: open or closed, and whether something in it waits for the person. */
@@ -65,8 +71,12 @@ export interface AgentJobsDeps {
   readonly atWork: () => number;
   /** Why no job of this agent may begin now (the Claude limit, an update under way); null: it may. */
   readonly heldBack: (agent: Agent) => Promise<string | null>;
-  /** Opens the job's thread; its id is kept before its chat starts, so a server that ends between them opens no second. */
-  readonly openThread: (agent: Agent, job: KeptJob) => Promise<WorkThreadId>;
+  /** Opens the job's thread; for a job that has one, answers that. */
+  readonly openThread: (
+    agent: Agent,
+    job: KeptJob,
+    images: readonly WorkThreadImageUpload[],
+  ) => Promise<WorkThreadId>;
   /** Starts the job's chat and gives it the job. */
   readonly startChat: (agent: Agent, job: KeptJob, thread: WorkThreadId) => Promise<ThreadId>;
   readonly threadOf: (id: WorkThreadId) => JobThread | null;
@@ -111,8 +121,9 @@ export const NUDGE =
   "Your turn ended, but this job's thread is still open and asks the user nothing. If the job is done, post its result and close the thread. If you need something from the user, ask it there. If something is left to do, do it now.";
 
 /**
- * The jobs of all agents: each waits for its turn, gets a thread and a fresh chat, and ends when its thread closes. At
- * most `atWork` of them work at once; one that waits for the person's answer holds no place. Kept on disk at each change.
+ * The jobs of all agents: each has a thread from the start, waits for its turn, gets a fresh chat, and ends when its thread
+ * closes. At most `atWork` of them work at once; one that waits for the person's answer holds no place. Kept on disk at
+ * each change.
  */
 export class AgentJobs {
   readonly #deps: AgentJobsDeps;
@@ -201,10 +212,14 @@ export class AgentJobs {
     this.#jobs.push(job);
     this.#trim();
     this.#changed(agent.id);
-    // Kept once it is on disk: a server that ends now finds it at its start.
+    // Kept once it is on disk: a server that ends now finds it at its start, and opens its thread as it begins.
     await this.#saving;
-    void this.fill();
-    return shown(job);
+    try {
+      this.#set(job.id, { thread: await this.#deps.openThread(agent, job, given.images ?? []) });
+    } finally {
+      void this.fill();
+    }
+    return shown(this.#job(job.id) ?? job);
   }
 
   /** Stops a job in the person's name: one that waits never begins, one at work stops, and its thread closes. */
@@ -315,7 +330,7 @@ export class AgentJobs {
     const begin = async (): Promise<void> => {
       const job = this.#job(id);
       if (job === undefined) return;
-      const thread = job.thread ?? (await this.#deps.openThread(agent, job));
+      const thread = job.thread ?? (await this.#deps.openThread(agent, job, []));
       this.#set(id, { thread });
       await this.#saving;
       const chat = await this.#deps.startChat(agent, job, thread);
@@ -326,10 +341,11 @@ export class AgentJobs {
     void begin()
       .catch((error: unknown) => {
         const problem = error instanceof Error ? error.message : String(error);
-        this.#deps.logger?.warn("agents.job_not_begun", { agent: agent.id, job: id, problem });
+        if (!(error instanceof JobMustWait))
+          this.#deps.logger?.warn("agents.job_not_begun", { agent: agent.id, job: id, problem });
         const job = this.#job(id);
         if (job?.state !== "working") return;
-        const tries = job.tries + 1;
+        const tries = job.tries + (error instanceof JobMustWait ? 0 : 1);
         if (tries >= TRIES) this.#fail(id, `It could not begin: ${problem}`);
         else this.#set(id, { state: "waiting", startedAt: null, tries, problem });
       })

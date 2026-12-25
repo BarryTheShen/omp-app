@@ -32,7 +32,7 @@ class World {
       heldBack: async () => this.held,
       openThread: async (_agent, job) => {
         const id = `thread${job.id}`;
-        this.threads.set(id, { closed: false, asks: false, said: [] });
+        if (!this.threads.has(id)) this.threads.set(id, { closed: false, asks: false, said: [] });
         return id as WorkThreadId;
       },
       startChat: async (_agent, job) => {
