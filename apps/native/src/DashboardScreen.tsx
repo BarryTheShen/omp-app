@@ -24,6 +24,7 @@ import { TasksPart } from "./dashboard/TasksPart";
 import { TodoPart } from "./dashboard/TodoPart";
 import { UsagePart } from "./dashboard/UsagePart";
 import { useThreads } from "./inView";
+import { useTabRow } from "./tabRow";
 import { colors } from "./theme";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
@@ -55,6 +56,7 @@ export function DashboardScreen({
   onAnswer: () => void;
 }) {
   const [part, setPart] = useState<Part>("Overview");
+  const { row, placed } = useTabRow(part);
   const running = useRunningChats(client);
   const list = useThreads(client, (threads) => threads.list);
   const waiting = useRoundItems(client);
@@ -62,6 +64,7 @@ export function DashboardScreen({
   return (
     <View style={styles.screen}>
       <ScrollView
+        {...row}
         automaticallyAdjustsScrollIndicatorInsets={false}
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -75,6 +78,7 @@ export function DashboardScreen({
             key={each}
             accessibilityRole="tab"
             accessibilityState={{ selected: each === part }}
+            onLayout={placed(each)}
             onPress={() => setPart(each)}
             style={[styles.tab, each === part && styles.tabOn]}
           >

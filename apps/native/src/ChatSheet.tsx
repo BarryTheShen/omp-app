@@ -10,15 +10,7 @@
 import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  SectionList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
 import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
@@ -30,6 +22,7 @@ import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
 import { useKeyboardPlaceHeld } from "./KeyboardNow";
 import { modelCache } from "./modelCache";
+import { SearchField } from "./SearchField";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
@@ -99,7 +92,10 @@ export function ChatSheet({
             <Row label="Roles and models" value="" onPress={onRoles} />
             {planMode?.available === false ? null : (
               <View style={styles.row}>
-                <Text style={styles.label}>Plan mode</Text>
+                {/* The switch says it: two things named alike, one of which does nothing, are one too many. */}
+                <Text accessible={false} style={styles.label}>
+                  Plan mode
+                </Text>
                 <AppSwitch
                   accessibilityLabel="Plan mode"
                   value={planMode?.enabled === true}
@@ -273,20 +269,7 @@ function ModelPicker({
     );
   return (
     <>
-      <View style={styles.search}>
-        <Icon name="magnifyingglass" size={15} color={colors.muted} />
-        <TextInput
-          style={styles.searchInput}
-          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-          onChangeText={setWords}
-          placeholder="Find a model"
-          accessibilityLabel="Find a model"
-          placeholderTextColor={colors.muted}
-          autoCorrect={false}
-          autoCapitalize="none"
-          clearButtonMode="while-editing"
-        />
-      </View>
+      <SearchField words="Find a model" style={styles.search} onQuery={setWords} />
       {menu === null ? (
         problem === null ? (
           <ActivityIndicator style={styles.loading} color={colors.muted} />
@@ -423,18 +406,7 @@ const styles = StyleSheet.create({
   valueText: { color: colors.muted, fontSize: 16, flexShrink: 1 },
   hint: { color: colors.muted, fontSize: 13, paddingVertical: 10 },
   problem: { color: colors.danger, fontSize: 14, paddingVertical: 10 },
-  search: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 40,
-    marginTop: 12,
-    marginBottom: 8,
-  },
-  searchInput: { flex: 1, color: colors.text, fontSize: 16 },
+  search: { marginTop: 12, marginBottom: 8 },
   loading: { paddingVertical: 24 },
   section: {
     color: colors.muted,

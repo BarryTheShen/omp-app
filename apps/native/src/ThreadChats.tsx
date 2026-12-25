@@ -11,10 +11,11 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { chatName, useChatsToShare } from "../../ui/src/panels/workbench/shares";
 import { Icon } from "./chrome";
 import { useThreads } from "./inView";
+import { SearchField } from "./SearchField";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
@@ -138,17 +139,7 @@ function ChatChoice({
         <Text style={styles.note}>
           Both chats then work in this thread, and each hears what the other and you write there.
         </Text>
-        <TextInput
-          style={styles.search}
-          value={words}
-          onChangeText={setWords}
-          placeholder="Search chats"
-          placeholderTextColor={colors.muted}
-          accessibilityLabel="Search chats"
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearButtonMode="while-editing"
-        />
+        <SearchField words="Search chats" onQuery={setWords} />
         <FlatList
           data={found}
           keyExtractor={({ id }) => id}
@@ -191,14 +182,6 @@ const styles = StyleSheet.create({
   nameText: { color: colors.text, fontSize: 12, flexShrink: 1 },
   body: { flex: 1, padding: 16, gap: 12 },
   note: { color: colors.muted, fontSize: 14 },
-  search: {
-    color: colors.text,
-    fontSize: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-  },
   choice: {
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
