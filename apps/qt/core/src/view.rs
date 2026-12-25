@@ -346,8 +346,8 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                 _ => Value::Null,
             }
         }
-        Row::Failure { error, latest, .. } => json!({
-            "kind": "failure", "key": key, "text": error, "latest": latest,
+        Row::Failure { error, latest, tries, .. } => json!({
+            "kind": "failure", "key": key, "text": error, "latest": latest, "tries": tries,
             "signedOut": signed_out_of(error).map(|out| out.to_json()),
         }),
         Row::Stream { message, pending, .. } => {

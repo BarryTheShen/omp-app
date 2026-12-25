@@ -351,17 +351,37 @@ fn a_notice_said_again_is_one_row_and_closing_it_names_all_its_events() {
     let said = |text: &str| json!({ "kind": "event", "event": { "type": "command_output", "text": text } });
     let mut state = ChatState::new(|| 7);
     for seq in [4, 5, 9] {
-        state.hear(&said("Retrying the last failed turn."), seq);
+        state.hear(&said("Nothing to retry."), seq);
     }
     state.hear(&said("Another word."), 10);
     // The app's own words have no number, and are not taken for a command's.
     state.say_error("The link was lost.".into());
     let notices = state.snapshot().notices;
-    assert_eq!(notices.iter().map(|notice| &*notice.text).collect::<Vec<_>>(), ["Retrying the last failed turn.", "Another word.", "The link was lost."]);
+    assert_eq!(notices.iter().map(|notice| &*notice.text).collect::<Vec<_>>(), ["Nothing to retry.", "Another word.", "The link was lost."]);
     assert_eq!(state.dismiss_notice(notices[0].id), [4, 5, 9]);
     assert_eq!(state.dismiss_notice(notices[0].id), [0u64; 0]);
     assert_eq!(state.dismiss_notice(notices[2].id), [0u64; 0]);
     assert_eq!(state.snapshot().notices.len(), 1);
+}
+
+#[test]
+fn a_retry_leaves_no_row_and_a_warning_said_with_every_turn_stands_where_it_was_said_last() {
+    let event = |event: Value| json!({ "kind": "event", "event": event });
+    let printed = |text: &str| event(json!({ "type": "command_output", "text": text }));
+    let warning = event(json!({ "type": "notice", "level": "error", "message": "disk full", "source": "session-persistence" }));
+    let say = |at: u64| {
+        let reply = json!({ "role": "assistant", "content": [{ "type": "text", "text": "A reply." }], "timestamp": at });
+        event(json!({ "type": "message_end", "message": reply }))
+    };
+    let mut state = ChatState::new(|| 7);
+    let events = [say(1), warning.clone(), printed("Retrying the last failed turn."), printed("Active tools: bash"), say(2), warning];
+    for (seq, event) in (2..).zip(&events) {
+        state.hear(event, seq);
+    }
+    let notices = state.snapshot().notices;
+    let shown: Vec<_> = notices.iter().map(|notice| (&*notice.text, &*notice.seqs)).collect();
+    assert_eq!(shown, [("Active tools: bash", &[5][..]), ("session-persistence: disk full", &[3, 7])]);
+    assert_ne!(notices[0].after, notices[1].after);
 }
 
 #[test]

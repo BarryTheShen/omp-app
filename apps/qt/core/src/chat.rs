@@ -23,6 +23,10 @@ pub enum CutResult {
     Call(String),
 }
 
+/// What omp prints for `/retry`, which Retry sends. The work it starts shows by itself, or the failure's next try does: a
+/// row for every press filled a chat whose sign-in had ended (Dec 24).
+const RETRYING: &str = "Retrying the last failed turn.";
+
 /// A status line longer than this, or on several lines, is a row in the chat instead of a toast (`TOAST_MAX_CHARACTERS`).
 const TOAST_MAX_CHARACTERS: usize = 160;
 
@@ -692,15 +696,21 @@ impl ChatState {
     }
 
     fn notify_after(&mut self, after: Option<String>, text: String, level: &str) {
-        // Said again with nothing between (a `/retry` pressed four times): one row, which one press closes.
-        if let Some(last) = self.notices.last_mut() {
-            if last.text == text && last.level == level && last.after == after {
-                last.seqs.extend(self.seq);
-                return;
-            }
+        // The same words again are one row, which one press closes. What a command printed belongs to its place in the chat;
+        // a status, a warning or an error said with every turn stands once, where it was said last.
+        let same = |notice: &rows::Notice| notice.text == text && notice.level == level;
+        let said = if level == "output" {
+            self.notices.len().checked_sub(1).filter(|at| same(&self.notices[*at]) && self.notices[*at].after == after)
+        } else {
+            self.notices.iter().position(same)
+        };
+        if let Some(at) = said.filter(|at| self.notices[*at].after == after) {
+            self.notices[at].seqs.extend(self.seq);
+            return;
         }
         let id = self.notices.last().map_or(0, |last| last.id) + 1;
-        let seqs = self.seq.into_iter().collect();
+        let mut seqs = said.map_or_else(Vec::new, |at| self.notices.remove(at).seqs);
+        seqs.extend(self.seq);
         self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, services: Vec::new(), seqs });
     }
 
@@ -1071,7 +1081,12 @@ impl ChatState {
                     self.show_toast(message.to_owned(), &tone);
                 }
             }
-            "command_output" => self.notify(str_of(event, "text").unwrap_or_default().to_owned(), "output"),
+            "command_output" => {
+                let text = str_of(event, "text").unwrap_or_default();
+                if text != RETRYING {
+                    self.notify(text.to_owned(), "output");
+                }
+            }
             // omp's out-of-band notices: an error stays in the transcript until dismissed; anything else is a toast,
             // unless it is too long for one.
             "notice" => {

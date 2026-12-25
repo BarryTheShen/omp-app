@@ -2341,6 +2341,7 @@ Rectangle {
             width: parent ? parent.width : 0
             what: row.signedOut || what
             stopped: row.kind === "failure"
+            tries: row.tries || 1
             back: stopped && row.latest !== true ? null : signBack
             onRetry: view.session.send("/retry", false)
             onSwitchModel: modelChip.clicked()
@@ -2361,6 +2362,7 @@ Rectangle {
             width: parent ? parent.width : 0
             error: row.text || ""
             latest: row.latest === true
+            tries: row.tries || 1
             continuesAt: view.status !== null ? view.status.continuesAt : null
             onRetry: view.session.send("/retry", false)
             onDontContinue: view.session.cancelContinue()

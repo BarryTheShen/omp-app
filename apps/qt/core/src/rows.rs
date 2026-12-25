@@ -101,7 +101,8 @@ pub enum GroupItem {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
     Entry { key: String, entry: Value },
-    Failure { key: String, error: String, latest: bool },
+    /// `tries`: how many times it failed so, one try after the other (`fold_tries`).
+    Failure { key: String, error: String, latest: bool, tries: usize },
     Stream { key: String, message: Value, pending: bool },
     Tools { key: String, tools: Vec<ActiveTool>, first: bool },
     Working { key: String },
@@ -229,6 +230,13 @@ fn saved_shell_run(entry: &Value) -> Option<ShellRun> {
     })
 }
 
+/// Whether a reply holds nothing to read: one that failed before its first word comes with an empty text in it.
+fn said_nothing(message: &Value) -> bool {
+    content(message)
+        .iter()
+        .all(|block| str_of(block, "type") == Some("text") && str_of(block, "text").unwrap_or_default().trim().is_empty())
+}
+
 /// A reply that ended in an error, with what omp said about it, and whether it held nothing.
 fn failure(entry: &Value) -> Option<(String, bool)> {
     if role(entry)? != "assistant" {
@@ -240,7 +248,7 @@ fn failure(entry: &Value) -> Option<(String, bool)> {
     }
     let error = str_of(message, "errorMessage").map(str::trim).unwrap_or_default();
     let error = if error.is_empty() { "The request failed.".to_owned() } else { error.to_owned() };
-    Some((error, content(message).is_empty()))
+    Some((error, said_nothing(message)))
 }
 
 /// Whether the transcript draws anything for the entry: tool results show inside their call's card.
@@ -253,7 +261,7 @@ pub fn drawn(entry: &Value) -> bool {
             let message = &entry["message"];
             match str_of(message, "role") {
                 Some("custom") => message.get("display") == Some(&Value::Bool(true)),
-                Some("assistant") => !content(message).is_empty() || !silent_abort(message),
+                Some("assistant") => !said_nothing(message) || !silent_abort(message),
                 Some("user") => true,
                 _ => false,
             }
@@ -342,7 +350,7 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         }
         if let Some((error, _)) = failed {
             last_failure = Some(rows.len());
-            rows.push(Row::Failure { key: format!("{base}:failure"), error, latest: false });
+            rows.push(Row::Failure { key: format!("{base}:failure"), error, latest: false, tries: 1 });
         }
         place(&mut rows, Some(&base));
     }
@@ -403,7 +411,26 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         let same = |text: &str| signed_out_of(text).is_some_and(|out| out.name == missing.name);
         rows.retain(|row| !matches!(row, Row::Notice { text, .. } if same(text)));
     }
+    fold_tries(&mut rows);
     rows
+}
+
+/// A request that failed again as it was tried again, with nothing said between, is one row that counts: a chat whose
+/// sign-in had ended got a row for every try (Dec 24). It keeps the first's key, so its view stays, and says what failed
+/// last.
+fn fold_tries(rows: &mut Vec<Row>) {
+    rows.dedup_by(|again, first| match (again, first) {
+        (
+            Row::Failure { error: said, latest: last, tries: more, .. },
+            Row::Failure { error, latest, tries, .. },
+        ) => {
+            *error = std::mem::take(said);
+            *latest = *last;
+            *tries += *more;
+            true
+        }
+        _ => false,
+    });
 }
 
 /// A piece of the list as grouping sees it: a row it leaves whole, or one block of a reply (or one running tool).
@@ -680,7 +707,7 @@ pub fn shape(row: &Row) -> Value {
             }
             shaped
         }
-        Row::Failure { key, error, latest } => json!({ "kind": "failure", "key": key, "error": error, "latest": latest }),
+        Row::Failure { key, error, latest, .. } => json!({ "kind": "failure", "key": key, "error": error, "latest": latest }),
         Row::Stream { key, message, pending } => {
             json!({ "kind": "stream", "key": key, "pending": pending, "blocks": block_types(message) })
         }

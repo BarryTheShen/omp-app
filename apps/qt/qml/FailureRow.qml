@@ -13,6 +13,9 @@ Item {
     id: strip
     property string error: ""
     property bool latest: false
+    /** How often it failed, one try after the other. */
+    property int tries: 1
+    readonly property string title: "The request failed" + (tries > 1 ? " " + tries + " times" : "")
     /** When the app continues the chat by itself (epoch ms); null when it will not. */
     property var continuesAt: null
     signal retry()
@@ -31,7 +34,7 @@ Item {
         border.color: Theme.faded(Theme.badBase, 0.35)
     }
     Accessible.role: Accessible.AlertMessage
-    Accessible.name: "The request failed: " + error
+    Accessible.name: title + ": " + error
 
     readonly property bool lengthy: error.length > 280
     readonly property bool continuing: latest && continuesAt !== null && continuesAt !== undefined
@@ -51,7 +54,7 @@ Item {
         width: strip.wide - 26
         spacing: 8
         Label {
-            text: "The request failed"
+            text: strip.title
             color: Theme.bad
             font.pixelSize: Theme.px(12)
             font.weight: 500

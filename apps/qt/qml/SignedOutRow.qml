@@ -14,6 +14,8 @@ Item {
     property var back: null
     /** A turn that ended for it, rather than a notice. */
     property bool stopped: false
+    /** How often a turn stopped for it, one try after the other. */
+    property int tries: 1
     signal retry()
     signal switchModel()
     signal dismiss()
@@ -36,7 +38,7 @@ Item {
         id: line
         visible: strip.back === null
         width: parent.width
-        text: "The chat stopped here: " + strip.what.title + "."
+        text: "The chat stopped here" + (strip.tries > 1 ? " " + strip.tries + " times" : "") + ": " + strip.what.title + "."
         color: Theme.t3
         font.pixelSize: Theme.small
         wrapMode: Text.Wrap
@@ -70,7 +72,7 @@ Item {
             Label {
                 visible: !strip.over
                 Layout.fillWidth: true
-                text: strip.what.text
+                text: strip.what.text + (strip.tries > 1 ? " Tried " + strip.tries + " times." : "")
                 color: Theme.t2
                 font.pixelSize: Theme.body
                 wrapMode: Text.Wrap

@@ -162,8 +162,10 @@ check(
     await app.one(failure, 60_000);
     expect((await app.all(failure)).length).toBe(1);
     await app.press({ says: /^Retry/, kind: /Button/, at: -1 });
-    // The first one stays where it was in the chat; asked again, the fake provider refuses again.
-    await until("a second refusal", async () => (await app.all(failure)).length === 2, 60_000);
+    // Tried again it is the same row, counting up, and the press leaves no row of its own.
+    await app.one({ text: "The request failed 2 times" }, 60_000);
+    expect(await app.all({ text: /^The request failed/, kind: "Label" })).toHaveLength(1);
+    expect(await app.all({ name: "Dismiss", in: await app.transcript() })).toEqual([]);
     // Nothing of it went back into the box.
     expect((await app.box()).text).toBe("");
   },
