@@ -3549,10 +3549,9 @@ fn device_name() -> String {
 
 /// The list QML draws, from `listSessions`' answer: newest first, running chats marked.
 fn chat_rows(listed: &Value) -> String {
-    let mut rows: Vec<Value> = listed["sessions"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let mut rows: Vec<Value> = ["sessions", "pinned"]
+        .iter()
+        .flat_map(|part| listed[*part].as_array().into_iter().flatten())
         .map(|session| {
             json!({
                 "id": session["id"],
@@ -6308,10 +6307,9 @@ impl qobject::Session {
             return;
         }
         self.list_action("Could not rename it", None, move |shared| async move {
-            ask(&shared, "A0.chatSession", "rename", json!({ "threadId": id, "name": name }))
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            ask(&shared, "A0.chatSession", "rename", json!({ "threadId": id, "name": name })).await.map_err(|e| e.to_string())?;
+            shared.list.lock().unwrap().renamed(&id, &name);
+            Ok(())
         });
     }
 
@@ -9792,8 +9790,9 @@ async fn follow_machines(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
 
 /// The requests to pair over one connection: listed, then kept current by `changed`; none on an older server.
 const SESSION_FILES: &str = "A1.sessionFileStore";
-/// `listSessions`' question: a hundred of `folder`'s chats, the ones after `cursor` if given. Without their subagents,
-/// most of the answer and shown nowhere in the list, where the server can leave them out.
+/// `listSessions`' question: a hundred of `folder`'s chats, the ones after `cursor` if given; the first hundred with the
+/// pinned ones older than they. Without their subagents, most of the answer and shown nowhere in the list. Each where the
+/// server can.
 fn chats_asked(connection: &Connection, folder: &str, cursor: Option<&str>) -> Value {
     let mut asked = json!({ "folder": folder, "limit": 100 });
     if let Some(cursor) = cursor {
@@ -9801,6 +9800,9 @@ fn chats_asked(connection: &Connection, folder: &str, cursor: Option<&str>) -> V
     }
     if connection.has_capability("host.sessions-without-subagents") {
         asked["withoutSubagents"] = json!(true);
+    }
+    if cursor.is_none() && connection.has_capability("host.sessions-with-pinned") {
+        asked["withPinned"] = json!(true);
     }
     asked
 }
@@ -10061,6 +10063,7 @@ async fn follow_chat_list(
             Some(event) = files.recv() => {
                 if let (Some(id), Some(file)) = (event.payload["id"].as_str(), event.payload["sessionFile"].as_str()) {
                     let _ = keeper.send(if event.payload["kind"] == "removed" {
+                        shared.list.lock().unwrap().removed(id);
                         FileNews::Gone(id.to_owned())
                     } else {
                         FileNews::Grown(current::Chat { id: id.to_owned(), file: file.to_owned(), version: None })
@@ -10107,6 +10110,8 @@ async fn follow_chat_list(
                     shared.list.lock().unwrap().read_pins(&listed);
                     publish_chat_list(&qt, &shared, &generation, mine);
                 }
+                // A chat pinned just now can be older than the list's page: the list's answer brings it.
+                reread = Some(tokio::time::Instant::now() + SETTLE);
             }
             Some(_) = running.recv() => {
                 // The hub pushes the list itself.
