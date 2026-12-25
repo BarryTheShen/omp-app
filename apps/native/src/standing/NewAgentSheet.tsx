@@ -72,6 +72,7 @@ export function NewAgentSheet({
       </Text>
       <Field
         label="Name"
+        testID="agent-name"
         autoFocus
         autoCapitalize="sentences"
         maxLength={AGENT_NAME_MAX}
@@ -81,6 +82,7 @@ export function NewAgentSheet({
       />
       <Field
         label="What it does"
+        testID="agent-brief"
         hint="How it does it, and what it must not do. Every job starts with this."
         multiline
         autoCapitalize="sentences"

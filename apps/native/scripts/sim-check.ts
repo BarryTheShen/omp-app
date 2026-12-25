@@ -1370,6 +1370,58 @@ await step(
   },
 );
 
+/** The agents there are, by name, with how each open job stands. */
+async function agentsNow(): Promise<{ name: string; jobs: { state: string }[] }[]> {
+  const read = (await port("AgentsPort").list?.({})) as {
+    agents: { name: string; jobs: { state: string }[] }[];
+  };
+  return read.agents;
+}
+
+/** An agent that is there before the app looks. */
+async function agentMade(id: string, name: string): Promise<void> {
+  const now = Date.now();
+  await port("AgentsPort").save?.({
+    revision: null,
+    agent: {
+      id,
+      name,
+      about: "Looks after the boards",
+      brief: "Looks after the **boards**. Changes nothing by itself.",
+      model: null,
+      on: true,
+      wakes: [],
+      can: { tools: ["read", "bash"], reads: [], writes: [], hosts: [] },
+      jobsADay: 8,
+      dollarsAWeek: 200,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+}
+
+await step(
+  "F22: an agent is made from the list, a job given on its page works in a chat under it, and Stop ends it",
+  async () => {
+    const hung = flow("f22-agents");
+    const open = (await agentsNow()).flatMap(({ jobs }) => jobs);
+    if (open.length > 0) throw new Error(`${hung}${open.length} jobs are still open`);
+    return hung;
+  },
+);
+
+await step(
+  "F22: an agent's page: what wakes it, what it may use, how much, its name; and it is deleted",
+  async () => {
+    await agentMade("night-watch", "Night watch");
+    const hung = flow("f22-agent-page");
+    const left = (await agentsNow()).map(({ name }) => name);
+    if (left.includes("Log reader") || left.includes("Night watch"))
+      throw new Error(`${hung}still there: ${left.join(", ")}`);
+    return hung;
+  },
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
@@ -1726,6 +1778,11 @@ await step(
   async () => flow("ipad-settings"),
 );
 
+await step("iPad: an agent's page stands beside the chat list, at the reading width", async () => {
+  await agentMade("board-keeper", "Board keeper");
+  return flow("ipad-agent");
+});
+
 // ---- Over a bad line: every place opened twice, and what is sent (SIM_PART=line, screenshots line-*) --------------
 
 const lineName = process.env.SIM_LINE ?? "evening";
@@ -1755,6 +1812,7 @@ await step("Line: pairs, and all the phone asks and hears goes over the line", a
   await threadThatAsks("A thread to read", []);
   await writeNotes();
   await hadBefore();
+  await agentMade("board-keeper", "Board keeper");
   const hung = await pairWith(`http://localhost:${address.port}`);
   const came = await line.become(lineName);
   if (came < 20_000) throw new Error(`only ${came} bytes came over the line: it goes another way`);
@@ -1767,6 +1825,7 @@ for (const [round, times] of (["the first time", "once more"] as const).entries(
     ["line-details", "every tab of a chat's details, a folder and a file"],
     ["line-dashboard", "every tab of the dashboard, and a thread"],
     ["line-settings", "the settings' pages"],
+    ["line-agent", "an agent's page, and a job given on it"],
   ] as const)
     await step(`Line: ${what}, ${times}`, async () => {
       const began = Date.now();

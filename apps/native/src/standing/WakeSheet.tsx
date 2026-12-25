@@ -150,6 +150,7 @@ export function WakeSheet({
       {kind === "chat" ? <Text style={kit.muted}>{WAKE_HINTS.chat}</Text> : null}
       <Field
         label={WAKE_TEXT_LABELS[kind]}
+        testID="wake-text"
         multiline
         autoCapitalize="sentences"
         autoCorrect

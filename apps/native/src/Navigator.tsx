@@ -123,7 +123,7 @@ import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
 import { phoneThreadKeep } from "./threadKeep";
 import { TourProvider } from "./tours/TourOverlay";
-import { TourTarget } from "./tours/targets";
+import { TourTarget, useTourAction } from "./tours/targets";
 import { UpdateBanner } from "./UpdateBanner";
 import { useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
@@ -373,6 +373,11 @@ export function Navigator({
     drawerRoute.current?.navigate("Main", { screen: page, params });
     drawerRoute.current?.closeDrawer();
   };
+  // A tour points into the chat list.
+  useTourAction("open-chats", () => {
+    if (wide) setLayout((was) => withList(was, windowWidth, true));
+    else drawerRoute.current?.openDrawer();
+  });
   const drawerCalls = useSteady<ChatListCalls>({
     onOpen: (row) => {
       openRow(row);

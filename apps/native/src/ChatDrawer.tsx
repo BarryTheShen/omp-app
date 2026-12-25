@@ -57,6 +57,7 @@ import { Sight } from "./sight";
 import { AgentLine, JobLine } from "./standing/AgentLines";
 import { NewAgentSheet } from "./standing/NewAgentSheet";
 import { colors } from "./theme";
+import { TourTarget } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
 
@@ -397,15 +398,17 @@ const ChatDrawer = memo(function ChatDrawer({
                   if (item.title !== "Agents") return head;
                   return (
                     <View style={styles.agentsHead}>
-                      {head}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="New agent"
-                        onPress={() => setMaking(true)}
-                        style={({ pressed }) => [styles.newAgent, pressed && styles.pressed]}
-                      >
-                        <Icon name="plus" size={15} color={colors.muted} />
-                      </Pressable>
+                      <TourTarget name="agents">{head}</TourTarget>
+                      <TourTarget name="new-agent">
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="New agent"
+                          onPress={() => setMaking(true)}
+                          style={({ pressed }) => [styles.newAgent, pressed && styles.pressed]}
+                        >
+                          <Icon name="plus" size={15} color={colors.muted} />
+                        </Pressable>
+                      </TourTarget>
                     </View>
                   );
                 }

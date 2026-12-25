@@ -1,0 +1,32 @@
+# Over a bad line: an agent's page, and a job given on it, which stands in its list from the press on (see
+# line-chats.yaml).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 60000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Board keeper, .*"
+    timeout: 60000
+- tapOn: "Board keeper, .*"
+- extendedWaitUntil:
+    visible:
+      id: "agent-job"
+    timeout: 60000
+- takeScreenshot: line-agent-${ROUND}
+- tapOn:
+    id: "agent-job"
+- inputText: "job ${ROUND} over the line"
+- tapOn: "Give it the job"
+- extendedWaitUntil:
+    visible: "job ${ROUND} over the line, .*"
+    timeout: 5000
+- takeScreenshot: line-job-${ROUND}
+# The server has it.
+- extendedWaitUntil:
+    visible: "job ${ROUND} over the line, .*from you.*"
+    timeout: 60000
+- pressKey: home
