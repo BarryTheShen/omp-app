@@ -159,6 +159,29 @@ export function speedBars(summary, by, now) {
   );
 }
 
+/** The room a day's name takes under its bar (`Dec 22` in small figures) with the gap to the next, in px. */
+export const LABEL_PX = 40;
+
+/** One in how many bars says its day, so that the days stand side by side in a graph this wide: 1 where all fit. */
+export function labelEvery(width, bars) {
+  return Math.max(1, Math.ceil((LABEL_PX * bars) / Math.max(1, width)));
+}
+
+/**
+ * The keys of the bars that say their day under them: one in `every` (`labelEvery`) counted back from the last, and the
+ * chosen one in place of those it would run into.
+ */
+export function labelledBars(bars, chosen, every) {
+  const at = bars.findIndex((bar) => bar.key === chosen);
+  return bars
+    .filter(
+      (_, index) =>
+        index === at ||
+        ((bars.length - 1 - index) % every === 0 && (at < 0 || Math.abs(index - at) >= every)),
+    )
+    .map((bar) => bar.key);
+}
+
 /** The bar a part opens on, and falls back to: the one picked while it is there, else the last one used. */
 export function chosenBar(bars, picked) {
   const used = bars.filter((bar) => bar.used);

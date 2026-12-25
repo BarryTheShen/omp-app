@@ -155,6 +155,9 @@ ColumnLayout {
         id: graph
         readonly property real highest: speed.bars.reduce((most, bar) => Math.max(most, bar.rate || 0), 0.1)
         readonly property real barWidth: (width - spacing * Math.max(0, speed.bars.length - 1)) / Math.max(1, speed.bars.length)
+        /** The bars that say their day: as many as stand side by side, at any size of the words. */
+        readonly property var labelled: width <= 0 ? [] : S.labelledBars(speed.bars, speed.chosen === null ? null : speed.chosen.key,
+            S.labelEvery(width * S.LABEL_PX / Theme.px(S.LABEL_PX), speed.bars.length))
         Layout.fillWidth: true
         Layout.preferredHeight: 144
         visible: speed.headline !== null
@@ -166,8 +169,7 @@ ColumnLayout {
                 required property var modelData
                 required property int index
                 readonly property bool on: speed.chosen !== null && speed.chosen.key === modelData.key
-                // Where not every day fits under its bar, the chosen one, the first and the last say theirs.
-                readonly property bool named: graph.barWidth >= Theme.px(34) || on || index === 0 || index === speed.bars.length - 1
+                readonly property bool named: graph.labelled.includes(modelData.key)
                 width: graph.barWidth
                 height: graph.height
                 Accessible.name: modelData.words
