@@ -17,6 +17,7 @@ Rectangle {
     signal cancelling()
     readonly property var status: session.chatStatus === "" ? ({}) : JSON.parse(session.chatStatus)
     readonly property var page: status.signIn || null
+    readonly property string pageUrl: page !== null ? page.url : ""
     readonly property var question: S.signInQuestion(session.asks === "" ? [] : JSON.parse(session.asks))
     implicitHeight: progress.implicitHeight + 20
     radius: Theme.radius(8)
@@ -45,9 +46,9 @@ Rectangle {
             font.weight: Font.Medium
             wrapMode: Text.Wrap
         }
-        // One for each page, anew.
+        // One for each page, anew (not for each word of the chat's status: a press met one that was just gone).
         Repeater {
-            model: progressBox.page === null ? [] : [progressBox.page.url]
+            model: progressBox.pageUrl === "" ? [] : [progressBox.pageUrl]
             delegate: SignInPage {
                 required property string modelData
                 Layout.fillWidth: true

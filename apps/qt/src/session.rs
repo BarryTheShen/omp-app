@@ -7323,7 +7323,12 @@ impl qobject::Session {
             return;
         };
         let params: Value = serde_json::from_str(&params.to_string()).unwrap_or(json!({}));
-        let asked = json!({ "threadId": thread_id, "method": method.to_string(), "params": params });
+        let method = method.to_string();
+        // The page of the sign-in before, given up, stood there until the new one came, and could be pressed.
+        if matches!(method.as_str(), "login" | "mcp_reauth") {
+            self.as_mut().clear_sign_in();
+        }
+        let asked = json!({ "threadId": thread_id, "method": method, "params": params });
         let server = self.server().to_string();
         // What it said last shows at once, also without a link; the new answer takes its place.
         if let Some(last) = last_answer(&server, "A0.chatSession", "request", &asked) {
