@@ -36,7 +36,7 @@ import { lastSection, type OpenSettings, partPage } from "./settings/place";
 import { SettingsColumns } from "./settings/SettingsColumns";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
-import { colors } from "./theme";
+import { clockStyle, colors } from "./theme";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
 export type Screens = {
@@ -146,7 +146,9 @@ export const Pages = memo(function Pages({
   onOpenChat: (threadId: ThreadId, folder?: FolderPath | null) => void;
 }) {
   return (
-    <Stack.Navigator>
+    // iOS asks the page in front how the clock at the top is drawn. One that does not say answers by the dark the app is
+    // built with: white on a light theme's page.
+    <Stack.Navigator screenOptions={{ statusBarStyle: clockStyle() }}>
       <Stack.Screen name="Chat" options={{ headerShown: false }}>
         {({ navigation }) => {
           chatsRoute.current = navigation;
