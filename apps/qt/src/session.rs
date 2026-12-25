@@ -756,6 +756,11 @@ pub mod qobject {
         #[cxx_name = "readWholeChat"]
         fn read_whole_chat(self: Pin<&mut Session>, file: &QString);
 
+        /// The open chat's file on the server; empty before omp wrote it.
+        #[qinvokable]
+        #[cxx_name = "chatFile"]
+        fn chat_file(self: &Session) -> QString;
+
         /// Reads the chat's part of its provider's window and its budget into `usageParts`.
         #[qinvokable]
         #[cxx_name = "readUsageParts"]
@@ -6983,9 +6988,17 @@ impl qobject::Session {
             return;
         }
         self.list_action("Could not rename it", None, move |shared| async move {
-            ask(&shared, "A0.chatSession", "rename", json!({ "threadId": id, "name": name })).await.map_err(|e| e.to_string())?;
-            shared.list.lock().unwrap().renamed(&id, &name);
-            Ok(())
+            let saved = ask(&shared, "A0.chatSession", "rename", json!({ "threadId": id, "name": name })).await;
+            let mut list = shared.list.lock().unwrap();
+            match saved {
+                // Deleted meanwhile, which ends the omp that was saving the name.
+                Err(_) if list.is_leaving(&id) => Ok(()),
+                Err(why) => Err(why.to_string()),
+                Ok(_) => {
+                    list.renamed(&id, &name);
+                    Ok(())
+                }
+            }
         });
     }
 
@@ -8859,6 +8872,11 @@ impl qobject::Session {
             }
             hub.lock().unwrap().ended(turn);
         });
+    }
+
+    pub fn chat_file(&self) -> QString {
+        let chat = self.rust().shared.chat.lock().unwrap();
+        QString::from(chat.as_ref().and_then(|chat| chat.session_file.as_deref()).unwrap_or_default())
     }
 
     pub fn read_whole_chat(mut self: Pin<&mut Self>, file: &QString) {

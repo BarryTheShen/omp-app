@@ -334,6 +334,11 @@ impl ChatList {
         Arc::clone(&self.leaving)
     }
 
+    /// The chat is being deleted.
+    pub fn is_leaving(&self, id: &str) -> bool {
+        self.leaving.lock().unwrap().now().iter().any(|press| press.on == id)
+    }
+
     /// `sessionPinStore.set`'s answer for `id`.
     pub fn pinned(&mut self, id: &str, result: &Value) {
         if result["pinned"] == true {

@@ -47,16 +47,25 @@ ScrollView {
     readonly property var model: parsed(session.model)
     readonly property string provider: model !== null && model.provider ? model.provider : ""
 
+    // The file whose whole history was asked for last.
+    property string wholeOf: ""
+
+    function readWhole(of) {
+        if (of === "") return
+        wholeOf = of
+        session.readWholeChat(of)
+    }
     function readAll() {
         if (!open) return
         session.readUsage()
         session.readUsageParts()
-        if (file !== "") session.readWholeChat(file)
+        // The chat knows its file before its numbers are here: its whole history is asked for beside them, not after.
+        readWhole(file !== "" ? file : session.chatFile())
         now = Date.now()
     }
     // Hidden, the panel lets go of the chat's numbers it follows on a server with the status hub.
     onShownChanged: shown ? readAll() : session.stopUsage()
-    onFileChanged: if (shown && file !== "") session.readWholeChat(file)
+    onFileChanged: if (shown && file !== wholeOf) readWhole(file)
     Connections {
         target: panel.session
         function onChatIdChanged() {
