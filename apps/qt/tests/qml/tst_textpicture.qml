@@ -113,6 +113,23 @@ Item {
             mouseClick(box)
             compare(text.followed, "a/look.png")
         }
+        // A start draws the chat before the line is there: what changed since is asked about once it is.
+        function test_oneSeenBeforeIsAskedAboutOnceTheLineIsThere() {
+            server.kept = JSON.stringify({ url: "", width: 200, height: 100 })
+            server.state = "offline"
+            shown.sourceComponent = chat
+            const picture = findChild(shown.item, "text-picture")
+            const asked = server.asked
+            server.state = "connected"
+            verify(server.asked > asked)
+            compare(picture.height, 100)
+            // Answered, it is not asked about again.
+            server.textPicture("/w", "a/look.png", server.kept)
+            const after = server.asked
+            server.state = "offline"
+            server.state = "connected"
+            compare(server.asked, after)
+        }
         function test_theLineWentBeforeItCame() {
             shown.sourceComponent = chat
             const asked = server.asked

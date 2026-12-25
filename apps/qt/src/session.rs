@@ -1776,7 +1776,7 @@ use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
 use omp_core::chat::{proposal_of, ChatState, CutResult};
-use omp_core::chat_hub::{ChatHub, Panel, Start};
+use omp_core::chat_hub::{ChatHub, Panel, Section, Start};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
     CallError, Connection, Ended, BEAT_SILENT_TOO_LONG, HISTORY_LOST, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, SILENT_KEPT_TIMES,
@@ -8815,7 +8815,10 @@ impl qobject::Session {
         let (qt, last) = (self.qt_thread(), self.last_shown());
         runtime().spawn(async move {
             let show = |panel: Panel, shown: Value| {
-                last.keep(&panel_shown(panel, &thread_id), &shown);
+                // Why it could not be read now says nothing the next time.
+                if shown["problem"].is_null() {
+                    last.keep(&panel_shown(panel, &thread_id), &shown);
+                }
                 let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
                 let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     if chats.load(Ordering::SeqCst) != mine {
@@ -8828,35 +8831,17 @@ impl qobject::Session {
                     }
                 });
             };
-            // A null section: the chat's omp is not running. It has no jobs then; its numbers are read as before.
-            let usage = |value: Value| {
-                let (connection, thread_id) = (&connection, &thread_id);
-                async move {
-                    if value.is_null() {
-                        read_usage_now(connection, thread_id).await
-                    } else {
-                        json!({ "usage": value })
-                    }
-                }
-            };
-            let jobs = |value: Value| {
-                let list = if value.is_null() { json!({ "running": [], "recent": [] }) } else { value };
-                json!({ "jobs": list, "problem": null, "older": false })
-            };
             let wants = |panel: Panel| hub.lock().unwrap().wants(panel);
-            // A section the hub could not read is left out of its answer: asked for directly.
             let read = connection.call("A0.status", "read", json!({ "scope": format!("chat:{thread_id}") })).await;
             let mut seq = read.as_ref().ok().and_then(|read| read["seq"].as_u64()).unwrap_or(0);
-            let section = |name: &str| read.as_ref().ok().and_then(|read| read["sections"].get(name)).cloned();
-            if wants(Panel::Usage) {
-                show(Panel::Usage, usage(section("stats").unwrap_or(Value::Null)).await);
-            }
-            if wants(Panel::Jobs) {
-                let shown = match section("jobs") {
-                    Some(value) => jobs(value),
-                    None => read_jobs_now(&connection, &thread_id).await,
+            for panel in [Panel::Usage, Panel::Jobs].into_iter().filter(|&panel| wants(panel)) {
+                let shown = match panel.shows(read.as_ref().ok().and_then(|read| read["sections"].get(panel.name()))) {
+                    Section::Is(shown) => shown,
+                    Section::Stays => continue,
+                    Section::Ask if panel == Panel::Usage => read_usage_now(&connection, &thread_id).await,
+                    Section::Ask => read_jobs_now(&connection, &thread_id).await,
                 };
-                show(Panel::Jobs, shown);
+                show(panel, shown);
             }
             // Ends when the stream is let go (no panel wants it, another follow) or the link closes.
             while let Some(event) = events.recv().await {
@@ -8864,11 +8849,12 @@ impl qobject::Session {
                     continue;
                 }
                 seq = event.seq;
-                let value = event.payload["value"].clone();
-                match event.payload["section"].as_str() {
-                    Some("stats") if wants(Panel::Usage) => show(Panel::Usage, usage(value).await),
-                    Some("jobs") if wants(Panel::Jobs) => show(Panel::Jobs, jobs(value)),
-                    _ => {}
+                let section = event.payload["section"].as_str();
+                let panel = [Panel::Usage, Panel::Jobs].into_iter().find(|panel| section == Some(panel.name()));
+                if let Some(panel) = panel.filter(|&panel| wants(panel)) {
+                    if let Section::Is(shown) = panel.shows(Some(&event.payload["value"])) {
+                        show(panel, shown);
+                    }
                 }
             }
             hub.lock().unwrap().ended(turn);
