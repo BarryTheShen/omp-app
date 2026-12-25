@@ -68,7 +68,16 @@ async function write(app: Desktop, words: string): Promise<void> {
   await until(`"${words}" in the box`, async () => ((await boxOf(app)).text ?? "").endsWith(words));
 }
 async function open(app: Desktop, name: string, words: string): Promise<void> {
+  // The chats of the checks before stand over the old ones: it may be further down.
+  const list = await app.one({ id: "chat-list" });
+  await until(`${name} in the list`, async () => {
+    if ((await app.all(chatRow(name))).length > 0) return true;
+    app.wheel(list, 1);
+    await app.settle();
+    return false;
+  });
   await app.press(chatRow(name));
+  app.wheel(list, -30);
   await app.one({ kind: "Rich", text: words }, 20_000);
 }
 async function emptyBox(app: Desktop): Promise<void> {

@@ -302,6 +302,8 @@ check(
     await app.press(feature);
     await pointAt();
     await app.one({ name: "Kind of Rows with a kind: Feature" });
+    // omp is told of it, and its answer puts the chat first in the list once more.
+    await app.one({ kind: "Rich", text: "pong", in: await app.transcript() }, 30_000);
   },
   60_000,
 );
@@ -312,22 +314,32 @@ check(
     if (!serverHas("host.threads-shared")) return;
     const [ours, theirs] = ["Ship the release", "Measure the speed"];
     const chat = async (name: string): Promise<void> => {
-      await app.press({ kind: "ChatListRow", name: new RegExp(`^${name}`) });
-      await until(name, async () => ((await app.words({ id: "transcript" })) ?? "").includes(name));
+      const its: Which = { kind: "ChatListRow", name: new RegExp(`^${name}`) };
+      await app.press(its);
+      await until(name, async () => (await app.all(its))[0]?.selected === true);
+      await app.settle();
       await list(app);
     };
     // The fake model gives every chat the same title: each gets the name it is known by here.
     const begin = async (name: string): Promise<void> => {
-      const rows = async (): Promise<number> => (await app.all({ kind: "ChatListRow" })).length;
-      const before = await rows();
       await app.newChat();
       await app.say(name);
-      await until("its row", async () => (await rows()) > before, 30_000);
-      await menuOf(app, {
-        kind: "ChatListRow",
-        name: new RegExp(`^(?:${name}|Fake chat title marker)`),
-        at: 0,
-      });
+      // Its row stands where it stays once its answer is there, and keeps a name given after the model's title.
+      await app.one({ kind: "Rich", text: "pong", in: await app.transcript() }, 30_000);
+      const own = (): Promise<Item> =>
+        until(
+          "its row",
+          async () =>
+            (await app.all({ kind: "ChatListRow", name: /^Fake chat title marker/ })).find(
+              (each) => each.selected,
+            ),
+          30_000,
+        );
+      await own();
+      await app.settle();
+      const { x, y, w, h } = await own();
+      const there = { x: x - 1, y: y - 1, w: w + 2, h: h + 2 };
+      await menuOf(app, { kind: "ChatListRow", in: there });
       await app.press({ says: "Rename", top: true });
       const field: Which = { name: "Rename", kind: /Field|TextInput/ };
       await until("its field", async () => (await app.all(field))[0]?.focus === true);

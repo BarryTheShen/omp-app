@@ -217,10 +217,11 @@ check(
     app.key("ctrl+o");
     await app.one({ text: "What are we working on?" });
     await app.say("a chat of the reports");
-    await app.one({ kind: "Rich", text: "pong", at: -1 }, 20_000);
-    await app.settle();
-    // The box in front is the one it was written in.
+    // The box in front is the one it was written in, and its answer stands over it, not in the windows beside.
     const own = async () => (await app.all({ name: "Message", kind: "TextArea" })).at(-1);
+    const { x, y, w } = await app.box();
+    await app.one({ kind: "Rich", text: "pong", in: { x, y: 0, w, h: y } }, 20_000);
+    await app.settle();
     await until("its box in front", async () => (await own())?.focus === true);
     app.type("@rep");
     await app.one({ text: /report\.md/, top: true });

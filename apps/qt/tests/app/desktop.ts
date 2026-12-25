@@ -174,6 +174,9 @@ export class Desktop {
       const pid = String(this.#app?.pid);
       const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", "omp app"];
       return spawnSync("xdotool", all, { encoding: "utf8" }).stdout.trim().split("\n").at(-1);
+    }).catch((failure: Error) => {
+      // A window that never came says why in the app's own words.
+      throw new Error(`${failure.message}: ${this.log().slice(-1_500)}`);
     });
     run("xdotool", "windowmove", window, "0", "0", "windowsize", window, ...this.size.map(String));
     run("xdotool", "windowfocus", "--sync", window);
