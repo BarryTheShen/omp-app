@@ -25,20 +25,26 @@ realTest.describe("new UI: what each question needs of the person", () => {
       await page.setViewportSize({ width: 1600, height: 1000 });
       await startNewChat(page);
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      const said: string[] = [];
-      /** Has the chat call a tool, and gives back what the tool said. */
-      const call = async (tool: string, args: unknown): Promise<string> => {
+      let said = "";
+      /** Has the chat call a tool, and gives back what the tool said (each answer differs from the one before). */
+      const call = async (tool: string, args: unknown, answer: RegExp): Promise<string> => {
         await box(page).fill(`call_tool ${tool} ${JSON.stringify(args)}`);
         await box(page).press("Enter");
-        const answer = transcript(page).getByText(/^tool said: /);
-        await expect(answer).toHaveCount(said.length + 1, { timeout: 90_000 });
-        said.push((await answer.last().textContent()) ?? "");
-        return said.at(-1) ?? "";
+        const answers = transcript(page).getByText(/^tool said: /);
+        await expect
+          .poll(async () => (await answers.allTextContents()).at(-1), { timeout: 90_000 })
+          .toEqual(expect.stringMatching(answer));
+        await expect
+          .poll(async () => (await answers.allTextContents()).at(-1), { timeout: 90_000 })
+          .not.toBe(said);
+        said = (await answers.allTextContents()).at(-1) ?? "";
+        return said;
       };
-      const opened = async (title: string): Promise<string> =>
-        /Opened thread ([a-z0-9]+)/.exec(
-          await call("thread_open", { title, kind: "task", text: "To do" }),
-        )?.[1] ?? "";
+      const opened = async (title: string): Promise<string> => {
+        const answer = /Opened thread ([a-z0-9]+)/;
+        const words = await call("thread_open", { title, kind: "task", text: "To do" }, answer);
+        return answer.exec(words)?.[1] ?? "";
+      };
 
       const plan = await opened("The plan");
       const sides = [{ label: "Before" }, { label: "After" }];
@@ -49,12 +55,12 @@ realTest.describe("new UI: what each question needs of the person", () => {
         options: sides,
       });
       // Without a type the chat is told to say one, and nothing is asked.
-      expect(
-        await call("thread_ask", { id: plan, questions: [{ ...choice(0), type: undefined }] }),
-      ).toMatch(/type/);
-      await call("thread_ask", { id: plan, questions: [1, 2, 3, 4, 5, 6, 7].map(choice) });
+      const untyped = { id: plan, questions: [{ ...choice(0), type: undefined }] };
+      await call("thread_ask", untyped, /Validation failed for tool "thread_ask"/);
+      const seven = { id: plan, questions: [1, 2, 3, 4, 5, 6, 7].map(choice) };
+      await call("thread_ask", seven, /Asked in thread/);
       const check = await opened("Phone check");
-      await call("thread_ask", {
+      const two = {
         id: check,
         questions: [
           { id: "name", type: "tell", header: "Name", question: "What is your phone called?" },
@@ -67,10 +73,11 @@ realTest.describe("new UI: what each question needs of the person", () => {
             options: [{ label: "It rings" }, { label: "It does not" }],
           },
         ],
-      });
+      };
+      await call("thread_ask", two, /Asked in thread/);
       // Words behind the questions, so that the thread's end is not where they are.
       const long = Array.from({ length: 40 }, (_, at) => `Step ${at + 1} of what was done.`);
-      await call("thread_update", { id: check, text: long.join("\n\n") });
+      await call("thread_update", { id: check, text: long.join("\n\n") }, /Posted/);
 
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 2 waiting for you", {
         timeout: 30_000,
@@ -122,17 +129,18 @@ realTest.describe("new UI: what each question needs of the person", () => {
         isMobile: true,
       });
       const phone = await realApp.open({ path: "/", context });
+      await phone.getByRole("button", { name: "Chats", exact: true }).tap();
       await expect(dashboard(phone)).toHaveAccessibleName("Dashboard, 1 waiting for you", {
         timeout: 60_000,
       });
-      await dashboard(phone).click();
+      await dashboard(phone).tap();
       const small = board(phone, "Questions in threads");
       await small.scrollIntoViewIfNeeded();
       const doing = small.getByRole("region", { name: "Do yourself", exact: true });
       await expect(doing.getByRole("listitem")).toHaveCount(2, { timeout: 30_000 });
       await phone.screenshot({ path: join(screenshots, "question-types-phone.png") });
-      await doing.getByRole("button", { name: "Needs of you: Do yourself" }).first().click();
-      await phone.getByRole("menuitemradio", { name: /^Tell/ }).click();
+      await doing.getByRole("button", { name: "Needs of you: Do yourself" }).first().tap();
+      await phone.getByRole("menuitemradio", { name: /^Tell/ }).tap();
       await expect(doing.getByRole("listitem")).toHaveCount(1);
       await expect(dashboard(page)).toHaveAccessibleName("Dashboard, 2 waiting for you");
       expect(realApp.problems).toEqual([]);

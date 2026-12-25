@@ -35,6 +35,7 @@ import {
 } from "@omp-app/contracts";
 import type { z } from "zod";
 import { compareAndSwapFile, ensureAppDataDir, readFileSnapshot } from "../fs";
+import { mayRunGitIn } from "../git/trust";
 
 export interface CheckpointStoreOptions {
   readonly appDataDir?: string;
@@ -99,6 +100,8 @@ async function runGit(
   args: readonly string[],
   options: GitOptions = {},
 ): Promise<string> {
+  if (!mayRunGitIn(workspace))
+    throw failure("permission", "An agent's own folder has no checkpoints.");
   const env: Record<string, string | undefined> = {
     ...process.env,
     GIT_CONFIG_NOSYSTEM: "1",
@@ -424,6 +427,7 @@ async function projectExcludeText(
   gitBinary: string,
   workspace: string,
 ): Promise<string | undefined> {
+  if (!mayRunGitIn(workspace)) return undefined;
   try {
     await lstat(join(workspace, ".git"));
   } catch (error) {

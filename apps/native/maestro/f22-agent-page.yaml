@@ -1,0 +1,175 @@
+# An agent's page, "Night watch" of the check's own making: every form of it (a set time, an issue, a program, a site, a
+# folder, a number, its name), each picture for whoever looks at the run; it is deleted at the end. Then the tour of the
+# agents, from What's new.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Night watch, .*"
+    timeout: 20000
+- tapOn: "Night watch, .*"
+- extendedWaitUntil:
+    visible: "Something may wake it"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Add what wakes it"
+    direction: DOWN
+- tapOn: "Add what wakes it"
+- tapOn: "At a set time"
+- extendedWaitUntil:
+    visible: "What it does then"
+    timeout: 10000
+- tapOn: "Saturday"
+- tapOn: "Sunday"
+- tapOn: "6:00.PM"
+- tapOn: "30 minutes"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Write what it does then."
+    timeout: 5000
+- takeScreenshot: f22-time
+- tapOn:
+    id: "wake-text"
+- inputText: "Read the night's logs"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Every day at 6:30.PM, Read the night's logs"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Add what wakes it"
+    direction: DOWN
+- tapOn: "Add what wakes it"
+- tapOn: "A new GitHub issue"
+- extendedWaitUntil:
+    visible: "Whose issues"
+    timeout: 10000
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Say whose issues count: anybody can open one."
+    timeout: 5000
+- takeScreenshot: f22-issue
+- tapOn: "Cancel"
+- tapOn: "Add what wakes it"
+- tapOn: "A program on this computer"
+- extendedWaitUntil:
+    visible: "omp-app agent wake night-watch --from .*"
+    timeout: 10000
+- takeScreenshot: f22-program
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- takeScreenshot: f22-wakes
+- scrollUntilVisible:
+    element: "Add a folder"
+    direction: DOWN
+- takeScreenshot: f22-tools
+- tapOn: "Add a folder"
+- extendedWaitUntil:
+    visible: "A folder it may use"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Allow .*"
+    timeout: 10000
+- takeScreenshot: f22-folder
+- tapOn: "Allow .*"
+- extendedWaitUntil:
+    visible: ".*, May read"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Add a site"
+    direction: DOWN
+- tapOn: "Add a site"
+- extendedWaitUntil:
+    visible:
+      id: "agent-site"
+    timeout: 10000
+- inputText: "two words"
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Write a site as example.com."
+    timeout: 5000
+- tapOn:
+    id: "agent-site"
+- eraseText: 20
+- inputText: "https://example.com/page"
+- takeScreenshot: f22-site
+- tapOn: "Add"
+- extendedWaitUntil:
+    visible: "Take away example.com"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Jobs a day, at most: 8"
+    direction: DOWN
+- takeScreenshot: f22-limits
+- tapOn: "Jobs a day, at most: 8"
+- extendedWaitUntil:
+    visible:
+      id: "agent-limit"
+    timeout: 10000
+- eraseText: 5
+- inputText: "12"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Jobs a day, at most: 12"
+    timeout: 10000
+- tapOn: "More"
+- tapOn: "Name and purpose"
+- extendedWaitUntil:
+    visible:
+      id: "agent-name"
+    timeout: 10000
+- tapOn:
+    id: "agent-name"
+- eraseText: 40
+- inputText: "Log reader"
+- takeScreenshot: f22-name
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Log reader"
+    timeout: 10000
+- tapOn: "More"
+- tapOn: "Delete…"
+- extendedWaitUntil:
+    visible: "Delete Log reader?"
+    timeout: 10000
+- takeScreenshot: f22-delete
+- tapOn: "Delete"
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 20000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "New agent"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: "(Log reader|Night watch), .*"
+    timeout: 20000
+# The tour opens the chat list itself.
+- tapOn: "Settings"
+- tapOn: "App"
+- scrollUntilVisible:
+    element: "What's new"
+    direction: DOWN
+- tapOn: "What's new"
+- extendedWaitUntil:
+    visible: "Take the tour: Agents on the phone"
+    timeout: 20000
+- tapOn:
+    text: "Take the tour: Agents on the phone"
+    index: 0
+- extendedWaitUntil:
+    visible: "Helpers that stay"
+    timeout: 20000
+- takeScreenshot: f22-tour-1
+- tapOn: "Next"
+- extendedWaitUntil:
+    visible: "Make one"
+    timeout: 10000
+- takeScreenshot: f22-tour-2
+- tapOn: "Done"
+- waitForAnimationToEnd
+- takeScreenshot: f22-toured

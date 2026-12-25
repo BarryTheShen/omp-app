@@ -46,11 +46,13 @@ describe("the chat list", () => {
   test("pinned chats come first, and a chat running in another folder is listed apart with its folder", () => {
     const { rows, elsewhere } = chatRows({
       ...base,
-      runningChats: [runningChat("z", "/other", "working")],
+      runningChats: [runningChat("z", "/other", "working"), runningChat("y", "/other", "idle")],
     });
     expect(String(rows[0]?.id)).toBe("c");
+    // An idle one is kept alive and does nothing.
     expect(elsewhere.map((row) => [String(row.id), String(row.elsewhere), row.mark])).toEqual([
       ["z", "/other", "running"],
+      ["y", "/other", null],
     ]);
   });
 

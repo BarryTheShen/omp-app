@@ -1,6 +1,6 @@
 import { ThreadId } from "@omp-app/contracts";
 import { SessionFileStore } from "./store";
-import type { SessionLeaseProbe } from "./types";
+import type { SessionFileStoreOptions, SessionLeaseProbe } from "./types";
 
 /**
  * What the server knows about the chats it runs: whether it holds a chat open, whether a viewer holds it open, whether
@@ -45,11 +45,13 @@ export function createServerSessionFileStore(options: {
   readonly chats: ServerChats;
   readonly views: ServerViews;
   readonly leaseProbe: SessionLeaseProbe;
+  readonly fenced?: SessionFileStoreOptions["fenced"];
 }): SessionFileStore {
   return new SessionFileStore({
     sessionsRoot: options.sessionsRoot,
     home: options.home,
     ...(options.appDataDir === undefined ? {} : { appDataDir: options.appDataDir }),
+    ...(options.fenced === undefined ? {} : { fenced: options.fenced }),
     serverOwnsSession: (sessionId) => options.chats.has(ThreadId.parse(sessionId)),
     leaseProbe: options.leaseProbe,
     serverStopping: (sessionId) => options.chats.isStopping(ThreadId.parse(sessionId)),

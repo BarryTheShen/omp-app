@@ -76,7 +76,11 @@ export function ChatPane({
   const rowsShown = snapshot.entries.length > 0;
   const opening = controller.target.kind === "existing" && snapshot.phase === "connecting";
   useWaitProbe(controller.client, "chat: first messages", opening && !rowsShown, "chat");
-  useWaitProbe(controller.client, "chat: newest messages", opening && rowsShown, "chat");
+  // The copy this browser kept shows meanwhile: they wait for what came since, in the file or a reply being written.
+  const { landed } = snapshot;
+  const nothingNew = landed === 0 && !snapshot.working && snapshot.stream === null;
+  const newest = opening && rowsShown && !landed;
+  useWaitProbe(controller.client, "chat: newest messages", newest, "chat", nothingNew);
   useLayoutEffect(() => {
     if (!rowsShown) return;
     const frame = requestAnimationFrame(() => controller.noteDrawn());

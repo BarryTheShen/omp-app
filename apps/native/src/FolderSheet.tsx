@@ -25,20 +25,29 @@ import { kit } from "./dashboard/kit";
 import { sayFailure } from "./panelReads";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
-import type { ChatList } from "./useChatList";
 
 export function FolderSheet({
   client,
-  list,
+  home,
   start,
+  title = "Open a folder",
+  about = "Its chats show in the list, and New chat starts one there.",
+  action = "Open",
+  onOpen,
   onClose,
 }: {
   client: AppClient;
-  list: Pick<ChatList, "home" | "openFolder">;
+  /** The home folder on the server's computer, for `~`; null while unknown. */
+  home: FolderPath | null;
   start: FolderPath;
+  /** What the folder is chosen for, when it is not to be opened. */
+  title?: string;
+  about?: string;
+  action?: string;
+  /** Takes it, and the sheet shuts; rejects with why it cannot be. */
+  onOpen: (folder: FolderPath) => Promise<void>;
   onClose: () => void;
 }) {
-  const { home } = list;
   const browser = useFolderBrowser(client, start, home);
   const { way, up, folders, more, target } = browser;
   const [problem, setProblem] = useState<string | null>(null);
@@ -57,19 +66,16 @@ export function FolderSheet({
     }
     setOpening(true);
     setProblem(null);
-    list
-      .openFolder(target.folder)
+    onOpen(target.folder)
       .then(onClose, (failure: unknown) => setProblem(sayFailure(failure)))
       .finally(() => setOpening(false));
   };
-  const openLabel = `Open${target.ok ? ` ${folderName(target.folder, home)}` : ""}`;
+  const openLabel = `${action}${target.ok ? ` ${folderName(target.folder, home)}` : ""}`;
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title="Open a folder" left={{ label: "Cancel", onPress: onClose }} />
+      <SheetHead title={title} left={{ label: "Cancel", onPress: onClose }} />
       <View style={styles.body}>
-        <Text style={[kit.muted, styles.side]}>
-          Its chats show in the list, and New chat starts one there.
-        </Text>
+        <Text style={[kit.muted, styles.side]}>{about}</Text>
         <TextInput
           testID="folder-field"
           accessibilityLabel="Folder path"

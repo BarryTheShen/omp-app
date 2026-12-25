@@ -38,6 +38,8 @@ export const USAGE_PAUSE_AFTER_START_MS = 30_000;
 export const USAGE_RULES_TICK_MS = 60_000;
 /** A held chat whose omp did not take its resume is looked at again after this. */
 export const USAGE_RESUME_AGAIN_MS = 60_000;
+/** Freed chats of agents go on after the person's, this long after them and after one another. */
+export const USAGE_AGENTS_APART_MS = 2 * 60_000;
 /** A hand resume of a chat held for a reason with no expected end keeps it running this long at most. */
 const OVERRIDE_FALLBACK_MS = FIVE_HOUR_MS;
 
@@ -136,6 +138,8 @@ export interface UsagePauseDeps {
   readonly saveExtras?: (extras: UsagePauseExtras) => Promise<void>;
   /** The chats the server runs now: a rule for every chat pauses each of them (#14). */
   readonly chats?: () => readonly ThreadId[];
+  /** Whether a chat is an agent's (`agents/`): the person's go on before it. */
+  readonly isAgents?: (threadId: ThreadId) => boolean;
   /** The time zone of the rules' hours: the server's own unless given. */
   readonly timeZone?: string;
   readonly logger?: Logger;
@@ -192,11 +196,11 @@ function earliest(holding: readonly RuleHolding[]): number | null {
  * pace heading past a percent before its reset, the clock in given hours). The pause keeps a hold on it, which names
  * the condition expected to last longest, and the chat continues once no condition holds: at a reading under the
  * limits, at a window's reset plus `USAGE_PAUSE_RESUME_GRACE_MS` (read or not), at the end of the hours. A reading
- * older than `STALE_READING_MS` continues nothing. All chats freed at once go on at once. A chat that was paused
- * already is left alone; one resumed by anyone else while held ends its hold, and the conditions that held it do not
- * pause it again until they next start (a window's reset, the next day's hours). Unmarking a chat, or taking it out of
- * every rule, continues it. Marks, rules, holds and hand resumes are kept on disk; a resume that fell due while the
- * server was down runs `USAGE_PAUSE_AFTER_START_MS` after it is back.
+ * older than `STALE_READING_MS` continues nothing. All chats freed at once go on at once, but for the agents': those
+ * follow one after another. A chat that was paused already is left alone; one resumed by anyone else while held ends its
+ * hold, and the conditions that held it do not pause it again until they next start (a window's reset, the next day's
+ * hours). Unmarking a chat, or taking it out of every rule, continues it. Marks, rules, holds and hand resumes are kept on
+ * disk; a resume that fell due while the server was down runs `USAGE_PAUSE_AFTER_START_MS` after it is back.
  */
 export class UsagePause {
   readonly #deps: UsagePauseDeps;
@@ -210,6 +214,8 @@ export class UsagePause {
   readonly #holds = new Map<ThreadId, UsagePauseHold>();
   readonly #overrides = new Map<ThreadId, Map<UsagePauseReason, number>>();
   readonly #timers = new Map<ThreadId, { readonly handle: unknown; readonly at: number }>();
+  /** When each agent's chat that nothing holds any more goes on. */
+  readonly #turns = new Map<ThreadId, number>();
   readonly #listeners = new Set<UsagePauseListener>();
   readonly #judged = new Set<() => void>();
   /** Chats being resumed here now: their resume is not one by hand. */
@@ -755,7 +761,10 @@ export class UsagePause {
         const current = await this.#currentHold(threadId, hold);
         const holding = this.#holding(threadId, current.providerId, heldFor(current), now);
         if (holding.length === 0) freed.push(threadId);
-        else this.#rehold(threadId, current, holding);
+        else {
+          this.#turns.delete(threadId);
+          this.#rehold(threadId, current, holding);
+        }
         continue;
       }
       if (
@@ -796,7 +805,21 @@ export class UsagePause {
       this.#notifyHold(threadId);
     }
     // Not one after another: the last of twelve went on half an hour after its window reset (2026-12-25).
-    await Promise.all(freed.map((threadId) => this.#release(threadId, "clear")));
+    await Promise.all(
+      freed.map(async (threadId) => {
+        const at = this.#deps.isAgents?.(threadId) === true ? this.#turnOf(threadId) : null;
+        if (at === null || at <= this.#deps.now()) await this.#release(threadId, "clear");
+        else this.#schedule(threadId, at);
+      }),
+    );
+  }
+
+  /** When a freed chat of an agent's goes on: after the person's, one after another. */
+  #turnOf(threadId: ThreadId): number {
+    const before = Math.max(this.#deps.now(), ...this.#turns.values());
+    const at = this.#turns.get(threadId) ?? before + USAGE_AGENTS_APART_MS;
+    this.#turns.set(threadId, at);
+    return at;
   }
 
   /** A held chat some condition still holds: the hold names the one expected to last longest, judged again at the first end. */
@@ -854,6 +877,7 @@ export class UsagePause {
   }
 
   #endHold(threadId: ThreadId, reason: string): void {
+    this.#turns.delete(threadId);
     if (!this.#holds.delete(threadId)) return;
     this.#clearTimer(threadId);
     this.#deps.logger?.info("usage_pause.hold_ended", { threadId, reason });

@@ -12,6 +12,8 @@ export interface WaitProbe {
   shown(bytes?: number): void;
   /** The person left before it did. */
   left(): void;
+  /** There was nothing to show that they did not see already: nobody waited. */
+  nothing(): void;
 }
 
 /** A wait left sooner than this (a panel passed through) says nothing. */
@@ -47,6 +49,9 @@ export function waitProbe(
         return;
       }
       tell(`${name} (left)`, ms);
+    },
+    nothing: () => {
+      told = true;
     },
   };
 }
@@ -86,6 +91,7 @@ export function waitOnShow(
   return {
     shown: (bytes) => over((one) => one.shown(bytes)),
     left: () => over((one) => one.left()),
+    nothing: () => over((one) => one.nothing()),
   };
 }
 
@@ -106,19 +112,23 @@ export function timedWait<T>(
 
 /**
  * Times a wait the person sees while `waiting` is true: from the first render that waits until one that does not, or
- * until the component goes away or the app leaves the front first.
+ * until the component goes away or the app leaves the front first. `nothing` as it ends: what they waited for held nothing
+ * they did not see already, so nobody waited.
  */
 export function useWaitProbe(
   client: Pick<AppClient, "noteEvent">,
   name: string,
   waiting: boolean,
   screen?: string,
+  nothing = false,
 ): void {
   const wait = useRef<WaitProbe | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `nothing` counts as the wait ends
   useEffect(() => {
     if (waiting) wait.current ??= waitOnShow(client, name, screen);
     else {
-      wait.current?.shown();
+      if (nothing) wait.current?.nothing();
+      else wait.current?.shown();
       wait.current = null;
     }
   }, [client, name, waiting, screen]);

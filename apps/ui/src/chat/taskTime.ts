@@ -46,3 +46,7 @@ export function timeWords(ms: number): string {
     minute: "2-digit",
   });
 }
+
+/** The minutes a time can be set to, with the one it has. */
+export const minutesToChoose = (minute: number): readonly number[] =>
+  [...new Set([0, 15, 30, 45, minute])].sort((a, b) => a - b);

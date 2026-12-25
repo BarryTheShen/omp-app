@@ -42,6 +42,8 @@ export interface A0PortContext {
    * once (#2760). The app turns it on; absent, every new chat starts its omp when it is opened.
    */
   readonly newChatsReady?: boolean;
+  /** Folders where only the app itself starts chats (an agent's): no new chat is kept started there. */
+  readonly noChatAhead?: (folder: FolderPath) => boolean;
   /** The timer that replaces a new chat kept ready before it ages out (#2768); the global one when absent. */
   readonly spareTimer?: ProcessTimer;
   /** Whether another omp holds a chat's lease (`active`), asked before an open starts omp for it. Absent: no check. */
@@ -165,6 +167,16 @@ export interface A0PortContext {
       id: string,
     ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
   };
+  /**
+   * Asked before a chat goes by what its host says it is: refuses a host in an agent's folder that names another chat's id
+   * or file (`agents/fence.ts`).
+   */
+  readonly admitChat?: (
+    folder: FolderPath,
+    chat: { readonly threadId: ThreadId; readonly sessionFile: SessionFilePath },
+  ) => Promise<void>;
+  /** Whether a chat is an agent's; absent: none is. */
+  readonly isAgentsChat?: (threadId: ThreadId) => boolean;
   /**
    * Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. `id` names the
    * call, the same when the chat's host asks it again of the next server.

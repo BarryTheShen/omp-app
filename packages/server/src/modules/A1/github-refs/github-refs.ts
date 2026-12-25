@@ -8,6 +8,7 @@ import {
   type GithubReferenceSearchResult,
 } from "@omp-app/contracts";
 import { programOf } from "../../../omp-host/chat-command";
+import { mayRunGitIn } from "../git/trust";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -119,13 +120,16 @@ function unavailableFromStderr(stderr: string, missing = false): AppFailure {
   return failure("unavailable", "GitHub CLI could not complete the request.", true);
 }
 
-async function runGh(
+/** Runs GitHub's own command; it rejects only when it could not run, or took too long. */
+export async function runGh(
   folder: string,
   args: readonly string[],
   options: GithubRefsOptions,
   signal?: AbortSignalLike,
 ): Promise<CommandResult> {
   if (signal?.aborted) throw failure("cancelled", "The GitHub request was cancelled.");
+  if (!mayRunGitIn(folder))
+    throw failure("unavailable", "GitHub is not asked from an agent's own folder.");
   const timeoutMs = normalizeTimeout(options.timeoutMs);
   const maxOutputBytes = Math.max(1, Math.floor(options.maxOutputBytes ?? MAX_OUTPUT_BYTES));
   let child: Bun.Subprocess;

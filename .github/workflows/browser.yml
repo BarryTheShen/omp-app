@@ -231,6 +231,23 @@ jobs:
         working-directory: packages/server
         run: bun test src scripts
 
+      - name: Install Bun 1.5.0, which the chat host is compiled with
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/chat-host-bun"
+          cd "$RUNNER_TEMP/chat-host-bun"
+          gh release download bun-v1.5.0 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
+          grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -
+          unzip -q bun-linux-x64.zip
+
+      - name: Unit tests of what runs in the chat host, on its Bun
+        if: success() || failure()
+        working-directory: packages/server
+        run: '"$RUNNER_TEMP/chat-host-bun/bun-linux-x64/bun" test src/agents/wall src/chat-host'
+
       - name: Unit tests of the phone app
         if: success() || failure()
         working-directory: apps/native

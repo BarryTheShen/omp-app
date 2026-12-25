@@ -43,6 +43,8 @@ function formatValue(key: string, value: FieldValue): string | undefined {
   return /^[\w./:@+,-]+$/.test(short) ? short : JSON.stringify(short);
 }
 
+/** Nothing ever wakes a wait on it: a pause for a process that ends, where no timer runs any more. */
+const pause = new Int32Array(new SharedArrayBuffer(4));
 /** The loggers with lines that are not in their file yet: the process writes them as it ends. */
 const unwritten = new Set<FileLogger>();
 process.on("exit", () => {
@@ -102,12 +104,13 @@ class FileLogger implements Logger {
     return this.#writing;
   }
 
-  /** As the process ends: what is not in the file yet, now. */
+  /** As the process ends: what is not in the file yet, now. Lines on their way get a moment, or they stood there twice. */
   finish(): void {
     try {
-      const size = existsSync(this.path) ? statSync(this.path).size : 0;
-      const landed = size >= this.#bytes + Buffer.byteLength(this.#going);
-      appendFileSync(this.path, `${landed ? "" : this.#going}${this.#waiting}`, { mode: 0o600 });
+      const due = this.#bytes + Buffer.byteLength(this.#going);
+      const landed = () => existsSync(this.path) && statSync(this.path).size >= due;
+      for (let i = 0; i < 20 && !landed(); i++) Atomics.wait(pause, 0, 0, 5);
+      appendFileSync(this.path, `${landed() ? "" : this.#going}${this.#waiting}`, { mode: 0o600 });
     } catch {
       // The process ends all the same.
     }

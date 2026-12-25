@@ -123,7 +123,7 @@ export function chatRows(input: {
         updatedAt: null,
         running: true,
         pinned: input.pinned.has(chat.threadId),
-        mark: markOf(chat.state, true, input.continuing.has(chat.threadId)),
+        mark: markOf(chat.state, false, input.continuing.has(chat.threadId)),
         elsewhere: chat.folder,
         file:
           chat.sessionFile === null ? null : { folder: chat.folder, sessionFile: chat.sessionFile },

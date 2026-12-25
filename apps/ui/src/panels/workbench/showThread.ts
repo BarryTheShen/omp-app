@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { type SessionFilePath, ThreadId, WorkThreadId } from "@omp-app/contracts";
+import { type AgentId, type SessionFilePath, ThreadId, WorkThreadId } from "@omp-app/contracts";
 import { useCallback, useRef } from "react";
 import type { ChatTarget } from "../../chat/controller";
 import type { VoicePlace } from "../../voice/place";
@@ -17,6 +17,7 @@ export function useShowThread(
   client: AppClient,
   openChat: (target: ChatTarget) => void,
   sessionFileOf: (chat: ThreadId) => SessionFilePath | null,
+  openAgent: (id: AgentId) => void,
 ): {
   readonly show: (thread: string, chat?: string | null) => void;
   readonly known: ReadonlySet<string>;
@@ -26,8 +27,8 @@ export function useShowThread(
   const { list } = useWorkThreadList(client);
   // Read when a link is pressed, not held by the link: the list is new with each thing an agent writes, and a `show` made
   // anew with it had every link and text on the page made again.
-  const newest = useRef({ list, openChat, sessionFileOf });
-  newest.current = { list, openChat, sessionFileOf };
+  const newest = useRef({ list, openChat, sessionFileOf, openAgent });
+  newest.current = { list, openChat, sessionFileOf, openAgent };
   const show = useCallback((thread: string, chat?: string | null): void => {
     const id = WorkThreadId.safeParse(thread);
     if (!id.success) return;
@@ -49,6 +50,10 @@ export function useShowThread(
     (place: VoicePlace): void => {
       if (place.kind === "thread") {
         show(place.id);
+        return;
+      }
+      if (place.kind === "agent") {
+        newest.current.openAgent(place.id);
         return;
       }
       const { openChat, sessionFileOf } = newest.current;

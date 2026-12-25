@@ -56,6 +56,16 @@ describe("a wait the person sees", () => {
     expect(events).toHaveLength(2);
   });
 
+  it("that ended with nothing new to see is not told", () => {
+    const { client, events, now, tick } = clock();
+    const wait = waitOnShow(client, "chat: newest messages", "chat", now);
+    tick(1_400);
+    wait.nothing();
+    wait.shown();
+    waitsInFront(false);
+    expect(events).toEqual([]);
+  });
+
   it("for what came while they were away is nobody's wait", () => {
     const { client, events, now, tick } = clock();
     const wait = waitOnShow(client, "jobs: list", "jobs", now);

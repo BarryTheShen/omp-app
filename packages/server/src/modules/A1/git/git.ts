@@ -2,6 +2,7 @@ import { access, constants } from "node:fs/promises";
 import { isAbsolute, normalize, resolve } from "node:path";
 import { AppFailure } from "@omp-app/contracts";
 import { programOf } from "../../../omp-host/chat-command";
+import { mayRunGitIn, NO_REPOSITORY } from "./trust";
 
 export const DEFAULT_GIT_TIMEOUT_MS = 5_000;
 
@@ -351,7 +352,10 @@ function normalizeTimeout(value: number | undefined): number {
   return Math.max(1, Math.floor(value));
 }
 
-/** Settings that keep a folder's own git config from running programs while the app reads its state. */
+/**
+ * Settings that keep a folder's own git config from running programs while the app reads its state. Filters it may still
+ * name, so git does not run at all where an agent writes (`trust.ts`).
+ */
 export const GIT_SAFE_CONFIG = [
   "-c",
   "core.fsmonitor=false",
@@ -365,6 +369,7 @@ async function runGit(
   options: GitReadOptions,
   timeoutMs: number,
 ): Promise<CommandResult> {
+  if (!mayRunGitIn(cwd)) return { kind: "exit", exitCode: 128, stdout: "", stderr: NO_REPOSITORY };
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(Bun.env)) {
     if (value !== undefined) env[key] = value;

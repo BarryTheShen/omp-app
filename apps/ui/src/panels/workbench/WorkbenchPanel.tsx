@@ -13,7 +13,6 @@ import {
   type WorkThreadEtas,
   type WorkThreadId,
   type WorkThreadImage,
-  type WorkThreadImageUpload,
   type WorkThreadKind,
   type WorkThreadLink,
   type WorkThreadProgress,
@@ -73,7 +72,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import type { Outgoing } from "../../chat/useMessageBox";
@@ -110,7 +108,7 @@ import {
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
-import { type PictureEntry, readPicture } from "./pictures";
+import { type PictureEntry, readPicture, uploadsOf } from "./pictures";
 import {
   answerWords,
   setQuestionType,
@@ -169,14 +167,6 @@ import {
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
-
-/** A box's pictures, as a message to the server carries them. */
-const uploadsOf = (pictures: readonly Attachment[]): WorkThreadImageUpload[] =>
-  pictures.map(({ image }) => ({
-    data: image.data,
-    // Only the types the server takes get into a box (`readImages`).
-    mimeType: image.mimeType as WorkThreadImageUpload["mimeType"],
-  }));
 
 const WHEN = new Intl.DateTimeFormat("en", {
   month: "short",

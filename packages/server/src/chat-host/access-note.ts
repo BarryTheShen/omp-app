@@ -8,9 +8,18 @@
  *   (`ACCESS_SSH_CONFIG_ENV`); its `Host` blocks are the linked computers.
  */
 import { readFile } from "node:fs/promises";
+import { AGENT_NOTE_VARIABLE } from "../agents/wall/spec";
 
 /** The server's access `ssh_config`, set for its chats while agent access is on. */
 export const ACCESS_SSH_CONFIG_ENV = "OMP_APP_ACCESS_SSH_CONFIG";
+
+/** An agent's instructions, for its chats: they are all the app tells one, in place of the notes for a person's chats. */
+export async function readAgentNote(
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<string | null> {
+  const path = env[AGENT_NOTE_VARIABLE];
+  return path === undefined || path === "" ? null : readFile(path, "utf8");
+}
 
 /** The computers' names: the `Host` lines the server writes (`SshFiles`), one name each. */
 export function accessHosts(config: string): string[] {

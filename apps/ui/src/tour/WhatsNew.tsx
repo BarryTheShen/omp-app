@@ -81,8 +81,8 @@ function WhatsNewCard({
     );
   }
 
-  // On a short screen (a phone on its side) only the heading and the buttons: the list keeps room for chats, and every
-  // update stays a tap away under What's new at the foot.
+  // On a short screen (a phone on its side) only the heading and the tour's buttons: the list keeps room for chats, every
+  // update stays a tap away under What's new at the foot, and the setup in Settings.
   return (
     <section
       aria-label="What's new"
@@ -115,7 +115,7 @@ function WhatsNewCard({
         <Button
           variant="secondary"
           size="sm"
-          className="mt-2 w-full tablet:h-11 short:mt-1"
+          className="mt-2 w-full tablet:h-11 short:hidden"
           onClick={() => {
             dismiss();
             setSetupOpen(true);

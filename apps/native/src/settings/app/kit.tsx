@@ -122,10 +122,16 @@ export function Segments<T>({
  * encryption keys) read to iOS as a new account's password and its repeat, and it laid its yellow "Automatic Strong
  * Password" cover over both (simulator check, 2026-12-11); marked as a one-time code, iOS offers no password.
  */
-export function Field({ label, style, ...input }: { label: string } & TextInputProps) {
+export function Field({
+  label,
+  hint,
+  style,
+  ...input
+}: { label: string /** What to write in it. */; hint?: string } & TextInputProps) {
   return (
     <View style={styles.field}>
       <Text style={styles.detail}>{label}</Text>
+      {hint === undefined ? null : <Text style={styles.hint}>{hint}</Text>}
       <TextInput
         accessibilityLabel={label}
         autoCapitalize="none"
@@ -153,6 +159,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 12 },
   title: { flex: 1, color: colors.text, fontSize: 15 },
   detail: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  hint: { color: colors.muted, fontSize: 12, lineHeight: 16 },
   picker: {
     flexDirection: "row",
     alignItems: "center",

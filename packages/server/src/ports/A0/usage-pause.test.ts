@@ -14,6 +14,7 @@ import {
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
+  USAGE_AGENTS_APART_MS,
   USAGE_PAUSE_AFTER_START_MS,
   USAGE_PAUSE_RESUME_GRACE_MS,
   USAGE_PAUSE_WINDOW_MS,
@@ -792,6 +793,31 @@ describe("the held chats (#2836)", () => {
     slow.resolve(true);
     await pause.onUsage(usage({ anthropic: { fiveHour: 1, resetsAt: timer.now + 5 * HOUR } }));
     expect(resumed).toEqual(["B", "C", "A"]);
+    expect(pause.held()).toEqual([]);
+  });
+
+  test("after a reset the agents' chats go on after the person's, one after another", async () => {
+    const {
+      timer,
+      running,
+      sent,
+      rule: pause,
+    } = setup(NOTHING_KEPT, undefined, { isAgents: (threadId) => threadId !== B });
+    for (const id of [A, B, C]) {
+      running.set(id, "anthropic");
+      await pause.setMark(id, FOLDER, 60);
+    }
+    await pause.onUsage(usage({ anthropic: { fiveHour: 61, resetsAt: timer.now + HOUR } }));
+    sent.splice(0);
+    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS);
+    await pause.onUsage(usage({ anthropic: { fiveHour: 1, resetsAt: timer.now + 5 * HOUR } }));
+    expect(sent).toEqual(["resume B"]);
+    await timer.advance(USAGE_AGENTS_APART_MS - 1);
+    expect(sent).toEqual(["resume B"]);
+    await timer.advance(1);
+    expect(sent).toEqual(["resume B", "resume A"]);
+    await timer.advance(USAGE_AGENTS_APART_MS);
+    expect(sent).toEqual(["resume B", "resume A", "resume C"]);
     expect(pause.held()).toEqual([]);
   });
 

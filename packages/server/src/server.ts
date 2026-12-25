@@ -22,7 +22,6 @@ import {
   ServerFrame as ServerFrameSchema,
   SOCKET_PROTOCOL,
   WelcomeFrame as WelcomeFrameSchema,
-  WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
 import type { AnswerOrder } from "./answer-order";
 import { APP_UPDATES_PREFIX, appUpdatesRoute } from "./app-updates/route";
@@ -137,10 +136,11 @@ export interface AppServerOptions {
   /** Agent access to enrolled machines (#20): enrollment, and each machine's access link. Off without it. */
   readonly deviceAccess?: DeviceAccessServer;
   /**
-   * A job's word to a Workbench thread when it ends (`omp-app thread`, `WORK_THREAD_HOOK_PATH`): taken from this computer
-   * only, with the launch token, as the server's own pairing routes are. Off without it.
+   * What the app's own commands tell the running app, by the path each posts to: a job's word to a Workbench thread when it
+   * ends (`omp-app thread`), a program's to an agent (`omp-app agent wake`). Taken from this computer only, with the launch
+   * token, as the server's own pairing routes are.
    */
-  readonly threadHook?: (args: unknown) => Promise<unknown>;
+  readonly commandHooks?: ReadonlyMap<string, (args: unknown) => Promise<unknown>>;
   /**
    * The relay for the user's own browser: a paired device's carrier (`omp-app relay`, the desktop app) brings its
    * browser to it at `/browser-relay` (`CarryLink`: the extension's connection, or the control link and channels of the
@@ -601,7 +601,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         const answer = await options.downloads.serve(request, url);
         if (answer !== undefined) return answer;
       }
-      if (options.threadHook !== undefined && url.pathname === WORK_THREAD_HOOK_PATH) {
+      const hook = options.commandHooks?.get(url.pathname);
+      if (hook !== undefined) {
         const answer = (status: number, value: unknown): Response =>
           Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
         if (request.method !== "POST") return answer(405, { error: "Method not allowed" });
@@ -612,7 +613,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           return answer(401, { error: "The app's launch token is needed" });
         const body: unknown = await request.json().catch(() => undefined);
         try {
-          return answer(200, await options.threadHook(body));
+          return answer(200, await hook(body));
         } catch (error) {
           const code = (error as { appError?: { code?: string } }).appError?.code;
           return answer(code === "not_found" ? 404 : 400, {

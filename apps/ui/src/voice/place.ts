@@ -1,4 +1,4 @@
-import type { ThreadId, WorkThreadId } from "@omp-app/contracts";
+import type { AgentId, ThreadId, WorkThreadId } from "@omp-app/contracts";
 import { createContext } from "react";
 
 /**
@@ -11,7 +11,9 @@ export type VoicePlace =
   /** The reply box of a Workbench thread. */
   | { readonly kind: "thread"; readonly id: WorkThreadId }
   /** The box at the foot of a chat's Workbench. */
-  | { readonly kind: "workbench"; readonly chat: ThreadId };
+  | { readonly kind: "workbench"; readonly chat: ThreadId }
+  /** The box of an agent's page, which gives it a job. */
+  | { readonly kind: "agent"; readonly id: AgentId };
 
 export function placeKey(place: VoicePlace): string {
   switch (place.kind) {
@@ -21,6 +23,8 @@ export function placeKey(place: VoicePlace): string {
       return `thread:${place.id}`;
     case "workbench":
       return `workbench:${place.chat}`;
+    case "agent":
+      return `agent:${place.id}`;
   }
 }
 
@@ -29,6 +33,7 @@ export const PLACE_WORDS: Readonly<Record<VoicePlace["kind"], string>> = {
   chat: "another chat's message box",
   thread: "a Workbench thread",
   workbench: "Message the Workbench",
+  agent: "an agent's page",
 };
 
 /** Shows a place's box; null where the page has only one chat (the lite view). */

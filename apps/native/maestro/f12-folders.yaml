@@ -1,5 +1,5 @@
-# The drawer lists this second-folder chat separately under "Running in other folders", outside workspace's chats.
-# Selecting workspace returns to its chat list; the second-folder item remains available in the other-folders section.
+# A chat of the second folder that works stands among workspace's chats, with its folder's name, once workspace is picked
+# again; with its turn over it is the second folder's alone.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -51,9 +51,16 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Copy reply"
     timeout: 120000
+- tapOn:
+    id: "message-box"
+- inputText: "slow_tool 45 please"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 60000
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "hello from the second folder.*"
+    visible: "hello from the second folder, working"
     timeout: 20000
 - tapOn: "Folder: .*"
 - extendedWaitUntil:
@@ -61,7 +68,12 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: ".*workspace"
 - extendedWaitUntil:
-    visible: "hello from the second folder.*"
+    notVisible: "Folder: .*second"
     timeout: 20000
-- assertNotVisible: "Folder: .*second"
+- extendedWaitUntil:
+    visible: "hello from the second folder, working"
+    timeout: 20000
 - takeScreenshot: f12-back
+- extendedWaitUntil:
+    notVisible: "hello from the second folder.*"
+    timeout: 120000

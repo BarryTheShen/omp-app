@@ -64,7 +64,13 @@ export function FolderPicker({ client, list }: { client: AppClient; list: ChatLi
         </Text>
       )}
       {opening ? (
-        <FolderSheet client={client} list={list} start={folder} onClose={() => setOpening(false)} />
+        <FolderSheet
+          client={client}
+          home={home}
+          start={folder}
+          onOpen={list.openFolder}
+          onClose={() => setOpening(false)}
+        />
       ) : null}
     </View>
   );

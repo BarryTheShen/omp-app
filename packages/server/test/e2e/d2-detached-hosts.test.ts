@@ -7,14 +7,10 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { createAppClient, type WebSocketLike } from "@omp-app/client";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { ChatSessionPort, FolderPath, ThreadId } from "@omp-app/contracts";
-import { type CompositionServer, createCompositionServer } from "../../scripts/dev";
 import { runMaintenance } from "../../src/launcher/maintenance-cli";
-import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import {
   chatFiles,
   closeTerminals,
@@ -23,46 +19,15 @@ import {
   TMUX,
   terminalOn,
 } from "./tui-terminal";
+import { endServers, setup, until } from "./whole-server";
 
-const FAKE_PROVIDER = resolve(import.meta.dir, "../fake-provider/fake-openai-server.ts");
 const realTest = Bun.env.OMP_APP_REAL_OMP === "1" ? test : test.skip;
 const terminalTest = TMUX !== null && SCRIPT !== null ? realTest : test.skip;
-const roots: string[] = [];
-const servers: CompositionServer[] = [];
-const providers: Bun.Subprocess[] = [];
 
 afterEach(async () => {
   await closeTerminals();
-  for (const server of servers.splice(0)) await server.stop().catch(() => undefined);
-  for (const provider of providers.splice(0)) {
-    provider.kill();
-    await provider.exited;
-  }
-  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
+  await endServers();
 }, 90_000);
-
-async function startFakeProvider(agentDir: string, env: Record<string, string>): Promise<void> {
-  const provider = Bun.spawn(["bun", FAKE_PROVIDER, agentDir], {
-    cwd: agentDir,
-    env,
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-  });
-  providers.push(provider);
-  const reader = provider.stdout.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    while (!text.includes("READY ")) {
-      const { done, value } = await reader.read();
-      if (done) throw new Error("the fake provider exited before READY");
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 /** Whether a chat session event is the host's `prompt_result`: a turn ended. */
 function isPromptResult(payload: unknown): boolean {
@@ -71,14 +36,6 @@ function isPromptResult(payload: unknown): boolean {
   return (
     typeof event === "object" && event !== null && "type" in event && event.type === "prompt_result"
   );
-}
-
-async function until(check: () => boolean | Promise<boolean>, ms: number): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error("timed out");
-    await Bun.sleep(100);
-  }
 }
 
 /** The chat event inside a chat session event, if it carries one. */
@@ -99,80 +56,6 @@ function textOf(message: unknown): string {
       part.type === "text" ? (part.text ?? "") : "",
     )
     .join("");
-}
-
-/** A test's folders and the fake model, and how to start a server on them with detached hosts. */
-async function setup(handbackMs: string) {
-  const root = await mkdtemp(join(tmpdir(), "omp-d2-"));
-  roots.push(root);
-  const [home, agentDir, appDataDir, folder, runtime] = [
-    "home",
-    "agent",
-    "app",
-    "workspace",
-    "run",
-  ].map((name) => join(root, name)) as [string, string, string, string, string];
-  await Promise.all([home, agentDir, appDataDir, folder, runtime].map((dir) => mkdir(dir)));
-  // Not the running app's own settings, nor the variables the app gives its chats' omp, which a shell inside one of
-  // them has (its settings overlay, that chat's session), as the web specs' harness leaves them out (`real-omp.ts`).
-  const inherited = Object.fromEntries(
-    Object.entries(Bun.env).filter(
-      ([key]) =>
-        ![
-          "OMP_APP_REMOTE_ORIGIN",
-          "OMP_APP_FRAME_ANCESTORS",
-          "OMP_APP_HOST_SOCKET",
-          "PI_CONFIG_FILES",
-          "PI_SESSION_FILE",
-          "PI_SESSION_ID",
-        ].includes(key),
-    ),
-  );
-  const env = {
-    ...inherited,
-    HOME: home,
-    PI_CODING_AGENT_DIR: agentDir,
-    OMP_APP_DATA_DIR: appDataDir,
-    XDG_RUNTIME_DIR: runtime,
-    ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
-    OMP_APP_DETACHED_HOSTS: "1",
-    OMP_APP_HANDBACK_MS: handbackMs,
-  } as Record<string, string>;
-  await startFakeProvider(agentDir, env);
-  const start = async () => {
-    const server = await createCompositionServer({
-      port: 0,
-      env,
-      homeDir: home,
-      agentDir,
-      appDataDir,
-      ompArgs: ["--model", "fake/fake-model"],
-    });
-    servers.push(server);
-    const client = createAppClient({
-      url: `ws://127.0.0.1:${server.port}/ws`,
-      token: server.token,
-      webSocketFactory: (url) =>
-        new WebSocket(url, { headers: { Origin: server.url } }) as unknown as WebSocketLike,
-      reconnect: { maxAttempts: 1 },
-    });
-    return { server, client };
-  };
-  const stop = async (running: Awaited<ReturnType<typeof start>>) => {
-    running.client.dispose();
-    await running.server.stop();
-    servers.splice(servers.indexOf(running.server), 1);
-  };
-  /** The hosts' sockets, by name, in the server's own folder of them. */
-  const sockets = async (): Promise<string[]> => {
-    const dirs = (await readdir(runtime)).filter((name) => name.startsWith("omp-app-hosts-"));
-    if (dirs.length !== 1) return [];
-    const dir = join(runtime, dirs[0] as string);
-    return (await readdir(dir))
-      .filter((name) => name.endsWith(".sock"))
-      .map((name) => join(dir, name));
-  };
-  return { folder, env, agentDir, start, stop, sockets };
 }
 
 /** The text of each result of `toolName` in a chat's file, in order. */

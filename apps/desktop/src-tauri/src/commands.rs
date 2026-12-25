@@ -191,19 +191,20 @@ pub fn notify_request(summary: &str, body: &str) -> Option<u32> {
 #[cfg(target_os = "linux")]
 pub fn close_notification(id: u32) {
     thread::spawn(move || {
-        let closed = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).and_then(|bus| {
-            bus.call_sync(
-                Some("org.freedesktop.Notifications"),
-                "/org/freedesktop/Notifications",
-                "org.freedesktop.Notifications",
-                "CloseNotification",
-                Some(&(id,).to_variant()),
-                None,
-                gio::DBusCallFlags::NONE,
-                NOTIFY_WAIT_MS,
-                gio::Cancellable::NONE,
-            )
-        });
+        let closed =
+            gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).and_then(|bus| {
+                bus.call_sync(
+                    Some("org.freedesktop.Notifications"),
+                    "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications",
+                    "CloseNotification",
+                    Some(&(id,).to_variant()),
+                    None,
+                    gio::DBusCallFlags::NONE,
+                    NOTIFY_WAIT_MS,
+                    gio::Cancellable::NONE,
+                )
+            });
         if let Err(error) = closed {
             eprintln!("omp app: a notification could not be taken away: {error}");
         }

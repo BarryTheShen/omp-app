@@ -81,7 +81,8 @@ function Many<T>({
       <SearchField words="Search the choices" style={styles.search} onQuery={setQuery} />
       <FlatList
         data={found}
-        keyExtractor={({ label }) => label}
+        // (Two models can have one name.)
+        keyExtractor={({ label }, index) => `${label} ${index}`}
         // The one in force is on the screen as the sheet opens, some choices above it.
         initialScrollIndex={at > 3 ? at - 3 : 0}
         getItemLayout={(_, index) => ({ length: height, offset: height * index, index })}

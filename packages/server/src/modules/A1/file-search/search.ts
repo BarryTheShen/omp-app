@@ -5,6 +5,7 @@ import type { FileSearchCandidate, FileSearchKind, FileSearchResult } from "@omp
 import { type AbortSignalLike, AppFailure } from "@omp-app/contracts";
 import { programOf } from "../../../omp-host/chat-command";
 import { GIT_SAFE_CONFIG } from "../git/git";
+import { mayRunGitIn, NO_REPOSITORY } from "../git/trust";
 
 export const DEFAULT_FILE_SEARCH_LIMIT = 50;
 export const MAX_FILE_SEARCH_LIMIT = 200;
@@ -537,6 +538,8 @@ async function runGitText(
   budget: SearchBudget,
   options: FileSearchOptions,
 ): Promise<GitTextResult> {
+  if (!mayRunGitIn(cwd))
+    return { kind: "completed", exitCode: 128, stdout: "", stderr: NO_REPOSITORY };
   let child: Bun.Subprocess;
   try {
     child = Bun.spawn([...programOf(options.gitBinary ?? "git"), ...GIT_SAFE_CONFIG, ...args], {

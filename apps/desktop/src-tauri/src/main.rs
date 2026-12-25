@@ -49,7 +49,17 @@ mod windows;
 
 use tauri::{Manager, RunEvent, WindowEvent};
 
+#[cfg(target_os = "linux")]
+const MEMORY_CHECK_OFF: &str = "WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR";
+
 fn main() {
+    // WebKit measures the page's process every 30 s and, from about 1 GB on, throws its compiled code, styles and
+    // decoded pictures away each time: the window stood still for a quarter of a second twice a minute, for nothing
+    // (the memory stayed as large). WebKit reads this once, as its first page starts; one set by the person stays.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os(MEMORY_CHECK_OFF).is_none() {
+        std::env::set_var(MEMORY_CHECK_OFF, "1");
+    }
     // Keeps or forgets the link of a server on another computer before anything starts (see `remote.rs`).
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(reason) = server::apply_choice(&args) {

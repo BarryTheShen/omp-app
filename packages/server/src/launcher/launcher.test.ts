@@ -12,6 +12,7 @@ import {
   launchAddress,
   ompSearchPath,
   PortTakenError,
+  parseAgentWake,
   parseLauncherArgs,
   parseThreadHook,
   portIsFree,
@@ -59,6 +60,30 @@ describe("omp-app thread", () => {
     expect(parseThreadHook(["mx1"])).toContain("Say what happened");
     expect(parseThreadHook(["--close"])).toContain("Name the thread");
     expect(parseThreadHook(["mx1", "--done"])).toContain("not --done");
+  });
+});
+
+describe("omp-app agent wake", () => {
+  test("reads the agent, who wakes it and its words, wherever --from stands; refuses what lacks one", () => {
+    const woken = { agent: "scout", from: "watcher", text: "Disk 91 % full" };
+    expect(parseAgentWake(["wake", "scout", "--from", "watcher", "Disk 91 % full"])).toEqual(woken);
+    expect(parseAgentWake(["wake", "scout", "Disk", "91 %", "full", "--from", "watcher"])).toEqual(
+      woken,
+    );
+    // What a program prints: read by the command itself.
+    expect(parseAgentWake(["wake", "scout", "--from", "watcher", "-"])).toMatchObject({
+      text: "-",
+    });
+    for (const lacks of [
+      [],
+      ["wake"],
+      ["wake", "--from", "watcher", "Disk"],
+      ["wake", "scout", "Disk"],
+      ["wake", "scout", "--from"],
+      ["wake", "scout", "--from", "watcher", " "],
+      ["stop", "scout", "--from", "watcher", "Disk"],
+    ])
+      expect(parseAgentWake(lacks)).toContain("Use omp-app agent wake <agent> --from <name>");
   });
 });
 

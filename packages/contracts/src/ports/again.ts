@@ -7,6 +7,7 @@
  * Every method of every port is in one of the two lists here (`test/again.test.ts`), so a new one is decided on.
  */
 const AGAIN: Readonly<Record<string, readonly string[]>> = {
+  "A0.agents": ["list", "read", "save", "remove", "give", "stopJob", "setAtWork"],
   "A0.app": [
     "serverInfo",
     "capabilities",

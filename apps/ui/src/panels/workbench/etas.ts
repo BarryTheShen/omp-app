@@ -28,7 +28,7 @@ export interface Due {
   readonly late: boolean;
 }
 
-const TIME = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" });
+export const TIME = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" });
 const WEEKDAY = new Intl.DateTimeFormat("en", { weekday: "short" });
 const DAY = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 
@@ -39,7 +39,7 @@ function daysTo(at: number, now: number): number {
 }
 
 /** A moment in the fewest words that name it from today: its time, with the day unless it is today's. */
-function moment(at: number, now: number): string {
+export function moment(at: number, now: number): string {
   const days = daysTo(at, now);
   if (days === 0) return TIME.format(at);
   if (days === 1) return `tomorrow ${TIME.format(at)}`;

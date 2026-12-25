@@ -5,6 +5,7 @@
  * - `__omp_app_chat [omp's launch flags]` runs one chat on omp's SDK, speaking the app's protocol on stdin and stdout
  *   (`chat.ts`).
  * - `__omp_app_leases` answers which chats a live omp holds, by omp's own lease lookup (`leases.ts`), for the server.
+ * - `__omp_app_wall <file> <command>` keeps the wall around an agent's chat, which it runs (`agents/wall/keeper.ts`).
  * - Every other argument list goes to omp's own command line, unchanged. omp's worker threads and worker subprocesses
  *   re-enter this program with their selectors (`Bun.main`; omp 18.12.6 `subprocess/worker-client.ts:169-178`), and
  *   `--version`, `--smoke-test`, `models`, `usage`, `config`, a bare start (omp's terminal UI) and `--mode rpc-ui` run as
@@ -23,7 +24,11 @@
  */
 
 import { declareWorkerHostEntry } from "@oh-my-pi/pi-utils/worker-host";
-import { CHAT_HOST_CHAT_ARG, CHAT_HOST_LEASES_ARG } from "@omp-app/contracts/chat-host/args";
+import {
+  CHAT_HOST_CHAT_ARG,
+  CHAT_HOST_LEASES_ARG,
+  CHAT_HOST_WALL_ARG,
+} from "@omp-app/contracts/chat-host/args";
 
 const argv = process.argv.slice(2);
 
@@ -36,6 +41,8 @@ if (Bun.isMainThread && argv[0] === CHAT_HOST_CHAT_ARG) {
   // omp asks its daemon from a worker thread that re-enters this program.
   declareWorkerHostEntry();
   void import("./leases").then(({ runLeases }) => runLeases());
+} else if (Bun.isMainThread && argv[0] === CHAT_HOST_WALL_ARG) {
+  void import("../agents/wall/keeper").then(({ runKeeper }) => runKeeper(argv.slice(1)));
 } else if (process.env.PI_COMPILED === "true" || !Bun.isMainThread) {
   require("./omp-cli");
 } else {
