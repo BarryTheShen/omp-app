@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { FolderPath, ThreadId, WorkThreadId } from "@omp-app/contracts";
+import { AgentId, AppFailure, FolderPath, ThreadId, WorkThreadId } from "@omp-app/contracts";
 import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
-import { answerThreadCall } from "./agent";
+import { answerThreadCall, type ThreadAgents } from "./agent";
 import { WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
@@ -548,5 +548,92 @@ describe("a thread one chat's agent opens for another", () => {
     expect(list).toContain("Other chats (thread_open with `chat` opens a thread for one of them):");
     expect(list).toContain('- chat "omp-app" (chat-owner)');
     expect(list).not.toContain("- chat chat-other");
+  });
+});
+
+describe("a job handed to an agent", () => {
+  /** The agents of a server, with what each was given. */
+  function scouts() {
+    const given: { agent: string; job: Parameters<ThreadAgents["hand"]>[1] }[] = [];
+    const agents: ThreadAgents = {
+      list: () => [{ id: AgentId.parse("scout"), name: "Scout", about: "Looks at the boards." }],
+      hand: async (agent, job) => {
+        if (agent !== "scout")
+          throw new AppFailure({
+            code: "not_found",
+            message: `There is no agent "${agent}".`,
+            retryable: false,
+          });
+        given.push({ agent, job });
+        return {
+          id: "job-1",
+          agent: AgentId.parse("scout"),
+          why: { kind: "chat", wake: null, from: null },
+          title: job.title,
+          state: "waiting",
+          thread: WorkThreadId.parse("thread9"),
+          chat: null,
+          createdAt: 1,
+          startedAt: null,
+          endedAt: null,
+          problem: null,
+        };
+      },
+    };
+    return { agents, given };
+  }
+  const look = { title: "Look around", kind: "task", text: "All boards", agent: "scout" };
+
+  test("goes to it in the chat's name, once per call, and the chat is told where it is", async () => {
+    const { store } = await setup();
+    const { agents, given } = scouts();
+    const said = await answerThreadCall(
+      store,
+      OWNER,
+      { tool: "thread_open", agent: "main", params: { ...look, tags: ["boards"] } },
+      { agents, call: "41:host-1" },
+    );
+    expect(words(said)).toContain('Gave the agent "scout" the job "Look around" in thread thread9');
+    expect(words(said)).toContain("as soon as it is its turn");
+    expect(given).toHaveLength(1);
+    expect(given[0]?.job).toMatchObject({
+      title: "Look around",
+      text: "All boards",
+      tags: ["boards"],
+      by: { kind: "chat", threadId: OWNER.threadId },
+      from: 'chat "omp-app" (chat-owner)',
+    });
+    expect(given[0]?.job.call).toStartWith("41:host-1");
+    // The thread is the job's, made by the agents: this opens none beside it.
+    expect(store.list()).toEqual([]);
+  });
+
+  test("is refused with why: an agent there is not, another chat named beside it, a server without agents", async () => {
+    const { store, call } = await setup();
+    const { agents, given } = scouts();
+    const ask = async (params: object) =>
+      answerThreadCall(store, OWNER, { tool: "thread_open", agent: "main", params }, { agents });
+    const nobody = await ask({ ...look, agent: "nobody" });
+    expect(nobody.isError).toBe(true);
+    expect(words(nobody)).toContain('There is no agent "nobody".');
+    for (const beside of [
+      { chat: OTHER.threadId },
+      { share_with: OTHER.threadId },
+      { parent: "thread1" },
+    ])
+      expect(words(await ask({ ...look, ...beside }))).toContain(
+        "With `agent`, leave `chat`, `share_with` and `parent` out.",
+      );
+    expect(words(await call(OWNER, "thread_open", look))).toContain("This server has no agents.");
+    expect(given).toEqual([]);
+  });
+
+  test("stands in the list of threads, so a chat knows whom it can ask", async () => {
+    const { store } = await setup();
+    const read = { tool: "thread_read", agent: "main", params: {} };
+    const list = words(await answerThreadCall(store, OWNER, read, { agents: scouts().agents }));
+    expect(list).toContain("Agents (thread_open with `agent` gives one of them a job):");
+    // Its name is its id here: said once.
+    expect(list).toContain("- scout: Looks at the boards.");
   });
 });

@@ -33,12 +33,15 @@ export function startArgs({ model }: Agent): readonly string[] {
   return model === null ? [] : ["--model", model];
 }
 
-/** The files an agent's chats read as they start, made from what its page says. */
+/**
+ * The files an agent's chats read as they start, made from what its page says. Its instructions stand in omp's own folder:
+ * an `AGENTS.md` beside it is another tool's file to omp, which leaves it out when the person's settings say so.
+ */
 export function homeFiles(agent: Agent): readonly (readonly [file: string, text: string])[] {
   const about = agent.about === "" ? "" : ` ${agent.about}`;
   return [
     [
-      "AGENTS.md",
+      ".omp/AGENTS.md",
       `# ${agent.name}\n\nYou are "${agent.name}", an agent of the user's omp app.${about}\n\n## What you do\n\n${agent.brief.trim()}\n\n${HOW_A_JOB_GOES}\n`,
     ],
     [".omp/config.yml", SETTINGS],

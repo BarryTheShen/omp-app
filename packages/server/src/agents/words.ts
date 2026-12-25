@@ -9,7 +9,7 @@ const TITLE_MAX = 80;
 export function titleOf(text: string, otherwise: string): string {
   const line = text
     .split("\n")
-    .map((each) => each.replace(/^[\s#>*+-]+|[`*_]/g, "").trim())
+    .map((each) => each.replace(/^[\s#>*+-]+|[`*]|(?<!\w)_+|_+(?!\w)/g, "").trim())
     .find((each) => each !== "");
   if (line === undefined) return otherwise;
   if (line.length <= TITLE_MAX) return line;

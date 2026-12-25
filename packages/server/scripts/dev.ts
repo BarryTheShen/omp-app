@@ -1257,10 +1257,12 @@ export async function createCompositionServer(
       leave: endAgentChat,
       onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
     },
+    // Before the server's first reading of its own (minutes after a start) they are read for the job.
     heldBack: async (agent) =>
-      limits === undefined
-        ? "The limits are not read yet."
-        : heldBack(limits, agent.model?.split("/")[0] ?? (await defaultProvider())),
+      heldBack(
+        limits ?? (await usageLimitStore.read()),
+        agent.model?.split("/")[0] ?? (await defaultProvider()),
+      ),
     open: () => null,
     publish,
     logger,

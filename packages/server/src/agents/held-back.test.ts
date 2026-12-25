@@ -25,8 +25,7 @@ test("from 60 % of its provider's 5-hour window an agent begins nothing; an unkn
   expect(heldBack(used, "openai-codex")).toBeNull();
   expect(heldBack(used, null)).toContain("61 %");
   expect(heldBack(limits({ anthropic: 59.9 }), "anthropic")).toBeNull();
-  // Nothing read yet, or a provider without such a window: nothing holds it back.
-  expect(heldBack(undefined, "anthropic")).toBeNull();
+  // Not to be read, or a provider without such a window: nothing holds it back.
   expect(heldBack({ state: "unavailable", reason: "omp gave none" }, null)).toBeNull();
   expect(heldBack(used, "ollama")).toBeNull();
 });
