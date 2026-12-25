@@ -140,6 +140,8 @@ export interface DetachedOmpProcessOptions extends SpawnOmpProcessOptions {
   readonly systemdScope: boolean;
   /** How long a starting host may take to open its socket. Default 30 s. */
   readonly connectTimeoutMs?: number;
+  /** What it may take of the computer's memory, as systemd writes it; without it a chat's own share (`chatMemoryMax`). */
+  readonly memoryMax?: string;
 }
 
 /** Whether the user's systemd service manager answers here: its bus in the runtime folder, and `systemd-run`. */
@@ -338,7 +340,7 @@ class DetachedOmpProcess implements OmpProcess {
         ...(await homeFolderArguments(this.folder, homeDir)),
         ...(options.args ?? []),
       ];
-      this.#memoryMax = chatMemoryMax(await resumedBytes(options.args ?? []));
+      this.#memoryMax = options.memoryMax ?? chatMemoryMax(await resumedBytes(options.args ?? []));
       const launcher = options.systemdScope
         ? [
             "systemd-run",

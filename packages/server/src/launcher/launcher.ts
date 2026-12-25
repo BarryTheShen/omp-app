@@ -54,6 +54,13 @@ A job's word to a Workbench thread when it ends, so the thread follows the work 
                  time with its zone, none), close it (one or more);
                  for example: bash release.sh && omp-app thread <thread id> --step Release --close
 
+A program's word to an agent, which wakes it and gives it a job (a watcher that found something):
+  agent wake <agent> --from <name> <text>
+                 the agent by its name or id; --from is the program's name, which the agent's page
+                 must list under "Wakes it"; - for the text reads it from what comes in. The same
+                 words from the same program within an hour are one job;
+                 for example: df -h | omp-app agent wake keeper --from disk -
+
 Your own browser for the app's chats, from the computer it runs on (Browser panel → Your own
 browser, with omp's relay extension in that browser):
   relay <app address>
@@ -115,7 +122,8 @@ export type LauncherArgs = {
     | "maintenance"
     | "device-ssh"
     | "relay"
-    | "thread";
+    | "thread"
+    | "agent";
   readonly folder: string | undefined;
   readonly port: number | undefined;
   readonly open: boolean;
@@ -135,7 +143,36 @@ export type LauncherArgs = {
   readonly relay?: RelayCommand;
   /** For `thread <id> …`: what a job tells a Workbench thread when it ends. */
   readonly thread?: ThreadHookCommand;
+  /** For `agent wake <agent> …`: what a program tells an agent. */
+  readonly wake?: AgentWakeCommand;
 };
+
+/** `omp-app agent wake <agent> --from <name> <text>`; a text of `-` is read from what comes in. */
+export interface AgentWakeCommand {
+  readonly agent: string;
+  readonly from: string;
+  readonly text: string;
+}
+
+const AGENT_WAKE_USE =
+  "Use omp-app agent wake <agent> --from <name> <text>, or - for the text to pipe it in.";
+
+/** `agent`'s words after the command; a message when they do not say who wakes which agent with what. */
+export function parseAgentWake(argv: readonly string[]): AgentWakeCommand | string {
+  const [action, agent = "", ...rest] = argv;
+  if (action !== "wake" || agent === "" || agent.startsWith("-")) return AGENT_WAKE_USE;
+  let from = "";
+  const words: string[] = [];
+  for (let at = 0; at < rest.length; at += 1) {
+    const word = rest[at] ?? "";
+    if (word === "--from") {
+      at += 1;
+      from = rest[at] ?? "";
+    } else words.push(word);
+  }
+  const text = words.join(" ").trim();
+  return from === "" || text === "" ? AGENT_WAKE_USE : { agent, from, text };
+}
 
 /** `omp-app thread <id> [--step <name|number>] [--text <words>] [--kind <kind>] [--title <name>] [--eta <time>] [--close]`. */
 export interface ThreadHookCommand {
@@ -227,6 +264,12 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     return typeof thread === "string"
       ? { ok: false, message: thread }
       : { ok: true, args: { ...NO_ARGS, command: "thread", thread } };
+  }
+  if (argv[0] === "agent") {
+    const wake = parseAgentWake(argv.slice(1));
+    return typeof wake === "string"
+      ? { ok: false, message: wake }
+      : { ok: true, args: { ...NO_ARGS, command: "agent", wake } };
   }
   // `pair` and `devices` take nothing else: `devices remove <device>` names one device.
   if (argv[0] === "pair") {

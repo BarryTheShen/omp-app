@@ -88,10 +88,13 @@ export interface AgentJobsDeps {
   readonly tell: (chat: ThreadId, text: string) => Promise<void>;
   /** Says something in a job's thread, as the app; `close`: and closes it. */
   readonly post: (thread: WorkThreadId, text: string, close?: boolean) => Promise<void>;
-  /** Stops what a chat does, as Stop does. */
+  /** Stops what a chat does: its turn, and all it left running. */
   readonly stop: (chat: ThreadId) => Promise<void>;
-  /** Ends a chat's omp, if nobody looks at it and it has settled; the chat itself stays. False: it goes on for now. */
-  readonly leave: (chat: ThreadId) => Promise<boolean>;
+  /**
+   * Ends a chat's omp, if nobody looks at it and it has settled (`stopped`: or not); the chat itself stays. False: it goes
+   * on for now.
+   */
+  readonly leave: (chat: ThreadId, stopped: boolean) => Promise<boolean>;
   /** An agent's jobs changed. */
   readonly changed: (agent: AgentId) => void;
   readonly newId?: () => string;
@@ -400,7 +403,7 @@ export class AgentJobs {
       if (!thread.closed && job.state !== "failed" && !this.#stopping.has(id))
         this.#set(id, GOES_ON);
       else if (!job.left && this.#deps.now() - (job.endedAt ?? 0) >= JOB_LINGERS_MS) {
-        if (await this.#deps.leave(chat)) this.#set(id, { left: true });
+        if (await this.#deps.leave(chat, job.state === "stopped")) this.#set(id, { left: true });
       }
       return;
     }

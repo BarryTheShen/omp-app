@@ -4,6 +4,7 @@ import { arch, cpus, homedir, hostname, platform, release, totalmem } from "node
 import { dirname, join, resolve } from "node:path";
 import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
+  AGENT_WAKE_PATH,
   AppFailure,
   CapabilityMap,
   chatSessionEventStream,
@@ -13,12 +14,18 @@ import {
   SIGN_INS_SECTION,
   streamKey,
   ThreadId,
+  type UsageLimitsResult,
   WORK_THREAD_ETAS_SECTION,
+  WORK_THREAD_HOOK_PATH,
   WORK_THREAD_SHARES_SECTION,
   withAppNotice,
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
+import { heldBack } from "../src/agents/held-back";
+import { AGENT_MEMORY_MAX, startArgs } from "../src/agents/home";
+import { createAgentsRuntime } from "../src/agents/runtime";
+import { AgentStore } from "../src/agents/store";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
@@ -497,6 +504,10 @@ export async function createCompositionServer(
   // Set once those stores exist; until then (the hosts an earlier server left are taken over first) a chat counts as
   // holding something, so no chat is stopped early on a guess.
   let holdsBesidesFile: (threadId: ThreadId) => boolean = () => true;
+  // The agents, each with the folder its chats start in: only the server starts chats there.
+  const agentStore = await AgentStore.open(join(appDataDir, "agents"), {
+    onUnreadable: (folder, reason) => logger.warn("agents.unreadable", { folder, reason }),
+  });
   const processRegistry = new OmpProcessRegistry({
     ...(options.idleCloseMs === undefined ? {} : { idleCloseMs: options.idleCloseMs }),
     // A chat that never got a message has no session file yet (omp writes it after the first reply), and holds nothing
@@ -508,11 +519,17 @@ export async function createCompositionServer(
       return file !== undefined && !existsSync(file) && !holdsBesidesFile(threadId);
     },
     createProcess: (processOptions) => {
+      const agent = agentStore.ofFolder(processOptions.folder);
       const spawnOptions = {
         ...processOptions,
         chatCommand: chats,
-        args: [...(processOptions.args ?? []), ...(options.ompArgs ?? [])],
+        args: [
+          ...(processOptions.args ?? []),
+          ...(options.ompArgs ?? []),
+          ...(agent === undefined ? [] : startArgs(agent)),
+        ],
         env: { ...env, ...processOptions.env },
+        ...(agent === undefined ? {} : { memoryMax: AGENT_MEMORY_MAX }),
       };
       return logOmpProcess(
         detachedHosts
@@ -554,7 +571,9 @@ export async function createCompositionServer(
   // Each chat's part of its provider's 5-hour window (#14), from its replies and these reads. This listener comes before
   // the usage pause's, so a read reaches the parts before the pause judges the chats' budgets by them.
   const usageShares = await UsageShares.open(join(appDataDir, "usage-shares.json"), { logger });
+  let limits: UsageLimitsResult | undefined;
   usageLimitStore.subscribe((result) => {
+    limits = result;
     usageReadings.add(result);
     usageShares.onReading(result);
   });
@@ -621,6 +640,7 @@ export async function createCompositionServer(
   const a0Context: A0PortContext = {
     processRegistry,
     newChatsReady,
+    noChatAhead: (folder) => agentStore.ofFolder(folder) !== undefined,
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
@@ -659,7 +679,16 @@ export async function createCompositionServer(
           workThreadStore,
           { ...chat, title: await chatTitle(chat.threadId) },
           call,
-          { relay: threadRelay, call: id, etas: threadEtas, shared: sharedThreads },
+          {
+            relay: threadRelay,
+            call: id,
+            etas: threadEtas,
+            shared: sharedThreads,
+            agents: {
+              list: () => agents.taking(),
+              hand: (agent, given) => agents.hand(agent, given),
+            },
+          },
         ),
     },
     leaseProbe,
@@ -1182,6 +1211,7 @@ export async function createCompositionServer(
       return file === undefined ? null : Date.parse(file.updatedAt);
     },
     tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
+    waitsForChat: (thread) => agents.waitsForChat(thread),
     start: async (folder, text, images) => {
       const target = { kind: "new", folder } as const;
       const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true, images });
@@ -1192,6 +1222,53 @@ export async function createCompositionServer(
       return null;
     },
   });
+  // Ends an agent's chat when nobody looks at it: one it finished with, or (`stopped`) one with work left running in it.
+  const endAgentChat = async (threadId: ThreadId, stopped: boolean): Promise<boolean> => {
+    if (processRegistry.watched(threadId)) return false;
+    await (stopped
+      ? processRegistry.stop(threadId)
+      : processRegistry.stopIfUnwatched(threadId, "stopped"));
+    return !processRegistry.has(threadId);
+  };
+  /** The provider of the model a new chat takes when nobody picks one; null when omp's settings name none. */
+  const defaultProvider = async (): Promise<string | null> => {
+    const roles = await configStore.read({ key: "modelRoles", folder: null }).catch(() => null);
+    if (roles === null || roles.secret) return null;
+    const model = (roles.value as { readonly default?: unknown } | null)?.default;
+    return typeof model === "string" && model.includes("/") ? (model.split("/")[0] ?? null) : null;
+  };
+  // The agents at work: what wakes one gives it a job, a Workbench thread and a fresh chat in the agent's own folder.
+  const agents = createAgentsRuntime({
+    store: agentStore,
+    threads: workThreadStore,
+    chats: {
+      start: (folder, text, images) =>
+        a0Runtime.tasks.deliver({ kind: "new", folder }, text, { steer: true, images }),
+      tell: (threadId, text) => taskQueue.tell(threadId, text),
+      name: (threadId, name) => a0Runtime.jobChats.name(threadId, name),
+      // A message on its way to it counts as work left.
+      settled: async (threadId) =>
+        !taskQueue.hasWaitingFor(threadId) && (await a0Runtime.jobChats.settled(threadId)),
+      pauseAt: (threadId, percent) => a0Runtime.jobChats.pauseAt(threadId, percent),
+      stop: async (threadId) => {
+        await a0Runtime.jobChats.stopTurn(threadId);
+        await endAgentChat(threadId, true);
+      },
+      leave: endAgentChat,
+      onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
+    },
+    heldBack: async (agent) =>
+      limits === undefined
+        ? "The limits are not read yet."
+        : heldBack(limits, agent.model?.split("/")[0] ?? (await defaultProvider())),
+    open: () => null,
+    publish,
+    logger,
+  });
+  const stopAgentsLimits = usageLimitStore.subscribe(() => void agents.jobs.fill());
+  agents
+    .start()
+    .catch((error: unknown) => logger.warn("agents.not_started", { error: String(error) }));
   // The daily briefing at 09:00, the server's time, over every chat's threads, for the dashboard.
   const stopBriefings = startBriefings({
     store: workThreadStore,
@@ -1399,6 +1476,7 @@ export async function createCompositionServer(
     status.registration,
     tasks.registration,
     workThreads.registration,
+    agents.registration,
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),
@@ -1443,8 +1521,12 @@ export async function createCompositionServer(
     appUpdates: { dir: appUpdatesDir },
     downloads: workspaceFiles.downloads,
     ...(deviceAccess === undefined ? {} : { deviceAccess }),
-    // `omp-app thread`: a job ends and ticks its thread's step, posts to it or closes it.
-    threadHook: (args) => workThreads.hook(args),
+    commandHooks: new Map<string, (args: unknown) => Promise<unknown>>([
+      // `omp-app thread`: a job ends and ticks its thread's step, posts to it or closes it.
+      [WORK_THREAD_HOOK_PATH, (args) => workThreads.hook(args)],
+      // `omp-app agent wake`: a program found something for an agent.
+      [AGENT_WAKE_PATH, (args) => agents.wake(args)],
+    ]),
     browserRelay: edgeRelay,
     machineOf: createMachineNames({ whois: tailscaleWhois, hostname }),
   });
@@ -1519,6 +1601,8 @@ export async function createCompositionServer(
           stopBriefings();
           stopIdleCloser();
           stopLateThreads();
+          stopAgentsLimits();
+          agents.close();
           threadEtas.close();
           sharedThreads.close();
           putAway.close();

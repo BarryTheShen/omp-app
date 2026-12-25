@@ -218,6 +218,13 @@ const SLOW_OPEN_MS = 1_000;
 const FIRST_PROMPT_CHARS = 200;
 /** The connection a queued task opens a chat for (#14): no page has it, so the task lets its view go once it has sent. */
 const TASK_CONNECTION = "app:tasks";
+/** A call the app makes itself, for no page. */
+const ownCall = (): PortHandlerContext => ({
+  signal: new AbortController().signal,
+  connectionId: TASK_CONNECTION,
+  requestId: `task-${crypto.randomUUID()}` as RequestId,
+  portContext: undefined,
+});
 /** The global timer, which does not keep the server running by itself: a spare's refresh, a continue after a limit. */
 const SPARE_TIMER: ProcessTimer = {
   setTimeout: (handler, delayMs) => {
@@ -800,10 +807,7 @@ export class ChatSessionPortRuntime {
     context.processRegistry.setIdleHooks({
       // A chat the app continues after a usage limit, or once somebody signed in, keeps its omp until then, watched or
       // not (#2781).
-      isSettled: async (threadId) =>
-        this.#usageResume?.isWaiting(threadId) !== true &&
-        this.#signInResume?.isWaiting(threadId) !== true &&
-        (await this.#isSettled(threadId)),
+      isSettled: (threadId) => this.#hasNothingLeft(threadId),
       stopped: (threadId, process, refusedDelete) =>
         this.#forgetStopped(threadId, process, refusedDelete),
     });
@@ -1362,6 +1366,7 @@ export class ChatSessionPortRuntime {
    */
   #prepareSpare(folderPath: FolderPath): void {
     if (this.#closed || this.#context.newChatsReady !== true) return;
+    if (this.#context.noChatAhead?.(folderPath) === true) return;
     const kept = this.#spares.get(folderPath);
     this.#spares.delete(folderPath);
     if (kept !== undefined) {
@@ -2834,6 +2839,37 @@ export class ChatSessionPortRuntime {
     return (await entry.client.request("get_state", {})).isSettled;
   }
 
+  /** Settled, and the app will not continue it either: after a usage limit, or once somebody signed in. */
+  async #hasNothingLeft(threadId: ThreadId): Promise<boolean> {
+    return (
+      this.#usageResume?.isWaiting(threadId) !== true &&
+      this.#signInResume?.isWaiting(threadId) !== true &&
+      (await this.#isSettled(threadId))
+    );
+  }
+
+  /** The chats an agent's jobs run in, which the app itself starts, names and ends (`agents/runtime.ts`). */
+  readonly jobChats = {
+    /** Whether a chat is done with what it was given: one that is paused or held has work left. */
+    settled: async (threadId: ThreadId): Promise<boolean> =>
+      this.#usagePause?.isHeld(threadId) !== true &&
+      !this.#pausedOrWished(threadId) &&
+      (await this.#hasNothingLeft(threadId)),
+    name: async (threadId: ThreadId, name: string): Promise<void> => {
+      await this.rename({ threadId, name }, ownCall());
+    },
+    /** Ends its turn as Stop does; a chat with no omp has none. */
+    stopTurn: async (threadId: ThreadId): Promise<void> => {
+      if (this.#entryOrUndefined(threadId) === undefined) return;
+      await this.request({ threadId, method: "abort", params: {} }, ownCall());
+    },
+    /** Pauses it once its provider's 5-hour window is this full, as the mark a person sets does. */
+    pauseAt: async (threadId: ThreadId, percent: number): Promise<void> => {
+      const folder = this.#context.processRegistry.folderOf(threadId);
+      if (folder !== undefined) await this.#usagePause?.setMark(threadId, folder, percent);
+    },
+  };
+
   /** Calls `listener` each time a chat settles after a turn: a queued task's chat is free again (#14). */
   onTurnEnd(listener: (threadId: ThreadId) => void): () => void {
     this.#turnEndListeners.add(listener);
@@ -2857,12 +2893,7 @@ export class ChatSessionPortRuntime {
     // While an omp update moves the chats to the new omp, a task waits: it would open a chat or start a turn mid-move.
     await this.#updateHoldRestored;
     if (this.#updateHold?.held() === true) return { outcome: "held" };
-    const call: PortHandlerContext = {
-      signal: new AbortController().signal,
-      connectionId: TASK_CONNECTION,
-      requestId: `task-${crypto.randomUUID()}` as RequestId,
-      portContext: undefined,
-    };
+    const call = ownCall();
     let threadId =
       target.kind === "chat" ? (this.#aliases.get(target.threadId) ?? target.threadId) : null;
     let opened = false;

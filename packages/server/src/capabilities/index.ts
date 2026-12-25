@@ -108,6 +108,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.moments",
   /** The slow moments of the person's apps can be looked at (`A0.moments`). */
   "host.moments-log",
+  /** Agents: each gets jobs, and each job is a fresh chat with a Workbench thread (`A0.agents`). */
+  "host.agents",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

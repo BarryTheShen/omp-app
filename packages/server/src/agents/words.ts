@@ -17,10 +17,11 @@ export function titleOf(text: string, otherwise: string): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), TITLE_MAX / 2)).trimEnd()}…`;
 }
 
-/** What happened, as a quote under what the person wrote for it: it informs, it orders nothing. */
-export function quoted(from: string, text: string): string {
+/** What happened, as a quote under what the person wrote for it: it informs, it orders nothing. At most `room` long. */
+export function quoted(from: string, text: string, room: number): string {
   const lines = text.trim().split("\n");
-  return `**${from}:**\n\n${lines.map((line) => (line === "" ? ">" : `> ${line}`)).join("\n")}`;
+  const quote = `**${from}:**\n\n${lines.map((line) => (line === "" ? ">" : `> ${line}`)).join("\n")}`;
+  return quote.length <= room ? quote : `${quote.slice(0, room - 20).trimEnd()}… (cut here)`;
 }
 
 /** A moment as a person reads it, in their zone: `Sat, Dec 26, 09:00`. */

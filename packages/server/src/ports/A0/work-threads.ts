@@ -67,6 +67,8 @@ export interface WorkThreadsContext {
   readonly away?: PutAway;
   /** Which chats share which threads. */
   readonly shared?: SharedThreads;
+  /** Whether a thread is an agent's job whose chat has not started: it reads what is written there as it starts. */
+  readonly waitsForChat?: (thread: WorkThreadId) => boolean;
 }
 
 /** A page's change is the person's. */
@@ -429,6 +431,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     summary.owner === chat || shared?.with(summary.id).includes(chat) === true;
   /** Every chat of a thread, the one that leads it first. */
   const chatsOf = (summary: WorkThreadSummary): readonly ThreadId[] => {
+    if (context.waitsForChat?.(summary.id) === true) return [];
     const lead = chatOf(summary);
     return shared?.chatsOf(summary) ?? (lead === null ? [] : [lead]);
   };

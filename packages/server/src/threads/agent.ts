@@ -1,4 +1,7 @@
 import {
+  type Agent,
+  type AgentJob,
+  AppFailure,
   type FolderPath,
   ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
@@ -64,6 +67,8 @@ const OpenParams = z.object({
   chat: ThreadId.optional(),
   /** Another chat that works in this chat's thread too (`SharedThreads`). */
   share_with: ThreadId.optional(),
+  /** An agent, by its name or id, that gets this as a job: a fresh chat of its own does it in this thread. */
+  agent: z.string().trim().min(1).max(64).optional(),
 });
 
 /** The source of notices one chat's agent sends another about a Workbench thread: a teammate's, not the person's. */
@@ -83,6 +88,25 @@ export interface ThreadRelay {
   readonly titleOf: (threadId: ThreadId) => Promise<string | null>;
 }
 
+/** The agents a chat can hand a job to (`agents/runtime.ts`). */
+export interface ThreadAgents {
+  /** Those that take jobs from other chats. */
+  readonly list: () => readonly Pick<Agent, "id" | "name" | "about">[];
+  /** Opens the job's thread in the chat's name; refuses, with why, an agent that takes none. */
+  readonly hand: (
+    agent: string,
+    given: {
+      readonly title: string;
+      readonly kind: WorkThreadKind;
+      readonly text: string;
+      readonly tags?: readonly string[];
+      readonly by: WorkThreadAuthor;
+      readonly from: string;
+      readonly call?: string;
+    },
+  ) => Promise<AgentJob>;
+}
+
 export const namedChat = (threadId: ThreadId, title: string | null): string =>
   title === null ? `chat ${threadId}` : `chat "${title}" (${threadId})`;
 
@@ -97,7 +121,7 @@ const cut = (text: string): string =>
 const SplitParams = z.object({
   id: WorkThreadId,
   pieces: z
-    .array(OpenParams.omit({ parent: true, tags: true, eta: true, share_with: true }))
+    .array(OpenParams.omit({ parent: true, tags: true, eta: true, share_with: true, agent: true }))
     .min(2)
     .max(8),
 });
@@ -305,6 +329,7 @@ export interface ThreadCallContext {
   readonly call?: string;
   readonly etas?: ThreadEtas;
   readonly shared?: SharedThreads;
+  readonly agents?: ThreadAgents;
 }
 
 /** A step's name that ends in whose it is: ` @me`, ` @<chat id>`. */
@@ -319,7 +344,7 @@ export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
-  { relay, call, etas, shared }: ThreadCallContext = {},
+  { relay, call, etas, shared, agents }: ThreadCallContext = {},
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -494,7 +519,29 @@ export async function answerThreadCall(
       case "thread_open": {
         const parsed = OpenParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const { tags, chat: forChat, eta, share_with: sharing, ...opening } = parsed.data;
+        const { tags, chat: forChat, eta, share_with: sharing, agent, ...opening } = parsed.data;
+        if (agent !== undefined) {
+          if (agents === undefined) return refused("This server has no agents.");
+          if (forChat !== undefined || sharing !== undefined || opening.parent !== undefined)
+            return refused("With `agent`, leave `chat`, `share_with` and `parent` out.");
+          const at = etaIn(eta);
+          const asked = part("open");
+          const job = await agents
+            .hand(agent, {
+              ...opening,
+              by,
+              from: namedChat(chat.threadId, chat.title),
+              ...(tags === undefined ? {} : { tags }),
+              ...(asked === undefined ? {} : { call: asked }),
+            })
+            .catch((error: unknown) => {
+              throw error instanceof AppFailure ? new WorkThreadRefused(error.message) : error;
+            });
+          if (job.thread !== null && at !== undefined) await setEta(job.thread, at);
+          return said(
+            `Gave the agent "${job.agent}" the job "${job.title}" in thread ${job.thread}: a fresh chat of its own does it${job.state === "waiting" ? " as soon as it is its turn" : ""}. Its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.`,
+          );
+        }
         if (forChat !== undefined && sharing !== undefined)
           return refused(
             "Give `chat` (the thread is that chat's) or `share_with` (it is this chat's, and that chat works in it too), not both.",
@@ -569,6 +616,7 @@ export async function answerThreadCall(
             .filter(
               (summary) => parsed.data.state === undefined || summary.state === parsed.data.state,
             );
+          const taking = agents?.list() ?? [];
           // The chats with threads, latest first: the ids an agent opens a thread for another chat with.
           const chats: string[] = [];
           if (relay !== undefined) {
@@ -591,6 +639,16 @@ export async function answerThreadCall(
                     "",
                     "Other chats (thread_open with `chat` opens a thread for one of them):",
                     ...chats,
+                  ]),
+              ...(taking.length === 0
+                ? []
+                : [
+                    "",
+                    "Agents (thread_open with `agent` gives one of them a job):",
+                    ...taking.map(
+                      ({ id, name, about }) =>
+                        `- ${id}${name.toLowerCase() === id ? "" : ` ("${name}")`}${about === "" ? "" : `: ${about}`}`,
+                    ),
                   ]),
             ].join("\n"),
           );

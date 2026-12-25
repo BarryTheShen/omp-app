@@ -363,12 +363,21 @@ describe("device pairing on a running server", () => {
       port: 0,
       token: "launch-token",
       uiRoot: `${FIXTURES}/ui`,
-      threadHook: async (args) => {
-        told.push(args);
-        if ((args as { id?: string }).id === "gone")
-          throw new AppFailure({ code: "not_found", message: "no thread gone", retryable: false });
-        return { id: "mx1", state: "closed" };
-      },
+      commandHooks: new Map([
+        [
+          WORK_THREAD_HOOK_PATH,
+          async (args) => {
+            told.push(args);
+            if ((args as { id?: string }).id === "gone")
+              throw new AppFailure({
+                code: "not_found",
+                message: "no thread gone",
+                retryable: false,
+              });
+            return { id: "mx1", state: "closed" };
+          },
+        ],
+      ]),
     });
     apps.push(app);
     const send = (headers: Record<string, string>, body: unknown = { id: "mx1", close: true }) =>

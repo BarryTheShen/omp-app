@@ -76,6 +76,7 @@ async function rig(root?: string) {
   const names = new Map<ThreadId, string>();
   const settled = new Set<ThreadId>();
   const left: ThreadId[] = [];
+  const marks = new Map<ThreadId, number>();
   const published: unknown[] = [];
   let turnEnded: (chat: ThreadId) => void = () => undefined;
   const next: { outcome?: TaskDelivery; meanwhile?: () => Promise<void> } = {};
@@ -95,6 +96,7 @@ async function rig(root?: string) {
       settled: async (chat) => settled.has(chat),
       stop: async (chat) => void settled.add(chat),
       leave: async (chat) => left.push(chat) > 0,
+      pauseAt: async (chat, percent) => void marks.set(chat, percent),
       onTurnEnd: (listener) => {
         turnEnded = listener;
         return () => undefined;
@@ -136,6 +138,7 @@ async function rig(root?: string) {
     names,
     settled,
     left,
+    marks,
     published,
     next,
     endTurn: (chat: string) => turnEnded(ThreadId.parse(chat)),
@@ -147,7 +150,7 @@ const entriesOf = (threads: WorkThreadStore, id: WorkThreadId | null | undefined
 
 describe("an agent at work", () => {
   test("a job the person gives is a thread of theirs and a fresh chat in the agent's own folder", async () => {
-    const { ask, begun, store, started, threads, names, agents } = await rig();
+    const { ask, begun, store, started, threads, names, marks, agents } = await rig();
     await ask("save", { agent: scout, revision: null });
     await agents.start();
     const given = { id: "scout", text: "# Boards\n\nLook at **new** ones.", call: "c1" };
@@ -178,6 +181,8 @@ describe("an agent at work", () => {
       state: "open",
     });
     expect(names.get(ThreadId.parse("chat-1"))).toBe("Scout: Boards");
+    // It pauses while there is limit left for the person's own chats.
+    expect(marks.get(ThreadId.parse("chat-1"))).toBe(60);
   });
 
   test("its thread closed, the job is done, its chat ends ten minutes later, and another chat takes the next", async () => {

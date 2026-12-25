@@ -173,6 +173,9 @@ export const AgentPage = z.object({
 });
 export type AgentPage = z.infer<typeof AgentPage>;
 
+/** Where `omp-app agent wake <agent> --from <name> "<text>"` posts what a program on the server's computer says. */
+export const AGENT_WAKE_PATH = "/agents/wake";
+
 const Ref = z.strictObject({ id: AgentId });
 const Done = z.null();
 

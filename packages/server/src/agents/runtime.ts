@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  AGENT_JOB_TEXT_MAX,
   type Agent,
   type AgentId,
   type AgentJob,
@@ -15,6 +16,7 @@ import {
   type WorkThreadId,
   type WorkThreadImageUpload,
   type WorkThreadKind,
+  type WorkThreadSummary,
   withAppNotice,
 } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
@@ -26,6 +28,7 @@ import { messageNotice } from "../ports/A0/work-threads";
 import type { PortRegistration } from "../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { Alarms } from "./alarms";
+import { AGENTS_UP_TO_PERCENT } from "./held-back";
 import { AgentJobs, JobMustWait, KeptJob } from "./jobs";
 import { nextWake } from "./next-wake";
 import { AgentRefused, type AgentStore } from "./store";
@@ -44,7 +47,7 @@ const KeptClock = z.object({ lookedUntil: z.number() });
 const WakeCall = z.object({
   agent: z.string().trim().min(1).max(64),
   from: z.string().trim().min(1).max(64),
-  text: z.string().trim().min(1).max(20_000),
+  text: z.string().trim().min(1).max(1_000_000),
 });
 
 /** The chats an agent's jobs run in, as the server runs them. */
@@ -60,10 +63,12 @@ export interface AgentChats {
   readonly name: (chat: ThreadId, name: string) => Promise<void>;
   /** Whether a chat has nothing left to do: no turn, command, helper or background job. */
   readonly settled: (chat: ThreadId) => Promise<boolean>;
-  /** Ends a chat's turn, as Stop does. */
+  /** Pauses a chat once its provider's 5-hour window is this full. */
+  readonly pauseAt: (chat: ThreadId, percent: number) => Promise<void>;
+  /** Ends a chat's turn, as Stop does, and what it left running when nobody looks at it. */
   readonly stop: (chat: ThreadId) => Promise<void>;
-  /** Ends a chat's omp when nobody looks at it and it has settled; whether it has ended. */
-  readonly leave: (chat: ThreadId) => Promise<boolean>;
+  /** Ends a chat's omp when nobody looks at it and it has settled (`stopped`: or not); whether it has ended. */
+  readonly leave: (chat: ThreadId, stopped: boolean) => Promise<boolean>;
   readonly onTurnEnd: (listener: (chat: ThreadId) => void) => () => void;
 }
 
@@ -86,7 +91,8 @@ export interface HandedJob {
   readonly title: string;
   readonly kind: WorkThreadKind;
   readonly text: string;
-  readonly by: WorkThreadAuthor & { readonly kind: "chat" };
+  readonly tags?: readonly string[];
+  readonly by: WorkThreadAuthor;
   /** The chat as a sentence names it. */
   readonly from: string;
   /** The tool call: the same one asked again gives the job it gave. */
@@ -99,10 +105,10 @@ export interface AgentsRuntime {
   /** Takes up the kept jobs and the clock: once the chats of the server before are taken over. */
   readonly start: () => Promise<void>;
   readonly close: () => void;
-  /** The agent whose chats start in this folder. */
-  readonly ofFolder: (folder: string) => Agent | undefined;
   /** Whether a thread is a job's whose chat has not started: what is written there waits for it. */
   readonly waitsForChat: (thread: WorkThreadId) => boolean;
+  /** The agents that take jobs from other chats. */
+  readonly taking: () => readonly Agent[];
   /** A program's word (`omp-app agent wake`); refuses, with why, what does not wake the agent. */
   readonly wake: (args: unknown) => Promise<{ readonly job: AgentJob }>;
   /** Another chat's job for an agent; refuses, with why, one that takes none. */
@@ -176,12 +182,20 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         chat,
         withAppNotice("thread", messageNotice((since ?? before).summary, entry.text)),
       );
-    void chats
-      .name(chat, `${agent.name}: ${job.title}`.slice(0, NAME_MAX))
-      .catch((error: unknown) =>
-        logger?.warn("agents.chat_not_named", { chat, error: String(error) }),
-      );
+    void Promise.all([
+      chats.name(chat, `${agent.name}: ${job.title}`.slice(0, NAME_MAX)),
+      chats.pauseAt(chat, AGENTS_UP_TO_PERCENT),
+    ]).catch((error: unknown) =>
+      logger?.warn("agents.chat_not_set_up", { chat, error: String(error) }),
+    );
     return chat;
+  };
+
+  /** Tags a thread with its agent: Workbench finds an agent's jobs by it. */
+  const tag = async (thread: WorkThreadSummary, agent: Agent, more: readonly string[] = []) => {
+    const has = thread.tags ?? [];
+    const tags = [...new Set([...has, ...more, agent.id])];
+    if (tags.length > has.length) await threads.post(thread.id, { type: "tags", tags }, APP);
   };
 
   const jobs = new AgentJobs({
@@ -194,10 +208,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     openThread: async (agent, job, images) => {
       const by = job.why.kind === "person" ? PERSON : APP;
       const opening = { title: job.title, kind: "task", text: job.text, owner: null } as const;
-      const { id, tags } = await threads.open(opening, by, images, `agent-job:${job.id}`);
-      if (tags?.includes(agent.id) !== true)
-        await threads.post(id, { type: "tags", tags: [...(tags ?? []), agent.id] }, APP);
-      return id;
+      const opened = await threads.open(opening, by, images, `agent-job:${job.id}`);
+      await tag(opened, agent);
+      return opened.id;
     },
     startChat,
     threadOf: (id) => {
@@ -209,9 +222,16 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     settled: chats.settled,
     tell: (chat, text) => chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, text)),
     post: async (id, text, close = false) => {
-      await threads.post(id, { type: "update", text }, APP);
-      if (close && threads.read(id)?.summary.state !== "closed")
+      const { summary } = await threads.post(id, { type: "update", text }, APP);
+      if (close && summary.state !== "closed")
         await threads.post(id, { type: "state", state: "closed" }, APP);
+      // The chat that gave the job hears its agent's words by itself, but not the app's.
+      const first = threads.read(id)?.entries[0]?.by;
+      if (first?.kind === "chat")
+        await chats.tell(
+          first.threadId,
+          withAppNotice(JOB_NOTICE_SOURCE, `Thread ${id} "${summary.title}": ${text}`),
+        );
     },
     stop: chats.stop,
     leave: chats.leave,
@@ -325,6 +345,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     },
   };
 
+  const takesFromChats = (agent: Agent) =>
+    agent.wakes.find((each) => each.kind === "chat" && each.on);
+
   return {
     registration: { port: AgentsPort, context, handlers },
     jobs,
@@ -337,8 +360,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       alarms.close();
       jobs.close();
     },
-    ofFolder: (folder) => store.list().find((agent) => store.homeOf(agent.id) === folder),
     waitsForChat: (thread) => jobs.waitsForChat(thread),
+    taking: () => store.list().filter((agent) => agent.on && takesFromChats(agent) !== undefined),
     wake: (args) =>
       refusedAsArgs(async () => {
         const call = WakeCall.safeParse(args);
@@ -351,7 +374,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           throw new AgentRefused(
             `"${from}" does not wake ${agent.name}: ${wake === undefined ? "add it" : "turn it on"} under "Wakes it" on its page.`,
           );
-        const words = [wake.text, quoted(`From ${from}`, text)].filter((each) => each !== "");
+        const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
+        const words = [wake.text, quoted(`From ${from}`, text, room)].filter((each) => each !== "");
         const job = await jobs.give(agent, {
           why: { kind: "program", wake: wake.id, from },
           title: titleOf(text, agent.name),
@@ -362,7 +386,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     hand: (said, given) =>
       refusedAsArgs(async () => {
         const agent = awake(said);
-        const wake = agent.wakes.find((each) => each.kind === "chat" && each.on);
+        const wake = takesFromChats(agent);
         if (wake === undefined)
           throw new AgentRefused(`${agent.name} takes no jobs from other chats.`);
         const opened = await threads.open(
@@ -371,12 +395,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           [],
           given.call,
         );
-        if (opened.tags?.includes(agent.id) !== true)
-          await threads.post(
-            opened.id,
-            { type: "tags", tags: [...(opened.tags ?? []), agent.id] },
-            APP,
-          );
+        await tag(opened, agent, given.tags);
         return jobs.give(agent, {
           why: { kind: "chat", wake: wake.id, from: given.from.slice(0, 300) },
           title: opened.title,

@@ -113,6 +113,13 @@ export interface A0Runtime {
     method: M,
     params: ChatHostMethodMap[M]["params"],
   ): Promise<ChatHostMethodMap[M]["result"] | undefined>;
+  /** The chats an agent's jobs run in (see the chat runtime): whether one is done, its name, its end. */
+  readonly jobChats: {
+    settled(threadId: ThreadId): Promise<boolean>;
+    name(threadId: ThreadId, name: string): Promise<void>;
+    stopTurn(threadId: ThreadId): Promise<void>;
+    pauseAt(threadId: ThreadId, percent: number): Promise<void>;
+  };
   /** Queued tasks' messages (#14; see the chat runtime): sent when the chat is free, and each chat settling after a turn. */
   readonly tasks: {
     /** With `steer`, a chat in a turn takes the message at its next step instead of answering `busy`. */
@@ -167,6 +174,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     abortTurn: (threadId, call) =>
       chat.runtime.request({ threadId, method: "abort", params: {} }, call),
     hostRead: (threadId, method, params) => chat.runtime.hostRead(threadId, method, params),
+    jobChats: chat.runtime.jobChats,
     tasks: {
       deliver: (target, text, options) => chat.runtime.deliverTask(target, text, options),
       resetOf: (threadId) => chat.runtime.taskResetOf(threadId),

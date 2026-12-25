@@ -25,6 +25,14 @@ autolearn:
   enabled: false
 `;
 
+/** What one agent's chat, and all it starts, may take of the computer's memory: many small ones run beside the person's. */
+export const AGENT_MEMORY_MAX = "3G";
+
+/** How an agent's chats start, beside what every chat's start says. */
+export function startArgs({ model }: Agent): readonly string[] {
+  return model === null ? [] : ["--model", model];
+}
+
 /** The files an agent's chats read as they start, made from what its page says. */
 export function homeFiles(agent: Agent): readonly (readonly [file: string, text: string])[] {
   const about = agent.about === "" ? "" : ` ${agent.about}`;

@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  AGENT_WAKE_PATH,
   AppFailure,
   DeviceList,
   PAIRING_PATHS,
@@ -344,7 +345,8 @@ if (args.command === "relay" && args.relay !== undefined) {
   if (why !== "stopped") fail(why);
   process.exit(0);
 }
-if (args.command === "thread" && args.thread !== undefined) {
+/** Tells the running app something (`AppServerOptions.commandHooks`) and gives its answer; ends with why when it is refused. */
+async function tellApp<Answer>(path: string, body: unknown): Promise<Answer> {
   const running = await readRunningInstance(instanceFile(Bun.env, home), {
     alive: isAlive,
     responds,
@@ -352,18 +354,31 @@ if (args.command === "thread" && args.thread !== undefined) {
   const link = running === null ? undefined : serverLink(running.url);
   if (link === undefined)
     fail("the app is not running: start it first (systemctl --user start omp-app, or omp-app).");
-  const response = await fetch(`${link.origin}${WORK_THREAD_HOOK_PATH}`, {
+  const response = await fetch(`${link.origin}${path}`, {
     method: "POST",
     headers: { authorization: `Bearer ${link.token}`, "content-type": "application/json" },
-    body: JSON.stringify(args.thread),
+    body: JSON.stringify(body),
   }).catch((error: unknown) => fail(`could not reach the app: ${String(error)}`));
-  const value = (await response.json().catch(() => ({}))) as {
-    error?: string;
+  const value = (await response.json().catch(() => ({}))) as Answer & { error?: string };
+  if (!response.ok) fail(value.error ?? `the app answered ${response.status}`);
+  return value;
+}
+if (args.command === "agent" && args.wake !== undefined) {
+  const { wake } = args;
+  const text = wake.text === "-" ? (await Bun.stdin.text()).trim() : wake.text;
+  const { job } = await tellApp<{ job: { title: string; thread: string | null } }>(
+    AGENT_WAKE_PATH,
+    { ...wake, text },
+  );
+  console.log(`${job.title}${job.thread === null ? "" : `: thread ${job.thread}`}`);
+  process.exit(0);
+}
+if (args.command === "thread" && args.thread !== undefined) {
+  const value = await tellApp<{
     title?: string;
     state?: string;
     progress?: { done: number; total: number } | null;
-  };
-  if (!response.ok) fail(value.error ?? `the app answered ${response.status}`);
+  }>(WORK_THREAD_HOOK_PATH, args.thread);
   const steps =
     value.progress == null ? "" : `, ${value.progress.done}/${value.progress.total} steps`;
   console.log(`${value.title ?? args.thread.id}: ${value.state ?? "?"}${steps}`);

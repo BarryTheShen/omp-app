@@ -95,6 +95,11 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "Another chat's id, for work you do together: the thread is this chat's and stands in that chat's Workbench too; that chat is told at once, both of you post, ask and tick steps in it, and each hears what the other and the user write there",
         },
+        agent: {
+          type: "string",
+          description:
+            "One of the user's agents (thread_read lists them), to give it this as a job: a fresh chat of the agent's does it in this thread, knowing nothing but the text; its updates, questions and close reach this chat as notices",
+        },
       },
       required: ["title", "kind", "text"],
     },

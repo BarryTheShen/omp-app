@@ -102,6 +102,11 @@ export class AgentStore {
     return join(this.folder, id, "home");
   }
 
+  /** The agent whose chats start in this folder. */
+  ofFolder(folder: string): Agent | undefined {
+    return this.list().find((agent) => this.homeOf(agent.id) === folder);
+  }
+
   /** How many may work at once. */
   get atWork(): number {
     return this.#atWork;

@@ -42,6 +42,8 @@ export interface A0PortContext {
    * once (#2760). The app turns it on; absent, every new chat starts its omp when it is opened.
    */
   readonly newChatsReady?: boolean;
+  /** Folders where only the app itself starts chats (an agent's): no new chat is kept started there. */
+  readonly noChatAhead?: (folder: FolderPath) => boolean;
   /** The timer that replaces a new chat kept ready before it ages out (#2768); the global one when absent. */
   readonly spareTimer?: ProcessTimer;
   /** Whether another omp holds a chat's lease (`active`), asked before an open starts omp for it. Absent: no check. */
