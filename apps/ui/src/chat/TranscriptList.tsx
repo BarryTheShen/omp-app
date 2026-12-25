@@ -1345,6 +1345,7 @@ const RowView = memo(function RowView({
           <Row kind="assistant" gutter="">
             <SignedOutRow
               what={signedOut}
+              tries={row.tries}
               {...(row.latest
                 ? {
                     isMissing: actions.isSignInMissing,
@@ -1361,6 +1362,7 @@ const RowView = memo(function RowView({
           <FailureRow
             error={row.error}
             latest={row.latest}
+            tries={row.tries}
             continuesAt={actions.continuesAt}
             onRetry={actions.onRetry}
             onSwitchModel={actions.onSwitchModel}

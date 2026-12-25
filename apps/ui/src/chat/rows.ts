@@ -32,6 +32,8 @@ export type TranscriptRow =
       readonly error: string;
       /** The chat's last word: nothing was said or started after it, so it can be retried. */
       readonly latest: boolean;
+      /** How many times it failed so, one try after the other (`foldTries`). */
+      readonly tries: number;
     }
   | {
       readonly kind: "stream";
@@ -376,6 +378,7 @@ export class EntryRows {
         key: `${base}:failure`,
         error: failed.error,
         latest: false,
+        tries: 1,
       };
       this.rows.push(this.#failure);
     }
@@ -450,15 +453,37 @@ export const latestFailure = (source: RowSource, saved: EntryRows): FailureRow |
   source.working || source.stream !== null ? null : saved.lastFailure;
 
 /**
+ * The rows with a request that failed again as it was tried again, and nothing said between, as one: a chat whose sign-in
+ * had ended got a row for every try (Dec 24). It keeps the first's key, so its view stays, and says what failed last.
+ */
+export function foldTries(rows: readonly TranscriptRow[]): readonly TranscriptRow[] {
+  if (!rows.some((row, at) => row.kind === "failure" && rows[at + 1]?.kind === "failure"))
+    return rows;
+  const out: TranscriptRow[] = [];
+  for (const row of rows) {
+    const last = out.at(-1);
+    if (row.kind === "failure" && last?.kind === "failure")
+      out[out.length - 1] = { ...row, key: last.key, tries: last.tries + row.tries };
+    else out.push(row);
+  }
+  return out;
+}
+
+/**
  * The rows without the notices that say again which provider the chat's last word says is signed out: a chat that stopped
  * for it is told the same as it opens, and stops once more after that when it is tried again.
  */
-export function saidOnce(rows: TranscriptRow[], failure: FailureRow): TranscriptRow[] {
+export function saidOnce(
+  rows: readonly TranscriptRow[],
+  failure: FailureRow,
+): readonly TranscriptRow[] {
   const missing = signedOutOf(failure.error)?.name;
   if (missing === undefined) return rows;
-  return rows.filter(
+  const said = rows.filter(
     (row) => row.kind !== "notice" || signedOutOf(row.notice.text)?.name !== missing,
   );
+  // Tries that only such a notice stood between are one after the other now.
+  return said.length === rows.length ? rows : foldTries(said);
 }
 
 /** A transcript's rows, each reply whole, worked out from scratch (`TranscriptRows` works out what is new only). */
@@ -467,8 +492,8 @@ export function buildRows(source: RowSource): readonly TranscriptRow[] {
   const notices = noticePlaces(source.notices);
   for (const entry of source.entries) saved.add(entry, notices);
   const latest = latestFailure(source, saved);
-  const rows: TranscriptRow[] = [
-    ...saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row)),
+  const rows = [
+    ...foldTries(saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row))),
     ...liveRows(source, saved),
   ];
   return latest === null ? rows : saidOnce(rows, latest);

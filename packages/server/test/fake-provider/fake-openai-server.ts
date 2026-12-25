@@ -1174,15 +1174,15 @@ function reply(request: Request): Reply {
       thinking: "I should run a command and say what it is for.",
     };
   }
-  // A service a chat starts (#2788): a small web server in the background, for a minute at most, on the port the prompt
-  // names (`serve_probe 23456`: a port someone picked), else on one the system hands out. It sends no type, as many
-  // small services do.
-  const serve = /serve_probe(?: (\d+))?/.exec(prompt);
+  // A service a chat starts (#2788): a small web server in the background, for a minute at most (or as long as the prompt
+  // says: `serve_probe 23456 for 40 s`), on the port the prompt names (a port someone picked), else on one the system
+  // hands out. It sends no type, as many small services do.
+  const serve = /serve_probe(?: (\d+))?(?: for (\d+) s)?/.exec(prompt);
   if (serve !== null)
     return {
       tool: "bash",
       args: inBackground(
-        `timeout 60 bun -e "require('node:http').createServer((q, s) => s.end('served-by-chat')).listen(${serve[1] ?? 0}, '127.0.0.1')"`,
+        `timeout ${serve[2] ?? 60} bun -e "require('node:http').createServer((q, s) => s.end('served-by-chat')).listen(${serve[1] ?? 0}, '127.0.0.1')"`,
         120,
       ),
       thinking: "I should start a server.",

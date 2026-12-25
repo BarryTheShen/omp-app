@@ -181,6 +181,42 @@ describe("buildRows", () => {
     );
   });
 
+  test("a request that fails again and again as it is retried is one row that counts its tries", () => {
+    const failed = (id: string, at: number, error: string) =>
+      message(id, {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: error,
+        timestamp: at,
+      });
+    const entries = [
+      message("u1", { role: "user", content: "first", timestamp: T }),
+      failed("a1", T + 1, "503 Overloaded"),
+      failed("a2", T + 2, "503 Overloaded"),
+      failed("a3", T + 3, "401 Invalid API key"),
+    ];
+    const [, row, ...more] = buildRows({ ...idle, entries });
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({ tries: 3, error: "401 Invalid API key", latest: true });
+    // It stays the row of the first try, so its view stays as well.
+    expect(row?.key).toBe(buildRows({ ...idle, entries: entries.slice(0, 2) })[1]?.key);
+    // A message of the person's between them starts the count anew.
+    const asked = [
+      ...entries,
+      message("u2", { role: "user", content: "and now?", timestamp: T + 4 }),
+      failed("a4", T + 5, "401 Invalid API key"),
+    ];
+    expect(
+      buildRows({ ...idle, entries: asked }).flatMap((each) =>
+        each.kind === "failure" ? [[each.tries, each.latest]] : [],
+      ),
+    ).toEqual([
+      [3, false],
+      [1, true],
+    ]);
+  });
+
   test("a reply omp stopped itself before it said anything draws no row; one the user stopped still does", () => {
     const stopped = (id: string, errorMessage: string) =>
       message(id, {
@@ -215,12 +251,12 @@ describe("buildRows", () => {
       buildRows({ ...idle, entries, notices: said(text) }).map((row) => row.kind);
     expect(kinds(signedOutWords("Claude"))).toEqual(["failure"]);
     expect(kinds(signedOutWords("ChatGPT"))).toEqual(["failure", "notice"]);
-    // Tried again while still signed out, it stops once more, after what it was told.
+    // Tried again while still signed out, it stops once more, after what it was told: one row still.
     const twice = [...entries, stopped("a2", T + 2)];
     const between = said(signedOutWords("Claude")).map((notice) => ({ ...notice, after: "a1" }));
-    expect(buildRows({ ...idle, entries: twice, notices: between }).map((row) => row.kind)).toEqual(
-      ["failure", "failure"],
-    );
+    expect(buildRows({ ...idle, entries: twice, notices: between })).toMatchObject([
+      { kind: "failure", tries: 2, latest: true },
+    ]);
     // The chat went on since: what it is told now is news.
     const later = [...entries, message("u1", { role: "user", content: "hi", timestamp: T })];
     const rows = buildRows({ ...idle, entries: later, notices: said(signedOutWords("Claude")) });

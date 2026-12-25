@@ -33,12 +33,19 @@ const LONG = 280;
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-export function FailureStrip({ error, latest }: { error: string; latest: boolean }) {
+/** `tries`: how often it failed, one try after the other. */
+interface FailureStripProps {
+  readonly error: string;
+  readonly latest: boolean;
+  readonly tries: number;
+}
+
+export function FailureStrip({ error, latest, tries }: FailureStripProps) {
   const signedOut = signedOutOf(error);
   return signedOut === null ? (
-    <Failure error={error} latest={latest} />
+    <Failure error={error} latest={latest} tries={tries} />
   ) : (
-    <SignedOutStrip what={signedOut} latest={latest} failed />
+    <SignedOutStrip what={signedOut} latest={latest} tries={tries} failed />
   );
 }
 
@@ -50,11 +57,13 @@ export function FailureStrip({ error, latest }: { error: string; latest: boolean
 export function SignedOutStrip({
   what,
   latest = true,
+  tries = 1,
   failed = false,
   onDismiss,
 }: {
   what: SignedOut;
   latest?: boolean;
+  tries?: number;
   failed?: boolean;
   onDismiss?: (() => void) | undefined;
 }) {
@@ -67,7 +76,11 @@ export function SignedOutStrip({
     if (over) onDismiss?.();
   }, [over, onDismiss]);
   if (actions === null || !latest)
-    return <Text style={styles.note}>The chat stopped here: {what.title}.</Text>;
+    return (
+      <Text style={styles.note}>
+        The chat stopped here{tries > 1 ? ` ${tries} times` : ""}: {what.title}.
+      </Text>
+    );
   // A notice says nothing until it is known to hold: one from before a sign-in comes again as the chat opens.
   if (!failed && missing !== true) return null;
   const back = missing === false && !signingIn;
@@ -99,7 +112,12 @@ export function SignedOutStrip({
           </Pressable>
         )}
       </View>
-      {back ? null : <Text style={styles.what}>{what.text}</Text>}
+      {back ? null : (
+        <Text style={styles.what}>
+          {what.text}
+          {tries > 1 ? ` Tried ${tries} times.` : ""}
+        </Text>
+      )}
       <View style={styles.buttons}>
         {back ? (
           <Button icon="play.fill" label="Go on" primary onPress={() => void retry()} />
@@ -122,7 +140,7 @@ export function SignedOutStrip({
   );
 }
 
-function Failure({ error, latest }: { error: string; latest: boolean }) {
+function Failure({ error, latest, tries }: FailureStripProps) {
   const actions = useContext(FailureContext);
   const [whole, setWhole] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -136,7 +154,7 @@ function Failure({ error, latest }: { error: string; latest: boolean }) {
   };
   return (
     <View style={styles.strip} accessibilityRole="alert">
-      <Text style={styles.head}>The request failed</Text>
+      <Text style={styles.head}>The request failed{tries > 1 ? ` ${tries} times` : ""}</Text>
       <Text style={styles.error} numberOfLines={long && !whole ? 4 : undefined} selectable>
         {error}
       </Text>
