@@ -271,7 +271,7 @@ function showTex(tex: string): void {
  * in the look's style; a tapped link follows `LinkPlace`'s rules, and a known thread's id is a link to it
  * (`linkThreadIds`).
  */
-export function Md({
+export const Md = memo(function Md({
   text,
   streaming = false,
   bubble = false,
@@ -330,7 +330,7 @@ export function Md({
       )}
     </View>
   );
-}
+});
 
 /**
  * A tool call as the web app's tool card heads it: a status dot (a spinner while it runs), its name and what it is for

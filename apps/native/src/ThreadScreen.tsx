@@ -13,13 +13,14 @@ import {
   WorkspaceRelativePath,
   type WorkThreadAnswer,
   type WorkThreadEntry,
+  type WorkThreadImageUpload,
   type WorkThreadQuestion,
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -56,6 +57,7 @@ import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
 import { useMinutes, useThreads } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
+import { useLatest } from "./latest";
 import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
 import { Md } from "./Rows";
@@ -72,6 +74,7 @@ import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
 type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
+const NO_ANSWERS: ReadonlyMap<string, AnswerEntry> = new Map();
 
 /** This near its end (points) the thread counts as read at its end. */
 const AT_END_WITHIN = 120;
@@ -123,7 +126,7 @@ export function ThreadScreen({
   // Until its read arrives, the thread's head shows the summary the list already has: its title, state and steps at once.
   const summary = readSummary ?? listed ?? null;
   const etas = useThreadEtas(client);
-  useMinutes();
+  const minute = useMinutes();
   const now = Date.now();
   const due = summary === null ? null : dueOf(summary, etas, now);
   // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
@@ -143,12 +146,14 @@ export function ThreadScreen({
   const insets = useSafeAreaInsets();
   // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
   const room = useKeyboardRoom(insets.bottom, 0);
-  // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already.
-  const answers = new Map<string, AnswerEntry>();
-  for (const entry of entries)
-    if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
-  const asks = asksIn(entries);
-  const shown = readingOrder(entries);
+  // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already. The same ones
+  // until an entry comes: with a list of its own at every drawing, each tap drew every entry in view again (0.1 s).
+  const { answers, asks, shown } = useMemo(() => {
+    const answers = new Map<string, AnswerEntry>();
+    for (const entry of entries)
+      if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
+    return { answers, asks: asksIn(entries), shown: readingOrder(entries) };
+  }, [entries]);
   const owner = summary?.owner ?? null;
   const shared = useSharedWith(client, id);
   const isHere = (chat: ThreadId | null): boolean =>
@@ -179,15 +184,12 @@ export function ThreadScreen({
               ),
           );
   const sent = useMemo(() => sentIn(entries), [entries]);
-  const send = async (
-    text: string,
-    images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
-  ) => {
+  const send = useLatest(async (text: string, images: WorkThreadImageUpload[]) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
     goTo("end");
     await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
-  };
+  });
   // The thread opens on its latest entry, or while it waits on the person on the first words they have not read
   // (`opensAt`), and stays there while its entries arrive and their heights settle (Markdown, pictures and question
   // cards measure taller than the list's first guess), until the person scrolls it themselves. `initialScrollIndex` alone
@@ -273,6 +275,28 @@ export function ThreadScreen({
     );
   };
 
+  const here = hereOf(owner, shared, chatId);
+  const openChat = useLatest(onOpenChat);
+  const openNamed = useLatest((name: string) => void openSent?.(name));
+  const onOpenSent = openSent === undefined ? undefined : openNamed;
+  const renderEntry = useCallback(
+    ({ item }: { item: WorkThreadEntry }) => (
+      <EntryView
+        client={client}
+        threadId={id}
+        here={here}
+        entry={item}
+        answers={item.type === "question" ? answers : null}
+        sent={asks.get(item.id)?.sent ?? null}
+        minute={minute}
+        onOpenChat={openChat}
+        onOpenThread={openLinkedThread}
+        onOpenSent={onOpenSent}
+      />
+    ),
+    [client, id, here, answers, asks, minute, openChat, openLinkedThread, onOpenSent],
+  );
+
   return (
     <LinkPlace
       client={client}
@@ -342,19 +366,7 @@ export function ThreadScreen({
                   </Pressable>
                 ) : null
               }
-              renderItem={({ item }) => (
-                <EntryView
-                  client={client}
-                  threadId={id}
-                  here={hereOf(owner, shared, chatId)}
-                  entry={item}
-                  answers={answers}
-                  sent={asks.get(item.id)?.sent ?? null}
-                  onOpenChat={onOpenChat}
-                  onOpenThread={openLinkedThread}
-                  onOpenSent={openSent}
-                />
-              )}
+              renderItem={renderEntry}
             />
             <View>
               {!awayShown ? null : (
@@ -421,7 +433,7 @@ const written = ({
   readonly files: readonly SentFile[];
 } => (by.kind === "person" ? splitAttached(text) : { text, files: [] });
 
-function EntryView({
+const EntryView = memo(function EntryView({
   client,
   threadId,
   here,
@@ -437,9 +449,12 @@ function EntryView({
   /** The chat it calls "This chat". */
   here: ThreadId | null;
   entry: WorkThreadEntry;
-  answers: ReadonlyMap<string, AnswerEntry>;
+  /** For an ask: the answers of the thread; null for any other entry. */
+  answers: ReadonlyMap<string, AnswerEntry> | null;
   /** For an ask: the questions already sent to the chat. */
   sent: ReadonlySet<string> | null;
+  /** The minute it is: with a new one, how long ago the entry was is said anew. */
+  minute: number;
   onOpenChat: (threadId: ThreadId) => void;
   onOpenThread: (id: WorkThreadSummary["id"]) => void;
   /** Opens a file a message here named; undefined: its chat's folder is not known. */
@@ -515,17 +530,22 @@ function EntryView({
       const waiting = entry.questions.filter(
         (question) =>
           !(sent?.has(question.id) ?? false) &&
-          answers.get(`${entry.id}:${question.id}`) === undefined,
+          answers?.get(`${entry.id}:${question.id}`) === undefined,
       ).length;
       const ready = entry.questions.filter(
         (question) =>
           !(sent?.has(question.id) ?? false) &&
-          answers.get(`${entry.id}:${question.id}`) !== undefined,
+          answers?.get(`${entry.id}:${question.id}`) !== undefined,
       ).length;
       return (
         <View style={styles.entry}>
           {head}
-          <AskQuestions client={client} threadId={threadId} ask={entry} answers={answers} />
+          <AskQuestions
+            client={client}
+            threadId={threadId}
+            ask={entry}
+            answers={answers ?? NO_ANSWERS}
+          />
           {waiting > 0 && ready > 0 ? (
             <SendNow
               client={client}
@@ -558,7 +578,7 @@ function EntryView({
     default:
       return null;
   }
-}
+});
 
 function UpdateWords({
   client,

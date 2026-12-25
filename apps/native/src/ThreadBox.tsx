@@ -7,7 +7,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath, WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { changeKept, homeOf, useKeptText } from "../../ui/src/panels/workbench/kept";
@@ -17,7 +17,7 @@ import { type BoxMessage, type BoxPlace, MessageBox, type MessageBoxHandle } fro
 import { spokenAt } from "./spoken";
 import { threadPictures } from "./threadMessage";
 
-export function ThreadBox({
+export const ThreadBox = memo(function ThreadBox({
   client,
   box: kind,
   below,
@@ -166,4 +166,4 @@ export function ThreadBox({
       onSpoken={spoken}
     />
   );
-}
+});
