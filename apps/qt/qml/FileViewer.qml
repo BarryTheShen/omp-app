@@ -182,7 +182,9 @@ Rectangle {
             const list = readScroll.contentItem
             const [top, cursor] = [list.contentY, editor.cursorPosition]
             viewer.fillEditor(viewer.mine, Math.max(cursor, editor.below()))
+            editor.filling = true
             editor.cursorPosition = cursor
+            editor.filling = false
             Pace.settle(readScroll)
             list.contentY = top
         }
@@ -761,6 +763,22 @@ Rectangle {
                             Pace.addText(editor.textDocument, "", true)
                         }
                     }
+                    /** The mouse is down on it: what is pressed or marked stays under the pointer. */
+                    property bool held: false
+                    onPressed: held = true
+                    onReleased: held = false
+                    onCursorPositionChanged: if (!filling && !held && activeFocus) Qt.callLater(follow)
+                    /** Brings the cursor's place into view, as the web's editor does: Ctrl+End, an arrow past the edge and
+                     *  what was typed below it went on out of sight. */
+                    function follow() {
+                        const list = readScroll.contentItem
+                        const { x, y, width: wide, height: high } = mapToItem(list.contentItem, cursorRectangle)
+                        if (y - topPadding < list.contentY) list.contentY = Math.max(0, y - topPadding)
+                        else list.contentY = Math.max(list.contentY, y + high + bottomPadding - list.height)
+                        if (viewer.wrap) return
+                        if (x < list.contentX + viewer.numbered) list.contentX = Math.max(0, x - viewer.numbered - 40)
+                        else list.contentX = Math.max(list.contentX, x + wide + 40 - list.width)
+                    }
                     /** What its colours are for (`fillEditor`). */
                     property string language: ""
                     property bool dark: true
@@ -772,6 +790,7 @@ Rectangle {
                         had = length
                     }
                     Keys.onPressed: (event) => {
+                        held = false
                         if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
                             event.accepted = true
                             if (viewer.dirty || viewer.banner === "deleted") viewer.save(false)

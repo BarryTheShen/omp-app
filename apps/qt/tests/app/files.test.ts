@@ -31,6 +31,7 @@ const check = world({
       "src/main.ts": "export const answer = 42;\n",
       "long.txt": `${Array.from({ length: 4_000 }, (_, at) => `line ${at + 1}`).join("\n")}\n`,
       "drop.txt": "to be dropped\n",
+      "rows.txt": Array.from({ length: 3_000 }, (_, at) => `row ${at}\n`).join(""),
       "guide.md": guide(),
       "source.ts": source(3_000),
       "typed.ts": source(5_000),
@@ -284,6 +285,47 @@ check(
     await until("it saved", () => readFileSync(path, "utf8") === ` ${before}`);
   },
 );
+
+check("the view goes along with the cursor in the editor", async ({ app }) => {
+  await app.press(await file(app, "rows.txt"));
+  await app.one(await inPanel(app, { text: /row 0/ }));
+  const edit: Which = { name: "Edit rows.txt" };
+  await app.press(await inPanel(app, { name: "Edit" }));
+  await until("all of it", async () => (await app.one(edit)).text?.includes("row 2999") === true);
+  await app.settle();
+  /** The line in the middle of the view, by where a press there puts what is typed; the cursor is on it from then on. */
+  const middle = async (): Promise<number> => {
+    await app.settle(500);
+    await app.press(await app.one(edit));
+    app.type("@@");
+    const lines = async (): Promise<string[]> => ((await app.one(edit)).text ?? "").split("\n");
+    const at = await until("the mark", async () => {
+      const found = (await lines()).findIndex((line) => line.includes("@@"));
+      return found === -1 ? undefined : { found };
+    });
+    app.key("BackSpace", "BackSpace");
+    await until("no mark", async () => !(await lines()).some((line) => line.includes("@@")));
+    return at.found;
+  };
+  const half = await middle();
+  app.key("ctrl+End");
+  expect(await middle()).toBeGreaterThan(2_990 - 2 * half);
+  // Scrolled away the view stays, until the next key.
+  const box = await app.one(edit);
+  app.wheel(box.seen ?? box, -20);
+  await app.settle();
+  const away = await middle();
+  expect(away).toBeLessThan(2_990 - 2 * half);
+  app.key("ctrl+Home");
+  expect(await middle()).toBeLessThan(half + 3);
+  app.key(...Array.from({ length: 5 * half }, () => "Down"));
+  expect(await middle()).toBeGreaterThan(2 * half);
+  const typed = await middle();
+  app.key(...Array.from({ length: 4 * half }, () => "Return"));
+  expect(await middle()).toBeGreaterThan(typed + half);
+  app.key(...Array.from({ length: 6 * half }, () => "Up"));
+  expect(await middle()).toBeLessThan(typed);
+});
 
 check("a file closed while it is still coming into the editor", async ({ app }) => {
   // The colours of a line that had gone meanwhile were asked for: the app ended, about once in ten of these.
