@@ -466,7 +466,7 @@ export function Sidebar({
       </label>
       <div
         data-tour="chat-list"
-        className="chat-list-scroll min-h-0 flex-1 overflow-y-auto short:min-h-50"
+        className="chat-list-scroll min-h-0 flex-1 overflow-y-auto short:min-h-44"
       >
         {!phone && workspaces !== undefined && workspaceShown && (
           <Section
@@ -842,7 +842,7 @@ function Section({
 }): ReactNode {
   return (
     <section aria-label={label}>
-      <div className="flex items-center gap-1 pt-3">
+      <div className="flex items-center gap-1 pt-3 short:pt-0">
         <h2 className="min-w-0 flex-1 text-xs font-medium text-t3">
           {onFold === undefined ? (
             <span className="block px-2 pt-1 pb-1">{label}</span>

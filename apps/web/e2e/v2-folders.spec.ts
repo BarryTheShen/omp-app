@@ -62,12 +62,8 @@ realTest.describe("new UI folder switch", () => {
       await listed.filter({ hasText: realApp.folder }).click();
       await expect(folderButton(page)).toHaveText(home);
       await expect(seeded(page)).toBeVisible({ timeout: 60_000 });
-      // Its own list has none of the other folder's chats; one that still runs is listed above, under its folder (D1).
-      await expect(
-        chats(page)
-          .getByRole("region", { name: "Chats" })
-          .getByRole("button", { name: /^in the other folder/ }),
-      ).toHaveCount(0);
+      // The other folder's chat is still the one the window shows: its row stands in this list, with its folder's name.
+      await expect(made).toContainText(other);
 
       expect(realApp.problems).toEqual([]);
     },
