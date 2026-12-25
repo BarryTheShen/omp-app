@@ -23,7 +23,7 @@ export interface Swing {
 
 export const STEADY: Swing = { end: Number.NaN, way: 0, turns: [] };
 
-/** The swing with the list at `y` now, and how far it is flung when it is (told once, then counted anew). */
+/** The swing with the text at `y` now, and how far it is flung when it is (told once, then counted anew). */
 export function swingOn(was: Swing, y: number, at: number): { swing: Swing; flung: number | null } {
   if (Number.isNaN(was.end)) return { swing: { ...was, end: y }, flung: null };
   const by = y - was.end;
@@ -46,6 +46,25 @@ export interface ListPlace {
   readonly contentOffset: { readonly y: number };
   readonly contentSize: { readonly height: number };
   readonly layoutMeasurement: { readonly height: number };
+}
+
+/**
+ * How far the text went on the screen, over the list's places. A short chat stands at its end over an empty room, and
+ * the keyboard changes the list's height and that room's in turns: the list's place goes to and fro by as much at every
+ * frame while its text stays at the end (each "went back and forth" of the simulator, up to 176 pt; the videos show none).
+ * So a move counts only as far as it is one from the list's start and from its end alike.
+ */
+export class TextTravel {
+  #was: { readonly y: number; readonly below: number } | null = null;
+  #at = 0;
+
+  to({ contentOffset: { y }, contentSize, layoutMeasurement }: ListPlace): number {
+    const below = contentSize.height - layoutMeasurement.height - y;
+    const [down, nearer] = this.#was === null ? [0, 0] : [y - this.#was.y, this.#was.below - below];
+    this.#was = { y, below };
+    if (down * nearer > 0) this.#at += Math.abs(down) < Math.abs(nearer) ? down : nearer;
+    return this.#at;
+  }
 }
 
 export interface SwingWatch {
@@ -89,6 +108,7 @@ export function swingWatch(
   now: () => number = Date.now,
 ): SwingWatch {
   let swing = STEADY;
+  const text = new TextTravel();
   let steps: Step[] = [];
   let last = now();
   let tracedAt = Number.NEGATIVE_INFINITY;
@@ -99,14 +119,15 @@ export function swingWatch(
     return at;
   };
   return {
-    moved: ({ contentOffset: { y }, contentSize, layoutMeasurement }) => {
-      const place = {
-        y: Math.round(y),
-        rows: Math.round(contentSize.height),
-        list: Math.round(layoutMeasurement.height),
-      };
-      const at = step({ place });
-      const seen = swingOn(swing, y, at);
+    moved: (place) => {
+      const at = step({
+        place: {
+          y: Math.round(place.contentOffset.y),
+          rows: Math.round(place.contentSize.height),
+          list: Math.round(place.layoutMeasurement.height),
+        },
+      });
+      const seen = swingOn(swing, text.to(place), at);
       swing = seen.swing;
       if (seen.flung === null) return;
       const px = Math.round(seen.flung);
