@@ -7,7 +7,6 @@ define(String.prototype, "trimEnd", function () { return this.replace(/\s+$/, ""
 define(Array.prototype, "flatMap", function (f) { const out = []; for (let i = 0; i < this.length; i++) { const v = f(this[i], i, this); if (Array.isArray(v)) out.push(...v); else out.push(v); } return out; });
 define(Array.prototype, "at", function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return this[i]; });
 if (!Object.hasOwn) Object.hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/ui.js
 var UI_COMPONENTS = {
   Card: ["title", "subtitle"],
   Grid: ["columns"],
@@ -79,7 +78,6 @@ function uiTreeSize(tree) {
   return size;
 }
 
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/card.js
 var CARD_COMPILE = {
   transforms: ["jsx", "typescript"],
   jsxRuntime: "classic",
@@ -214,7 +212,6 @@ globalThis.__call = (handle, args) => {
   Promise.resolve().then(() => post({ kind: "idle" }));
 };
 `;
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/chart.js
 var WEB_CHART_COLORS = {
   series: ["var(--accent)", "var(--ok)", "var(--warn)", "var(--live)"],
   text: "var(--t1)",
@@ -394,7 +391,6 @@ function chartStageCss(elapsedMs, scope = "") {
   const delay = `animation-delay:calc(var(--d) * 1ms - ${Math.max(0, Math.round(elapsedMs))}ms)`;
   return "@keyframes vc-fade{from{opacity:0}to{opacity:1}}" + "@keyframes vc-grow{from{transform:scaleY(0);transform-box:fill-box;transform-origin:bottom}to{transform:none;transform-box:fill-box;transform-origin:bottom}}" + "@keyframes vc-draw{0%{stroke-dasharray:1 1;stroke-dashoffset:1}99.9%{stroke-dasharray:1 1;stroke-dashoffset:0}100%{stroke-dasharray:none;stroke-dashoffset:0}}" + `${at(".vc-grid")}{animation:vc-fade .35s ease-out both}` + `${at(".vc-bar")}{animation:vc-grow .45s cubic-bezier(.2,.8,.2,1) both;${delay}}` + `${at(".vc-line")}{animation:vc-draw .9s ease-in-out both;${delay}}` + `${at(".vc-dot")},${at(".vc-axis")},${at(".vc-key")},${at(".vc-val")}{animation:vc-fade .3s ease-out both;${delay}}` + "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
 }
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/fences.js
 var VISUAL_KINDS = ["mermaid", "svg", "ui", "widget"];
 var MAX_VISUAL_INPUT = 512 * 1024;
 var MERMAID_TYPES = [
@@ -604,7 +600,6 @@ function longestTicks(body) {
   }
   return "`".repeat(Math.max(3, longest + 1));
 }
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/figure.js
 var FIGURE_MIN_HEIGHT = 200;
 var FIGURE_MAX_HEIGHT = 800;
 var clamp = (value) => Math.round(Math.min(FIGURE_MAX_HEIGHT, Math.max(FIGURE_MIN_HEIGHT, value)));
@@ -783,7 +778,6 @@ function dropAttribute(tag, name) {
     return tag;
   return tag.slice(0, at) + tag.slice(to + 1);
 }
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/segments.js
 function splitFigures(text, streaming) {
   var _a;
   var _b;
@@ -828,7 +822,6 @@ function holdBackFenceStart(text) {
   }
   return text;
 }
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/stage.js
 var STAGE_MAX_ELEMENTS = 300;
 var SKIPPED = new Set([
   "defs",
@@ -1122,7 +1115,6 @@ function stageDelays(roles) {
 var KEYFRAMES = "@keyframes vs-n{0%{opacity:0;transform:scale(.92);transform-box:fill-box;transform-origin:center}100%{opacity:1;transform:none;transform-box:fill-box;transform-origin:center}}" + "@keyframes vs-f{0%{opacity:0}100%{opacity:1}}" + "@keyframes vs-e{0%{opacity:0;stroke-dasharray:1 1;stroke-dashoffset:1}1%{opacity:1}99.9%{stroke-dasharray:1 1;stroke-dashoffset:0}100%{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}" + "@keyframes vs-l{0%{opacity:0;stroke-dasharray:var(--vl) var(--vl);stroke-dashoffset:var(--vl)}1%{opacity:1}99.9%{stroke-dasharray:var(--vl) var(--vl);stroke-dashoffset:0}100%{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}";
 var RULES = "[data-vs=n]{animation:vs-n .45s cubic-bezier(.2,.8,.2,1) both}" + "[data-vs=f],[data-vs=t]{animation:vs-f .4s ease-out both}" + "[data-vs=e],[data-vs=l]{animation:vs-e .5s ease-in-out both}" + "[data-vs=l]{animation-name:vs-l}";
 var REDUCED = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/plain-math.js
 var SUB = {
   "0": "₀",
   "1": "₁",
@@ -1331,7 +1323,6 @@ function plainMath(text) {
   }
   return out + source.slice(at);
 }
-// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/table.js
 var CHART_MAX_ROWS = 24;
 var CHART_MAX_SERIES = 4;
 var CURRENCY = "$€£¥";
