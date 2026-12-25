@@ -684,7 +684,11 @@ pub fn watch(app: AppHandle) {
     let clicks = app.clone();
     let _ = app.run_on_main_thread(move || {
         commands::on_notification_click(move |id| {
-            let ours = requests().lock().expect("the requests lock").values().any(|each| *each == id);
+            let ours = requests()
+                .lock()
+                .expect("the requests lock")
+                .values()
+                .any(|each| *each == id);
             if ours {
                 open_access_panel(&clicks);
             }
@@ -757,7 +761,10 @@ fn take(app: &AppHandle, event: Value) {
             // chat the session is for names it, when the server said.
             let command = notification_text(event["event"]["command"].as_str().unwrap_or(""), 200);
             let body = match event["chat"].as_str() {
-                Some(chat) => format!("\u{201c}{}\u{201d}: {command}", notification_text(chat, 120)),
+                Some(chat) => format!(
+                    "\u{201c}{}\u{201d}: {command}",
+                    notification_text(chat, 120)
+                ),
                 None => command,
             };
             commands::notify_lasting("omp agent is controlling this computer", &body);
@@ -847,7 +854,9 @@ fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
         let mut shown = requests().lock().expect("the requests lock");
         let keys: Vec<String> = shown
             .keys()
-            .filter(|key| key.starts_with(prefix) && !waiting.iter().any(|(each, _, _)| each == *key))
+            .filter(|key| {
+                key.starts_with(prefix) && !waiting.iter().any(|(each, _, _)| each == *key)
+            })
             .cloned()
             .collect();
         keys.iter().filter_map(|key| shown.remove(key)).collect()
@@ -856,12 +865,19 @@ fn keep_request_notifications(prefix: &str, waiting: Vec<RequestNotice>) {
         commands::close_notification(id);
     }
     for (key, summary, body) in waiting {
-        if requests().lock().expect("the requests lock").contains_key(&key) {
+        if requests()
+            .lock()
+            .expect("the requests lock")
+            .contains_key(&key)
+        {
             continue;
         }
         // Off the lock: the notification service is asked on this (the watcher's) thread.
         if let Some(id) = commands::notify_request(&summary, &body) {
-            requests().lock().expect("the requests lock").insert(key, id);
+            requests()
+                .lock()
+                .expect("the requests lock")
+                .insert(key, id);
         }
     }
 }
@@ -877,7 +893,9 @@ fn started() -> &'static OnceLock<Instant> {
 /// seconds in so its page is there to hear it.
 fn open_if_just_started(app: &AppHandle, waiting: bool) {
     static OPENED: AtomicBool = AtomicBool::new(false);
-    let just = started().get().is_some_and(|at| at.elapsed() < Duration::from_secs(20));
+    let just = started()
+        .get()
+        .is_some_and(|at| at.elapsed() < Duration::from_secs(20));
     if waiting && just && !OPENED.swap(true, Ordering::SeqCst) {
         let app = app.clone();
         thread::spawn(move || {
@@ -1065,19 +1083,28 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].0, "chat:t1");
         assert_eq!(listed[0].1, "A chat asks to reach this computer");
-        assert!(listed[0].2.starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} on server.example:8443."));
-        assert!(listed[0].2.ends_with("Click to open Agent access, where Allow asks your password."));
+        assert!(listed[0]
+            .2
+            .starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} on server.example:8443."));
+        assert!(listed[0]
+            .2
+            .ends_with("Click to open Agent access, where Allow asks your password."));
 
         let folders = json!({ "asks": [
             { "id": "a1", "path": "~/Documents", "write": false, "why": "read the notes", "server": null },
             { "id": "a2", "path": "~/code", "write": true, "why": "", "server": null, "chat": "Fix <b>it</b>" },
         ], "shared": [] });
         let asked = folder_requests(&folders);
-        assert_eq!(asked.iter().map(|each| each.0.as_str()).collect::<Vec<_>>(), ["folder:a1", "folder:a2"]);
+        assert_eq!(
+            asked.iter().map(|each| each.0.as_str()).collect::<Vec<_>>(),
+            ["folder:a1", "folder:a2"]
+        );
         assert_eq!(asked[0].1, "An agent asks to read a folder");
         assert!(asked[0].2.starts_with("~/Documents: read the notes. Click"));
         assert_eq!(asked[1].1, "A chat asks to read and change a folder");
-        assert!(asked[1].2.starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} asks for ~/code. Click"));
+        assert!(asked[1]
+            .2
+            .starts_with("\u{201c}Fix &lt;b&gt;it&lt;/b&gt;\u{201d} asks for ~/code. Click"));
         // A guard before folder requests sends none: no notifications.
         assert!(folder_requests(&json!({})).is_empty());
         assert!(chat_requests(&json!({})).is_empty());

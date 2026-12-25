@@ -38,7 +38,9 @@ fn sum_for(sums: &str, name: &str) -> Option<String> {
 }
 
 fn run(command: &mut Command, what: &str) -> Result<String, String> {
-    let output = command.output().map_err(|error| format!("{what} could not start: {error}"))?;
+    let output = command
+        .output()
+        .map_err(|error| format!("{what} could not start: {error}"))?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
@@ -46,13 +48,19 @@ fn run(command: &mut Command, what: &str) -> Result<String, String> {
     Err(match output.status.code() {
         // pkexec: the password dialog was dismissed, or the password was not accepted.
         Some(126) | Some(127) if what == "the install" => "the password was not given".to_string(),
-        _ => format!("{what} failed: {}", said.trim().lines().last().unwrap_or("no message")),
+        _ => format!(
+            "{what} failed: {}",
+            said.trim().lines().last().unwrap_or("no message")
+        ),
     })
 }
 
 fn download(url: &str, to: &Path) -> Result<(), String> {
     run(
-        Command::new("curl").args(["-fsSL", "--max-time", "600", "-o"]).arg(to).arg(url),
+        Command::new("curl")
+            .args(["-fsSL", "--max-time", "600", "-o"])
+            .arg(to)
+            .arg(url),
         &format!("downloading {url}"),
     )
     .map(|_| ())
@@ -66,16 +74,26 @@ fn install(version: &str, folder: &Path) -> Result<(), String> {
     let deb = folder.join(&name);
     download(&format!("{RELEASES}/download/v{version}/SHA256SUMS"), &sums)?;
     let text = std::fs::read_to_string(&sums).map_err(|error| error.to_string())?;
-    let expected = sum_for(&text, &name).ok_or(format!("the release lists no checksum for {name}"))?;
+    let expected =
+        sum_for(&text, &name).ok_or(format!("the release lists no checksum for {name}"))?;
     download(&format!("{RELEASES}/download/v{version}/{name}"), &deb)?;
     let actual = run(Command::new("sha256sum").arg(&deb), "checking the package")?;
     if actual.split_whitespace().next() != Some(expected.as_str()) {
         let _ = std::fs::remove_file(&deb);
-        return Err(format!("the downloaded {name} does not match the release's checksum: nothing was installed"));
+        return Err(format!(
+            "the downloaded {name} does not match the release's checksum: nothing was installed"
+        ));
     }
     run(
         Command::new("pkexec")
-            .args(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "-q"])
+            .args([
+                "env",
+                "DEBIAN_FRONTEND=noninteractive",
+                "apt-get",
+                "install",
+                "-y",
+                "-q",
+            ])
             .arg(&deb),
         "the install",
     )?;
@@ -88,7 +106,9 @@ fn install(version: &str, folder: &Path) -> Result<(), String> {
 pub async fn update_desktop_app(app: AppHandle, version: String) -> Result<(), String> {
     let running = app.package_info().version.to_string();
     if !is_newer(&version, &running) {
-        return Err(format!("{version} is not newer than this desktop app ({running})"));
+        return Err(format!(
+            "{version} is not newer than this desktop app ({running})"
+        ));
     }
     let folder: PathBuf = app
         .path()
@@ -101,7 +121,9 @@ pub async fn update_desktop_app(app: AppHandle, version: String) -> Result<(), S
         .await
         .map_err(|error| error.to_string())??;
     // The agent is in the same package: it moves to the new release now, not at the next login.
-    let _ = Command::new("systemctl").args(["--user", "restart", "omp-app-device"]).status();
+    let _ = Command::new("systemctl")
+        .args(["--user", "restart", "omp-app-device"])
+        .status();
     // The app starts again from its launcher a moment after this one ends (a new process group, so it outlives this).
     use std::os::unix::process::CommandExt;
     let _ = Command::new("sh")
@@ -130,7 +152,10 @@ mod tests {
     #[test]
     fn the_checksum_is_the_one_listed_for_the_package() {
         let sums = "aaa  omp-app_0.3.1700_amd64.deb\nBBB *omp-app-desktop_0.3.1700_amd64.deb\n";
-        assert_eq!(sum_for(sums, "omp-app-desktop_0.3.1700_amd64.deb").as_deref(), Some("bbb"));
+        assert_eq!(
+            sum_for(sums, "omp-app-desktop_0.3.1700_amd64.deb").as_deref(),
+            Some("bbb")
+        );
         assert_eq!(sum_for(sums, "omp-app-desktop_0.3.1699_amd64.deb"), None);
     }
 }
