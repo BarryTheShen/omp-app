@@ -170,7 +170,7 @@ export function OmpPart({ client }: { client: AppClient }) {
           <Line
             title="Install from"
             detail={ended(
-              `A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it`,
+              `${ended(`A new omp that passed installs ${window}`)} Every chat is paused for the move, a reply under way too, and goes on after it`,
             )}
           >
             <Picker
