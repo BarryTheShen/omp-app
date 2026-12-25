@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   AppFailure,
@@ -7,6 +7,7 @@ import {
   PlanDocumentStore,
   ThreadId,
 } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import type { A1PortContext } from "../ports/context";
 import { createPlanDocumentRegistration } from "../ports/plan-documents";
 import { createPlanDocumentStore } from "./index";
@@ -15,9 +16,7 @@ const dataRoot = resolve(import.meta.dir, "../../../../../../.data");
 const temporaryRoots: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryRoots.splice(0).map((path) => rm(path, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((path) => removeTree(path)));
 });
 
 function documentInput(threadId: string, markdown: string): PlanDocumentInput {

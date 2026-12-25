@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   type ThreadId,
   withAppNotice,
 } from "@omp-app/contracts";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   TASK_RESET_GRACE_MS,
@@ -345,7 +346,7 @@ describe("the task queue (#14)", () => {
         ["two", "sent"],
       ]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 });

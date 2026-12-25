@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { SessionFileStore as SessionFileStorePort, streamKey } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "../sessions";
 import type { A1PortContext } from "./context";
 import { createOmpCommandGatewayRegistration } from "./omp-command-gateway";
@@ -72,7 +73,7 @@ describe("a typed /session delete publishes the removal the sidebar's own delete
         },
       ]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -107,7 +108,7 @@ describe("a typed /session delete publishes the removal the sidebar's own delete
       // The chat's file stays: omp was not asked to delete it, so the file is still there to be read.
       await access(file);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -145,7 +146,7 @@ describe("a typed /session delete publishes the removal the sidebar's own delete
       await access(file);
       expect(published).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
   test("a typed delete from the holder during its omp stop is refused as finishing before omp runs", async () => {
@@ -179,7 +180,7 @@ describe("a typed /session delete publishes the removal the sidebar's own delete
       expect(published).toEqual([]);
       await access(file);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });

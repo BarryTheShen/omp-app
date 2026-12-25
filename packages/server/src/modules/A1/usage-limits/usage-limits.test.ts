@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UsageLimitsResult } from "@omp-app/contracts";
@@ -8,14 +8,13 @@ import {
   runsFileOf,
   writeFakeProgram,
 } from "../../../test-fixtures/fake-program";
+import { removeTree } from "../fs/remove-tree";
 import { UsageLimitStoreService } from "./usage-limits";
 
 const directories: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(directories.splice(0).map((directory) => removeTree(directory)));
 });
 
 /** A stand-in for omp, doing `does` in place of `omp usage`; the command that starts it. */

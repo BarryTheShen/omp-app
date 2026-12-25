@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AppFailure } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { ExtensionCatalogService } from "./store";
 
 const temporaryDirectories: string[] = [];
@@ -29,11 +30,7 @@ async function waitForWatchers(): Promise<void> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("ExtensionCatalogService", () => {

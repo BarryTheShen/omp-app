@@ -1,14 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppUpdates } from "@omp-app/contracts";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { AppUpdater, type AppUpdaterOptions } from "./app-updates";
 
 let dir: string | undefined;
 afterEach(async () => {
-  if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+  if (dir !== undefined) await removeTree(dir);
   dir = undefined;
 });
 

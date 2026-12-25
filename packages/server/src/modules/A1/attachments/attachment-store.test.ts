@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { AppFailure, type AttachmentRef } from "@omp-app/contracts";
 import { DraftStoreService } from "../drafts/store";
+import { removeTree } from "../fs/remove-tree";
 import { AttachmentStoreService } from "./attachment-store";
 
 const temporaryDirectories: string[] = [];
@@ -39,11 +40,7 @@ async function expectAppFailure(promise: Promise<unknown>): Promise<AppFailure> 
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("AttachmentStoreService", () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import {
   type RecordedOutcomeReadOptions,
   type RecordedOutcomeState,
@@ -25,9 +26,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await Promise.all(
-    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(directories.splice(0).map((directory) => removeTree(directory)));
 });
 
 async function makeDirectory(): Promise<string> {

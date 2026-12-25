@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
   type UsagePauseHold,
   type UsageRule,
 } from "@omp-app/contracts";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   USAGE_CONTINUE_STAGGER_MS,
@@ -503,7 +504,7 @@ describe("usage pause (#2781 part 3)", () => {
       await second.timer.advance(1);
       expect(second.sent).toEqual(["resume A"]);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeTree(directory);
     }
   });
 });
@@ -760,7 +761,7 @@ describe("usage rules (#2836)", () => {
       expect([...before.holds]).toEqual([[A, { providerId: "anthropic", until: null }]]);
       expect(before.rules).toEqual([]);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeTree(directory);
     }
   });
 });
@@ -909,7 +910,7 @@ describe("the usage queue (#2836)", () => {
       await second.rule.restore();
       expect(second.rule.activity()).toEqual(activity);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeTree(directory);
     }
   });
 
@@ -1017,7 +1018,7 @@ describe("a chat's own budget (#14)", () => {
         ["all-anthropic", { everyChat: true, provider: "anthropic" }],
       ]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 });

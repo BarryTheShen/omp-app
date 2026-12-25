@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { appUpdatesRoute, DEVICE_KEY_HEADER } from "./route";
 
 const WORKTREE_DATA = path.resolve(import.meta.dir, "../../../../.data");
@@ -40,7 +41,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await removeTree(dir);
 });
 
 const options = () => ({
@@ -318,7 +319,7 @@ describe("app updates", () => {
         await offered({ "expo-recent-failed-update-ids": `"${newest.id}", "${older.id}"` }),
       ).toEqual({ type: "noUpdateAvailable" });
     } finally {
-      await rm(folder, { recursive: true, force: true });
+      await removeTree(folder);
     }
   });
 });

@@ -8,7 +8,6 @@ import {
   readdir,
   readFile,
   rename,
-  rm,
   stat,
   utimes,
   writeFile,
@@ -29,6 +28,7 @@ import {
   watchFile,
   writeFileAtomic,
 } from "./index";
+import { removeTree } from "./remove-tree";
 
 const temporaryDirectories: string[] = [];
 
@@ -70,11 +70,7 @@ async function replaceFile(path: string, content: string): Promise<void> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("app data directory", () => {

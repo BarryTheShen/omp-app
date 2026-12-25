@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   buildDebugReport,
   createLogger,
@@ -15,7 +16,7 @@ import {
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 async function tempDir(): Promise<string> {
   await mkdir(DATA, { recursive: true });

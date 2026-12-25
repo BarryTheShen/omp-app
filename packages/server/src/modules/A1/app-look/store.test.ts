@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { AppLookStoreService } from "./store";
 
 const made: string[] = [];
@@ -11,7 +12,7 @@ async function store(): Promise<AppLookStoreService> {
   return new AppLookStoreService({ appDataDir: dir });
 }
 afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) await removeTree(dir);
 });
 
 describe("the app's look for every device", () => {

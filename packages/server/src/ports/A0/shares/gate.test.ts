@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEVICE_COOKIE, SHARE_COOKIE_PREFIX } from "@omp-app/contracts";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import { type Gate, openGate } from "./gate";
 
 const stops: (() => void)[] = [];
 const folders: string[] = [];
 afterEach(async () => {
   for (const stop of stops.splice(0)) stop();
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+  for (const folder of folders.splice(0)) await removeTree(folder);
 });
 
 /** A service on this machine, by its port: it echoes what it was sent, sets cookies, redirects to itself, and echoes

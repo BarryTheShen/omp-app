@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import {
   SUMMARY_CACHE_FILE,
   SUMMARY_CACHE_LIMIT,
@@ -87,7 +88,7 @@ describe("SummaryCache", () => {
       expect(second.isUnverified(chat)).toBe(false);
       expect(errors).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -115,7 +116,7 @@ describe("SummaryCache", () => {
       expect(await storedPaths(file)).toEqual([present]);
       expect(errors).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -144,7 +145,7 @@ describe("SummaryCache", () => {
       }
       expect(errors).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -175,7 +176,7 @@ describe("SummaryCache", () => {
       expect(await storedPaths(file)).toEqual([chat]);
       expect(errors).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -206,7 +207,7 @@ describe("SummaryCache", () => {
       expect(await storedPaths(file)).toEqual(["/chats/b.jsonl"]);
       expect(errors).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -263,7 +264,7 @@ describe("SummaryCache", () => {
       ]);
       expect(errors).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -283,7 +284,7 @@ describe("SummaryCache", () => {
       expect(errors).toHaveLength(1);
       expect(await storedPaths(file)).toEqual(["/chats/a.jsonl"]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -320,12 +321,12 @@ describe("SummaryCache", () => {
       expect(armed).toHaveLength(1);
       expect(await storedPaths(file)).toEqual(["/chats/a.jsonl"]);
 
-      await rm(folder, { recursive: true, force: true });
+      await removeTree(folder);
       await cache.flush();
       expect(await exists(file)).toBe(false);
       expect(errors).toEqual([]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -360,7 +361,7 @@ describe("SummaryCache", () => {
       expect(await exists(file)).toBe(false);
       expect(errors).toHaveLength(1);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });

@@ -1,9 +1,10 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SignInEnd } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { endsOf, lastSignIn, readSignInEnds, SignInReminders } from "./sign-in-ends";
 
 const HOUR = 60 * 60 * 1000;
@@ -12,7 +13,7 @@ const now = Date.UTC(2027, 0, 1);
 
 const folders: string[] = [];
 afterEach(async () => {
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+  for (const folder of folders.splice(0)) await removeTree(folder);
 });
 const folder = async (): Promise<string> => {
   const made = await mkdtemp(join(tmpdir(), "omp-sign-in-ends-"));

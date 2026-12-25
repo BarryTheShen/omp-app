@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   type LeaseReport,
   leaseProgram,
@@ -62,7 +63,7 @@ describe("leaseProgram", () => {
   afterEach(async () => {
     const done = folder;
     folder = undefined;
-    if (done !== undefined) await rm(done, { recursive: true, force: true });
+    if (done !== undefined) await removeTree(done);
   });
 
   /**

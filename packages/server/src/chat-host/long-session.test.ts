@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 
 /**
  * omp's reader of a chat's file, as `patches/@oh-my-pi%2Fpi-coding-agent` has it: a chat of 2 GB took 11 GB of memory
@@ -40,7 +41,7 @@ beforeAll(async () => {
   }
   await writer.end();
 });
-afterAll(() => rm(folder, { recursive: true, force: true }));
+afterAll(() => removeTree(folder));
 
 const messageOf = (entry: SessionEntry | undefined) => {
   if (entry?.type !== "message") throw new Error("not a message");

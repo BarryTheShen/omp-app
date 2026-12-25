@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
   accessChallengeSigningText,
   type ServerAccessFrame,
 } from "@omp-app/contracts";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { ActivityLog } from "./activity";
 import { runDeviceSsh } from "./device-ssh";
 import { AccessHub } from "./hub";
@@ -23,7 +24,7 @@ const SCOPE = "de11be95-12a0-4621-92fb-7bab31384bfe";
 
 let folder: string | null = null;
 afterEach(async () => {
-  if (folder !== null) await rm(folder, { recursive: true, force: true });
+  if (folder !== null) await removeTree(folder);
   folder = null;
 });
 

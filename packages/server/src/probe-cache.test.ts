@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
 import type { CapabilityProbeRawResult } from "./capabilities";
 import { capabilityProbeResultFromRaw } from "./capabilities";
 import { createConfigStoreWithOmpDefaults } from "./modules/A1/config/omp-defaults";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 import { probeCacheIdentity, readProbeCache, writeProbeCache } from "./probe-cache";
 
 const roots: string[] = [];
@@ -25,7 +26,7 @@ function rawResult(): CapabilityProbeRawResult {
 }
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 describe("omp probe cache", () => {
   test("round-trips omp results and rejects a changed environment or version", async () => {

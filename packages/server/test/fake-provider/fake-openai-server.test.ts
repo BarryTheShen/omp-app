@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 
 const SERVER = path.resolve(import.meta.dir, "fake-openai-server.ts");
 // Scratch files live in the repo's git-ignored `.data` directory, never in /tmp.
@@ -41,7 +42,7 @@ async function withFakeServer(run: (port: number) => Promise<void>): Promise<voi
   } finally {
     child.kill();
     await child.exited;
-    await rm(agentDir, { recursive: true, force: true });
+    await removeTree(agentDir);
   }
 }
 

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThreadId } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   SIGN_IN_LOOK_MS,
@@ -179,6 +180,6 @@ test("the marks outlive the server, and move with a chat that goes on under anot
     await timer.advance(MINUTE);
     expect(resumed).toEqual([SECOND]);
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await removeTree(folder);
   }
 });

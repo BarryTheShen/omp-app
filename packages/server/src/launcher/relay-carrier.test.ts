@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
@@ -7,6 +7,7 @@ import { installRelayExtension } from "@oh-my-pi/pi-coding-agent/tools/browser/r
 import { startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
 import { EdgeRelay } from "../browser/edge-relay";
 import { openDevicePairing } from "../devices";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createAppServer } from "../server";
 import { startRelayCarrier } from "./relay-carrier";
 
@@ -40,7 +41,7 @@ afterEach(async () => {
 
 test("omp-app relay pairs once with a code, carries the browser's extension to the app's relay, refuses web pages, and stops when its device is removed", async () => {
   const folder = await mkdtemp(join(tmpdir(), "omp-app-relay-"));
-  cleanup.push(() => rm(folder, { recursive: true, force: true }));
+  cleanup.push(() => removeTree(folder));
   const devices = await openDevicePairing({ appDataDir: folder });
   // omp's discovery in memory: the real one writes under the user's `~/.omp`.
   const relay = new EdgeRelay({
@@ -125,7 +126,7 @@ test("omp-app relay pairs once with a code, carries the browser's extension to t
 
 test("omp-app relay links the relay omp 19.1's native host serves on its computer: the app's chats reach the browser through a proxy published on the app's computer, while the browser runs", async () => {
   const folder = await mkdtemp(join(tmpdir(), "omp-app-relay-native-"));
-  cleanup.push(() => rm(folder, { recursive: true, force: true }));
+  cleanup.push(() => removeTree(folder));
   const devices = await openDevicePairing({ appDataDir: folder });
   // The app's computer: omp's discovery in memory, as its chats read it.
   const published: number[] = [];

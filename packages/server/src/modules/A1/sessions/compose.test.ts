@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { FolderPath, OmpProcessId, ThreadId } from "@omp-app/contracts";
 import {
@@ -8,6 +8,7 @@ import {
   type OmpProcessOptions,
   OmpProcessRegistry,
 } from "../../../process";
+import { removeTree } from "../fs/remove-tree";
 import type { A1PortContext } from "../ports/context";
 import { createSessionFileStoreRegistration } from "../ports/session-file-store";
 import { createServerSessionFileStore, type ServerViews } from "./compose";
@@ -305,7 +306,7 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({ appError: { code: "conflict" } });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -328,7 +329,7 @@ describe("the session store the server composes", () => {
       expect(result).toEqual({ id: "closed", sessionFile: file });
       expect(await exists(file)).toBe(false);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -360,7 +361,7 @@ describe("the session store the server composes", () => {
       });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -385,7 +386,7 @@ describe("the session store the server composes", () => {
         ["held-listed", { lease: "held", serverProcess: false }],
       ]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -430,7 +431,7 @@ describe("the session store the server composes", () => {
       expect(published).toEqual([]);
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -449,7 +450,7 @@ describe("the session store the server composes", () => {
       expect(firstOf(processes).status).toBe("stopped");
       expect(chats.has(threadId)).toBe(false);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -475,7 +476,7 @@ describe("the session store the server composes", () => {
       expect(firstOf(processes).status).toBe("running");
       expect(chats.has(threadId)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -500,7 +501,7 @@ describe("the session store the server composes", () => {
       expect(firstOf(processes).status).toBe("running");
       expect(chats.has(threadId)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -539,7 +540,7 @@ describe("the session store the server composes", () => {
       expect(await exists(file)).toBe(true);
       expect(chats.has(threadId)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -567,7 +568,7 @@ describe("the session store the server composes", () => {
       expect(await exists(file)).toBe(true);
       expect(chats.has(threadId)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -598,7 +599,7 @@ describe("the session store the server composes", () => {
       expect(await exists(file)).toBe(true);
       expect(firstOf(processes).status).toBe("running");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -639,7 +640,7 @@ describe("the session store the server composes", () => {
       });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -664,7 +665,7 @@ describe("the session store the server composes", () => {
       expect(firstOf(processes).status).toBe("running");
       expect(chats.has(threadId)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -701,7 +702,7 @@ describe("the session store the server composes", () => {
       expect(chats.has(threadId)).toBe(true);
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -733,7 +734,7 @@ describe("the session store the server composes", () => {
       expect(chats.has(threadId)).toBe(false);
       expect(holds.size).toBe(0);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -776,7 +777,7 @@ describe("the session store the server composes", () => {
       expect(chats.has(threadId)).toBe(true);
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -837,7 +838,7 @@ describe("the session store the server composes", () => {
 
       firstOf(processes).finish.resolve(); // omp may now finish its stop
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -874,7 +875,7 @@ describe("the session store the server composes", () => {
       expect(chats.has(threadId)).toBe(true);
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });

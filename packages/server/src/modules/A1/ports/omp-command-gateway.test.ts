@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RequestId, ThreadId } from "@omp-app/contracts";
 import type { PortHandlerContext } from "../../../registry/ports";
 import { BackgroundJobStopStoreService } from "../background-jobs";
+import { removeTree } from "../fs/remove-tree";
 import type { A1PortContext } from "./context";
 import { createOmpCommandGatewayRegistration } from "./omp-command-gateway";
 
@@ -126,7 +127,7 @@ describe("OmpCommandGateway records the stops the chat's Stop control confirms",
         stops: [{ jobId: "bg_1", status: "stopped", at: STOPPED_AT }],
       });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -140,7 +141,7 @@ describe("OmpCommandGateway records the stops the chat's Stop control confirms",
         stops: [{ jobId: "bg_2", status: "finished", at: STOPPED_AT }],
       });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -160,7 +161,7 @@ describe("OmpCommandGateway records the stops the chat's Stop control confirms",
         await run({ threadId, command }, handlerContext());
         expect(await stops({ threadId }, handlerContext())).toEqual({ stops: [] });
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     }
   });

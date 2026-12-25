@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { AppFailure, FileSearchResult } from "@omp-app/contracts";
 import { fakeProgramFile } from "../../../test-fixtures/fake-program";
+import { removeTree } from "../fs/remove-tree";
 import { searchWorkspaceFiles } from "./index";
 
 const dataRoot = resolve(import.meta.dir, "../../../../../../.data");
@@ -12,9 +13,7 @@ const nonRepositoryOptions = {
 } as const;
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryRoots.splice(0).map((path) => rm(path, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((path) => removeTree(path)));
 });
 
 describe("searchWorkspaceFiles", () => {

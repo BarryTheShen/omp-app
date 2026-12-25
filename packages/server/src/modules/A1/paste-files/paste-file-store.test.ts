@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AppFailure, SessionFilePath } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { createPasteFileStore, localRootOf, safeLocalFileName } from "./paste-file-store";
 
 let root: string;
@@ -12,7 +13,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTree(root);
 });
 
 function sessionFileIn(dir: string): SessionFilePath {

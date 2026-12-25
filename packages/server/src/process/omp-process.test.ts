@@ -5,7 +5,6 @@ import {
   mkdtemp,
   readFile,
   realpath,
-  rm,
   stat,
   symlink,
   writeFile,
@@ -13,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { AppFailure, FolderPath, ThreadId } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { programOf } from "../omp-host/chat-command";
 import type { ProcessTimer } from "./omp-process";
 import {
@@ -53,9 +53,7 @@ afterEach(async () => {
   await Promise.all(
     liveProcesses.splice(0).map((process) => process.stop().catch(() => undefined)),
   );
-  await Promise.all(
-    temporaryFolders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryFolders.splice(0).map((folder) => removeTree(folder)));
 });
 
 async function temporaryFolder(): Promise<FolderPath> {

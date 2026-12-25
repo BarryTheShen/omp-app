@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerFrame } from "@omp-app/contracts";
 import {
@@ -14,13 +14,14 @@ import {
 import { z } from "zod";
 import { Dispatcher, type DispatcherSocket } from "./dispatcher";
 import { createLogger, readLogTail } from "./logging";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 import { createPortRegistry } from "./registry/ports";
 import { EventReplayHub } from "./replay";
 
 const DATA = join(import.meta.dir, "../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 async function tempDir(): Promise<string> {
   await mkdir(DATA, { recursive: true });

@@ -7,13 +7,14 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
 import { ChatSessionPort, FolderPath, ThreadId } from "@omp-app/contracts";
 import { type CompositionServer, createCompositionServer } from "../../scripts/dev";
 import { runMaintenance } from "../../src/launcher/maintenance-cli";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import {
   chatFiles,
   closeTerminals,
@@ -37,7 +38,7 @@ afterEach(async () => {
     provider.kill();
     await provider.exited;
   }
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 }, 90_000);
 
 async function startFakeProvider(agentDir: string, env: Record<string, string>): Promise<void> {

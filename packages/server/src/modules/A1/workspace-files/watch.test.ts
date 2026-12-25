@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, WorkspaceFileChanged, WorkspaceRelativePath } from "@omp-app/contracts";
 import { FileWatchRegistry } from "../fs/file-watch-registry";
+import { removeTree } from "../fs/remove-tree";
 import {
   CHANGE_DEBOUNCE_MS,
   WATCH_POLL_MS,
@@ -27,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => {
   watches?.close();
   watches = null;
-  await rm(scratch, { recursive: true, force: true });
+  await removeTree(scratch);
 });
 
 /** The changes told, as they arrive. */

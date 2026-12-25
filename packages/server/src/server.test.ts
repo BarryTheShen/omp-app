@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,6 +26,7 @@ import { z } from "zod";
 import { Dispatcher, type DispatcherSocket } from "./dispatcher";
 import { launchTokenDigest } from "./launch-history";
 import { LINK_BEAT_LOOK_MS, LinkBeat } from "./link-beat";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 import {
   createPortRegistry,
   type PortHandlerContext,
@@ -533,7 +534,7 @@ describe("A0.6 upgrade and static serving", () => {
       expect(got).toBeGreaterThan(size);
     } finally {
       await app.stop();
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   }, 40_000);
 
@@ -751,14 +752,14 @@ describe("A0.6 upgrade and static serving", () => {
       expect(await unzipped(page)).toContain("the page");
     } finally {
       await app.stop();
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
   test("a page still on the build before an update gets that build's files, and nothing else of it", async () => {
     const folder = await mkdtemp(join(tmpdir(), "omp-app-ui-"));
     const root = join(folder, "ui");
     const put = async (build: string) => {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
       await mkdir(join(root, "assets"), { recursive: true });
       await writeFile(join(root, `assets/index-${build}.js`), build);
       await writeFile(join(root, "index.html"), build);
@@ -785,7 +786,7 @@ describe("A0.6 upgrade and static serving", () => {
       expect((await get("/assets/../../ui/index.html")).status).toBe(404);
     } finally {
       await app.stop();
-      await rm(folder, { recursive: true, force: true });
+      await removeTree(folder);
     }
   });
   test("a page put in place while the server runs is served as it is now", async () => {
@@ -799,7 +800,7 @@ describe("A0.6 upgrade and static serving", () => {
       expect(await page()).toBe("<title>another</title>");
     } finally {
       await app.stop();
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
   test("accepts a tokenized loopback WebSocket and sends the C0 welcome", async () => {

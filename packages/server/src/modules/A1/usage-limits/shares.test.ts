@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThreadId, UsageLimitsResult } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../fs/remove-tree";
 import { UsageShares } from "./shares";
 
 const MIN = 60_000;
@@ -18,7 +19,7 @@ afterEach(async () => {
   // A save may still be under way, and puts its files into the folder as it goes.
   for (let tries = 0; folder !== null; tries += 1) {
     try {
-      await rm(folder, { recursive: true, force: true });
+      await removeTree(folder);
       folder = null;
     } catch (error) {
       if (tries === 100) throw error;

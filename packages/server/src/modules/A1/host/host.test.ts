@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { AppFailure, HostMetadata } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { readHostMetadata } from "./index";
 
 const dataRoot = resolve(import.meta.dir, "../../../../../../.data");
 const temporaryRoots: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryRoots.splice(0).map((path) => rm(path, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((path) => removeTree(path)));
 });
 
 describe("readHostMetadata", () => {

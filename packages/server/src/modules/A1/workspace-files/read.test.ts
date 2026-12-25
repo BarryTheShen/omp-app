@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { MAX_FILE_CHUNK_BYTES } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { listEntries, openSmall, readChunk, statPath } from "./read";
 
 let scratch: string;
@@ -26,7 +27,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(scratch, { recursive: true, force: true });
+  await removeTree(scratch);
 });
 
 describe("the Files panel's reading (#2782)", () => {

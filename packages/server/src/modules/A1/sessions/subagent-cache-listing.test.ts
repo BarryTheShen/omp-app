@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { SUBAGENT_CACHE_FILE, SubagentScanCache } from "./subagent-cache";
 import {
   collectSubagentTranscripts,
@@ -13,9 +14,7 @@ const AT = "2026-10-04T12:00:00.000Z";
 const directories: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(directories.splice(0).map((directory) => removeTree(directory)));
 });
 
 function line(value: unknown): string {

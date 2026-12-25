@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
 import { ChatSessionPort, FolderPath, ThreadId } from "@omp-app/contracts";
 import { type CompositionServer, createCompositionServer } from "../../scripts/dev";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 
 /** Whether a chat session event is the host's `prompt_result`: a turn the app asked for has ended. */
 function isPromptResult(payload: unknown): boolean {
@@ -100,7 +101,7 @@ afterEach(async () => {
     }
     await provider.exited;
   }
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 describe("A0.9 real omp composition", () => {

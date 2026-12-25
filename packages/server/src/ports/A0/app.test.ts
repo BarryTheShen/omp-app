@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { FolderPath, RequestId } from "@omp-app/contracts";
 import { type Alert, AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { Moments } from "../../moments";
 import { NetLog } from "../../netlog";
 import { OmpProcessRegistry } from "../../process";
@@ -175,7 +176,7 @@ describe("AppPort", () => {
         ),
       ).toBe("unavailable");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -319,7 +320,7 @@ describe("AppPort", () => {
       await send();
       expect(alerts).toHaveLength(2);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -400,7 +401,7 @@ describe("AppPort", () => {
         schedule: { everyNights: 3, installHour: 3 },
       });
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -439,7 +440,7 @@ describe("AppPort", () => {
         schedule: { everyNights: 3, installHour: 3 },
       });
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -468,7 +469,7 @@ describe("AppPort", () => {
       ).toBeNull();
       expect(((await press()) as { request: unknown }).request).not.toEqual(first.request);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 

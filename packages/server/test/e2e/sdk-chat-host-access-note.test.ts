@@ -4,17 +4,18 @@
  * the person's own append prompt.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCESS_SSH_CONFIG_ENV } from "../../src/chat-host/access-note";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
 const chats = chatHostChats();
 const folders: string[] = [];
 afterEach(async () => {
   await chats.stopAll();
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+  for (const folder of folders.splice(0)) await removeTree(folder);
 }, 60_000);
 
 const promptOf = async (chat: Awaited<ReturnType<typeof chats.start>>) =>

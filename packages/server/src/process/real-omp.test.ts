@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, readlink, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readlink, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FolderPath, ThreadId } from "@omp-app/contracts";
 import { ChatHostClient } from "../chat-host/client";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { chatHostCommand } from "../omp-host/chat-command";
 import { type OmpProcess, spawnOmpProcess } from "./omp-process";
 
@@ -38,9 +39,7 @@ afterEach(async () => {
   await Promise.all(
     liveProcesses.splice(0).map((process) => process.stop().catch(() => undefined)),
   );
-  await Promise.all(
-    temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((root) => removeTree(root)));
 });
 
 realTest(

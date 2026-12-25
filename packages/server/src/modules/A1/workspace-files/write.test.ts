@@ -8,7 +8,6 @@ import {
   mkdtemp,
   readdir,
   readFile,
-  rm,
   stat,
   symlink,
   writeFile,
@@ -16,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FileHash, FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { TRASH_KEEP_MS, WorkspaceTrash } from "./trash";
 import { UPLOAD_IDLE_MS, WorkspaceWrites } from "./write";
 
@@ -74,7 +74,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(scratch, { recursive: true, force: true });
+  await removeTree(scratch);
 });
 
 describe("the Files panel's writes (#2782)", () => {

@@ -1,12 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { formAnswers } from "@oh-my-pi/pi-coding-agent/tools/html-form/data";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { formData, readForm, untouchedFormData } from "./form";
 
 const scratch = join(globalThis.process.cwd(), ".data", `form-${crypto.randomUUID()}`);
 afterAll(async () => {
-  await rm(scratch, { recursive: true, force: true });
+  await removeTree(scratch);
 });
 
 /** A 1×1 PNG. */
