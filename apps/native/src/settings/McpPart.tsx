@@ -23,6 +23,7 @@ import {
   MCP_STATUS_WORDS,
   signedInWords,
 } from "../../../ui/src/settings/mcpWords";
+import { useGone } from "../../../ui/src/useAtPress";
 import { AppSwitch } from "../AppSwitch";
 import { Button, Dot, kit } from "../dashboard/kit";
 import { useFocusedChat } from "../focusedChat";
@@ -52,6 +53,8 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
   const [busy, setBusy] = useState<string | null>(null);
   const [tested, setTested] = useState<Readonly<Record<string, string>>>({});
   const [signing, setSigning] = useState<string | null>(null);
+  /** The rows removed, by key: gone from the press on. */
+  const { gone, away } = useGone<string>();
   const [editor, setEditor] = useState<{
     readonly key: number;
     readonly open: boolean;
@@ -166,12 +169,14 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
           text: "Remove",
           style: "destructive",
           onPress: () =>
-            void act(`${server.scope}\u0000${server.name}`, async () => {
-              await client
-                .port(McpConfigPort)
-                .remove({ folder, scope: server.scope, name: server.name });
-              return `${server.name} removed.`;
-            }),
+            void away(`${server.scope}\u0000${server.name}`, () =>
+              act(`${server.scope}\u0000${server.name}`, async () => {
+                await client
+                  .port(McpConfigPort)
+                  .remove({ folder, scope: server.scope, name: server.name });
+                return `${server.name} removed.`;
+              }),
+            ),
         },
       ],
     );
@@ -199,6 +204,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
         <View style={{ gap: 8 }}>
           {servers.map((server) => {
             const key = `${server.scope}\u0000${server.name}`;
+            if (gone.has(key)) return null;
             const state =
               live.find((each) => each.name === server.name && each.scope === server.scope) ??
               live.find((each) => each.name === server.name);

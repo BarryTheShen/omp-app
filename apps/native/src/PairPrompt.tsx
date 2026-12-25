@@ -10,6 +10,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { DEVICE_KIND_WORDS } from "../../ui/src/pairing/deviceKinds";
 import { panelWarning } from "../../ui/src/pairing/panelWords";
 import { usePairingRequests } from "../../ui/src/pairing/requests";
+import { useGone } from "../../ui/src/useAtPress";
 import { Button } from "./dashboard/kit";
 import { failureWords } from "./settings/app/kit";
 import { colors } from "./theme";
@@ -18,18 +19,19 @@ export function PairPrompt({ client }: { client: AppClient }) {
   const requests = usePairingRequests(client);
   const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const request = requests.find((each) => !putAway.has(each.id));
+  // Answered, it closes at the press; refused by the server, it is back with why.
+  const { gone: answered, away } = useGone<string>();
+  const request = requests.find((each) => !putAway.has(each.id) && !answered.has(each.id));
   if (request === undefined) return null;
   const warning = panelWarning(request);
   const notNow = () => setPutAway((now) => new Set([...now, request.id]));
   const answer = (allow: boolean) => {
-    setPending(true);
     setProblem(null);
     const devices = client.port(DevicesPort);
-    (allow ? devices.allow({ requestId: request.id }) : devices.deny({ requestId: request.id }))
-      .catch((failure: unknown) => setProblem(failureWords(failure)))
-      .finally(() => setPending(false));
+    const requestId = request.id;
+    away(requestId, () =>
+      allow ? devices.allow({ requestId }) : devices.deny({ requestId }),
+    ).catch((failure: unknown) => setProblem(failureWords(failure)));
   };
   return (
     <Modal visible transparent animationType="fade" onRequestClose={notNow}>
@@ -60,8 +62,8 @@ export function PairPrompt({ client }: { client: AppClient }) {
             </Text>
           )}
           <View style={styles.buttons}>
-            <Button label="Deny" disabled={pending} onPress={() => answer(false)} />
-            <Button label="Allow" primary disabled={pending} onPress={() => answer(true)} />
+            <Button label="Deny" onPress={() => answer(false)} />
+            <Button label="Allow" primary onPress={() => answer(true)} />
           </View>
           <Pressable accessibilityRole="button" onPress={notNow} hitSlop={8}>
             <Text style={styles.notNow}>Not now (it waits in Settings → App → Devices)</Text>

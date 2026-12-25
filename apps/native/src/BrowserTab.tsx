@@ -26,6 +26,7 @@ import {
   View,
 } from "react-native";
 import { InputLine } from "../../ui/src/panels/browser/inputLine";
+import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { Icon, type IconName } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
 import { useWatched } from "./inView";
@@ -63,7 +64,7 @@ export function BrowserTab({ client }: { client: AppClient }) {
   const asked = useRef(0);
   const read = useCallback(() => {
     const mine = ++asked.current;
-    client
+    return client
       .port(BrowserPort)
       .status({})
       .then(
@@ -94,14 +95,35 @@ export function BrowserTab({ client }: { client: AppClient }) {
       .finally(() => setChoosing(null));
   };
 
+  // A page picked is shown from the press on, and one closed is gone, until the list is read with it.
+  const [pressed, picks] = usePresses<string, true>();
+  const { gone: closed, away } = useGone<string>();
+  const browser = client.port(BrowserPort);
+  const show = (id: string): void => {
+    pressed
+      .press(id, true, async () => {
+        await browser.show({ id });
+        await read();
+      })
+      .catch(fail);
+  };
+  const close = (id: string): void => {
+    away(id, async () => {
+      await browser.close({ id });
+      await read();
+    }).catch(fail);
+  };
+
   if (status === null)
     return (
       <Text style={[kit.muted, styles.pad]}>{problem ?? "Looking for the app's browser…"}</Text>
     );
   const { app, edge } = status;
   const target = choosing ?? status.target;
-  // The page in front is the one that draws and takes input; none known: the first.
-  const shown = app.tabs.find((each) => each.id === app.front) ?? app.tabs[0] ?? null;
+  const tabs = app.tabs.filter((page) => !closed.has(page.id));
+  // The page in front is the one that draws and takes input, or the one just picked; none known: the first.
+  const front = picks.at(-1)?.on ?? app.front;
+  const shown = tabs.find((each) => each.id === front) ?? tabs[0] ?? null;
   return (
     <View style={styles.tab}>
       <View style={styles.pad}>
@@ -180,14 +202,12 @@ export function BrowserTab({ client }: { client: AppClient }) {
             accessibilityRole="tablist"
             accessibilityLabel="Pages"
           >
-            {app.tabs.map((page) => (
+            {tabs.map((page) => (
               <View key={page.id} style={[styles.page, page.id === shown?.id && styles.pageOn]}>
                 <Pressable
                   accessibilityRole="tab"
                   accessibilityState={{ selected: page.id === shown?.id }}
-                  onPress={() =>
-                    void client.port(BrowserPort).show({ id: page.id }).then(read, fail)
-                  }
+                  onPress={() => show(page.id)}
                 >
                   <Text style={styles.pageText} numberOfLines={1}>
                     {page.title || page.url || "New page"}
@@ -197,7 +217,7 @@ export function BrowserTab({ client }: { client: AppClient }) {
                   accessibilityRole="button"
                   accessibilityLabel={`Close ${page.title || "the page"}`}
                   hitSlop={6}
-                  onPress={() => void client.port(BrowserPort).close({ id: page.id }).catch(fail)}
+                  onPress={() => close(page.id)}
                 >
                   <Icon name="xmark" size={10} color={colors.muted} />
                 </Pressable>

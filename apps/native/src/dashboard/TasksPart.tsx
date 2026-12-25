@@ -49,7 +49,7 @@ export function TasksPart({
   running: readonly RunningChat[];
   onOpenChat: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
-  const { tasks, problem } = useTasks(client);
+  const { tasks, problem, edit } = useTasks(client);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -104,22 +104,18 @@ export function TasksPart({
                 label="↑"
                 accessibilityLabel="Move up"
                 disabled={index === 0}
-                onPress={() =>
-                  act(port.move({ id: task.id, before: waiting[index - 1]?.id ?? null }))
-                }
+                onPress={() => act(edit.move(task.id, waiting[index - 1]?.id ?? null))}
               />
               <Button
                 label="↓"
                 accessibilityLabel="Move down"
                 disabled={index === waiting.length - 1}
-                onPress={() =>
-                  act(port.move({ id: task.id, before: waiting[index + 2]?.id ?? null }))
-                }
+                onPress={() => act(edit.move(task.id, waiting[index + 2]?.id ?? null))}
               />
               <Button
                 label="Send now"
                 disabled={task.when.kind === "free"}
-                onPress={() => act(port.sendNow({ id: task.id }))}
+                onPress={() => act(edit.sendNow(task.id))}
               />
               <Button
                 label="Edit"
@@ -129,7 +125,7 @@ export function TasksPart({
               <Button
                 label="Remove"
                 accessibilityLabel="Remove task"
-                onPress={() => act(port.remove({ id: task.id }))}
+                onPress={() => act(edit.remove(task.id))}
               />
             </View>
           </View>
@@ -190,7 +186,7 @@ export function TasksPart({
                   <Button
                     label="Remove"
                     accessibilityLabel="Remove task"
-                    onPress={() => act(port.remove({ id: task.id }))}
+                    onPress={() => act(edit.remove(task.id))}
                   />
                 </View>
               ))

@@ -1,5 +1,30 @@
-import { useState } from "react";
-import { SETTLES_MS } from "./pressed";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { type Press, Pressed, SETTLES_MS } from "./pressed";
+
+/** A screen's own presses (`Pressed`), and those on their way now. */
+export function usePresses<Key, Value>(options?: {
+  readonly oneLane?: boolean;
+}): readonly [Pressed<Key, Value>, readonly Press<Key, Value>[]] {
+  const [pressed] = useState(() => new Pressed<Key, Value>(options));
+  return [pressed, useSyncExternalStore(pressed.subscribe, pressed.getSnapshot)];
+}
+
+/**
+ * What was pressed away (removed, stopped, closed, answered) while the server's answer is on its way: out of its list from
+ * the press on. `away` sends it, and rejects as `send` does, with the thing back in its place.
+ */
+export function useGone<Key>(): {
+  readonly gone: ReadonlySet<Key>;
+  readonly away: <Answer>(key: Key, send: () => Promise<Answer>) => Promise<Answer>;
+} {
+  const [pressed, presses] = usePresses<Key, true>();
+  const gone = useMemo(() => new Set(presses.map(({ on }) => on)), [presses]);
+  const away = useCallback(
+    <Answer>(key: Key, send: () => Promise<Answer>) => pressed.press(key, true, send),
+    [pressed],
+  );
+  return { gone, away };
+}
 
 /** A press nobody answers for (its handler gives no promise back) holds this long, when nothing comes of it. */
 const HOLDS_MS = 5_000;

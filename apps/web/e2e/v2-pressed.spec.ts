@@ -56,6 +56,36 @@ realTest.describe("a press shows before the server has answered", () => {
         expect(realApp.problems).toEqual([]);
       },
     );
+
+    realTest(
+      "a chat deleted is out of the list at once, and stays out while the list is read again",
+      async ({ realApp }) => {
+        const link = new LateAnswers();
+        const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+        const row = (name: string) => chats(page).getByRole("listitem").filter({ hasText: name });
+        await expect(row("Seeded chat 2")).toBeVisible({ timeout: 60_000 });
+        await row("Seeded chat 2").hover();
+        await row("Seeded chat 2").getByRole("button", { name: "More" }).click();
+        await page.getByRole("menuitem", { name: "Delete…" }).click();
+        link.stall();
+        await page
+          .getByRole("alertdialog", { name: "Delete this chat?" })
+          .getByRole("button", { name: "Delete" })
+          .click();
+        await expect(row("Seeded chat 2")).toHaveCount(0, AT_ONCE);
+        link.release();
+        // The server has deleted it, and the list without it is still on its way.
+        link.hold(({ method }) => method === "listSessions");
+        await page.waitForTimeout(1_500);
+        await expect(row("Seeded chat 2")).toHaveCount(0);
+        link.release();
+        await page.waitForTimeout(1_500);
+        await expect(row("Seeded chat 2")).toHaveCount(0);
+        await expect(row("Seeded chat 3")).toBeVisible();
+        await expect(chats(page).getByRole("alert")).toHaveCount(0);
+        expect(realApp.problems).toEqual([]);
+      },
+    );
   });
 
   realTest(
@@ -158,6 +188,71 @@ realTest.describe("a press shows before the server has answered", () => {
       link.release();
       await page.waitForTimeout(1_000);
       await expect(share).not.toBeChecked();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "on the dashboard: tasks moved, removed and sent now, and a running chat paused and continued",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).fill("hello");
+      await box(page).press("Enter");
+      await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 90_000 });
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const dashboard = page.locator('[data-tour="dashboard"]');
+      const tasks = dashboard.getByRole("region", { name: "Tasks" });
+      for (const text of ["first in an hour", "second in an hour", "third in an hour"]) {
+        await tasks.getByRole("button", { name: "New task" }).click();
+        const form = tasks.getByRole("form", { name: "New task" });
+        await form.getByLabel("Message").fill(text);
+        await form.getByRole("radio", { name: "At a time" }).click();
+        await form.getByRole("button", { name: "Queue it" }).click();
+        await expect(form).toHaveCount(0);
+      }
+      const waiting = tasks.getByRole("list", { name: "Waiting tasks" }).getByRole("listitem");
+      await expect(waiting).toHaveCount(3, { timeout: 30_000 });
+
+      link.stall();
+      await waiting.nth(2).getByRole("button", { name: "Move up" }).click();
+      await expect(waiting.nth(1)).toContainText("third in an hour", AT_ONCE);
+      await waiting.nth(0).getByRole("button", { name: "Remove task" }).click();
+      await expect(waiting).toHaveCount(2, AT_ONCE);
+      await expect(waiting.nth(0)).toContainText("third in an hour", AT_ONCE);
+      link.release();
+      // Each answer is in, and the queue as it is now still on its way: nothing is back where it was.
+      link.hold(({ port, method }) => port === "A0.tasks" && method === "list");
+      await page.waitForTimeout(1_500);
+      await expect(waiting).toHaveCount(2);
+      await expect(waiting.nth(0)).toContainText("third in an hour");
+      link.release();
+      await page.waitForTimeout(1_500);
+      await expect(waiting).toHaveCount(2);
+      await expect(waiting.nth(0)).toContainText("third in an hour");
+      link.stall();
+      await waiting.nth(0).getByRole("button", { name: "Send now" }).click();
+      await expect(waiting.nth(0)).toContainText("As soon as its chat is free", AT_ONCE);
+      link.release();
+      await expect(waiting).toHaveCount(1, { timeout: 60_000 });
+      await expect(waiting.nth(0)).toContainText("second in an hour");
+
+      const chat = dashboard.getByRole("region", { name: "Chats" }).getByRole("listitem").first();
+      await expect(chat).toContainText("Idle", { timeout: 60_000 });
+      link.stall();
+      await chat.getByRole("button", { name: /^Pause / }).click();
+      await expect(chat).toContainText("Paused", AT_ONCE);
+      await chat.getByRole("button", { name: /^Continue / }).click();
+      await expect(chat.getByRole("button", { name: /^Pause / })).toBeVisible(AT_ONCE);
+      await chat.getByRole("button", { name: /^Pause / }).click();
+      await expect(chat).toContainText("Paused", AT_ONCE);
+      link.release();
+      await page.waitForTimeout(3_000);
+      await expect(chat).toContainText("Paused");
+      await chat.getByRole("button", { name: /^Continue / }).click();
+      await expect(chat).toContainText("Idle", { timeout: 30_000 });
       expect(realApp.problems).toEqual([]);
     },
   );

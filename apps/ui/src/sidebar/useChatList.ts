@@ -9,14 +9,15 @@ import {
   SessionPinStore,
   type ThreadId,
 } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readFirstPrompts } from "../chat/firstPrompts";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { follow } from "../follow";
 import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
-import { Pressed, pressedSet } from "../pressed";
+import { pressedSet } from "../pressed";
 import { keepSameList, keepSameSet } from "../same";
+import { useGone, usePresses } from "../useAtPress";
 import { chatsOf, firstPageArgs } from "./listArgs";
 import { type OlderChats, useOlderChats } from "./olderChats";
 import { titleOf } from "./title";
@@ -88,8 +89,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
   // One press after another: each names the revision the one before it made.
-  const [presses] = useState(() => new Pressed<ThreadId, boolean>({ oneLane: true }));
-  const pressed = useSyncExternalStore(presses.subscribe, presses.getSnapshot);
+  const [presses, pressed] = usePresses<ThreadId, boolean>({ oneLane: true });
   const pinned = useMemo(() => pressedSet(pins.ids, pressed), [pins.ids, pressed]);
   /** Reads the list again now; a no-op once the folder's list is gone. */
   const reread = useRef<() => Promise<void>>(async () => undefined);
@@ -97,7 +97,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
   const listedIds = useRef<ReadonlySet<string>>(new Set());
   /** The list's newest chats as the server said them last, for what keeps their copies current. */
   const listedNow = useRef<readonly SessionFile[]>([]);
-  const { older, readingOlder, readOlder, firstPage } = useOlderChats(client, folder);
+  const { older, readingOlder, readOlder, firstPage, drop } = useOlderChats(client, folder);
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -295,27 +295,37 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     [client, readOlder],
   );
 
+  // A chat deleted is out of the list from the press on.
+  const { gone, away } = useGone<ThreadId>();
   const remove = useCallback(
-    async (session: SessionFile): Promise<void> => {
-      const wasOlder = !listedIds.current.has(session.id);
-      // The chat's own folder is the one whose listing returns its file, so the server checks it there.
-      await client
-        .port(SessionFileStore)
-        .deleteSession({ folder: session.cwd, sessionFile: session.sessionFile })
-        .catch((failure: unknown) => {
-          // Gone already: another device deleted it, or this page did and the link lost the answer.
-          if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
-            throw failure;
-        });
-      forgetWindow(session.id);
-      await reread.current();
-      if (wasOlder) readOlder();
-    },
-    [client, readOlder],
+    (session: SessionFile): Promise<void> =>
+      away(session.id, async () => {
+        // The chat's own folder is the one whose listing returns its file, so the server checks it there.
+        await client
+          .port(SessionFileStore)
+          .deleteSession({ folder: session.cwd, sessionFile: session.sessionFile })
+          .catch((failure: unknown) => {
+            // Gone already: another device deleted it, or this page did and the link lost the answer.
+            if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
+              throw failure;
+          });
+        forgetWindow(session.id);
+        drop(session.id);
+        await reread.current();
+      }),
+    [client, drop, away],
+  );
+  const left = useMemo(
+    () => (gone.size === 0 ? sessions : sessions.filter(({ id }) => !gone.has(id))),
+    [sessions, gone],
+  );
+  const olderLeft = useMemo(
+    () => (gone.size === 0 ? older : older.filter(({ id }) => !gone.has(id))),
+    [older, gone],
   );
 
   return {
-    sessions,
+    sessions: left,
     starting,
     running,
     paused,
@@ -324,7 +334,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     setPinned,
     rename,
     remove,
-    older,
+    older: olderLeft,
     readingOlder,
     readOlder,
   };

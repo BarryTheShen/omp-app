@@ -13,6 +13,7 @@ import { writeClipboard } from "../../clipboard";
 import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useShareLink } from "../../shares/link";
+import { useGone } from "../../useAtPress";
 import { fmtDuration } from "../../vendor/collab-web/lib/format";
 
 const failureText = (failure: unknown): string =>
@@ -73,14 +74,15 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
       stop?.();
     };
   }, [client, read]);
-  const act = (work: Promise<unknown>, done: string): void => {
-    work.then(
-      () => {
-        setSaid({ text: done, failed: false });
-        void read();
-      },
-      (failure: unknown) => setSaid({ text: failureText(failure), failed: true }),
-    );
+  // A share stopped is gone from the press on, and a port being shared says so, until the list is read with it.
+  const { gone: pressed, away } = useGone<string>();
+  const act = (on: string, send: () => Promise<unknown>, done: string): void => {
+    setSaid(null);
+    away(on, async () => {
+      await send();
+      setSaid({ text: done, failed: false });
+      await read();
+    }).catch((failure: unknown) => setSaid({ text: failureText(failure), failed: true }));
   };
 
   if (list === null)
@@ -89,9 +91,12 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
         {problem ?? "Looking at the ports…"}
       </p>
     );
+  const shares = list.shares.filter((share) => !pressed.has(share.id));
   const shareOf = (service: ListeningService): Share | undefined =>
-    list.shares.find((share) => share.kind === "service" && share.port === service.port);
-  const pages = list.shares.filter((share) => share.kind === "page");
+    shares.find((share) => share.kind === "service" && share.port === service.port);
+  const pages = shares.filter((share) => share.kind === "page");
+  const stop = (share: Share): void =>
+    act(share.id, () => client.port(SharesPort).stop({ id: share.id }), "Stopped sharing.");
   const ours = list.services.filter(
     (service) => service.threadId !== null || shareOf(service) !== undefined,
   );
@@ -125,23 +130,20 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
             <Button
               size="sm"
               variant="secondary"
-              disabled={list.address === null}
+              disabled={list.address === null || pressed.has(`port ${service.port}`)}
               onClick={() =>
                 act(
-                  client.port(SharesPort).share({ port: service.port }),
+                  `port ${service.port}`,
+                  () => client.port(SharesPort).share({ port: service.port }),
                   `Port ${service.port} is shared.`,
                 )
               }
             >
-              Share
+              {pressed.has(`port ${service.port}`) ? "Sharing…" : "Share"}
             </Button>
           </div>
         ) : (
-          <SharedRow
-            client={client}
-            share={share}
-            onStop={() => act(client.port(SharesPort).stop({ id: share.id }), "Stopped sharing.")}
-          />
+          <SharedRow client={client} share={share} onStop={() => stop(share)} />
         )}
       </li>
     );
@@ -203,13 +205,7 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
                 className="flex flex-col gap-1 border-b border-l1 px-4 py-2"
               >
                 <span className="min-w-0 truncate text-[0.8125rem] text-t1">{share.path}</span>
-                <SharedRow
-                  client={client}
-                  share={share}
-                  onStop={() =>
-                    act(client.port(SharesPort).stop({ id: share.id }), "Stopped sharing.")
-                  }
-                />
+                <SharedRow client={client} share={share} onStop={() => stop(share)} />
               </li>
             ))}
           </ul>

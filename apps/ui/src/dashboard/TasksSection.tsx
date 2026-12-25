@@ -263,7 +263,7 @@ export function TasksSection({
   readonly running: readonly RunningChat[];
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
-  const { tasks, problem } = useTasks(client);
+  const { tasks, problem, edit } = useTasks(client);
   const [adding, setAdding] = useState(false);
   /** The task whose form is open, as it was then. */
   const [editing, setEditing] = useState<QueuedTask | null>(null);
@@ -328,9 +328,7 @@ export function TasksSection({
                     size="icon"
                     aria-label="Move up"
                     disabled={index === 0}
-                    onClick={() =>
-                      act(port.move({ id: task.id, before: waiting[index - 1]?.id ?? null }))
-                    }
+                    onClick={() => act(edit.move(task.id, waiting[index - 1]?.id ?? null))}
                   >
                     <ArrowUp />
                   </Button>
@@ -339,9 +337,7 @@ export function TasksSection({
                     size="icon"
                     aria-label="Move down"
                     disabled={index === waiting.length - 1}
-                    onClick={() =>
-                      act(port.move({ id: task.id, before: waiting[index + 2]?.id ?? null }))
-                    }
+                    onClick={() => act(edit.move(task.id, waiting[index + 2]?.id ?? null))}
                   >
                     <ArrowDown />
                   </Button>
@@ -349,7 +345,7 @@ export function TasksSection({
                     variant="ghost"
                     size="sm"
                     disabled={task.when.kind === "free"}
-                    onClick={() => act(port.sendNow({ id: task.id }))}
+                    onClick={() => act(edit.sendNow(task.id))}
                   >
                     <Send />
                     Send now
@@ -366,7 +362,7 @@ export function TasksSection({
                     variant="ghost"
                     size="icon"
                     aria-label="Remove task"
-                    onClick={() => act(port.remove({ id: task.id }))}
+                    onClick={() => act(edit.remove(task.id))}
                   >
                     <Trash2 />
                   </Button>
@@ -439,7 +435,7 @@ export function TasksSection({
                   variant="ghost"
                   size="icon"
                   aria-label="Remove task"
-                  onClick={() => act(port.remove({ id: task.id }))}
+                  onClick={() => act(edit.remove(task.id))}
                 >
                   <Trash2 />
                 </Button>

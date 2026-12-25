@@ -1,16 +1,14 @@
 import type { AppClient } from "@omp-app/client";
-import { ChatSessionPort, type RunningChat, type ThreadId } from "@omp-app/contracts";
+import type { RunningChat } from "@omp-app/contracts";
 import { Pause, Play } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../chat/controller";
 import { partWords, spendWords } from "../panels/usage/usage-words";
 import { useModels, useShares } from "./chatsUsage";
 import { STATE_DOT } from "./palette";
-import { problemWords } from "./problems";
+import { useChatHold } from "./useChatHold";
 import { STATE_WORDS } from "./words";
-
-const LATER = "The chats' models come with the next server update.";
 
 /**
  * Every chat running now (#15): what it does, the model it answers with, its part of its provider's 5-hour window and
@@ -27,29 +25,7 @@ export function ChatsSection({
 }): ReactNode {
   const models = useModels(client, running);
   const shares = useShares(client);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState<ThreadId | null>(null);
-
-  /** Pauses or continues a chat through its own requests: opened for the call, as a tab opens it, and let go after. */
-  const hold = (threadId: ThreadId, method: "pause" | "resume"): void => {
-    const session = client.port(ChatSessionPort);
-    setBusy(threadId);
-    setProblem(null);
-    void (async () => {
-      try {
-        await session.open({ threadId });
-        try {
-          await session.request({ threadId, method, params: {} });
-        } finally {
-          await session.close({ threadId }).catch(() => undefined);
-        }
-      } catch (failure) {
-        setProblem(problemWords(failure, LATER, method === "pause" ? "pause it" : "continue it"));
-      } finally {
-        setBusy(null);
-      }
-    })();
-  };
+  const { stateOf, hold, problem } = useChatHold(client);
 
   if (running.length === 0) {
     return <p className="text-[0.8125rem] text-t3">No chat is running now.</p>;
@@ -65,6 +41,7 @@ export function ChatsSection({
               : shares?.providers.find((each) => each.providerId === model.provider);
           const part = window?.chats.find((each) => each.threadId === chat.threadId);
           const name = chat.title ?? "New chat";
+          const state = stateOf(chat);
           return (
             <li
               key={chat.threadId}
@@ -74,12 +51,12 @@ export function ChatsSection({
                 <span className="flex min-w-0 items-center gap-2">
                   <span
                     aria-hidden
-                    className={`size-2 shrink-0 rounded-full ${STATE_DOT[chat.state]}`}
+                    className={`size-2 shrink-0 rounded-full ${STATE_DOT[state]}`}
                   />
                   <span className="truncate text-[0.8125rem] font-medium text-t1">{name}</span>
                 </span>
                 <span className="truncate pl-4 text-xs text-t3">
-                  {STATE_WORDS[chat.state]}
+                  {STATE_WORDS[state]}
                   {model === undefined ? "" : ` · ${model.name}`}
                   {part === undefined
                     ? ""
@@ -87,14 +64,13 @@ export function ChatsSection({
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                {chat.state === "paused" ? (
+                {state === "paused" ? (
                   <Button
                     variant="ghost"
                     size="sm"
                     className="max-sm:h-11"
                     aria-label={`Continue ${name}`}
-                    disabled={busy === chat.threadId}
-                    onClick={() => hold(chat.threadId, "resume")}
+                    onClick={() => hold(chat.threadId, "working")}
                   >
                     <Play />
                     Continue
@@ -105,8 +81,7 @@ export function ChatsSection({
                     size="sm"
                     className="max-sm:h-11"
                     aria-label={`Pause ${name}`}
-                    disabled={busy === chat.threadId}
-                    onClick={() => hold(chat.threadId, "pause")}
+                    onClick={() => hold(chat.threadId, "paused")}
                   >
                     <Pause />
                     Pause

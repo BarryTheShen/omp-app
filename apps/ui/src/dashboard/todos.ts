@@ -13,12 +13,13 @@ import {
   TodosPort,
   type UpdateTodoArgs,
 } from "@omp-app/contracts";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
-import { type Press, Pressed } from "../pressed";
+import { type ItemEdit, type Press, pressedItems } from "../pressed";
 import { useStatusSection } from "../status/useStatus";
+import { usePresses } from "../useAtPress";
 import { problemWords } from "./problems";
 
 export const TODOS_LATER = "The to-do list comes with the next server update.";
@@ -30,38 +31,19 @@ const kept = lastSeen<TodoBoard>("todos", (stored) => {
 });
 
 type TodoFieldsSet = Omit<UpdateTodoArgs, "id">;
-/** What was pressed on an item: some of its fields, its place (before another, or last), or gone. */
-export type TodoEdit =
-  | { readonly fields: TodoFieldsSet }
-  | { readonly before: string | null }
-  | { readonly gone: true };
+type TodoEdit = ItemEdit<TodoFieldsSet>;
 
 /** The list as it is with the edits on their way to the server, made as the server makes them. */
-export function withTodoEdits(
+export const withTodoEdits = (
   items: readonly TodoItem[],
   edits: readonly Press<string, TodoEdit>[],
-): readonly TodoItem[] {
-  let shown = items;
-  for (const { on, as } of edits) {
-    const item = shown.find((each) => each.id === on);
-    if (item === undefined) continue;
-    if ("fields" in as) {
-      const { state } = as.fields;
-      // The day it was done counts from the press, as the server counts it from its answer.
-      const doneAt = state === undefined ? item.doneAt : state === "done" ? Date.now() : null;
-      shown = shown.map((each) => (each === item ? { ...item, ...as.fields, doneAt } : each));
-      continue;
-    }
-    const rest = shown.filter((each) => each !== item);
-    if ("gone" in as) {
-      shown = rest;
-      continue;
-    }
-    const at = as.before === null ? -1 : rest.findIndex((each) => each.id === as.before);
-    shown = at === -1 ? [...rest, item] : [...rest.slice(0, at), item, ...rest.slice(at)];
-  }
-  return shown;
-}
+): readonly TodoItem[] =>
+  pressedItems(items, edits, (item, fields) => {
+    const { state } = fields;
+    // The day it was done counts from the press, as the server counts it from its answer.
+    const doneAt = state === undefined ? item.doneAt : state === "done" ? Date.now() : null;
+    return { ...item, ...fields, doneAt };
+  });
 
 /** The person's changes to the list, each shown at the press; they reject as the server does. */
 export interface TodoEdits {
@@ -133,8 +115,7 @@ export function useTodos(client: AppClient): {
   }, [client, hub.hub]);
   useWaitProbe(client, "dashboard: to-dos", board === null && problem === null, "dashboard");
   // One after another: a place is named by an item that may have moved just before.
-  const [pressed] = useState(() => new Pressed<string, TodoEdit>({ oneLane: true }));
-  const edits = useSyncExternalStore(pressed.subscribe, pressed.getSnapshot);
+  const [pressed, edits] = usePresses<string, TodoEdit>({ oneLane: true });
   const shown = useMemo(
     () =>
       board === null || edits.length === 0

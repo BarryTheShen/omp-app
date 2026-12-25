@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController } from "../chat/controller";
 import { useWaitProbe } from "../perf/waits";
+import { useGone } from "../useAtPress";
 import { type McpSave, McpServerEditor } from "./McpServerEditor";
 import { reachWords } from "./mcpForm";
 import { keepMcpServers, lastMcpServers } from "./mcpKept";
@@ -87,6 +88,8 @@ export function McpServers({
     readonly editing: McpConfigServer | null;
   }>({ key: 0, open: false, editing: null });
   const [removing, setRemoving] = useState<McpConfigServer | null>(null);
+  /** The rows removed, by key: gone from the press on. */
+  const { gone, away } = useGone<string>();
 
   // A read that fails keeps the list shown, and says so. The chat says which servers it has in its own time.
   const read = useCallback(async (): Promise<void> => {
@@ -220,6 +223,7 @@ export function McpServers({
         <ul aria-label="Servers" className="mt-1">
           {servers.map((server) => {
             const key = `${server.scope}\u0000${server.name}`;
+            if (gone.has(key)) return null;
             const state =
               live.find((each) => each.name === server.name && each.scope === server.scope) ??
               live.find((each) => each.name === server.name);
@@ -419,15 +423,17 @@ export function McpServers({
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
-                const gone = removing;
+                const server = removing;
                 setRemoving(null);
-                if (gone === null) return;
-                void act(`${gone.scope}\u0000${gone.name}`, async () => {
-                  await client
-                    .port(McpConfigPort)
-                    .remove({ folder, scope: gone.scope, name: gone.name });
-                  return `${gone.name} removed.`;
-                });
+                if (server === null) return;
+                const { scope, name } = server;
+                const key = `${scope}\u0000${name}`;
+                void away(key, () =>
+                  act(key, async () => {
+                    await client.port(McpConfigPort).remove({ folder, scope, name });
+                    return `${name} removed.`;
+                  }),
+                );
               }}
             >
               Remove
