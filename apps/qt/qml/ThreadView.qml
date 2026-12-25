@@ -40,7 +40,7 @@ FocusScope {
     readonly property var entries: read ? T.readingOrder(read.entries) : []
     readonly property var asks: read ? T.asksIn(read.entries) : new Map()
     readonly property var all: bench.all
-    readonly property bool busy: bench.threadBusy || sending
+    readonly property bool busy: bench.threadsBusy.includes(threadId) || sending
     /** It stands in the Workbench it is open in: its chat's own, or shared with it. */
     readonly property bool ofHere: summary !== null && bench.here !== "" && T.isOf(summary, bench.here, bench.shares)
     /** The chat its entries call "This chat". */
