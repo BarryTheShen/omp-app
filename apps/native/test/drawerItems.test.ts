@@ -63,7 +63,13 @@ const quiet = {
 } as unknown as AgentRow;
 
 type Of = Parameters<typeof drawerItems>;
-const shape = (words: string, of: Of[0] = list, agents: Of[1] = [], folded?: Of[3], open?: Of[4]) =>
+const shape = (
+  words: string,
+  of: Of[0] = list,
+  agents: Of[1] = null,
+  folded?: Of[3],
+  open?: Of[4],
+) =>
   drawerItems(of, agents, words, folded, open).map((item) => {
     switch (item.kind) {
       case "header":
@@ -98,7 +104,7 @@ describe("the drawer's sections", () => {
 
   test("a chat of another folder that does nothing stands there only while it is open", () => {
     const open = new Set(["ei"]);
-    expect(shape("", list, [], undefined, open).slice(-4)).toEqual(["e", "ei", "c", "l"]);
+    expect(shape("", list, null, undefined, open).slice(-4)).toEqual(["e", "ei", "c", "l"]);
   });
 
   test("the agents head the list, each with the chats of at most three open jobs, which stand nowhere else", () => {
@@ -122,6 +128,17 @@ describe("the drawer's sections", () => {
       "e",
       "c",
     ]);
+  });
+
+  test("the agents' section is there without one too, for its ＋, but not on a server from before them", () => {
+    const one = { ...list, rows: [row("c", "Common chat")], elsewhere: [] };
+    expect(shape("", one, [])).toEqual(["# Agents", "# Chats", "c"]);
+    expect(shape("", { ...one, rows: [] }, [])).toEqual([
+      "# Agents",
+      "! No chats in this folder yet.",
+    ]);
+    expect(shape("common", one, [])).toEqual(["# Chats", "c"]);
+    expect(shape("", one, null)).toEqual(["# Chats", "c"]);
   });
 
   test("a search keeps the chats and the agents that hold its words, and drops empty sections", () => {

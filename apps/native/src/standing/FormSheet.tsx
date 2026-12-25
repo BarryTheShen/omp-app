@@ -1,0 +1,76 @@
+/** The sheet every form of an agent is: Cancel at the left, the deed at the right, and what is missing over its fields. */
+import { type ReactNode, useState } from "react";
+import { Alert, ScrollView, StyleSheet, Text } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { kit } from "../dashboard/kit";
+import { sayFailure } from "../panelReads";
+import { Sheet, SheetHead } from "../Sheet";
+
+export function FormSheet({
+  title,
+  deed,
+  busy = false,
+  problem = null,
+  onDeed,
+  onCancel,
+  onPulled = onCancel,
+  children,
+}: {
+  title: string;
+  /** What the key at the right does: Save, Add, Make it. */
+  deed: string;
+  /** The server is asked: the key waits. */
+  busy?: boolean;
+  /** Why the server refused it. */
+  problem?: string | null;
+  /** Does it, or gives back in words what is missing. */
+  onDeed: () => string | null;
+  onCancel: () => void;
+  /** The sheet pulled down, where that is not the same as Cancel. */
+  onPulled?: () => void;
+  children: ReactNode;
+}) {
+  const [missing, setMissing] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const said = missing ?? problem;
+  return (
+    <Sheet onClose={onPulled}>
+      <SheetHead
+        title={title}
+        left={{ label: "Cancel", onPress: onCancel }}
+        right={{ label: deed, disabled: busy, onPress: () => setMissing(onDeed()) }}
+      />
+      {said === null ? null : (
+        <Text style={[kit.problem, styles.said]} accessibilityRole="alert">
+          {said}
+        </Text>
+      )}
+      <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.fields, { paddingBottom: insets.bottom + 24 }]}
+      >
+        {children}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+/**
+ * Sends what a form held. The form is shut by then, and the page shows the change; one the server refuses says why, and
+ * `again` opens the form with what was typed.
+ */
+export function sendForm(work: Promise<void>, again: () => void): void {
+  work.catch((failure: unknown) =>
+    Alert.alert("Not saved", sayFailure(failure), [
+      { text: "Leave it", style: "cancel" },
+      { text: "Open the form", onPress: again },
+    ]),
+  );
+}
+
+const styles = StyleSheet.create({
+  said: { paddingHorizontal: 16, paddingTop: 12 },
+  fields: { padding: 16, gap: 18 },
+});

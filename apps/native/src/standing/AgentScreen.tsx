@@ -1,25 +1,27 @@
 /**
- * An agent's page, pushed over the chats as the dashboard is: whether something may wake it, its jobs, what it does and
- * the notes its jobs leave each other. The box that gives it a job stands at the foot, where the app's boxes are: its
- * panels open in the keyboard's place, and it is in reach however far the page is scrolled.
+ * An agent's page, pushed over the chats as the dashboard is: whether something may wake it, its jobs, what wakes it, what
+ * it does, the notes its jobs leave each other, and what it may use. Each part changes where it stands, at the press. The
+ * box that gives it a job stands at the foot, where the app's boxes are: its panels open in the keyboard's place, and it
+ * is in reach however far the page is scrolled.
  */
 import type { AppClient } from "@omp-app/client";
 import type {
+  Agent,
   AgentId,
   AgentJob,
   FolderPath,
   WorkspaceRelativePath,
   WorkThreadImageUpload,
 } from "@omp-app/contracts";
-import { useNavigation } from "@react-navigation/native";
-import { memo, type ReactNode, useEffect } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { memo, type ReactNode, useRef } from "react";
+import { Alert, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLate } from "../../../ui/src/late";
 import { useDrawn } from "../../../ui/src/perf/drawn";
 import { agentFolder, useAgentPage } from "../../../ui/src/standing/useAgents";
 import { rowLine } from "../../../ui/src/standing/words";
+import { fmtCost } from "../../../ui/src/vendor/collab-web/lib/format";
 import { AppSwitch } from "../AppSwitch";
 import { callId } from "../callId";
 import { Heading, kit } from "../dashboard/kit";
@@ -27,17 +29,22 @@ import { useMinutes } from "../inView";
 import { useKeyboardRoom } from "../keyboard";
 import { useLatest } from "../latest";
 import { LinkPlace } from "../links";
+import { sayFailure } from "../panelReads";
 import { Md } from "../Rows";
 import { ThreadBox } from "../ThreadBox";
 import { colors } from "../theme";
+import { Brief, TitleMenu } from "./AboutIt";
 import { Jobs } from "./Jobs";
+import { LimitsPart, MayUsePart } from "./MayUse";
 import { useSaid } from "./useSaid";
+import { WakesPart } from "./Wakes";
 
 export function AgentScreen({
   client,
   id,
   onOpenThread,
   onOpenFile,
+  onGone,
 }: {
   client: AppClient;
   id: AgentId;
@@ -47,24 +54,28 @@ export function AgentScreen({
     folder: FolderPath | null,
   ) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** It was deleted here: the page goes, from the press on. */
+  onGone: () => void;
 }) {
-  const { page, problem, gone, change, give, onItsWay, stopJob, stopping } = useAgentPage(
+  const { page, problem, gone, change, give, onItsWay, stopJob, stopping, remove } = useAgentPage(
     client,
     id,
   );
   useDrawn("agent page");
   const room = useKeyboardRoom(useSafeAreaInsets().bottom, 0);
-  const navigation = useNavigation();
-  const name = page?.agent.name;
-  useEffect(() => {
-    if (name !== undefined) navigation.setOptions({ title: name });
-  }, [navigation, name]);
   const folder = agentFolder(id);
+  const list = useRef<ScrollViewInstance>(null);
   const openJob = useLatest(({ thread, title }: AgentJob) => {
     if (thread !== null) onOpenThread({ id: thread, title }, folder);
   });
   const setOn = useLatest((on: boolean) => change("on", (agent) => ({ ...agent, on })));
+  const setWakes = useLatest(
+    (on: string, how: (wakes: Agent["wakes"]) => Agent["wakes"]): Promise<void> =>
+      change(on, (agent) => ({ ...agent, wakes: how(agent.wakes) })),
+  );
   const send = useLatest(async (text: string, images: WorkThreadImageUpload[]) => {
+    // It stands first among the jobs from the press on: that is where the eye goes.
+    list.current?.scrollTo({ y: 0 });
     await give(callId(), text, images);
     return undefined;
   });
@@ -75,6 +86,7 @@ export function AgentScreen({
     <LinkPlace client={client} folder={folder} onOpenFile={onOpenFile}>
       <Animated.View style={[styles.screen, room.screenStyle]}>
         <ScrollView
+          ref={list}
           automaticallyAdjustsScrollIndicatorInsets={false}
           style={styles.scroll}
           contentContainerStyle={styles.parts}
@@ -99,14 +111,16 @@ export function AgentScreen({
               onStop={stopJob}
             />
           </Part>
+          <Part title="What wakes it" hint="Each gives it a job of its own.">
+            <WakesPart
+              agent={id}
+              wakes={agent.wakes}
+              problems={page.problems}
+              onChange={setWakes}
+            />
+          </Part>
           <Part title="What it does" hint="Every job starts with this.">
-            {agent.brief.trim() === "" ? (
-              <Text style={[kit.muted, styles.warning]}>
-                Not said yet: what does it do, and what must it not do?
-              </Text>
-            ) : (
-              <Md text={agent.brief} />
-            )}
+            <Brief text={agent.brief} onChange={change} />
           </Part>
           <Part
             title="Notes"
@@ -118,7 +132,39 @@ export function AgentScreen({
               <Md text={page.notes} />
             )}
           </Part>
+          <Part
+            title="What it may use"
+            hint="Beside a folder of its own. Nothing else on the computer is there for it."
+          >
+            <MayUsePart
+              client={client}
+              name={agent.name}
+              can={agent.can}
+              open={page.open}
+              onChange={change}
+            />
+          </Part>
+          <Part title="How much" hint={`Last seven days: ${fmtCost(page.week)}`}>
+            <LimitsPart
+              client={client}
+              model={agent.model}
+              jobsADay={agent.jobsADay}
+              dollarsAWeek={agent.dollarsAWeek}
+              onChange={change}
+            />
+          </Part>
         </ScrollView>
+        <TitleMenu
+          name={agent.name}
+          about={agent.about}
+          onChange={change}
+          onDelete={() => {
+            onGone();
+            remove().catch((failure: unknown) =>
+              Alert.alert(`${agent.name} was not deleted`, sayFailure(failure)),
+            );
+          }}
+        />
         <ThreadBox
           client={client}
           box="agent"

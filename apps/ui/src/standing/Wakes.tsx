@@ -2,9 +2,8 @@ import {
   AGENT_WAKE_TEXT_MAX,
   AGENT_WAKES_MAX,
   type Agent,
-  AgentWake,
+  type AgentWake,
   type AgentWakeKind,
-  agentIdOf,
 } from "@omp-app/contracts";
 import {
   CalendarClock,
@@ -30,7 +29,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TimeOfDay } from "../chat/WhenPicker";
 import { usePhone } from "../phone";
-import { clockWords, WAKE_KINDS, WEEK, wakeWords, zoneHere } from "./words";
+import {
+  kindsToAdd,
+  WAKE_HINTS,
+  WAKE_TEXT_LABELS,
+  WAKE_TITLES,
+  type WakeTyped,
+  wakeCommand,
+  wakeOf,
+  wakeTyped,
+  withWake,
+} from "./forms";
+import { clockWords, WEEK, wakeWords, zoneHere } from "./words";
 
 const ICONS: Readonly<Record<AgentWakeKind, LucideIcon>> = {
   time: CalendarClock,
@@ -64,9 +74,6 @@ export function Wakes({
       setProblem(failure instanceof Error ? failure.message : String(failure));
     });
   };
-  const kinds = WAKE_KINDS.filter(
-    ({ kind }) => kind !== "chat" || !agent.wakes.some((wake) => wake.kind === "chat"),
-  );
   const formOf = (kind: AgentWakeKind, wake?: AgentWake): ReactNode => (
     <WakeForm
       agent={agent}
@@ -74,11 +81,7 @@ export function Wakes({
       {...(wake === undefined ? {} : { wake })}
       onCancel={() => setForm(null)}
       onSave={async (next) => {
-        await change(`wake:${next.id}`, (wakes) =>
-          wakes.some(({ id }) => id === next.id)
-            ? wakes.map((each) => (each.id === next.id ? next : each))
-            : [...wakes, next],
-        );
+        await change(`wake:${next.id}`, (wakes) => withWake(wakes, next));
         setForm(null);
       }}
     />
@@ -161,7 +164,7 @@ export function Wakes({
             Add
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-auto">
-            {kinds.map(({ kind, label }) => {
+            {kindsToAdd(agent.wakes).map(({ kind, label }) => {
               const Icon = ICONS[kind];
               return (
                 <DropdownMenuItem key={kind} onClick={() => setForm({ kind })}>
@@ -182,21 +185,6 @@ export function Wakes({
   );
 }
 
-const TITLES: Readonly<Record<AgentWakeKind, string>> = {
-  time: "At a set time",
-  issue: "A new GitHub issue",
-  program: "A program on this computer",
-  chat: "Another chat",
-};
-
-/** What a job is told, by what gives it. */
-const TEXT_LABELS: Readonly<Record<AgentWakeKind, string>> = {
-  time: "What it does then",
-  issue: "What it does with it (may stay empty)",
-  program: "What it does with it (may stay empty)",
-  chat: "What it is told first (may stay empty)",
-};
-
 /** The form of one wake: a new one, or one that is there. */
 function WakeForm({
   agent,
@@ -213,60 +201,14 @@ function WakeForm({
 }): ReactNode {
   const ids = useId();
   const phone = usePhone();
-  const time = wake?.kind === "time" ? wake : null;
-  const issue = wake?.kind === "issue" ? wake : null;
-  const [days, setDays] = useState<readonly number[]>(time?.days ?? [1, 2, 3, 4, 5]);
-  const [at, setAt] = useState(time?.at ?? "09:00");
-  const [repo, setRepo] = useState(issue?.repo ?? "");
-  const [by, setBy] = useState(issue?.by.join(", ") ?? "");
-  const [label, setLabel] = useState(issue?.label ?? "");
-  const [name, setName] = useState(wake?.kind === "program" ? wake.name : "");
-  const [text, setText] = useState(wake?.text ?? "");
+  const zone = wake?.kind === "time" ? wake.zone : zoneHere();
+  const [typed, setTyped] = useState(() => wakeTyped(wake));
+  const type = (part: Partial<WakeTyped>): void => setTyped((was) => ({ ...was, ...part }));
+  const { days, at } = typed;
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const program = agentIdOf(name, []);
-
-  /** The wake as the form says it, or what is missing. */
-  const said = (): AgentWake | string => {
-    const own = {
-      id: wake?.id ?? `w${Date.now().toString(36)}`,
-      on: wake?.on ?? true,
-      text: text.trim(),
-    };
-    switch (kind) {
-      case "time": {
-        if (days.length === 0) return "Pick at least one day.";
-        if (own.text === "") return "Write what it does then.";
-        return { ...own, kind, days: [...days], at, zone: time?.zone ?? zoneHere() };
-      }
-      case "issue": {
-        const people = by.split(/[\s,]+/).flatMap((each) => {
-          const plain = each.replace(/^@/, "");
-          return plain === "" ? [] : [plain];
-        });
-        if (people.length === 0) return "Say whose issues count: anybody can open one.";
-        const read = AgentWake.safeParse({
-          ...own,
-          kind,
-          repo: repo.trim().replace(/^https?:\/\/github\.com\//, ""),
-          by: people,
-          label: label.trim() === "" ? null : label.trim(),
-        });
-        return read.success ? read.data : "Write the repository as owner/name.";
-      }
-      case "program": {
-        if (name.trim() === "") return "Give the program a name.";
-        const taken = agent.wakes.some(
-          (each) => each.kind === "program" && each.name === program && each.id !== own.id,
-        );
-        return taken ? `${program} wakes it already.` : { ...own, kind, name: program };
-      }
-      case "chat":
-        return { ...own, kind };
-    }
-  };
   const save = async (): Promise<void> => {
-    const next = said();
+    const next = wakeOf(kind, typed, agent.wakes, wake);
     if (typeof next === "string") {
       setProblem(next);
       return;
@@ -283,14 +225,14 @@ function WakeForm({
   const [hour = 9, minute = 0] = at.split(":").map(Number);
   return (
     <form
-      aria-label={TITLES[kind]}
+      aria-label={WAKE_TITLES[kind]}
       className="flex flex-col gap-3 rounded-lg border border-l2 p-3"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <h4 className="text-[0.8125rem] font-medium text-t1">{TITLES[kind]}</h4>
+      <h4 className="text-[0.8125rem] font-medium text-t1">{WAKE_TITLES[kind]}</h4>
       {kind === "time" && (
         <>
           <ToggleGroup
@@ -298,7 +240,7 @@ function WakeForm({
             aria-label="Days"
             className="flex-wrap"
             value={days.map(String)}
-            onValueChange={(next: string[]) => setDays(next.map(Number))}
+            onValueChange={(next: string[]) => type({ days: next.map(Number) })}
           >
             {WEEK.map(({ day, name: short }) => (
               <ToggleGroupItem
@@ -316,11 +258,13 @@ function WakeForm({
               hour={hour}
               minute={minute}
               phone={phone}
-              onChange={(nextHour, nextMinute) => setAt(`${two(nextHour)}:${two(nextMinute)}`)}
+              onChange={(nextHour, nextMinute) =>
+                type({ at: `${two(nextHour)}:${two(nextMinute)}` })
+              }
             />
             <p role="status" className="text-center text-xs text-t2">
               {clockWords(at)}
-              {time !== null && time.zone !== zoneHere() ? `, ${time.zone}` : ""}
+              {zone === zoneHere() ? "" : `, ${zone}`}
             </p>
           </div>
         </>
@@ -330,68 +274,55 @@ function WakeForm({
           <Field id={`${ids}-repo`} label="Repository">
             <Input
               id={`${ids}-repo`}
-              value={repo}
+              value={typed.repo}
               placeholder="owner/name"
               spellCheck={false}
               autoCapitalize="none"
-              onChange={(event) => setRepo(event.target.value)}
+              onChange={(event) => type({ repo: event.target.value })}
             />
           </Field>
-          <Field
-            id={`${ids}-by`}
-            label="Whose issues"
-            hint="GitHub names. Anybody can open an issue in a public repository, so only these count."
-          >
+          <Field id={`${ids}-by`} label="Whose issues" hint={WAKE_HINTS.by}>
             <Input
               id={`${ids}-by`}
-              value={by}
+              value={typed.by}
               spellCheck={false}
               autoCapitalize="none"
-              onChange={(event) => setBy(event.target.value)}
+              onChange={(event) => type({ by: event.target.value })}
             />
           </Field>
           <Field id={`${ids}-label`} label="Only with this label (may stay empty)">
             <Input
               id={`${ids}-label`}
-              value={label}
+              value={typed.label}
               maxLength={50}
-              onChange={(event) => setLabel(event.target.value)}
+              onChange={(event) => type({ label: event.target.value })}
             />
           </Field>
         </>
       )}
       {kind === "program" && (
-        <Field
-          id={`${ids}-name`}
-          label="The program's name"
-          hint="A script on the server's computer wakes it with this command:"
-        >
+        <Field id={`${ids}-name`} label="The program's name" hint={WAKE_HINTS.program}>
           <Input
             id={`${ids}-name`}
-            value={name}
+            value={typed.name}
             maxLength={32}
             spellCheck={false}
             autoCapitalize="none"
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => type({ name: event.target.value })}
           />
           <code className="block overflow-x-auto rounded-md bg-l1 px-2 py-1.5 font-mono text-xs whitespace-nowrap text-t2">
-            omp-app agent wake {agent.id} --from {name.trim() === "" ? "<name>" : program} "what
-            happened"
+            {wakeCommand(agent.id, typed.name)}
           </code>
         </Field>
       )}
-      {kind === "chat" && (
-        <p className="text-xs text-t3">
-          A chat hands it a job by its name; the answers go back to that chat's thread.
-        </p>
-      )}
-      <Field id={`${ids}-text`} label={TEXT_LABELS[kind]}>
+      {kind === "chat" && <p className="text-xs text-t3">{WAKE_HINTS.chat}</p>}
+      <Field id={`${ids}-text`} label={WAKE_TEXT_LABELS[kind]}>
         <Textarea
           id={`${ids}-text`}
           rows={3}
           maxLength={AGENT_WAKE_TEXT_MAX}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
+          value={typed.text}
+          onChange={(event) => type({ text: event.target.value })}
         />
       </Field>
       {problem !== null && (
