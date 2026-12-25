@@ -77,37 +77,43 @@ export class PicturesAhead {
   /**
    * Sends a message with its pictures by name, once the last of them is up; and once more with them inside when the server
    * has let go of one (it was replaced meanwhile). `line`: the chat or thread it is for, whose messages keep their order.
+   * `waits` may end its wait: taken back meanwhile, it holds up its line no longer. One that did not go leaves its
+   * pictures to the box it came from.
    */
   async send<T extends Picture, Answer>(
     line: string,
     images: readonly T[],
     send: (images: readonly T[]) => Promise<Answer>,
+    waits: <Up>(wait: Promise<Up>) => Promise<Up> = (wait) => wait,
   ): Promise<Answer> {
     const before = this.#lines.get(line);
     const going = images.some(({ data }) => this.#going.has(data));
     if (before === undefined && !going) return send(images);
     this.claim(images);
-    const named = Promise.resolve(before).then(() => this.#named(images));
-    this.#lines.set(line, named);
-    const theirs = await named;
-    if (this.#lines.get(line) === named) this.#lines.delete(line);
+    const named = waits(Promise.resolve(before).then(() => this.#named(images)));
+    const over: Promise<void> = named
+      .catch(() => undefined)
+      .then(() => {
+        if (this.#lines.get(line) === over) this.#lines.delete(line);
+      });
+    this.#lines.set(line, over);
     try {
-      const answer = await send(theirs);
+      const answer = await send(await named);
       for (const { data } of images) this.#going.delete(data);
       return answer;
     } catch (failure) {
       const gone =
         failure instanceof AppFailure && failure.appError.notFoundReason === "picture_gone";
-      if (!gone) throw failure;
+      if (!gone) {
+        for (const { data } of images) {
+          const picture = this.#going.get(data);
+          if (picture !== undefined) picture.claimed = false;
+        }
+        throw failure;
+      }
       for (const { data } of images) this.#going.delete(data);
       return send(images);
     }
-  }
-
-  /** Asks behind the messages of a chat or thread that wait for their pictures: at once when none does. */
-  behind<Answer>(line: string, ask: () => Promise<Answer>): Promise<Answer> {
-    const before = this.#lines.get(line);
-    return before === undefined ? ask() : before.then(ask);
   }
 
   #named<T extends Picture>(images: readonly T[]): Promise<readonly T[]> {

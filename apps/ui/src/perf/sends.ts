@@ -4,6 +4,9 @@ import { AppFailure } from "@omp-app/contracts";
 /** A send not taken by the server within this long counts as lost (the server's alarm tells of every lost send). */
 export const SEND_LOST_MS = 120_000;
 
+/** What was to be sent was taken back before any of it went out: no send, and nothing lost. */
+export class TakenBack extends Error {}
+
 /** Why a send did not go through, in the words the alarm tells it with (`noteSend` takes letters and spaces). */
 export type SendLost = "no connection" | "no answer" | "refused";
 
@@ -15,7 +18,8 @@ function whyLost(client: AppClient, failure: unknown): SendLost {
 /**
  * Times a send from the press until the server took it (`taking` settled well): the slow-load and lost-send alarm
  * (`client.noteSend`). One that failed, or was not taken within {@link SEND_LOST_MS}, counts as lost, once, with why;
- * one that failed for good is a line of its own in the server's log (`send-failed`). Returns `taking` unchanged.
+ * one that failed for good is a line of its own in the server's log (`send-failed`); one `TakenBack` is told of nowhere.
+ * Returns `taking` unchanged.
  */
 export function timedSend<T>(client: AppClient, kind: string, taking: Promise<T>): Promise<T> {
   const started = Date.now();
@@ -36,6 +40,11 @@ export function timedSend<T>(client: AppClient, kind: string, taking: Promise<T>
   taking.then(
     () => tell(),
     (failure: unknown) => {
+      if (failure instanceof TakenBack) {
+        told = true;
+        clearTimeout(lost);
+        return;
+      }
       const why = whyLost(client, failure);
       client.noteTrace({
         marks: { ms: Date.now() - started },

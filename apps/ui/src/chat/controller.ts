@@ -1321,11 +1321,12 @@ export class ChatController {
 
   /**
    * Stops the reply as omp's Escape does: every queued message comes back, in order, with its pictures, for the message
-   * box. In another app's side panel, what the stopped reply held there goes (`letGo`, `lite/embed.ts`). Each stop is
+   * box; one that has not left this device yet does not go (`MessageSender.stopped`). In another app's side panel, what the stopped reply held there goes (`letGo`, `lite/embed.ts`). Each stop is
    * logged as a `trace` line tagged `stop` with how long after this page sent a message, so a chat that stopped "by
    * itself" shows where the stop came from. Only the Stop button asks for it.
    */
   async stop(): Promise<readonly QueuedMessage[]> {
+    this.#sender.stopped();
     if (this.#threadId === null) return [];
     this.client.noteTrace({
       marks: {

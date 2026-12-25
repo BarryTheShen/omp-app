@@ -76,6 +76,66 @@ realTest.describe("message boxes on a slow link", () => {
   );
 
   realTest(
+    "a chat: Stop while a message's picture is still going up gives the message back, and nothing goes after the Stop",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
+      const queued = page.getByRole("list", { name: "Queued messages" });
+      const attached = page.getByRole("list", { name: "Attachments" }).getByRole("listitem");
+      const asked = "what is in this picture?";
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).fill("stream_steady");
+      await box(page).press("Enter");
+      await expect(stop).toBeVisible({ timeout: 60_000 });
+
+      link.hold((call) => call.port === "A0.pictures");
+      // One that takes several parts, dropped on the box.
+      await box(page).evaluate(async (input) => {
+        const canvas = Object.assign(document.createElement("canvas"), { width: 400, height: 400 });
+        const context = canvas.getContext("2d");
+        for (let at = 0; at < 400 * 400; at += 4) {
+          if (context === null) return;
+          context.fillStyle = `hsl(${Math.random() * 360} 90% ${Math.random() * 100}%)`;
+          context.fillRect(at % 400, Math.floor(at / 400), 4, 1);
+        }
+        const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([blob ?? ""], "noise.png", { type: "image/png" }));
+        input.dispatchEvent(
+          new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
+        );
+      });
+      await expect(attached).toHaveCount(1);
+      await expect.poll(() => link.waiting, { timeout: 30_000 }).toBeGreaterThan(0);
+      await box(page).fill(asked);
+      await box(page).press("Control+Enter");
+      await expect(queued.getByText(asked)).toBeVisible();
+      await expect(box(page)).toHaveValue("");
+      await expect(attached).toHaveCount(0);
+
+      await stop.click();
+      await expect(box(page)).toHaveValue(asked);
+      await expect(attached).toHaveCount(1);
+      await expect(queued).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
+      // Its picture is up now, and the message still is yours to send.
+      link.release();
+      await page.waitForTimeout(3_000);
+      await expect(stop).toHaveCount(0);
+      await expect(box(page)).toHaveValue(asked);
+      await expect(transcript(page).getByText(asked)).toHaveCount(0);
+
+      await box(page).press("Enter");
+      await expect(transcript(page).getByText(asked)).toBeVisible();
+      await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 60_000 });
+      await expect(box(page)).toHaveValue("");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "Workbench: the kept text is in the box at once when it opens again, not once the server has answered",
     async ({ realApp }) => {
       const link = new LateAnswers();

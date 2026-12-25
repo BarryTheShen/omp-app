@@ -687,8 +687,12 @@ export class NativeChat {
     return { text: result.editorText ?? "", images: result.editorImages ?? [] };
   }
 
-  /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
+  /**
+   * Stops the reply as omp's Escape does; the queued messages come back, in order, for the box, and one that has not left
+   * the phone yet does not go (`MessageSender.stopped`).
+   */
   async stop(): Promise<readonly QueuedMessage[]> {
+    this.#sender.stopped();
     await this.#whenOpen();
     if (this.#threadId === null) return [];
     const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
