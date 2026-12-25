@@ -22,6 +22,8 @@ Item {
     /** `{url, width, height}` once it is here, and why it is not shown. */
     property var picture: null
     property string why: ""
+    /** The folder was asked whether it still is as here, and answered. */
+    property bool current: false
     readonly property int tallest: 400
     readonly property int room: 200
     /** As wide as it is, up to the text and to what `tallest` allows. */
@@ -32,6 +34,7 @@ Item {
     function ask() {
         picture = null
         why = ""
+        current = false
         if (session === null || folder === "" || path === "") return
         const kept = session.showPicture(folder, path)
         if (kept !== "") picture = JSON.parse(kept)
@@ -65,15 +68,18 @@ Item {
         function onTextPicture(folder, path, said) {
             if (folder !== place.folder || path !== place.path) return
             const now = JSON.parse(said)
+            place.current = true
             if (now.why !== undefined) place.why = now.why
             else {
                 place.why = ""
                 if (place.picture === null || now.url !== place.picture.url) place.holdBelow(() => { place.picture = now })
             }
         }
-        // The line went before it came.
+        // The line went before the answer came, or was not there yet: a start draws the chat before it.
         function onStateChanged() {
-            if (place.session.state === "connected" && (place.picture === null || place.why !== "")) place.ask()
+            if (place.session.state !== "connected") return
+            if (place.picture === null || place.why !== "") place.ask()
+            else if (!place.current) place.session.showPicture(place.folder, place.path)
         }
     }
 
