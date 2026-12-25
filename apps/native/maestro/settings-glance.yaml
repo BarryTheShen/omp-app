@@ -41,10 +41,14 @@ appId: app.ompapp.native
       - takeScreenshot: ${NAME}-tab-${output.t + 1}-further
       - tapOn: "Settings"
       - evalScript: ${output.t = output.t + 1}
-- scrollUntilVisible:
-    element: "App"
-    direction: UP
-    timeout: 20000
+# To the very top: a row that lies under the screen's head counts as visible, and a tap on it does nothing.
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: "97%,30%"
+          end: "97%,85%"
+          duration: 300
 # A tap while the list still rolls only stops it.
 - waitForAnimationToEnd:
     timeout: 5000
@@ -60,6 +64,10 @@ appId: app.ompapp.native
     timeout: 3000
 - takeScreenshot: ${NAME}-look
 - tapOn: "App"
+- scrollUntilVisible:
+    element: "Voice input"
+    direction: DOWN
+    timeout: 20000
 - tapOn: "Voice input"
 - waitForAnimationToEnd:
     timeout: 3000
