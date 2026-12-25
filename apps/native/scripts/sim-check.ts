@@ -105,7 +105,12 @@ const result = (toolCallId: string, toolName: string, output: string): Message =
   isError: false,
 });
 
-async function seed(title: string, hoursAgo: number, messages: readonly Message[]): Promise<void> {
+async function seed(
+  title: string,
+  hoursAgo: number,
+  messages: readonly Message[],
+  model?: string,
+): Promise<void> {
   const id = crypto.randomUUID();
   const start = Date.now() - hoursAgo * 3_600_000;
   const at = new Date(start + messages.length * 1000);
@@ -121,6 +126,16 @@ async function seed(title: string, hoursAgo: number, messages: readonly Message[
     },
   ];
   let parentId: string | null = null;
+  if (model !== undefined) {
+    parentId = `${id.slice(0, 8)}m`;
+    lines.push({
+      type: "model_change",
+      id: parentId,
+      parentId: null,
+      timestamp: new Date(start).toISOString(),
+      model,
+    });
+  }
   messages.forEach((message, index) => {
     const entryId = `${id.slice(0, 8)}${String(index).padStart(4, "0")}`;
     const time = start + (index + 1) * 1000;
@@ -661,7 +676,7 @@ function calmDown(): void {
  * (2026-12-22: a long press that opened nothing at load 277, a chat that took 81 s to start at 331), once it calmed down:
  * a fault of the app's own fails again. Each stays in the report. One that hangs after its last step completed, none
  * failed (Maestro not exiting, seen in run 46826536840), passed. */
-function flow(name: string, env: Record<string, string> = {}): string {
+function flow(name: string, env: Record<string, string> = {}, tries = 2): string {
   const limit = flowLimitMs(name);
   const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
   for (const [key, value] of Object.entries(env)) args.push("-e", `${key}=${value}`);
@@ -681,18 +696,18 @@ function flow(name: string, env: Record<string, string> = {}): string {
       lastLine.endsWith("COMPLETED")
     )
       return `${hung}Maestro did not exit after flow ${name} ended; its every step completed. `;
-    if (timedOut && attempt === 1) {
+    if (timedOut && attempt < tries) {
       hung = `flow ${name} hung for ${limit / 1000} s at: ${lastLine}; retried. `;
       continue;
     }
     const crashed =
       run.status !== 0 && !/\.\.\. FAILED/.test(output) && /\n\s+at maestro\./.test(output);
-    if (crashed && attempt === 1) {
+    if (crashed && attempt < tries) {
       hung = `Maestro crashed in flow ${name}; retried. `;
       continue;
     }
     const load = loadavg()[0] ?? 0;
-    if (run.status !== 0 && attempt === 1 && load > SWAMPED_LOAD) {
+    if (run.status !== 0 && attempt < tries && load > SWAMPED_LOAD) {
       const failed = output.split("\n").find((line) => line.includes("... FAILED")) ?? lastLine;
       hung = `flow ${name} failed at load ${Math.round(load)} (${failed.trim()}); retried. `;
       calmDown();
@@ -795,13 +810,26 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
 }
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** Pairs, each try with a code of its own: a code works once, and a swamped app can use it and not get to its chats. */
+async function pairWith(server: string): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    const { code } = (await own("/pair/new-code", {})) as { code: string };
+    try {
+      const hung = flow("pair", { SERVER: server, CODE: code }, 1);
+      return attempt === 1 ? hung : `paired at the second try. ${hung}`;
+    } catch (failure) {
+      if (attempt === 2 || (loadavg()[0] ?? 0) <= SWAMPED_LOAD) throw failure;
+      calmDown();
+    }
+  }
+}
+
 await step("pairs with a one-time code and connects with its key", async () => {
-  const made = (await own("/pair/new-code", {})) as { code: string };
-  const hung = flow("pair", { SERVER: ready.url, CODE: made.code });
+  const hung = await pairWith(ready.url);
   const list = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };
   const paired = list.devices.filter((device) => device.kind === "iphone-app");
-  if (paired.length !== 1) throw new Error(`${hung}${paired.length} iPhone devices listed`);
-  return `${hung}device ${paired[0]?.id}`;
+  if (paired.length === 0) throw new Error(`${hung}no iPhone device listed`);
+  return `${hung}device ${paired.at(-1)?.id}`;
 });
 
 await step("lists the chats newest first, opens one and swipes back", async () => {
@@ -1303,25 +1331,27 @@ await step(
       await writeFile(env.SIM_EXTENSION, STAND_IN_EXTENSION);
       env.OMP_APP_CHROME = CHROME;
       env.OMP_APP_BROWSER_PORT = "0";
-      await seed("Signed out", 0, [
-        { role: "user", content: "Say hello" },
-        {
-          ...reply([]),
-          stopReason: "error",
-          errorMessage: SIGNED_OUT_TURN.error,
-          api: "openai-completions",
-          provider: "stand-in",
-          model: "fake-model",
-          usage: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-          },
+      const stopped = {
+        ...reply([]),
+        stopReason: "error",
+        errorMessage: SIGNED_OUT_TURN.error,
+        api: "openai-completions",
+        provider: "stand-in",
+        model: "fake-model",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
-      ]);
+      };
+      const said = [{ role: "user", content: "Say hello" }, stopped];
+      await seed("Signed out", 0, said, SIGNED_OUT_TURN.model);
+      // The Mac looks all of Chrome over as it first starts: at a load of 224 longer than the server waits for it.
+      const warm = [`--user-data-dir=${join(root, "chrome-warm")}`, "--dump-dom", "about:blank"];
+      spawnSync(CHROME, ["--headless=new", ...warm], { stdio: "ignore", timeout: 180_000 });
       await restartServer();
       try {
         return flow("sign-in-here");
@@ -1570,8 +1600,7 @@ await step("Line: pairs, and all the phone asks and hears goes over the line", a
   await threadThatAsks("A thread to read", []);
   await writeNotes();
   await hadBefore();
-  const made = (await own("/pair/new-code", {})) as { code: string };
-  const hung = flow("pair", { SERVER: `http://localhost:${address.port}`, CODE: made.code });
+  const hung = await pairWith(`http://localhost:${address.port}`);
   const came = await line.become(lineName);
   if (came < 20_000) throw new Error(`only ${came} bytes came over the line: it goes another way`);
   return `${hung}${Math.round(came / 1024)} KB came down it; from here on it is "${lineName}"`;

@@ -35,6 +35,10 @@ appId: app.ompapp.native
 - assertVisible: "Downloading omp-app 0.4.1 .*%.*"
 - takeScreenshot: f14-server-banner
 - tapOn: "Version and updates(, .*)?"
+# On the page, not only under its banner: what the last part looks for is there.
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
 - extendedWaitUntil:
     visible: "Installing omp-app 0.4.1: .*"
     timeout: 150000

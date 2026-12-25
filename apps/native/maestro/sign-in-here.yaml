@@ -18,7 +18,12 @@ appId: app.ompapp.native
     visible: "stand-in is signed out"
     timeout: 60000
 - takeScreenshot: sign-in-1-chat
-- tapOn: "Sign in"
+# (Asked already when a first try got this far on a swamped Mac.)
+- runFlow:
+    when:
+      notVisible: "Sign in here"
+    commands:
+      - tapOn: "Sign in"
 - extendedWaitUntil:
     visible: "Sign in here"
     timeout: 60000

@@ -1,11 +1,9 @@
 # The server's update (3/3): the server is there again, on the new release. The app reconnects by itself and says so.
 appId: app.ompapp.native
 ---
-- extendedWaitUntil:
-    visible: "The server is back, on omp-app 0.4.1."
-    timeout: 150000
+# (The banner says "The server is back, on omp-app 0.4.1." for some seconds: gone before a swamped Mac looked.)
 - extendedWaitUntil:
     visible: "This server runs omp-app 0.4.1."
-    timeout: 20000
+    timeout: 150000
 - assertVisible: "Updated from omp-app 0.4.0 .*"
 - takeScreenshot: f14-server-back

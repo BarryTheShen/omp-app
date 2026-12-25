@@ -367,6 +367,11 @@ jobs:
           print(next(x["udid"] for x in devices[key] if wanted(x)))')
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
+          # The simulator's push service tries Apple's servers over and over and logs each try: with it, `diagnosticd`,
+          # `apsd` and `log` took a whole one of the runner's three cores all along (`load.log`, run 51689805750). No
+          # check needs it, nor the Mac's own index of its files.
+          xcrun simctl spawn "$device" launchctl bootout system/com.apple.apsd || true
+          sudo mdutil -a -i off >/dev/null || true
           xcrun simctl install "$device" "$app"
           xcrun simctl launch "$device" app.ompapp.native
           sleep 10
