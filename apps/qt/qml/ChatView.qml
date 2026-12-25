@@ -772,14 +772,17 @@ Rectangle {
     // The row back where it was: the same offset, or (`byShare`, after a resize) the same share of it above the view.
     function putBack(anchor, byShare) {
         const index = view.heldKeys.indexOf(anchor.key)
-        if (index >= 0) {
-            transcript.positionViewAtIndex(index, ListView.Beginning)
-            const item = transcript.itemAtIndex(index)
-            if (byShare && item && anchor.above > 0)
-                transcript.contentY = item.y + anchor.above * item.height
-            else
-                transcript.contentY -= anchor.offset
-        }
+        if (index < 0) return
+        transcript.forceLayout()
+        // By the list's own way only one it has not made: that puts the row's top at the view's first. For a row read far
+        // down in it the list then let go of the rows under it and made them again, up to 0.5 s, each time.
+        if (transcript.itemAtIndex(index) === null) transcript.positionViewAtIndex(index, ListView.Beginning)
+        const item = transcript.itemAtIndex(index)
+        if (item === null) return
+        const y = item.y + (byShare && anchor.above > 0 ? anchor.above * item.height : -anchor.offset)
+        const least = transcript.originY - transcript.topMargin
+        const most = Math.max(least, transcript.originY + transcript.contentHeight + transcript.bottomMargin - transcript.height)
+        transcript.contentY = Math.max(least, Math.min(most, y))
     }
     // The row read before a width change, back where it was (`transcript.onWidthChanged`).
     function putRewrapped() {
