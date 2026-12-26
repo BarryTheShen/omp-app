@@ -9,7 +9,7 @@ appId: app.ompapp.native
 - tapOn: "New chat"
 - tapOn:
     id: "message-box"
-- inputText: "work_through 200"
+- inputText: "work_through 1200"
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Stop"
