@@ -31,7 +31,7 @@ import type { PortRegistration } from "../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { Alarms } from "./alarms";
 import { WorkCopies, type WorkCopy } from "./copies";
-import { AGENTS_UP_TO_PERCENT } from "./held-back";
+import { AGENTS_UP_TO_PERCENT, CHATS_ARE_HELD } from "./held-back";
 import { type AskGithub, IssueWatch, KeptIssues } from "./issues";
 import { AgentJobs, JobMustWait, KeptJob } from "./jobs";
 import { nextWake } from "./next-wake";
@@ -233,9 +233,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       throw new Error(delivery.problem);
     if (delivery.outcome !== "sent")
       throw new JobMustWait(
-        delivery.outcome === "held"
-          ? "Chats are held just now; it begins once they go on."
-          : "Its chat could not take it yet.",
+        delivery.outcome === "held" ? CHATS_ARE_HELD : "Its chat could not take it yet.",
       );
     const chat = delivery.threadId;
     // Given to another chat meanwhile: it stays that one's, and this chat is stopped as it comes.

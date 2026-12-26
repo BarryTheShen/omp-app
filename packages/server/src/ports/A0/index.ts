@@ -131,6 +131,8 @@ export interface A0Runtime {
     /** When the 5-hour window of the chat's provider next resets, by the last usage reading; null: not known. */
     resetOf(threadId: ThreadId): Promise<number | null>;
     onTurnEnd(listener: (threadId: ThreadId) => void): () => void;
+    /** Whether an omp update holds every chat now: a new one would not take its message. */
+    held(): Promise<boolean>;
   };
   /**
    * Ends the runtime as the server stops: the new chats kept ready stop with their hosts, since they hold no chat a later
@@ -179,6 +181,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
       deliver: (target, text, options) => chat.runtime.deliverTask(target, text, options),
       resetOf: (threadId) => chat.runtime.taskResetOf(threadId),
       onTurnEnd: (listener) => chat.runtime.onTurnEnd(listener),
+      held: async () => (await chat.runtime.updateHold()).held,
     },
     dispose: () => chat.runtime.dispose(),
   };

@@ -4,6 +4,9 @@ import { FIVE_HOUR_MS, fullestWindow, windowOf } from "../ports/A0/usage-rules";
 /** From this share of a provider's 5-hour window on, agents begin nothing and pause: the rest is for the person's chats. */
 export const AGENTS_UP_TO_PERCENT = 60;
 
+/** Why no job may begin while an omp update has every chat wait. */
+export const CHATS_ARE_HELD = "Chats are held just now; it begins once they go on.";
+
 /** The reading that counts once `next` came: one that failed says nothing about what is used, so the last good one stays. */
 export function lastGood(
   before: UsageLimitsResult | undefined,

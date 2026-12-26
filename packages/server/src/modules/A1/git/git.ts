@@ -2,7 +2,7 @@ import { access, constants } from "node:fs/promises";
 import { isAbsolute, normalize, resolve } from "node:path";
 import { AppFailure } from "@omp-app/contracts";
 import { programOf } from "../../../omp-host/chat-command";
-import { mayRunGitIn, NO_REPOSITORY } from "./trust";
+import { mayRunGitIn, NO_REPOSITORY, wallOfGit } from "./trust";
 
 export const DEFAULT_GIT_TIMEOUT_MS = 5_000;
 
@@ -354,7 +354,7 @@ function normalizeTimeout(value: number | undefined): number {
 
 /**
  * Settings that keep a folder's own git config from running programs while the app reads its state. Filters it may still
- * name, so git does not run at all where an agent writes (`trust.ts`).
+ * name, so git runs behind a wall, or not at all, where an agent writes (`trust.ts`).
  */
 export const GIT_SAFE_CONFIG = [
   "-c",
@@ -394,10 +394,12 @@ async function runGit(
     };
   }
 
+  // The list of work copies runs no program, and looks at each where it lies.
+  const wall = args[0] === "worktree" ? [] : await wallOfGit(cwd, env);
   let child: Bun.Subprocess;
   try {
     // A folder's own `.git/config` may name programs git runs (an fsmonitor, hooks): reading a folder never runs them.
-    child = Bun.spawn([...programOf(command), ...GIT_SAFE_CONFIG, ...args], {
+    child = Bun.spawn([...wall, ...programOf(command), ...GIT_SAFE_CONFIG, ...args], {
       cwd,
       env,
       stdout: "pipe",

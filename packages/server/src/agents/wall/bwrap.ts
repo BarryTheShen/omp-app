@@ -85,10 +85,40 @@ function bareWall(): string[] {
   return args;
 }
 
+/** A wall for a program of the server's own over what an agent may have written: it reaches no network. */
+function quietWall(
+  env: Readonly<Record<string, string>>,
+  home: string,
+  inside: readonly string[],
+): readonly string[] {
+  const args = [...bareWall(), "--tmpfs", "/tmp"];
+  for (const each of programFolders(env.PATH ?? "", home)) args.push("--ro-bind-try", each, each);
+  args.push(...inside);
+  for (const [name, value] of Object.entries(env)) args.push("--setenv", name, value);
+  return args;
+}
+
+/** The program changes nothing: it sees `reads` for reading, and nothing else of the person's. */
+export function readingWallArguments({
+  reads,
+  env,
+  home,
+}: {
+  readonly reads: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly home: string;
+}): readonly string[] {
+  return quietWall(
+    env,
+    home,
+    reads.flatMap((each) => ["--ro-bind-try", each, each]),
+  );
+}
+
 /**
- * A wall for a program of the server's own over what an agent wrote: it sees `folder`, for changing, `files` of the
- * server's for reading, and reaches no network and nothing of the person's. Neither `files` nor `links` stand in `folder`:
- * the way there could be a link of the agent's, which bwrap follows out of the wall it still builds.
+ * The program sees `folder`, for changing, `files` of the server's for reading, and nothing of the person's. Neither
+ * `files` nor `links` stand in `folder`: the way there could be a link of the agent's, which bwrap follows out of the wall
+ * it still builds.
  */
 export function quietWallArguments({
   folder,
@@ -103,13 +133,11 @@ export function quietWallArguments({
   readonly env: Readonly<Record<string, string>>;
   readonly home: string;
 }): readonly string[] {
-  const args = [...bareWall(), "--tmpfs", "/tmp"];
-  for (const each of programFolders(env.PATH ?? "", home)) args.push("--ro-bind-try", each, each);
-  args.push("--bind", folder, folder);
-  for (const [from, to] of files) args.push("--ro-bind", from, to);
-  for (const [to, at] of links) args.push("--symlink", to, at);
-  for (const [name, value] of Object.entries(env)) args.push("--setenv", name, value);
-  return args;
+  return quietWall(env, home, [
+    ...["--bind", folder, folder],
+    ...files.flatMap(([from, to]) => ["--ro-bind", from, to]),
+    ...links.flatMap(([to, at]) => ["--symlink", to, at]),
+  ]);
 }
 
 /** Builds the wall: the agent's own folders and what the person named, in the places where the person has them. */
