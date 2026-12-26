@@ -201,6 +201,20 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("many gaps heard at once, as after a long sleep, are read again together", async () => {
+    const { controller, count, eventsLost } = setUp({ ids: [] });
+    await controller.open();
+    await settle();
+    const reads = () => ["get_state", "get_plan_mode", "live_events"].map(count);
+    const before = reads();
+    for (let gap = 0; gap < 56; gap += 1) eventsLost();
+    await settle();
+    await settle();
+    // Once at the first, once more for all that came while that was on its way.
+    expect(reads()).toEqual(before.map((times) => times + 2));
+    controller.dispose();
+  });
+
   test("an answer nothing waits for any more takes its card away and says so", async () => {
     const waiting = { ids: ["q-1", "q-2"] };
     const { controller, shown } = setUp(waiting);

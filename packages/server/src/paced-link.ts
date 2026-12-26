@@ -25,13 +25,16 @@ const STARVED_MS = 3_000;
 /** A client that never answers a ping cannot be paced: it gets everything at once, as before. */
 const UNANSWERED_MS = 45_000;
 /**
- * Events of a chat that wait on a link which has answered nothing for this long are let go of once they are more than
- * these few: it stands still, as that of a phone iOS froze behind other apps, whose socket stays open. The app takes them
- * one by one when it is back, half an hour of a busy chat in a thousand frames, and an iPhone drew nothing for 3 s
- * (Dec 26); it reads the chat again in one answer.
+ * A link that has answered nothing for this long stands still, as that of a phone iOS froze behind other apps, whose
+ * socket stays open. No event of a chat goes on it until it answers, and of those that wait, more than these few are let
+ * go of. The app took them one by one when it was back, half an hour of a busy chat in a thousand frames, and an iPhone
+ * drew nothing for 3 s (Dec 26); with one sent now and then in between, each told of a gap of its own, and it read the
+ * chat again 56 times (Dec 27). It reads the chat again once, in one answer.
  */
 const STANDS_STILL_MS = 20_000;
 const FEW_FRAMES = 32;
+/** A ping follows what is sent at least this often, however much room there is: its silence shows a link that stands still. */
+const PING_WITHIN_MS = 5_000;
 /** On a link that carries, only too little: more than the hub keeps for a client that comes back (`replay.ts`). */
 const MOST_FRAMES = 256;
 
@@ -124,6 +127,7 @@ export class PacedLink {
   #sent = 0;
   #arrived = 0;
   #marked = 0;
+  #markedAt = 0;
   #full = false;
   /** How much may be on its way for one of the chats' events to go. */
   #window = START_BYTES;
@@ -202,6 +206,7 @@ export class PacedLink {
     });
     this.#sentSinceMark = new Map();
     this.#marked = this.#sent;
+    this.#markedAt = this.#now();
     this.#full = false;
     if (!this.#answered && this.#unanswered === undefined) {
       this.#unanswered = setTimeout(() => {
@@ -299,10 +304,13 @@ export class PacedLink {
   /** A client that had none of the stream's events yet would not see that some are missing: it gets them all. */
   #tooFarBehind(stream: StreamKey, waiting: number): boolean {
     if (waiting <= FEW_FRAMES || !this.#sentOf.has(stream)) return false;
+    return waiting > MOST_FRAMES || this.#standsStill();
+  }
+
+  #standsStill(): boolean {
     const unanswered = this.#marks[0];
     return (
-      waiting > MOST_FRAMES ||
-      (unanswered !== undefined && this.#now() - unanswered.at > STANDS_STILL_MS)
+      !this.#unpaced && unanswered !== undefined && this.#now() - unanswered.at > STANDS_STILL_MS
     );
   }
 
@@ -342,7 +350,10 @@ export class PacedLink {
         this.#sentOf.set(next.frame.stream, next.frame.seq);
         this.#sentSinceMark.set(next.frame.stream, next.frame.seq);
       }
-      if (this.#sent - this.#marked >= this.#window / 4 && !this.#unpaced) this.#ping();
+      const due =
+        this.#sent - this.#marked >= this.#window / 4 ||
+        this.#wroteAt - this.#markedAt > PING_WITHIN_MS;
+      if (due && !this.#unpaced) this.#ping();
     }
   }
 
@@ -386,11 +397,12 @@ export class PacedLink {
     if (onTheWay >= answers && !this.#unpaced) return undefined;
     const [stream, queue] = this.#turn() ?? [];
     const first = queue?.[0];
+    const still = this.#standsStill();
     const starved =
-      first !== undefined && this.#now() - Math.max(first.at, this.#chatAt) > STARVED_MS;
+      !still && first !== undefined && this.#now() - Math.max(first.at, this.#chatAt) > STARVED_MS;
     const sooner = starved ? undefined : this.#answer();
     if (sooner !== undefined) return sooner;
-    if (onTheWay >= this.#window && !starved) return undefined;
+    if (still || (onTheWay >= this.#window && !starved)) return undefined;
     const [page, picture] = this.#pictures.entries().next().value ?? [];
     if (
       page !== undefined &&
