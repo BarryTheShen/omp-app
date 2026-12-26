@@ -119,6 +119,10 @@ A paired device keeps its key in a cookie that only the app's own pages send. Th
 - **Remove** asks "Remove <name>?" and, once you confirm with **Remove**, closes the device's open windows and ends its sessions, including on every shared port. It pairs again to come back. Removing the device you are using closes this page the same way. The next time a removed device's page reaches the app, it forgets the chats it kept for opening them quickly (the newest part of up to 40 chats, kept in that browser).
 - **Pair a new device** makes a one-time code, as above.
 
+Removing a device also ends what it could have come back with: a one-time code it made, a request it allowed that was not finished, its download links, and the Bark address it set. If you remove a device because someone else has it, look at two things more: the devices still in the list, as it could have let others in while it was paired, and the computer itself, as a paired device can run commands there.
+
+Give the app a host name of its own. A browser sends a paired device's key to every service on the same host name, whatever its port, so a service of someone else's does not belong there.
+
 On this computer, `omp-app devices` lists the same devices, with the start of each id, and `omp-app devices remove <device>` removes one, named by its id, the start of it, or its name. Both need the app to be running.
 
 **Undo:** a removed device is paired again the way it was the first time.

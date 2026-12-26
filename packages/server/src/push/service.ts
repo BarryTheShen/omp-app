@@ -43,6 +43,8 @@ const StoreFile = z.object({
       deviceKey: z.string().min(1),
       encryptionKey: z.string().min(1).nullable(),
       since: z.string().min(1),
+      /** The paired device it was set on; none for the server's own computer, nor for one set before Dec 26 2026. */
+      pairedId: z.string().min(1).optional(),
     })
     .nullable()
     .optional(),
@@ -130,7 +132,8 @@ export class PushService {
     return this.#change((store) => PushService.#barkOf(store));
   }
 
-  setBark(settings: BarkSetArgs): Promise<BarkSettings> {
+  /** Bark for this app; `pairedId` is the paired device that sets it. */
+  setBark(settings: BarkSetArgs, pairedId?: string | null): Promise<BarkSettings> {
     return this.#change(async (store) => {
       const next: Store = {
         ...store,
@@ -139,6 +142,7 @@ export class PushService {
           deviceKey: settings.deviceKey,
           encryptionKey: settings.encryptionKey ?? null,
           since: this.#now().toISOString(),
+          ...(pairedId ? { pairedId } : {}),
         },
       };
       await this.#write(next);
@@ -191,11 +195,16 @@ export class PushService {
     });
   }
 
-  /** A paired device was removed: it gets no more notifications (a lost phone went on showing the chats' titles). */
+  /**
+   * A paired device was removed: it gets no more notifications (a lost phone went on showing the chats' titles), nor does
+   * the Bark that was set on it.
+   */
   forget(pairedId: string): Promise<void> {
     return this.#change(async (store) => {
       const devices = store.devices.filter((each) => each.pairedId !== pairedId);
-      if (devices.length !== store.devices.length) await this.#write({ ...store, devices });
+      const barkGoes = store.bark?.pairedId === pairedId;
+      if (devices.length === store.devices.length && !barkGoes) return;
+      await this.#write({ ...store, devices, ...(barkGoes ? { bark: null } : {}) });
     });
   }
 
@@ -307,7 +316,8 @@ export function createPushRegistration(
     subscribe: (args: unknown, call: PortHandlerContext) =>
       push.subscribe(args as PushSubscribeArgs, deviceOf(call.connectionId)),
     bark: (_args: unknown, _call: PortHandlerContext) => push.bark(),
-    setBark: (args: unknown, _call: PortHandlerContext) => push.setBark(args as BarkSetArgs),
+    setBark: (args: unknown, call: PortHandlerContext) =>
+      push.setBark(args as BarkSetArgs, deviceOf(call.connectionId)),
     removeBark: (_args: unknown, _call: PortHandlerContext) => push.removeBark(),
     unsubscribe: (args: unknown, _call: PortHandlerContext) =>
       push.unsubscribe(args as { endpoint: string } | { id: string }),

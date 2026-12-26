@@ -4,7 +4,7 @@
  * at its address, and keeps one instance per user. `packaging/build-deb.sh` compiles this file into
  * the .deb; from a source checkout, run `bun run build && bun packages/server/scripts/omp-app.ts`.
  */
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, fstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -36,6 +36,7 @@ import {
   PortTakenError,
   parseLauncherArgs,
   portIsFree,
+  printsToJournal,
   type RunningInstance,
   readRunningInstance,
   recordInstance,
@@ -140,6 +141,15 @@ async function responds(url: string): Promise<boolean> {
   } catch {
     // No answer is the point of this check: nothing is listening there.
     return false;
+  }
+}
+
+/** Where this program prints; null when it prints nowhere. */
+function standardOut(): { readonly dev: number; readonly ino: number } | null {
+  try {
+    return fstatSync(1);
+  } catch {
+    return null;
   }
 }
 
@@ -535,7 +545,13 @@ const address = `${server.url}/#token=${encodeURIComponent(server.token)}`;
 await recordInstance(record, { pid: process.pid, url: address, version }).catch((error: unknown) =>
   logger.warn("instance.not-saved", { message: String(error) }),
 );
-console.log(`omp app ${version}\n\n  ${address}\n\nPress Ctrl+C or close this window to quit.`);
+// The journal keeps what it is given, and its text goes along with a question for help: the address there, not the link
+// that signs in.
+console.log(
+  printsToJournal(Bun.env.JOURNAL_STREAM, standardOut())
+    ? `omp app ${version}\n\n  ${server.url}\n\nRun omp-app on this computer to open it, signed in.`
+    : `omp app ${version}\n\n  ${address}\n\nPress Ctrl+C or close this window to quit.`,
+);
 if (server.remoteUrl !== undefined) {
   console.log(
     `\nFrom another device, open ${server.remoteUrl} and pair it: allow it on a device that is already paired, or enter the one-time code omp-app pair prints here.\n\nServe that address over HTTPS and pass it to http://127.0.0.1:${server.port} (with Tailscale: tailscale serve --bg localhost:${server.port}).`,

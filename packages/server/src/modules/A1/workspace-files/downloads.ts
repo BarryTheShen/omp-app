@@ -15,6 +15,8 @@ export const DOWNLOAD_LINK_MS = 10 * 60_000;
 const MAX_LINKS = 256;
 
 interface Link {
+  /** The device that asked for it (`forget`). */
+  readonly device: string;
   readonly folder: FolderPath;
   readonly path: WorkspaceRelativePath;
   readonly name: string;
@@ -52,7 +54,14 @@ export class WorkspaceDownloads {
     const name = basename(args.path);
     const mediaType = mediaTypeOf(name);
     const expiresMs = this.#deps.now() + DOWNLOAD_LINK_MS;
-    this.#links.set(ticket, { folder: args.folder, path: args.path, name, mediaType, expiresMs });
+    this.#links.set(ticket, {
+      device,
+      folder: args.folder,
+      path: args.path,
+      name,
+      mediaType,
+      expiresMs,
+    });
     while (this.#links.size > MAX_LINKS) {
       const oldest = this.#links.keys().next().value;
       if (oldest === undefined) break;
@@ -71,6 +80,12 @@ export class WorkspaceDownloads {
       mediaType,
       expiresMs,
     };
+  }
+
+  /** A device was removed: the links it asked for lead nowhere. One going on is cut with its next piece. */
+  forget(device: string): void {
+    for (const [ticket, link] of this.#links)
+      if (link.device === device) this.#links.delete(ticket);
   }
 
   /** The answer to a request for `/download/…`; undefined for any other path. */

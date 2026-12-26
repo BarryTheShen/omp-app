@@ -470,6 +470,17 @@ export async function clearInstance(path: string, pid: number): Promise<void> {
 }
 
 /**
+ * Whether what this program prints is kept by the system's journal: systemd names the stream it gave the program in
+ * `JOURNAL_STREAM` (device and inode); `out` is where it prints now, null when that is not known.
+ */
+export function printsToJournal(
+  named: string | undefined,
+  out: { readonly dev: number; readonly ino: number } | null,
+): boolean {
+  return named !== undefined && out !== null && named === `${out.dev}:${out.ino}`;
+}
+
+/**
  * The address that opens a running app: its launch link (`…/#token=…`), with the folder to open it on (an absolute
  * path) added to the fragment when there is one. The page reads the folder once when it loads (`launch/token.ts`).
  */

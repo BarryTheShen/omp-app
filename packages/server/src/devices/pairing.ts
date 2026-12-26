@@ -197,15 +197,24 @@ export class PairingDesk {
     return { code, expiresAt: this.#code.expiresAt };
   }
 
-  /** A code typed on a new device: right once; wrong ones use up its tries. */
-  enterCode(typed: string): CodeResult {
+  /**
+   * A device was removed: what it may have left for its own way back ends too, a code it made and a request it allowed that
+   * has not been collected yet. A device that still waits asks again, and the person makes another code.
+   */
+  revoke(): void {
+    this.#code = undefined;
+    for (const ask of [...this.#asks.values()]) if (ask.state === "allowed") this.#end(ask);
+  }
+
+  /** A code typed on a new device: right once (`spend` false only asks whether it is right); wrong ones use up its tries. */
+  enterCode(typed: string, spend = true): CodeResult {
     const current = this.#code;
     if (current === undefined || current.expiresAt <= this.#now() || current.triesLeft <= 0) {
       this.#code = undefined;
       return { status: "expired" };
     }
     if (constantTimeEqual(normalizePairingCode(typed), current.code)) {
-      this.#code = undefined;
+      if (spend) this.#code = undefined;
       return { status: "ok" };
     }
     current.triesLeft -= 1;

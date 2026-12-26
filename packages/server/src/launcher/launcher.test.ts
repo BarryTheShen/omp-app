@@ -15,6 +15,7 @@ import {
   parseLauncherArgs,
   parseThreadHook,
   portIsFree,
+  printsToJournal,
   readRunningInstance,
   recordInstance,
   startOrAttach,
@@ -285,6 +286,16 @@ describe("the one-instance record", () => {
       join("/state", "omp-app", "instance.json"),
     );
     expect(instanceFile({ XDG_STATE_HOME: "relative" }, "/home/u")).toBe(underHome);
+  });
+});
+
+describe("printsToJournal", () => {
+  test("only when the stream systemd named is the one this program prints to", () => {
+    expect(printsToJournal("9:1234", { dev: 9, ino: 1234 })).toBe(true);
+    // Started from a program that itself runs under the journal: its own output is a terminal or a pipe.
+    expect(printsToJournal("9:1234", { dev: 25, ino: 3 })).toBe(false);
+    expect(printsToJournal(undefined, { dev: 9, ino: 1234 })).toBe(false);
+    expect(printsToJournal("9:1234", null)).toBe(false);
   });
 });
 

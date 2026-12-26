@@ -36,6 +36,17 @@ function names(overrides: { whois?: (ip: string) => Promise<string | undefined> 
 }
 
 describe("the computer a pairing page is on", () => {
+  test("the server's own name goes to a page of its own computer only, not through a proxy that says nothing of who asks", async () => {
+    const named = createMachineNames({
+      whois: async () => undefined,
+      hostname: () => "my-laptop",
+    });
+    const at = (address: string) => named(new Request(`${address}/pair/machine`));
+    expect(await at("http://127.0.0.1:4317")).toBe("my-laptop");
+    expect(await at("http://localhost:4317")).toBe("my-laptop");
+    expect(await at("http://[::1]:4317")).toBe("my-laptop");
+    expect(await at("http://omp.example.com")).toBeNull();
+  });
   test("a Tailscale IPv4 or IPv6 address is named by Tailscale; only the address the proxy added last counts", async () => {
     const { from, asked } = names();
     expect(await from("100.64.0.9")).toBe("my-phone");

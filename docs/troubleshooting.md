@@ -4,7 +4,7 @@ Each section below starts from something the app shows or prints, in its own wor
 
 ## omp cannot start, or has no model
 
-**What you see.** In the terminal where `omp-app` runs (or in `journalctl --user -u omp-app` when the user service runs it), after the link:
+**What you see.** In the terminal where `omp-app` runs, after the link (or in `journalctl --user -u omp-app` when the user service runs it, after the address):
 
 ```text
 Warning: omp could not start. The app opens, but chats cannot start. Run `omp-app debug-report` and attach the file to an issue.
@@ -177,4 +177,4 @@ omp-app debug-report          # writes omp-app-debug-<time>.log in this folder
 
 `omp-app debug-report` writes one file, readable by your account only: the app's version, the system, the omp version and where it is, the last 2,000 log lines, and the omp processes of the running server. Attach that file to an issue (issues are open to collaborators only; see the [README](../README.md#project-status)).
 
-When the user service runs the app, what it printed to its output, including the warning at the top of this page, is in `journalctl --user -u omp-app`.
+When the user service runs the app, what it printed to its output, including the warning at the top of this page, is in `journalctl --user -u omp-app`. The link that signs a browser in is not there; `omp-app --no-open` prints it.
