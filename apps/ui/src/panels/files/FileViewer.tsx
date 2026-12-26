@@ -26,13 +26,21 @@ import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { HtmlPreview } from "./HtmlPreview";
+import { NotShown } from "./NotShown";
 import { baseName } from "./names";
 import { bytesOf, openedFiles } from "./openedFiles";
+import { PagesView, PdfView } from "./PagesView";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
 import { readFileBytes, readFileRange, sizeText, toBase64 } from "./transfer";
 import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
-import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./viewer";
+import {
+  choosePanelViewer,
+  decodeText,
+  isSheets,
+  type PanelChoice,
+  TEXT_EDIT_BYTES,
+} from "./viewer";
 
 /**
  * CodeMirror loads only when the Files panel shows or a text viewer opens (#2782: the main script stays small); the panel
@@ -45,10 +53,6 @@ const CodeEditor = codeEditor.Component;
 /** The merge view loads only when a save meets a changed file. */
 const { Component: MergeCompare } = loadable("merge", () =>
   import("./MergeCompare").then((module) => module.default),
-);
-/** PDF.js loads only when a PDF is shown (#2785). */
-const { Component: PdfView } = loadable("pdf", () =>
-  import("./PdfView").then((module) => module.default),
 );
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
@@ -63,7 +67,7 @@ type Shown =
   | {
       readonly state: "ready";
       readonly stat: WorkspaceStatResult;
-      readonly choice: ViewerChoice;
+      readonly choice: PanelChoice;
       readonly bytes: Uint8Array;
       /** Every byte of the file is read (not only its first part). */
       readonly complete: boolean;
@@ -138,10 +142,13 @@ export function FileViewer({
     async (all = false, first = false) => {
       const opened = openedFiles(client);
       const show = async (stat: WorkspaceStatResult, whole: Uint8Array | null): Promise<void> => {
-        let choice = chooseViewer(stat.mediaType, stat.size);
+        let choice = choosePanelViewer(path, stat, {
+          pages: client.hasCapability("host.file-pages"),
+        });
         // A longer PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing
         // until every byte had come over the link.
-        if (choice.kind === "other" || (choice.kind === "pdf" && whole === null)) {
+        const byParts = choice.kind === "pdf" && whole === null;
+        if (choice.kind === "other" || choice.kind === "pages" || byParts) {
           setShown({ state: "ready", stat, choice, bytes: new Uint8Array(), complete: false });
           return;
         }
@@ -156,7 +163,7 @@ export function FileViewer({
               );
         const complete = read.bytes.length >= read.size;
         if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
-          const text = decodeText(read.bytes);
+          const text = decodeText(read.bytes, !complete);
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
           } else {
@@ -573,21 +580,31 @@ export function FileViewer({
           </Boundary>
         )}
         {ready !== null && kind === "pdf" && pdfFailure !== null && (
-          <div className="flex flex-col gap-2 p-3">
-            <p className="text-sm text-t3">This PDF can't be drawn here: {pdfFailure}</p>
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                disabled={url === null}
-                onClick={() => url !== null && window.open(url, "_blank", "noopener")}
-              >
-                <ExternalLink /> Open
-              </Button>
-              <Button variant="ghost" onClick={() => void download()}>
-                <Download /> Download
-              </Button>
-            </div>
-          </div>
+          <NotShown
+            why={`This PDF can't be drawn here: ${pdfFailure}`}
+            onDownload={() => void download()}
+          >
+            <Button
+              variant="secondary"
+              className="max-sm:h-11"
+              disabled={url === null}
+              onClick={() => url !== null && window.open(url, "_blank", "noopener")}
+            >
+              <ExternalLink /> Open
+            </Button>
+          </NotShown>
+        )}
+        {ready !== null && kind === "pages" && (
+          <PagesView
+            // A changed file has other pages.
+            key={ready.stat.hash ?? ready.stat.modifiedMs}
+            client={client}
+            folder={folder}
+            path={path}
+            name={name}
+            sheets={isSheets(path)}
+            onDownload={() => void download()}
+          />
         )}
         {ready !== null && kind === "audio" && url !== null && (
           // biome-ignore lint/a11y/useMediaCaption: a file from the folder; it has no captions to give

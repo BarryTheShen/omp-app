@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Stands in for LibreOffice: a workbook becomes `sheets.pdf`, any other file `pages.pdf`, unless its first line says otherwise.
+here=$(dirname "$0")
+file=${!#}
+while [ "$1" != "--convert-to" ]; do shift; done
+filter=$2
+pdf=$4/source.pdf
+made=$here/pages.pdf
+[[ $filter == *calc* ]] && made=$here/sheets.pdf
+read -r said < "$file"
+case "$said" in
+  broken) exit 1 ;;
+  endless) sleep 600 ;;
+  slow) sleep 2 ;;
+  text) echo "no PDF" > "$pdf" && exit ;;
+  link) ln -s /etc/hostname "$pdf" && exit ;;
+  # The rest of the file is a script, and what it says the PDF.
+  run) { echo "%PDF-" && tail -n +2 "$file" | bash; } > "$pdf" 2>&1 && exit ;;
+  # A sheet longer than a page may be.
+  tall) [[ $filter == *SinglePageSheets* ]] && echo "%PDF- /UserUnit 21" > "$pdf" && exit ;;
+esac
+cp "$made" "$pdf"

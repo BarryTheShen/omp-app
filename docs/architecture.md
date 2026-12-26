@@ -184,7 +184,7 @@ A server that takes over a running host compares the host's `hello` with its own
   | `attachments/` | Attached files that a draft still refers to; orphans older than a day are removed at start |
   | `checkpoints/` | A shadow git repository of each chat's working folder, for restoring files (`modules/A1/checkpoints`) |
   | `plans/` | Saved plan documents |
-  | `workspace-files/` | The Files panel's pending uploads and its trash (kept a week) |
+  | `workspace-files/` | The Files panel's pending uploads, its trash (kept a week), and Office files' pages as PDFs (`pages/`, named after what the file held; `modules/A1/workspace-files/pages.ts` makes them with LibreOffice behind the wall of `agents/wall/bwrap.ts`) |
   | `background-job-stops/` | One file per chat recording which background jobs were stopped from the app |
   | `devices.json` | The paired devices: name, kind, times, and a SHA-256 of each key, never the key (mode 0600) |
   | `launch-links.json` | Digests of earlier launch tokens, so an old link reads as expired rather than never printed |

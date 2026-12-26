@@ -46,7 +46,9 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
-async function startServer(): Promise<{ server: CompositionServer; folder: FolderPath }> {
+async function startServer(
+  more: Readonly<Record<string, string>> = {},
+): Promise<{ server: CompositionServer; folder: FolderPath }> {
   await mkdir(dataRoot, { recursive: true });
   const root = await mkdtemp(join(dataRoot, "workspace-files-server-"));
   roots.push(root);
@@ -66,7 +68,13 @@ async function startServer(): Promise<{ server: CompositionServer; folder: Folde
   await chmod(ompBin, 0o755);
   const server = await createCompositionServer({
     port: 0,
-    env: { ...Bun.env, HOME: home, PI_CODING_AGENT_DIR: agentDir, OMP_APP_DATA_DIR: appDataDir },
+    env: {
+      ...Bun.env,
+      HOME: home,
+      PI_CODING_AGENT_DIR: agentDir,
+      OMP_APP_DATA_DIR: appDataDir,
+      ...more,
+    },
     homeDir: home,
     agentDir,
     appDataDir,
@@ -131,4 +139,31 @@ describe("the Files port through the production server (#2782)", () => {
     await subscription.unsubscribe();
     client.dispose();
   }, 60_000);
+
+  // The stand-ins are for Linux, where LibreOffice is started.
+  test.skipIf(process.platform !== "linux")(
+    "an Office file's pages are made for the device that stays when the one that asked first goes",
+    async () => {
+      const standIns = resolve(import.meta.dir, "../fixtures/office");
+      const { server, folder } = await startServer({
+        PATH: `${standIns}:${Bun.env.PATH}`,
+        OMP_APP_OFFICE: join(standIns, "program/soffice"),
+      });
+      await writeFile(join(folder, "letter.docx"), "slow");
+      const args = { folder, path: "letter.docx" as WorkspaceRelativePath };
+      const [leaves, stays] = [clientFor(server), clientFor(server)];
+      const first = leaves.port(WorkspaceFilesPort).pages(args);
+      first.catch(() => undefined);
+      const files = stays.port(WorkspaceFilesPort);
+      await files.stat(args);
+      const second = files.pages(args);
+      await Bun.sleep(300);
+      leaves.dispose();
+      const made = await second;
+      if (made.state !== "ready") throw new Error(JSON.stringify(made));
+      const { bytes } = await files.readPages({ pages: made.pages, offset: 0, length: 8 });
+      expect(Buffer.from(bytes, "base64").toString()).toBe("%PDF-1.4");
+      stays.dispose();
+    },
+  );
 });
