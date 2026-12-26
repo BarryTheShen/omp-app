@@ -12,7 +12,7 @@ import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { type PairingClaimed, readScanLink } from "@omp-app/contracts";
+import { type PairingAsked, type PairingClaimed, readScanLink } from "@omp-app/contracts";
 import { sendScan } from "../../ui/src/pairing/scan";
 import {
   type Line,
@@ -1923,6 +1923,21 @@ await step(
     if (claimed.status !== "paired")
       throw new Error(`after Allow the claim said ${claimed.status}`);
     return `${hung}${allowed}`;
+  },
+);
+
+await step(
+  "two devices asking at once stand side by side with their digits: Allow lets one in, Deny turns the other down",
+  async () => {
+    const ask = (name: string) => pairing<PairingAsked>("/pair/ask", { name, kind: "browser" });
+    const [one, two] = [await ask("Check one"), await ask("Check two")];
+    const spaced = ({ code }: PairingAsked) => `${code.slice(0, 3)} ${code.slice(3)}`;
+    const hung = flow("ask-two", { ONE: spaced(one), TWO: spaced(two) });
+    const ends = [];
+    for (const { requestId } of [one, two])
+      ends.push((await pairing<PairingClaimed>("/pair/claim", { requestId })).status);
+    if (ends.join() !== "paired,denied") throw new Error(`the two came to ${ends.join(" and ")}`);
+    return hung;
   },
 );
 

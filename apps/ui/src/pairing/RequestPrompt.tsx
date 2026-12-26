@@ -1,17 +1,17 @@
 import type { AppClient } from "@omp-app/client";
-import { DevicesPort } from "@omp-app/contracts";
+import { DevicesPort, type PairingRequest } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogContent,
   AlertDialogDescription,
-  AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { notifyDesktop } from "../desktop/bridge";
 import { useGone } from "../useAtPress";
+import { askTitle, SEVERAL_ASK, useAskedFrom } from "./askedFrom";
 import { DEVICE_KIND_WORDS } from "./deviceKinds";
 import { panelWarning } from "./panelWords";
 import { usePairingRequests } from "./requests";
@@ -20,17 +20,19 @@ const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
 /**
- * On every paired page: a device asking to pair opens a prompt with its name and the 6 digits it shows, to allow or
- * deny; in the desktop window a notification says so too. Esc puts the prompt away (the request stays in Settings →
- * Devices); it closes by itself when the request is answered elsewhere or ends.
+ * On every paired page: a device asking to pair opens a prompt with its name, where it asks from and the 6 digits it
+ * shows, to allow or deny; in the desktop window a notification says so too. All that wait stand in it side by side: with
+ * one at a time, a stranger who asked first was taken for the person's own. Esc puts the prompt away (the requests stay
+ * in Settings → Devices); it closes by itself when they are answered elsewhere or end.
  */
 export function RequestPrompt({ client }: { readonly client: AppClient }): ReactNode {
   const requests = usePairingRequests(client);
   const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  // Answered, it closes at the press; refused by the server, it is back with why. The next request asks once this one's
-  // answer is in: a double click never answers that one too.
+  // Answered, it goes at the press; refused by the server, it is back with why. The others take no press until this one's
+  // answer is in: a double click never answers one that moved under it.
   const { gone: answered, away } = useGone<string>();
+  const fromOf = useAskedFrom(client, requests);
   const told = useRef(new Set<string>());
 
   useEffect(() => {
@@ -47,10 +49,8 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
     }
   }, [requests]);
 
-  const request = answered.size > 0 ? undefined : requests.find((each) => !putAway.has(each.id));
-  const warning = request === undefined ? null : panelWarning(request);
-  const answer = (allow: boolean): void => {
-    if (request === undefined) return;
+  const shown = requests.filter((each) => !putAway.has(each.id) && !answered.has(each.id));
+  const answer = (request: PairingRequest, allow: boolean): void => {
     setProblem(null);
     const devices = client.port(DevicesPort);
     const requestId = request.id;
@@ -61,27 +61,52 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
 
   return (
     <AlertDialog
-      open={request !== undefined}
+      open={shown.length > 0}
       onOpenChange={(open) => {
-        if (!open && request !== undefined) setPutAway((now) => new Set([...now, request.id]));
+        if (!open) setPutAway((now) => new Set([...now, ...shown.map(({ id }) => id)]));
       }}
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>A device wants to pair</AlertDialogTitle>
+          <AlertDialogTitle>{askTitle(shown.length)}</AlertDialogTitle>
           <AlertDialogDescription>
-            <b className="font-medium text-t1">{request?.name}</b> (
-            {request === undefined ? "" : DEVICE_KIND_WORDS[request.kind]}) asks to pair with this
-            app. Once paired, it can use the app as you: your chats, files and settings.
+            {shown.length > 1 && <b className="font-medium text-t1">{SEVERAL_ASK} </b>}
+            Once paired, a device can use the app as you: your chats, files and settings.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <div className="grid gap-1 rounded-lg bg-l2 px-3 py-2 text-center">
-          <span className="text-xs text-t3">It should show the same digits:</span>
-          <span className="text-3xl font-medium tracking-wider text-t1 tabular-nums">
-            {request === undefined ? "" : `${request.code.slice(0, 3)} ${request.code.slice(3)}`}
-          </span>
-        </div>
-        {warning !== null && <p className="text-sm font-medium text-t1">{warning}</p>}
+        <ul className="-mx-1 grid max-h-[55dvh] gap-4 overflow-y-auto px-1">
+          {shown.map((request) => (
+            <li key={request.id} aria-label={request.name} className="grid gap-2">
+              <p className="text-sm text-t2">
+                <b className="font-medium text-t1">{request.name}</b> (
+                {DEVICE_KIND_WORDS[request.kind]}) asks to pair. {fromOf(request)}
+              </p>
+              {panelWarning(request) !== null && (
+                <p className="text-sm font-medium text-t1">{panelWarning(request)}</p>
+              )}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-l2 px-3 py-2">
+                <div className="grid flex-1 gap-1">
+                  <span className="text-xs text-t3">It should show the same digits:</span>
+                  <span className="text-3xl font-medium tracking-wider whitespace-nowrap text-t1 tabular-nums">
+                    {request.code.slice(0, 3)} {request.code.slice(3)}
+                  </span>
+                </div>
+                <div className="ml-auto flex gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={answered.size > 0}
+                    onClick={() => answer(request, false)}
+                  >
+                    Deny
+                  </Button>
+                  <Button disabled={answered.size > 0} onClick={() => answer(request, true)}>
+                    Allow
+                  </Button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
         <p className="text-xs text-t3">
           <b className="font-medium">Allow</b> only if the digits match and you just asked on that
           device. <b className="font-medium">Deny</b> turns it down; it can ask again. Esc puts this
@@ -92,12 +117,6 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
             {problem}
           </p>
         )}
-        <AlertDialogFooter>
-          <Button variant="outline" onClick={() => answer(false)}>
-            Deny
-          </Button>
-          <Button onClick={() => answer(true)}>Allow</Button>
-        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   );

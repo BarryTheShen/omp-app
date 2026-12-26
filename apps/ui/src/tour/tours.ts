@@ -5552,7 +5552,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-27-scan-a-code",
     when: "2026-12-26T14:50:00Z",
     summary:
-      "Pair a new device by scanning a code, with nothing to type: Settings → App → Devices → Pair a new device. The screen that shows the code then asks you to allow the device.",
+      "Pair a new device by scanning a code, with nothing to type: Settings → App → Devices → Pair a new device. The screen that shows the code then asks you to allow the device. A device that asks without a code also says where it asks from.",
     tours: [SCAN_A_CODE_TOUR],
   },
   {

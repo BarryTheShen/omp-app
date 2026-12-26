@@ -23,7 +23,7 @@ import type { Logger } from "../logging";
 import { deviceCookie } from "./cookie";
 import { type Framing, framingOf } from "./framing";
 import type { DevicePairing } from "./index";
-import { callerOf, type MachineNamer } from "./machine";
+import { callerOf, type MachineNamer, placeOf } from "./machine";
 import type { CodeResult } from "./pairing";
 
 /** A pairing request's body is small: more is refused. */
@@ -125,7 +125,9 @@ export async function pairingRoute(
       if (url.pathname === PAIRING_PATHS.ask) {
         const ask = await bodyOf(request, PairingAsk);
         if (ask instanceof Response) return ask;
-        const asked = desk.ask(ask.name, ask.kind, framingOf(ask), callerOf(request));
+        const machine = (await options.machineOf?.(request)) ?? null;
+        const origin = { place: placeOf(request), machine };
+        const asked = desk.ask(ask.name, ask.kind, framingOf(ask), callerOf(request), origin);
         if (asked === "busy")
           return refused(429, "Too many devices are asking to pair. Try again in a few minutes.");
         if (asked === "denied")

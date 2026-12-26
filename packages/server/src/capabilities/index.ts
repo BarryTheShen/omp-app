@@ -93,6 +93,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.device-versions",
   /** `A0.devices.showCode` and `/pair/scan`: a code to scan, after which its screen allows the device. */
   "host.shown-codes",
+  /** `A0.devices.askedFrom`: where each request to pair comes from, as the server sees it. */
+  "host.asked-from",
   "host.metadata",
   /** A message's pictures may go up before it, and be named in it (`A0.pictures`). */
   "host.pictures-ahead",

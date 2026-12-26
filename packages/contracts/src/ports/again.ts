@@ -53,6 +53,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
   "A0.devices": [
     "list",
     "versions",
+    "askedFrom",
     "rename",
     "allow",
     "deny",

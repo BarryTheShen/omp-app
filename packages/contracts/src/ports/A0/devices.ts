@@ -142,6 +142,20 @@ export const PairingRequest = z
   .strict();
 export type PairingRequest = z.infer<typeof PairingRequest>;
 
+/**
+ * Where a request to pair comes from, as the server sees it: a device's name is only what it calls itself. On its own and
+ * not in `PairingRequest`, as an older app refuses a request with anything new in it (`host.asked-from`).
+ */
+export const AskedFrom = z.object({
+  /** The request's id. */
+  id: z.string().min(1),
+  /** The server's own computer, a device in its tailnet, anywhere else its address reaches, or not to be told. */
+  place: z.enum(["here", "tailnet", "outside", "unknown"]),
+  /** That computer's name, when it is known. */
+  machine: z.string().nullable(),
+});
+export type AskedFrom = z.infer<typeof AskedFrom>;
+
 /** The paired devices and the requests waiting, as every paired page hears them change. */
 export const DeviceList = z
   .object({
@@ -250,6 +264,8 @@ export const DevicesPort = definePort({
     remove: { args: DeviceIdArgs, result: DeviceOverview },
     allow: { args: RequestIdArgs, result: DeviceOverview },
     deny: { args: RequestIdArgs, result: DeviceOverview },
+    /** Where each request that waits comes from (`host.asked-from`). */
+    askedFrom: { args: EmptyArgs, result: z.object({ requests: z.array(AskedFrom) }) },
     /** What each device that said so runs, and the newer one there is for it (`host.device-versions`). */
     versions: {
       args: EmptyArgs,

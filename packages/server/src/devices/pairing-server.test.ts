@@ -326,6 +326,31 @@ describe("device pairing on a running server", () => {
     expect(await entered.json()).toMatchObject({ status: "paired" });
   });
 
+  test("a request says where it comes from as the server sees it, whatever the device calls itself", async () => {
+    const { app, pairing } = await serve(
+      createMachineNames({ whois: async () => "my-laptop", hostname: () => "devbox" }),
+    );
+    const ask = (from: "page" | "https", more: Record<string, string>) =>
+      post(app, PAIRING_PATHS.ask, { name: "iPhone", kind: "browser" }, from, more);
+    await ask("page", {});
+    await ask("https", { "x-forwarded-for": "100.64.1.2" });
+    // An address of the asker's own before the one the proxy added changes nothing.
+    await ask("https", { "x-forwarded-for": "100.64.1.2, 203.0.113.9" });
+    // At the app's address, but through nothing that says for whom.
+    await ask("https", {});
+    const waiting = pairing.desk.waiting();
+    expect(pairing.desk.askedFrom()).toEqual([
+      { id: waiting[0]?.id ?? "", place: "here", machine: "devbox" },
+      { id: waiting[1]?.id ?? "", place: "tailnet", machine: "my-laptop" },
+      { id: waiting[2]?.id ?? "", place: "outside", machine: null },
+      { id: waiting[3]?.id ?? "", place: "unknown", machine: null },
+    ]);
+    // An older app's list of requests stays as it was: it refuses anything new in one.
+    expect(Object.keys(waiting[1] ?? {})).not.toContain("place");
+    pairing.desk.deny(waiting[0]?.id ?? "");
+    expect(pairing.desk.askedFrom()).toHaveLength(3);
+  });
+
   test("a removed device is disconnected at once and refused afterwards", async () => {
     const { app, pairing } = await serve();
     const { code } = pairing.desk.newCode();

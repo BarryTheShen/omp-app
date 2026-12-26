@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { useAskedFrom } from "../pairing/askedFrom";
 import { DEVICE_KIND_WORDS } from "../pairing/deviceKinds";
 import { panelInside, panelWarning } from "../pairing/panelWords";
 import { runsWords, useDeviceRuns } from "../pairing/runs";
@@ -82,6 +83,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
   const [overview, edits] = useDeviceEdits(client, listed, setOverview, (failure) =>
     setProblem(failure === null ? null : failureText(failure)),
   );
+  const fromOf = useAskedFrom(client, overview?.requests ?? []);
 
   return (
     <section aria-label="Devices" data-tour="devices">
@@ -111,6 +113,9 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                         {request.code.slice(0, 3)} {request.code.slice(3)}
                       </span>
                     </span>
+                    {fromOf(request) !== null && (
+                      <p className="mt-0.5 min-h-4 text-xs text-t2">{fromOf(request)}</p>
+                    )}
                     {panelWarning(request) !== null && (
                       <p className="mt-0.5 text-xs text-t2">{panelWarning(request)}</p>
                     )}

@@ -66,6 +66,7 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
         if (!desk.allow(requestId)) throw notFound("That request has ended.");
         return overview(call);
       },
+      askedFrom: () => ({ requests: desk.askedFrom() }),
       deny: (args: unknown, call: PortHandlerContext) => {
         const { requestId } = args as { requestId: string };
         if (!desk.deny(requestId)) throw notFound("That request has ended.");

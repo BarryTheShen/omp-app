@@ -4,7 +4,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "${DIGITS}"
     timeout: 20000
-- assertVisible: "Check \\(Browser\\).* scanned the code and asks to pair\\..*"
+- assertVisible: "Check \\(browser\\).* scanned the code and asks to pair\\..*"
 - assertNotVisible: "QR code for the new device to scan"
 - takeScreenshot: show-code-asks
 - tapOn: "Allow"

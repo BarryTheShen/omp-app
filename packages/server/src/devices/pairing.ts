@@ -9,6 +9,7 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  type AskedFrom,
   type DeviceKind,
   normalizePairingCode,
   PAIRING_CODE_MS,
@@ -38,13 +39,17 @@ interface Ask {
   /** Whether the asking page runs in a panel inside another app, and which. */
   readonly framing: Framing;
   readonly code: string;
-  /** The address it came from, as `addressOf` gives it. */
+  /** The address it came from, as `callerOf` gives it. */
   readonly from: string;
+  readonly origin: AskOrigin;
   readonly requestedAt: number;
   readonly expiresAt: number;
   state: "waiting" | "allowed" | "denied";
   timer: ReturnType<typeof setTimeout> | undefined;
 }
+
+/** Where a request came from, as a person is told it (`AskedFrom`). */
+export type AskOrigin = Pick<AskedFrom, "place" | "machine">;
 
 interface OneTimeCode {
   readonly code: string;
@@ -117,6 +122,7 @@ export class PairingDesk {
     kind: DeviceKind,
     framing: Framing = {},
     from = "",
+    origin: AskOrigin = { place: "unknown", machine: null },
   ): PairingAsked | "busy" | "denied" {
     this.#prune();
     const now = this.#now();
@@ -136,6 +142,7 @@ export class PairingDesk {
       framing,
       code: String(digits).padStart(6, "0"),
       from,
+      origin,
       requestedAt: now,
       expiresAt: now + PAIRING_REQUEST_MS,
       state: "waiting",
@@ -218,6 +225,14 @@ export class PairingDesk {
       }));
   }
 
+  /** Where each waiting request came from. */
+  askedFrom(): AskedFrom[] {
+    return this.waiting().flatMap(({ id }) => {
+      const origin = this.#asks.get(id)?.origin;
+      return origin === undefined ? [] : [{ id, ...origin }];
+    });
+  }
+
   /** A new one-time code; the one made before stops working. */
   newCode(): { readonly code: string; readonly expiresAt: number } {
     const code = Array.from(this.#randomBytes(8), (byte) => CODE_LETTERS[byte & 31]).join("");
@@ -278,10 +293,13 @@ export class PairingDesk {
     if (ask === undefined || ask.state !== "waiting") return false;
     ask.state = state;
     if (state === "denied") {
-      this.#denied.set(ask.from, [...(this.#denied.get(ask.from) ?? []), this.#now()]);
-      // What else it asked meanwhile is turned down with it.
-      for (const other of this.#asks.values())
-        if (other.from === ask.from && other.state === "waiting") other.state = "denied";
+      const denied = [...(this.#denied.get(ask.from) ?? []), this.#now()];
+      this.#denied.set(ask.from, denied);
+      // Turned down as often as it may be, an address has nothing left waiting. Not before: two of a person's own devices
+      // behind one relay ask from one address, and each stands at its own buttons.
+      if (denied.length >= DENIED_MAX)
+        for (const other of this.#asks.values())
+          if (other.from === ask.from && other.state === "waiting") other.state = "denied";
     }
     this.#changed();
     return true;

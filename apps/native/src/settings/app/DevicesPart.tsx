@@ -12,6 +12,7 @@ import {
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
+import { useAskedFrom } from "../../../../ui/src/pairing/askedFrom";
 import { DEVICE_KIND_WORDS } from "../../../../ui/src/pairing/deviceKinds";
 import { panelInside, panelWarning } from "../../../../ui/src/pairing/panelWords";
 import { runsWords, useDeviceRuns } from "../../../../ui/src/pairing/runs";
@@ -70,6 +71,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
   const [overview, edits] = useDeviceEdits(client, listed, setOverview, (failure) =>
     setProblem(failure === null ? null : failureWords(failure)),
   );
+  const fromOf = useAskedFrom(client, overview?.requests ?? []);
   const rename = (device: PairedDevice): void =>
     Alert.prompt(
       "Rename",
@@ -116,6 +118,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
                 {request.name} asks to pair, showing {request.code.slice(0, 3)}{" "}
                 {request.code.slice(3)}
               </Text>
+              {fromOf(request) === null ? null : <Text style={kit.muted}>{fromOf(request)}</Text>}
               {panelWarning(request) === null ? null : (
                 <Text style={kit.muted}>{panelWarning(request)}</Text>
               )}

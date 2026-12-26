@@ -220,6 +220,47 @@ realTest.describe("new UI device pairing", () => {
   );
 
   realTest(
+    "two devices asking at once stand side by side, each with its digits and where it comes from",
+    async ({ realApp, browser }) => {
+      const owner = await realApp.open({ path: "/" });
+      // A stranger asks first, by the name the person's own device goes by.
+      const away = await browser.newContext({
+        extraHTTPHeaders: { "x-forwarded-for": "203.0.113.9" },
+      });
+      const open = (more: object) =>
+        realApp.open({ path: "/", hash: "", expectApp: false, ...more });
+      const stranger = await open({ context: away });
+      await stranger.getByLabel("This device's name").fill("iPhone");
+      const theirs = await ask(stranger);
+      const mine = await open({});
+      await mine.getByLabel("This device's name").fill("iPhone");
+      const own = await ask(mine);
+
+      const both = owner.getByRole("alertdialog", { name: "2 devices want to pair" });
+      await expect(both).toContainText("Allow only the one you are pairing now");
+      const rows = owner.getByRole("alertdialog").getByRole("listitem", { name: "iPhone" });
+      await expect(rows).toHaveCount(2);
+      await expect(rows.filter({ hasText: theirs })).toContainText(
+        "The server sees it come from outside your tailnet.",
+      );
+      await expect(rows.filter({ hasText: own })).toContainText(
+        "The server sees it come from its own computer",
+      );
+
+      // Allowed, the person's own is in; the stranger's still waits, and is turned down.
+      await rows.filter({ hasText: own }).getByRole("button", { name: "Allow" }).click();
+      await expect(mine.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
+      const last = owner.getByRole("alertdialog", { name: "A device wants to pair" });
+      await expect(last).toContainText(theirs);
+      await expect(last).not.toContainText(own);
+      await last.getByRole("button", { name: "Deny" }).click();
+      await expect(stranger.getByRole("status")).toHaveText("The request was turned down.");
+      await expect(owner.getByRole("alertdialog")).toHaveCount(0);
+      await away.close();
+    },
+  );
+
+  realTest(
     "the suggested name says the browser and the computer the page is on",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/", hash: "", expectApp: false });
