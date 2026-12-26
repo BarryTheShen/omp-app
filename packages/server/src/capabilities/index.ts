@@ -65,6 +65,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.file-open",
   /** `A1.workspaceFiles.pages` and `readPages`: an Office file as the pages of a PDF. */
   "host.file-pages",
+  /** `A1.workspaceFiles.archive`: the names inside a ZIP, TAR or TAR.GZ. */
+  "host.file-archives",
   "host.file-search",
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */

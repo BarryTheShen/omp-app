@@ -224,6 +224,32 @@ export const WorkspacePagesResult = z.discriminatedUnion("state", [
 ]);
 export type WorkspacePagesResult = z.infer<typeof WorkspacePagesResult>;
 
+/** The archives whose names the panel lists, by the end of theirs. */
+export const ARCHIVE_ENDINGS = ["zip", "tar", "tar.gz", "tgz"] as const;
+/** As many names as one answer lists. */
+export const MAX_ARCHIVE_ENTRIES = 10_000;
+
+export const WorkspaceArchiveEntry = z.strictObject({
+  /** As the archive has it, with `/` between folders and after one's own name: only to be read, never a path to open. */
+  path: z.string().min(1).max(1_000),
+  size: z.int().nonnegative(),
+  modifiedMs: z.int().positive().optional(),
+  directory: z.literal(true).optional(),
+});
+export type WorkspaceArchiveEntry = z.infer<typeof WorkspaceArchiveEntry>;
+
+export const WorkspaceArchiveResult = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("listed"),
+    entries: z.array(WorkspaceArchiveEntry).max(MAX_ARCHIVE_ENTRIES),
+    /** It holds more than these: too many names, or too long a file to read through. */
+    more: z.boolean(),
+  }),
+  /** It is no such archive, or a part of it is missing. */
+  z.strictObject({ state: z.literal("damaged") }),
+]);
+export type WorkspaceArchiveResult = z.infer<typeof WorkspaceArchiveResult>;
+
 export const WorkspacePagesReadArgs = z.strictObject({
   pages: WorkspacePagesId,
   offset: z.int().nonnegative(),
@@ -247,6 +273,8 @@ export const WorkspaceFilesPort = definePort({
     read: { args: WorkspaceFileReadArgs, result: WorkspaceFileReadResult, capability: CAPABILITY },
     /** An Office file as the pages of a PDF (`host.file-pages`): made with LibreOffice, or kept from the last time. */
     pages: { args: PathArgs, result: WorkspacePagesResult, capability: CAPABILITY },
+    /** The names inside a ZIP, TAR or TAR.GZ (`host.file-archives`). */
+    archive: { args: PathArgs, result: WorkspaceArchiveResult, capability: CAPABILITY },
     readPages: {
       args: WorkspacePagesReadArgs,
       result: z.strictObject({ bytes: FileChunkBytes }),
