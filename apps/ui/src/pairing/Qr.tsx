@@ -19,7 +19,7 @@ export function Qr({ text, label }: { readonly text: string; readonly label: str
       aria-label={label}
       viewBox={`0 0 ${size} ${size}`}
       shapeRendering="crispEdges"
-      className="size-40 rounded-md bg-white p-1"
+      className="size-48 rounded-md bg-white p-1"
     >
       <path d={path} fill="#000" />
     </svg>

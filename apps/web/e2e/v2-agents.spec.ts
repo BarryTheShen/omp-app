@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page, WebSocketRoute } from "@playwright/test";
-import { expect, realTest, startNewChat } from "./real-omp";
+import { codeToType, expect, realTest, startNewChat } from "./real-omp";
 
 /**
  * The new UI's Agent Hub (`apps/ui`, under `/v2/`) on real omp: a chat's subagents in a pill above the message box and
@@ -120,14 +120,7 @@ realTest.describe("new UI Agent Hub", () => {
         realApp.allowProblem(/WebSocket|401|403|expired/i);
         // A paired device, as the desktop window and a phone are: its pairing outlasts the restart, so it comes back alone.
         const owner = await realApp.open({ path: "/" });
-        await owner.getByRole("button", { name: "Settings", exact: true }).click();
-        const devices = owner.getByRole("region", { name: "Devices" });
-        await devices.getByRole("button", { name: "Pair a new device" }).click();
-        const shown = devices
-          .getByRole("region", { name: "One-time code" })
-          .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-        await expect(shown).toBeVisible();
-        const code = ((await shown.textContent()) ?? "").replace("-", "");
+        const code = (await codeToType(owner)).replace("-", "");
         // The page's link to the server, kept away while `away` holds.
         let away = false;
         const links: WebSocketRoute[] = [];

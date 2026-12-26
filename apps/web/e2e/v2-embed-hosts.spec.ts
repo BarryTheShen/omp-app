@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
 import type { Browser, Page } from "@playwright/test";
-import { APP_ROOT, expect, realTest } from "./real-omp";
+import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
 /**
  * The lite view in another site's panel, where the browser keeps no cookie of the app: the panel pairs once and is
@@ -106,14 +106,8 @@ realTest.describe("new UI lite view in another site's panel, its key kept by its
     async ({ realApp, browser }) => {
       const owner = await realApp.open({ path: "/" });
       const app = new URL(owner.url()).origin;
-      await owner.getByRole("button", { name: "Settings", exact: true }).click();
+      const code = await codeToType(owner);
       const devices = owner.getByRole("region", { name: "Devices" });
-      await devices.getByRole("button", { name: "Pair a new device" }).click();
-      const shown = devices
-        .getByRole("region", { name: "One-time code" })
-        .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-      await expect(shown).toBeVisible();
-      const code = (await shown.textContent()) ?? "";
 
       const server = await serveHost(app, port);
       try {

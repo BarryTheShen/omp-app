@@ -87,6 +87,28 @@ export interface ScanProofs {
   number(by: string, host: string): Promise<string>;
 }
 
+/** One scan of a code: what the device sends for it (`PairingScan`), and what it keeps to itself. */
+export interface Scan {
+  readonly sends: { readonly scan: string; readonly proof: string; readonly by: string };
+  /** Its own bytes, sent only as it collects its key (`PairingClaim.scanner`). */
+  readonly scanner: string;
+  /** The proof the server's answer must hold: any other server did not make the code. */
+  readonly expects: string;
+  readonly number: string;
+}
+
+/** Works a scan out; `own` are 32 random bytes made for it. */
+export async function scanOf(sha256: Sha256, link: ScanLink, own: Uint8Array): Promise<Scan> {
+  const proofs = scanProofs(sha256, link.secret);
+  const by = toBase64Url(await sha256(own));
+  return {
+    sends: { scan: await proofs.id(), proof: await proofs.scanned(by), by },
+    scanner: toBase64Url(own),
+    expects: await proofs.server(by),
+    number: await proofs.number(by, link.host),
+  };
+}
+
 export function scanProofs(sha256: Sha256, secret: string): ScanProofs {
   const key = sha256(ascii(secret));
   const made = async (label: string, ...parts: readonly string[]) =>

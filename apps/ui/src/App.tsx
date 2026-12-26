@@ -4,6 +4,7 @@ import {
   AppPort,
   type FolderPath,
   RunningChatsPort,
+  type ScanLink,
   type ThreadId,
   type TodoChat,
   TodosPort,
@@ -68,7 +69,7 @@ import { startLookSync } from "./look/sync";
 import { setPageErrorSink } from "./pageErrors";
 import { reloadPage, traceReloads } from "./pageReload";
 import { PairingScreen } from "./pairing/PairingScreen";
-import { takePairingCode } from "./pairing/pairing-api";
+import { takePairingCode, takeScan } from "./pairing/pairing-api";
 import { RequestPrompt } from "./pairing/RequestPrompt";
 import { Palette } from "./palette/Palette";
 import { Shortcuts } from "./palette/Shortcuts";
@@ -194,12 +195,14 @@ export function App(): ReactNode {
   const [connection, setConnection] = useState<Connection>({ kind: "connecting" });
   // A QR code's one-time code, out of the address at once: a paired device that scans one keeps a clean address.
   const scannedCode = useRef<string | null>(null);
+  const scan = useRef<ScanLink | null>(null);
 
   // Before the first paint: a browser that kept the app shows it in its first frame.
   useLayoutEffect(() => {
     keepLinkFolder();
     setThreadKeep(browserThreadKeep);
     scannedCode.current ??= takePairingCode();
+    scan.current ??= takeScan();
     const token = readToken();
     let active = true;
     let stop = (): void => undefined;
@@ -297,7 +300,13 @@ export function App(): ReactNode {
   useEffect(() => (readyClient === null ? undefined : preloadPages(readyClient)), [readyClient]);
 
   if (connection.kind === "pairing") {
-    return <PairingScreen linkRefused={connection.linkRefused} scannedCode={scannedCode.current} />;
+    return (
+      <PairingScreen
+        linkRefused={connection.linkRefused}
+        scannedCode={scannedCode.current}
+        scan={scan.current}
+      />
+    );
   }
   if (connection.kind === "no-link") {
     return <Note>Open the app with the link omp-app printed.</Note>;

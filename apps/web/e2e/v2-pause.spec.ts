@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, type RealApp, realTest, startNewChat } from "./real-omp";
+import { codeToType, expect, type RealApp, realTest, startNewChat } from "./real-omp";
 
 /** Pausing a chat (omp's `/pause`, #2766) on real omp: `/pause` in the box, Pause and Resume, Esc, and pause all. */
 realTest.describe("pausing a chat", () => {
@@ -156,14 +156,7 @@ realTest.describe("pausing a chat", () => {
     async ({ realApp }) => {
       // A paired device, as the desktop app is: its pairing outlasts the restart, so the same page comes back on its own.
       const owner = await realApp.open({ path: "/" });
-      await owner.getByRole("button", { name: "Settings", exact: true }).click();
-      const devices = owner.getByRole("region", { name: "Devices" });
-      await devices.getByRole("button", { name: "Pair a new device" }).click();
-      const shown = devices
-        .getByRole("region", { name: "One-time code" })
-        .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-      await expect(shown).toBeVisible();
-      const code = ((await shown.textContent()) ?? "").replace("-", "");
+      const code = (await codeToType(owner)).replace("-", "");
       const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });

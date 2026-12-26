@@ -4,10 +4,7 @@ import {
   DeviceOverview,
   type DeviceRuns,
   DevicesPort,
-  formatPairingCode,
   type PairedDevice,
-  type PairingCode,
-  pairingLink,
 } from "@omp-app/contracts";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import {
@@ -25,8 +22,8 @@ import { Input } from "@/components/ui/input";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { DEVICE_KIND_WORDS } from "../pairing/deviceKinds";
 import { panelInside, panelWarning } from "../pairing/panelWords";
-import { Qr } from "../pairing/Qr";
 import { runsWords, useDeviceRuns } from "../pairing/runs";
+import { ShowCode } from "../pairing/ShowCode";
 import { useDeviceEdits } from "../pairing/useDeviceEdits";
 import { relTime } from "../vendor/collab-web/lib/format";
 
@@ -39,14 +36,14 @@ const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric",
 const kept = lastSeen("devices", checkedBy(DeviceOverview));
 
 /**
- * Settings → App → Devices: the devices paired with the app (rename, remove), the requests waiting, and a one-time code
- * with its QR code for a new device.
+ * Settings → App → Devices: the devices paired with the app (rename, remove), the requests waiting, and a code for a new
+ * device to scan or type.
  */
 export function Devices({ client }: { readonly client: AppClient }): ReactNode {
   const [listed, setOverview] = useLastSeen(kept);
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [code, setCode] = useState<PairingCode | null>(null);
+  const [pairing, setPairing] = useState(false);
   const runs = useDeviceRuns(client);
 
   useEffect(() => {
@@ -85,13 +82,6 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
   const [overview, edits] = useDeviceEdits(client, listed, setOverview, (failure) =>
     setProblem(failure === null ? null : failureText(failure)),
   );
-  const newCode = (): void => {
-    setProblem(null);
-    client
-      .port(DevicesPort)
-      .newCode({})
-      .then(setCode, (failure: unknown) => setProblem(failureText(failure)));
-  };
 
   return (
     <section aria-label="Devices" data-tour="devices">
@@ -163,26 +153,16 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
             </ul>
           )}
           <div className="mt-3 flex flex-col items-start gap-3">
-            <Button size="sm" variant="outline" data-tour="pair-new-device" onClick={newCode}>
-              {code === null ? "Pair a new device" : "New code"}
+            <Button
+              size="sm"
+              variant="outline"
+              data-tour="pair-new-device"
+              aria-expanded={pairing}
+              onClick={() => setPairing(!pairing)}
+            >
+              {pairing ? "Close" : "Pair a new device"}
             </Button>
-            {code !== null && (
-              <section aria-label="One-time code" className="flex flex-wrap items-center gap-5">
-                <Qr
-                  text={pairingLink(code.address, code.code)}
-                  label={`QR code that opens the app and pairs with code ${formatPairingCode(code.code)}`}
-                />
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  <p className="font-mono text-2xl tracking-wider text-t1">
-                    {formatPairingCode(code.code)}
-                  </p>
-                  <p className="text-sm text-t2">
-                    On the new device, open {code.address} and enter this code, or scan the QR code.
-                  </p>
-                  <p className="text-xs text-t3">It works once, for 10 minutes.</p>
-                </div>
-              </section>
-            )}
+            {pairing && <ShowCode client={client} />}
           </div>
         </>
       )}

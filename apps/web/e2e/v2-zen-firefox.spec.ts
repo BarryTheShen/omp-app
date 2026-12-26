@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { ENTER, FIREFOX, FirefoxDriver } from "./firefox";
-import { APP_ROOT, expect, realTest } from "./real-omp";
+import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
 /**
  * The Firefox and Zen extension (`apps/zen`) in a real Firefox, as the build server's test image has it: installed as
@@ -156,14 +156,7 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
       execFileSync("bun", [resolve(APP_ROOT, "apps/zen/scripts/build.ts")], { stdio: "pipe" });
       const owner = await realApp.open({ path: "/" });
       const app = new URL(owner.url()).origin;
-      await owner.getByRole("button", { name: "Settings", exact: true }).click();
-      const devices = owner.getByRole("region", { name: "Devices" });
-      await devices.getByRole("button", { name: "Pair a new device" }).click();
-      const shown = devices
-        .getByRole("region", { name: "One-time code" })
-        .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-      await expect(shown).toBeVisible();
-      const code = (await shown.textContent()) ?? "";
+      const code = await codeToType(owner);
 
       const { origin, server } = await pages();
       const firefox = await FirefoxDriver.start({

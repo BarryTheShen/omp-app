@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron } from "@playwright/test";
-import { APP_ROOT, expect, realTest } from "./real-omp";
+import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
 /**
  * The VS Code extension (`apps/vscode`) as a person gets it: packed into its `.vsix` with `vsce`, as the release packs
@@ -156,15 +156,9 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
           timeout: 60_000,
         });
         // The one-time code comes from Settings → App → Devices on the app's own page.
-        await owner.getByRole("button", { name: "Settings", exact: true }).click();
-        const devices = owner.getByRole("region", { name: "Devices" });
-        await devices.getByRole("button", { name: "Pair a new device" }).click();
-        const shown = devices
-          .getByRole("region", { name: "One-time code" })
-          .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-        await expect(shown).toBeVisible();
+        const typed = await codeToType(owner);
         await lite.getByRole("button", { name: "Enter a code instead" }).click();
-        await lite.getByLabel("One-time code").fill((await shown.textContent()) ?? "");
+        await lite.getByLabel("One-time code").fill(typed);
         await lite.getByRole("button", { name: "Pair", exact: true }).click();
         const box = lite.getByRole("textbox", { name: "Message" });
         await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });

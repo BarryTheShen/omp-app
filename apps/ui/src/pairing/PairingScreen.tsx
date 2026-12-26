@@ -1,4 +1,4 @@
-import { formatPairingCode, normalizePairingCode, type PairingAsked } from "@omp-app/contracts";
+import { formatPairingCode, normalizePairingCode, type ScanLink } from "@omp-app/contracts";
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,17 +7,27 @@ import { embed, useEmbed } from "../lite/embed";
 import { reloadPage } from "../pageReload";
 import { guessThisDevice } from "./device-name";
 import { frameOfThisPage, pairingInsideNotice } from "./framed-by";
-import { askMachine, askToPair, claimPairing, enterPairingCode } from "./pairing-api";
+import { askMachine, askToPair, askWithScan, claimPairing, enterPairingCode } from "./pairing-api";
 
 /** How often the screen asks whether its request was answered. */
 const CLAIM_EVERY_MS = 1_500;
 
+interface Waiting {
+  readonly requestId: string;
+  /** The six digits both screens show. */
+  readonly digits: string;
+  /** After a scan: the bytes this page made for it, which collect the key. */
+  readonly scanner?: string;
+}
+
 type AskState =
   | { readonly kind: "idle" }
   | { readonly kind: "asking" }
-  | { readonly kind: "waiting"; readonly asked: PairingAsked }
+  | { readonly kind: "waiting"; readonly asked: Waiting }
   | { readonly kind: "denied" }
-  | { readonly kind: "expired" };
+  | { readonly kind: "expired" }
+  /** Another device scanned the same code. */
+  | { readonly kind: "twice" };
 
 /** The digits as shown: "482 913". */
 const spaced = (code: string): string => `${code.slice(0, 3)} ${code.slice(3)}`;
@@ -37,15 +47,19 @@ function openApp(key: string | undefined): void {
 
 /**
  * The page of a device that is not paired: it asks a paired device to allow it, showing the 6 digits that device's
- * prompt shows, or it takes a one-time code (typed, or from a QR code's address `/#pair=<code>`).
+ * prompt shows, or it takes a one-time code (typed, or from a QR code's address `/#pair=<code>`). Opened with a code that
+ * another screen shows (`/#scan=…`), it asks that screen, once the person said yes to this server's name.
  */
 export function PairingScreen({
   linkRefused,
   scannedCode,
+  scan,
 }: {
   readonly linkRefused: boolean;
   /** The one-time code of the QR code this page was opened from, taken out of its address. */
   readonly scannedCode: string | null;
+  /** The code to scan this page was opened with, taken out of its address. */
+  readonly scan: ScanLink | null;
 }): ReactNode {
   const { host, origin } = useEmbed();
   // In another app's frame, the page says which app it is inside before anything is asked or typed.
@@ -60,7 +74,9 @@ export function PairingScreen({
   const nameId = useId();
   const codeId = useId();
   const fromQr = useRef(scannedCode);
-  const [mode, setMode] = useState<"ask" | "code">(fromQr.current === null ? "ask" : "code");
+  const [mode, setMode] = useState<"ask" | "code" | "scan">(
+    scan !== null ? "scan" : fromQr.current === null ? "ask" : "code",
+  );
   const [ask, setAsk] = useState<AskState>({ kind: "idle" });
   const [code, setCode] = useState(fromQr.current ?? "");
   const [codeNote, setCodeNote] = useState<ReactNode>(null);
@@ -81,14 +97,15 @@ export function PairingScreen({
 
   // While a request waits, the screen asks whether it was answered, 1.5 s after each answer: one question at a time, so
   // a slow answer never overtakes the one that pairs.
-  const waitingFor = ask.kind === "waiting" ? ask.asked.requestId : null;
+  const waitingFor = ask.kind === "waiting" ? ask.asked : null;
   useEffect(() => {
     if (waitingFor === null) return;
+    const { requestId, scanner } = waitingFor;
     let alive = true;
     let timer = 0;
     const askAgain = (): void => {
       timer = window.setTimeout(() => {
-        void claimPairing(waitingFor, keep).then((answer) => {
+        void claimPairing(requestId, keep, scanner).then((answer) => {
           if (!alive) return;
           if (!answer.ok) setProblem(answer.message);
           else {
@@ -99,7 +116,7 @@ export function PairingScreen({
               openApp(claimed.key);
               return;
             }
-            if (claimed.status === "denied" || claimed.status === "expired") {
+            if (claimed.status !== "waiting") {
               setAsk({ kind: claimed.status });
               return;
             }
@@ -121,12 +138,28 @@ export function PairingScreen({
     void frameOfThisPage()
       .then((frame) => askToPair(name.trim(), guess.kind, frame))
       .then((answer) => {
-        if (answer.ok) setAsk({ kind: "waiting", asked: answer.value });
-        else {
+        if (answer.ok) {
+          const { requestId, code: digits } = answer.value;
+          setAsk({ kind: "waiting", asked: { requestId, digits } });
+        } else {
           setAsk({ kind: "idle" });
           setProblem(answer.message);
         }
       });
+  };
+
+  const pairByScan = (link: ScanLink): void => {
+    setProblem(null);
+    setAsk({ kind: "asking" });
+    void askWithScan(link, name.trim(), guess.kind).then((answer) => {
+      if (!answer.ok) {
+        setAsk({ kind: "idle" });
+        setProblem(answer.message);
+      } else if (answer.value.status === "waiting") {
+        const { requestId, number: digits, scanner } = answer.value;
+        setAsk({ kind: "waiting", asked: { requestId, digits, scanner } });
+      } else setAsk({ kind: answer.value.status });
+    });
   };
 
   const submitCode = (event?: FormEvent): void => {
@@ -199,21 +232,30 @@ export function PairingScreen({
           {linkRefused && (
             <p className="text-sm text-t2">The link this page was opened with no longer works.</p>
           )}
-          <p className="text-sm text-t2">
-            This device opens the app once it is paired: allow it on a device that is already
-            paired, or enter a one-time code.
-          </p>
+          {mode === "scan" && scan !== null ? (
+            <p className="text-sm text-t2">
+              Pair this device with <b className="font-medium break-all text-t1">{scan.host}</b>?
+              The screen that shows the code then asks you to allow it.
+            </p>
+          ) : (
+            <p className="text-sm text-t2">
+              This device opens the app once it is paired: allow it on a device that is already
+              paired, or enter a one-time code.
+            </p>
+          )}
           {inside !== null && <p className="text-sm font-medium text-t1">{inside}</p>}
         </div>
 
-        {mode === "ask" ? (
+        {mode !== "code" ? (
           ask.kind === "waiting" ? (
             <section aria-label="Waiting to be allowed" className="flex flex-col items-start gap-3">
               <p className="text-4xl font-medium tracking-wider text-t1 tabular-nums">
-                {spaced(ask.asked.code)}
+                {spaced(ask.asked.digits)}
               </p>
               <p className="text-sm text-t2">
-                On a device that is already paired, allow the request showing these digits.
+                {ask.asked.scanner === undefined
+                  ? "On a device that is already paired, allow the request showing these digits."
+                  : "On the screen that showed the code, press Allow if it shows these digits."}
               </p>
               <p role="status" className="text-xs text-t3">
                 Waiting…
@@ -232,16 +274,39 @@ export function PairingScreen({
               )}
               {ask.kind === "expired" && (
                 <p role="status" className="text-sm text-t2">
-                  The request ended after 5 minutes.
+                  {mode === "scan"
+                    ? "That code no longer works. Scan the one the screen shows now."
+                    : "The request ended after 5 minutes."}
+                </p>
+              )}
+              {ask.kind === "twice" && (
+                <p role="status" className="text-sm text-t2">
+                  Another device scanned this code too, so neither was let in. Make a new code there
+                  and scan it.
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  onClick={startAsking}
-                  disabled={ask.kind === "asking" || name.trim() === ""}
-                >
-                  {ask.kind === "denied" || ask.kind === "expired" ? "Ask again" : "Ask to pair"}
-                </Button>
+                {/* A code to scan is used up by its one request: another try asks a paired device as any other does. */}
+                {mode === "scan" &&
+                scan !== null &&
+                (ask.kind === "idle" || ask.kind === "asking") ? (
+                  <Button
+                    onClick={() => pairByScan(scan)}
+                    disabled={ask.kind === "asking" || name.trim() === ""}
+                  >
+                    Pair
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={() => {
+                      setMode("ask");
+                      startAsking();
+                    }}
+                    disabled={ask.kind === "asking" || name.trim() === ""}
+                  >
+                    {ask.kind === "idle" || ask.kind === "asking" ? "Ask to pair" : "Ask again"}
+                  </Button>
+                )}
                 <Button
                   variant="link"
                   className="px-0"

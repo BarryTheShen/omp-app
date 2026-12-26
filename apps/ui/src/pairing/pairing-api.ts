@@ -9,6 +9,11 @@ import {
   PairingClaimed,
   PairingCodeEntered,
   PairingMachine,
+  PairingScanned,
+  readScanLink,
+  SCANNER_BYTES,
+  type ScanLink,
+  scanOf,
 } from "@omp-app/contracts";
 import type { PageFrame } from "./framed-by";
 
@@ -65,16 +70,58 @@ export function askToPair(
   return post(PAIRING_PATHS.ask, { name, kind, ...frame }, PairingAsked);
 }
 
-/** Whether the request was answered; when it was allowed, the key comes as a cookie, and to the page when `keep`. */
+/**
+ * Whether the request was answered; when it was allowed, the key comes as a cookie, and to the page when `keep`. After a
+ * scan `scanner` holds the bytes the page made for it.
+ */
 export function claimPairing(
   requestId: string,
   keep: "host" | null = null,
+  scanner?: string,
 ): Promise<Answer<PairingClaimed>> {
   return post(
     PAIRING_PATHS.claim,
-    { requestId, ...(keep === null ? {} : { keep }) },
+    {
+      requestId,
+      ...(keep === null ? {} : { keep }),
+      ...(scanner === undefined ? {} : { scanner }),
+    },
     PairingClaimed,
   );
+}
+
+/** What a scanned code came to: a request that waits for its screen's Allow, or why there is none. */
+export type ScanAnswer =
+  | {
+      readonly status: "waiting";
+      readonly requestId: string;
+      readonly scanner: string;
+      readonly number: string;
+    }
+  | { readonly status: "expired" | "twice" };
+
+/** The same for every try of this page: one whose answer was lost would else count as a second device. */
+const OWN_BYTES = crypto.getRandomValues(new Uint8Array(SCANNER_BYTES));
+
+/** Asks the screen whose code this page was opened with to allow this device. */
+export async function askWithScan(
+  link: ScanLink,
+  name: string,
+  kind: DeviceKind,
+): Promise<Answer<ScanAnswer>> {
+  const scan = await scanOf(
+    async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)),
+    link,
+    OWN_BYTES,
+  );
+  const answer = await post(PAIRING_PATHS.scan, { ...scan.sends, name, kind }, PairingScanned);
+  if (!answer.ok) return answer;
+  const { value } = answer;
+  if (value.status !== "waiting") return { ok: true, value };
+  if (value.proof !== scan.expects)
+    return { ok: false, message: "This is not the server that showed the code." };
+  const { scanner, number } = scan;
+  return { ok: true, value: { status: "waiting", requestId: value.requestId, scanner, number } };
 }
 
 const ENTRY_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
@@ -119,14 +166,26 @@ export function codeFromAddress(hash: string): string | null {
 export function takePairingCode(): string | null {
   if (window.parent !== window) return null;
   const code = codeFromAddress(window.location.hash);
-  if (code === null) return null;
+  if (code !== null) dropFromAddress("pair");
+  return code;
+}
+
+/** Takes a code to scan that another screen shows (`/#scan=…`) out of the address, as `takePairingCode` does. */
+export function takeScan(): ScanLink | null {
+  if (window.parent !== window) return null;
+  const { origin, hash } = window.location;
+  if (new URLSearchParams(hash.slice(1)).get("scan") === null) return null;
+  dropFromAddress("scan");
+  return readScanLink(`${origin}/${hash}`);
+}
+
+function dropFromAddress(name: string): void {
   const params = new URLSearchParams(window.location.hash.slice(1));
-  params.delete("pair");
+  params.delete(name);
   const rest = params.toString();
   window.history.replaceState(
     null,
     "",
     `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
   );
-  return code;
 }

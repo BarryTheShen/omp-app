@@ -1,12 +1,12 @@
 import { hostname } from "node:os";
 import type { Page } from "@playwright/test";
-import { expect, realTest } from "./real-omp";
+import { codeToType, expect, realTest } from "./real-omp";
 
 /**
  * Device pairing in the new UI (`apps/ui/src/pairing`, Settings → App → Devices) against the real server: a page opened
  * without the launch link is a device that is not paired. It asks, and a paired page allows it after comparing 6 digits;
- * or it enters a one-time code made in Settings, typed or from the QR code's address. A removed device is refused at
- * once and pairs again.
+ * or it scans the code that page shows, which then asks there; or it enters a one-time code made in Settings, typed or
+ * from the address `omp-app pair` prints. A removed device is refused at once and pairs again.
  */
 const pairingHeading = (page: Page) => page.getByRole("heading", { name: "Pair this device" });
 const devices = (page: Page) => page.getByRole("region", { name: "Devices" });
@@ -95,19 +95,103 @@ realTest.describe("new UI device pairing", () => {
   );
 
   realTest(
-    "a one-time code: a wrong one counts down, the QR code's address pairs at once, and the code works once",
+    "a code to scan: it asks for the server first, then the page that shows it allows it; two scans end it",
+    async ({ realApp }) => {
+      // What the QR code holds, as the page got it from the server: a test has no camera.
+      const links: string[] = [];
+      const owner = await realApp.open({
+        path: "/",
+        beforeLoad: async (page) => {
+          page.on("websocket", (socket) =>
+            socket.on("framereceived", ({ payload }) => {
+              const link = /"link":"([^"]+#scan=[^"]+)"/.exec(String(payload))?.[1];
+              if (link !== undefined) links.push(link);
+            }),
+          );
+        },
+      });
+      await openDevices(owner);
+      await devices(owner).getByRole("button", { name: "Pair a new device" }).click();
+      const code = devices(owner).getByRole("region", { name: "Code to scan" });
+      const qr = code.getByRole("img", { name: "QR code for the new device to scan" });
+      const scan = async (): Promise<Page> => {
+        await expect(qr).toBeVisible();
+        const link = new URL(links.at(-1) ?? "about:blank");
+        const phone = await realApp.open({ path: "/", hash: link.hash, expectApp: false });
+        await expect(pairingHeading(phone)).toBeVisible({ timeout: 30_000 });
+        // The code left the address, and nothing is sent before the person said yes to this server.
+        expect(new URL(phone.url()).hash).toBe("");
+        await expect(phone.getByText(`Pair this device with ${link.host}?`)).toBeVisible();
+        await expect(qr).toBeVisible();
+        await phone.getByRole("button", { name: "Pair", exact: true }).click();
+        return phone;
+      };
+      const digitsOf = async (phone: Page): Promise<string> => {
+        const digits = phone
+          .getByRole("region", { name: "Waiting to be allowed" })
+          .getByText(/^\d{3} \d{3}$/);
+        await expect(digits).toBeVisible();
+        return (await digits.textContent()) ?? "";
+      };
+
+      // Two devices scan one code: neither gets in.
+      const stranger = await scan();
+      await expect(code).toContainText(await digitsOf(stranger));
+      const link = new URL(links.at(-1) ?? "about:blank");
+      const second = await realApp.open({ path: "/", hash: link.hash, expectApp: false });
+      await second.getByRole("button", { name: "Pair", exact: true }).click();
+      const both = "Another device scanned this code too, so neither was let in.";
+      await expect(second.getByRole("status")).toContainText(both);
+      await expect(stranger.getByRole("status")).toContainText(both);
+      await expect(code.getByRole("alert")).toContainText("Two devices scanned this code");
+      await expect(code.getByRole("button", { name: "Allow" })).toHaveCount(0);
+
+      // Turned down, the device says so.
+      await code.getByRole("button", { name: "New code" }).click();
+      const denied = await scan();
+      await expect(code).toContainText(await digitsOf(denied));
+      await code.getByRole("button", { name: "Deny" }).click();
+      await expect(denied.getByRole("status")).toHaveText("The request was turned down.");
+
+      // Allowed, it opens the app. The other prompt, for devices that ask without a code, never showed.
+      await code.getByRole("button", { name: "New code" }).click();
+      const phone = await scan();
+      await expect(code).toContainText("scanned the code and asks to pair");
+      await expect(code).toContainText(await digitsOf(phone));
+      await expect(owner.getByRole("alertdialog")).toHaveCount(0);
+      await expect(devices(owner)).toContainText("No device is paired yet.");
+      await code.getByRole("button", { name: "Allow" }).click();
+      await expect(code).toContainText("is paired.");
+      await expect(phone.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
+      await expect(
+        devices(owner).getByRole("list", { name: "Paired devices" }).getByRole("listitem"),
+      ).toHaveCount(1);
+
+      // A code to type lets in whoever enters it: it stands in the QR code's place, never beside it.
+      await code.getByRole("button", { name: "Pair another device" }).click();
+      await expect(qr).toBeVisible();
+      await devices(owner).getByRole("button", { name: "Type a code instead" }).click();
+      await expect(devices(owner).getByRole("region", { name: "One-time code" })).toBeVisible();
+      await expect(code).toHaveCount(0);
+      await devices(owner).getByRole("button", { name: "Scan a code instead" }).click();
+
+      // Closed, the code is over at once.
+      await expect(qr).toBeVisible();
+      const last = new URL(links.at(-1) ?? "about:blank");
+      await devices(owner).getByRole("button", { name: "Close", exact: true }).click();
+      await expect(code).toHaveCount(0);
+      const late = await realApp.open({ path: "/", hash: last.hash, expectApp: false });
+      await late.getByRole("button", { name: "Pair", exact: true }).click();
+      await expect(late.getByRole("status")).toContainText("That code no longer works.");
+    },
+  );
+
+  realTest(
+    "a one-time code: a wrong one counts down, the address `omp-app pair` prints pairs at once, and the code works once",
     async ({ realApp }) => {
       const owner = await realApp.open({ path: "/" });
-      await openDevices(owner);
+      const shown = await codeToType(owner);
       await expect(devices(owner)).toContainText("No device is paired yet.");
-      await devices(owner).getByRole("button", { name: "Pair a new device" }).click();
-      const made = devices(owner).getByRole("region", { name: "One-time code" });
-      const shownCode = made.getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-      await expect(shownCode).toBeVisible();
-      const shown = (await shownCode.textContent()) ?? "";
-      await expect(
-        made.getByRole("img", { name: `QR code that opens the app and pairs with code ${shown}` }),
-      ).toBeVisible();
 
       const tablet = await realApp.open({ path: "/", hash: "", expectApp: false });
       await expect(pairingHeading(tablet)).toBeVisible({ timeout: 30_000 });
@@ -117,7 +201,7 @@ realTest.describe("new UI device pairing", () => {
       await tablet.getByRole("button", { name: "Pair", exact: true }).click();
       await expect(tablet.getByRole("status")).toHaveText("That code is not right: 4 tries left.");
 
-      // What the QR code opens: the app pairs with the code and loads, and the code leaves the address.
+      // What the terminal's QR code opens: the app pairs with the code and loads, and the code leaves the address.
       const scanned = await realApp.open({ path: "/", hash: `#pair=${shown.replace("-", "")}` });
       expect(new URL(scanned.url()).hash).toBe("");
       await expect(

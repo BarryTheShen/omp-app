@@ -13,6 +13,7 @@ import {
   PairingScanned,
   readScanLink,
   SHOWN_CODE_MS,
+  scanOf,
   scanProofs,
   toBase64Url,
 } from "@omp-app/contracts";
@@ -71,9 +72,13 @@ function post(app: AppServer, path: string, body: unknown) {
 
 /** A new device, with bytes of its own. */
 class NewDevice {
-  readonly bytes = toBase64Url(randomBytes(32));
-  readonly by = toBase64Url(sha256(Buffer.from(this.bytes, "base64url")));
+  readonly #own = randomBytes(32);
+  readonly bytes = toBase64Url(this.#own);
+  readonly by = toBase64Url(sha256(this.#own));
   requestId = "";
+  /** What it shows, and the proof it expects of the server. */
+  number = "";
+  expects = "";
 
   constructor(
     readonly app: AppServer,
@@ -83,11 +88,11 @@ class NewDevice {
   async scan(link: string): Promise<PairingScanned> {
     const read = readScanLink(link);
     if (read === null) throw new Error("no link");
-    const proofs = scanProofs(sha256, read.secret);
+    const scan = await scanOf(sha256, read, this.#own);
+    this.number = scan.number;
+    this.expects = scan.expects;
     const response = await post(this.app, PAIRING_PATHS.scan, {
-      scan: await proofs.id(),
-      proof: await proofs.scanned(this.by),
-      by: this.by,
+      ...scan.sends,
       name: this.name,
       kind: "iphone-app",
     });
@@ -120,14 +125,12 @@ describe("a code that a paired device's screen shows", () => {
     const phone = new NewDevice(app);
     const answer = await phone.scan(code.link);
     if (answer.status !== "waiting") throw new Error(answer.status);
-    const link = readScanLink(code.link);
-    const proofs = scanProofs(sha256, link?.secret ?? "");
-    expect(answer.proof).toBe(await proofs.server(phone.by));
+    expect(answer.proof).toBe(phone.expects);
     // The number is not sent: the device works it out, for the host it was asked for.
     expect(answer).not.toHaveProperty("number");
     const asks = asking(pairing, code.id);
     expect(asks).toMatchObject({ name: "iPhone", kind: "iphone-app" });
-    expect(asks.number).toBe(await proofs.number(phone.by, REMOTE.host));
+    expect(asks.number).toBe(phone.number);
     expect(await phone.claim()).toEqual({ status: "waiting" });
     expect(pairing.store.list()).toHaveLength(0);
     // Pages that show no code are told nothing of it.
