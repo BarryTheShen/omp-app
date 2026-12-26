@@ -102,6 +102,8 @@ async function pressBelow(app: Desktop, below: number): Promise<void> {
 
 /** The long chat in front, by the search: after some hours the list is full of newer ones. */
 export async function longChat(app: Desktop): Promise<void> {
+  // It presses the search twice; a press soon after another call's is a triple click's third, which takes no focus.
+  await Bun.sleep(500);
   await app.press({ id: "search-chats" });
   app.key("ctrl+a");
   app.type("The long chat");

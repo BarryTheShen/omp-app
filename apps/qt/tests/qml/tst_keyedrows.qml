@@ -32,6 +32,7 @@ Item {
         function fill(ids) { rows.items = ids.map((id) => ({ id: id, title: "chat " + id })); list.forceLayout() }
         function row(id) { return findChild(list.contentItem, "row " + id) }
 
+        function cleanup() { window.height = 300 }
         function init() { fill([]); fill([1, 2, 3, 4]); window.made = 0 }
 
         function test_aRowKeepsWhatItHolds() {
@@ -69,6 +70,23 @@ Item {
             const at = row(15).mapToItem(list, 0, 0).y
             fill([100, 99].concat(many))
             compare(row(15).mapToItem(list, 0, 0).y, at)
+        }
+
+        // Scrolled down, a search that leaves two rows showed none of them, and stayed so.
+        function test_aSearchInAListScrolledDownShowsWhatItFound() {
+            const many = Array.from({ length: 150 }, (_, at) => at + 1)
+            // As tall as the app's: how far the rows left stand from the view's top decides it.
+            window.height = 969
+            for (const down of [90, 278, 700, 1400, 2600, 3800]) {
+                fill(many)
+                tryCompare(list, "count", 150)
+                list.contentY = list.originY + down
+                rows.items = [{ id: 25, title: "chat 25" }, { id: 71, title: "chat 71" }]
+                wait(60)
+                verify(row(25) !== null && row(71) !== null, "from " + down)
+                compare(row(25).mapToItem(list, 0, 0).y, 0)
+                compare(row(71).mapToItem(list, 0, 0).y, 30)
+            }
         }
     }
 }
