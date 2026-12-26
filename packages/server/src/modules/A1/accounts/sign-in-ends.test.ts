@@ -84,6 +84,7 @@ test("omp's file says when its sign-ins end and when the last was made, without 
   ]);
   expect(lastSignIn(file, "anthropic")).toBe(now - 2 * HOUR);
   expect(lastSignIn(file, "exa")).toBe(now);
+  expect(lastSignIn(file)).toBe(now);
   db.close();
 });
 

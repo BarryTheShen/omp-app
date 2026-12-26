@@ -210,7 +210,10 @@ const LEVEL_RANK: Readonly<Record<SubagentLevel, number>> = { off: 0, progress: 
 
 /** How many folders keep a new chat ready (#2760): the ones new chats were opened in last. */
 const SPARE_FOLDERS = 2;
-/** A ready new chat older than this is started again when taken: omp reads its settings and extensions as it starts. */
+/**
+ * A ready new chat older than this is started again when taken: omp reads its settings and extensions as it starts. One
+ * older than the last change that `setUpAt` knows of is too: after a first sign-in it said that no model was set up.
+ */
 const SPARE_MAX_AGE_MS = 10 * 60_000;
 /** A ready new chat is replaced by a fresh one this long after it started, so one within its age always waits (#2768). */
 const SPARE_REFRESH_MS = 9 * 60_000;
@@ -1343,6 +1346,7 @@ export class ChatSessionPortRuntime {
     if (spare === undefined) return undefined;
     this.#spares.delete(folderPath);
     const identity = await spare.ready;
+    const changedAt = (await this.#context.setUpAt?.(folderPath).catch(() => 0)) ?? 0;
     step("spare_ready");
     const { entry } = spare;
     if (call.signal.aborted && identity !== undefined && entry.process.status === "running") {
@@ -1354,7 +1358,8 @@ export class ChatSessionPortRuntime {
     if (
       identity === undefined ||
       entry.process.status !== "running" ||
-      Date.now() - spare.startedAt > SPARE_MAX_AGE_MS
+      Date.now() - spare.startedAt > SPARE_MAX_AGE_MS ||
+      changedAt >= spare.startedAt
     ) {
       await this.#discardSpare(spare);
       return undefined;

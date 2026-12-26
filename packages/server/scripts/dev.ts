@@ -99,6 +99,7 @@ import {
   ompEnvironmentValues,
   ompEnvironmentVariableNames,
   probeOmpDefaults,
+  startFilesChangedAt,
 } from "../src/modules/A1/config";
 import { createDraftStore } from "../src/modules/A1/drafts";
 import { createExtensionCatalog } from "../src/modules/A1/extensions";
@@ -694,6 +695,11 @@ export async function createCompositionServer(
     // A chat kept ready starts the programs its folder names, with nobody there to have asked for it.
     noChatAhead: (folder) =>
       agentStore.ofFolder(folder) !== undefined || isChanged(folder, changedByAgents()),
+    setUpAt: async (folder) =>
+      Math.max(
+        await startFilesChangedAt(agentDir, folder),
+        lastSignIn(providerAccountStore.dbPath) ?? 0,
+      ),
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
