@@ -5,7 +5,7 @@ import { useLate } from "../late";
 import { useMessageFiles } from "../links/LinkEngine";
 
 /** The files a message names, one chip each; a press opens one in the app's viewer, where `folder` says they are. */
-export function AttachedFiles({
+export function FileChips({
   files,
   folder,
 }: {
