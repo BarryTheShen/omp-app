@@ -139,6 +139,18 @@ describe("whose word it is, on real omp", () => {
       });
       expect((await phone.threads.quotes({ id })).threads).toEqual({});
 
+      // An agent gets them with its job, under what the chat wrote.
+      await phone.client.port(AgentsPort).save({ agent: scout, revision: null });
+      const given = await calls(asked, "thread_open", {
+        agent: "scout",
+        title: "Look it over",
+        kind: "task",
+        text: "Read the letter.",
+        quotes: [{ thread: id, entry: "e2" }],
+      });
+      expect(given).toContain('the job "Look it over"');
+      await heard(`\n\n  Read the letter.\n\n${QUOTED}\n`);
+
       // A program on the server's computer writes over the server's own page: it says so, and is no quote.
       const page = running.client.port(WorkThreadsPort);
       await page.message({

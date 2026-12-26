@@ -32,7 +32,7 @@ import { AgentsFence } from "../src/agents/fence";
 import { CHATS_ARE_HELD, heldBack, lastGood } from "../src/agents/held-back";
 import { AGENT_CPU_WEIGHT, AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
-import { type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
+import { type AgentsContext, type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
 import { whyNoWall } from "../src/agents/wall/check";
 import { wallForGit } from "../src/agents/wall/git-reads";
@@ -1313,6 +1313,11 @@ export async function createCompositionServer(
     if (known !== undefined) return sessionFileStore.readSessionRow(known);
     return threadId.startsWith("provisional-") ? undefined : sessionFileStore.findSession(threadId);
   };
+  /** Which entries of threads are the user's own word. */
+  const said: AgentsContext["said"] = {
+    posted: (thread, entry, connection) => usersWords.posted(thread, entry, deviceOf(connection)),
+    holds: (thread, entry) => usersWords.holds(thread, entry),
+  };
   const workThreads = createWorkThreadsRuntime({
     store: workThreadStore,
     etas: threadEtas,
@@ -1321,10 +1326,7 @@ export async function createCompositionServer(
     clocks: questionClocks,
     shared: sharedThreads,
     quotes,
-    said: {
-      posted: (thread, entry, connection) => usersWords.posted(thread, entry, deviceOf(connection)),
-      holds: (thread, entry) => usersWords.holds(thread, entry),
-    },
+    said,
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.
@@ -1370,6 +1372,8 @@ export async function createCompositionServer(
   // The agents at work: what wakes one gives it a job, a Workbench thread and a fresh chat in the agent's own folder.
   const agents = createAgentsRuntime({
     counts: fromUser,
+    said,
+    quotes,
     store: agentStore,
     threads: workThreadStore,
     chats: {

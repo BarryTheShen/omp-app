@@ -47,7 +47,8 @@ realTest(
     await expect(list).toHaveValue("Money, accounts and passwords\nMails to my professors");
     await page.screenshot({ path: join(screenshots, "your-yes.png") });
 
-    await page.goto("/");
+    await page.keyboard.press("Escape");
+    await expect(section).toHaveCount(0);
     await newChat(page);
     await isTold("- Mails to my professors", "has");
     await isTold("- A project's direction", "lacks");
