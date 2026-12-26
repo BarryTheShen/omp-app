@@ -1,7 +1,8 @@
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, realTest, startNewChat } from "./real-omp";
+import { openFiles, panel, row, tree } from "./files-panel";
+import { expect, realTest } from "./real-omp";
 import { LateAnswers } from "./slow-link";
 
 /** The WCAG contrast ratio of two computed `rgb(…)` colours. */
@@ -28,24 +29,7 @@ function contrast(first: string, second: string): number {
 realTest.describe("new UI: the Files panel", () => {
   realTest.setTimeout(240_000);
 
-  const panel = (page: Page) => page.locator("[data-tour='files-panel']");
-  const tree = (page: Page) => page.getByRole("tree", { name: "Files" });
-  const row = (page: Page, name: string) => tree(page).getByRole("treeitem", { name, exact: true });
   const editor = (page: Page) => page.locator(".cm-content");
-
-  /** A new chat open (the panel follows the focused chat), then the Files panel from the rail. */
-  async function openFiles(page: Page): Promise<void> {
-    await startNewChat(page);
-    await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-      "data-live",
-      "true",
-      {
-        timeout: 120_000,
-      },
-    );
-    await page.getByRole("button", { name: "Files", exact: true }).click();
-    await expect(panel(page)).toBeVisible();
-  }
 
   /** Opens `notes/plan.md` from a collapsed `notes`, and puts its editor in Edit. */
   async function openPlan(page: Page): Promise<void> {

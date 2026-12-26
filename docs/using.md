@@ -190,6 +190,8 @@ The chat folder's files, from any device. A click shows a file below the list: t
 
 A PDF (up to 100 MB) is drawn by the app itself, page by page, in every window. Only the parts a page needs are read: the first page of a large PDF shows after a few reads rather than after the whole file came over the connection, and a page further on is read as you scroll near it. The PDF zooms itself: two fingers pinch its pages (not the whole screen, so on a phone **Back** stays on the screen), and the bar at its top has **Zoom out**, the zoom (a click fits the pages to the width again) and **Zoom in**, up to 400%; zoomed pages are drawn again, sharp. One the app can't draw offers **Open** and **Download**.
 
+A Word, PowerPoint or Excel file (also the old `.doc`, `.ppt` and `.xls`, OpenDocument and RTF; up to 50 MB) opens as its pages: the app's computer makes a PDF of it with LibreOffice, and shows it as any PDF. The first time takes about a second ("Making pages of it…"), later it is there at once, until the file changes. A workbook is one page a sheet, as wide and long as the sheet is, with the sheets' names in a row above: a press goes to that one, and wide sheets zoom until they have their own size. Where LibreOffice is not installed on the app's computer, or cannot read the file (a damaged one, or one with a password), the panel says so and offers **Download**. How to install it: [Configuration](configuration.md#environment-variables), `OMP_APP_OFFICE`.
+
 ### Ports
 
 The services running on the app's computer, and the pages you shared, which you can open on your paired devices. See [Other devices](devices.md#how-do-i-share-a-port-with-my-devices).

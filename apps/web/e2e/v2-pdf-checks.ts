@@ -83,7 +83,7 @@ function twoPagePdf(): Buffer {
 }
 
 /** Whether a page's canvas holds ink: some dark pixels where PDF.js drew the page's square. */
-async function inked(page: Locator): Promise<boolean> {
+export async function inked(page: Locator): Promise<boolean> {
   return page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
     const context = canvas.getContext("2d");
     if (context === null) return false;
