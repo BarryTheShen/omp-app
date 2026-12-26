@@ -6,6 +6,7 @@ import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { answerThreadCall } from "./agent";
 import { QuestionTypes } from "./question-types";
+import { SharedThreads } from "./shared";
 import { WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
@@ -397,6 +398,7 @@ describe("Workbench's tools, as the server answers them", () => {
 describe("a thread one chat's agent opens for another", () => {
   async function relayed(before?: string) {
     const { store, root } = await setup(before);
+    const shared = await SharedThreads.open(store);
     const told: { to: string; text: string }[] = [];
     const relay = {
       tell: async (threadId: ThreadId, text: string) => {
@@ -412,7 +414,7 @@ describe("a thread one chat's agent opens for another", () => {
       params: unknown,
       agent = "main",
       name?: string,
-    ) => answerThreadCall(store, chat, { tool, agent, params }, { relay, call: name });
+    ) => answerThreadCall(store, chat, { tool, agent, params }, { relay, shared, call: name });
     return { root, store, call, told };
   }
 
@@ -438,7 +440,8 @@ describe("a thread one chat's agent opens for another", () => {
     const shown = (store: WorkThreadStore) =>
       store.list().map(({ id }) => store.read(id)?.entries.map((entry) => [entry.id, entry.type]));
     const before = shown(first.store);
-    expect(first.told).toHaveLength(4);
+    // Its opening, the update, the question, that it was settled, the close.
+    expect(first.told).toHaveLength(5);
 
     const next = await relayed(first.root);
     for (const [at, [chat, tool, params]] of calls.entries())

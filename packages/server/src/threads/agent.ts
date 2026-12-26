@@ -22,7 +22,7 @@ import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/c
 import { z } from "zod";
 import { etaWords, readEta, type ThreadEtas } from "./etas";
 import type { QuestionTypes } from "./question-types";
-import type { SharedThreads } from "./shared";
+import { askerOf, type SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 
 /** The chat whose agent called: its id, its folder and its name now. */
@@ -408,29 +408,28 @@ export async function answerThreadCall(
     shared?.chatsOf(summary) ?? (summary.owner === null ? [] : [summary.owner]);
   const isShared = (id: WorkThreadId): boolean => (shared?.with(id).length ?? 0) > 0;
   /**
-   * What one chat of a shared thread posted reaches the others; and in a thread one chat opened for another, the owner's
-   * updates, asks and state reach the chat that opened it, the opener's updates the owner. Never the person's words (the
-   * port sends those). A notice that cannot be handed over leaves the post in the thread. `of`: the type of the entry it
-   * tells of.
+   * What one chat of a shared thread posted reaches the others; a thread one chat opened for another is shared by those
+   * two. Never the person's words (the port sends those). A notice that cannot be handed over leaves the post in the
+   * thread. `of`: the type of the entry it tells of.
    */
   const relayPost = async (id: WorkThreadId, of: string, what: string): Promise<void> => {
     if (relay === undefined) return;
     const told = part(of);
     if (told !== undefined && store.taken(told)?.told === true) return;
     const summary = thread(id);
-    const { owner, title } = summary;
-    const first = store.read(id)?.entries[0];
-    const opener = first?.type === "created" && first.by.kind === "chat" ? first.by.threadId : null;
-    const chats = chatsOf(summary);
-    const all = new Set(opener === null ? chats : [...chats, opener]);
+    const { title } = summary;
+    const asker = askerOf(store.read(id)?.entries[0]);
+    const all = new Set(chatsOf(summary));
+    const [lead = chat.threadId] = all;
     if (!all.delete(chat.threadId)) return;
     const self = namedChat(chat.threadId, chat.title);
     for (const to of all) {
-      const role = !chats.includes(chat.threadId)
-        ? `${self} opened for this chat`
-        : chats.includes(to)
-          ? `${self} shares with this chat`
-          : `this chat opened for ${owner === null || owner === chat.threadId ? self : namedChat(owner, await relay.titleOf(owner))}`;
+      const role =
+        to === asker
+          ? `this chat opened for ${lead === chat.threadId ? self : namedChat(lead, await relay.titleOf(lead))}`
+          : chat.threadId === asker && to === lead
+            ? `${self} opened for this chat`
+            : `${self} shares with this chat`;
       await relay
         .tell(
           to,
@@ -582,7 +581,7 @@ export async function answerThreadCall(
             "",
             opening.text,
             "",
-            `It is this chat's thread: do the work, post updates and the result in it (thread_update), ask the user there if you need them (thread_ask), and close it when done (thread_state). ${namedChat(chat.threadId, chat.title)} hears of each update, question and close.`,
+            `It is this chat's thread: do the work, post updates and the result in it (thread_update), ask the user there if you need them (thread_ask), and close it when done (thread_state). It stands in the Workbench of ${namedChat(chat.threadId, chat.title)} too, which hears of each update, question and close.`,
           ].join("\n"),
         );
         const told = opened !== undefined && store.taken(opened)?.told === true;
@@ -594,7 +593,7 @@ export async function answerThreadCall(
         const otherName = namedChat(other, await relay.titleOf(other));
         return said(
           reached === null
-            ? `Opened thread ${summary.id} "${summary.title}" for ${otherName}; it was told. Its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.`
+            ? `Opened thread ${summary.id} "${summary.title}" for ${otherName}; it was told. It stands in the Workbench of both chats; its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.`
             : `Opened thread ${summary.id} "${summary.title}" for ${otherName}, but it could not be told: ${reached}`,
         );
       }
@@ -672,7 +671,9 @@ export async function answerThreadCall(
         const keptName = title !== undefined && before.named === "person" && title !== before.title;
         if (title !== undefined && !keptName && title !== before.title) {
           await post(id, { type: "title", title });
-          if (isShared(id)) await relayPost(id, "title", "it gave the thread that name.");
+          // With words of its own the update's notice has the new name already.
+          if (isShared(id) && text === undefined)
+            await relayPost(id, "title", "it gave the thread that name.");
         }
         const sharedWith = sharing === undefined ? null : await shareWith(id, sharing);
         const { progress, whose } = stepsIn(id, (params as { progress?: unknown }).progress);

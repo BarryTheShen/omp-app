@@ -88,7 +88,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
         chat: {
           type: "string",
           description:
-            "Another chat's id, to open the thread for that chat's agent (thread_read lists the chats): it owns the thread and is told at once; its updates, questions and close reach this chat as notices. Leave out for this chat's own work",
+            "Another chat's id, to open the thread for that chat's agent (thread_read lists the chats): it owns the thread and is told at once; it stands in both chats' Workbench, and its updates, questions and close reach this chat as notices. Leave out for this chat's own work",
         },
         share_with: {
           type: "string",

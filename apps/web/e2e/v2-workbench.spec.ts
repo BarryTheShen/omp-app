@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expectInNotices } from "./notices";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
@@ -350,7 +350,7 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
-    "two chats share a thread: it stands in both Workbenches, both post in it, and what you write there reaches both",
+    "two chats share a thread: it stands in both Workbenches, both post in it, and what you write there reaches both; so does one a chat opened for the other",
     async ({ realApp }) => {
       const begin = async (words: string): Promise<Page> => {
         const page = await realApp.open({ path: "/" });
@@ -424,6 +424,29 @@ realTest.describe("Workbench", () => {
       await expect(timeline).toContainText("No longer shared with the chat “Measure the speed”.");
       await there.getByRole("button", { name: "Threads" }).click();
       await expect(workbench(second).getByRole("tab", { name: "Open 0" })).toBeVisible();
+
+      // One that a chat opens for another stands in both from the start, each row naming the other chat.
+      const files = await readdir(join(realApp.agentDir, "sessions"), { recursive: true });
+      const newest = files
+        .map((file) => basename(file))
+        .filter((file) => file.endsWith(".jsonl"))
+        .sort()
+        .at(-1);
+      const chat = /_([0-9a-f-]{36})\.jsonl$/.exec(newest ?? "")?.[1];
+      await send(
+        first,
+        `call_tool thread_open ${JSON.stringify({ title: "How fast", kind: "task", text: "Seconds to open", chat })}`,
+      );
+      const inSecond = workbench(second).getByRole("button", {
+        name: /^How fast, Open.*shared with Ship the release/,
+      });
+      await expect(inSecond).toBeVisible({ timeout: 90_000 });
+      await thread.getByRole("button", { name: "Threads" }).click();
+      const inFirst = workbench(first).getByRole("button", {
+        name: /^How fast, Open.*shared with Measure the speed/,
+      });
+      await expect(inFirst).toBeVisible();
+      await first.screenshot({ path: join(screenshots, "workbench-opened-for-another-dark.png") });
       expect(realApp.problems).toEqual([]);
     },
   );

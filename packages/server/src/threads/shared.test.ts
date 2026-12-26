@@ -125,10 +125,68 @@ describe("a thread two chats share", () => {
     expect((await port<WorkThreadList>("list", { owner: THREE.threadId })).threads).toEqual([]);
   });
 
+  test("one a chat opens for another is both chats' from the start: in both lists, and what the person writes reaches both", async () => {
+    const { port, agent, heard, texts, shared } = await setup();
+    await agent(ONE, "thread_open", {
+      title: "Numbers for the notes",
+      kind: "question",
+      text: "How fast is it?",
+      chat: TWO.threadId,
+    });
+    expect(shared.all()).toEqual({ [T1]: { with: [ONE.threadId] } });
+    for (const { threadId: owner } of [ONE, TWO]) {
+      const list = await port<WorkThreadList>("list", { owner });
+      expect(list.threads.map((thread) => thread.id)).toEqual([T1]);
+    }
+    // One notice, to the chat it is for: the other opened it, and nothing in the timeline says what both can see.
+    const first = heard();
+    expect(Object.keys(first)).toEqual([TWO.threadId]);
+    expect(first[TWO.threadId]).toHaveLength(1);
+    expect(first[TWO.threadId]?.[0]).toContain("It stands in the Workbench of chat");
+    expect(texts()).toEqual([]);
+
+    await port("message", { id: T1, text: "Only the web, please" });
+    const words = heard();
+    expect(words[TWO.threadId]?.[0]).toContain("This chat leads it: answer");
+    expect(words[ONE.threadId]?.[0]).toContain('The one that leads it, chat "Two"');
+    await agent(ONE, "thread_ask", {
+      id: T1,
+      questions: [{ id: "q", type: "tell", question: "Which page?" }],
+    });
+    expect((await port<WorkThreadSummary>("read", { id: T1 })) as unknown).toMatchObject({
+      summary: { unanswered: 1 },
+    });
+  });
+
+  test("those chats opened for each other before are shared at the first start only: one taken off stays off", async () => {
+    const { root, store, agent, port } = await setup();
+    await agent(ONE, "thread_open", {
+      title: "Before",
+      kind: "task",
+      text: "x",
+      chat: TWO.threadId,
+    });
+    await port("share", { id: T1, chat: ONE.threadId, on: false });
+    const off = await SharedThreads.open(await WorkThreadStore.open(root));
+    expect(off.all()).toEqual({});
+
+    // As a server from before left it: no file, or one without what chats opened for each other.
+    for (const before of [null, { [T1]: { with: [THREE.threadId] } }]) {
+      const file = join(store.folder, "shared.json");
+      if (before === null) await removeTree(file);
+      else await Bun.write(file, JSON.stringify(before));
+      const next = await SharedThreads.open(await WorkThreadStore.open(root));
+      expect(next.with(T1)).toEqual([...(before?.[T1]?.with ?? []), ONE.threadId]);
+      const again = await SharedThreads.open(await WorkThreadStore.open(root));
+      expect(again.with(T1)).toEqual(next.with(T1));
+    }
+  });
+
   test("what one chat posts, names, asks and closes reaches the other, never itself", async () => {
     const { agent, heard } = await together();
     heard();
-    await agent(TWO, "thread_update", { id: T1, text: "Found it.", title: "Sync loses edits" });
+    await agent(TWO, "thread_update", { id: T1, title: "Sync loses edits" });
+    await agent(TWO, "thread_update", { id: T1, text: "Found it." });
     await agent(ONE, "thread_update", { id: T1, text: "Mended.", progress: { done: 1, total: 2 } });
     await agent(TWO, "thread_ask", { id: T1, questions: [{ id: "q", question: "Which side?" }] });
     await agent(ONE, "thread_state", { id: T1, state: "closed" });
