@@ -91,7 +91,10 @@ export async function listEntries(
  * Opens a regular file for reading without waiting on it: a FIFO put in its place since it was checked opens at once
  * (`O_NONBLOCK`) and is refused here, where a plain open would wait for a writer.
  */
-async function openFile(real: string, path: string): Promise<{ handle: FileHandle; info: Stats }> {
+export async function openFile(
+  real: string,
+  path: string,
+): Promise<{ handle: FileHandle; info: Stats }> {
   const handle = await open(real, constants.O_RDONLY | constants.O_NONBLOCK);
   const info = await handle.stat();
   if (!info.isFile()) {

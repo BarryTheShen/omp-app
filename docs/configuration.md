@@ -85,6 +85,8 @@ These are the variables you may set. Each is read by the server when it starts, 
 | `OMP_APP_CHAT_MEMORY_MAX` | With `OMP_APP_DETACHED_HOSTS=1` and systemd: what one chat, with its helpers and the commands it runs, may take of the computer's memory (systemd's `MemoryMax`, such as `40%` or `12G`). Past it a command that takes too much is ended; when omp itself took it, that chat's omp is, and the app starts it again. | A third of the memory; more on a computer with less than 12 GB, and for a chat of several GB |
 | `OMP_APP_CHATS_MEMORY_MAX` | The same for all chats together, so that the app's server and the rest of the computer always keep some. | `70%` |
 | `OMP_APP_DEVICE_ACCESS` | `1` offers agent access to your other computers ([Agent access](agent-access.md)). It needs `OMP_APP_REMOTE_ORIGIN` too: computers enroll with that address. | Off |
+| `OMP_APP_OFFICE` | The LibreOffice program that makes pages of Word, PowerPoint and Excel files for the [Files panel](using.md#files), as it lies in its own folder: `/opt/libreoffice26.8/program/soffice`. Linux only, and [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) must be installed too: LibreOffice sees the one file and no network behind it. | `soffice` on the path |
+| `OMP_APP_FONTS` | A folder of fonts LibreOffice uses beside the system's, for a computer without fonts for a language your files are in (Chinese, say). | Only the system's fonts |
 | `OMP_APP_BIN` | With agent access: the `omp-app` program that chats' `ssh` runs as its proxy (`omp-app device-ssh`). | `omp-app` on the path |
 
 The variables that only a build, a source checkout or the tests use, such as `OMP_APP_CHAT_HOST_BIN` (a compiled chat host) and `OMP_APP_UI_ROOT` (the built UI the launcher serves), are in [Testing](testing.md#the-variables-used-only-by-tests-and-the-build).
@@ -151,7 +153,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `model-preferences.json` | The models you starred and hid. |
 | `app-look.json` | The app's look for every device: light or dark, the themes, the style and tool groups ([Using the app](using.md#settings)). |
 | `checkpoints/`, `plans/`, `background-job-stops/` | Per-chat records of checkpoints, plan documents and background jobs you stopped. |
-| `workspace-files/` | What the Files panel keeps: uploads in progress, and deleted files that can still be undone. |
+| `workspace-files/` | What the Files panel keeps: uploads in progress, deleted files that can still be undone, and the pages made of Office files (300 MB at most, gone 30 days after they were last looked at). |
 | `usage-readings.json`, `usage-resume.json`, `usage-pause.json` | The usage numbers behind the dashboard's pace, and the chats the app will continue or has paused at a usage limit. |
 | `todos.json` | The dashboard's to-do list, with its last 200 changes for Undo. A file the app cannot read is moved aside as `todos.unreadable-<time>.json`, and the list starts empty. |
 | `questions.json` | Every chat's questions that wait for an answer, for the dashboard; the chats keep their own questions in their session files. |

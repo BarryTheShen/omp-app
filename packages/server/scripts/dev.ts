@@ -1050,6 +1050,7 @@ export async function createCompositionServer(
   // device pairing below is open (a handler runs only after that).
   const workspaceFiles = createWorkspaceFiles({
     appDataDir,
+    env,
     fileWatch,
     logger,
     deviceOf: (connectionId) => devices.connections.deviceOf(connectionId),
