@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type ThreadId,
   WORK_THREAD_SHARES_MAX,
+  type WorkThreadEntry,
   WorkThreadId,
   WorkThreadShares,
   type WorkThreadSummary,
@@ -16,6 +17,17 @@ import { WorkThreadRefused, type WorkThreadStore } from "./store";
  * timelines: a new kind of entry makes an app from before refuse the thread.
  */
 const FILE = "shared.json";
+/**
+ * Beside the threads in the file, once those a chat opened for another before they were shared from the start are in it
+ * (`#withAskers`): a server from before reads it as a thread there is not.
+ */
+const ASKERS = "askers";
+
+/** The chat that opened a thread for another one; null for a chat's own thread, and for one the person opened. */
+export function askerOf(first: WorkThreadEntry | undefined): ThreadId | null {
+  if (first?.type !== "created" || first.by.kind !== "chat" || first.owner === null) return null;
+  return first.by.threadId === first.owner ? null : first.by.threadId;
+}
 
 interface Share {
   readonly with: readonly ThreadId[];
@@ -33,6 +45,10 @@ export class SharedThreads {
   private constructor(store: WorkThreadStore) {
     this.#store = store;
     this.#stop = store.subscribe((summary, entry) => {
+      // Opened by one chat for another: it stands in the Workbench of both from the start (the owner, Dec 26: "share
+      // threads should show up on both of the agents workbenches rather only on one").
+      const asker = entry?.type === "created" ? askerOf(entry) : null;
+      if (asker !== null) void this.share(summary.id, asker).catch(() => undefined);
       const share = this.#shares.get(summary.id);
       if (share === undefined) return;
       // Handed to a chat that shares it: that chat owns it from now on.
@@ -54,16 +70,31 @@ export class SharedThreads {
   static async open(store: WorkThreadStore): Promise<SharedThreads> {
     const shared = new SharedThreads(store);
     const text = await readFile(join(store.folder, FILE), "utf8").catch(() => "{}");
+    let kept: WorkThreadShares = {};
     try {
-      for (const [id, share] of Object.entries(WorkThreadShares.parse(JSON.parse(text)))) {
-        const thread = WorkThreadId.safeParse(id);
-        if (thread.success && store.read(thread.data) !== null && share.with.length > 0)
-          shared.#shares.set(thread.data, { with: share.with, steps: share.steps ?? {} });
-      }
+      kept = WorkThreadShares.parse(JSON.parse(text));
     } catch {
-      // Not readable: nothing is shared, and the next share writes the file anew.
+      // Not readable: only what chats opened for each other is shared, and the file is written anew.
     }
+    for (const [id, share] of Object.entries(kept)) {
+      const thread = WorkThreadId.safeParse(id);
+      if (thread.success && store.read(thread.data) !== null && share.with.length > 0)
+        shared.#shares.set(thread.data, { with: share.with, steps: share.steps ?? {} });
+    }
+    if (kept[ASKERS] === undefined) await shared.#withAskers();
     return shared;
+  }
+
+  /** Shares the threads chats opened for each other before that did it by itself; once, as one may be taken off since. */
+  async #withAskers(): Promise<void> {
+    for (const summary of this.#store.list()) {
+      const asker = askerOf(this.#store.read(summary.id)?.entries[0]);
+      const share = this.#shares.get(summary.id) ?? { with: [], steps: {} };
+      if (asker === null || this.chatsOf(summary).includes(asker)) continue;
+      if (share.with.length < WORK_THREAD_SHARES_MAX)
+        this.#shares.set(summary.id, { ...share, with: [...share.with, asker] });
+    }
+    await this.#write().catch(() => undefined);
   }
 
   close(): void {
@@ -135,11 +166,16 @@ export class SharedThreads {
     if (share.with.length === 0) this.#shares.delete(id);
     else this.#shares.set(id, share);
     for (const listener of this.#listeners) listener();
-    // One write after another, each the newest state.
+    await this.#write();
+  }
+
+  /** Writes the file; one write after another, each the newest state. */
+  async #write(): Promise<void> {
+    const file = join(this.#store.folder, FILE);
     this.#writing = this.#writing
       .catch(() => undefined)
       .then(() =>
-        writeFileAtomic(join(this.#store.folder, FILE), `${JSON.stringify(this.all())}\n`),
+        writeFileAtomic(file, `${JSON.stringify({ [ASKERS]: { with: [] }, ...this.all() })}\n`),
       );
     await this.#writing;
   }

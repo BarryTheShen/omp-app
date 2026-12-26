@@ -89,12 +89,15 @@ export async function openDeviceAccess(options: {
   const enroll = async (body: unknown): Promise<AccessEnrolled> => {
     const parsed = AccessEnroll.safeParse(body);
     if (!parsed.success) return { status: "refused", reason: "code" };
+    // Whoever has no code learns nothing of the names below.
+    if (options.desk.enterCode(parsed.data.code, false).status !== "ok")
+      return { status: "refused", reason: "code" };
     // An alias the server account's ssh already names would take `ssh <alias>` from the host it means. Checked before
     // the code is used, so a refused alias does not spend it.
     const known = await (options.knownHosts ?? (() => hostsInSshConfig(options.env.HOME)))();
     if (known.has(parsed.data.alias)) return { status: "refused", reason: "alias-taken" };
-    const code = options.desk.enterCode(parsed.data.code);
-    if (code.status !== "ok") return { status: "refused", reason: "code" };
+    if (options.desk.enterCode(parsed.data.code).status !== "ok")
+      return { status: "refused", reason: "code" };
     const made = await store.enroll({
       alias: parsed.data.alias,
       identityKey: parsed.data.identityKey,

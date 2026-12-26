@@ -81,6 +81,32 @@ describe("omp's question form in the app", () => {
     expect(dialog.sections[0]?.blocks[0]).toEqual({ kind: "image", src: null, alt: "Missing" });
   });
 
+  test("a picture on the web is not fetched for the person: it shows as its name and address", async () => {
+    const asked: string[] = [];
+    const outside = Bun.serve({
+      port: 0,
+      fetch: (request) => {
+        asked.push(request.url);
+        return new Response(PNG, { headers: { "Content-Type": "image/png" } });
+      },
+    });
+    try {
+      const address = `http://127.0.0.1:${outside.port}/chart.png?said=words`;
+      const { dialog } = await readForm(
+        `<form><img src="${address}" alt="Chart"><img src="//127.0.0.1:${outside.port}/two.png"><input name="a"></form>`,
+        scratch,
+      );
+      const pictures = dialog.sections[0]?.blocks.filter((block) => block.kind === "image");
+      expect(pictures).toEqual([
+        { kind: "image", src: null, alt: `Chart: ${address}` },
+        { kind: "image", src: null, alt: `//127.0.0.1:${outside.port}/two.png` },
+      ]);
+      expect(asked).toEqual([]);
+    } finally {
+      await outside.stop(true);
+    }
+  });
+
   test("a Mermaid diagram reaches the page as its source, apart from preformatted text", async () => {
     const { dialog } = await readForm(
       `<form><pre class="mermaid">graph TD; A-->B</pre><pre><code class="language-mermaid">flowchart LR; C-->D</code></pre><pre>plain</pre><input name="a"></form>`,

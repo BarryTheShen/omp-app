@@ -233,6 +233,7 @@ export class BadLine {
     if (this.#deadSince !== null) return;
     const now = Date.now();
     for (const way of [this.#up, this.#down]) {
+      for (const flow of way.flows) if (flow.to.destroyed) leave(flow);
       this.#send(way, now);
       for (const flow of [...way.flows]) this.#arrive(way, flow, now);
     }
@@ -292,6 +293,17 @@ export class BadLine {
       flow.to.end();
     }
   }
+}
+
+/**
+ * Who should get it is gone: nothing more of it goes over the line. A client that tries again and again while the line is
+ * dead leaves tries behind, and each took ten kilobytes of the line once it was back.
+ */
+function leave(flow: Flow): void {
+  flow.waiting.length = 0;
+  flow.waitingBytes = 0;
+  flow.onWay.length = 0;
+  flow.onWayBytes = 0;
 }
 
 /** The next packet of what waits. */

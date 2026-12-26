@@ -118,6 +118,30 @@ export function isUiHandle(value: unknown): value is UiHandle {
   );
 }
 
+/** More elements or levels than this is no card: drawing it would hold the page. */
+const TREE_ELEMENTS_MAX = 5_000;
+const TREE_LEVELS_MAX = 64;
+
+/** Whether what a card's sandbox sent is a tree an app can draw: its program is the model's, and can post anything. */
+export function isUiTree(value: unknown): value is UiTree {
+  let left = TREE_ELEMENTS_MAX;
+  const isTree = (part: unknown, level: number): boolean => {
+    if (typeof part === "string") return true;
+    if (typeof part !== "object" || part === null || level > TREE_LEVELS_MAX) return false;
+    left -= 1;
+    const { type, props, children } = part as Partial<Record<keyof UiElement, unknown>>;
+    return (
+      left >= 0 &&
+      typeof type === "string" &&
+      typeof props === "object" &&
+      props !== null &&
+      Array.isArray(children) &&
+      children.every((child) => isTree(child, level + 1))
+    );
+  };
+  return isTree(value, 1);
+}
+
 /** The number of elements in a tree (for height estimates and the build-up's stagger). */
 export function uiTreeSize(tree: UiTree): number {
   if (typeof tree === "string") return 0;

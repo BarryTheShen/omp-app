@@ -25,6 +25,10 @@ app can do what your account can do on the computer it runs on, so the app is bu
 - **Shared ports and pages** (the Ports panel) open only at this computer's address for shares (its Tailscale address,
   or `OMP_APP_SHARE_ADDRESS`), over plain HTTP, for paired devices, through a link the app hands out. A request that
   another page makes (another share, or another site) is refused, and a shared page serves no hidden files.
+- **What a chat shows** is written by a model, and by whatever it has read. Showing it asks no other address for
+  anything: the app's pages take pictures, styles, fonts and frames from the app itself only. A widget, a card's program
+  and an HTML file run in frames of their own, with nothing of the app's in reach. An HTML file you open is a page as in
+  any browser, so what it names on the network it loads.
 - **The desktop window** gives its commands (clipboard, servers, windows, notifications) only to the pages of the
   server it opened, by exact address, and the four that choose its server (the servers it opened, another address,
   this computer's server) to its own page for a server that did not open; any other page opens in your browser.
@@ -37,6 +41,7 @@ app can do what your account can do on the computer it runs on, so the app is bu
   DevTools connections on this computer's loopback address only (port 9333), without a password. The relay to your
   own browser (port 9224) takes the extension only with its token, kept in the app's data folder; from another
   computer the extension's connection comes through a paired device (`omp-app relay`, or the desktop app), never a
-  tunnel to this computer.
+  tunnel to this computer. While your browser is linked, any program on this computer can drive its tabs through that
+  port.
 - **omp's own rules apply in chats.** What a chat may do (its tools, approvals and modes) is omp's, with your
   account's permissions.

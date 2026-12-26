@@ -15,6 +15,7 @@ import {
   LINK_COMING_MIN_BYTES,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
+  PREVIEW_PATH,
   REST_BEAT_EVERY_MS,
   ServerFrame,
   serializeFrame,
@@ -657,7 +658,15 @@ describe("A0.6 upgrade and static serving", () => {
         xfo: response.headers.get("x-frame-options"),
       };
     };
-    const refused = { status: 200, page: true, csp: "frame-ancestors 'none'", xfo: "DENY" };
+    // Whoever may frame it, the page itself takes pictures, styles and frames from this server alone.
+    const loads =
+      "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; frame-src 'self'; object-src 'none'";
+    const refused = {
+      status: 200,
+      page: true,
+      csp: `frame-ancestors 'none'; ${loads}`,
+      xfo: "DENY",
+    };
     const panels = "moz-extension: chrome-extension: vscode-webview: vscode-file:";
     const named = createAppServer({
       port: 0,
@@ -680,23 +689,28 @@ describe("A0.6 upgrade and static serving", () => {
       expect(await framing(`${named.url}/lite?theme=dark`)).toEqual({
         status: 200,
         page: true,
-        csp: `frame-ancestors ${panels} https://notes.tail1234.ts.net:8443 http://127.0.0.1:9000`,
+        csp: `frame-ancestors ${panels} https://notes.tail1234.ts.net:8443 http://127.0.0.1:9000; ${loads}`,
         xfo: null,
       });
       // With nothing named and nothing set, the panels still may.
       expect(await framing(`${none.url}/lite`)).toEqual({
         status: 200,
         page: true,
-        csp: `frame-ancestors ${panels}`,
+        csp: `frame-ancestors ${panels}; ${loads}`,
         xfo: null,
       });
       // Every other page of the app still refuses every frame.
       for (const app of [named, none]) {
         expect(await framing(`${app.url}/`)).toEqual(refused);
         expect((await framing(`${app.url}/assets/app-fixture.js`)).csp).toBe(
-          "frame-ancestors 'none'",
+          `frame-ancestors 'none'; ${loads}`,
         );
       }
+      // An HTML file is shown in a page with a rule of its own: nothing of the app's in reach, the network as anywhere.
+      const preview = await fetch(`${none.url}${PREVIEW_PATH}`);
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
+      expect(preview.headers.get("x-frame-options")).toBeNull();
     } finally {
       await named.stop();
       await none.stop();

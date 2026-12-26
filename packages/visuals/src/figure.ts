@@ -133,6 +133,18 @@ export function mermaidConfig(theme: FigureTheme) {
   return {
     startOnLoad: false,
     securityLevel: "strict" as const,
+    // What a diagram's own `%%{init: …}%%` may not set: Mermaid's own list, and what goes into the page as a style.
+    secure: [
+      "secure",
+      "securityLevel",
+      "startOnLoad",
+      "maxTextSize",
+      "suppressErrorRendering",
+      "maxEdges",
+      "themeCSS",
+      "fontFamily",
+      "altFontFamily",
+    ],
     suppressErrorRendering: true,
     maxTextSize: 100_000,
     htmlLabels: false,

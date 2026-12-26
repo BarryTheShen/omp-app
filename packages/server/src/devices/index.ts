@@ -30,8 +30,11 @@ export async function openDevicePairing(options: DevicePairingOptions): Promise<
     framedBefore: (framedBy) => store.namedFramedBy(framedBy),
   });
   const connections = new DeviceConnections();
-  // A removed device's open pages are disconnected at once.
-  store.onRemoved((deviceId) => connections.closeDevice(deviceId));
+  // A removed device's open pages are disconnected at once, and then nothing it began can let it in again.
+  store.onRemoved((deviceId) => {
+    connections.closeDevice(deviceId);
+    desk.revoke();
+  });
   return { store, desk, connections };
 }
 

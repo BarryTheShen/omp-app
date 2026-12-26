@@ -6,6 +6,7 @@ import {
   HostMetadataPort,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
+import { afterOutage } from "../follow";
 import { homeOf, storedFolder, storeFolder } from "./folder";
 
 /** The folder the app shows, and what goes with it. */
@@ -50,7 +51,7 @@ function readFolder(
       );
   };
   ask();
-  const stopOutages = client.onOutage(ask);
+  const stopOutages = afterOutage(client, ask);
   return () => {
     active = false;
     stopOutages();

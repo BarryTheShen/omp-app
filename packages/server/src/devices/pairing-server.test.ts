@@ -299,6 +299,30 @@ describe("device pairing on a running server", () => {
     expect(await connect(app, { key })).toMatchObject({ welcome: false, code: 4401 });
   });
 
+  test("a removed device has no way back left: not the code it made, nor the request it allowed", async () => {
+    const { app, pairing } = await serve();
+    const lost = await pairing.store.add("Lost phone", "browser", {});
+    const asked = (await (
+      await post(app, PAIRING_PATHS.ask, { name: "Its helper", kind: "browser" })
+    ).json()) as { requestId: string };
+    const waiting = (await (
+      await post(app, PAIRING_PATHS.ask, { name: "My tablet", kind: "browser" })
+    ).json()) as { requestId: string };
+    const helper = pairing.desk.waiting().find(({ name }) => name === "Its helper");
+    expect(pairing.desk.allow(helper?.id ?? "")).toBe(true);
+    const { code } = pairing.desk.newCode();
+
+    expect(await pairing.store.remove(lost.device.id)).toBe(true);
+    const entered = await post(app, PAIRING_PATHS.code, { code, name: "Again", kind: "browser" });
+    expect(await entered.json()).toEqual({ status: "expired" });
+    const claimed = await post(app, PAIRING_PATHS.claim, { requestId: asked.requestId });
+    expect(await claimed.json()).toEqual({ status: "expired" });
+    expect(pairing.store.list()).toEqual([]);
+    // Someone who has not been answered yet still waits for the person.
+    const still = await post(app, PAIRING_PATHS.claim, { requestId: waiting.requestId });
+    expect(await still.json()).toEqual({ status: "waiting" });
+  });
+
   test("the launch link signs in on this computer only: a page at the Tailscale address pairs", async () => {
     const { app, pairing } = await serve();
     const linked = await connect(app, { token: "launch-token" });

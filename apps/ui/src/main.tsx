@@ -14,6 +14,7 @@ import { writeClipboard } from "./clipboard";
 import { lastSeenVersion } from "./lastSeen";
 import { embed, showReference } from "./lite/embed";
 import { applyHostLook, BROWSER_CHECKS, hostLook } from "./lite/hostLook";
+import { ImageOpening } from "./lite/ImageDialog";
 import { isLiteView, liteThemeMode } from "./lite/lite";
 import { listenForPageChanges } from "./pageChanged";
 import { installPageErrorReporting } from "./pageErrors";
@@ -65,7 +66,9 @@ createRoot(root).render(
             {/* A reply's figures (diagrams, cards, charts under tables) are drawn by the app's `visuals`. */}
             <FigureContext value={FIGURE_DRAWING}>
               <Boundary whole>
-                <App />
+                <ImageOpening>
+                  <App />
+                </ImageOpening>
               </Boundary>
             </FigureContext>
           </ReferenceContext>

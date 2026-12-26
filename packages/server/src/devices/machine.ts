@@ -14,6 +14,8 @@ const KEPT_MAX = 256;
 const WHOIS_TIMEOUT_MS = 2_000;
 
 const IPV4 = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
+/** The addresses only the computer itself can open. */
+const LOOPBACK: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /**
  * The address in its canonical form when it is a Tailscale one (IPv4 in 100.64.0.0/10, IPv6 in fd7a:115c:a1e0::/48),
@@ -66,9 +68,10 @@ export interface MachineNamesDeps {
 /**
  * Names the computer a request's page is on. With `X-Forwarded-For`, the request came through a proxy
  * (Tailscale Serve): the header's last address, the one the proxy added (a client can send addresses of its own before
- * it), is looked up with `whois` when it is a Tailscale one; any other address has no name. Without it, the page is on
- * the server's computer. Null when no valid name is known, and for any
- * failure. A name is kept 10 minutes for its address (the 256 newest addresses), a failed lookup too.
+ * it), is looked up with `whois` when it is a Tailscale one; any other address has no name. Without it, a page opened at
+ * the computer's own loopback address is on the server's computer; at any other address it came through a proxy that says
+ * nothing of who asks. Null when no valid name is known, and for any failure. A name is kept 10 minutes for its address
+ * (the 256 newest addresses), a failed lookup too.
  */
 export function createMachineNames(deps: MachineNamesDeps): MachineNamer {
   const now = deps.now ?? Date.now;
@@ -98,6 +101,7 @@ export function createMachineNames(deps: MachineNamesDeps): MachineNamer {
 
   return async (request) => {
     if (!request.headers.has("x-forwarded-for")) {
+      if (!LOOPBACK.has(new URL(request.url).hostname)) return null;
       try {
         return checked(deps.hostname());
       } catch {

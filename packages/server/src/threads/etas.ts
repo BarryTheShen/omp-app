@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import { writeFileAtomic } from "../modules/A1/fs";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
+import { titled } from "./words";
 
 /**
  * When the person will have a thread's work, as its chat promised it: shown on the thread in every app, so nobody has to
@@ -181,7 +182,7 @@ export class ThreadEtas {
         owner,
         withAppNotice(
           ETA_NOTICE_SOURCE,
-          `Thread ${id} "${summary.title}" was due at ${new Date(eta.at).toISOString().slice(0, 16)}Z, the time you gave, and is still open: the user sees it as late. Say in the thread where it stands and give it a new time (thread_update with eta), or close it if it is done (thread_state).`,
+          `Thread ${id} ${titled(summary.title)} was due at ${new Date(eta.at).toISOString().slice(0, 16)}Z, the time you gave, and is still open: the user sees it as late. Say in the thread where it stands and give it a new time (thread_update with eta), or close it if it is done (thread_state).`,
         ),
       );
     }

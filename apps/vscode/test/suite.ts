@@ -120,6 +120,12 @@ export async function run(): Promise<void> {
     await call("vscode_search", { query: "nothing like this" }),
     "Nothing in **/* matches nothing like this.",
   );
+  // `outside` is a link to /etc: VS Code's search follows it, the tools do not.
+  assert.equal(await call("vscode_list", { pattern: "outside/**" }), "No file matches outside/**.");
+  assert.equal(
+    await call("vscode_search", { query: "root:x:0:0", glob: "outside/**" }),
+    "Nothing in outside/** matches root:x:0:0.",
+  );
 
   // Outside the folder: by path, and through a link.
   await assert.rejects(

@@ -18,6 +18,8 @@ test("a list is read at once, at each change, and after an outage, whose changes
       outages.add(listener);
       return () => outages.delete(listener);
     },
+    callsWaiting: 0,
+    quietMs: () => 0,
   } as unknown as AppClient;
   let reads = 0;
   const stop = keepReading(client, TasksPort, () => (reads += 1));
@@ -25,6 +27,8 @@ test("a list is read at once, at each change, and after an outage, whose changes
   expect(reads).toBe(1);
   changed();
   for (const heard of outages) heard({} as OutageReport);
+  await Promise.resolve();
+  await Promise.resolve();
   expect(reads).toBe(3);
   stop();
   expect(outages.size).toBe(0);

@@ -7,6 +7,8 @@ import {
   figureKey,
   findVisualFences,
   fixMermaidRoot,
+  isUiTree,
+  mermaidConfig,
   plainMath,
   readNumber,
   repairVisualFences,
@@ -142,6 +144,28 @@ describe("ui cards", () => {
   });
 });
 
+describe("what a card's program may answer", () => {
+  test("a tree of elements and words is one, whatever else its program posts is not", () => {
+    const card = (...children: unknown[]) => ({ type: "Card", props: {}, children });
+    expect(isUiTree("words")).toBe(true);
+    expect(isUiTree(card("a", card("b")))).toBe(true);
+    expect(isUiTree({ type: "Card" })).toBe(false);
+    expect(isUiTree({ type: "Card", props: null, children: [] })).toBe(false);
+    expect(isUiTree(card({ type: 1, props: {}, children: [] }))).toBe(false);
+    expect(isUiTree(card(null))).toBe(false);
+    expect(isUiTree(null)).toBe(false);
+  });
+
+  test("one with no end of elements or levels is none", () => {
+    let deep: unknown = "x";
+    for (let level = 0; level < 200; level++) deep = { type: "Box", props: {}, children: [deep] };
+    expect(isUiTree(deep)).toBe(false);
+    const leaf = { type: "Row", props: {}, children: [] };
+    expect(isUiTree({ type: "Box", props: {}, children: Array(100).fill(leaf) })).toBe(true);
+    expect(isUiTree({ type: "Box", props: {}, children: Array(10_000).fill(leaf) })).toBe(false);
+  });
+});
+
 describe("staged SVG", () => {
   const svg =
     '<svg viewBox="0 0 100 50" xmlns="http://www.w3.org/2000/svg">' +
@@ -212,6 +236,20 @@ describe("staged SVG", () => {
 });
 
 describe("figures", () => {
+  test("a Mermaid diagram cannot set styles of its own for the page it is drawn in", () => {
+    const { secure } = mermaidConfig({
+      dark: true,
+      background: "#000",
+      surface: "#111",
+      text: "#eee",
+      muted: "#888",
+      border: "#444",
+      accent: "#58f",
+      font: "sans-serif",
+    });
+    for (const key of ["secure", "securityLevel", "themeCSS", "fontFamily", "altFontFamily"])
+      expect(secure).toContain(key);
+  });
   test("Mermaid's root sizes come from its viewBox", () => {
     const fixed = fixMermaidRoot(
       '<svg width="100%" style="max-width: 300px;" viewBox="0 0 300.5 120"><g/></svg>',

@@ -67,6 +67,21 @@ test("with an encryption key the words travel as one AES-CBC ciphertext the Bark
   }
 });
 
+test("the Bark a device set goes with that device, and with no other", async () => {
+  dir = await mkdtemp(join(tmpdir(), "omp-app-bark-"));
+  const service = new PushService({ file: join(dir, "push.json") });
+  const settings = { server: "https://bark.example.com", deviceKey: "AbCdEfGh12" };
+  await service.setBark(settings, "phone");
+  await service.forget("laptop");
+  expect(await service.bark()).not.toBeNull();
+  await service.forget("phone");
+  expect(await service.bark()).toBeNull();
+  // Set on the server's own computer: no device's to take away.
+  await service.setBark(settings, null);
+  await service.forget("phone");
+  expect(await service.bark()).not.toBeNull();
+});
+
 test("the server keeps Bark's keys to itself, sends every notification there too, and stops once removed", async () => {
   dir = await mkdtemp(join(tmpdir(), "omp-app-bark-"));
   const file = join(dir, "push.json");

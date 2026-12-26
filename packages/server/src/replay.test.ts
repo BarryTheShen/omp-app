@@ -345,6 +345,23 @@ describe("a page that opens a chat", () => {
     expect(one.opened()).toEqual(one.truth);
   });
 
+  test("a page that missed much of a chat reads it again; few events, or many small ones, still come as they were", () => {
+    const missed = (messages: number, chars: number) => {
+      const one = chat(256);
+      one.say({ type: "agent_start" });
+      const seen = one.hub.latestSeq(stream);
+      for (let n = 0; n < messages; n += 1) {
+        const messageId = one.next("message");
+        one.say({ type: "message_start", messageId, role: "assistant" });
+        one.say({ type: "message_end", messageId, role: "assistant", text: "x".repeat(chars) });
+      }
+      return one.backFrom(seen);
+    };
+    expect(missed(40, 4_000)).toBeUndefined();
+    expect(missed(40, 100)).toBeDefined();
+    expect(missed(10, 20_000)).toBeDefined();
+  });
+
   test("a page away for a moment goes on in the middle of the reply; one away for long reads the chat again", () => {
     const one = chat(64);
     one.say({ type: "message_start", messageId: "long", role: "assistant" });

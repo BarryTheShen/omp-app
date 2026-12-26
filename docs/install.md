@@ -113,7 +113,7 @@ systemctl --user stop omp-app            # stop it until the next login
 systemctl --user restart omp-app         # stop and start it again
 systemctl --user mask --now omp-app      # stop it and keep it from starting at your logins
 systemctl --user unmask omp-app          # undo the mask; it starts again at your next login
-journalctl --user -u omp-app             # what the server printed to the service's output
+journalctl --user -u omp-app             # what the server printed to the service's output (its address, not the link)
 omp-app logs                             # the app's own log: where it is, and its last 100 lines
 ```
 

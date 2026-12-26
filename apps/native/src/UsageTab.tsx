@@ -17,7 +17,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
-import { useLimits } from "../../ui/src/dashboard/limits";
+import { oldReadingAt, useLimits } from "../../ui/src/dashboard/limits";
 import { percentOf } from "../../ui/src/dashboard/usageControl";
 import {
   barPercent,
@@ -552,6 +552,9 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
   );
 }
 
+const clockWords = (at: Date): string =>
+  at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
 /** Your accounts' usage windows, followed as omp reads them again, with Pause chats and Continue chats per provider. */
 export function AccountsSection({ client }: { client: AppClient }) {
   const { result, problem, now } = useLimits(client, "usage");
@@ -564,12 +567,16 @@ export function AccountsSection({ client }: { client: AppClient }) {
         <Text style={styles.muted}>omp reports no usage limits for your accounts.</Text>
       ) : null}
       {result.providers.map((provider) => (
-        <ProviderLimits key={provider.providerId} client={client} provider={provider} now={now} />
+        <ProviderLimits
+          key={provider.providerId}
+          client={client}
+          provider={provider}
+          now={now}
+          old={oldReadingAt(result, now)}
+        />
       ))}
       {Number.isNaN(fetched.getTime()) ? null : (
-        <Text style={styles.note}>
-          Updated {fetched.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-        </Text>
+        <Text style={styles.note}>Updated {clockWords(fetched)}</Text>
       )}
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </>
@@ -580,10 +587,12 @@ function ProviderLimits({
   client,
   provider,
   now,
+  old,
 }: {
   client: AppClient;
   provider: UsageLimitProvider;
   now: Date;
+  old: Date | null;
 }) {
   const [open, setOpen] = useState(false);
   const [pausing, setPausing] = useState(false);
@@ -619,7 +628,13 @@ function ProviderLimits({
         ) : null}
       </View>
       {provider.windows.map((window) => (
-        <LimitBar key={window.label} name={provider.providerId} window={window} now={now} />
+        <LimitBar
+          key={window.label}
+          name={provider.providerId}
+          window={window}
+          now={now}
+          old={old}
+        />
       ))}
       <View style={styles.buttons}>
         <Button label="Pause chats" disabled={pausing} onPress={() => pause(true)} />
@@ -636,6 +651,7 @@ function ProviderLimits({
                   name={`${provider.providerId} ${account.label}`}
                   window={{ ...window, accounts: 1 }}
                   now={now}
+                  old={old}
                 />
               ))}
             </View>
@@ -646,11 +662,23 @@ function ProviderLimits({
 }
 
 /** One usage window: the share used, and when it resets; a window two or more accounts report reads combined. */
-function LimitBar({ name, window, now }: { name: string; window: UsageLimitWindow; now: Date }) {
+function LimitBar({
+  name,
+  window,
+  now,
+  old,
+}: {
+  name: string;
+  window: UsageLimitWindow;
+  now: Date;
+  /** When this was so, if it is from before the line was lost (`oldReadingAt`). */
+  old: Date | null;
+}) {
   const combined = combinedShare(window);
   const percent = combined?.percent ?? window.usedPercent;
   const known = Number.isFinite(percent);
-  const percentText = !known ? "usage unknown" : (combined?.used ?? `${Math.round(percent)}% used`);
+  const used = !known ? "usage unknown" : (combined?.used ?? `${Math.round(percent)}% used`);
+  const percentText = old === null ? used : `${used} at ${clockWords(old)}`;
   const reset = resetsInWords(window.resetsAt, now);
   const below =
     combined !== null
@@ -665,9 +693,11 @@ function LimitBar({ name, window, now }: { name: string; window: UsageLimitWindo
     >
       <View style={styles.figure}>
         <Text style={styles.text}>{window.label}</Text>
-        <Text style={styles.text}>{percentText}</Text>
+        <Text style={old === null ? styles.text : styles.note}>{percentText}</Text>
       </View>
-      <Bar percent={percent} tone={limitTone(percent)} />
+      <View style={old === null ? null : styles.old}>
+        <Bar percent={percent} tone={limitTone(percent)} />
+      </View>
       <Text style={styles.note}>{below}</Text>
     </View>
   );
@@ -706,6 +736,7 @@ const styles = StyleSheet.create({
   text: { color: colors.text, fontSize: 14 },
   muted: { color: colors.muted, fontSize: 14 },
   note: { color: colors.muted, fontSize: 12 },
+  old: { opacity: 0.5 },
   warn: { color: colors.warning, fontSize: 13 },
   problem: { color: colors.danger, fontSize: 13 },
   grow: { flex: 1 },

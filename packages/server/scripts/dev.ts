@@ -1511,6 +1511,7 @@ export async function createCompositionServer(
     log: (kind, fields) => logger.info(kind, fields),
   });
   devices.store.onRemoved((deviceId) => {
+    workspaceFiles.downloads.forget(deviceId);
     push
       .forget(deviceId)
       .catch((error: unknown) => logger.warn("push.forget_failed", { message: String(error) }));

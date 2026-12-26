@@ -69,6 +69,15 @@ describe("enrolling a machine (#20)", () => {
       const code = desk.newCode().code;
       const ask = (alias: string) =>
         opened.enroll({ code, alias, identityKey: IDENTITY.slice(0, 43), hostKey: HOST_KEY });
+      // Whoever has no code is not told which hosts the config names.
+      expect(
+        await opened.enroll({
+          code: "WRONG123",
+          alias: "build-server",
+          identityKey: IDENTITY.slice(0, 43),
+          hostKey: HOST_KEY,
+        }),
+      ).toEqual({ status: "refused", reason: "code" });
       expect(await ask("build-server")).toEqual({ status: "refused", reason: "alias-taken" });
       expect((await ask("laptop")).status).toBe("enrolled");
       opened.stop();

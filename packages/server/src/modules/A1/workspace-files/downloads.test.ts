@@ -116,6 +116,15 @@ describe("download links", () => {
     expect((await get(server, gone.path))?.status).toBe(410);
   });
 
+  test("a removed device's links lead nowhere; another's go on", async () => {
+    const { downloads: server } = downloads();
+    const lost = await server.link({ folder, path: path("docs/big.bin") }, "phone");
+    const kept = await server.link({ folder, path: path("docs/big.bin") }, "laptop");
+    server.forget("phone");
+    expect((await get(server, lost.path)).status).toBe(404);
+    expect((await get(server, kept.path, {}, "HEAD")).status).toBe(200);
+  });
+
   test("a link never reaches outside the folder, even when its path becomes a symlink out after it was made", async () => {
     const { downloads: server } = downloads();
     expect(

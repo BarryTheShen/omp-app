@@ -45,6 +45,14 @@ export interface ReplayPart {
  */
 export const FILED_AFTER_MS = 30_000;
 
+/**
+ * What a page missed of a chat comes as its events only while they are few or small. Beyond this it reads the chat's
+ * state and what its file has gained, about half as much and in one piece: after an hour's absence the events of three
+ * chats were 195 KB in front of everything else, a minute of the owner's line (Dec 26).
+ */
+const MISSED_FRAMES = 32;
+const MISSED_CHARS = 64 * 1024;
+
 interface Kept {
   readonly frame: ReplayEventFrame;
   readonly part?: ReplayPart;
@@ -140,8 +148,9 @@ export class EventReplayHub {
       since !== undefined && since <= afterSeq && afterSeq < frame.seq;
     if (afterSeq < state.goneTo || state.frames.some(heardInPart)) return HISTORY_GONE;
     // What ended while the page was away stays in: it has not read the file again.
-    const missed = state.frames.filter(({ frame }) => frame.seq > afterSeq);
-    return { frames: numbered(condensed(missed), afterSeq) };
+    const missed = condensed(state.frames.filter(({ frame }) => frame.seq > afterSeq));
+    if (isLong(missed)) return HISTORY_GONE;
+    return { frames: numbered(missed, afterSeq) };
   }
 
   /** What a page that opens the chat reads neither in its file nor by its own requests. */
@@ -309,6 +318,18 @@ function condensed(kept: readonly Kept[], joinTo = kept.length): Kept[] {
     each.one = joined;
   }
   return standing.filter(({ stands }) => stands).map(({ one }) => one);
+}
+
+/** Whether these frames of a chat are more than its page reads as fast by asking for the chat again. */
+function isLong(missed: readonly Kept[]): boolean {
+  // Only a chat's frames have a part: nothing else can be asked for in their place.
+  if (missed.length <= MISSED_FRAMES || missed.some(({ part }) => part === undefined)) return false;
+  let chars = 0;
+  for (const { frame } of missed) {
+    chars += JSON.stringify(frame.payload).length;
+    if (chars > MISSED_CHARS) return true;
+  }
+  return false;
 }
 
 function joinedKept(first: Kept, second: Kept): Kept | undefined {

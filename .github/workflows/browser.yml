@@ -100,6 +100,10 @@ jobs:
           browsers: webkit firefox
 
       - name: Take the page and the specs of the release before
+        env:
+          # That release's specs that go wrong by themselves with this server and are mended since: taken as they are
+          # here. Empty again after a release.
+          MENDED: apps/web/e2e/v2-signed-out.spec.ts
         run: |
           set -euo pipefail
           before=$(git describe --tags --match 'v*' --abbrev=0)
@@ -109,6 +113,7 @@ jobs:
           rm -rf apps/ui/dist apps/web/e2e
           cp -r "$RUNNER_TEMP/before/apps/ui/dist" apps/ui/dist
           git checkout -q "$before" -- apps/web/e2e
+          for spec in $MENDED; do git checkout -q "$GITHUB_SHA" -- "$spec"; done
 
       - name: Run its part of the suite
         working-directory: apps/web

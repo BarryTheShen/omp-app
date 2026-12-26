@@ -11,10 +11,26 @@ import { useWaitProbe } from "../perf/waits";
 import { failureText } from "./problems";
 
 /**
- * How often the "resets in" words move on. The limits themselves come from the server, which reads them every 5 minutes
- * and every minute near a limit, and sends each read (`changed`, #2781).
+ * How often the "resets in" words move on, and the limits are asked for again while someone looks: by itself the server
+ * reads them every 5 minutes, every minute near a limit, and sends each read (`changed`, #2781).
  */
 const CLOCK_EVERY_MS = 60_000;
+
+/**
+ * A reading older than this is said to be old: the server reads twice in that time, so the line was gone. The panel said
+ * 84 % for minutes after a computer was back, an hour after that was so (Dec 26).
+ */
+const OLD_AFTER_MS = 10 * 60_000;
+
+/** When an old reading was taken; null for one that tells how things are now. */
+export function oldReadingAt(result: UsageLimitsResult | null, now: Date): Date | null {
+  if (result?.state !== "ready") return null;
+  const at = new Date(result.fetchedAt);
+  return now.getTime() - at.getTime() > OLD_AFTER_MS ? at : null;
+}
+
+/** Whether the page is behind another one; an app without pages runs its timers in front only. */
+const behind = (): boolean => typeof document !== "undefined" && document.hidden;
 
 /**
  * The accounts as this device saw them last: shown at once, after a reload or a launch too, with the time they were read.
@@ -42,19 +58,28 @@ export function useLimits(
       setProblem(null);
       setNow(new Date());
     };
+    const ask = (): void => {
+      client
+        .port(UsageLimitStore)
+        .read({})
+        .then(read)
+        .catch(
+          (failure: unknown) =>
+            alive && setProblem(`Could not read your accounts' usage: ${failureText(failure)}`),
+        );
+    };
     const stop = follow(client.subscribe(UsageLimitStore, "changed"), read);
-    client
-      .port(UsageLimitStore)
-      .read({})
-      .then(read)
-      .catch(
-        (failure: unknown) =>
-          alive && setProblem(`Could not read your accounts' usage: ${failureText(failure)}`),
-      );
-    const timer = setInterval(() => setNow(new Date()), CLOCK_EVERY_MS);
+    // At once on a new link, before the chats and the lists ask for theirs: it is small, and someone looks at it.
+    const stopLinks = client.onNewLink(ask);
+    ask();
+    const timer = setInterval(() => {
+      setNow(new Date());
+      if (!behind()) ask();
+    }, CLOCK_EVERY_MS);
     return () => {
       alive = false;
       stop();
+      stopLinks();
       clearInterval(timer);
     };
   }, [client, show]);

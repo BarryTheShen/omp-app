@@ -95,21 +95,25 @@
       "properties": {
         "ompApp.address": {
           "type": "string",
+          "scope": "application",
           "default": "",
           "markdownDescription": "omp app's address, as you open it in a browser: an HTTPS address such as `https://omp.example.com`, or `http://127.0.0.1` with its port when the app runs on this computer."
         },
         "ompApp.reviewEdits": {
           "type": "boolean",
+          "scope": "application",
           "default": true,
           "description": "Show each change to a file as a diff to accept or reject before it is made. Off: changes are made at once."
         },
         "ompApp.askBeforeCommands": {
           "type": "boolean",
+          "scope": "application",
           "default": true,
           "description": "Ask before each command the chat runs in your folder. Off: commands run at once."
         },
         "ompApp.sendOpenFile": {
           "type": "boolean",
+          "scope": "application",
           "default": true,
           "description": "Send what you are looking at with each message: the open file or a notebook's cell, and your selection."
         }

@@ -169,8 +169,18 @@ export function ResultText({
 	);
 }
 
-/** Opens an image full size in a new window (omp-app: exported, the default for Workbench's images too). */
+/** omp-app: the pictures no program can be in. */
+const PLAIN_PICTURES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+/**
+ * omp-app: whether an image may have a window of its own. Its address there is the app's own, so an SVG, or a page that a
+ * tool calls a picture, would run as the app, with all that this device may do.
+ */
+export const opensInWindow = (img: ToolResultImage): boolean => PLAIN_PICTURES.has(img.mimeType.toLowerCase());
+
+/** Opens an image full size in a new window (omp-app: exported, the default for Workbench's images too; only a plain picture). */
 export function openImage(img: ToolResultImage): void {
+	if (!opensInWindow(img)) return;
 	try {
 		const bin = atob(img.data);
 		const bytes = new Uint8Array(bin.length);
