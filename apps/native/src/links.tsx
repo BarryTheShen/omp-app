@@ -1,12 +1,12 @@
 /**
  * What a tapped link does, as in the omp app (`apps/ui/src/links/LinkEngine.tsx`): a link to a file of the chat's folder
  * (a path such as `reports/report.md`, or `file://`) opens the file in the app, read over its connection; a file outside
- * the folder, or text that belongs to no chat's folder, says so; any other link opens outside the app (Safari, Mail).
+ * the folder, or text that belongs to no chat's folder, says so; a web page, a mail and a SiYuan block open outside the
+ * app, and no other address does.
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
-import { Alert, Linking } from "react-native";
 import { filesOf, resolveFileLink } from "../../ui/src/links/fileLinks";
 import { openedFiles } from "../../ui/src/panels/files/openedFiles";
 import {
@@ -14,19 +14,14 @@ import {
   linkedFiles,
 } from "../../ui/src/vendor/collab-web/components/transcript/fileHref";
 import { useLatest } from "./latest";
+import { cannotOpen, openOutside } from "./outside";
 
 type Follow = (href: string) => void;
 
-const outward = (href: string): void => {
-  void Linking.openURL(href).catch(() => undefined);
-};
-
-const say = (words: string): void => Alert.alert("Can't open that link", words);
-
 const LinkContext = createContext<Follow>((href) => {
   if (isFileHref(href))
-    say(`${href.trim()} names a file, but this text belongs to no chat's folder.`);
-  else outward(href);
+    cannotOpen(`${href.trim()} names a file, but this text belongs to no chat's folder.`);
+  else openOutside(href);
 });
 
 /** Follows a tapped link from where the text is. */
@@ -78,16 +73,16 @@ export function LinkPlace({
   const follow = useMemo<Follow>(
     () => (href) => {
       if (!isFileHref(href)) {
-        outward(href);
+        openOutside(href);
         return;
       }
       if (folder === null) {
-        say(`${href.trim()} names a file, but this text belongs to no chat's folder.`);
+        cannotOpen(`${href.trim()} names a file, but this text belongs to no chat's folder.`);
         return;
       }
       const link = resolveFileLink(href, folder, from);
       if (link.kind === "outside") {
-        say(`${link.path} is outside this chat's folder: links open only its own files.`);
+        cannotOpen(`${link.path} is outside this chat's folder: links open only its own files.`);
         return;
       }
       openFile(folder, link.path);

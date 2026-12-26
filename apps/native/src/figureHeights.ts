@@ -21,6 +21,10 @@ export interface FigureReport {
 const OPEN = "open:";
 /** The figures a height is kept of; the one drawn longest ago goes first. */
 const KEPT = 1_000;
+/** Taller than any figure is drawn. */
+const TALLEST = 5_000;
+/** The figures that were on the screen since the app began. */
+const seen = new Set<string>();
 const file = () => new File(Paths.document, "figure-heights.json");
 /** The heights figures had when they were drawn last, the newest last. Null until read. */
 let heights: Map<string, number> | null = null;
@@ -60,8 +64,12 @@ export function figureId(
   return closed ? `${figureKey(kind, body)}:${width}` : `${OPEN}${kind}`;
 }
 
-/** Hears a report: the height of a drawn figure is remembered. True when the view that shows `figure` goes by it. */
+/**
+ * Hears a report: the height of a drawn figure is remembered. True when the view that shows `figure` goes by it. A
+ * widget's own page can speak here as well, so what it says of a figure nobody saw, or of a height none has, is nothing.
+ */
 export function hearFigure(report: FigureReport, figure: string): boolean {
+  if (!seen.has(report.figure) || !(report.height >= 0 && report.height <= TALLEST)) return false;
   if (report.drawn && !report.figure.startsWith(OPEN)) remember(report.figure, report.height);
   // One not drawn yet knows less than what is remembered of it.
   return report.figure === figure && (report.drawn || !all().has(figure));
@@ -77,6 +85,7 @@ export function figureRoom(
   streaming: boolean,
   estimate: number,
 ): number {
+  seen.add(figure);
   if (told?.figure === figure) return told.height;
   const known = all().get(figure);
   if (known !== undefined) return known;

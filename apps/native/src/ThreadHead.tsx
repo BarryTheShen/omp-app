@@ -16,7 +16,7 @@ import {
   WorkThreadTag,
 } from "@omp-app/contracts";
 import { useState } from "react";
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Due } from "../../ui/src/panels/workbench/etas";
 import { chatName, hereOf } from "../../ui/src/panels/workbench/shares";
 import { threadEdits } from "../../ui/src/panels/workbench/threadEdits";
@@ -32,6 +32,7 @@ import {
 import { showSheet } from "./actionSheet";
 import { Icon } from "./chrome";
 import { useThreads } from "./inView";
+import { openOutside } from "./outside";
 import { ThreadChats, useSharedWith } from "./ThreadChats";
 import { colors } from "./theme";
 import type { ThreadToOpen } from "./threadLinks";
@@ -364,11 +365,7 @@ export function LinkLine({
     case "issue":
     case "url":
       return (
-        <Pressable
-          accessibilityRole="link"
-          onPress={() => void Linking.openURL(link.url)}
-          hitSlop={4}
-        >
+        <Pressable accessibilityRole="link" onPress={() => openOutside(link.url)} hitSlop={4}>
           <Text style={styles.link} numberOfLines={1}>
             {link.title ?? link.url}
           </Text>

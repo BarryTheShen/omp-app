@@ -14,6 +14,8 @@ function view() {
   let told: FigureReport | null = null;
   return {
     hears: (shown: string, report: FigureReport) => {
+      // It is on the screen before its page can speak.
+      figureRoom(shown, told, false, 240);
       if (hearFigure(report, shown)) told = report;
     },
     room: (shown: string, streaming = false) => figureRoom(shown, told, streaming, 240),
@@ -44,6 +46,17 @@ test("a figure scrolled in again has its true height at once, and keeps it while
   expect(figureId({ kind: "chart", key: "svg-1" } as never, 370)).not.toBe(
     figureId({ kind: "chart", key: "svg-1" } as never, 800),
   );
+});
+
+test("a widget's own page says nothing of a figure nobody saw, nor of a height none has", () => {
+  const widget = figure("widget");
+  const list = view();
+  list.room(widget);
+  list.hears(widget, { figure: figure("never shown"), height: 700, drawn: true });
+  for (const height of [1e6, -5, Number.NaN, Number.POSITIVE_INFINITY])
+    list.hears(widget, { figure: widget, height, drawn: true });
+  expect(list.room(widget)).toBe(240);
+  expect(view().room(figure("never shown"))).toBe(240);
 });
 
 test("a figure being written keeps its room as its source grows and as it ends", () => {
