@@ -447,8 +447,15 @@ export class AgentJobs {
       if (this.#job(id)?.state !== "working") return;
       const chat = await this.#deps.startChat(agent, job, thread);
       this.#set(id, { chat });
+      const now = this.#job(id);
       // Stopped, or its thread closed, while its chat started: the chat is stopped as it comes.
-      if (this.#job(id)?.state === "stopped" || closed()) await this.#deps.stop(chat);
+      if (now?.state === "stopped" || closed()) await this.#deps.stop(chat);
+      // What was added meanwhile (`add`) is not in the words it started with.
+      else if (now !== undefined && now.text !== job.text)
+        await this.#deps.tell(
+          chat,
+          `New in thread ${thread}. ${now.text.slice(job.text.length).trim()}`,
+        );
     };
     void begin()
       .catch((error: unknown) => {
@@ -456,7 +463,7 @@ export class AgentJobs {
         if (!(error instanceof JobMustWait))
           this.#deps.logger?.warn("agents.job_not_begun", { agent: agent.id, job: id, problem });
         const job = this.#job(id);
-        if (job?.state !== "working") return;
+        if (job?.state !== "working" || job.chat !== null) return;
         const tries = job.tries + (error instanceof JobMustWait ? 0 : 1);
         if (tries >= TRIES) this.#fail(id, `It could not begin: ${problem}`);
         else this.#set(id, { state: "waiting", startedAt: null, tries, problem });

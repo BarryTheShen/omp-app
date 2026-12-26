@@ -434,6 +434,23 @@ describe("a job whose chat has not started", () => {
     expect(world.chats.size).toBe(0);
   });
 
+  test("tells its chat of a comment that came while that chat started", async () => {
+    const agent = world.agent("issues");
+    const starting = Promise.withResolvers<void>();
+    world.starting = starting.promise;
+    const why = { kind: "issue", wake: "w", from: "kim/boards#3" } as const;
+    const once = "issue:kim/boards#3";
+    const job = await world.jobs.give(agent, { why, title: "Empty", text: "Look into it.", once });
+    await settle();
+    await world.jobs.add(agent.id, once, "Only on the phone.");
+    starting.resolve();
+    await settle();
+    expect(world.chats.get(`c-${job.id}`)?.told).toEqual([
+      `New in thread thread${job.id}. Only on the phone.`,
+    ]);
+    expect(world.states(agent)).toBe("working");
+  });
+
   test("closed while the chat starts, does not go on in that chat unheard", async () => {
     const agent = world.agent("issues");
     const starting = Promise.withResolvers<void>();
