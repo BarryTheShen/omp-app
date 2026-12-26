@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import type { Agent, AgentJob, AgentNote, WorkThreadEntry, WorkThreadId } from "@omp-app/contracts";
+import { goingOn, setIn, titled } from "../threads/words";
 import type { WorkCopy } from "./copies";
 import type { Aside } from "./stays";
 
@@ -48,7 +49,7 @@ function giver({ kind, from }: AgentJob["why"]): string {
     case "time":
       return from === null ? "a set time" : `its set time (${from})`;
     case "program":
-      return `the program "${from ?? "unnamed"}"`;
+      return `the program ${titled(from ?? "unnamed")}`;
     case "issue":
       return `a GitHub issue (${from ?? "unnamed"})`;
     case "chat":
@@ -127,7 +128,7 @@ export const notesText = (notes: readonly AgentNote[]): string =>
   notes
     .map(({ id, text, at, thread }) => {
       const day = new Date(at).toISOString().slice(0, 10);
-      return `- ${id} (${thread === null ? day : `${day}, thread ${thread}`}): ${text}`;
+      return `- ${id} (${thread === null ? day : `${day}, thread ${thread}`}): ${goingOn(text)}`;
     })
     .join("\n");
 
@@ -138,13 +139,13 @@ export const hasItGoOn = (entry: WorkThreadEntry): boolean =>
     entry.type === "answer" ||
     (entry.type === "state" && entry.state === "open"));
 
-/** What an entry adds to a job whose chat has not started, with whose it is: the person's words, or another chat's. */
+/** What an entry adds to a job whose chat has not started, set in under whose it is: the person's, or another chat's. */
 export function addedTo(entry: WorkThreadEntry): string[] {
-  if (isPersonsMessage(entry)) return [`The user added in the thread:\n\n${entry.text}`];
+  if (isPersonsMessage(entry)) return [`The user added in the thread:\n\n${setIn(entry.text)}`];
   if (entry.type !== "update" || entry.by.kind !== "chat") return [];
   const { title } = entry.by;
-  const chat = title === null ? "Another chat" : `The chat "${title}"`;
-  return [`${chat} added in the thread:\n\n${entry.text}`];
+  const chat = title === null ? "Another chat" : `The chat ${titled(title)}`;
+  return [`${chat} added in the thread:\n\n${setIn(entry.text)}`];
 }
 
 /** What a job is told of its own copy of the person's repository. */
@@ -164,8 +165,8 @@ export function jobWords(
   copy: WorkCopy | null,
 ): string {
   return [
-    `A job for you, ${agent.name}, from ${giver(job.why)}: "${job.title}". Its Workbench thread is ${thread}.`,
-    ...(job.text === "" ? [] : ["", job.text]),
+    `A job for you, ${agent.name}, from ${giver(job.why)}: ${titled(job.title)}. Its Workbench thread is ${thread}.`,
+    ...(job.text === "" ? [] : ["", setIn(job.text)]),
     ...added.flatMap((said) => ["", said]),
     ...(copy === null ? [] : ["", copyWords(copy)]),
     ...(notes.length === 0

@@ -563,7 +563,7 @@ describe("a thread one chat's agent opens for another", () => {
     expect(told[0]?.to).toBe(OTHER.threadId);
     expect(told[0]?.text).toStartWith('<app-notice source="chat-thread">');
     expect(told[0]?.text).toContain('opened for this chat by chat "omp-app" (chat-owner)');
-    expect(told[0]?.text).toContain("Did last night");
+    expect(told[0]?.text).toContain("\n\n  Did last night's backup run?\n\n");
   });
 
   test("the owner's updates, questions and close reach the opener; the opener's updates reach the owner", async () => {

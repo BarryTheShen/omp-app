@@ -28,7 +28,7 @@ import { type QuestionClocks, readAfter } from "./question-clocks";
 import type { QuestionTypes } from "./question-types";
 import { askerOf, type SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
-import { setIn, titled } from "./words";
+import { goingOn, setIn, titled } from "./words";
 
 /** The chat whose agent called: its id, its folder and its name now. */
 export interface ThreadCallingChat {
@@ -279,12 +279,12 @@ function entryLines(
       const said = skipped
         ? "skipped"
         : [...picked, ...(typed === undefined ? [] : [typed])].join("; ");
-      return `${head} answered ${entry.questionId} of ask ${entry.ask}:\n${setIn(
+      return `${head} answered ${goingOn(entry.questionId)} of ask ${entry.ask}:\n${setIn(
         `${said}${note === undefined ? "" : ` (note: ${note})`}`,
       )}`;
     }
     case "sent":
-      return `${head} sent the answers to ${entry.questionIds.join(", ")} of ask ${entry.ask}`;
+      return `${head} sent the answers to ${goingOn(entry.questionIds.join(", "))} of ask ${entry.ask}`;
     case "message":
       return `${head} wrote:\n${setIn(entry.text)}${images}`;
     case "link":
@@ -543,9 +543,9 @@ export async function answerThreadCall(
         withAppNotice(
           CHAT_THREAD_NOTICE_SOURCE,
           [
-            `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}:`,
+            `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}${first?.by.kind === "person" ? ". The user opened it with these words" : ""}:`,
             "",
-            first?.type === "created" ? cut(first.text) : summary.title,
+            setIn(first?.type === "created" ? cut(first.text) : summary.title),
             "",
             `${sharedRules(leads)} Read it whole before you begin (thread_read with its id: ${id}).`,
           ].join("\n"),
@@ -677,7 +677,7 @@ export async function answerThreadCall(
           [
             `Thread ${summary.id} ${titled(summary.title)} (${summary.kind}) was opened for this chat by ${namedChat(chat.threadId, chat.title)}:`,
             "",
-            opening.text,
+            setIn(opening.text),
             "",
             `It is this chat's thread: do the work, post updates and the result in it (thread_update), ask the user there if you need them (thread_ask), and close it when done (thread_state). It stands in the Workbench of ${namedChat(chat.threadId, chat.title)} too, which hears of each update, question and close.`,
           ].join("\n"),
@@ -835,7 +835,7 @@ export async function answerThreadCall(
         const steps = isShared(id) && entry.type === "update" ? entry.progress : undefined;
         const how = steps === undefined ? "" : ` (${steps.done} of ${steps.total} steps done)`;
         if (typeof text === "string" && text.trim() !== "")
-          await relayPost(id, "update", `it posted an update${how}:\n\n${cut(text)}`);
+          await relayPost(id, "update", `it posted an update${how}:\n\n${setIn(cut(text))}`);
         return withNeeds([`Posted ${entry.id} to thread ${id}.`, ...lines].join(" "), id);
       }
       case "thread_ask": {
@@ -926,10 +926,14 @@ export async function answerThreadCall(
             if (held !== undefined) {
               // What the person answered in the thread stands; it was only not sent yet.
               given.push(
-                `- ${question.id} of ask ${askId}: ${
+                `- ${goingOn(question.id)} of ask ${askId}: ${
                   held.skipped
                     ? "skipped"
-                    : [...held.picked, ...(held.typed === undefined ? [] : [held.typed])].join("; ")
+                    : goingOn(
+                        [...held.picked, ...(held.typed === undefined ? [] : [held.typed])].join(
+                          "; ",
+                        ),
+                      )
                 }`,
               );
               continue;
@@ -953,7 +957,7 @@ export async function answerThreadCall(
               },
               `:${askId}:${question.id}`,
             );
-            resolved.push(`${question.id} of ask ${askId}`);
+            resolved.push(`${goingOn(question.id)} of ask ${askId}`);
           }
           await post(
             id,
@@ -968,7 +972,7 @@ export async function answerThreadCall(
           await relayPost(
             id,
             `sent${askIds.at(-1)}`,
-            `it ${withdraw === true ? "withdrew" : "settled"} ${[...resolved, ...given.map((line) => line.slice(2))].join(", ")}: ${cut(text)}`,
+            `it ${withdraw === true ? "withdrew" : "settled"} ${[...resolved, ...given.map((line) => line.slice(2))].join(", ")}: ${goingOn(cut(text))}`,
           );
         return said(
           [

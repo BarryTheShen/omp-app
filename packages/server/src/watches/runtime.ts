@@ -12,6 +12,7 @@ import {
 import type { Logger } from "../logging/logger";
 import type { PortRegistration } from "../registry/ports";
 import type { WorkThreadStore } from "../threads/store";
+import { goingOn, titled } from "../threads/words";
 import { ChildRuns, type Runs, SystemdRuns } from "./runs";
 import { Watches, WatchRefused } from "./watches";
 import { watchLine } from "./words";
@@ -67,7 +68,7 @@ export function createWatchesRuntime(context: WatchesContext): WatchesRuntime {
       const by = { kind: "app" } as const;
       const { summary } = await threads.post(thread, { type: "update", text }, by, [], call);
       if (summary.owner === null || threads.taken(call)?.told === true) return;
-      const said = `In thread ${thread} ("${summary.title}"): ${text}`;
+      const said = `In thread ${thread} (${titled(summary.title)}): ${goingOn(text)}`;
       await context.tellChat(summary.owner, withAppNotice(WATCH_NOTICE_SOURCE, said));
       await threads.told(call);
     },
