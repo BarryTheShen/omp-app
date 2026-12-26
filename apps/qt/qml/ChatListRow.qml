@@ -22,7 +22,9 @@ Rectangle {
     /** The session's chat does not show (the dashboard lies over it): no row is the one in use. */
     property bool covered: false
     readonly property bool selected: !covered && item.id === session.chatId
-    readonly property var entries: ChatList.menuOf(item)
+    // By their words: made anew at each change of the row, an entry was gone under the press on it.
+    readonly property string offers: JSON.stringify(ChatList.menuOf(item))
+    readonly property var entries: JSON.parse(offers)
     property bool renaming: false
     /** A new title on its way to omp: shown already, muted until the list has it. */
     property string pending: ""
