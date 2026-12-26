@@ -11,6 +11,28 @@ appId: app.ompapp.native
           start: "1%,50%"
           end: "90%,50%"
           duration: 300
+      - waitForAnimationToEnd:
+          timeout: 3000
+# A slide or a table can itself be moved sideways, and may keep the swipe to itself: the pictures say so.
+- runFlow:
+    when:
+      visible:
+        id: "file-preview"
+    commands:
+      - takeScreenshot: "f11-kept-the-swipe-${FILE}"
+      - swipe:
+          start: "0%,60%"
+          end: "90%,60%"
+          duration: 800
+      - waitForAnimationToEnd:
+          timeout: 3000
+- runFlow:
+    when:
+      visible:
+        id: "file-preview"
+    commands:
+      - takeScreenshot: "f11-back-by-button-${FILE}"
+      - tapOn: "Chat"
 - extendedWaitUntil:
     visible: "${FILE}"
     timeout: 20000
