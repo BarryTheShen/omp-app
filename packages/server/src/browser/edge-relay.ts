@@ -111,6 +111,7 @@ const OMP_DISCOVERY: RelayDiscovery = {
 export class EdgeRelay implements RelayHost {
   readonly #port: number;
   readonly #logger: Logger | undefined;
+  readonly #isOwnPage: (url: string) => boolean;
   #own: RelayServer | null = null;
   readonly #discovery: RelayDiscovery;
   /** Takes the app's relay out of omp's discovery again; set while a carrier is joined. */
@@ -133,9 +134,12 @@ export class EdgeRelay implements RelayHost {
     readonly logger?: Logger;
     /** omp's own unless given (tests). */
     readonly discovery?: RelayDiscovery;
+    /** Whether an address is the app's own page, which no chat gets to in a browser of another computer. */
+    readonly isOwnPage?: (url: string) => boolean;
   }) {
     this.#port = options.port;
     this.#logger = options.logger;
+    this.#isOwnPage = options.isOwnPage ?? (() => false);
     this.#discovery = options.discovery ?? OMP_DISCOVERY;
   }
 
@@ -319,7 +323,7 @@ export class EdgeRelay implements RelayHost {
     if (this.#remote !== null && device !== null && this.#remote.device === device)
       this.#endRemote("replaced by a newer link");
     if (this.#remote !== null) return "Another computer's browser is joined already.";
-    const relay = new RemoteRelay(control, this.#logger);
+    const relay = new RemoteRelay(control, this.#isOwnPage, this.#logger);
     const remote = { relay, device, control, unpublish: null as (() => Promise<void>) | null };
     this.#remote = remote;
     this.#state = { ...this.#state, carried: true };

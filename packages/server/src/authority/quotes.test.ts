@@ -254,6 +254,18 @@ describe("a quote from a chat", () => {
     await expect(on.find({ chat: CHAT, words: "and the backups." })).rejects.toThrow();
   });
 
+  test("without a paired device what was said counts as it is, until one is paired", async () => {
+    const paired: (typeof phone)[] = [];
+    const on = await start({ paired, phoneBack: false });
+    const fresh = ThreadId.parse("provisional-1");
+    on.words.sent(fresh, "Tidy up my downloads folder", null);
+    await on.words.moved(fresh, CHAT);
+    const place = { chat: CHAT, words: "Tidy up my downloads" };
+    expect((await on.find(place)).quotes).toHaveLength(1);
+    paired.push(phone);
+    await expect(on.find(place)).rejects.toThrow("that the app can vouch for");
+  });
+
   test("a new chat's words follow it to its lasting id", async () => {
     const on = await start();
     const fresh = ThreadId.parse("provisional-1");
