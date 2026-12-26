@@ -45,8 +45,15 @@ const LAST_TEXT_MAX = 160;
 /** A change a thread cannot take, in words for the person or the agent who asked. */
 export class WorkThreadRefused extends Error {}
 
-/** A thread changed: its summary now, and the entry the change added, if it added one. */
-export type WorkThreadListener = (summary: WorkThreadSummary, entry?: WorkThreadEntry) => void;
+/**
+ * A thread changed: its summary now, and the entry the change added, if it added one; `quoted`: the user's words are put
+ * under it next (`authority/quotes.ts`).
+ */
+export type WorkThreadListener = (
+  summary: WorkThreadSummary,
+  entry?: WorkThreadEntry,
+  quoted?: boolean,
+) => void;
 
 export interface WorkThreadStoreOptions {
   readonly now?: () => number;
@@ -580,13 +587,14 @@ export class WorkThreadStore {
 
   /**
    * Opens a thread: its file, with the `created` entry as its first line; images sent with it, beside it. `call` opens one
-   * thread, however often it is asked.
+   * thread, however often it is asked. `quoted`: as in `post`.
    */
   open(
     args: OpenWorkThreadArgs,
     by: WorkThreadAuthor,
     uploads: readonly WorkThreadImageUpload[] = [],
     call?: string,
+    quoted = false,
   ): Promise<WorkThreadSummary> {
     return this.#serial(async () => {
       const known = call === undefined ? undefined : this.#calls.get(call);
@@ -608,7 +616,7 @@ export class WorkThreadStore {
       const kept = started(id, entry as WorkThreadEntry & { type: "created" });
       this.#threads.set(id, kept);
       if (call !== undefined) this.#calls.set(call, { thread: id, entry: entry.id, told: false });
-      this.#tell(kept.summary, entry);
+      this.#tell(kept.summary, entry, quoted);
       return kept.summary;
     });
   }
@@ -616,6 +624,7 @@ export class WorkThreadStore {
   /**
    * Adds an entry to a thread, once it is checked against the thread as it is; answers the entry as written. A message's
    * images are kept beside the thread first, named after the entry. `call` posts one entry, however often it is asked.
+   * `quoted`: the caller puts the user's words under it next.
    */
   post(
     id: WorkThreadId,
@@ -623,6 +632,7 @@ export class WorkThreadStore {
     by: WorkThreadAuthor,
     uploads: readonly WorkThreadImageUpload[] = [],
     call?: string,
+    quoted = false,
   ): Promise<{ readonly summary: WorkThreadSummary; readonly entry: WorkThreadEntry }> {
     return this.#serial(async () => {
       const kept = this.#threads.get(id);
@@ -648,7 +658,7 @@ export class WorkThreadStore {
       await appendWhole(this.#path(id), lineOf(entry, call));
       fold(kept, entry);
       if (call !== undefined) this.#calls.set(call, { thread: id, entry: entry.id, told: false });
-      this.#tell(kept.summary, entry);
+      this.#tell(kept.summary, entry, quoted);
       return { summary: kept.summary, entry };
     });
   }
@@ -758,8 +768,8 @@ export class WorkThreadStore {
     return run;
   }
 
-  #tell(summary: WorkThreadSummary, entry?: WorkThreadEntry): void {
-    for (const listener of [...this.#listeners]) listener(summary, entry);
+  #tell(summary: WorkThreadSummary, entry?: WorkThreadEntry, quoted = false): void {
+    for (const listener of [...this.#listeners]) listener(summary, entry, quoted);
   }
 
   /**

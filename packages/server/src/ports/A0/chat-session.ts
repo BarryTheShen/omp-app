@@ -1703,6 +1703,10 @@ export class ChatSessionPortRuntime {
     }
     if (markedFromPrompt && (result as { readonly resultFollows?: unknown }).resultFollows !== true)
       unmark();
+    if (MESSAGE_METHODS.has(method)) {
+      const { text } = params.value as ChatHostMethodMap["prompt"]["params"];
+      this.#context.said?.sent(entry.bootstrap.threadId, text, call.connectionId);
+    }
     // The opt-in lasts for one process: a replaced one is told again (`#reapply`).
     if (method === "set_ask_dialog") {
       entry.askDialogOptedIn = (
@@ -3494,6 +3498,7 @@ export class ChatSessionPortRuntime {
     this.#usageResume?.move(current, identity.threadId);
     this.#signInResume?.move(current, identity.threadId);
     this.#context.usageShares?.move(current, identity.threadId);
+    this.#context.said?.moved(current, identity.threadId);
     this.#publish(entry, {
       kind: "moved",
       threadId: identity.threadId,

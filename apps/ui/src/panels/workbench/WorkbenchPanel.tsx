@@ -17,6 +17,7 @@ import {
   type WorkThreadLink,
   type WorkThreadProgress,
   type WorkThreadQuestionTypes,
+  type WorkThreadQuote,
   type WorkThreadSortedKind,
   type WorkThreadState,
   type WorkThreadSummary,
@@ -94,6 +95,7 @@ import { AttachedFiles } from "../../vendor/collab-web/components/transcript/Tra
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
+import { EntryQuotes } from "./EntryQuotes";
 import { type Due, dueOf, useThreadEtas } from "./etas";
 import { GoesAhead } from "./GoesAhead";
 import { formBack, useKeptValue } from "./kept";
@@ -120,6 +122,7 @@ import {
   useQuestionTypes,
   waitsFor,
 } from "./questionTypes";
+import { standsAt } from "./quotes";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { chatName, hereOf, isOf, sharedWith, withWords } from "./shares";
 import { ThreadChats } from "./ThreadChats";
@@ -232,7 +235,12 @@ const onEnter =
 
 type View =
   | { readonly kind: "list" }
-  | { readonly kind: "thread"; readonly id: WorkThreadId }
+  | {
+      readonly kind: "thread";
+      readonly id: WorkThreadId;
+      /** The entry a quote's press opened it at; each press opens it there anew. */
+      readonly at?: { readonly entry: string; readonly pressed: number };
+    }
   | { readonly kind: "new" };
 
 /** Each chat's Workbench view, kept while the page is open. */
@@ -433,16 +441,23 @@ export function WorkbenchPanel({
       <ThreadView
         // Another thread opened from this one is a view of its own: in this one's it kept its scroll, not its own place,
         // and the entries of this one asked for their pictures under its id.
-        key={view.id}
+        key={`${view.id} ${view.at?.pressed ?? ""}`}
         client={client}
         id={view.id}
+        at={view.at?.entry}
         chat={chat}
         openChat={openChat}
         onBack={() => {
           backFrom.current = view.id;
           setView({ kind: "list" });
         }}
-        onOpenThread={(next) => setView({ kind: "thread", id: next })}
+        onOpenThread={(next, entry) =>
+          setView({
+            kind: "thread",
+            id: next,
+            ...(entry === undefined ? {} : { at: { entry, pressed: Date.now() } }),
+          })
+        }
         focusReply={justOpened === view.id}
       />
     );
@@ -1135,15 +1150,15 @@ export function ThreadView({
   readonly chat: ChatController | null;
   readonly openChat?: (target: ChatTarget) => void;
   readonly onBack: () => void;
-  /** Opens another thread in its place: a sub-thread from its parent, the parent from a sub-thread. */
-  readonly onOpenThread?: (id: WorkThreadId) => void;
+  /** Opens a thread in its place: a sub-thread from its parent, the parent from a sub-thread; a quote's, at its entry. */
+  readonly onOpenThread?: (id: WorkThreadId, entry?: string) => void;
   /** The list stands beside the thread on a wide page (the dashboard): Back shows only when it does not. */
   readonly listBeside?: boolean;
   /** Nobody opened it: the page shows it by itself, so being on screen does not make it read. */
   readonly glance?: boolean;
   /** You just opened it (the message box, New thread): its reply box takes the keys, so you can write on at once. */
   readonly focusReply?: boolean;
-  /** The entry it was opened for (a question picked elsewhere): it opens there. */
+  /** The entry it was opened for (a question picked elsewhere, a quote pressed): it opens there. */
   readonly at?: string | undefined;
 }): ReactNode {
   // Opened while on its way to the server, it goes on under the id it got there.
@@ -1203,8 +1218,9 @@ export function ThreadView({
     if (opens.current === undefined) {
       const left = PLACES.get(id);
       const at = opensAt(timed, asks, seenAt);
-      if (asked !== undefined && timed.some((entry) => entry.id === asked))
-        opens.current = { entry: asked };
+      const wanted = asked === undefined ? undefined : standsAt(entries, asked);
+      if (wanted !== undefined && timed.some((entry) => entry.id === wanted))
+        opens.current = { entry: wanted };
       else if (opensWhereLeft(timed, seenAt, left)) opens.current = left;
       else opens.current = at === null ? null : { entry: at.id };
     }
@@ -1214,6 +1230,12 @@ export function ThreadView({
   const chatOpens = useRef(openChat);
   chatOpens.current = openChat;
   const openChatNow = useCallback((target: ChatTarget) => chatOpens.current?.(target), []);
+  const threadOpens = useRef(onOpenThread);
+  threadOpens.current = onOpenThread;
+  const openThreadNow = useCallback(
+    (thread: WorkThreadId, entry?: string) => threadOpens.current?.(thread, entry),
+    [],
+  );
   const { above, below } = useUndrawn(timeline, timed.length, () => {
     const at = opening();
     return at === null ? timed.length : timed.findIndex((entry) => entry.id === at.entry);
@@ -1623,6 +1645,8 @@ export function ThreadView({
                 thread={id}
                 entry={entry}
                 ask={entry.type === "question" ? asks.get(entry.id) : undefined}
+                quotes={read?.quotes?.[entry.id]}
+                openThread={onOpenThread === undefined ? undefined : openThreadNow}
                 openChat={openChat === undefined ? undefined : openChatNow}
                 here={here}
                 filesIn={chatId}
@@ -1739,6 +1763,8 @@ const TimelineEntry = memo(function TimelineEntry({
   thread,
   entry,
   ask,
+  quotes,
+  openThread,
   openChat,
   here,
   filesIn,
@@ -1748,6 +1774,9 @@ const TimelineEntry = memo(function TimelineEntry({
   readonly thread: WorkThreadId;
   readonly entry: WorkThreadEntry;
   readonly ask: AskState | undefined;
+  /** Your own words that a chat put under it. */
+  readonly quotes: readonly WorkThreadQuote[] | undefined;
+  readonly openThread: ((id: WorkThreadId, entry?: string) => void) | undefined;
   readonly openChat: ((target: ChatTarget) => void) | undefined;
   /** The chat whose entries say "This chat"; the others go by their names. */
   readonly here: ThreadId | null;
@@ -1784,6 +1813,9 @@ const TimelineEntry = memo(function TimelineEntry({
       <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>
         <EntryBody client={client} thread={thread} entry={entry} ask={ask} filesIn={filesIn} />
       </div>
+      {quotes !== undefined && (
+        <EntryQuotes quotes={quotes} openThread={openThread} openChat={openChat} />
+      )}
     </li>
   );
 });

@@ -30,6 +30,7 @@ describe("pairing by a paired device's answer", () => {
     expect(desk.waiting()).toEqual([]);
     const allowed = {
       status: "allowed" as const,
+      by: null,
       name: "iPhone · Home Screen app",
       kind: "home-screen-app" as const,
       framing: {},
@@ -147,6 +148,7 @@ describe("pairing by a paired device's answer", () => {
     desk.allow(unnamed?.id ?? "");
     expect(desk.claim(unknown.requestId)).toEqual({
       status: "allowed",
+      by: null,
       name: "Unnamed",
       kind: "browser",
       framing: { framed: true },
@@ -161,7 +163,7 @@ describe("pairing with a one-time code", () => {
     const { code } = desk.newCode();
     expect(code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
     const typed = `${code.slice(0, 4).toLowerCase()}-${code.slice(4)}`;
-    expect(desk.enterCode(typed)).toEqual({ status: "ok" });
+    expect(desk.enterCode(typed)).toEqual({ status: "ok", by: null });
     expect(desk.enterCode(code)).toEqual({ status: "expired" });
   });
 
@@ -174,7 +176,7 @@ describe("pairing with a one-time code", () => {
     }
     expect(desk.enterCode(code)).toEqual({ status: "expired" });
     // They were one address's tries: it is still good for the device it was made for.
-    expect(desk.enterCode(code, true, "2.2.2.2")).toEqual({ status: "ok" });
+    expect(desk.enterCode(code, true, "2.2.2.2")).toEqual({ status: "ok", by: null });
   });
 
   test("a code ends after 10 minutes, and a new one replaces the one before", () => {

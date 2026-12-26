@@ -45,6 +45,7 @@ interface Ask {
   readonly requestedAt: number;
   readonly expiresAt: number;
   state: "waiting" | "allowed" | "denied";
+  allowedBy: string | null;
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
@@ -53,6 +54,7 @@ export type AskOrigin = Pick<AskedFrom, "place" | "machine">;
 
 interface OneTimeCode {
   readonly code: string;
+  readonly by: string | null;
   readonly expiresAt: number;
   /** The wrong entries so far, by address. */
   readonly wrong: Map<string, number>;
@@ -66,12 +68,15 @@ export type ClaimResult =
       readonly name: string;
       readonly kind: DeviceKind;
       readonly framing: Framing;
+      /** The device it was allowed on; null for the server's own page. */
+      readonly by: string | null;
     }
   | { readonly status: "denied" }
   | { readonly status: "expired" };
 
 export type CodeResult =
-  | { readonly status: "ok" }
+  /** `by`: the device the code was made on; null for the server's own page, or a command there. */
+  | { readonly status: "ok"; readonly by: string | null }
   | { readonly status: "wrong"; readonly triesLeft: number }
   | { readonly status: "expired" };
 
@@ -146,6 +151,7 @@ export class PairingDesk {
       requestedAt: now,
       expiresAt: now + PAIRING_REQUEST_MS,
       state: "waiting",
+      allowedBy: null,
       timer: undefined,
     };
     // A request that ends unanswered leaves the paired devices' lists by itself.
@@ -171,7 +177,13 @@ export class PairingDesk {
     if (ask === undefined) return { status: "expired" };
     if (ask.state === "waiting") return { status: "waiting" };
     if (ask.state === "allowed")
-      return { status: "allowed", name: ask.name, kind: ask.kind, framing: ask.framing };
+      return {
+        status: "allowed",
+        name: ask.name,
+        kind: ask.kind,
+        framing: ask.framing,
+        by: ask.allowedBy,
+      };
     this.#end(ask);
     return { status: "denied" };
   }
@@ -194,14 +206,14 @@ export class PairingDesk {
     return this.#given.has(key);
   }
 
-  /** A paired device allows a request; false when it has ended or was answered. */
-  allow(id: string): boolean {
-    return this.#answer(id, "allowed");
+  /** The device `by` allows a request (null: the server's own page); false when it has ended or was answered. */
+  allow(id: string, by: string | null = null): boolean {
+    return this.#answer(id, "allowed", by);
   }
 
   /** A paired device turns a request down; false when it has ended or was answered. */
   deny(id: string): boolean {
-    return this.#answer(id, "denied");
+    return this.#answer(id, "denied", null);
   }
 
   /** The requests waiting for an answer, oldest first. */
@@ -233,11 +245,12 @@ export class PairingDesk {
     });
   }
 
-  /** A new one-time code; the one made before stops working. */
-  newCode(): { readonly code: string; readonly expiresAt: number } {
+  /** A new one-time code, made on the device `by` (null: the server's own page, or a command there); the one before ends. */
+  newCode(by: string | null = null): { readonly code: string; readonly expiresAt: number } {
     const code = Array.from(this.#randomBytes(8), (byte) => CODE_LETTERS[byte & 31]).join("");
     this.#code = {
       code,
+      by,
       expiresAt: this.#now() + PAIRING_CODE_MS,
       wrong: new Map(),
       wrongInAll: 0,
@@ -268,7 +281,7 @@ export class PairingDesk {
     if (wrong >= PAIRING_CODE_TRIES) return { status: "expired" };
     if (constantTimeEqual(normalizePairingCode(typed), current.code)) {
       if (spend) this.#code = undefined;
-      return { status: "ok" };
+      return { status: "ok", by: current.by };
     }
     current.wrong.set(from, wrong + 1);
     current.wrongInAll += 1;
@@ -287,11 +300,12 @@ export class PairingDesk {
     for (const ask of [...this.#asks.values()]) this.#end(ask, false);
   }
 
-  #answer(id: string, state: "allowed" | "denied"): boolean {
+  #answer(id: string, state: "allowed" | "denied", by: string | null): boolean {
     this.#prune();
     const ask = this.#asks.get(id);
     if (ask === undefined || ask.state !== "waiting") return false;
     ask.state = state;
+    ask.allowedBy = by;
     if (state === "denied") {
       const denied = [...(this.#denied.get(ask.from) ?? []), this.#now()];
       this.#denied.set(ask.from, denied);

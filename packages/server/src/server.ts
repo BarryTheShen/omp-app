@@ -548,7 +548,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     ...(devices === undefined
       ? {}
       : {
-          deviceForKey: (key: string) => devices.store.deviceForKey(key)?.id,
+          deviceForKey: (key: string) => {
+            const id = devices.store.deviceForKey(key)?.id;
+            if (id !== undefined) devices.seal.signedIn(id, key);
+            return id;
+          },
           lendsBrowser: (id: string) =>
             devices.store.list().find((device) => device.id === id)?.kind === "browser-relay",
         }),

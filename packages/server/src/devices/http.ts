@@ -89,7 +89,7 @@ export async function pairingRoute(
   options: PairingRouteOptions,
 ): Promise<Response | undefined> {
   if (!url.pathname.startsWith("/pair/")) return undefined;
-  const { store, desk, shown } = options.pairing;
+  const { store, desk, shown, seal } = options.pairing;
   /** The device made for a request or a code (`given`): one for each, however often its answer is asked for. */
   const pair = async (
     given: string,
@@ -97,10 +97,12 @@ export async function pairingRoute(
     kind: PairingAsk["kind"],
     via: string,
     framing: Framing,
+    by: string | null,
   ): Promise<{ deviceId: string; cookie: string; key: string } | Response> => {
     try {
       const { device, key } = await desk.given(given, async () => {
         const made = await store.add(name, kind, framing);
+        await seal.paired(made.device.id, made.key, by);
         options.logger?.info("device.paired", { via, kind, device: made.device.id.slice(0, 8) });
         return made;
       });
@@ -159,9 +161,9 @@ export async function pairingRoute(
         const scanned = shown.claim(claim.requestId, claim.scanner);
         const result = scanned ?? desk.claim(claim.requestId);
         if (result.status !== "allowed") return json(200, result satisfies PairingClaimed);
-        const { name, kind, framing } = result;
+        const { name, kind, framing, by } = result;
         const via = scanned === undefined ? "allow" : "scan";
-        const paired = await pair(claim.requestId, name, kind, via, framing);
+        const paired = await pair(claim.requestId, name, kind, via, framing, by);
         if (paired instanceof Response) return paired;
         // A panel in another app's frame gets its key to hand to that app (`keep: "host"`).
         const kept = claim.keep === "host" ? { key: paired.key } : {};
@@ -175,14 +177,14 @@ export async function pairingRoute(
       if (entry instanceof Response) return entry;
       const given = `${entry.entryId ?? crypto.randomUUID()} ${normalizePairingCode(entry.code)}`;
       const result: CodeResult = desk.has(given)
-        ? { status: "ok" }
+        ? { status: "ok", by: null }
         : desk.enterCode(entry.code, true, callerOf(request));
       if (result.status === "wrong") {
         options.logger?.warn("device.pairing_code_wrong", { tries_left: result.triesLeft });
         return json(200, result satisfies PairingCodeEntered);
       }
       if (result.status === "expired") return json(200, result satisfies PairingCodeEntered);
-      const paired = await pair(given, entry.name, entry.kind, "code", framingOf(entry));
+      const paired = await pair(given, entry.name, entry.kind, "code", framingOf(entry), result.by);
       if (paired instanceof Response) return paired;
       const kept = entry.keep === "host" ? { key: paired.key } : {};
       return json(

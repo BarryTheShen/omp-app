@@ -164,7 +164,8 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `tasks.json` | The queue of messages for chats (the Tasks list): scheduled messages and notices from programs, each sent when its chat is free. |
 | `agents/` | The agents: each one's folder with its settings, its notes, what its jobs used and its own home folder (`<id>/`); their jobs (`jobs.json`) and what last woke them. |
 | `watches.json`, `watches/` | The programs `omp-app watch` keeps running, and what each wrote and how it ended last. |
-| `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`; `shared.json`, the chats each shared thread is shared with; and `briefing.json`, the day's briefing the server writes at 09:00. |
+| `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`; `shared.json`, the chats each shared thread is shared with; `quotes.json`, where your own words stand that chats quoted; and `briefing.json`, the day's briefing the server writes at 09:00. |
+| `said/`, `seal/` | What you wrote in each chat (`said/<chat>.jsonl`, up to 5 MB a chat, deleted with it), and the seal that tells what you wrote from what a program put into these files ([Whose words count as yours](devices.md#whose-words-count-as-yours)). |
 | `shares-settings.json` | Whether services that chats start are shared by themselves (Settings → App → Sharing, "Share services that chats start"); on when the file is absent. |
 | `shares.json` | The pages and services you share, so they open again at the same address after an update of the server; the devices signed in to them only as hashes. |
 | `ui-files/` | The files of the web app's earlier builds, for pages still open on one; a build last served three days ago goes. |

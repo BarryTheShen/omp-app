@@ -3,6 +3,7 @@ import {
   type DeviceList,
   type DeviceOverview,
   DevicesPort,
+  type DevicesVouched,
   type PairingCode,
   type ShownCode,
   type ShownCodeState,
@@ -33,11 +34,15 @@ const notFound = (message: string): AppFailure =>
  * `changed`.
  */
 export function createDevicesPortRegistration(context: DevicesPortContext): PortRegistration {
-  const { store, desk, connections } = context.pairing;
+  const { store, desk, connections, seal } = context.pairing;
   const list = (): DeviceList => ({ devices: store.list(), requests: desk.waiting() });
   const overview = (call: PortHandlerContext): DeviceOverview => ({
     ...list(),
     thisDeviceId: connections.deviceOf(call.connectionId),
+  });
+  const vouched = (): DevicesVouched => ({
+    mark: seal.mark,
+    devices: store.list().flatMap(({ id }) => (seal.knows(id) ? [id] : [])),
   });
   const changed = streamKey(DevicesPort.name, "changed");
   const publish = () => context.publish(changed, list());
@@ -63,7 +68,8 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
       },
       allow: (args: unknown, call: PortHandlerContext) => {
         const { requestId } = args as { requestId: string };
-        if (!desk.allow(requestId)) throw notFound("That request has ended.");
+        if (!desk.allow(requestId, connections.deviceOf(call.connectionId)))
+          throw notFound("That request has ended.");
         return overview(call);
       },
       askedFrom: () => ({ requests: desk.askedFrom() }),
@@ -79,20 +85,35 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
       },
       shownCode: (args: unknown): ShownCodeState =>
         context.pairing.shown.state((args as { id: string }).id),
-      answerCode: (args: unknown): ShownCodeState => {
+      answerCode: (args: unknown, call: PortHandlerContext): ShownCodeState => {
         const { id, requestId, allow } = args as {
           id: string;
           requestId: string;
           allow: boolean;
         };
-        return context.pairing.shown.answer(id, requestId, allow);
+        const by = connections.deviceOf(call.connectionId);
+        return context.pairing.shown.answer(id, requestId, allow, by);
       },
       hideCode: (args: unknown) => {
         context.pairing.shown.hide((args as { id: string }).id);
         return {};
       },
-      newCode: (): PairingCode => {
-        const made = desk.newCode();
+      vouched,
+      vouchFor: async (args: unknown, call: PortHandlerContext) => {
+        const { deviceId } = args as { deviceId: string };
+        if (!seal.counts(connections.deviceOf(call.connectionId)))
+          throw new AppFailure({
+            code: "permission",
+            message: "Say it on a device whose words count already.",
+            retryable: false,
+          });
+        if (!(await seal.letIn(deviceId)))
+          throw notFound("Open the app on that device once, then say it again here.");
+        context.logger?.info("device.vouched", { device: deviceId.slice(0, 8) });
+        return vouched();
+      },
+      newCode: (_args: unknown, call: PortHandlerContext): PairingCode => {
+        const made = desk.newCode(connections.deviceOf(call.connectionId));
         return {
           code: made.code,
           expiresAt: new Date(made.expiresAt).toISOString(),

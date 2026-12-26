@@ -190,4 +190,9 @@ export interface A0PortContext {
   ) => Promise<void>;
   /** Whether a chat is an agent's; absent: none is. */
   readonly isAgentsChat?: (threadId: ThreadId) => boolean;
+  /** Hears what the user writes in chats, and over which connection it came (`authority/said.ts`). */
+  readonly said?: {
+    readonly sent: (threadId: ThreadId, text: string, connectionId: string) => void;
+    readonly moved: (from: ThreadId, to: ThreadId) => void;
+  };
 }
