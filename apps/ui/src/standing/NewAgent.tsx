@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { newAgentLacks } from "./forms";
+import { useTyped } from "./typed";
 import { makeAgent } from "./useAgents";
 import { Field } from "./Wakes";
 
@@ -69,8 +70,8 @@ function Form({
   readonly onCancel: () => void;
 }): ReactNode {
   const ids = useId();
-  const [name, setName] = useState("");
-  const [brief, setBrief] = useState("");
+  const [typed, setTyped] = useTyped<{ readonly name: string; readonly brief: string }>("new");
+  const { name, brief } = typed ?? { name: "", brief: "" };
   const [problem, setProblem] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   const make = async (): Promise<void> => {
@@ -79,7 +80,9 @@ function Form({
     if (lacks !== null) return;
     setMaking(true);
     try {
-      onMade(await makeAgent(client, name, brief, taken));
+      const made = await makeAgent(client, name, brief, taken);
+      setTyped(null);
+      onMade(made);
     } catch (failure) {
       setProblem(failure instanceof Error ? failure.message : String(failure));
       setMaking(false);
@@ -100,7 +103,7 @@ function Form({
           maxLength={AGENT_NAME_MAX}
           placeholder="Issue keeper"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => setTyped({ name: event.target.value, brief })}
         />
       </Field>
       <Field
@@ -113,7 +116,7 @@ function Form({
           rows={6}
           maxLength={AGENT_BRIEF_MAX}
           value={brief}
-          onChange={(event) => setBrief(event.target.value)}
+          onChange={(event) => setTyped({ name, brief: event.target.value })}
         />
       </Field>
       {problem !== null && (
@@ -122,7 +125,14 @@ function Form({
         </p>
       )}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            setTyped(null);
+            onCancel();
+          }}
+        >
           Cancel
         </Button>
         <Button type="submit" disabled={making}>

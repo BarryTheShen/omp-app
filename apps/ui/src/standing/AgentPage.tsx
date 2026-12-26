@@ -41,6 +41,7 @@ import { fmtCost } from "../vendor/collab-web/lib/format";
 import { Mark } from "./AgentRows";
 import { deleteWords } from "./forms";
 import { Limits, MayUse } from "./MayUse";
+import { useTyped } from "./typed";
 import { type AgentPageState, useAgentPage } from "./useAgents";
 import { Field, Wakes } from "./Wakes";
 import { isOpen, jobOf, jobsInOrder, noteWords, rowLine, stateWords, whyWords } from "./words";
@@ -112,7 +113,7 @@ export function AgentPageBody({
             </Card>
             <Card>
               <Section title="What it does" hint="Every job starts with this.">
-                <Brief text={agent.brief} state={state} />
+                <Brief id={agent.id} text={agent.brief} state={state} />
               </Section>
               <Section
                 title="Notes"
@@ -177,8 +178,8 @@ function Head({
   const now = useMinute();
   const ids = useId();
   const deleting = deleteWords(agent.name);
-  const [naming, setNaming] = useState<{ readonly name: string; readonly about: string } | null>(
-    null,
+  const [naming, setNaming] = useTyped<{ readonly name: string; readonly about: string }>(
+    `name:${agent.id}`,
   );
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -533,14 +534,16 @@ function JobMark({ job }: { readonly job: AgentJob }): ReactNode {
 
 /** The job description, changed where it stands. */
 function Brief({
+  id,
   text,
   state,
 }: {
+  readonly id: AgentId;
   readonly text: string;
   readonly state: AgentPageState;
 }): ReactNode {
   /** What is typed; null: it is not being changed. */
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useTyped<string>(`brief:${id}`);
   const [problem, setProblem] = useState<string | null>(null);
   if (typed === null)
     return (

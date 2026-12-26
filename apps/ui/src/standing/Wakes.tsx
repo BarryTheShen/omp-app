@@ -40,6 +40,7 @@ import {
   wakeTyped,
   withWake,
 } from "./forms";
+import { useTyped } from "./typed";
 import { clockWords, WEEK, wakeWords, zoneHere } from "./words";
 
 const ICONS: Readonly<Record<AgentWakeKind, LucideIcon>> = {
@@ -64,9 +65,13 @@ export function Wakes({
   readonly change: (on: string, how: (wakes: Agent["wakes"]) => Agent["wakes"]) => Promise<void>;
 }): ReactNode {
   /** The form that is open: a new one of this kind, or the one with this id. */
-  const [form, setForm] = useState<{ readonly kind: AgentWakeKind; readonly id?: string } | null>(
-    null,
-  );
+  const [open, setForm] = useTyped<{
+    readonly kind: AgentWakeKind;
+    readonly id?: string;
+    readonly typed: WakeTyped;
+  }>(`wake:${agent.id}`);
+  // Taken away meanwhile, on another device: its form goes with it.
+  const form = open?.id === undefined || agent.wakes.some(({ id }) => id === open.id) ? open : null;
   const [problem, setProblem] = useState<string | null>(null);
   const act = (on: string, how: (wakes: Agent["wakes"]) => Agent["wakes"]): Promise<void> => {
     setProblem(null);
@@ -74,11 +79,13 @@ export function Wakes({
       setProblem(failure instanceof Error ? failure.message : String(failure));
     });
   };
-  const formOf = (kind: AgentWakeKind, wake?: AgentWake): ReactNode => (
+  const formOf = (now: NonNullable<typeof form>, wake?: AgentWake): ReactNode => (
     <WakeForm
       agent={agent}
-      kind={kind}
+      kind={now.kind}
       {...(wake === undefined ? {} : { wake })}
+      typed={now.typed}
+      onType={(typed) => setForm({ ...now, typed })}
       onCancel={() => setForm(null)}
       onSave={async (next) => {
         await change(`wake:${next.id}`, (wakes) => withWake(wakes, next));
@@ -94,7 +101,7 @@ export function Wakes({
       {agent.wakes.length > 0 && (
         <ul aria-label="What wakes it" className="flex flex-col gap-2">
           {agent.wakes.map((wake) => {
-            if (form?.id === wake.id) return <li key={wake.id}>{formOf(wake.kind, wake)}</li>;
+            if (form?.id === wake.id) return <li key={wake.id}>{formOf(form, wake)}</li>;
             const Icon = ICONS[wake.kind];
             const words = wakeWords(wake);
             const failing = problems[wake.id];
@@ -131,7 +138,9 @@ export function Wakes({
                     size="icon-sm"
                     className="text-t3 hover:text-t1 max-sm:size-11 tablet:size-11"
                     aria-label={`Change: ${words}`}
-                    onClick={() => setForm({ kind: wake.kind, id: wake.id })}
+                    onClick={() =>
+                      setForm({ kind: wake.kind, id: wake.id, typed: wakeTyped(wake) })
+                    }
                   >
                     <Pencil />
                   </Button>
@@ -154,7 +163,7 @@ export function Wakes({
           })}
         </ul>
       )}
-      {form !== null && form.id === undefined && formOf(form.kind)}
+      {form !== null && form.id === undefined && formOf(form)}
       {form === null && agent.wakes.length < AGENT_WAKES_MAX && (
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -167,7 +176,7 @@ export function Wakes({
             {kindsToAdd(agent.wakes).map(({ kind, label }) => {
               const Icon = ICONS[kind];
               return (
-                <DropdownMenuItem key={kind} onClick={() => setForm({ kind })}>
+                <DropdownMenuItem key={kind} onClick={() => setForm({ kind, typed: wakeTyped() })}>
                   <Icon />
                   {label}
                 </DropdownMenuItem>
@@ -190,20 +199,23 @@ function WakeForm({
   agent,
   kind,
   wake,
+  typed,
+  onType,
   onSave,
   onCancel,
 }: {
   readonly agent: Agent;
   readonly kind: AgentWakeKind;
   readonly wake?: AgentWake;
+  readonly typed: WakeTyped;
+  readonly onType: (typed: WakeTyped) => void;
   readonly onSave: (wake: AgentWake) => Promise<void>;
   readonly onCancel: () => void;
 }): ReactNode {
   const ids = useId();
   const phone = usePhone();
   const zone = wake?.kind === "time" ? wake.zone : zoneHere();
-  const [typed, setTyped] = useState(() => wakeTyped(wake));
-  const type = (part: Partial<WakeTyped>): void => setTyped((was) => ({ ...was, ...part }));
+  const type = (part: Partial<WakeTyped>): void => onType({ ...typed, ...part });
   const { days, at } = typed;
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
