@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { previewDocument } from "./htmlPreview";
+import { previewDocument } from "./previewDocument";
 
 describe("the HTML preview's document", () => {
   test("a page's doctype stays first, so it keeps its rendering mode; the base comes right after it", () => {
