@@ -27,7 +27,7 @@ import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contrac
 import serverPackage from "../package.json";
 import { ChatBook } from "../src/agents/chat-book";
 import { AgentsFence } from "../src/agents/fence";
-import { heldBack } from "../src/agents/held-back";
+import { heldBack, lastGood } from "../src/agents/held-back";
 import { AGENT_CPU_WEIGHT, AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
 import { createAgentsRuntime } from "../src/agents/runtime";
@@ -606,7 +606,7 @@ export async function createCompositionServer(
   const usageShares = await UsageShares.open(join(appDataDir, "usage-shares.json"), { logger });
   let limits: UsageLimitsResult | undefined;
   usageLimitStore.subscribe((result) => {
-    limits = result;
+    limits = lastGood(limits, result);
     usageReadings.add(result);
     usageShares.onReading(result);
   });
@@ -1344,6 +1344,7 @@ export async function createCompositionServer(
       heldBack(
         limits ?? (await usageLimitStore.read()),
         agent.model?.split("/")[0] ?? (await defaultProvider()),
+        Date.now(),
       ),
     open: () => noWall,
     github: askWithGh(),
