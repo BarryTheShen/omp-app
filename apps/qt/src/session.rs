@@ -158,6 +158,9 @@ pub mod qobject {
         /// What each question that waits in a thread needs of the person (`question-types` of the status hub, JSON: `{thread:
         /// {"ask/question": "decide" | "tell" | "do"}}`); empty on a server that does not sort them (`host.question-types`).
         #[qproperty(QString, question_types, cxx_name = "questionTypes")]
+        /// The questions that go ahead by themselves (`question-clocks` of the status hub, JSON: `{thread: {"ask/question":
+        /// {at, pick, undo}}}`); `{}` or empty for none.
+        #[qproperty(QString, question_clocks, cxx_name = "questionClocks")]
         /// The agents, each with its open jobs (`agents` of the status hub, `AgentsResult`); `null` on a server that has none
         /// (`host.agents`), empty until it has said.
         #[qproperty(QString, agents)]
@@ -2079,6 +2082,8 @@ struct WorkbenchData {
     shares: Value,
     /// What the questions that wait need of the person (`threads::question_types`); null on a server that does not say.
     types: Value,
+    /// Those that go ahead by themselves (`threads::question_clocks`).
+    clocks: Value,
     open: [OpenThread; PLACES.len()],
     /// Every thread is read, not the start list (`needAllThreads`).
     all: bool,
@@ -2461,6 +2466,14 @@ fn take_types(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, 
         changes.push(Change::Threads(list));
     }
     apply(qt, generation, mine, changes);
+}
+
+/// Takes the questions that go ahead by themselves as the server has them now.
+fn take_clocks(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, section: &Value) {
+    let clocks = threads::question_clocks(section);
+    shared.last_shown().keep(CLOCKS_SHOWN, &clocks);
+    shared.workbench.lock().unwrap().clocks = clocks;
+    apply(qt, generation, mine, vec![clocks_now(shared)]);
 }
 
 /// What the model menu is made from: omp's models and recent ones, the stars and hidden models, the search.
@@ -3589,6 +3602,7 @@ pub struct SessionRust {
     sign_in_ends: QString,
     thread_shares: QString,
     question_types: QString,
+    question_clocks: QString,
     agents: QString,
     presses: QString,
     threads_waiting: i32,
@@ -3837,6 +3851,7 @@ enum Change {
     SignInEnds(String),
     ThreadShares(String),
     QuestionTypes(String),
+    QuestionClocks(String),
     /// The agents (`AgentsResult`); null: the server has none.
     Agents(Value),
     Thread(Place, String),
@@ -3945,6 +3960,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::SignInEnds(ends) => session.as_mut().set_sign_in_ends(QString::from(ends.as_str())),
                 Change::ThreadShares(shares) => session.as_mut().set_thread_shares(QString::from(shares.as_str())),
                 Change::QuestionTypes(types) => session.as_mut().set_question_types(QString::from(types.as_str())),
+                Change::QuestionClocks(clocks) => session.as_mut().set_question_clocks(QString::from(clocks.as_str())),
                 Change::Agents(agents) => {
                     session.as_mut().set_agents(QString::from(agents.to_string().as_str()));
                     session.as_mut().agents_are(&agents);
@@ -8720,6 +8736,10 @@ impl qobject::Session {
             self.as_mut().set_question_types(QString::from(types.to_string().as_str()));
             shared.workbench.lock().unwrap().types = types;
         }
+        if let Some(clocks) = last.value(CLOCKS_SHOWN).filter(|_| self.question_clocks().is_empty()) {
+            self.as_mut().set_question_clocks(QString::from(clocks.to_string().as_str()));
+            shared.workbench.lock().unwrap().clocks = clocks;
+        }
         if shared.log_only.load(Ordering::SeqCst) {
             return;
         }
@@ -9549,11 +9569,12 @@ impl qobject::Session {
             runtime().spawn(async move {
                 let sending = async {
                     let summary = ask(&shared, threads::PORT, &method, args.clone()).await.map_err(|error| error.to_string())?;
-                    // The server's word on these comes on its own (`thread-shares`, `question-types`), maybe later than its
-                    // answer.
+                    // The server's word on these comes on its own (`thread-shares`, `question-types`,
+                    // `question-clocks`), maybe later than its answer.
                     match method.as_str() {
                         "share" => threads::share(&mut shared.workbench.lock().unwrap().shares, &args),
                         "setQuestionType" => threads::set_type(&mut shared.workbench.lock().unwrap().types, &args),
+                        "stopQuestionClock" => threads::stop_clock(&mut shared.workbench.lock().unwrap().clocks, &args),
                         _ => {}
                     }
                     if let Some(connection) = shared.connection() {
@@ -9738,6 +9759,7 @@ const MACHINES_SHOWN: &str = "computers";
 const THREADS_SHOWN: &str = "threads";
 const SHARES_SHOWN: &str = "thread shares";
 const TYPES_SHOWN: &str = "question types";
+const CLOCKS_SHOWN: &str = "question clocks";
 const AGENTS_SHOWN: &str = "agents";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
@@ -10513,6 +10535,9 @@ const THREAD_SHARES: &str = "thread-shares";
 /// What the questions that wait need of the person (`WORK_THREAD_QUESTION_TYPES_SECTION`).
 const QUESTION_TYPES: &str = "question-types";
 const SORTS: &str = "host.question-types";
+
+/// The questions that go ahead by themselves (`WORK_THREAD_QUESTION_CLOCKS_SECTION`).
+const QUESTION_CLOCKS: &str = "question-clocks";
 /// And when the providers' sign-ins end (`SIGN_INS_SECTION`).
 const SIGN_INS: &str = "sign-ins";
 
@@ -11109,6 +11134,7 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
         shared.workbench.lock().unwrap().shares = Value::Null;
         apply(&qt, &generation, mine, vec![Change::ThreadShares(String::new()), Change::SignInEnds(String::new())]);
         take_types(&qt, &shared, &generation, mine, &Value::Null);
+        take_clocks(&qt, &shared, &generation, mine, &Value::Null);
         None
     };
     let mut status_seq = 0;
@@ -11128,6 +11154,8 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
         let types = read["sections"].get(QUESTION_TYPES).cloned().unwrap_or_else(|| json!({}));
         let sorts = connection.has_capability(SORTS);
         take_types(&qt, &shared, &generation, mine, if sorts { &types } else { &Value::Null });
+        let clocks = read["sections"].get(QUESTION_CLOCKS).cloned().unwrap_or_else(|| json!({}));
+        take_clocks(&qt, &shared, &generation, mine, &clocks);
         let shares = read["sections"].get(THREAD_SHARES).cloned().unwrap_or_else(|| json!({}));
         take_shares(&qt, &shared, &generation, mine, &connection, shares).await;
     }
@@ -11162,6 +11190,8 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
                     take_shares(&qt, &shared, &generation, mine, &connection, value.clone()).await;
                 } else if event.payload["section"] == QUESTION_TYPES {
                     take_types(&qt, &shared, &generation, mine, value);
+                } else if event.payload["section"] == QUESTION_CLOCKS {
+                    take_clocks(&qt, &shared, &generation, mine, value);
                 } else if event.payload["section"] == THREAD_ETAS {
                     apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
                 } else if event.payload["section"] == SIGN_INS {
@@ -11239,6 +11269,13 @@ fn types_now(shared: &Shared) -> Change {
     Change::QuestionTypes(json_or_empty(&threads::with_types(&workbench.types, presses.now())))
 }
 
+/// The questions that go ahead by themselves, without those the person stopped since.
+fn clocks_now(shared: &Shared) -> Change {
+    let workbench = shared.workbench.lock().unwrap();
+    let presses = shared.thread_presses.lock().unwrap();
+    Change::QuestionClocks(json_or_empty(&threads::with_clocks(&workbench.clocks, presses.now())))
+}
+
 /// The thread open in `place`, with the messages on their way into it and what was pressed on it; empty for none.
 fn thread_shown(shared: &Shared, place: Place) -> String {
     let workbench = shared.workbench.lock().unwrap();
@@ -11259,6 +11296,7 @@ fn show_posts(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) 
     }
     changes.extend(shares_now(shared));
     changes.push(types_now(shared));
+    changes.push(clocks_now(shared));
     apply(qt, generation, mine, changes);
 }
 

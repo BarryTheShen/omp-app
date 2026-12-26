@@ -127,26 +127,45 @@ export const answerWords = (count) =>
   count === 0 ? null : `${count} question${count === 1 ? "" : "s"}`;
 export const toDoWords = (count) => (count === 0 ? null : `${count} to do yourself`);
 
-/** What is said when a question kept its type. */
+// The questions that go ahead by themselves (`questionClocks.ts`); `clocks` is the session's `questionClocks`: `{thread:
+// {"ask/question": {at, pick, undo}}}`.
+
+/** A question's clock; null for one that waits for the person. */
+export const clockOf = (clocks, place) => clocks[place.thread]?.[`${place.ask}/${place.question}`] ?? null;
+
+/** "at 2:00 PM", "tomorrow 2:00 PM", "Sat 2:00 PM"; "now" once its time is over. */
+export function aheadAt(clock, now) {
+  if (clock.at <= now) return "now";
+  const when = momentText(clock.at, now);
+  return /^\d/.test(when) ? `at ${when}` : when;
+}
+
+/** Under a question: when it goes ahead, and with what. */
+export const clockWords = (clock, now) => `Goes ahead with “${clock.pick}” ${aheadAt(clock, now)} if you say nothing.`;
+
+/** What is said when a question kept its type, or its clock. */
 export const notChanged = (words) => `Not changed: ${words}`;
 
 /** Names a question of the dashboard's list (`A0.threads.waiting`) by its place. */
 export const placeOf = (asked) => `${asked.thread}:${asked.ask}/${asked.question.id}`;
-const typeAsked = (asked, types) =>
-  typeOf(types, { thread: asked.thread, ask: asked.ask, question: asked.question.id });
+const placed = (asked) => ({ thread: asked.thread, ask: asked.ask, question: asked.question.id });
+/** The clock of one of them. */
+export const clockAsked = (asked, clocks) => clockOf(clocks, placed(asked));
 
 /** How many questions of a group the dashboard shows until asked for more. */
 export const GROUP_SHOWN = 5;
 
 /**
  * The dashboard's questions by what they need, in the server's order, empty groups left out; one with no type waits no
- * more: it was answered or put away since they were read.
+ * more: it was answered or put away since they were read. Those that go ahead by themselves come after all that wait for
+ * the person; of what the person does themselves none does.
  */
-export function waitingGroups(questions, types) {
-  return QUESTION_TYPES.map((each) => ({
-    type: each.type,
-    questions: questions.filter((asked) => typeAsked(asked, types) === each.type),
-  })).filter((group) => group.questions.length > 0);
+export function waitingGroups(questions, types, clocks) {
+  return QUESTION_TYPES.map((each) => {
+    const own = questions.filter((asked) => typeOf(types, placed(asked)) === each.type);
+    const ahead = each.type === "do" ? [] : own.filter((asked) => clockAsked(asked, clocks) !== null);
+    return { type: each.type, questions: own.filter((asked) => !ahead.includes(asked)).concat(ahead) };
+  }).filter((group) => group.questions.length > 0);
 }
 
 /** Whether a question waits that is not among those read. */
@@ -749,6 +768,10 @@ export function answerOf(draft) {
 /** The note on an answer the chat recorded for the person, and how a withdrawn question's note starts (contracts). */
 export const ANSWERED_IN_CHAT = "Answered in the chat";
 export const WITHDRAWN = "Withdrawn by the chat:";
+export const WENT_AHEAD = "Nobody had answered in time, so it went ahead. To take it back:";
+
+/** Whether nobody gave an answer: the question went ahead, and its note says how that is taken back. */
+export const wentAhead = (answer) => answer?.note?.startsWith(WENT_AHEAD) === true;
 
 /** A withdrawn question's reason, or null. */
 export function reasonOf(answer) {
@@ -759,13 +782,13 @@ export function reasonOf(answer) {
 
 /**
  * An ask whose every question went to the chat, as its folded card says it: the heading (Answered, Answered (in the
- * chat), Withdrawn) and each question with what was said and its note.
+ * chat), Withdrawn, Went ahead) and each question with what was said and its note.
  */
 export function answeredCard(questions, answers) {
   const inChat = questions.some((question) => answers.get(question.id)?.note === ANSWERED_IN_CHAT);
   const allWithdrawn = questions.every((question) => reasonOf(answers.get(question.id)) !== null);
   return {
-    heading: allWithdrawn ? "Withdrawn" : inChat ? "Answered (in the chat)" : "Answered",
+    heading: allWithdrawn ? "Withdrawn" : questions.every((question) => wentAhead(answers.get(question.id))) ? "Went ahead" : inChat ? "Answered (in the chat)" : "Answered",
     lines: questions.map((question) => {
       const answer = answers.get(question.id);
       const reason = reasonOf(answer);
@@ -781,7 +804,7 @@ export function answeredCard(questions, answers) {
           : answer === undefined || answer.skipped || answer.note === ANSWERED_IN_CHAT
             ? null
             : (answer.note ?? null);
-      return { question: question.question, said: said, note: note };
+      return { question: question.question, said: said, note: note, ahead: wentAhead(answer) };
     }),
   };
 }

@@ -94,6 +94,7 @@ const AGAIN: &[&str] = &[
     "A0.threads.waiting",
     "A0.threads.putAway",
     "A0.threads.setQuestionType",
+    "A0.threads.stopQuestionClock",
     "A0.threads.answer",
     "A0.threads.setState",
     "A0.threads.setKind",

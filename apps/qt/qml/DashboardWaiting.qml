@@ -23,7 +23,7 @@ ColumnLayout {
     /** Why they could not be read, and why the last one moved stayed where it was. */
     property string problem: ""
     property string refused: ""
-    readonly property var groups: T.waitingGroups(questions ?? [], bench.types)
+    readonly property var groups: T.waitingGroups(questions ?? [], bench.types, bench.clocks)
     /** The groups shown whole. */
     property var whole: []
     property bool reading: false
@@ -110,6 +110,7 @@ ColumnLayout {
                         readonly property var modelData: JSON.parse(json)
                         readonly property string chat: modelData.chat === null ? "" : part.bench.names[modelData.chat] || modelData.chatTitle || ""
                         readonly property string title: T.titleOf(part.bench.all, modelData.thread) ?? modelData.title
+                        readonly property var clock: T.clockAsked(modelData, part.bench.clocks)
                         Layout.fillWidth: true
                         padding: 8
                         text: modelData.question.question
@@ -141,7 +142,7 @@ ColumnLayout {
                                 Label {
                                     id: under
                                     Layout.fillWidth: true
-                                    text: [T.sinceText(asked.modelData.askedAt, part.bench.now), asked.chat, asked.title].filter((words) => words !== "").join(" · ")
+                                    text: [asked.clock === null ? "" : "goes ahead " + T.aheadAt(asked.clock, part.bench.now), T.sinceText(asked.modelData.askedAt, part.bench.now), asked.chat, asked.title].filter((words) => words !== "").join(" · ")
                                     textFormat: Text.PlainText
                                     color: Theme.t3
                                     font.pixelSize: Theme.small

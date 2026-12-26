@@ -83,6 +83,19 @@ Item {
     }
     /** The types as the counters take them (`T.toAnswer`): undefined while the server has yet to say them. */
     readonly property var counted: types === null && all.length > 0 && session.serverHas("host.question-types") ? undefined : types
+    /** The questions that go ahead by themselves (`T.clockOf`). */
+    readonly property var clocks: {
+        try {
+            return JSON.parse(session.questionClocks || "{}")
+        } catch (error) {
+            return {}
+        }
+    }
+    /** A question waits for the person after all, from the press on; refused, it goes ahead again (`said`: why). */
+    function waitForMe(thread, ask, question, said) {
+        said("")
+        call("stopQuestionClock", { id: thread, ask: ask, questionId: question }, null, (words) => said(T.notChanged(words)))
+    }
     /** The person says what a question needs of them; it shows at the press, and is back when refused (`said`: why). */
     function setType(thread, ask, question, type, said) {
         said("")

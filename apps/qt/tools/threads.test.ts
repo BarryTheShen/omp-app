@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { WORK_THREAD_SHARES_MAX } from "../../../packages/contracts/src/ports/A0/work-threads";
+import {
+  WORK_THREAD_SHARES_MAX,
+  WORK_THREAD_WENT_AHEAD,
+} from "../../../packages/contracts/src/ports/A0/work-threads";
 import * as box from "../../ui/src/chat/restored";
 import * as card from "../../ui/src/panels/btw/QuestionCard";
 import * as kept from "../../ui/src/panels/workbench/keptForms";
+import * as clocks from "../../ui/src/panels/workbench/questionClocks";
 import * as types from "../../ui/src/panels/workbench/questionTypes";
 import * as round from "../../ui/src/panels/workbench/round";
 import * as search from "../../ui/src/panels/workbench/search";
@@ -262,14 +266,40 @@ describe("what a question needs of you, as the web app has it", () => {
       0,
     );
     expect(
-      qt.waitingGroups(questions, read).map(({ type, questions }) => [type, questions]),
+      qt.waitingGroups(questions, read, {}).map(({ type, questions }) => [type, questions]),
     ).toEqual([
       ["decide", answer.map((item) => (item as { asked: unknown }).asked)],
       ["do", toDo.map((item) => item.asked)],
     ] as never);
+    // One that goes ahead by itself comes after those that wait for the person.
+    const running = { one: { "a/1": { at: 1, pick: "Yes", undo: "Say so." } } };
+    const later = round.itemsOf(
+      [],
+      questions as never,
+      ({ thread, ask, question }) => types.typeOf(read, { thread, ask, question: question.id }),
+      0,
+      (place) => qt.clockOf(running, place),
+    );
+    expect(qt.waitingGroups(questions, read, running)[0]?.questions).toEqual(
+      later.answer.map((item) => (item as { asked: unknown }).asked) as never,
+    );
+    expect(
+      later.answer.map(
+        (item) => (item as { asked: { question: { id: string } } }).asked.question.id,
+      ),
+    ).toEqual(["3", "1"]);
     expect(qt.isMissing(questions, read)).toBe(false);
     expect(qt.isMissing(questions, { ...read, three: { "c/1": "tell" } })).toBe(true);
   });
+});
+
+test("a question that goes ahead by itself says when and with what, as the web's", () => {
+  const now = new Date(2026, 11, 26, 9, 0).getTime();
+  for (const hours of [-1, 0, 1, 5, 14, 24, 30, 72, 24 * 8]) {
+    const clock = { at: now + hours * 3_600_000, pick: "Yes", undo: "Say so." };
+    expect(qt.aheadAt(clock, now)).toBe(clocks.aheadAt(clock, now));
+    expect(qt.clockWords(clock, now)).toBe(clocks.clockWords(clock, now));
+  }
 });
 
 describe("a thread chats share, as the web app's", () => {
@@ -623,9 +653,9 @@ describe("a thread's question card as the web app's", () => {
     expect(qt.answeredCard(questions.slice(0, 3), answers)).toEqual({
       heading: "Answered (in the chat)",
       lines: [
-        { question: "Which colour?", said: "Red; and blue", note: "why" },
-        { question: "Which sizes?", said: "Skipped", note: null },
-        { question: "Anything else?", said: "Yes", note: null },
+        { question: "Which colour?", said: "Red; and blue", note: "why", ahead: false },
+        { question: "Which sizes?", said: "Skipped", note: null, ahead: false },
+        { question: "Anything else?", said: "Yes", note: null, ahead: false },
       ],
     });
     const withdrawn = new Map([
@@ -633,8 +663,20 @@ describe("a thread's question card as the web app's", () => {
     ]);
     expect(qt.answeredCard(questions.slice(0, 1), withdrawn)).toEqual({
       heading: "Withdrawn",
-      lines: [{ question: "Which colour?", said: "Withdrawn", note: "moot now" }],
+      lines: [{ question: "Which colour?", said: "Withdrawn", note: "moot now", ahead: false }],
     });
+    const note = `${WORK_THREAD_WENT_AHEAD} Say so.`;
+    const ahead = { picked: ["Red"], note, skipped: false };
+    expect(clocks.wentAhead(ahead)).toBe(true);
+    expect(qt.answeredCard(questions.slice(0, 1), new Map([["a", ahead]]))).toEqual({
+      heading: "Went ahead",
+      lines: [{ question: "Which colour?", said: "Red", note, ahead: true }],
+    });
+    const both = new Map<string, unknown>([
+      ["a", ahead],
+      ["b", { picked: ["S"], skipped: false }],
+    ]);
+    expect(qt.answeredCard(questions.slice(0, 2), both).heading).toBe("Answered");
   });
 });
 

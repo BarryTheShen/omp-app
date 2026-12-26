@@ -1,5 +1,7 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
 import { chatFiles, menuOf, saidOnServer, writtenOnServer } from "./line";
 import { serverHas, until } from "./server";
@@ -58,6 +60,25 @@ async function tool(app: Desktop, name: string, args: object): Promise<string> {
   );
 }
 
+/** What stands on the dashboard, not in the list or the panel beside it. */
+const onDashboard = async (app: Desktop, which: Which): Promise<Which> => ({
+  ...which,
+  in: await app.one({ id: "dashboard" }),
+});
+/** Scrolls the dashboard down to it. */
+async function reachOnDashboard(app: Desktop, which: Which): Promise<void> {
+  await until(
+    `${JSON.stringify(which)} in view`,
+    async () => {
+      if ((await app.all(await onDashboard(app, which))).length > 0) return true;
+      app.wheel(await app.one({ id: "dashboard" }), 4);
+      await app.settle();
+      return false;
+    },
+    20_000,
+  );
+}
+
 let asked = "";
 check(
   "the agent opens a thread and asks in it: the button counts it, you answer there, the chat gets it",
@@ -95,6 +116,65 @@ check(
   },
   120_000,
 );
+
+if (serverHas("host.question-clocks"))
+  check(
+    "a question says when it goes ahead and with what: you have it wait, and one nobody answered says how to take it back",
+    async ({ app, server }) => {
+      const opened = await tool(app, "thread_open", {
+        title: "Which colour",
+        kind: "task",
+        text: "Two choices.",
+      });
+      const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+      const choice = (name: string, undo: string): Asked => ({
+        id: name,
+        question: `The ${name}?`,
+        options: [{ label: "Blue" }, { label: "Red" }],
+        recommended: 0,
+        after: "2h",
+        undo,
+      });
+      await ask(app, id, [choice("door", "paint it again"), choice("gate", "take the sheet off")]);
+      const kept = join(server.root, "data/threads/question-clocks.json");
+      const clocks = (): { question: string; at: number }[] =>
+        JSON.parse(readFileSync(kept, "utf8"));
+
+      // The dashboard says it beside the chat and the time asked.
+      app.key("ctrl+shift+d");
+      await reachOnDashboard(app, { id: "waiting-question", name: /goes ahead .* · now · / });
+      await app.settle();
+      app.picture("question-goes-ahead-dashboard");
+      app.key("alt+Left");
+
+      await list(app);
+      await app.press(row("Which colour"));
+      const entries = async (): Promise<Item> => app.one({ id: "thread-entries" });
+      await app.one({ text: /Goes ahead with “Blue” .*To take it back: paint it again/ }, 10_000);
+      await app.settle();
+      app.picture("question-goes-ahead");
+      const wait: Which = { name: "Wait for me", kind: "AppButton" };
+      expect((await app.all(wait)).length).toBe(2);
+      await app.press(((await app.all(wait))[0] as Item) ?? wait);
+      await until("its line gone", async () => (await app.all(wait)).length === 1, 1_000);
+      await until("one clock on the server", () => clocks().length === 1, 10_000);
+      const left = clocks()[0]?.question ?? "";
+      expect(left).toBe("gate");
+
+      // Its time comes while the server is away.
+      await server.halt();
+      writeFileSync(kept, JSON.stringify(clocks().map((one) => ({ ...one, at: Date.now() - 1 }))));
+      await server.run();
+      await app.gone(wait, 60_000);
+      await app.one({ text: /To take it back: take the sheet off/, in: await entries() }, 20_000);
+      await app.settle();
+      app.picture("question-went-ahead");
+      // The other still waits for its answer.
+      expect((await app.all({ text: "The door?", in: await entries() })).length).toBe(1);
+      await tool(app, "thread_state", { id, state: "closed" });
+    },
+    120_000,
+  );
 
 check(
   "a thread reads in the order it was written: what you write after a question that waits is the last, and a line leads back to the question",
@@ -322,26 +402,12 @@ check(
 
     // The dashboard: each under its own name, with where it was asked.
     app.key("ctrl+shift+d");
-    const area = async (which: Which): Promise<Which> => ({
-      ...which,
-      in: await app.one({ id: "dashboard" }),
-    });
     const question = (words: string): Which => ({
       id: "waiting-question",
       name: new RegExp(`^${words}`),
     });
-    const reach = async (which: Which): Promise<void> => {
-      await until(
-        `${JSON.stringify(which)} in view`,
-        async () => {
-          if ((await app.all(await area(which))).length > 0) return true;
-          app.wheel(await app.one({ id: "dashboard" }), 4);
-          await app.settle();
-          return false;
-        },
-        20_000,
-      );
-    };
+    const area = (which: Which): Promise<Which> => onDashboard(app, which);
+    const reach = (which: Which): Promise<void> => reachOnDashboard(app, which);
     await reach(question("Plug the test phone in"));
     await app.one(
       await area({ ...question("Plug the test phone in"), name: /now · .*Release week$/ }),

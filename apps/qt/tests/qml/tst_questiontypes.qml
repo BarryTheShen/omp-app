@@ -16,6 +16,7 @@ Item {
         property string threadEtas: ""
         property string threadShares: ""
         property string questionTypes: ""
+        property string questionClocks: ""
         property string thread: ""
         property string dashboardThread: ""
         property string asks: "[]"
@@ -100,6 +101,8 @@ Item {
         function init() {
             server.sent = []
             server.questionTypes = ""
+            server.questionClocks = ""
+            ask.ask = { answers: new Map(), sent: new Set(["3"]) }
             calls.asked = []
             part.questions = null
             part.whole = []
@@ -145,6 +148,42 @@ Item {
             choose(marks(ask)[1], "Decide")
             choose(marks(ask)[0], "Tell")
             compare(shown(ask, "Not changed: It no longer waits."), null)
+        }
+
+        function test_goesAhead() {
+            const clock = { at: Date.now() - 1000, pick: "Yes", undo: "Rename <it>." }
+            const line = "Goes ahead with “Yes” now if you say nothing."
+            const lines = () => all(ask, (one) => String(one.text).startsWith("Goes ahead"))
+            compare(lines().length, 0)
+            server.questionClocks = JSON.stringify({ one: { "a/1": clock } })
+            compare(lines().length, 1)
+            verify(lines()[0].text.startsWith(line))
+            verify(lines()[0].text.includes("To take it back: Rename &lt;it&gt;."))
+            waitForRendering(ask)
+            mouseClick(shown(ask, "Wait for me"))
+            compare(server.sent[0].method, "stopQuestionClock")
+            compare(server.sent[0].args, { id: "one", ask: "a", questionId: "1" })
+            server.threadsFailed(server.sent[0].tag, "It no longer waits.")
+            verify(shown(ask, "Not changed: It no longer waits.") !== null)
+            server.questionClocks = "{}"
+            compare(lines().length, 0)
+            // It went ahead while the other waits: over what waits, on a card of its own.
+            const note = "Nobody had answered in time, so it went ahead. To take it back: Rename it."
+            ask.ask = { answers: new Map([["1", { picked: ["Yes"], note: note, skipped: false }]]), sent: new Set(["1", "3"]) }
+            verify(shown(ask, "Went ahead") !== null)
+            verify(shown(ask, note) !== null)
+            verify(shown(ask, "Waiting on you · 1 question") !== null)
+        }
+
+        function test_clockedLast() {
+            server.questionTypes = JSON.stringify({ one: { "a/1": "decide", "a/2": "decide" } })
+            server.questionClocks = JSON.stringify({ one: { "a/1": { at: Date.now() - 1000, pick: "Yes", undo: "Say so." } } })
+            tryVerify(() => calls.asked.length === 1)
+            calls.asked[0].then({ questions: [asked("one", "a", "1", "Which name?"), asked("one", "a", "2", "Plug the phone in.")] })
+            const rows = () => all(part, (one) => one.objectName === "waiting-question")
+            tryVerify(() => rows().length === 2)
+            compare(rows().map((one) => one.text).join(), "Plug the phone in.,Which name?")
+            verify(shown(rows()[1], "goes ahead now · 3h · Research · Thread one") !== null)
         }
 
         function test_section() {

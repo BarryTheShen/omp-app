@@ -17,7 +17,8 @@ pub const CHANGED: &str = "A0.threads/changed";
 
 /// What a call makes of the thread it names, as the person's own changes to one do (the web's `threadEdits`): the fields of
 /// its summary as they will be, `pinnedAt` null for no pin; a chat it is shared with or not any more is `share`, and what a
-/// question of it needs `questionType`, each the call's own arguments (`with_shares`, `with_types`). None for any other call.
+/// question of it needs `questionType`, one that waits for the person after all `clockStopped`, each the call's own
+/// arguments (`with_shares`, `with_types`, `with_clocks`). None for any other call.
 pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
     let field = |name: &str| Some(json!({ name: args[name] }));
     match method {
@@ -28,6 +29,7 @@ pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
         "setTags" => field("tags"),
         "share" => Some(json!({ "share": args })),
         "setQuestionType" => Some(json!({ "questionType": args })),
+        "stopQuestionClock" => Some(json!({ "clockStopped": args })),
         _ => None,
     }
 }
@@ -39,7 +41,9 @@ pub fn with_edits(summary: &mut Value, edits: &[Press<Value>]) {
         if summary.get("id").and_then(Value::as_str) != Some(&edit.on) {
             continue;
         }
-        let beside = |fields: &&serde_json::Map<String, Value>| fields.contains_key("share") || fields.contains_key("questionType");
+        let beside = |fields: &&serde_json::Map<String, Value>| {
+            ["share", "questionType", "clockStopped"].iter().any(|name| fields.contains_key(*name))
+        };
         let Some(fields) = edit.makes.as_object().filter(|fields| !beside(fields)) else { continue };
         for (field, value) in fields {
             if value.is_null() {
@@ -99,6 +103,34 @@ pub fn set_type(types: &mut Value, args: &Value) {
     let [Some(thread), Some(ask), Some(question)] = ["id", "ask", "questionId"].map(|name| args[name].as_str()) else { return };
     if let Some(held) = types.get_mut(thread).and_then(|own| own.get_mut(format!("{ask}/{question}"))) {
         *held = args["type"].clone();
+    }
+}
+
+/// The questions that go ahead by themselves, `{thread: {"ask/question": {at, pick, undo}}}`, as the status hub's
+/// `question-clocks` has them; what is no clock is left out (the contracts' `WorkThreadQuestionClocks`).
+pub fn question_clocks(section: &Value) -> Value {
+    let mut clocks = section.as_object().cloned().unwrap_or_default();
+    clocks.retain(|_, own| own.is_object());
+    for own in clocks.values_mut().filter_map(Value::as_object_mut) {
+        own.retain(|_, clock| clock["at"].is_number() && clock["pick"].is_string() && clock["undo"].is_string());
+    }
+    Value::Object(clocks)
+}
+
+/// The clocks without those the person stopped since.
+pub fn with_clocks(clocks: &Value, edits: &[Press<Value>]) -> Value {
+    let mut clocks = clocks.clone();
+    for args in edits.iter().filter_map(|edit| edit.makes.get("clockStopped")) {
+        stop_clock(&mut clocks, args);
+    }
+    clocks
+}
+
+/// Takes the clock off the question that `stopQuestionClock`'s arguments name.
+pub fn stop_clock(clocks: &mut Value, args: &Value) {
+    let [Some(thread), Some(ask), Some(question)] = ["id", "ask", "questionId"].map(|name| args[name].as_str()) else { return };
+    if let Some(own) = clocks.get_mut(thread).and_then(Value::as_object_mut) {
+        own.remove(&format!("{ask}/{question}"));
     }
 }
 
@@ -362,6 +394,25 @@ mod tests {
         let read = question_types(&json!({ "t1": { "a/1": "do", "a/2": "tell", "b/1": "dream" }, "t2": { "c/1": 5 }, "t3": null }));
         assert_eq!(read, json!({ "t1": { "a/1": "do", "a/2": "tell", "b/1": "decide" }, "t2": { "c/1": "decide" } }));
         assert_eq!(question_types(&Value::Null), json!({}));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_question_waits_for_the_person_at_the_press_and_goes_ahead_again_when_refused() {
+        let clock = json!({ "at": 5, "pick": "Yes", "undo": "Say so." });
+        let clocks = question_clocks(&json!({ "t1": { "a/1": clock, "a/2": { "at": "soon" }, "a/3": clock }, "t2": null }));
+        assert_eq!(clocks, json!({ "t1": { "a/1": clock, "a/3": clock } }));
+        let pressed = std::sync::Mutex::new(crate::pressed::Pressed::default());
+        let args = json!({ "id": "t1", "ask": "a", "questionId": "1" });
+        let turn = pressed.lock().unwrap().press("t1", edit_of("stopQuestionClock", &args, 1).unwrap(), "t1");
+        let shown = || with_clocks(&clocks, pressed.lock().unwrap().now());
+        assert_eq!(shown(), json!({ "t1": { "a/3": clock } }));
+        // The thread itself is as it was.
+        let mut summary = json!({ "id": "t1", "title": "One" });
+        with_edits(&mut summary, pressed.lock().unwrap().now());
+        assert_eq!(summary, json!({ "id": "t1", "title": "One" }));
+        let refused = async { Err::<(), _>("This question no longer waits.") };
+        crate::pressed::send(&pressed, turn, refused, |_| std::future::ready(()), || {}).await;
+        assert_eq!(shown(), clocks);
     }
 
     #[tokio::test(start_paused = true)]
