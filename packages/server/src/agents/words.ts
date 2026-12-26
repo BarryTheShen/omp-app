@@ -53,6 +53,30 @@ function giver({ kind, from }: AgentJob["why"]): string {
   }
 }
 
+/** The longest a question or a problem is in a notification. */
+const NEWS_MAX = 180;
+
+/**
+ * What a notification says a job came to: what it asks (`questions`, those with no answer yet), that it failed and why, or
+ * that it is done when the person gave it themselves; null for what they need not hear at once.
+ */
+export function jobNews(job: AgentJob, questions: readonly string[]): string | null {
+  const cut = (text: string): string =>
+    text.length <= NEWS_MAX ? text : `${text.slice(0, NEWS_MAX - 1).trimEnd()}…`;
+  const [first] = questions;
+  switch (job.state) {
+    case "asks":
+      if (first === undefined) return null;
+      return `Asks you${questions.length === 1 ? "" : ` ${questions.length} questions`}: ${cut(first)}`;
+    case "failed":
+      return `Failed: ${cut(job.problem ?? "nobody knows why.")}`;
+    case "done":
+      return job.why.kind === "person" ? "Done" : null;
+    default:
+      return null;
+  }
+}
+
 /** How many refused hosts one line names. */
 const HOSTS_NAMED = 6;
 

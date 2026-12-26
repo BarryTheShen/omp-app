@@ -1,4 +1,6 @@
-import type { Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Locator, Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
 import { LateAnswers } from "./slow-link";
 
@@ -134,12 +136,25 @@ realTest.describe("new UI agents", () => {
         return seen;
       });
       expect(most).toBe(1);
+      const deep = join(
+        realApp.otherFolder,
+        "a-folder-with-a-rather-long-name-of-its-own",
+        "and-another-one-below-it-with-one-just-as-long",
+      );
+      mkdirSync(deep, { recursive: true });
       await uses.getByRole("button", { name: "Add a folder" }).click();
       const choose = page.getByRole("dialog", { name: "A folder it may use" });
-      await choose.getByRole("textbox", { name: "Folder path" }).fill(realApp.otherFolder);
+      await choose.getByRole("textbox", { name: "Folder path" }).fill(deep);
       await choose.getByRole("button", { name: /^Allow/ }).click();
       await expect(choose).toBeHidden();
-      await expect(uses.getByText(realApp.otherFolder)).toBeVisible();
+      await expect(uses.getByText(deep)).toBeVisible();
+      // The path gives way, not what stands beside it.
+      const endOf = async (of: Locator) => {
+        const box = await of.boundingBox();
+        return box === null ? Number.NaN : box.x + box.width;
+      };
+      const away = uses.getByRole("button", { name: `Take away ${deep}` });
+      expect(await endOf(away)).toBeLessThanOrEqual(await endOf(uses));
 
       await page.getByRole("button", { name: "More", exact: true }).last().click();
       await page.getByRole("menuitem", { name: "Name and purpose" }).click();
@@ -155,7 +170,7 @@ realTest.describe("new UI agents", () => {
         timeout: 30_000,
       });
       await expect(site).toBeVisible();
-      await expect(uses.getByText(realApp.otherFolder)).toBeVisible();
+      await expect(uses.getByText(deep)).toBeVisible();
       await expect(daily.getByRole("switch")).not.toBeChecked();
 
       await page.getByRole("button", { name: "More", exact: true }).last().click();

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ThreadId } from "@omp-app/contracts";
 import type { PushMessage } from "./service";
-import { watchForPush } from "./triggers";
+import { type JobNews, watchForPush } from "./triggers";
 
 /** A server with chats, a clock the test moves, and the pushes sent. */
 function world() {
@@ -10,6 +10,7 @@ function world() {
   const watchers = new Map<string, number>();
   let waitingListener: () => void = () => {};
   let turnListener: (id: ThreadId) => void = () => {};
+  let newsListener: (news: JobNews) => void = () => {};
   let completion = true;
   let newest = 0;
   let shown = 0;
@@ -27,6 +28,11 @@ function world() {
     },
     onTurnEnd: (listener) => {
       turnListener = listener;
+      return () => {};
+    },
+    ofAgent: (id) => id.startsWith("agent-"),
+    onNews: (listener) => {
+      newsListener = listener;
       return () => {};
     },
     watchers: (id) => watchers.get(id) ?? 0,
@@ -67,6 +73,12 @@ function world() {
     },
     endTurn: async (id: string) => {
       turnListener(id as ThreadId);
+      await Bun.sleep(5);
+    },
+    job: async (says: string, news: Partial<JobNews> = {}) => {
+      const chat = "agent-1" as ThreadId;
+      newsListener({ title: "Mail: Boards", says, chat, done: false, still: () => true, ...news });
+      // `completion.notify` is read first.
       await Bun.sleep(5);
     },
     watch: (id: string, count: number) => watchers.set(id, count),
@@ -113,6 +125,43 @@ test("a turn's end is pushed as omp's Complete unless completion.notify is off; 
   await w.endTurn("t-1");
   await w.advance(8_000);
   expect(w.sent).toHaveLength(1);
+});
+
+test("an agent's chat is pushed for what its job came to, not for each turn's end", async () => {
+  const { sent, advance, endTurn, job, watch, completionOff } = world();
+  await endTurn("agent-1");
+  await job("Asks you: Which board?");
+  await advance(8_000);
+  expect(sent).toEqual([
+    {
+      title: "Mail: Boards",
+      body: "Asks you: Which board?",
+      chat: "agent-1",
+      tag: "chat-agent-1",
+    },
+  ]);
+  // Answered within the grace, or its chat on a screen: nothing more to tell.
+  await job("Asks you: And then?", { still: () => false });
+  await advance(8_000);
+  watch("agent-1", 1);
+  await job("Failed: It ended without a result.");
+  await advance(8_000);
+  await advance(22_000);
+  expect(sent).toHaveLength(1);
+  // One that never had a chat opens the app.
+  await job("Failed: It could not begin.", { chat: null });
+  await advance(8_000);
+  expect(sent[1]).toMatchObject({ title: "Mail: Boards", path: "/" });
+  expect(sent[1]).not.toHaveProperty("chat");
+  // Its end is a turn's end to omp's `completion.notify`.
+  watch("agent-1", 0);
+  await job("Done", { done: true });
+  await advance(8_000);
+  expect(sent[2]).toMatchObject({ body: "Done", chat: "agent-1" });
+  completionOff();
+  await job("Done", { done: true });
+  await advance(8_000);
+  expect(sent).toHaveLength(3);
 });
 
 test("a turn's end is pushed when the page that had the chat open never showed it: its link was gone without a word", async () => {

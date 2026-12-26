@@ -25,6 +25,7 @@ import type { Logger } from "../logging/logger";
 import { readKept, readKeptList, writeKept } from "../modules/A1/fs";
 import type { TaskDelivery } from "../ports/A0/tasks";
 import { messageNotice } from "../ports/A0/work-threads";
+import type { JobNews } from "../push/triggers";
 import type { PortRegistration } from "../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { Alarms } from "./alarms";
@@ -41,6 +42,7 @@ import {
   hasItGoOn,
   isPersonsMessage,
   JOB_NOTICE_SOURCE,
+  jobNews,
   jobWords,
   quoted,
   timeIn,
@@ -125,6 +127,10 @@ export interface AgentsRuntime {
   /** The agents as the chat lists show them. */
   readonly list: () => AgentsResult;
   readonly jobs: AgentJobs;
+  /** Each time a job is in another state than before. */
+  readonly onJob: (listener: () => void) => () => void;
+  /** What a job came to that the person should hear of while they look elsewhere. */
+  readonly onNews: (listener: (news: JobNews) => void) => () => void;
   /** Takes up the kept jobs and the clock: once the chats of the server before are taken over. */
   readonly start: () => Promise<void>;
   readonly close: () => void;
@@ -250,6 +256,34 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     ...(context.disk === undefined ? {} : { disk: context.disk }),
   });
 
+  const heard = new Set<(job: AgentJob) => void>();
+  const onJob = (listener: (job: AgentJob) => void): (() => void) => {
+    heard.add(listener);
+    return () => void heard.delete(listener);
+  };
+  /** The question each job told of last: told once, however often its chat works on before the answer. */
+  const asked = new Map<string, string>();
+  const newsOf = (job: AgentJob): JobNews | null => {
+    const waits = job.thread === null ? [] : threads.unansweredOf(job.thread);
+    const says = jobNews(
+      job,
+      waits.map(({ question }) => question.question),
+    );
+    if (says === null) return null;
+    if (job.state === "asks") {
+      const first = waits.map(({ ask, question }) => `${ask} ${question.id}`)[0] ?? "";
+      if (asked.get(job.id) === first) return null;
+      asked.set(job.id, first);
+    } else asked.delete(job.id);
+    return {
+      title: `${store.get(job.agent)?.name ?? job.agent}: ${job.title}`,
+      says,
+      chat: job.chat,
+      done: job.state === "done",
+      still: () => jobs.is(job.id, job.state),
+    };
+  };
+
   const jobs = new AgentJobs({
     now,
     load: async () => {
@@ -310,6 +344,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     stop: chats.stop,
     leave: chats.leave,
     changed: tellApps,
+    became: (job) => {
+      for (const listener of heard) listener(job);
+    },
     ...(logger === undefined ? {} : { logger }),
   });
 
@@ -471,6 +508,12 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     registration: { port: AgentsPort, context, handlers },
     list,
     jobs,
+    onJob,
+    onNews: (listener) =>
+      onJob((job) => {
+        const news = newsOf(job);
+        if (news !== null) listener(news);
+      }),
     start: async () => {
       await jobs.restore();
       restored.resolve();

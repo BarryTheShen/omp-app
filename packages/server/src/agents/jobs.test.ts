@@ -103,6 +103,7 @@ class World {
         return true;
       },
       changed: () => undefined,
+      became: () => undefined,
       newId: () => `j${this.kept.length + ++made}`,
     });
   }

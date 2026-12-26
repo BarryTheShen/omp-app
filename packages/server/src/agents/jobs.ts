@@ -118,6 +118,8 @@ export interface AgentJobsDeps {
   readonly leave: (chat: ThreadId, stopped: boolean) => Promise<boolean>;
   /** An agent's jobs changed. */
   readonly changed: (agent: AgentId) => void;
+  /** A job is in another state than before. */
+  readonly became: (job: AgentJob) => void;
   readonly newId?: () => string;
   readonly logger?: Logger;
 }
@@ -213,6 +215,16 @@ export class AgentJobs {
   /** The thread of the job a chat was started for. */
   threadOf(chat: ThreadId): WorkThreadId | null {
     return this.#jobs.findLast((job) => job.chat === chat)?.thread ?? null;
+  }
+
+  /** Whether a job is in this state still. */
+  is(id: string, state: AgentJob["state"]): boolean {
+    return this.#job(id)?.state === state;
+  }
+
+  /** Whether a chat's job waits for the person's answer in its thread. */
+  asks(chat: ThreadId): boolean {
+    return this.#jobs.some((job) => job.chat === chat && job.state === "asks");
   }
 
   /** An agent's last jobs, the newest first. */
@@ -645,8 +657,10 @@ export class AgentJobs {
     // A program's own words can be of any length; a longer one could be neither shown nor read back.
     if (change.problem != null) change.problem = change.problem.slice(0, PROBLEM_MAX);
     if (Object.entries(change).every(([key, value]) => job[key as keyof KeptJob] === value)) return;
-    this.#jobs[at] = { ...job, ...change };
+    const next = { ...job, ...change };
+    this.#jobs[at] = next;
     this.#changed(job.agent);
+    if (next.state !== job.state) this.#deps.became(shown(next));
   }
 
   #changed(agent: AgentId): void {
