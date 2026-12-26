@@ -640,6 +640,7 @@ function reply(request: Request): Reply {
       id: `call_step_${done}`,
       thinking: `Step ${done + 1} of ${through}.`,
     };
+  }
   // `slow_then_ask N`: a bash step of N seconds, then a question (an ask) in the same turn: the chat starts waiting N
   // seconds after the message, as a desktop window's "Waiting for you" check needs while it is in the background.
   if (text(messages[lastUser]?.content).includes("slow_then_ask")) {
