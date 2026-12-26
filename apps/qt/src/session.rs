@@ -450,6 +450,11 @@ pub mod qobject {
         #[cxx_name = "agentChanged"]
         fn agent_changed(self: Pin<&mut Session>, id: QString);
 
+        /// A watch was added, ended or stopped (and once on each connection): the settings read them again (`A0.watches`).
+        #[qsignal]
+        #[cxx_name = "watchesChanged"]
+        fn watches_changed(self: Pin<&mut Session>);
+
         /// Whether a server answered `checkServer`.
         #[qsignal]
         #[cxx_name = "serverChecked"]
@@ -4485,6 +4490,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_agents(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_watches(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
@@ -9972,6 +9978,26 @@ async fn follow_waiting(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
     for stream in STREAMS {
         connection.unsubscribe(stream);
     }
+}
+
+/// A watch changed, for the settings: any may have while the link was away.
+async fn follow_watches(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    if !connection.has_capability("host.watches") {
+        return;
+    }
+    let stream = "A0.watches/changed";
+    let Ok(mut events) = connection.subscribe(stream, None) else { return };
+    let tell = || {
+        let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.watches_changed());
+    };
+    tell();
+    while events.recv().await.is_some() {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        tell();
+    }
+    connection.unsubscribe(stream);
 }
 
 /// Which agent changed, for the page that shows it: any may have while the link was away.

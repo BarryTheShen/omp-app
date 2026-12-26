@@ -8,8 +8,8 @@ const TOUR_NAMES: Record<string, true> = {
   "chat-list": true, "chat-list-edge": true, "chat-list-hide": true, "chat-list-show": true, "compaction-limit": true,
   "connection": true, "dashboard": true, "dashboard-button": true, "debug-log": true, "devices": true,
   "files-panel": true, "folder": true, "folder-menu": true, "group-tools": true, "inbox": true, "inbox-button": true,
-  "jobs-panel": true, "keys": true, "message-box": true, "model": true, "model-hub": true, "model-menu": true,
-  "model-presets": true, "model-roles-link": true, "model-star": true, "new-workspace": true, "omp-updates": true,
+  "jobs-panel": true, "keys": true, "message-box": true, "middle": true, "model": true, "model-hub": true, "model-menu": true,
+  "model-presets": true, "model-roles-link": true, "model-star": true, "new-chat": true, "omp-updates": true,
   "open-a-folder": true, "open-folder": true, "pair-new-device": true, "palette": true, "paused": true, "phone-top-bar": true, "chat-details-button": true,
   "plan": true, "plus": true, "plus-sheet": true, "ports-panel": true, "provider-accounts": true,
   "provider-sign-in": true, "questions": true, "questions-hidden": true, "quick-panel": true,
@@ -17,9 +17,9 @@ const TOUR_NAMES: Record<string, true> = {
   "search-engines": true, "search-order": true, "send-button": true, "server": true, "settings": true,
   "settings-sheet": true, "settings-tab-app": true, "settings-tab-appearance": true, "settings-tab-interaction": true,
   "settings-tab-providers": true, "setting-rows": true, "side-panel": true,
-  "side-panel-rail": true, "style": true, "tabs": true, "terminal-fold": true, "theme": true, "theme-gallery": true, "thinking": true,
-  "todos": true, "transcript": true, "usage-budget": true, "usage-pause": true, "voice-input": true,
-  "whats-new-button": true, "whats-new-list": true, "workbench-panel": true, "workspace": true,
+  "side-panel-rail": true, "style": true, "terminal-fold": true, "theme": true, "theme-gallery": true, "thinking": true,
+  "todos": true, "transcript": true, "usage-budget": true, "usage-pause": true, "voice-input": true, "watches": true,
+  "whats-new-button": true, "whats-new-list": true, "workbench-panel": true,
 };
 
 // These are the objectNames actually installed in Qt QML. Names not present here remain visible in the generated source
@@ -29,8 +29,8 @@ const QT_TOUR_ITEMS: Record<string, true> = {
   "chat-list": true, "chat-list-edge": true, "chat-list-hide": true, "compaction-limit": true, "composer-menu": true,
   "connection": true, "dashboard": true, "dashboard-button": true, "debug-log": true, "devices": true,
   "files-panel": true, "folder": true, "folder-menu": true, "group-tools": true, "inbox": true,
-  "inbox-button": true, "jobs-panel": true, "keys": true, "message-box": true, "model": true, "model-hub": true,
-  "model-menu": true, "model-presets": true, "model-roles-link": true, "model-star": true, "new-agent": true,
+  "inbox-button": true, "jobs-panel": true, "keys": true, "message-box": true, "middle": true, "model": true, "model-hub": true,
+  "model-menu": true, "model-presets": true, "model-roles-link": true, "model-star": true, "new-agent": true, "new-chat": true,
   "omp-updates": true, "open-a-folder": true, "open-folder": true, "palette": true, "paused": true,
   "pair-new-device": true, "plan": true, "ports-panel": true, "provider-accounts": true, "provider-sign-in": true,
   "questions": true, "questions-hidden": true, "role-fallbacks": true, "search-by-meaning": true,
@@ -40,8 +40,8 @@ const QT_TOUR_ITEMS: Record<string, true> = {
   "shell-mode": true, "side-panel": true, "side-panel-rail": true, "style": true, "terminal-fold": true, "theme": true,
   "theme-gallery": true, "thinking": true, "thinking-menu": true, "transcript": true, "usage-budget": true,
   "todos": true,
-  "usage-pause": true, "voice-input": true, "whats-new-button": true, "whats-new-list": true,
-  "workbench-panel": true, "workspace": true,
+  "usage-pause": true, "voice-input": true, "watches": true, "whats-new-button": true, "whats-new-list": true,
+  "workbench-panel": true,
 };
 
 const namedTarget = (selector: string | null): string | null => {

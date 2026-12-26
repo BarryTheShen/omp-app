@@ -19,6 +19,9 @@ Popup {
     property string folder: ""
     /** The Model tab's "Roles and models…": Settings closes, and the Models dialog opens at the chat's role. */
     signal hubWanted(string role)
+    QtObject { id: lastWatches; property var said: null }
+    /** A Workbench thread that a line names is to show. */
+    signal threadWanted(string id)
     /** Asked by a button of a page that closing Settings takes away: the rest of the button's own handler is not run then. */
     function toHub(role) {
         close()
@@ -69,7 +72,7 @@ Popup {
     // An App section a search result opened (`appsections.mjs`, the web's list): the App page's line that holds it.
     readonly property var sectionLine: ({
         "version": "appVersion", "setup": "setup", "look": "look", "themes": "themes", "group-tools": "groupTools",
-        "voice": "voice", "notifications": "notifications", "server": "server",
+        "agents": "agents", "watches": "watches", "voice": "voice", "notifications": "notifications", "server": "server",
         "omp": "omp", "search": "meaning", "devices": "devices", "sharing": "sharing", "debug-log": "debugLog",
         "keys": "keys"
     })
@@ -116,7 +119,7 @@ Popup {
         } else if (tabId === "app") {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
             out.push({ kind: "head", tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
-                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "agents" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
+                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "agents" }, { kind: "watches" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
                      { kind: "omp" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
@@ -461,6 +464,7 @@ Popup {
                                            : modelData.kind === "server" ? serverLine
                                            : modelData.kind === "keys" ? keysLine
                                            : modelData.kind === "agents" ? agentsLine
+                                           : modelData.kind === "watches" ? watchesLine
                                            : modelData.kind === "omp" ? ompLine
                                            : modelData.kind === "meaning" ? meaningLine
                                            : modelData.kind === "devices" ? devicesLine
@@ -567,6 +571,10 @@ Popup {
                             Component {
                                 id: agentsLine
                                 AgentsSection {}
+                            }
+                            Component {
+                                id: watchesLine
+                                WatchesSection { last: lastWatches; onThreadWanted: (id) => { sheet.close(); sheet.threadWanted(id) } }
                             }
                             Component {
                                 id: ompLine

@@ -112,6 +112,8 @@ const AGAIN: &[&str] = &[
     "A0.todos.history",
     "A0.todos.mirror",
     "A0.todos.setMirror",
+    "A0.watches.list",
+    "A0.watches.stop",
     "A1.appLookStore.read",
     "A1.appLookStore.set",
     "A1.attachmentStore.get",

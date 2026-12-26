@@ -11,7 +11,11 @@ var APP_SECTIONS = [
   { id: "group-tools", title: "Group tool calls", words: "tool calls in a row one line" },
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
   { id: "agents", title: "Agents", words: "jobs at work at once at the same time limit" },
-  { id: "workspaces", title: "Workspaces", words: "idle workspace close reopen tabs" },
+  {
+    id: "watches",
+    title: "Watches",
+    words: "watch programs that go on keep running background stop looks after"
+  },
   {
     id: "voice",
     title: "Voice input",

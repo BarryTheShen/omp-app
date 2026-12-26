@@ -44,7 +44,7 @@ export const until = async <T>(
   }
 };
 
-const need = (name: string): string => {
+export const need = (name: string): string => {
   const value = process.env[name];
   if (value === undefined || value === "")
     throw new Error(`${name} is not set (tests/app/run.sh sets it)`);

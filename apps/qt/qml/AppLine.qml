@@ -9,6 +9,7 @@ Item {
     id: line
     property string title: ""
     property string words: ""
+    property int wordsFormat: Text.AutoText
     /** With a line under it, the last of its section. */
     property bool ruled: false
     default property alias control: side.data
@@ -24,6 +25,7 @@ Item {
         y: 12 + (line.narrow ? (line.head - height) / 2 : (line.tall - line.told) / 2)
         width: line.beside
         text: line.title
+        textFormat: Text.PlainText
         color: Theme.t1
         font.pixelSize: Theme.body
         wrapMode: Text.Wrap
@@ -33,6 +35,7 @@ Item {
         y: 12 + (line.narrow ? 0 : (line.tall - line.told) / 2) + line.head + 2
         width: line.narrow ? line.width : line.beside
         text: line.words
+        textFormat: line.wordsFormat
         color: Theme.t3
         font.pixelSize: Theme.small
         wrapMode: Text.Wrap

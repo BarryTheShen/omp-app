@@ -440,6 +440,7 @@ ApplicationWindow {
         appSession: session
         folder: root.chatFolder
         onHubWanted: (role) => modelsDialog.show(role)
+        onThreadWanted: (id) => root.openThread(id, workbench.all.find((thread) => thread.id === id)?.owner ?? "")
         // The setup's AI round: a new chat whose first message asks omp to interview you and propose settings.
         onInterviewWanted: (text) => { root.newChat(); Qt.callLater(() => root.appSession.send(text, false)) }
     }
@@ -1192,7 +1193,7 @@ ApplicationWindow {
                                     ToolButton {
                                         id: newButton
                                         readonly property bool agents: entry.modelData.label === "Agents"
-                                        objectName: agents ? "new-agent" : ""
+                                        objectName: agents ? "new-agent" : entry.modelData.label === "Chats" ? "new-chat" : ""
                                         visible: agents || entry.modelData.label === "Chats"
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
@@ -1469,8 +1470,8 @@ ApplicationWindow {
                 }
             }
             RowLayout {
-                // The tours' "workspace": what is shown and the side panel, as the web's `<main data-tour="workspace">`.
-                objectName: "workspace"
+                // The tours' "middle": what is shown and the side panel, as the web's `<main data-tour="middle">`.
+                objectName: "middle"
                 anchors.fill: parent
                 anchors.margins: 1
                 anchors.topMargin: listAway.visible ? 37 : 1
