@@ -233,6 +233,24 @@ check(
   },
 );
 
+check("what is typed on one agent's page opens no form on another's", async ({ app }) => {
+  const field: Which = { name: "What it does", kind: "AppArea" };
+  await app.press(agentRow(KEEPER));
+  await app.press({ name: "Change", in: await app.one(page) });
+  await app.one(field);
+  await app.press(agentRow("Gym"));
+  await app.gone(field);
+  // The one begun is still open where it was begun.
+  await app.press(agentRow(KEEPER));
+  await app.one(field);
+  await app.press(agentRow("Gym"));
+  await app.one({ text: "Plans the week.", in: await app.one(page) });
+  expect(await app.all(field)).toEqual([]);
+  await app.press(agentRow(KEEPER));
+  await app.press({ name: "Cancel", in: await app.one(page) });
+  await app.gone(field);
+});
+
 /** Opens the form of a new wake of this kind. */
 const adding = async (app: Hand, kind: string): Promise<void> => {
   await app.press({ name: "Add", in: await app.one(page), at: 0 });

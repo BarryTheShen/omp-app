@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// An agent in the chat list with what it does now or what wakes it next under its name and what it used in seven days, or, under it, the chat of one of its
-// open jobs (the web's `AgentRows.tsx`): `item` as `chatlist.mjs` gives it.
+// An agent in the chat list with what it does now or what wakes it next under its name and what it used in seven days, or,
+// under it, the chat of one of its open jobs (the web's `AgentRows.tsx`): `item` as `chatlist.mjs` gives it.
 AbstractButton {
     id: row
     required property var item

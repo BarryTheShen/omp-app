@@ -55,6 +55,8 @@ Rectangle {
         allJobs = false
         jobsProblem = ""
         const brief = agents.typedIn("brief:" + shownId)
+        // Closed first: the last one's open form would keep these words as typed here.
+        briefing = false
         briefField.text = brief ?? ""
         briefing = brief !== null
         briefProblem = ""

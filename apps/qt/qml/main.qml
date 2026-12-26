@@ -116,10 +116,10 @@ ApplicationWindow {
     Timer { id: listSaidFor; interval: 4000; onTriggered: root.listSaid = null }
     /** The agents there are, as the server lists them; null on a server without them, and until one has said. */
     readonly property var agents: session.agents === "" ? null : JSON.parse(session.agents)?.agents ?? null
-    // The chat list's sections (`omp_core::chat_list`) and the ones folded on this computer.
     /** Those of the chat list: one whose deletion is on its way is out of it. */
     readonly property var agentsListed: agentState.going.length === 0 ? agents
         : agents?.filter((agent) => agentState.going.every((one) => one.id !== agent.id)) ?? null
+    // The chat list's sections (`omp_core::chat_list`) and the ones folded on this computer.
     readonly property var listedSections: {
         try {
             return JSON.parse(session.chatList || "[]")
