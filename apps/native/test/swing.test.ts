@@ -3,11 +3,11 @@ import { ClientTraceReport } from "@omp-app/contracts";
 import { STEADY, swingOn, swingWatch, TextTravel } from "../src/swing";
 
 /** What is told over these places of a list, one each frame. */
-function told(places: readonly number[], frameMs = 16): number[] {
+function told(places: readonly number[], frameMs = 16, finger = true): number[] {
   let swing = STEADY;
   const flung: number[] = [];
   for (const [frame, y] of places.entries()) {
-    const seen = swingOn(swing, y, frame * frameMs);
+    const seen = swingOn(swing, y, frame * frameMs, finger);
     swing = seen.swing;
     if (seen.flung !== null) flung.push(seen.flung);
   }
@@ -26,6 +26,16 @@ describe("text flung back and forth", () => {
     const flick = [0, 80, 150, 210, 260, 300, 330, 338, 334, 330, 330, 330];
     const rest = Array.from({ length: 120 }, (_, frame) => 330 + (frame % 2));
     expect(told([...wave, ...flick, ...rest])).toEqual([]);
+  });
+
+  test("with no finger on the list a few turns are told, and a list going one way or settling once is not", () => {
+    // A thread as it opened, from a phone's own report: the top of its last entry and its end in turns, before and after
+    // its message box came.
+    const opened = [470, 51, 470, 226, 51, 586, 51, 586, 51, 586, 572];
+    expect(told(opened, 4, false)).toEqual([535, 535]);
+    const placed = [0, 0, 470, 470, 586, 580, 586, 586];
+    const grew = [586, 640, 700, 760, 700, 700];
+    expect(told([...placed, ...grew], 16, false)).toEqual([]);
   });
 });
 
@@ -75,11 +85,14 @@ test("a swing's trace says where the list was at each step, and when the app put
   for (let frame = 0; frame < 60; frame++) {
     at += 16;
     if (frame % 2 === 0) watch.put("end");
-    watch.moved({
-      contentOffset: { y: frame % 2 === 0 ? 900.4 : -20 },
-      contentSize: { height: 2_000 },
-      layoutMeasurement: { height: 700 },
-    });
+    watch.moved(
+      {
+        contentOffset: { y: frame % 2 === 0 ? 900.4 : -20 },
+        contentSize: { height: 2_000 },
+        layoutMeasurement: { height: 700 },
+      },
+      true,
+    );
   }
   expect(jumps.length).toBeGreaterThan(1);
   // (One in thirty seconds.)

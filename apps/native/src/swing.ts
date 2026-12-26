@@ -8,6 +8,8 @@ import { useMemo } from "react";
 
 /** This many turns within `WITHIN_MS`; a thumb shaken as fast as it goes makes five or six. */
 const TURNS = 8;
+/** With no finger on the list only the app moves it, and that goes one way: this many are two hands already. */
+const TURNS_ALONE = 3;
 const WITHIN_MS = 1_000;
 /** A move back by less is no turn: a list at rest can tremble by a point as its rows are measured. */
 const LEAST_PT = 8;
@@ -24,7 +26,12 @@ export interface Swing {
 export const STEADY: Swing = { end: Number.NaN, way: 0, turns: [] };
 
 /** The swing with the text at `y` now, and how far it is flung when it is (told once, then counted anew). */
-export function swingOn(was: Swing, y: number, at: number): { swing: Swing; flung: number | null } {
+export function swingOn(
+  was: Swing,
+  y: number,
+  at: number,
+  finger = true,
+): { swing: Swing; flung: number | null } {
   if (Number.isNaN(was.end)) return { swing: { ...was, end: y }, flung: null };
   const by = y - was.end;
   if (by === 0 || (was.way !== 0 && Math.sign(by) === was.way))
@@ -34,7 +41,10 @@ export function swingOn(was: Swing, y: number, at: number): { swing: Swing; flun
     ...was.turns.filter((turn) => at - turn.at < WITHIN_MS),
     ...(was.way === 0 ? [] : [{ at, by: Math.abs(by) }]),
   ];
-  const flung = turns.length < TURNS ? null : Math.max(...turns.map((turn) => turn.by));
+  const flung =
+    turns.length < (finger ? TURNS : TURNS_ALONE)
+      ? null
+      : Math.max(...turns.map((turn) => turn.by));
   return {
     swing: { end: y, way: by > 0 ? 1 : -1, turns: flung === null ? turns : [] },
     flung,
@@ -68,8 +78,8 @@ export class TextTravel {
 }
 
 export interface SwingWatch {
-  /** Called at each scroll event of the list. */
-  moved(place: ListPlace): void;
+  /** Called at each scroll event of the list: whether a finger is on it, or its scroll has not come to rest. */
+  moved(place: ListPlace, finger: boolean): void;
   /** The app moved the list itself: to its end, or to the place it holds. */
   put(to: "end" | "held"): void;
 }
@@ -119,7 +129,7 @@ export function swingWatch(
     return at;
   };
   return {
-    moved: (place) => {
+    moved: (place, finger) => {
       const at = step({
         place: {
           y: Math.round(place.contentOffset.y),
@@ -127,7 +137,7 @@ export function swingWatch(
           list: Math.round(place.layoutMeasurement.height),
         },
       });
-      const seen = swingOn(swing, text.to(place), at);
+      const seen = swingOn(swing, text.to(place), at, finger);
       swing = seen.swing;
       if (seen.flung === null) return;
       const px = Math.round(seen.flung);
