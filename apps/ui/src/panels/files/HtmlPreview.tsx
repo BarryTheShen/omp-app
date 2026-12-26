@@ -1,6 +1,6 @@
 import { PREVIEW_PATH } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useRef } from "react";
-import { previewDocument } from "./htmlPreview";
+import { previewDocument } from "./previewDocument";
 
 /**
  * An HTML file as a browser shows it. Its frame is a page of the server's that is empty and takes the file's text from
