@@ -57,10 +57,12 @@ export default function App() {
     // The last look at what the server before left (`left`) must not take what the next one brings.
     setLeft(null);
     enterServer(next.origin);
-    saveServer(next).then(
-      () => setServer(next),
-      () => setServer(next),
-    );
+    const enter = () => {
+      setServer(next);
+      // The widget shows this one's threads from now on, not only once the app is opened again.
+      Glance.refresh();
+    };
+    saveServer(next).then(enter, enter);
   }, []);
 
   const leave = useCallback((from: Left) => {
