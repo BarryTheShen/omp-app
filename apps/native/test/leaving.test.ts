@@ -4,6 +4,8 @@ import { files } from "./fakeFiles";
 import "./fakeReactNative";
 
 const { enterServer, leaveServer } = await import("../src/leaving");
+const { lastSeenFiles } = await import("../src/lastSeenFiles");
+const { keepLastSeenIn, lastSeen } = await import("../../ui/src/lastSeen");
 const { statusKeep } = await import("../src/statusKeep");
 
 const HERE = "https://one.example";
@@ -47,6 +49,19 @@ test("a server that ended the pairing leaves no chat behind; what was not sent w
   leaveServer(HERE, false);
   enterServer("https://two.example");
   expect(kept()).toEqual(["caches/com.apple.WebKit/w", "documents/look-prefs.json"]);
+});
+
+// The simulator's run of 2026-12-26: the folder of what the views showed last was there again after the phone was removed.
+test("a number that comes once the phone left its server is not written any more", () => {
+  const written = () => [...files.keys()].filter((file) => file.startsWith("documents/last-seen/"));
+  files.clear();
+  keepLastSeenIn(lastSeenFiles(HERE));
+  const usage = lastSeen<number>("usage", (stored) => stored as number);
+  usage.set(1);
+  expect(written()).toHaveLength(1);
+  leaveServer(HERE, false);
+  usage.set(2);
+  expect(written()).toEqual([]);
 });
 
 test("Forget takes what was not sent too, and leaves how the app looks", () => {

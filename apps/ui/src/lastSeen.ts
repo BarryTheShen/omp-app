@@ -22,8 +22,11 @@ let given: LastSeenStorage | null = null;
 /** Read where it is used, inside a `try`: a browser that blocks its storage throws on reading it. */
 const storage = (): LastSeenStorage => given ?? localStorage;
 
-/** Keeps values in `place` from now on, for an app without a browser's storage; those of the place before are let go. */
-export function keepLastSeenIn(place: LastSeenStorage): void {
+/**
+ * Keeps values in `place` from now on, for an app without a browser's storage; those of the place before are let go. With
+ * null such an app keeps none past this launch: it is with no server.
+ */
+export function keepLastSeenIn(place: LastSeenStorage | null): void {
   given = place;
   memory.clear();
 }

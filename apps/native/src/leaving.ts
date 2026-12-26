@@ -4,6 +4,7 @@
  * they press Forget or pair with another one: that one would be sent it otherwise, and so would whoever finds the phone.
  */
 import { Directory, File, Paths } from "expo-file-system";
+import { keepLastSeenIn } from "../../ui/src/lastSeen";
 import { forgetLoadedChatCache } from "./chatCache";
 import { forgetLoadedHistory } from "./chatHistory";
 import { forgetReports } from "./diagnostics";
@@ -51,6 +52,8 @@ function remove(each: File | Directory): void {
 
 /** Removes what is of the server just left, `origin`; `everything`: also what waits to be sent to it. */
 export function leaveServer(origin: string, everything: boolean): void {
+  // First: an answer that comes late would write its numbers after the files went (`connect` names the next place).
+  keepLastSeenIn(null);
   for (const each of new Directory(Paths.document).list())
     if (!OWN.has(each.name) && (everything || !WAITING.has(each.name))) remove(each);
   for (const name of CACHES) remove(new Directory(Paths.cache, name));

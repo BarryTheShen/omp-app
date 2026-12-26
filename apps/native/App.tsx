@@ -50,8 +50,11 @@ export default function App() {
     );
   }, []);
 
+  const [left, setLeft] = useState<Left | null>(null);
   const paired = useCallback((next: SavedServer) => {
     setNotice(null);
+    // The last look at what the server before left (`left`) must not take what the next one brings.
+    setLeft(null);
     enterServer(next.origin);
     saveServer(next).then(
       () => setServer(next),
@@ -59,7 +62,6 @@ export default function App() {
     );
   }, []);
 
-  const [left, setLeft] = useState<Left | null>(null);
   const leave = useCallback((from: Left) => {
     setNotice(from.notice);
     forgetServer().finally(() => {
