@@ -97,7 +97,7 @@ jobs:
       # Starts the packaged window on a virtual display, with the omp release its package carries, and checks that it
       # opens the app on its server, that the server outlives the window, and that a long turn finishes after the
       # window closed. packaging/desktop-smoke-test.sh makes the checks; the screenshots it saves go into
-      # dist/desktop, which the upload below includes.
+      # dist/desktop, which the upload below includes, also when a check failed.
       - name: Smoke-test the package under a virtual display
         run: |
           set -euo pipefail
@@ -106,6 +106,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash packaging/desktop-smoke-test.sh "$deb"
 
       - name: Upload the package
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: omp-app-desktop
