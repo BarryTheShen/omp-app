@@ -354,6 +354,13 @@ jobs:
           set -euo pipefail
           ditto -x -k omp-native-sim.zip "$RUNNER_TEMP/sim"
           app=$(ls -d "$RUNNER_TEMP"/sim/*.app)
+          # Throwaway: this code's JavaScript in an app built before its newest native parts, as an update puts it there.
+          bun apps/native/scripts/math-assets.ts
+          (cd apps/native && bun x expo export --platform ios --output-dir "$RUNNER_TEMP/js" | tail -4)
+          ls -l "$app/main.jsbundle"
+          cp "$(ls "$RUNNER_TEMP"/js/_expo/static/js/ios/*.hbc | head -1)" "$app/main.jsbundle"
+          ls -l "$app/main.jsbundle"
+          codesign --force --sign - --preserve-metadata=entitlements,identifier,flags "$app"
           xcrun simctl list runtimes available
           device=$(xcrun simctl list devices available -j | python3 -c '
           import json, os, re, sys
