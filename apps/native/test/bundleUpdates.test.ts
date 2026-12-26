@@ -130,12 +130,19 @@ test("Expo's own log reports other errors but not an unreached server", async ()
 // Five taps on Restart in five seconds started five reloads; the overlap crashed the app and expo-updates marked the
 // update as failed, never offering it again (2026-12-21).
 test("Restart reloads once however often it is tapped, and again only after a reload that failed", async () => {
+  const screensGo = async () => {
+    vi.advanceTimersByTime(200);
+    await settle();
+  };
   reloadAnswers.push(failing("reload refused"));
   restartIntoUpdate();
   restartIntoUpdate();
+  // The screens go first (`reload.ts`).
+  expect(reloads).toBe(0);
+  await screensGo();
   expect(reloads).toBe(1);
-  await settle();
   expect(reported).toEqual(["The app would not restart into the update: reload refused"]);
   for (let i = 0; i < 5; i++) restartIntoUpdate();
+  await screensGo();
   expect(reloads).toBe(2);
 });

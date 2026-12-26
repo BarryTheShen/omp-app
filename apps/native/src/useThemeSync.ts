@@ -11,9 +11,9 @@ import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
-import { restarting } from "./diagnostics";
 import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
+import { reloadApp } from "./reload";
 import { takeWebLook, themeWeb } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
 import { chosenTheme, nativeTheme, themeTokens, webWhole } from "./themeCss";
@@ -38,11 +38,9 @@ export function lookChangeAsked(failed: () => void): void {
   asked = { at: Date.now(), failed };
 }
 
-/** Shows the kept theme: the app loads itself again, and the next launch must not take that for a crash. */
-async function reloadForTheme(): Promise<void> {
-  restarting("theme");
-  await reloadAppAsync("The theme changed.");
-}
+/** Shows the kept theme: the app loads itself again. */
+const reloadForTheme = (): Promise<void> =>
+  reloadApp("theme", () => reloadAppAsync("The theme changed."));
 
 export function useThemeSync(client: AppClient | null, origin: string): void {
   useEffect(() => {

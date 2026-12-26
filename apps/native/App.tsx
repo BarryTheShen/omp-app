@@ -2,7 +2,7 @@ import type { AppClient, ConnectionState } from "@omp-app/client";
 import { DevicesPort } from "@omp-app/contracts";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Appearance, AppState, StyleSheet } from "react-native";
+import { ActivityIndicator, Alert, Appearance, AppState, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { deliverUnsent } from "../ui/src/chat/deliverUnsent";
@@ -15,6 +15,7 @@ import { enterServer, leaveServer } from "./src/leaving";
 import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
+import { useReloading } from "./src/reload";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
 import { smoothTap } from "./src/smoothness";
 import { clockStyle, colors, themeMode } from "./src/theme";
@@ -77,6 +78,9 @@ export default function App() {
 
   // What iOS draws itself (the keyboard, alerts, menus) goes with the theme: the app is built dark (`userInterfaceStyle`).
   useEffect(() => Appearance.setColorScheme(themeMode()), []);
+
+  // No screen, and nothing that moves on one, while the app loads itself again.
+  if (useReloading()) return <View style={styles.app} />;
 
   return (
     // The drawer's swipe runs on react-native-gesture-handler, which needs its root view.
