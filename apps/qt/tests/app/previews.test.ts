@@ -113,5 +113,8 @@ office("a file without pages says why, with the other ways to it", async ({ app 
     }),
     30_000,
   );
-  expect(await app.all(await inPanel(app, { text: "Open with the system's app" }))).toHaveLength(1);
+  // Under the words, beside Download; the viewer's head has it for every file.
+  const ways = (text: string) => inPanel(app, { text, kind: "PanelButton" });
+  expect(await app.all(await ways("Open with the system's app"))).toHaveLength(2);
+  expect(await app.all(await ways("Download"))).toHaveLength(1);
 });

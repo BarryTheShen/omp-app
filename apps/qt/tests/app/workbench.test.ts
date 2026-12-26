@@ -632,7 +632,8 @@ check(
     await app.press(REPLY);
     app.copyFile(`${server.folder}/README.md`);
     app.key("ctrl+v");
-    // Its cross moves as the folder gives the name another number.
+    // Its cross moves as the folder gives the name another number, and once more as it is up and shows its size.
+    await app.one({ text: /^\d+ B$/, in: await app.one(HELD) });
     await app.press({ name: /^Remove README \(1\)/, in: await panel() });
     await app.gone(HELD);
     await app.press(REPLY);
