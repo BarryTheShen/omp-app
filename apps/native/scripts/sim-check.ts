@@ -1256,6 +1256,44 @@ await step(
 );
 
 await step(
+  "Workbench: a thread whose last words are longer than the screen opens at their end, and shows no other place first",
+  async () => {
+    const title = "Longer than the screen";
+    const id = await threadThatAsks(title, []);
+    const chat = (await port("WorkThreadsPort").list?.({})) as {
+      threads: { id: string; owner: string }[];
+    };
+    const paragraphs = Array.from(
+      { length: 14 },
+      (_, at) =>
+        `**Part ${at + 1}** says in two lines on a phone what was done in it and what came of that.`,
+    );
+    await port("ChatSessionPort").request?.({
+      threadId: chat.threads.find((thread) => thread.id === id)?.owner,
+      method: "prompt",
+      params: {
+        text: `call_tool thread_update ${JSON.stringify({ id, text: paragraphs.join("\n\n") })}`,
+        streamingBehavior: "followUp",
+      },
+    });
+    await sleep(5_000);
+    const before = jumpsTold().length;
+    const hung = flow("wb-finger-open", { THREAD: title });
+    // Another app in front: ours tells at once what it saw.
+    spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
+    await sleep(5_000);
+    const flung = jumpsTold()
+      .slice(before)
+      .filter(({ name }) => name.startsWith("thread: the text went back"));
+    if (flung.length > 0)
+      throw new Error(
+        `${hung}the text went back and forth as it opened: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
+      );
+    return `${hung}opened at its end at once`;
+  },
+);
+
+await step(
   "F13: the dashboard from the drawer's gauge: Overview with Statistics, every chat's questions, the running chats",
   async () => flow("f13-dashboard"),
 );

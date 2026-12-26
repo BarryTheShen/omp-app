@@ -22,7 +22,15 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Alert,
+  Pressable,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
@@ -85,6 +93,7 @@ const NO_ANSWERS: ReadonlyMap<string, AnswerEntry> = new Map();
 
 /** This near its end (points) the thread counts as read at its end. */
 const AT_END_WITHIN = 120;
+const AT_END = { toEnd: true } as const;
 /** A question with less than this in view (points) is not there to be read. */
 const SEEN_FROM = 40;
 /** The line that says a question waits, over the box: its height, and with the gap under it the room it takes. */
@@ -215,6 +224,7 @@ export function ThreadScreen({
   const standingAt = (): number => shown.findIndex((entry) => entry.id === standsOn.current);
   /** From the reader's finger down until their scroll comes to rest: nothing else moves the list then. */
   const dragged = useRef(false);
+  const swing = useSwingWatch(client, "thread");
   const stand = () => {
     const list = listRef.current;
     if (dragged.current || !stays.current || standsOn.current === "here") return;
@@ -222,11 +232,17 @@ export function ThreadScreen({
     const at = standingAt();
     const place = at === -1 ? undefined : list.getLayout(at);
     if (place === undefined) {
-      list.scrollToEnd({ animated: false });
+      swing.put("end");
+      // Straight to the scroll view's end, as the chat does (`pinEnd`): with the last entry not drawn yet, FlashList's
+      // own `scrollToEnd` goes to its top first.
+      (list.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
+        animated: false,
+      });
       return;
     }
     const above = list.getFirstItemOffset();
     const end = above + list.getChildContainerDimensions().height - list.getWindowSize().height;
+    swing.put("held");
     list.scrollToOffset({
       offset: Math.max(0, Math.min(end, above + place.y)),
       animated: false,
@@ -256,7 +272,6 @@ export function ThreadScreen({
         animated: false,
       });
   };
-  const swing = useSwingWatch(client, "thread");
   // While none of the questions that wait is in view, a line over the box says so and leads to the nearest.
   const waiting = waitingIn(shown, asks);
   const [away, setAway] = useState<{ entry: WorkThreadEntry["id"]; above: boolean } | null>(null);
@@ -326,7 +341,7 @@ export function ThreadScreen({
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
-                swing.moved(nativeEvent);
+                swing.moved(nativeEvent, dragged.current);
                 lookForWaiting();
                 if (!dragged.current) return;
                 const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -360,6 +375,9 @@ export function ThreadScreen({
                     ? shown.length - 1
                     : standingAt()
               }
+              // At the end itself: the list went to the top of its last entry and `stand` to the end, in turns for the
+              // first tenth of a second, so an entry taller than the screen flashed (Dec 26).
+              initialScrollIndexParams={standingAt() === -1 ? AT_END : undefined}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               ListHeaderComponent={
