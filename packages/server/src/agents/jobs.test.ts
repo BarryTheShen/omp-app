@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Agent, AgentId, ThreadId, WorkThreadId } from "@omp-app/contracts";
-import { AFTER_LIMIT_MS, AgentJobs, type JobThread, type KeptJob, NUDGE } from "./jobs";
+import { AFTER_LIMIT_MS, AgentJobs, type JobThread, KeptJob, NUDGE } from "./jobs";
 
 const MINUTE = 60_000;
 
@@ -21,6 +21,7 @@ class World {
   spent = new Map<string, number>();
   /** Beginnings that fail before one works. */
   failing = 0;
+  failure = "omp could not start.";
   watched = false;
   jobs = this.server();
 
@@ -47,7 +48,7 @@ class World {
       startChat: async (_agent, job) => {
         if (this.failing > 0) {
           this.failing -= 1;
-          throw new Error("omp could not start.");
+          throw new Error(this.failure);
         }
         const id = `c-${job.id}`;
         this.chats.set(id, { busy: true, told: [], stopped: 0, left: false });
@@ -320,6 +321,17 @@ describe("a job", () => {
     await settle();
     expect(world.states(agent)).toBe("working working");
     expect(world.threads.size).toBe(2);
+  });
+
+  test("that cannot begin for a long reason is still listed, and found again by the next server", async () => {
+    const agent = world.agent("issues");
+    world.failing = 1;
+    world.failure = "x".repeat(5_000);
+    await world.give(agent);
+    await settle();
+    expect(world.jobs.openOf(agent.id)[0]?.problem).toBe("x".repeat(512));
+    await world.jobs.saved();
+    expect(KeptJob.safeParse(world.kept[0]).success).toBe(true);
   });
 
   test("stopped before it began never begins; stopped at work, its chat stops and its thread closes", async () => {

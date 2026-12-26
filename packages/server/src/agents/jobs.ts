@@ -29,6 +29,8 @@ export const JOBS_TICK_MS = MINUTE;
 export const JOB_QUIET_MS = 45_000;
 /** A job that cannot begin is tried this often before it counts as failed. */
 const TRIES = 3;
+/** The longest `AgentJob.problem`. */
+const PROBLEM_MAX = 512;
 /** How many jobs are kept, over all agents. */
 const JOBS_KEPT = 300;
 
@@ -548,7 +550,7 @@ export class AgentJobs {
   }
 
   #fail(id: string, problem: string): void {
-    this.#set(id, { state: "failed", endedAt: this.#deps.now(), problem: problem.slice(0, 512) });
+    this.#set(id, { state: "failed", endedAt: this.#deps.now(), problem });
     void this.fill();
   }
 
@@ -556,6 +558,8 @@ export class AgentJobs {
     const at = this.#jobs.findIndex((job) => job.id === id);
     const job = this.#jobs[at];
     if (job === undefined) return;
+    // A program's own words can be of any length; a longer one could be neither shown nor read back.
+    if (change.problem != null) change.problem = change.problem.slice(0, PROBLEM_MAX);
     if (Object.entries(change).every(([key, value]) => job[key as keyof KeptJob] === value)) return;
     this.#jobs[at] = { ...job, ...change };
     this.#changed(job.agent);
