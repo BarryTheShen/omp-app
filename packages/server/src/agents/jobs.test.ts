@@ -33,6 +33,10 @@ class World {
   starting: Promise<void> | null = null;
   /** Chats whose omp answers nothing. */
   silent = new Set<string>();
+  /** What was done with the jobs' work copies: had again, brought over, brought over for good. */
+  copies: string[] = [];
+  /** What bringing a job's commits over waits for. */
+  bringing: Promise<void> | null = null;
   jobs = this.server();
 
   /** A server that starts with what the last one kept. */
@@ -101,6 +105,13 @@ class World {
         const there = this.chats.get(chat);
         if (there !== undefined) there.left = true;
         return true;
+      },
+      haveCopy: async (_agent, job) => {
+        if (this.copies.at(-1) === `${job.id} for good`) this.copies.push(`${job.id} again`);
+      },
+      bringWork: async (job, over) => {
+        await this.bringing;
+        this.copies.push(over ? `${job.id} for good` : job.id);
       },
       changed: () => undefined,
       became: () => undefined,
@@ -256,6 +267,54 @@ describe("a job", () => {
     world.watched = false;
     await world.later(MINUTE);
     expect(world.chats.get(`c-${job.id}`)?.left).toBe(true);
+  });
+
+  test("brings what it committed over once its chat is through, and for good as that ends; opened again it has its copy again", async () => {
+    const agent = world.agent("issues");
+    const job = await world.give(agent);
+    await settle();
+    const thread = world.threads.get(`thread${job.id}`);
+    const chat = world.chats.get(`c-${job.id}`);
+    if (thread === undefined || chat === undefined) throw new Error("no job");
+    // It closes its thread, and its turn goes on for a word more.
+    thread.closed = true;
+    await world.later(1);
+    expect([world.states(agent), world.copies]).toEqual(["done", []]);
+    chat.busy = false;
+    await world.later(MINUTE);
+    await world.later(MINUTE);
+    expect(world.copies).toEqual([job.id]);
+    await world.later(8 * MINUTE);
+    await world.later(MINUTE);
+    expect(world.copies).toEqual([job.id, `${job.id} for good`]);
+
+    thread.closed = false;
+    chat.busy = true;
+    world.jobs.onThread(`thread${job.id}` as WorkThreadId);
+    await settle();
+    expect(world.copies.at(-1)).toBe(`${job.id} again`);
+    world.copies = [];
+    // Opened again while its commits are brought over: they are once more, after its next end.
+    const bringing = Promise.withResolvers<void>();
+    world.bringing = bringing.promise;
+    await world.turnEnds(job.id, { closed: true });
+    thread.closed = false;
+    chat.busy = true;
+    world.jobs.onThread(`thread${job.id}` as WorkThreadId);
+    bringing.resolve();
+    await settle();
+    expect(world.states(agent)).toBe("working");
+    await world.turnEnds(job.id, { closed: true });
+    expect(world.copies).toEqual([job.id, job.id]);
+  });
+
+  test("of an agent that is taken away leaves what it committed", async () => {
+    const agent = world.agent("issues");
+    const job = await world.give(agent);
+    await settle();
+    await world.jobs.stopAll(agent.id);
+    await settle();
+    expect(world.copies).toContain(`${job.id} for good`);
   });
 
   test("written in again after its end, it goes on in the same chat", async () => {

@@ -65,9 +65,8 @@ export interface Wall {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
-/** The arguments of `bwrap` that build the wall, before the command that runs behind it. */
-export function wallArguments(wall: Wall): readonly string[] {
-  const { spec, run, sessions, env } = wall;
+/** What every wall begins with: the computer's programs and their settings, for reading, and nothing else of it. */
+function bareWall(): string[] {
   const args = [
     // Namespaces of its own: files, processes, network, users, the computer's name. It ends with the keeper.
     "--unshare-all",
@@ -78,8 +77,6 @@ export function wallArguments(wall: Wall): readonly string[] {
     "--clearenv",
   ];
   const see = (path: string) => args.push("--ro-bind-try", path, path);
-  const change = (from: string, to = from) => args.push("--bind", from, to);
-
   for (const folder of SYSTEM) if (existsSync(folder)) see(folder);
   for (const folder of MERGED) {
     if (!existsSync(folder)) continue;
@@ -87,6 +84,39 @@ export function wallArguments(wall: Wall): readonly string[] {
     else see(folder);
   }
   args.push("--proc", "/proc", "--dev", "/dev");
+  return args;
+}
+
+/**
+ * A wall for a program of the server's own over what an agent wrote: it sees `folder`, for changing, with `over` in it
+ * for reading (from, to), and reaches no network and nothing of the person's.
+ */
+export function quietWallArguments({
+  folder,
+  over,
+  env,
+  home,
+}: {
+  readonly folder: string;
+  readonly over: readonly (readonly [from: string, to: string])[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly home: string;
+}): readonly string[] {
+  const args = [...bareWall(), "--tmpfs", "/tmp"];
+  for (const each of programFolders(env.PATH ?? "", home)) args.push("--ro-bind-try", each, each);
+  args.push("--bind", folder, folder);
+  for (const [from, to] of over) args.push("--ro-bind", from, to);
+  for (const [name, value] of Object.entries(env)) args.push("--setenv", name, value);
+  return args;
+}
+
+/** The arguments of `bwrap` that build the wall, before the command that runs behind it. */
+export function wallArguments(wall: Wall): readonly string[] {
+  const { spec, run, sessions, env } = wall;
+  const args = bareWall();
+  const see = (path: string) => args.push("--ro-bind-try", path, path);
+  const change = (from: string, to = from) => args.push("--bind", from, to);
+
   // How many processors there are, for programs that ask (compilers, Node); nothing else of the machine.
   see("/sys/devices/system/cpu");
   // The temporary folder is where the server's is: omp names a folder's chats by whether it lies in there.
@@ -108,6 +138,7 @@ export function wallArguments(wall: Wall): readonly string[] {
   change(spec.ownOmp, spec.agentDir);
   change(sessions);
   change(spec.folder);
+  if (spec.work !== undefined) change(spec.work);
   change(run);
   for (const [from, to] of wall.made) args.push("--ro-bind", from, to);
 
