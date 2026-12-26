@@ -654,7 +654,7 @@ ApplicationWindow {
                     detail: "What the app did, as one file to attach to an issue", run: () => root.saveDebugLog() })
         rows.push({ key: "app:newWindow", group: "Commands", label: KeyTable.binding("newWindow").label, keys: keycap("newWindow"),
                     run: () => Windows.make() })
-        for (const [name, title] of [["usage", "Usage"], ["agents", "Agents"], ["progress", "Progress"], ["jobs", "Jobs"],
+        for (const [name, title] of [["usage", "Usage"], ["agents", "Subagents"], ["progress", "Progress"], ["jobs", "Jobs"],
                                      ["workbench", "Workbench"], ["questions", "Questions"], ["files", "Files"], ["ports", "Ports"],
                                      ["browser", "Browser"], ["access", "Agent access"]])
             rows.push({ key: "panel:" + name, group: "Commands", label: "Side panel: " + title, run: () => root.panel = name })
@@ -766,7 +766,7 @@ ApplicationWindow {
         } else showList()
     }
     /** The side panel's names in its header (the rail's titles). */
-    readonly property var panelTitles: ({ usage: "Usage", agents: "Agents", progress: "Progress", jobs: "Jobs",
+    readonly property var panelTitles: ({ usage: "Usage", agents: "Subagents", progress: "Progress", jobs: "Jobs",
         workbench: "Workbench", questions: "Questions", files: "Files", ports: "Ports", browser: "Browser", access: "Agent access" })
     /** The side panel has the focus (a press in it): its header's title is the bright one. */
     property bool panelFocus: false
@@ -798,7 +798,7 @@ ApplicationWindow {
             Qt.callLater(workbench.focusList)
         }
     }
-    // Alt+A: the web's Agent Hub; here the Agents panel, shown or put away.
+    // Alt+A: the web's Agent Hub; here the Subagents panel, shown or put away.
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("agentHub").hotkey)
         enabled: root.paired
@@ -1743,7 +1743,7 @@ ApplicationWindow {
             Repeater {
                 model: [
                     { name: "usage", title: "Usage", icon: "gauge" },
-                    { name: "agents", title: "Agents", icon: "bot" },
+                    { name: "agents", title: "Subagents", icon: "bot" },
                     { name: "progress", title: "Progress", icon: "list-checks" },
                     { name: "jobs", title: "Jobs", icon: "layers" },
                 ]

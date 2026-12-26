@@ -233,7 +233,7 @@ const ASKED = [
   [/readEntryWindows$/, "other chats' new messages"],
   [/readEntryWindow$/, "the chat's messages"],
   [/readEntryOutput$/, "an opened step"],
-  [/subagent/i, "the agents"],
+  [/subagent/i, "the chat's subagents"],
   [/usage/i, "your usage"],
   [/^A1\.session/, "the chat list"],
   [/^A0\.chatSession\.open$/, "the chat to open"],

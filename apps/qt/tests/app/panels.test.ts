@@ -10,7 +10,7 @@ const check = world({
 
 for (const panel of [
   "Usage",
-  "Agents",
+  "Subagents",
   "Progress",
   "Jobs",
   "Workbench",

@@ -118,7 +118,7 @@ Rectangle {
     function callOpen(id) {
         return openCalls[id] !== undefined ? openCalls[id] : foldTools.epoch > 0 && foldTools.open
     }
-    /** A task's card links the agents the chat has; one opens in the Agents panel. */
+    /** A task's card links the agents the chat has; one opens in the Subagents panel. */
     function hasAgent(id) {
         return chatDetails !== null && (chatDetails.agents || []).some((agent) => agent.id === id)
     }

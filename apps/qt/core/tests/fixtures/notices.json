@@ -415,6 +415,20 @@
   {
    "type": "app-notice",
    "details": {
+    "source": "job"
+   },
+   "text": "A job for you, Board keeper, from the user: \"slow_tool 25\".",
+   "output": {
+    "known": true,
+    "heading": "Agent's job",
+    "rows": [],
+    "body": "A job for you, Board keeper, from the user: \"slow_tool 25\"."
+   },
+   "folds": false
+  },
+  {
+   "type": "app-notice",
+   "details": {
     "source": "wake"
    },
    "text": "short",
@@ -761,6 +775,11 @@
   {
    "input": "Thread mx7a \"Only title\"",
    "output": "Only title",
+   "folds": false
+  },
+  {
+   "input": "The __first__ run of `check_all` _failed_ in build_x, é_a, _",
+   "output": "The first run of check_all failed in build_x, éa,",
    "folds": false
   },
   {

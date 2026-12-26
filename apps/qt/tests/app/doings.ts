@@ -21,7 +21,7 @@ const PANEL: Which = { id: "side-panel" };
 const BOX: Which = { name: "Message", kind: "TextArea", at: -1 };
 export const PANELS = [
   "Usage",
-  "Agents",
+  "Subagents",
   "Progress",
   "Jobs",
   "Workbench",

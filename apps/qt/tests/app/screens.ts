@@ -70,7 +70,7 @@ const escape: Steps = (hand) => hand.key("Escape");
 
 export const PANELS: readonly (readonly [string, RegExp])[] = [
   ["Usage", /Your accounts|This chat/],
-  ["Agents", /agents? in this chat|Agents|Open a chat/],
+  ["Subagents", /agents? in this chat|Subagents|Open a chat/],
   ["Progress", /Goal|Open a chat/],
   ["Jobs", /jobs|Open a chat/],
   ["Workbench", /thread|Open a chat/i],
@@ -532,15 +532,15 @@ export async function chats(hand: Hand): Promise<void> {
   );
   await screen(
     hand,
-    "Agents panel, one done",
+    "Subagents panel, one done",
     async () => {
       await hand.newChat();
       await hand.say("spawn_subagent");
       await hand.rest(10_000);
-      await hand.press(panel("Agents"), { in: "rail" });
+      await hand.press(panel("Subagents"), { in: "rail" });
       await hand.rest(1_000);
     },
-    (each) => each.press(panel("Agents"), { in: "rail" }),
+    (each) => each.press(panel("Subagents"), { in: "rail" }),
   );
   await screen(
     hand,

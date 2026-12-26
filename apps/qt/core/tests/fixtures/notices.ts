@@ -70,6 +70,7 @@ const delivered = [
 
 const notices: [string, unknown, string][] = [
   ["app-notice", { source: "thread" }, thread],
+  ["app-notice", { source: "job" }, "A job for you, Board keeper, from the user: \"slow_tool 25\"."],
   ["app-notice", { source: "wake" }, "short"],
   ["app-notice", { source: "custom-bot" }, "x"],
   ["app-notice", {}, "x"],
@@ -102,6 +103,7 @@ const bodies = [
   'Thread mx7a "Fix it": the person wrote:\n\nIt jumps\n\nReply in the thread, not in this chat',
   'Thread mx7a "Fix it" (no kind yet), opened by the person\n\nThread mx7a still has no kind, and its title\n\nReply in the thread',
   'Thread mx7a "Only title"',
+  "The __first__ run of `check_all` _failed_ in build_x, é_a, _",
   "Thread  two spaces \"x\"",
   "The person sent an image\nreal words",
   "\n\n   \n",

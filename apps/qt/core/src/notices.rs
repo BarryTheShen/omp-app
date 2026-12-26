@@ -269,6 +269,7 @@ fn app_notice_heading(source: &str) -> Option<&'static str> {
         "agent-access" => "Agent access",
         "thread" => "From Workbench",
         "chat-thread" => "From another chat's agent",
+        "job" => "Agent's job",
         "restart" => "omp was started again",
         _ => return None,
     })
@@ -395,7 +396,8 @@ pub fn notice_folds(note: &NoticeView) -> bool {
     body.encode_utf16().count() > FOLD_CHARS || body.contains('\n')
 }
 
-/// A line without its Markdown list, quote or heading mark (`^\s*(?:#+|>|[-*+]|\d+[.)])\s+`) and emphasis marks.
+/// A line without its Markdown list, quote or heading mark (`^\s*(?:#+|>|[-*+]|\d+[.)])\s+`) and emphasis marks; an
+/// underscore inside a name is none.
 fn plain_line(line: &str) -> String {
     let trimmed = line.trim_start();
     let mark_end = if trimmed.starts_with('#') {
@@ -410,7 +412,10 @@ fn plain_line(line: &str) -> String {
         Some(end) if trimmed[end..].starts_with(char::is_whitespace) => trimmed[end..].trim_start(),
         _ => line,
     };
-    line.chars().filter(|c| !matches!(c, '*' | '_' | '`')).collect::<String>().trim().to_owned()
+    let letter = |at: Option<&u8>| at.is_some_and(u8::is_ascii_alphanumeric);
+    let inside = |at: usize| at > 0 && letter(line.as_bytes().get(at - 1)) && letter(line.as_bytes().get(at + 1));
+    let kept = line.char_indices().filter(|&(at, c)| !matches!(c, '*' | '`') && (c != '_' || inside(at)));
+    kept.map(|(_, c)| c).collect::<String>().trim().to_owned()
 }
 
 /// The app's own lines in a Workbench notice, which say nothing about what was written.
