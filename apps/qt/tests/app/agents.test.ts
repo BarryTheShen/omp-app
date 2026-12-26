@@ -122,6 +122,9 @@ check(
     await app.one(agentRow(KEEPER, /\$1\.50 in seven days$/), 20_000);
     await app.settle();
     app.picture("agents-notes");
+    // Its turn ends, which is not told in the inbox: a job takes many by itself.
+    await Bun.sleep(5_000);
+    await app.one({ id: "inbox-button", name: "Inbox" });
     await app.press({ name: /^Noted .* · call/ });
     await app.one({ kind: "TextArea", name: "Write in the thread" }, 20_000);
     await app.press(agentRow(KEEPER));

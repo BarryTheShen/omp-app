@@ -144,6 +144,15 @@ pub struct Transitions {
     pub done: Vec<Running>,
 }
 
+impl Transitions {
+    /// Without the turns of the agents' chats (`agents`: the contracts' `AgentsResult`): what came of a job is told in its
+    /// thread, and its chat takes many turns by itself. That one waits for you stays.
+    pub fn leave_out(&mut self, agents: &Value) {
+        let folders: Vec<&str> = agents["agents"].as_array().into_iter().flatten().filter_map(|agent| agent["folder"].as_str()).collect();
+        self.done.retain(|chat| !folders.contains(&chat.folder.as_str()));
+    }
+}
+
 /// The changes from `before` to `after`. The open chat's own outcome comes from its events (`attention.rs`), and the ones
 /// of the chats in the windows beside it are seen as they come, so these are left out of `done`: `open` names them.
 pub fn transitions(before: &[Running], after: &[Running], open: &[String]) -> Transitions {
@@ -259,6 +268,18 @@ mod tests {
         let same = transitions(&after, &after, &[]);
         assert_eq!(same.waiting, vec![(chat("d", "d"), true)]);
         assert!(same.done.is_empty());
+    }
+
+    #[test]
+    fn a_turn_of_an_agents_chat_is_not_told_but_that_it_waits_is() {
+        let its = |state: &str| [Running { folder: "/agents/mail/home".into(), ..running("a", state) }, running("b", state)];
+        let agents = json!({ "agents": [{ "id": "mail", "folder": "/agents/mail/home" }], "atWork": 3 });
+        let mut ended = transitions(&its("working"), &its("idle"), &[]);
+        ended.leave_out(&agents);
+        assert_eq!(ended.done.iter().map(|chat| chat.chat.thread_id.as_str()).collect::<Vec<_>>(), ["b"]);
+        let mut asks = transitions(&its("working"), &its("waiting"), &[]);
+        asks.leave_out(&agents);
+        assert_eq!(asks.waiting, vec![(chat("a", "a"), true), (chat("b", "b"), true)]);
     }
 
     #[test]

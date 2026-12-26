@@ -10974,7 +10974,12 @@ fn take_running(qt: &Qt, shared: &Arc<Shared>, connection: &Arc<Connection>, lis
     let open: Vec<String> = shared.chat_id().into_iter().collect();
     let before = shared.running.lock().unwrap().replace(after.clone());
     let first = before.is_none();
-    let changes = inbox::transitions(before.as_deref().unwrap_or(&[]), &after, &open);
+    let mut changes = inbox::transitions(before.as_deref().unwrap_or(&[]), &after, &open);
+    if !changes.done.is_empty() {
+        if let Some(agents) = shared.last_shown().value(AGENTS_SHOWN) {
+            changes.leave_out(&agents);
+        }
+    }
     let at = now();
     let mut waiting_notices = Vec::new();
     let mut changed = false;
