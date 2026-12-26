@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import type { FolderPath } from "@omp-app/contracts";
 import type {
   DockviewApi,
   IDockviewGroupPanel,
@@ -26,12 +26,7 @@ import { LinkReopens } from "../chat/reopens";
 import type { ChatSnapshot } from "../chat/store";
 import { inbox } from "../inbox/inbox";
 import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
-import {
-  FILE_PANE_COMPONENT,
-  type FilePaneParams,
-  filePaneId,
-} from "../panels/files/filePaneParams";
-import { baseName } from "../panels/files/names";
+import { type FileToOpen, openFilePane } from "../panels/files/filePaneParams";
 import { usePhone } from "../phone";
 import { chatCache } from "./chatCache";
 import type { OpenGate } from "./openGate";
@@ -401,21 +396,7 @@ function PaneChat({
    * screen, as everywhere. A link outside the folder is refused, and says where it pointed.
    */
   const openBeside = useCallback(
-    (folder: FolderPath, path: WorkspaceRelativePath) => {
-      const id = filePaneId(folder, path);
-      const open = containerApi.getPanel(id);
-      if (open !== undefined) {
-        open.api.setActive();
-        return;
-      }
-      containerApi.addPanel({
-        id,
-        component: FILE_PANE_COMPONENT,
-        title: baseName(path),
-        params: { kind: "file", folder, path } satisfies FilePaneParams,
-        position: { referencePanel: api.id, direction: "right" },
-      });
-    },
+    (file: FileToOpen) => openFilePane(containerApi, api.id, "right", file),
     [containerApi, api.id],
   );
 

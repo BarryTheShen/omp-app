@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import { type FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import {
   createContext,
   type ReactNode,
@@ -7,10 +7,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { FileDialog } from "../panels/files/FileDialog";
+import type { FileToOpen } from "../panels/files/filePaneParams";
 import { openedFiles } from "../panels/files/openedFiles";
+import { waitOnShow } from "../perf/waits";
 import {
   FileLinkContext,
   FilesAheadContext,
@@ -28,8 +31,8 @@ import { filesOf, resolveFileLink } from "./fileLinks";
 export interface FileOpener {
   /** The connection the files are read over. */
   readonly client: AppClient;
-  /** Opens a file of a folder: as a pane beside the place, or over the screen; `back` names where its Back returns. */
-  readonly open: (folder: FolderPath, path: WorkspaceRelativePath, back: string) => void;
+  /** Opens a file: as a pane beside the place, or over the screen; `back` names where its Back returns. */
+  readonly open: (file: FileToOpen, back: string) => void;
   /** Says why a link was not followed, for a moment. */
   readonly say: (text: string) => void;
   /** Loads the small ones of the files a text on the screen links to; returns what lets go of them. */
@@ -53,11 +56,8 @@ export function useNamedFile(href: string): NamedFile | null {
   return useMemo(() => named(href), [named, href]);
 }
 
-/** The place around: its folder and what a file opened from it calls going back to it. */
-const PlaceContext = createContext<{ readonly folder: FolderPath | null; readonly back: string }>({
-  folder: null,
-  back: "Back",
-});
+/** What a file opened from the place around calls going back to it. */
+const BackContext = createContext("Back");
 
 /** What a click on a file link in this place does: its folder resolved, then opened or refused with words. */
 function follower(
@@ -65,6 +65,7 @@ function follower(
   folder: FolderPath | null,
   from: string,
   back: string,
+  readOnly: boolean,
 ): (href: string) => void {
   return (href) => {
     if (opener === null) return;
@@ -77,7 +78,7 @@ function follower(
       opener.say(`${link.path} is outside this chat's folder: links open only its own files.`);
       return;
     }
-    opener.open(folder, link.path, back);
+    opener.open({ folder, path: link.path, readOnly }, back);
   };
 }
 
@@ -93,8 +94,7 @@ export function LinkEngine({
   readonly children: ReactNode;
 }): ReactNode {
   const [viewing, setViewing] = useState<{
-    readonly folder: FolderPath;
-    readonly path: WorkspaceRelativePath;
+    readonly file: FileToOpen;
     readonly back: string;
   } | null>(null);
   const [notice, setNotice] = useState<{ readonly text: string; readonly at: number } | null>(null);
@@ -106,7 +106,7 @@ export function LinkEngine({
   const opener = useMemo<FileOpener>(
     () => ({
       client,
-      open: (folder, path, back) => setViewing({ folder, path, back }),
+      open: (file, back) => setViewing({ file, back }),
       say: (text) => setNotice({ text, at: Date.now() }),
       ahead: (folder, paths) => openedFiles(client).ahead(folder, paths),
     }),
@@ -118,8 +118,7 @@ export function LinkEngine({
       {viewing !== null && (
         <FileDialog
           client={client}
-          folder={viewing.folder}
-          path={viewing.path}
+          {...viewing.file}
           back={viewing.back}
           onClose={() => setViewing(null)}
         />
@@ -144,7 +143,7 @@ export function FileOpenerScope({
   open,
   children,
 }: {
-  readonly open: ((folder: FolderPath, path: WorkspaceRelativePath) => void) | null;
+  readonly open: ((file: FileToOpen) => void) | null;
   readonly children: ReactNode;
 }): ReactNode {
   const around = use(OpenerContext);
@@ -159,26 +158,27 @@ export function FileOpenerScope({
  * The folder the text inside belongs to (a chat's, a thread's chat's), and where its relative links start (`from`: a
  * Markdown file's own folder; the folder itself by default). Null: no folder, so a file link says it cannot open.
  * `back`: what a file opened over the screen from here calls going back (its Back button: "Chat"); the place around's
- * when not given.
+ * when not given. `readOnly`: the files its links open are only looked at (a message's file that links to another).
  */
 export function LinkPlace({
   folder,
   from = "",
   back,
+  readOnly = false,
   children,
 }: {
   readonly folder: FolderPath | null;
   readonly from?: string;
   readonly back?: string;
+  readonly readOnly?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   const opener = use(OpenerContext);
-  const around = use(PlaceContext);
-  const backTo = back ?? around.back;
-  const place = useMemo(() => ({ folder, back: backTo }), [folder, backTo]);
+  const around = use(BackContext);
+  const backTo = back ?? around;
   const follow = useMemo(
-    () => follower(opener, folder, from, backTo),
-    [opener, folder, from, backTo],
+    () => follower(opener, folder, from, backTo, readOnly),
+    [opener, folder, from, backTo, readOnly],
   );
   const ahead = useMemo(
     () =>
@@ -196,14 +196,57 @@ export function LinkPlace({
     [opener, folder, from],
   );
   return (
-    <PlaceContext value={place}>
+    <BackContext value={backTo}>
       <FileLinkContext value={follow}>
         <NamedFileContext value={named}>
           <FilesAheadContext value={ahead}>{children}</FilesAheadContext>
         </NamedFileContext>
       </FileLinkContext>
-    </PlaceContext>
+    </BackContext>
   );
+}
+
+/**
+ * Opens the files of messages (attached to one in the box, sent, or waiting in the queue) by their names, to look at,
+ * from the folder of the messages' chat, which `folder` asks the server for; null: there is none, and nothing opens.
+ */
+export function useMessageFiles(folder: (() => Promise<FolderPath>) | null | undefined): {
+  readonly open: ((name: string) => void) | undefined;
+  /** The file pressed last, while its folder is asked for. */
+  readonly opening: string | null;
+} {
+  const opener = use(OpenerContext);
+  const back = use(BackContext);
+  const [opening, setOpening] = useState<string | null>(null);
+  /** Counts the presses: only the last one opens, and none once the person left. */
+  const last = useRef(0);
+  useEffect(
+    () => () => {
+      last.current += 1;
+    },
+    [],
+  );
+  if (opener === null || folder === null || folder === undefined)
+    return { open: undefined, opening: null };
+  const open = async (name: string): Promise<void> => {
+    last.current += 1;
+    const press = last.current;
+    setOpening(name);
+    const wait = waitOnShow(opener.client, "files: a message's file", "files");
+    try {
+      const file = { folder: await folder(), path: WorkspaceRelativePath.parse(name) };
+      wait.shown();
+      if (press === last.current) opener.open({ ...file, readOnly: true }, back);
+    } catch (failure) {
+      wait.left();
+      if (press === last.current)
+        opener.say(
+          `Could not open ${name}: ${failure instanceof Error ? failure.message : String(failure)}`,
+        );
+    }
+    if (press === last.current) setOpening(null);
+  };
+  return { open: (name) => void open(name), opening };
 }
 
 /** What the engine does with a file link here, for a place that follows a link outside rendered text. */

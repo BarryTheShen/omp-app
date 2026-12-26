@@ -129,7 +129,7 @@ realTest.describe("new UI edit and attachments", () => {
       await expect(pictures.getByRole("img", { name: "Image 1" })).toHaveCount(1);
       await expect(pictures).toContainText("Image 1");
       await expect(transcript.locator(".tr-body").getByRole("img")).toHaveCount(0);
-      await expect(transcript.getByRole("button", { name: "Download notes.txt" })).toBeVisible();
+      await expect(transcript.getByRole("button", { name: "Open notes.txt" })).toBeVisible();
       await expect(attached).toHaveCount(0);
 
       expect(realApp.problems).toEqual([]);

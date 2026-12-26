@@ -11,6 +11,7 @@
  * runtime, node builtins) and must tolerate partial/malformed `args` and
  * `details` — these arrive as plain JSON over the wire.
  */
+import type { SentFile } from "@omp-app/contracts";
 import type { ComponentType, ReactNode } from "react";
 
 export interface ToolResultText {
@@ -44,8 +45,8 @@ export interface ToolRenderHost {
 	hasAgent?(id: string): boolean;
 	/** Open the sub-session/transcript view for an agent id. */
 	openAgent?(id: string): void;
-	/** omp-app: save a file a sent message names (its chat's `local://` folder, #2830) to this device. */
-	downloadAttachment?(name: string): void;
+	/** omp-app: the files a sent message names (in its chat's `local://` folder, #2830), one chip each. */
+	attachedFiles?(files: readonly SentFile[]): ReactNode;
 	/**
 	 * omp-app: an HTML file the chat wrote, as a page of its own on the paired devices (#2836): Share as a page, then
 	 * Open in browser. Nothing for a file outside the chat's folder.

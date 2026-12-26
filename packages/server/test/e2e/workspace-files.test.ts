@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFile, chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
 import {
+  AppFailure,
   type FileHash,
   type FolderPath,
+  PasteFileStore,
+  ThreadId,
   type WorkspaceFileChanged,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
@@ -48,7 +51,7 @@ afterEach(async () => {
 
 async function startServer(
   more: Readonly<Record<string, string>> = {},
-): Promise<{ server: CompositionServer; folder: FolderPath }> {
+): Promise<{ server: CompositionServer; folder: FolderPath; agentDir: string }> {
   await mkdir(dataRoot, { recursive: true });
   const root = await mkdtemp(join(dataRoot, "workspace-files-server-"));
   roots.push(root);
@@ -81,7 +84,7 @@ async function startServer(
     ompBin,
   });
   servers.push(server);
-  return { server, folder };
+  return { server, folder, agentDir };
 }
 
 function clientFor(server: CompositionServer) {
@@ -139,6 +142,62 @@ describe("the Files port through the production server (#2782)", () => {
     await subscription.unsubscribe();
     client.dispose();
   }, 60_000);
+
+  test("a message's file is read by its chat's id and its name: no other chat's, no made-up one", async () => {
+    const { server, folder: cwd, agentDir } = await startServer();
+    const sessions = join(agentDir, "sessions", "-work");
+    await mkdir(sessions, { recursive: true });
+    const folderOf = async (id: string): Promise<FolderPath> => {
+      const header = { type: "session", version: 3, id, timestamp: "2026-12-01T12:00:00Z", cwd };
+      const turn = { type: "message", id: "a1", message: { role: "user", content: "hello" } };
+      await writeFile(
+        join(sessions, `2026-12-01_${id}.jsonl`),
+        `${JSON.stringify(header)}\n${JSON.stringify(turn)}\n`,
+      );
+      return (await client.port(PasteFileStore).folder({ threadId: ThreadId.parse(id) })).folder;
+    };
+    const client = clientFor(server);
+    const [mine, other] = [await folderOf("chat-mine"), await folderOf("chat-other")];
+    await writeFile(join(mine, "mine.csv"), "a,b\n");
+    for (const ending of ["zip", "docx"]) {
+      await writeFile(join(other, `theirs.${ending}`), "PK");
+      await symlink(join(other, `theirs.${ending}`), join(mine, `link.${ending}`));
+    }
+
+    const files = client.port(WorkspaceFilesPort);
+    const read = await files.open({
+      folder: mine,
+      path: "mine.csv" as WorkspaceRelativePath,
+      most: 1024,
+    });
+    expect(read.text).toBe("a,b\n");
+    const codeOf = (call: Promise<unknown>) =>
+      call.then(
+        () => "answered",
+        (failure) => (failure instanceof AppFailure ? failure.appError.code : String(failure)),
+      );
+    for (const [name, code] of [
+      ["theirs", "not_found"],
+      ["link", "permission"],
+      ["../../2026-12-01_chat-other/local/theirs", "invalid_args"],
+    ] as const) {
+      const at = { folder: mine, path: `${name}.zip` as WorkspaceRelativePath };
+      const codes = await Promise.all(
+        [
+          files.stat(at),
+          files.open({ ...at, most: 1024 }),
+          files.read({ ...at, offset: 0, length: 8 }),
+          files.archive(at),
+          files.downloadLink(at),
+          files.pages({ ...at, path: `${name}.docx` as WorkspaceRelativePath }),
+        ].map(codeOf),
+      );
+      expect(codes).toEqual(codes.map(() => code));
+    }
+    const none = client.port(PasteFileStore).folder({ threadId: ThreadId.parse("chat-none") });
+    expect(await codeOf(none)).toBe("not_found");
+    client.dispose();
+  });
 
   // The stand-ins are for Linux, where LibreOffice is started.
   test.skipIf(process.platform !== "linux")(

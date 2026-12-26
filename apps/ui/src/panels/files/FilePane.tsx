@@ -1,4 +1,3 @@
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import type { IDockviewPanelProps } from "dockview-react";
 import { type ReactNode, use, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +14,7 @@ import { usePhone } from "../../phone";
 import { guardPaneClose } from "../../workspace/paneGuard";
 import { SidePaneContext } from "../SidePane";
 import { type DiskChange, FileViewer } from "./FileViewer";
-import { FILE_PANE_COMPONENT, type FilePaneParams, filePaneId } from "./filePaneParams";
+import { type FilePaneParams, type FileToOpen, openFilePane } from "./filePaneParams";
 import { baseName } from "./names";
 import { PageShare } from "./PageShare";
 import { watchHub } from "./watchHub";
@@ -65,21 +64,7 @@ export function FilePane({
   // A Markdown file's links open their files beside it, as a chat's do (the app's link engine); on a phone over it.
   const phone = usePhone();
   const openBeside = useCallback(
-    (folder: FolderPath, path: WorkspaceRelativePath) => {
-      const id = filePaneId(folder, path);
-      const open = containerApi.getPanel(id);
-      if (open !== undefined) {
-        open.api.setActive();
-        return;
-      }
-      containerApi.addPanel({
-        id,
-        component: FILE_PANE_COMPONENT,
-        title: baseName(path),
-        params: { kind: "file", folder, path } satisfies FilePaneParams,
-        position: { referencePanel: api.id, direction: "right" },
-      });
-    },
+    (file: FileToOpen) => openFilePane(containerApi, api.id, "right", file),
     [containerApi, api.id],
   );
 
@@ -90,11 +75,16 @@ export function FilePane({
         client={client}
         folder={params.folder}
         path={params.path}
+        readOnly={params.readOnly}
         change={change}
         onDirtyChange={setDirty}
         tabbed
         onClose={() => (dirty ? setAsking(true) : api.close())}
-        pageShare={<PageShare client={client} folder={params.folder} path={params.path} />}
+        pageShare={
+          params.readOnly ? undefined : (
+            <PageShare client={client} folder={params.folder} path={params.path} />
+          )
+        }
       />
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>

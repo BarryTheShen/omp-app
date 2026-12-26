@@ -1,13 +1,10 @@
 import type { AppClient } from "@omp-app/client";
 import {
-  type FolderPath,
-  type SentFile,
   splitAttached,
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_TITLE_MAX,
   WORK_THREAD_WITHDRAWN,
-  WorkspaceRelativePath,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadEtas,
@@ -72,11 +69,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { AttachedFiles } from "../../chat/AttachedFiles";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import type { Outgoing } from "../../chat/useMessageBox";
 import { useOnScreen } from "../../dashboard/useSeen";
-import { downloads } from "../../downloads/store";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
 import { useDrawn } from "../../perf/drawn";
@@ -89,7 +86,6 @@ import {
   Markdown,
   ThreadLinkContext,
 } from "../../vendor/collab-web/components/transcript/Markdown";
-import { AttachedFiles } from "../../vendor/collab-web/components/transcript/Transcript";
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
@@ -1809,7 +1805,7 @@ function EntryBody({
           {(entry.images?.length ?? 0) > 0 && (
             <EntryImages client={client} thread={thread} entry={entry} />
           )}
-          {files.length > 0 && <EntryFiles client={client} files={files} filesIn={filesIn} />}
+          {files.length > 0 && <AttachedFiles files={files} folder={chatFolder(client, filesIn)} />}
         </div>
       );
     }
@@ -1829,41 +1825,6 @@ function EntryBody({
     default:
       return null;
   }
-}
-
-/** The files a message named, as a chat shows its own; a click saves one to this device. */
-function EntryFiles({
-  client,
-  files,
-  filesIn,
-}: {
-  readonly client: AppClient;
-  readonly files: readonly SentFile[];
-  readonly filesIn: ThreadId | null;
-}): ReactNode {
-  const [problem, setProblem] = useState<string | null>(null);
-  const folder = chatFolder(client, filesIn);
-  const download = async (from: () => Promise<FolderPath>, name: string): Promise<void> => {
-    setProblem(null);
-    try {
-      await downloads.start(client, await from(), WorkspaceRelativePath.parse(name));
-    } catch (failure) {
-      setProblem(`${name} did not download: ${failureText(failure)}`);
-    }
-  };
-  return (
-    <>
-      <AttachedFiles
-        files={files}
-        {...(folder === undefined ? {} : { download: (name) => void download(folder, name) })}
-      />
-      {problem !== null && (
-        <span role="alert" className="text-xs text-bad-ink">
-          {problem}
-        </span>
-      )}
-    </>
-  );
 }
 
 const NO_IMAGES: readonly WorkThreadImage[] = [];

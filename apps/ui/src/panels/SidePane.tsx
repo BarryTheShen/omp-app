@@ -1,13 +1,12 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import type { FolderPath } from "@omp-app/contracts";
 import type { DockviewApi, IDockviewPanelProps } from "dockview-react";
 import { createContext, type ReactNode, use, useEffect } from "react";
 import type { ChatController, ChatTarget } from "../chat/controller";
 import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
 import { usePhone } from "../phone";
 import { PaneModeOutline } from "../workspace/paneMode";
-import { FILE_PANE_COMPONENT, type FilePaneParams, filePaneId } from "./files/filePaneParams";
-import { baseName } from "./files/names";
+import { type FileToOpen, openFilePane } from "./files/filePaneParams";
 import { PANELS } from "./registry";
 
 /** The side pane's id: at most one in each workspace tab. */
@@ -61,22 +60,7 @@ export function SidePane({
   }, [api, chosen]);
   if (host === null || chosen === undefined) return null;
   /** A file of a folder as a pane left of this one, or the one already showing it brought forward. */
-  const openTab = (folder: FolderPath, path: WorkspaceRelativePath): void => {
-    const id = filePaneId(folder, path);
-    const existing = containerApi.getPanel(id);
-    if (existing !== undefined) {
-      existing.api.setActive();
-      return;
-    }
-    containerApi.addPanel({
-      id,
-      component: FILE_PANE_COMPONENT,
-      title: baseName(path),
-      params: { kind: "file", folder, path } satisfies FilePaneParams,
-      position: { referencePanel: api.id, direction: "left" },
-    });
-  };
-  const openFileTab = (path: WorkspaceRelativePath): void => openTab(host.folder, path);
+  const openTab = (file: FileToOpen): void => openFilePane(containerApi, api.id, "left", file);
   return (
     <aside
       data-tour="side-panel"
@@ -88,7 +72,15 @@ export function SidePane({
       <FileOpenerScope open={phone ? null : openTab}>
         <LinkPlace folder={host.chat?.folder ?? host.folder} back={chosen.title}>
           <div role="tabpanel" aria-label={chosen.title} className="min-h-0 flex-1 overflow-y-auto">
-            {shown && chosen.render(phone ? host : { ...host, openFileTab })}
+            {shown &&
+              chosen.render(
+                phone
+                  ? host
+                  : {
+                      ...host,
+                      openFileTab: (path) => openTab({ folder: host.folder, path }),
+                    },
+              )}
           </div>
         </LinkPlace>
       </FileOpenerScope>
