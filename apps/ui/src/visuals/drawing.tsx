@@ -2,6 +2,7 @@ import type { VisualFence } from "@omp-app/visuals";
 import { type ReactNode, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { FigureDrawing } from "@/vendor/collab-web/components/transcript/Markdown";
+import { Boundary } from "../Boundary";
 import { TextPicture } from "../links/TextPicture";
 import { Figure, SourceBlock } from "./Figure";
 import { notePlaceholder, stageCharts } from "./live";
@@ -11,7 +12,10 @@ function PageFigure({ fence, streaming }: { fence: VisualFence; streaming: boole
   const [open, setOpen] = useState<{ src: string; label: string; source: string } | null>(null);
   return (
     <>
-      <Figure fence={fence} streaming={streaming} onOpen={setOpen} />
+      {/* What a figure draws is the model's: one that fails takes its own place with it, not the chat's. */}
+      <Boundary>
+        <Figure fence={fence} streaming={streaming} onOpen={setOpen} />
+      </Boundary>
       <Dialog
         open={open !== null}
         onOpenChange={(next) => {

@@ -1,10 +1,27 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { OpenImageContext, openImage, opensInWindow } from "../vendor/collab-web/tool-render/parts";
 import type { ToolResultImage } from "../vendor/collab-web/tool-render/types";
 
+/** Opens the images below it full size: a plain picture in a window of its own, any other over the page. */
+export function ImageOpening({ children }: { readonly children: ReactNode }): ReactNode {
+  const [image, setImage] = useState<ToolResultImage | null>(null);
+  const open = useCallback((asked: ToolResultImage) => {
+    if (opensInWindow(asked)) openImage(asked);
+    else setImage(asked);
+  }, []);
+  return (
+    <OpenImageContext value={open}>
+      {children}
+      <ImageDialog image={image} onClose={() => setImage(null)} />
+    </OpenImageContext>
+  );
+}
+
 /**
- * A result image full size over the lite view: the frame a side panel gives the view usually may not open a window, so
- * the image opens on the page itself, as large as the panel allows. Esc, the ✕ or a click outside closes it.
+ * A result image full size over the page: in the lite view every one, as the frame a side panel gives it usually may not
+ * open a window; in the app those that may have none (`opensInWindow`). As large as the page allows; Esc, the ✕ or a
+ * click outside closes it.
  */
 export function ImageDialog({
   image,

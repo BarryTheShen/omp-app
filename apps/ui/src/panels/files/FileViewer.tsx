@@ -25,12 +25,12 @@ import { pictureFile } from "../../links/textPictures";
 import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
-import { previewDocument } from "./htmlPreview";
+import { HtmlPreview } from "./HtmlPreview";
 import { baseName } from "./names";
 import { bytesOf, openedFiles } from "./openedFiles";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
-import { readFileBytes, readFileRange, sizeText } from "./transfer";
+import { readFileBytes, readFileRange, sizeText, toBase64 } from "./transfer";
 import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
 import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./viewer";
 
@@ -261,6 +261,10 @@ export function FileViewer({
   const url = useMemo(() => {
     if (shown.state !== "ready" || shown.bytes.length === 0) return null;
     if (!["image", "pdf", "audio", "video"].includes(shown.choice.kind)) return null;
+    // An SVG can hold a program. By an address of the app's own it would run as the app once opened by itself ("Open
+    // Image in New Tab"); as `data:` it runs nowhere.
+    if (shown.stat.mediaType === "image/svg+xml")
+      return `data:image/svg+xml;base64,${toBase64(shown.bytes)}`;
     return URL.createObjectURL(new Blob([shown.bytes as BlobPart], { type: shown.stat.mediaType }));
   }, [shown]);
   useEffect(
@@ -551,14 +555,7 @@ export function FileViewer({
           </section>
         )}
         {ready !== null && kind === "html" && rendered && (
-          // No allow-same-origin: the page runs in an opaque origin, away from the app's cookies, storage and page; its
-          // relative links lead nowhere, not to the app's address (`previewDocument`).
-          <iframe
-            title={`${name}, rendered`}
-            sandbox="allow-scripts"
-            srcDoc={previewDocument(mine)}
-            className="h-full w-full bg-white"
-          />
+          <HtmlPreview html={mine} title={`${name}, rendered`} />
         )}
         {ready !== null && kind === "image" && url !== null && (
           <div className="grid h-full place-items-center p-2">

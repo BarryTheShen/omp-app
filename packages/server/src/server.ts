@@ -18,6 +18,7 @@ import {
   FrameContext,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
+  PREVIEW_PATH,
   REST_BEAT_EVERY_MS,
   ServerFrame as ServerFrameSchema,
   SOCKET_PROTOCOL,
@@ -343,9 +344,18 @@ function safeStaticPath(root: string, pathname: string): string | undefined {
   return join(root, relative);
 }
 
+/**
+ * What the app's pages may load by themselves: pictures, styles, fonts and frames of this server, and what they hold
+ * already. A diagram, a drawing or a card in a chat names addresses of the model's choosing (a node's picture in Mermaid,
+ * a style's `url()`, a widget that leaves for another page), with whatever words it puts in them, and the page asked for
+ * them as it drew. Links still open with a click.
+ */
+const PAGE_LOADS =
+  "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; frame-src 'self'; object-src 'none'";
+
 /** Sent with every static response: the app must not be framed by another page, sniffed or referred. */
 const STATIC_HEADERS: Readonly<Record<string, string>> = {
-  "Content-Security-Policy": "frame-ancestors 'none'",
+  "Content-Security-Policy": `frame-ancestors 'none'; ${PAGE_LOADS}`,
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
@@ -363,9 +373,32 @@ function liteHeaders(frameAncestors: readonly string[]): Readonly<Record<string,
   const { "X-Frame-Options": _refused, ...rest } = STATIC_HEADERS;
   return {
     ...rest,
-    "Content-Security-Policy": `frame-ancestors ${liteFrameAncestors(frameAncestors).join(" ")}`,
+    "Content-Security-Policy": `frame-ancestors ${liteFrameAncestors(frameAncestors).join(" ")}; ${PAGE_LOADS}`,
   };
 }
+
+/**
+ * The page an HTML file is shown in (`PREVIEW_PATH`): empty, it takes the file's text from the page around it. A frame
+ * the app's page writes itself is held to `PAGE_LOADS`; this one has its own rule: a sandbox, so its origin is nobody's
+ * and nothing of the app's is in its reach, and the network, as any page has that is opened in a browser.
+ */
+const PREVIEW_PAGE = `<!doctype html><script>
+addEventListener("message", function once(event) {
+  if (event.source !== parent || typeof event.data?.html !== "string") return;
+  removeEventListener("message", once);
+  document.open();
+  document.write(event.data.html);
+  document.close();
+});
+parent.postMessage({ kind: "preview-ready" }, "*");
+</script>`;
+const PREVIEW_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Content-Security-Policy": "sandbox allow-scripts",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-cache",
+};
 
 /** Where the old UI was served before it was removed: `/old` and everything under it is sent to the app's root. */
 const OLD_PREFIX = "/old";
@@ -712,6 +745,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       if (url.pathname === LITE_PATH) {
         return renewed(request, await serveStatic(uiRoot, "/index.html", request, liteFramedBy));
       }
+      if (url.pathname === PREVIEW_PATH)
+        return new Response(request.method === "HEAD" ? null : PREVIEW_PAGE, {
+          headers: PREVIEW_HEADERS,
+        });
       // The new UI's own files; one it does not have is a 404, but for those of a build a page is still on.
       const page = await serveStatic(uiRoot, url.pathname, request);
       if (url.pathname === "/" || url.pathname === "/index.html") {

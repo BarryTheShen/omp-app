@@ -108,6 +108,10 @@ async function blockOf(
         headerRows: block.headerRows,
       };
     case "image": {
+      // One on the web is not fetched: its address, with any words the chat put in it, would be asked for as the question
+      // comes, with no click and no question. It shows as its name and address.
+      if (/^\s*(?:https?:)?[\\/]{2}/i.test(block.src))
+        return { kind: "image", src: null, alt: [block.alt, block.src].filter(Boolean).join(": ") };
       // omp loads only pictures (PNG, JPEG, GIF, WebP, SVG) up to 10 MiB; one it cannot load shows as its alt text.
       const src = await loadMedia(block.src, {
         cwd,

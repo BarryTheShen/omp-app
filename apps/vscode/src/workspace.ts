@@ -107,6 +107,23 @@ export class WorkspaceTools {
     return { ...path, uri: vscode.Uri.file(path.absolute) };
   }
 
+  /**
+   * Those of the files VS Code found that lie in the folder themselves: its search follows links, and one that leads out
+   * would bring any file of the person's.
+   */
+  async #within(found: readonly vscode.Uri[]): Promise<vscode.Uri[]> {
+    const realRoot = await realpath(this.#root);
+    const inside = await Promise.all(
+      found.map((uri) =>
+        realpath(uri.fsPath).then(
+          (real) => insideRealRoot(realRoot, real),
+          () => false,
+        ),
+      ),
+    );
+    return found.filter((_, index) => inside[index]);
+  }
+
   /** A file's text: an open editor's (unsaved changes too), else the file's; null when there is no such file. */
   async #text(path: FilePath): Promise<string | null> {
     const open = vscode.workspace.textDocuments.find(
@@ -148,9 +165,11 @@ export class WorkspaceTools {
       undefined,
       max,
     );
-    const paths = found.map((uri) => vscode.workspace.asRelativePath(uri, false)).sort();
+    const paths = (await this.#within(found))
+      .map((uri) => vscode.workspace.asRelativePath(uri, false))
+      .sort();
     if (paths.length === 0) return `No file matches ${pattern}.`;
-    return `${paths.join("\n")}${paths.length === max ? `\n(The first ${max}; narrow the pattern for the rest.)` : ""}`;
+    return `${paths.join("\n")}${found.length === max ? `\n(The first ${max}; narrow the pattern for the rest.)` : ""}`;
   }
 
   async #search(args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
@@ -158,10 +177,12 @@ export class WorkspaceTools {
     const pattern = searchPattern(query, args.literal === true, args.case_sensitive === true);
     const glob = typeof args.glob === "string" && args.glob.trim() !== "" ? args.glob : "**/*";
     const max = Math.min(1_000, Math.max(1, optionalNumber(args, "max") ?? 200));
-    const files = await vscode.workspace.findFiles(
-      new vscode.RelativePattern(this.#folder, glob),
-      undefined,
-      20_000,
+    const files = await this.#within(
+      await vscode.workspace.findFiles(
+        new vscode.RelativePattern(this.#folder, glob),
+        undefined,
+        20_000,
+      ),
     );
     const found: string[] = [];
     for (const uri of files.sort((a, b) => a.path.localeCompare(b.path))) {

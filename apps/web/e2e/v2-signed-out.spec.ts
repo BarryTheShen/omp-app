@@ -59,7 +59,16 @@ async function throughAway(page: Page): Promise<void> {
   const local = (address: string): string => address.replace(AWAY, "127.0.0.1");
   await page.route(
     (url) => url.hostname === AWAY,
-    (route) => route.continue({ url: local(route.request().url()) }),
+    // Answered under the page's own address: one continued elsewhere is the other address's to the browser, and the
+    // page's rule (its own address only) then refuses its own styles.
+    async (route) => {
+      try {
+        const response = await route.fetch({ url: local(route.request().url()) });
+        await route.fulfill({ response });
+      } catch {
+        // The page is gone.
+      }
+    },
   );
   await page.routeWebSocket(
     (url) => url.hostname === AWAY,

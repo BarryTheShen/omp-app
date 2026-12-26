@@ -16,6 +16,16 @@ import { Figure } from "../../ui/src/visuals/Figure";
 import "./figureDom.css";
 import type { FigureReport } from "./figureHeights";
 
+/**
+ * What this page may load: itself and what it holds. On the web the server says so with the page (`PAGE_LOADS`); this one
+ * comes from the phone. A diagram names addresses of the model's choosing, and drawing it asked for them.
+ */
+const rule = document.createElement("meta");
+rule.httpEquiv = "Content-Security-Policy";
+rule.content =
+  "img-src data: blob:; style-src 'self' 'unsafe-inline' file:; font-src 'self' data: blob: file:; frame-src 'none'; object-src 'none'";
+document.head.append(rule);
+
 export default function FigureDom({
   figure,
   fence,

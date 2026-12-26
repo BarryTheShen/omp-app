@@ -2,8 +2,8 @@ import {
   chartSvg,
   isUiComponent,
   isUiHandle,
+  isUiTree,
   type TableChart,
-  type UiElement,
   type UiProp,
   type UiReply,
   type UiTree,
@@ -44,9 +44,10 @@ import { buildElapsed } from "./live";
 import { type CardRun, compileCard, runCard } from "./sandbox";
 
 /**
- * What a card may do beyond drawing, each only for the reader's latest gesture on it, once, within
- * {@link GESTURE_MS}: put words in the chat's message box (`send`: the reader sends them, as anything in a bubble is
- * what they typed), copy, open an http(s) address. Without a box (Markdown outside a chat) `send` copies.
+ * What a card may do beyond drawing, each only for the reader's latest click on it, once, within {@link GESTURE_MS}: put
+ * words in the chat's message box (`send`: the reader sends them, as anything in a bubble is what they typed), copy, open
+ * an http(s) address. A letter typed in it or a slider moved is no such click. Without a box (Markdown outside a chat)
+ * `send` copies.
  */
 export const CardEffectsContext = createContext<{ send: (text: string) => void } | null>(null);
 
@@ -84,11 +85,15 @@ export function UiCard({
     const listen = (reply: UiReply) => {
       if (!alive) return;
       if (reply.kind === "tree") {
+        if (!isUiTree(reply.tree)) {
+          setState({ kind: "failed", message: "The card gave nothing to draw", last });
+          return;
+        }
         last = reply.tree;
         setState({ kind: "drawn", tree: reply.tree });
       } else if (reply.kind === "error") {
-        setState({ kind: "failed", message: reply.message, last });
-      } else {
+        setState({ kind: "failed", message: String(reply.message), last });
+      } else if (reply.kind === "effect" && typeof reply.value === "string") {
         const now = performance.now();
         if (gesture.current.used || now - gesture.current.at > GESTURE_MS) return;
         gesture.current.used = true;
@@ -116,9 +121,9 @@ export function UiCard({
     };
   }, [source, copy, effects]);
 
-  const call = (handle: UiProp | undefined, ...args: UiProp[]) => {
+  const call: Call = (handle, args, clicked) => {
     if (!isUiHandle(handle)) return;
-    gesture.current = { at: performance.now(), used: false };
+    if (clicked) gesture.current = { at: performance.now(), used: false };
     run.current?.call({ handle: handle.$handle, args });
   };
 
@@ -168,7 +173,8 @@ export function UiCard({
   );
 }
 
-type Call = (handle: UiProp | undefined, ...args: UiProp[]) => void;
+/** Calls a function of the card's program; `clicked` when the reader clicked for it (`CardEffectsContext`). */
+type Call = (handle: UiProp | undefined, args: UiProp[], clicked: boolean) => void;
 
 /** The build-up's order: each element's place, for its delay (frame and title first, then children, row by row). */
 type Order = { next: number };
@@ -327,8 +333,8 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
           {items.map((item, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: items are drawn in order
             <li key={index} className="vu-in" style={{ "--i": order.next++ } as CSSProperties}>
-              {typeof item === "object" && item !== null && "type" in item ? (
-                <Node tree={item as unknown as UiElement} call={call} order={order} />
+              {typeof item === "object" && isUiTree(item) ? (
+                <Node tree={item} call={call} order={order} />
               ) : (
                 text(item)
               )}
@@ -483,7 +489,7 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
             max={number(p.max, 100)}
             step={number(p.step, 1)}
             value={value}
-            onChange={(event) => call(p.onChange, Number(event.currentTarget.value))}
+            onChange={(event) => call(p.onChange, [Number(event.currentTarget.value)], false)}
           />
         </label>
       );
@@ -494,7 +500,7 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
           <input
             type="checkbox"
             checked={p.value === true}
-            onChange={(event) => call(p.onChange, event.currentTarget.checked)}
+            onChange={(event) => call(p.onChange, [event.currentTarget.checked], true)}
           />
           <span>{text(p.label)}</span>
         </label>
@@ -506,7 +512,7 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
           <span className="vu-control-label">{text(p.label)}</span>
           <select
             value={text(p.value)}
-            onChange={(event) => call(p.onChange, event.currentTarget.value)}
+            onChange={(event) => call(p.onChange, [event.currentTarget.value], true)}
           >
             {options.map((one) => (
               <option key={one.value} value={one.value}>
@@ -526,7 +532,7 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
               key={one.value}
               type="button"
               aria-pressed={text(p.value) === one.value}
-              onClick={() => call(p.onChange, one.value)}
+              onClick={() => call(p.onChange, [one.value], true)}
             >
               {one.label}
             </button>
@@ -542,7 +548,7 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
             type="text"
             defaultValue={text(p.value)}
             placeholder={text(p.placeholder)}
-            onChange={(event) => call(p.onChange, event.currentTarget.value)}
+            onChange={(event) => call(p.onChange, [event.currentTarget.value], false)}
           />
         </label>
       );
@@ -553,7 +559,7 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
           className="vu-button vu-in"
           data-tone={text(p.tone) || undefined}
           style={style}
-          onClick={() => call(p.onPress)}
+          onClick={() => call(p.onPress, [], true)}
         >
           {text(p.label) || children}
         </button>

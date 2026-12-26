@@ -24,6 +24,7 @@ import { etaWords, readEta, type ThreadEtas } from "./etas";
 import type { QuestionTypes } from "./question-types";
 import { askerOf, type SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
+import { setIn, titled } from "./words";
 
 /** The chat whose agent called: its id, its folder and its name now. */
 export interface ThreadCallingChat {
@@ -87,7 +88,7 @@ export interface ThreadRelay {
 }
 
 export const namedChat = (threadId: ThreadId, title: string | null): string =>
-  title === null ? `chat ${threadId}` : `chat "${title}" (${threadId})`;
+  title === null ? `chat ${threadId}` : `chat ${titled(title)} (${threadId})`;
 
 /** How the chats of a shared thread work in it, as each is told once it shares one; `lead`: the chat that owns it. */
 export function sharedRules(lead: string): string {
@@ -144,7 +145,7 @@ function whoIn(by: WorkThreadAuthor, chat: ThreadId): string {
   if (by.kind === "app") return "the app";
   return by.threadId === chat
     ? "this chat"
-    : `chat ${by.threadId}${by.title === null ? "" : ` "${by.title}"`}`;
+    : `chat ${by.threadId}${by.title === null ? "" : ` ${titled(by.title)}`}`;
 }
 
 const ownerIn = (summary: WorkThreadSummary, chat: ThreadId): string =>
@@ -209,12 +210,13 @@ function rowOf(
   const waits = summary.unanswered === 0 ? "" : `, ${summary.unanswered} question(s) unanswered`;
   const under = (summary.parent ?? null) === null ? "" : `, sub-thread of ${summary.parent}`;
   const tags = (summary.tags ?? []).length === 0 ? "" : `, tags ${(summary.tags ?? []).join(", ")}`;
-  return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: "${summary.title}", owner ${ownerIn(summary, chat)}${shared}${waits}${under}${tags}`;
+  return `- ${summary.id} [${summary.state}${progressIn(summary)}] ${summary.kind}: ${titled(summary.title)}, owner ${ownerIn(summary, chat)}${shared}${waits}${under}${tags}`;
 }
 
 /**
- * One entry of a timeline as the agent reads it; a message's images by where their files are (`imagePath`), and what a
- * question that still waits needs of the person (`typeOf`; null for one that has its answer).
+ * One entry of a timeline as the agent reads it, its author's words set in under who wrote them (`setIn`); a message's
+ * images by where their files are (`imagePath`), and what a question that still waits needs of the person (`typeOf`;
+ * null for one that has its answer).
  */
 function entryLines(
   entry: WorkThreadEntry,
@@ -229,11 +231,11 @@ function entryLines(
       : "";
   switch (entry.type) {
     case "created":
-      return `${head} opened it (${entry.kind}):\n${entry.text}${images}`;
+      return `${head} opened it (${entry.kind}):\n${setIn(entry.text)}${images}`;
     case "update": {
       const bar =
         entry.progress === undefined ? "" : ` (${entry.progress.done}/${entry.progress.total})`;
-      return `${head} update${bar}:\n${entry.text}`;
+      return `${head} update${bar}:\n${setIn(entry.text)}`;
     }
     case "progress":
       return `${head} progress ${entry.progress.done}/${entry.progress.total}`;
@@ -241,22 +243,24 @@ function entryLines(
       return `${head} asked (ask ${entry.id}):\n${entry.questions
         .map((question) => {
           const type = typeOf(entry.id, question);
-          return `- ${question.id}${type === null ? "" : ` (${type}, waits)`}: ${question.question}`;
+          return setIn(
+            `- ${question.id}${type === null ? "" : ` (${type}, waits)`}: ${question.question}`,
+          );
         })
         .join("\n")}`;
-    case "answer":
-      return `${head} answered ${entry.questionId} of ask ${entry.ask}: ${
-        entry.answer.skipped
-          ? "skipped"
-          : [
-              ...entry.answer.picked,
-              ...(entry.answer.typed === undefined ? [] : [entry.answer.typed]),
-            ].join("; ")
-      }${entry.answer.note === undefined ? "" : ` (note: ${entry.answer.note})`}`;
+    case "answer": {
+      const { skipped, picked, typed, note } = entry.answer;
+      const said = skipped
+        ? "skipped"
+        : [...picked, ...(typed === undefined ? [] : [typed])].join("; ");
+      return `${head} answered ${entry.questionId} of ask ${entry.ask}:\n${setIn(
+        `${said}${note === undefined ? "" : ` (note: ${note})`}`,
+      )}`;
+    }
     case "sent":
       return `${head} sent the answers to ${entry.questionIds.join(", ")} of ask ${entry.ask}`;
     case "message":
-      return `${head} wrote:\n${entry.text}${images}`;
+      return `${head} wrote:\n${setIn(entry.text)}${images}`;
     case "link":
       return `${head} linked ${JSON.stringify(entry.link)}`;
     case "state":
@@ -274,7 +278,7 @@ function entryLines(
         ? `${head} took its tags off`
         : `${head} tagged it ${entry.tags.join(", ")}`;
     case "title":
-      return `${head} named it "${entry.title}"`;
+      return `${head} named it ${titled(entry.title)}`;
   }
 }
 
@@ -435,7 +439,7 @@ export async function answerThreadCall(
           to,
           withAppNotice(
             CHAT_THREAD_NOTICE_SOURCE,
-            `Thread ${id} "${title}", which ${role}: ${what}`,
+            `Thread ${id} ${titled(title)}, which ${role}: ${what}`,
           ),
         )
         .catch(() => undefined);
@@ -472,7 +476,7 @@ export async function answerThreadCall(
         withAppNotice(
           CHAT_THREAD_NOTICE_SOURCE,
           [
-            `Thread ${id} "${summary.title}" (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}:`,
+            `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}:`,
             "",
             first?.type === "created" ? cut(first.text) : summary.title,
             "",
@@ -566,7 +570,7 @@ export async function answerThreadCall(
         if (other === null || relay === undefined)
           return withNeeds(
             [
-              `Opened thread ${summary.id} "${summary.title}". Post to it with its id: ${summary.id}.`,
+              `Opened thread ${summary.id} ${titled(summary.title)}. Post to it with its id: ${summary.id}.`,
               due,
               sharing === undefined ? null : await shareWith(summary.id, sharing),
             ]
@@ -577,7 +581,7 @@ export async function answerThreadCall(
         const notice = withAppNotice(
           CHAT_THREAD_NOTICE_SOURCE,
           [
-            `Thread ${summary.id} "${summary.title}" (${summary.kind}) was opened for this chat by ${namedChat(chat.threadId, chat.title)}:`,
+            `Thread ${summary.id} ${titled(summary.title)} (${summary.kind}) was opened for this chat by ${namedChat(chat.threadId, chat.title)}:`,
             "",
             opening.text,
             "",
@@ -593,8 +597,8 @@ export async function answerThreadCall(
         const otherName = namedChat(other, await relay.titleOf(other));
         return said(
           reached === null
-            ? `Opened thread ${summary.id} "${summary.title}" for ${otherName}; it was told. It stands in the Workbench of both chats; its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.`
-            : `Opened thread ${summary.id} "${summary.title}" for ${otherName}, but it could not be told: ${reached}`,
+            ? `Opened thread ${summary.id} ${titled(summary.title)} for ${otherName}; it was told. It stands in the Workbench of both chats; its updates, questions and close reach this chat as notices; post in the thread (thread_update) to add to it.`
+            : `Opened thread ${summary.id} ${titled(summary.title)} for ${otherName}, but it could not be told: ${reached}`,
         );
       }
       case "thread_read": {
@@ -639,6 +643,7 @@ export async function answerThreadCall(
           [
             rowOf(read.summary, chat.threadId, shared?.with(read.summary.id)).slice(2),
             ...read.summary.links.map((link) => `link: ${JSON.stringify(link)}`),
+            "Each entry begins at the margin with its id, time and author; the words set in under it are that author's.",
             "",
             ...read.entries.map((entry) =>
               entryLines(
@@ -682,8 +687,8 @@ export async function answerThreadCall(
           title === undefined
             ? null
             : keptName
-              ? `Thread ${id} keeps the name the user gave it, "${before.title}".`
-              : `Thread ${id} is named "${title}" now.`,
+              ? `Thread ${id} keeps the name the user gave it, ${titled(before.title)}.`
+              : `Thread ${id} is named ${titled(title)} now.`,
           next === undefined
             ? null
             : next.length === 0
@@ -859,7 +864,7 @@ export async function answerThreadCall(
         // The parent's note is read by the person: titles only. The chat gets the ids to post in each.
         const titles = opened.map((one) => `- ${one.title}`).join("\n");
         await post(parent, { type: "update", text: `Split into sub-threads:\n${titles}` });
-        const lines = opened.map((one) => `- ${one.id} "${one.title}"`).join("\n");
+        const lines = opened.map((one) => `- ${one.id} ${titled(one.title)}`).join("\n");
         return said(
           `Split thread ${parent} into ${opened.length} sub-threads:\n${lines}\nWork and post in each with its id; the parent stays open over them.`,
         );

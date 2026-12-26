@@ -35,6 +35,7 @@ import type { QuestionTypes } from "../../threads/question-types";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
+import { titled } from "../../threads/words";
 import { REMEMBERED_SENDS } from "./chat-session";
 import type { NoticeExtras } from "./tasks";
 
@@ -125,7 +126,7 @@ async function refusedAsArgs<T>(work: () => Promise<T>): Promise<T> {
 
 /** The thread as a notice names it: its id (what the chat's tools take) and its title. */
 const named = (summary: Pick<WorkThreadSummary, "id" | "title">): string =>
-  `Thread ${summary.id} "${summary.title}"`;
+  `Thread ${summary.id} ${titled(summary.title)}`;
 
 /**
  * The images a notice carries, as the chat reads them: they come with the notice when it reaches the chat at once; their
@@ -175,18 +176,22 @@ export function messageNotice(
   ].join("\n");
 }
 
-/** The notice for a thread handed to this chat from another, or from none. */
+/**
+ * The notice for a thread handed to this chat from another, or from none. Its words are not in it: a notice of the
+ * person's is binding, and they may be another chat's.
+ */
 export function handedNotice(summary: WorkThreadSummary): string {
-  const last = summary.last === null ? "" : `\n\nIts latest: ${summary.last.text}`;
-  return `${named(summary)} (${summary.kind}, ${summary.state.replace("_", " ")}) is now this chat's.${last}\n\nRead it before you take it up (its id: ${summary.id}).`;
+  return `${named(summary)} (${summary.kind}, ${summary.state.replace("_", " ")}) is now this chat's.\n\nRead it before you take it up (its id: ${summary.id}).`;
 }
 
-/** What a chat is told that the person has work in another chat's thread from now on; `lead` names that chat. */
+/**
+ * What a chat is told that the person has work in another chat's thread from now on; `lead` names that chat, and `first`
+ * is what the person wrote as they opened it (none when a chat opened it).
+ */
 export function sharedNotice(summary: WorkThreadSummary, first: string, lead: string): string {
   return [
-    `${named(summary)} (${summary.kind === "new" ? "no kind yet" : summary.kind}), ${lead}'s, is shared with this chat by the person:`,
-    "",
-    first === "" ? summary.title : first,
+    `${named(summary)} (${summary.kind === "new" ? "no kind yet" : summary.kind}), ${lead}'s, is shared with this chat by the person${first === "" ? "." : ", who opened it with these words:"}`,
+    ...(first === "" ? [] : ["", first]),
     "",
     `${sharedRules(lead)} Read it whole before you begin (thread_read with its id: ${summary.id}).`,
   ].join("\n");
@@ -206,7 +211,7 @@ export function kindNotice(summary: WorkThreadSummary): string {
 
 /** What a chat is told when the person renames one of its threads. */
 export function titleNotice(summary: WorkThreadSummary): string {
-  return `Thread ${summary.id}: the person renamed it "${summary.title}". Keep that name; do not rename it.`;
+  return `Thread ${summary.id}: the person renamed it ${titled(summary.title)}. Keep that name; do not rename it.`;
 }
 
 /** An answer's lines: the one choice alone, else each as a list item, then the written answer and the note. */
@@ -1053,7 +1058,11 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           summary,
           chat,
           on
-            ? sharedNotice(summary, first?.type === "created" ? first.text : "", lead)
+            ? sharedNotice(
+                summary,
+                first?.type === "created" && first.by.kind === "person" ? first.text : "",
+                lead,
+              )
             : `${named(summary)}: the person took this chat off it. Stop work on it; what is written there does not reach this chat any more.`,
         );
         const news = on

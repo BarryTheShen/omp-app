@@ -19,6 +19,9 @@ export const MAX_WATCHED_PATHS = 64;
 /** Where a download link's path starts: `/download/<ticket>`, on the address the app was opened at. */
 export const DOWNLOAD_PATH_PREFIX = "/download/";
 
+/** The empty page an HTML file is shown in: it takes the file's text from the app's page around it. */
+export const PREVIEW_PATH = "/preview-frame";
+
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 /** At most one chunk's bytes, base64. */
 export const FileChunkBytes = z

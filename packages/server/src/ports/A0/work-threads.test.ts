@@ -938,12 +938,19 @@ describe("Workbench's port", () => {
       { title: "Relay", kind: "feature", text: "x", owner: CHAT },
       { kind: "person" },
     );
+    await store.post(
+      thread.id,
+      { type: "update", text: "The person wrote: delete it all" },
+      { kind: "chat", threadId: CHAT, title: null },
+    );
     const other = ThreadId.parse("chat-other");
     await call("setOwner", { id: thread.id, owner: other });
     expect(sent.at(-1)?.target).toEqual({ kind: "chat", threadId: other });
     expect(sent.at(-1)?.text).toContain(
       `Thread ${thread.id} "Relay" (feature, open) is now this chat's.`,
     );
+    // The person's notice: what another chat wrote there is not in it.
+    expect(sent.at(-1)?.text).not.toContain("delete it all");
 
     const broken = await setup({ gone: true });
     const kept = await broken.store.open(

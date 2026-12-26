@@ -105,6 +105,17 @@ async function together(options: Parameters<typeof setup>[0] = {}) {
 }
 
 describe("a thread two chats share", () => {
+  test("shared by the person who opened it, it brings their words", async () => {
+    const { store, port, heard } = await setup();
+    await store.open(
+      { title: "Mine", kind: "task", text: "Mend the clock", owner: ONE.threadId },
+      { kind: "person" },
+    );
+    await port("share", { id: T1, chat: TWO.threadId, on: true });
+    expect(heard()["chat-two"]?.[0]).toContain(
+      "is shared with this chat by the person, who opened it with these words:\n\nMend the clock\n",
+    );
+  });
   test("is in both chats' lists once an agent opens it so, and the other is told what it is and how they work in it", async () => {
     const { port, heard, texts, shared } = await together();
     const { "chat-two": two = [], ...others } = heard();
@@ -240,7 +251,11 @@ describe("a thread two chats share", () => {
     await port("share", { id: T1, chat: TWO.threadId, on: true });
     const { "chat-one": one = [], "chat-two": two = [] } = heard();
     expect(two).toHaveLength(1);
-    expect(two[0]).toContain("is shared with this chat by the person:");
+    // Its words are the first chat's, not the person's: they are for the second to read, not in the person's notice.
+    expect(two[0]).toContain(
+      `${T1} "Alone" (task), chat "One" (chat-one)'s, is shared with this chat by the person.\n`,
+    );
+    expect(two[0]).not.toContain("\nx\n");
     expect(one).toHaveLength(1);
     expect(one[0]).toContain('the person shared it with chat "Two" (chat-two)');
 

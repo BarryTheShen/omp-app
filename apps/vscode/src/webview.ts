@@ -121,8 +121,9 @@ const panel = openPanel({
 });
 
 window.addEventListener("message", (event: MessageEvent) => {
-  // The app's frame speaks to the library; only VS Code's own messages come here.
-  if (event.source === panel.frame.contentWindow) return;
+  // The app's frame speaks to the library; only VS Code's own messages come here. They come from this page's own origin:
+  // a drawing in a chat, a frame inside the app's, can write to this window too, from an origin that is nobody's.
+  if (event.source === panel.frame.contentWindow || event.origin !== window.origin) return;
   const message = event.data as FromExtension | null;
   if (message === null || typeof message !== "object" || message.ompAppExtension !== 1) return;
   if (message.type === "answer") {
