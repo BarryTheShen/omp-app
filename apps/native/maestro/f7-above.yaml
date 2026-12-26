@@ -28,8 +28,9 @@ appId: app.ompapp.native
 - tapOn:
     text: "Resume"
     above: "Edit queued message: And then say what you found"
+# The chat goes on. Its long step may be over by now, and the reply with it, so the box's Pause button says nothing.
 - extendedWaitUntil:
-    visible: "Pause"
+    notVisible: "Paused"
     timeout: 20000
 - assertNotVisible: "Every agent holds at its next step\\."
 - takeScreenshot: f7-above-on
