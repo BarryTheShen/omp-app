@@ -72,6 +72,10 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
 - **Sharing by link:** an HTML file has **Share as a page** in the bar over it, and the dashboard's Statistics have
   **Show omp's statistics**; both then show **Open** (in Safari), **Copy link** and **Stop sharing** (`src/pageShares.ts`,
   `src/SharedRow.tsx`). A link works once, within a minute. **Share** on a file hands over the file itself.
+- **Previews:** iOS shows a PDF, a document of Word, PowerPoint, Excel, Pages, Numbers or Keynote, a camera's picture,
+  sound and video by itself, as Safari does (`src/Preview.tsx`). It shows one from a file, so each comes to the phone
+  whole first (`src/previews.ts`): at once up to 16 MB, a longer one with **Show**, up to 100 MB. The last twelve stay
+  in the cache. A link in a document opens outside the app.
 - **Pictures in text:** a picture of the chat's folder that a reply, a thread or a note names by its path, alone on its
   line (`![The new page](docs/look.png)`), shows in the text (`src/PictureView.tsx`); a tap opens its file. It comes over
   a connection of its own and stays on the phone, so it is there at once the next time. A picture from elsewhere, or one

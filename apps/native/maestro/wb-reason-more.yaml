@@ -1,0 +1,22 @@
+# On the question `wb-reason.yaml` opened: More shows the whole reason and goes; a tap answers, and leaving sends it.
+appId: app.ompapp.native
+---
+- assertVisible: "More"
+- tapOn: "More"
+- extendedWaitUntil:
+    notVisible: "More"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: reason-whole
+- scrollUntilVisible:
+    element: "The old one, recommended"
+    direction: DOWN
+    centerElement: true
+- tapOn: "The old one, recommended"
+- extendedWaitUntil:
+    notVisible: "Which disk goes first\\?"
+    timeout: 10000
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 20000

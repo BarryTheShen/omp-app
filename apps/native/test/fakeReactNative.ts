@@ -6,6 +6,9 @@ import { mock } from "bun:test";
 
 /** The addresses given to the share sheet. */
 export const shared: string[] = [];
+/** The addresses opened outside the app, and the words of the alerts shown. */
+export const opened: string[] = [];
+export const alerts: string[] = [];
 
 const appListeners = new Set<(state: string) => void>();
 /** Whether the app is in front: "active", or "background" once it was put away. */
@@ -18,6 +21,7 @@ export const appState = {
 };
 
 mock.module("react-native", () => ({
+  Alert: { alert: (_title: string, words: string) => void alerts.push(words) },
   AppState: {
     get currentState() {
       return appState.now;
@@ -29,7 +33,10 @@ mock.module("react-native", () => ({
   },
   I18nManager: { isRTL: false },
   Image: { getSize: async () => ({ width: 1200, height: 600 }) },
-  Linking: { openSettings: async () => undefined },
+  Linking: {
+    openSettings: async () => undefined,
+    openURL: async (url: string) => void opened.push(url),
+  },
   // An iPhone draws three pixels to a point.
   PixelRatio: { getPixelSizeForLayoutSize: (points: number) => Math.round(points * 3) },
   Platform: { OS: "ios" },

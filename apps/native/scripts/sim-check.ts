@@ -22,7 +22,7 @@ import {
   waitsTold,
   waitTable,
 } from "./over-line";
-import { pictureOf, plainPng, type Rgb, shareOf } from "./picture";
+import { pictureOf, plainPdf, plainPng, type Rgb, shareOf } from "./picture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -852,6 +852,33 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
 }
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/**
+ * How much of a page nobody touches changes by itself: the largest share of it that is not as in the first of eight
+ * pictures (`<name>-<n>.png`), taken one right after another; iOS's clock and the home bar aside.
+ */
+async function movesAtRest(name: string): Promise<number> {
+  const pages: ((x: number, y: number) => Rgb)[] = [];
+  for (let n = 1; n <= 8; n++) {
+    const file = join(OUT, `${name}-${n}.png`);
+    spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+    pages.push(await pictureOf(file));
+  }
+  const [first, ...later] = pages;
+  if (first === undefined) return 0;
+  const [across, down] = [120, 240];
+  const shares = later.map((page) => {
+    let changed = 0;
+    for (let i = 0; i < across * down; i++) {
+      const x = ((i % across) + 0.5) / across;
+      const y = 0.08 + (0.88 * (Math.floor(i / across) + 0.5)) / down;
+      const [was, now] = [first(x, y), page(x, y)];
+      if (was.some((value, channel) => Math.abs(value - (now[channel] ?? 0)) > 24)) changed++;
+    }
+    return changed / (across * down);
+  });
+  return Math.max(...shares);
+}
+
 /** Pairs, each try with a code of its own: a code works once, and a swamped app can use it and not get to its chats. */
 async function pairWith(server: string): Promise<string> {
   for (let attempt = 1; ; attempt++) {
@@ -1083,6 +1110,40 @@ await step(
   },
 );
 
+await step(
+  "Workbench: a question with a long reason stands still, cut to its first lines; More opens the rest",
+  async () => {
+    const id = await threadThatAsks("A long reason", [
+      {
+        id: "disk",
+        type: "decide",
+        question: "Which disk goes first?",
+        context: [
+          "The two disks hold the same files, and one of them has to leave the computer this week, so that the new one fits.",
+          "- **The old one** has run for six years. It is slower, and it says itself that it will not last much longer.",
+          "- **The small one** is quick, but nearly full: what stands on it has to be copied somewhere before it can go.",
+          "My pick is the old one. Nothing has to be copied for it, and the computer stands still for ten minutes at most.",
+          "Either way the backup of tonight is waited for. This is where the reason ends.",
+        ].join("\n\n"),
+        options: [{ label: "The old one" }, { label: "The small one" }],
+        multi: false,
+        recommended: 0,
+      },
+    ]);
+    const opened = flow("wb-reason");
+    const moved = await movesAtRest("reason-rest");
+    if (moved > 0.002)
+      throw new Error(`${opened}${(moved * 100).toFixed(1)} % of the page changes by itself`);
+    const answered = flow("wb-reason-more");
+    const read = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: { answer?: { picked: string[] } }[];
+    };
+    const picked = read.entries.flatMap(({ answer }) => answer?.picked ?? []).join();
+    if (picked !== "The old one") throw new Error(`${answered}the answer is "${picked}"`);
+    return `${opened}${answered}${(moved * 100).toFixed(2)} % of the page changed at rest`;
+  },
+);
+
 // ---- The omp app's features, one by one (screenshots f<n>-*) -----------------------------------------------------
 
 await step(
@@ -1131,6 +1192,41 @@ await step(
 );
 
 await step(
+  "F7: above the box the pause and the to-do list share a row, a waiting message has one, all in one row with the keyboard up; a tap on the pause resumes",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const chat = (await port("ChatSessionPort").open?.({
+      folderPath: info.launchFolder,
+      start: "new",
+    })) as { threadId: string };
+    const ask = async (method: string, params: Record<string, unknown>) =>
+      port("ChatSessionPort").request?.({ threadId: chat.threadId, method, params });
+    const say = (text: string) => ask("prompt", { text, streamingBehavior: "followUp" });
+    await say("rows above the box");
+    const tasks = ["Read the log of the night", "Mend what it shows", "Say what it was"];
+    await say(`call_tool todo ${JSON.stringify({ op: "init", items: tasks })}`);
+    await say("slow_tool 600 please");
+    // The to-do list is there and the long step runs: only then does a message wait and a pause hold.
+    for (const end = Date.now() + 60_000; ; await sleep(500)) {
+      const state = (await ask("get_state", {})) as {
+        todoPhases?: unknown[];
+        queuedMessageCount?: number;
+      };
+      if ((state.todoPhases?.length ?? 0) > 0 && state.queuedMessageCount === 0) break;
+      if (Date.now() > end) throw new Error("the chat did not get to its long step in 60 s");
+    }
+    await say("And then say what you found");
+    await ask("pause", {});
+    try {
+      return flow("f7-above-keys") + flow("f7-above");
+    } finally {
+      await ask("resume", {}).catch(() => undefined);
+      await ask("abort", {}).catch(() => undefined);
+    }
+  },
+);
+
+await step(
   "F8: ⚡ quick prompts in the keyboard's place: a tap sends one; Sent puts an earlier message back in the box",
   async () => flow("f8-quick"),
 );
@@ -1160,6 +1256,78 @@ await step(
     if (!saved.includes("edited from the phone"))
       throw new Error(`other.txt holds "${saved}" after the save`);
     return output;
+  },
+);
+
+await step(
+  "F11: a PDF, a Word, a PowerPoint and an Excel file show their pages; a link in one opens in Safari, and the page is back",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const papers = join(info.launchFolder, "papers");
+    // Who asked for what: the letter names a picture here (`documents/letter.docx`), the paper is a link.
+    const asked: { path: string; safari: boolean }[] = [];
+    const elsewhere = Bun.serve({
+      port: 47_921,
+      fetch(request) {
+        const safari = / Safari\//.test(request.headers.get("user-agent") ?? "");
+        asked.push({ path: new URL(request.url).pathname, safari });
+        return new Response("<h1>Elsewhere</h1>", { headers: { "content-type": "text/html" } });
+      },
+    });
+    const colours: readonly [file: string, colour: Rgb][] = [
+      ["letter.docx", [25, 165, 91]],
+      ["slides.pptx", [40, 88, 200]],
+      ["table.xlsx", [200, 100, 40]],
+      ["paper.pdf", [150, 40, 150]],
+    ];
+    await mkdir(papers, { recursive: true });
+    for (const [file, colour] of colours)
+      await writeFile(
+        join(papers, file),
+        file.endsWith(".pdf")
+          ? plainPdf(colour, `http://127.0.0.1:${elsewhere.port}/from-the-paper`)
+          : await readFile(join(import.meta.dirname, "documents", file)),
+      );
+    const seen = async (file: string, colour: Rgb): Promise<number> => {
+      const shot = join(OUT, `f11-shown-${file}.png`);
+      spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", shot]);
+      return shareOf(await pictureOf(shot), colour);
+    };
+    try {
+      let said = flow("f11-papers");
+      const drawn: string[] = [];
+      for (const [file, colour] of colours) {
+        said += flow("f11-paper", { FILE: file });
+        // Drawn by another program of iOS's, a moment after its room is there.
+        let share = 0;
+        for (const until = Date.now() + 20_000; share < 0.02 && Date.now() < until; ) {
+          await sleep(1_000);
+          share = await seen(file, colour);
+        }
+        if (share < 0.02)
+          throw new Error(
+            `${said}${file} is not drawn: ${Math.round(share * 100)} % of its colour`,
+          );
+        drawn.push(`${file} ${Math.round(share * 100)} %`);
+      }
+      if (asked.length > 0) throw new Error(`asked before a tap: ${JSON.stringify(asked)}`);
+      said += flow("f11-paper-link");
+      for (const until = Date.now() + 20_000; Date.now() < until; await sleep(500))
+        if (asked.some(({ safari }) => safari)) break;
+      if (!asked.some(({ path, safari }) => safari && path === "/from-the-paper"))
+        throw new Error(`${said}the link did not open in Safari: ${JSON.stringify(asked)}`);
+      said += flow("f11-paper-back");
+      const [file, colour] = colours.at(-1) as [string, Rgb];
+      let share = 0;
+      for (const until = Date.now() + 20_000; share < 0.08 && Date.now() < until; ) {
+        await sleep(1_000);
+        share = await seen(file, colour);
+      }
+      if (share < 0.08) throw new Error(`${said}after the link the paper is not back`);
+      return `${said}${drawn.join(", ")}`;
+    } finally {
+      await elsewhere.stop(true);
+    }
   },
 );
 

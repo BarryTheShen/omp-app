@@ -25,7 +25,7 @@ appId: app.ompapp.native
 - longPressOn: "Send"
 - tapOn: "After this reply"
 - extendedWaitUntil:
-    visible: "1 message waits for the reply's end"
+    visible: "Edit queued message: queued while it works"
     timeout: 15000
 - takeScreenshot: queued
 - tapOn: "Stop"

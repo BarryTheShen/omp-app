@@ -1,0 +1,25 @@
+# The folder `papers` of the chat's own (sim-check.ts writes it: a PDF, a Word, a PowerPoint and an Excel file).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "papers check"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "Details"
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "papers"
+    timeout: 20000
+- tapOn: "papers"
+- extendedWaitUntil:
+    visible: "paper.pdf"
+    timeout: 20000

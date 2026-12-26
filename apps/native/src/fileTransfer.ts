@@ -261,7 +261,8 @@ export async function downloadToShare(
     await shareBase64(path.split("/").at(-1) ?? path, pieces.join(""));
     return;
   }
-  const file = new File(Paths.cache, link.name);
+  // Named by its path, never as the server says: a name with `..` in it would write over the app's own files.
+  const file = new File(Paths.cache, path.split("/").at(-1) ?? path);
   await downloadInto(client, origin, folder, path, link, file, progress, signal);
   ready(link.size);
   await Share.share({ url: file.uri });

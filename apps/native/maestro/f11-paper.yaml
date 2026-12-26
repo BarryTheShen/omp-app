@@ -1,0 +1,22 @@
+# FILE opened from the list of its folder, from the one before when that is on the screen; sim-check.ts then looks for its
+# colour. What draws it is a program of iOS's own, so what is on its pages is not in Maestro's tree.
+appId: app.ompapp.native
+---
+- runFlow:
+    when:
+      visible:
+        id: "file-preview"
+    commands:
+      - swipe:
+          start: "1%,50%"
+          end: "90%,50%"
+          duration: 300
+- extendedWaitUntil:
+    visible: "${FILE}"
+    timeout: 20000
+- tapOn: "${FILE}"
+- extendedWaitUntil:
+    visible:
+      id: "file-preview"
+    timeout: 20000
+- waitForAnimationToEnd

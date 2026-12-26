@@ -127,6 +127,6 @@ appId: app.ompapp.native
       - tapOn: "After this reply"
 - extendedWaitUntil:
     # The first may be taken already on a busy runner: then nine wait (all ten reaching omp is checked after).
-    visible: "(9|10) messages wait for the reply's end"
+    visible: "and (6|7) more"
     timeout: 15000
 - takeScreenshot: burst-queued

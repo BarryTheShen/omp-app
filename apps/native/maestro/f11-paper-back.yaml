@@ -1,0 +1,9 @@
+# Back in the app after the link opened in Safari: the paper is there again.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: "file-preview"
+    timeout: 20000

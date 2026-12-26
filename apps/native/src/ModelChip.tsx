@@ -17,6 +17,7 @@ import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
 import { useKeyboardNow } from "./KeyboardNow";
+import { boxHome } from "./keyboard";
 import { gutterOf } from "./layout";
 import { modelCache } from "./modelCache";
 import { usePanePlace } from "./panePlace";
@@ -214,7 +215,11 @@ function ModelMenu({
       <Pressable style={styles.scrim} onPressIn={onClose} accessibilityLabel="Close the model menu">
         <Animated.View ref={jumps.ref} onLayout={jumps.onLayout}>
           <Pressable
-            style={[styles.menu, { marginBottom: insets.bottom + (inItsPlace ? 12 : 72) }, over]}
+            style={[
+              styles.menu,
+              { marginBottom: inItsPlace ? insets.bottom + 12 : boxHome(insets.bottom) + 72 },
+              over,
+            ]}
             onPress={() => undefined}
           >
             {roles.length > 0 ? (

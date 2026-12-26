@@ -1433,7 +1433,6 @@ export const ChatScreen = memo(function ChatScreen({
                                         mention={mention}
                                         sheetAsked={sheetAsked}
                                         pausedAt={snapshot.pausedAt}
-                                        held={snapshot.held}
                                         sent={sent}
                                         onBtw={showQuestions}
                                         onRoles={host.openRoles}

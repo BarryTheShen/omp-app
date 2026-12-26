@@ -49,6 +49,13 @@ export function useKeyboardRoom(
 }
 
 /**
+ * How much of iOS's bottom margin a message box keeps under itself at rest. The margin (34 pt on a phone) is made for a
+ * whole page; a box of its own needs only to clear the home indicator, whose line ends 13 pt up: with the 8 pt every box
+ * has under it, it ends 20 pt over the screen's edge (the owner, 2026-12-26: "pushed down a bit more").
+ */
+export const boxHome = (bottomInset: number): number => Math.min(bottomInset, 12);
+
+/**
  * The room between a view's bottom and the window's, measured each time the view is laid out (its padding for the
  * keyboard does not move its frame): give `ref` and `onLayout` to the view, `below` to `useKeyboardRoom`. `guess` is
  * the room until the first measure: guessed 0, the box first sat a home indicator higher and dropped 34 pt when the
