@@ -1,16 +1,14 @@
 /**
  * App → Devices, as the web app's (`apps/ui/src/settings/Devices.tsx`): the devices paired with the app (Rename,
- * Remove), the requests waiting (Allow, Deny, with which app a panel request is inside), and a one-time code for a new
- * device. The web app's QR code is left out: the code is read off the phone and typed on the other device.
+ * Remove), the requests waiting (Allow, Deny, with which app a panel request is inside), and a code for a new device to
+ * scan or type.
  */
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
   type DeviceOverview,
   DevicesPort,
-  formatPairingCode,
   type PairedDevice,
-  type PairingCode,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
@@ -22,6 +20,7 @@ import { relTime } from "../../../../ui/src/vendor/collab-web/lib/format";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
 import { failureWords } from "./kit";
+import { PairNew } from "./PairNew";
 import { useKept, useReading } from "./useKept";
 
 const day = (at: string): string =>
@@ -31,7 +30,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
   const [listed, setOverview] = useKept<DeviceOverview>("devices");
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [code, setCode] = useState<PairingCode | null>(null);
+  const [pairing, setPairing] = useState(false);
   const runs = useDeviceRuns(client);
   const reading = listed === null && !older && problem === null;
   useReading(client, "devices", reading);
@@ -71,7 +70,6 @@ export function DevicesPart({ client }: { client: AppClient }) {
   const [overview, edits] = useDeviceEdits(client, listed, setOverview, (failure) =>
     setProblem(failure === null ? null : failureWords(failure)),
   );
-  const devices = client.port(DevicesPort);
   const rename = (device: PairedDevice): void =>
     Alert.prompt(
       "Rename",
@@ -98,10 +96,6 @@ export function DevicesPart({ client }: { client: AppClient }) {
         },
       ],
     );
-  const newCode = (): void => {
-    setProblem(null);
-    devices.newCode({}).then(setCode, (failure: unknown) => setProblem(failureWords(failure)));
-  };
 
   return (
     <Section title="Devices">
@@ -178,18 +172,12 @@ export function DevicesPart({ client }: { client: AppClient }) {
             );
           })}
           <View style={kit.row}>
-            <Button label={code === null ? "Pair a new device" : "New code"} onPress={newCode} />
+            <Button
+              label={pairing ? "Close" : "Pair a new device"}
+              onPress={() => setPairing(!pairing)}
+            />
           </View>
-          {code === null ? null : (
-            <View style={kit.card}>
-              <Text selectable style={[kit.text, { fontSize: 28, letterSpacing: 2 }]}>
-                {formatPairingCode(code.code)}
-              </Text>
-              <Text selectable style={kit.muted}>
-                On the new device, open {code.address} and enter this code.
-              </Text>
-            </View>
-          )}
+          {pairing ? <PairNew client={client} /> : null}
         </View>
       )}
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}

@@ -1,0 +1,14 @@
+# A device scanned the phone's code: its name and the same digits stand in the code's place, and Allow lets it in.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "${DIGITS}"
+    timeout: 20000
+- assertVisible: "Check \\(Browser\\).* scanned the code and asks to pair\\..*"
+- assertNotVisible: "QR code for the new device to scan"
+- takeScreenshot: show-code-asks
+- tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "Check is paired\\."
+    timeout: 20000
+- takeScreenshot: show-code-allowed

@@ -12,6 +12,8 @@ import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { type PairingClaimed, readScanLink } from "@omp-app/contracts";
+import { sendScan } from "../../ui/src/pairing/scan";
 import {
   type Line,
   limitOf,
@@ -330,6 +332,17 @@ async function own(path: string, body?: unknown): Promise<unknown> {
   });
   if (!answer.ok) throw new Error(`${path}: ${answer.status} ${await answer.text()}`);
   return answer.json();
+}
+
+/** A pairing route, as a device that is not paired yet calls it. */
+async function pairing<T>(path: string, body: unknown): Promise<T> {
+  const answer = await fetch(`${ready.url}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: ready.url },
+    body: JSON.stringify(body),
+  });
+  if (!answer.ok) throw new Error(`${path}: ${answer.status} ${await answer.text()}`);
+  return (await answer.json()) as T;
 }
 
 // The server as `omp-app` on its own computer reaches it (the launch token): to read what the flows did there.
@@ -1850,6 +1863,68 @@ await step("Forget takes the chats off the phone and ends its key on the server"
   const waiting = ["drafts", "draft-attachments", "voice-recordings", "left-server.json"];
   return `${hung}${told}${await cleared([...OF_CHATS, ...waiting])}`;
 });
+
+await step(
+  "pairs by a code another screen shows: nothing is typed, and that screen allows it",
+  async () => {
+    const screen = spawn("bun", [join(import.meta.dir, "show-code.ts"), ready.url, ready.token], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const lines = createInterface({ input: screen.stdout })[Symbol.asyncIterator]();
+    const said = async () => String((await lines.next()).value);
+    try {
+      const link = await said();
+      const host = new URL(link).host.replaceAll(".", "\\.");
+      // Once: an app started anew counts as a second device, which ends the code.
+      const hung = flow("scan", { LINK: link, HOST: host }, 1);
+      const digits = await said();
+      const same = flow("scan-digits", { DIGITS: digits.split("").join(" ") });
+      screen.stdin.write("allow\n");
+      const end = await said();
+      if (end !== "allowed") throw new Error(`the code ended as ${end}`);
+      return `${hung}${same}${flow("scan-allowed", { SERVER: ready.url, CODE: "" })}`;
+    } finally {
+      screen.kill();
+    }
+  },
+);
+
+await step(
+  "Settings → App → Devices shows a code to scan: Apple's reader reads it, both show the same digits, Allow pairs",
+  async () => {
+    const hung = flow("show-code");
+    const picture = join(OUT, "show-code.png");
+    const own = crypto.getRandomValues(new Uint8Array(32));
+    /** Reads the code off the phone and scans it, as the web page does. */
+    const scan = async () => {
+      spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", picture]);
+      const reader = join(import.meta.dir, "read-qr.swift");
+      const read = spawnSync("swift", [reader, picture], { encoding: "utf8" });
+      const link = readScanLink(read.stdout);
+      if (link === null) throw new Error(`no code in the picture: ${read.stdout}${read.stderr}`);
+      return sendScan(link, {
+        name: "Check",
+        kind: "browser",
+        own,
+        sha256: (bytes) => new Bun.CryptoHasher("sha256").update(bytes).digest(),
+        post: async (body) => ({ ok: true, value: await pairing("/pair/scan", body) }),
+      });
+    };
+    let sent = await scan();
+    // The code changes every two minutes, and the reader may take one of them on a busy Mac.
+    if (sent.ok && sent.value.status === "expired") sent = await scan();
+    if (!sent.ok || sent.value.status !== "waiting")
+      throw new Error(`the scan came to ${JSON.stringify(sent)}`);
+    const { requestId, scanner, number } = sent.value;
+    const early = await pairing<PairingClaimed>("/pair/claim", { requestId, scanner });
+    if (early.status !== "waiting") throw new Error(`before Allow the claim said ${early.status}`);
+    const allowed = flow("show-code-allow", { DIGITS: `${number.slice(0, 3)} ${number.slice(3)}` });
+    const claimed = await pairing<PairingClaimed>("/pair/claim", { requestId, scanner });
+    if (claimed.status !== "paired")
+      throw new Error(`after Allow the claim said ${claimed.status}`);
+    return `${hung}${allowed}`;
+  },
+);
 
 // ---- The iPad: columns, and chats side by side (SIM_PART=ipad, screenshots ipad-*) -------------------------------
 

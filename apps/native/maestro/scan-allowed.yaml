@@ -1,0 +1,7 @@
+# Allowed on the other screen: the app goes on into its chats by itself, and is still paired after a new launch.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "Chats|Welcome to omp"
+    timeout: 60000
+- runFlow: pair.yaml

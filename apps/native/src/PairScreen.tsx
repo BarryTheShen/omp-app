@@ -1,34 +1,49 @@
 /**
- * Pairing: the server's address, then either a request another paired device allows (its 6 digits shown here, and on
- * that device) or a one-time code. Paired, the key goes to `onPaired` to be kept.
+ * Pairing: a code that a paired device shows is scanned, and that device allows this one; or the server's address is
+ * typed, then either a request another paired device allows or a one-time code. Both devices show the same 6 digits as
+ * one is to be allowed. Paired, the key goes to `onPaired` to be kept.
  */
+import type { ScanLink } from "@omp-app/contracts";
+import { requireOptionalNativeModule } from "expo";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
 } from "react-native";
+import { PairButton as Button } from "./PairButton";
 import { askToPair, claimPairing, enterPairingCode, serverOrigin } from "./pairing";
 import type { SavedServer } from "./saved";
 import { colors } from "./theme";
+
+/** Whether this app file has the camera; one from before December 27, 2026 has not (`ScanScreen.tsx`). */
+const canScan = requireOptionalNativeModule("ExpoCamera") !== null;
+const scanning = () => require("./ScanScreen") as typeof import("./ScanScreen");
 
 /** How often a waiting request asks whether it was answered. */
 const CLAIM_EVERY_MS = 2_000;
 
 const DEVICE_NAME = Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone";
 
+const SCANNED_TWICE =
+  "Another device scanned this code too, so neither was let in. Make a new code there and scan it.";
+
 type Step =
   | { readonly kind: "address" }
+  | { readonly kind: "scan" }
+  /** A code was scanned; nothing is sent before the person said yes to its server's name. */
+  | { readonly kind: "scanned"; readonly link: ScanLink }
   | { readonly kind: "asking"; readonly origin: string }
   | {
       readonly kind: "waiting";
       readonly origin: string;
       readonly requestId: string;
       readonly digits: string;
+      /** After a scan: this device's own bytes, which collect the key. */
+      readonly scanner?: string;
     }
   | { readonly kind: "code"; readonly origin: string };
 
@@ -55,7 +70,7 @@ export function PairScreen({
     const timer = setInterval(async () => {
       if (asking) return;
       asking = true;
-      const answer = await claimPairing(step.origin, step.requestId).finally(() => {
+      const answer = await claimPairing(step.origin, step.requestId, step.scanner).finally(() => {
         asking = false;
       });
       if (stopped) return;
@@ -78,7 +93,9 @@ export function PairScreen({
       setProblem(
         claimed.status === "denied"
           ? "The request was refused."
-          : "The request ran out of time. Ask again.",
+          : claimed.status === "twice"
+            ? SCANNED_TWICE
+            : "The request ran out of time. Ask again.",
       );
       setStep({ kind: "address" });
     }, CLAIM_EVERY_MS);
@@ -110,6 +127,30 @@ export function PairScreen({
     });
   }
 
+  async function askTheScreen(link: ScanLink) {
+    setProblem(null);
+    setBusy(true);
+    const answer = await scanning().askScreen(link, DEVICE_NAME);
+    setBusy(false);
+    // A lost answer: the same code may be tried again.
+    if (!answer.ok) {
+      setProblem(answer.message);
+      return;
+    }
+    const asked = answer.value;
+    if (asked.status !== "waiting") {
+      setProblem(
+        asked.status === "twice"
+          ? SCANNED_TWICE
+          : "That code no longer works. Scan the one the screen shows now.",
+      );
+      setStep({ kind: "address" });
+      return;
+    }
+    const { requestId, scanner, number } = asked;
+    setStep({ kind: "waiting", origin: link.origin, requestId, scanner, digits: number });
+  }
+
   async function pairWithCode(server: string) {
     setProblem(null);
     setBusy(true);
@@ -131,10 +172,57 @@ export function PairScreen({
     );
   }
 
+  if (step.kind === "scan") {
+    const { ScanScreen } = scanning();
+    return (
+      <ScanScreen
+        onScanned={(link) => setStep({ kind: "scanned", link })}
+        onCancel={() => setStep({ kind: "address" })}
+      />
+    );
+  }
+
   return (
     // The fields and buttons move up above the keyboard, so Pair stays in reach while a code is typed.
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
       <Text style={styles.title}>Pair with your omp app server</Text>
+      {step.kind === "scanned" ? (
+        <>
+          <Text style={styles.note}>
+            Pair this {DEVICE_NAME} with <Text style={styles.host}>{step.link.host}</Text>?
+          </Text>
+          <Text style={styles.note}>
+            Go on only if this is your server. The screen that shows the code then asks you to allow
+            this {DEVICE_NAME}.
+          </Text>
+          <Button label="Pair" onPress={() => askTheScreen(step.link)} disabled={busy} />
+          <Button
+            label="Cancel"
+            quiet
+            onPress={() => {
+              setProblem(null);
+              setStep({ kind: "address" });
+            }}
+          />
+        </>
+      ) : null}
+      {canScan && (step.kind === "address" || step.kind === "asking") ? (
+        <>
+          <Text style={styles.note}>
+            On a device that is paired already, open Settings → App → Devices and press Pair a new
+            device.
+          </Text>
+          <Button
+            label="Scan a code"
+            disabled={busy}
+            onPress={() => {
+              setProblem(null);
+              setStep({ kind: "scan" });
+            }}
+          />
+          <Text style={[styles.note, styles.or]}>Or type your server's address:</Text>
+        </>
+      ) : null}
       {step.kind === "address" || step.kind === "asking" ? (
         <>
           {/* The field keeps its own text, as the code's does: a controlled field drops keys typed while the app is busy
@@ -151,7 +239,12 @@ export function PairScreen({
             keyboardType="url"
             accessibilityLabel="Server address"
           />
-          <Button label="Ask a paired device" onPress={ask} disabled={origin === null || busy} />
+          <Button
+            label="Ask a paired device"
+            quiet={canScan}
+            onPress={ask}
+            disabled={origin === null || busy}
+          />
           <Button
             label="Enter a code instead"
             quiet
@@ -163,9 +256,15 @@ export function PairScreen({
       {step.kind === "waiting" ? (
         <>
           <Text style={styles.note}>
-            Allow this {DEVICE_NAME} on a paired device. It shows the same digits:
+            {step.scanner === undefined
+              ? `Allow this ${DEVICE_NAME} on a paired device. It shows the same digits:`
+              : "On the screen that showed the code, press Allow if it shows these digits:"}
           </Text>
-          <Text style={styles.digits} accessibilityLabel="Pairing digits">
+          {/* Read out one by one. */}
+          <Text
+            style={styles.digits}
+            accessibilityLabel={`Pairing digits ${step.digits.split("").join(" ")}`}
+          >
             {step.digits}
           </Text>
           <ActivityIndicator color={colors.muted} />
@@ -202,34 +301,6 @@ export function PairScreen({
   );
 }
 
-function Button({
-  label,
-  onPress,
-  disabled = false,
-  quiet = false,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  quiet?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        quiet ? styles.quiet : styles.primary,
-        (disabled || pressed) && styles.dim,
-      ]}
-    >
-      <Text style={quiet ? styles.quietLabel : styles.primaryLabel}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   // No wider than a large phone's: in the middle of a wide window.
   screen: {
@@ -243,6 +314,8 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.text, fontSize: 22, fontWeight: "600", marginBottom: 8 },
   note: { color: colors.muted, fontSize: 15, lineHeight: 21 },
+  host: { color: colors.text, fontWeight: "600" },
+  or: { marginTop: 14 },
   field: {
     color: colors.text,
     backgroundColor: colors.surface,
@@ -260,11 +333,5 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     textAlign: "center",
   },
-  button: { borderRadius: 10, paddingVertical: 13, alignItems: "center" },
-  primary: { backgroundColor: colors.accent },
-  quiet: { backgroundColor: "transparent" },
-  dim: { opacity: 0.5 },
-  primaryLabel: { color: colors.onAccent, fontSize: 17, fontWeight: "600" },
-  quietLabel: { color: colors.accent, fontSize: 17 },
   problem: { color: colors.danger, fontSize: 15 },
 });

@@ -1,0 +1,5 @@
+# The phone shows the digits that the other screen shows, and is not in before that one allows it.
+appId: app.ompapp.native
+---
+- assertVisible: "Pairing digits ${DIGITS}"
+- takeScreenshot: scan-digits

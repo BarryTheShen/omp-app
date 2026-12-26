@@ -13,9 +13,9 @@ import {
   readScanLink,
   SCANNER_BYTES,
   type ScanLink,
-  scanOf,
 } from "@omp-app/contracts";
 import type { PageFrame } from "./framed-by";
+import { type Answer, type ScanAnswer, sendScan } from "./scan";
 
 /** What a contracts schema offers that this file uses: a checked parse. */
 interface Checks<T> {
@@ -23,11 +23,6 @@ interface Checks<T> {
     value: unknown,
   ): { readonly success: true; readonly data: T } | { readonly success: false };
 }
-
-/** A route's answer, or why there is none: the server's own words when it gave them. */
-export type Answer<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly message: string };
 
 async function post<T>(
   path: string,
@@ -90,39 +85,22 @@ export function claimPairing(
   );
 }
 
-/** What a scanned code came to: a request that waits for its screen's Allow, or why there is none. */
-export type ScanAnswer =
-  | {
-      readonly status: "waiting";
-      readonly requestId: string;
-      readonly scanner: string;
-      readonly number: string;
-    }
-  | { readonly status: "expired" | "twice" };
-
-/** The same for every try of this page: one whose answer was lost would else count as a second device. */
 const OWN_BYTES = crypto.getRandomValues(new Uint8Array(SCANNER_BYTES));
 
 /** Asks the screen whose code this page was opened with to allow this device. */
-export async function askWithScan(
+export const askWithScan = (
   link: ScanLink,
   name: string,
   kind: DeviceKind,
-): Promise<Answer<ScanAnswer>> {
-  const scan = await scanOf(
-    async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)),
-    link,
-    OWN_BYTES,
-  );
-  const answer = await post(PAIRING_PATHS.scan, { ...scan.sends, name, kind }, PairingScanned);
-  if (!answer.ok) return answer;
-  const { value } = answer;
-  if (value.status !== "waiting") return { ok: true, value };
-  if (value.proof !== scan.expects)
-    return { ok: false, message: "This is not the server that showed the code." };
-  const { scanner, number } = scan;
-  return { ok: true, value: { status: "waiting", requestId: value.requestId, scanner, number } };
-}
+): Promise<Answer<ScanAnswer>> =>
+  sendScan(link, {
+    name,
+    kind,
+    own: OWN_BYTES,
+    sha256: async (bytes) =>
+      new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)),
+    post: (body) => post(PAIRING_PATHS.scan, body, PairingScanned),
+  });
 
 const ENTRY_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
   byte.toString(16).padStart(2, "0"),

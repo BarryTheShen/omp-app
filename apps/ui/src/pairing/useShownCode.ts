@@ -33,7 +33,7 @@ export function useShownCode(client: AppClient): {
   useEffect(() => {
     const devices = client.port(DevicesPort);
     let live = true;
-    let timer = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const show = async (): Promise<void> => {
       made.current += 1;
       const shown = await devices.showCode({});
@@ -54,16 +54,16 @@ export function useShownCode(client: AppClient): {
         if (now !== null) setCode(now.state === "shown" ? { ...now, link: shown.link } : now);
         // Answered or over, nothing more is to come.
         if (now === null || now.state === "shown" || now.state === "asks")
-          timer = window.setTimeout(() => void ask(), SHOWN_CODE_ASKED_MS);
+          timer = setTimeout(() => void ask(), SHOWN_CODE_ASKED_MS);
       };
-      timer = window.setTimeout(() => void ask(), SHOWN_CODE_ASKED_MS);
+      timer = setTimeout(() => void ask(), SHOWN_CODE_ASKED_MS);
     };
     void show().catch((failure: unknown) => {
       if (live) setCode({ state: "failed", message: failureText(failure) });
     });
     return () => {
       live = false;
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       if (id.current !== null) void devices.hideCode({ id: id.current }).catch(() => undefined);
       id.current = null;
     };
