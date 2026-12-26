@@ -48,6 +48,10 @@ const LOG_MAX = 1024 * 1024;
 const LOG_KEPT = 64 * 1024;
 const SAID_LINES = 12;
 const SAID_LINE_MAX = 300;
+/** How long a program that is asked to stop has for it; then it is ended. */
+const STOPS_WITHIN_MS = 5_000;
+/** What `systemctl` ends with for a service that is not there. */
+const NOT_THERE = 5;
 
 /** The files of each watch's last run: what it wrote, how it ended, and whether something else had it stop. */
 class RunFiles {
@@ -227,6 +231,7 @@ export class SystemdRuns extends FiledRuns implements Runs {
           // They look after things beside the chats: they give way to those, and one that leaks ends alone.
           "CPUWeight=50",
           "MemoryMax=15%",
+          `TimeoutStopSec=${STOPS_WITHIN_MS / 1_000}`,
           // systemd names the main process here only while it runs: when something asks the service to stop.
           `ExecStop=/bin/sh -c 'test -z "$$MAINPID" || : > "$$0"' ${word(this.files.of(name, "asked"))}`,
           `ExecStopPost=/bin/sh -c 'echo "$$SERVICE_RESULT $$EXIT_CODE $$EXIT_STATUS" > "$$0"' ${word(this.files.of(name, "ended"))}`,
@@ -254,7 +259,11 @@ export class SystemdRuns extends FiledRuns implements Runs {
   }
 
   async stop(name: string): Promise<void> {
-    await ask(["systemctl", "--user", "stop", `${this.#prefix}${name}.service`]);
+    const unit = `${this.#prefix}${name}.service`;
+    const { code, complaint } = await ask(["systemctl", "--user", "stop", unit]);
+    // Taken off the list while it runs on, nobody would see it again.
+    if (code !== 0 && code !== NOT_THERE)
+      throw new Error(`systemd did not stop it: ${complaint || `systemctl ended with ${code}`}`);
   }
 
   async close(): Promise<void> {}
@@ -317,8 +326,8 @@ export class ChildRuns extends FiledRuns implements Runs {
     if (child === undefined) return;
     this.#children.delete(name);
     stopProcessTree(child, "SIGTERM");
-    if ((await Promise.race([child.exited, Bun.sleep(5_000).then(() => "late")])) !== "late")
-      return;
+    const late = Bun.sleep(STOPS_WITHIN_MS).then(() => "late");
+    if ((await Promise.race([child.exited, late])) !== "late") return;
     stopProcessTree(child, "SIGKILL");
     await child.exited;
   }

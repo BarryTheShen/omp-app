@@ -177,7 +177,7 @@ export class Watches {
         throw new WatchRefused(`There is no program "${argv[0]}" here.`);
       if (before === undefined && this.#watches.length >= WATCHES_MAX)
         throw new WatchRefused(`There are ${WATCHES_MAX} watches already: stop one first.`);
-      if (before?.running === true) await this.#deps.runs.stop(name);
+      if (before?.running === true) await this.#halt(name);
       const line = argv.map(shellWord).join(" ");
       const watch: KeptWatch = {
         ...said,
@@ -205,9 +205,16 @@ export class Watches {
     return this.#serial(async () => {
       const watch = this.#watches.find((each) => each.name === name);
       if (watch === undefined) throw new WatchRefused(`There is no watch "${name}".`);
-      if (watch.running) await this.#deps.runs.stop(name);
+      if (watch.running) await this.#halt(name);
       await this.#drop(name);
       if (heard && watch.over === null) await this.#tell(watch, overWords(watch, "stopped"));
+    });
+  }
+
+  /** Stops its program for whoever asked, who hears why it goes on when it does. */
+  async #halt(name: string): Promise<void> {
+    await this.#deps.runs.stop(name).catch((error: unknown) => {
+      throw new WatchRefused(error instanceof Error ? error.message : String(error));
     });
   }
 

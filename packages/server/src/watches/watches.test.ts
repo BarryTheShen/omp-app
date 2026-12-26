@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { FolderPath, type Watch, type WatchCommand, WorkThreadId } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import type { RunEnd, Runs } from "./runs";
-import { Watches } from "./watches";
+import { Watches, WatchRefused } from "./watches";
 
 const DATA = join(import.meta.dir, "../../../../.data");
 const SECOND = 1_000;
@@ -41,6 +41,7 @@ class PretendRuns implements Runs {
     return this.how.get(name) ?? null;
   }
   async stop(name: string): Promise<void> {
+    if (this.silent) throw new Error("the bus is gone");
     this.stopped.push(name);
     this.up.delete(name);
   }
@@ -289,6 +290,14 @@ describe("adding and stopping", () => {
     await expect(add({ name: "b", until: "2026-12-25T00:00Z" })).rejects.toThrow("--until: that");
     await expect(add({ name: "b", every: "5s" })).rejects.toThrow("ten seconds at the least");
     await expect(add({ name: "b", every: "soon" })).rejects.toThrow("--every: write 30s");
+  });
+
+  test("one that cannot be stopped stays in the list, and whoever asked hears why", async () => {
+    const { runs, told, watches, its } = await rig();
+    runs.silent = true;
+    await expect(watches.stop("cert", true)).rejects.toThrow(new WatchRefused("the bus is gone"));
+    expect(its()).toMatchObject({ running: true, over: null });
+    expect(told).toEqual([]);
   });
 
   test("stopped in Settings, its thread hears of it; stopped by a command, nobody has to", async () => {

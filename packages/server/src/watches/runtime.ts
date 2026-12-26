@@ -85,12 +85,13 @@ export function createWatchesRuntime(context: WatchesContext): WatchesRuntime {
       context,
       handlers: {
         list: () => ({ watches: watches.list() }),
-        stop: async (args: unknown): Promise<null> => {
-          const { name } = args as { name: string };
-          // Stopped by a press that was asked again, or gone by itself since: it is off the list either way.
-          if (watches.list().some((watch) => watch.name === name)) await watches.stop(name, true);
-          return null;
-        },
+        stop: (args: unknown): Promise<null> =>
+          refusedAsArgs(async () => {
+            const { name } = args as { name: string };
+            // Stopped by a press that was asked again, or gone by itself since: it is off the list either way.
+            if (watches.list().some((watch) => watch.name === name)) await watches.stop(name, true);
+            return null;
+          }),
       },
     },
     command: (args) =>

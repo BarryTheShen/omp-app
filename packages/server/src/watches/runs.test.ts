@@ -83,6 +83,17 @@ for (const [way, here, make] of ways)
       expect(await runs.ended("long")).toBeNull();
     });
 
+    test("one that does not listen is ended all the same, and its name is free", async () => {
+      const { runs, start, gone } = await rig();
+      await start("deaf", "sh", "-c", "trap '' TERM; echo up; while :; do sleep 0.05; done");
+      while ((await runs.says("deaf")) !== "up") await Bun.sleep(20);
+      await runs.stop("deaf");
+      expect(await runs.running()).toEqual(new Set());
+      await runs.stop("deaf");
+      await start("deaf", "sh", "-c", "echo anew");
+      expect(await gone("deaf")).toMatchObject({ well: true });
+    }, 30_000);
+
     test("a program that is not there does not start; one in its own folder does", async () => {
       const { folder, start, gone } = await rig();
       await expect(start("none", "no-such-program")).rejects.toThrow(
