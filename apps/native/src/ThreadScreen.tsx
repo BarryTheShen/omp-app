@@ -326,7 +326,7 @@ export function ThreadScreen({
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
-                swing.moved(nativeEvent);
+                swing.moved(nativeEvent, dragged.current);
                 lookForWaiting();
                 if (!dragged.current) return;
                 const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
