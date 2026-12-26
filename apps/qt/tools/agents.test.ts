@@ -60,6 +60,7 @@ const ROWS = [
     rowOf({ next: { kind: "time", at } }),
   ),
   ...["issue", "program", "chat"].map((kind) => rowOf({ next: { kind, at: null } })),
+  ...[0.004, 0.005, 0.4, 9.99, 9.999, 1_234.4, 1_234_567].map((week) => rowOf({ week })),
   rowOf({ jobs: of("working") }),
   rowOf({ jobs: of("asks", "waiting") }),
   rowOf({ jobs: of("asks", "asks", "working", "working", "waiting", "waiting"), on: false }),
@@ -106,6 +107,8 @@ describe("an agent in words", () => {
     for (const row of ROWS) {
       expect(qt.markOf(row)).toBe(webWords.markOf(row) ?? "");
       expect(qt.rowLine(row, NOW)).toBe(webWords.rowLine(row, NOW));
+      expect(qt.weekWords(row)).toBe(webWords.weekWords(row) ?? "");
+      expect(qt.rowLabel(row, NOW)).toBe(webWords.rowLabel(row, NOW));
       expect(qt.chatsUnder(row)).toEqual(webWords.chatsUnder(row) as never);
       for (const words of ["", "keeper", "job 0", "nothing"])
         expect(qt.agentHolds(row, words)).toBe(webWords.agentHolds(row, words));
@@ -128,6 +131,17 @@ describe("an agent in words", () => {
       expect(qt.whyWords(each)).toBe(webWords.whyWords(each));
       expect(qt.isOpen(each)).toBe(webWords.isOpen(each));
     }
+  });
+
+  test("a note: when it was written, and by which job while that is listed", () => {
+    const jobs = [job({ thread: "t1", title: "Look at the boards" }), job({ thread: "t2" })];
+    for (const thread of ["t1", "t2", "gone", null])
+      for (const at of [NOW - MINUTE, NOW - DAY, NOW - 9 * DAY]) {
+        const note = { id: "n1", text: "x", at, thread } as unknown as contracts.AgentNote;
+        const by = webWords.jobOf(note, jobs);
+        expect(qt.jobOf(note, jobs)).toBe(by);
+        expect(qt.noteWords(note, by, NOW)).toBe(webWords.noteWords(note, by, NOW));
+      }
   });
 
   test("a job on its way goes by its first line, until the page has it", () => {

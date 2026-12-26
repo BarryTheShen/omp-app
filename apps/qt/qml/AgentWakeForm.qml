@@ -16,13 +16,18 @@ Rectangle {
     /** The reader's time zone. */
     property string zone: ""
     property string problem: ""
+    /** What stands in its fields now. */
+    signal typedOn(var typed)
     signal cancelled()
     /** It is well filled in: the wake it makes, and what was typed. */
     signal saved(var next, var typed)
 
     readonly property string wakeZone: wake === null ? zone : wake.zone ?? zone
     readonly property var time: typed.at.split(":").map(Number)
-    function type(part) { typed = Object.assign({}, typed, part) }
+    function type(part) {
+        typed = Object.assign({}, typed, part)
+        typedOn(typed)
+    }
     function save() {
         const made = A.wakeOf(kind, typed, agent.wakes, wake, zone, Date.now())
         problem = made.refused ?? ""

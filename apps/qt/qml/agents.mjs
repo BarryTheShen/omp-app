@@ -1,6 +1,7 @@
 // What an agent's row, its page and its forms say, and what each change makes of the agent: the web's `standing/words.ts`
 // and `standing/forms.ts`, which `tools/agents.test.ts` holds this to.
 import { clockText, momentText } from "./threads.mjs";
+import { count } from "./usage.mjs";
 
 export const NAME_MAX = 40;
 export const ABOUT_MAX = 120;
@@ -28,6 +29,20 @@ export function rowLine(agent, now) {
   );
   if (doing.length > 0) return doing.join(" · ");
   return agent.on ? nextWords(agent.next, now) : "Off";
+}
+
+/** What an agent used of the models in the last seven days, at its row's end: whole dollars from ten on; "": no cent. */
+export function weekWords(agent) {
+  const { week } = agent;
+  if (week < 0.005) return "";
+  return `$${week < 9.995 ? week.toFixed(2) : count(Math.round(week))}`;
+}
+
+/** An agent's row as a screen reader says it. */
+export function rowLabel(agent, now) {
+  const used = weekWords(agent);
+  const line = `${agent.name}, ${rowLine(agent, now)}`;
+  return used === "" ? line : `${line}, ${used} in seven days`;
 }
 
 /** How many of its open jobs' chats stand under an agent in the chat list. */
@@ -263,6 +278,16 @@ export function whyWords(job) {
     default:
       return from === null ? "from another chat" : `from “${from}”`;
   }
+}
+
+/** The job that left a note, while the page still lists it. */
+export function jobOf(note, jobs) {
+  return note.thread === null ? undefined : jobs.find((job) => job.thread === note.thread);
+}
+
+/** The line under a note: when it was written, and by which job. */
+export function noteWords(note, job, now) {
+  return `Noted ${momentText(note.at, now)}${job === undefined ? "" : ` · ${job.title}`}`;
 }
 
 /** The first line of a job's words, as the server names it by. */

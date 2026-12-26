@@ -16,11 +16,11 @@ AppDialog {
     description: "It does each job in a fresh chat and tells you about it in a thread. You give it jobs, or something wakes it: a time, an issue, a program."
     footerGap: 12
     onOpened: name.forceActiveFocus()
-    onClosed: {
+    // Closed at a click beside it, it opens again with what was typed.
+    onClosed: problem = ""
+    function clear() {
         name.clear()
         brief.clear()
-        problem = ""
-        making = false
     }
     function make() {
         if (making) return
@@ -28,6 +28,8 @@ AppDialog {
         if (problem !== "") return
         making = true
         agents.make(name.text, brief.text, (id) => {
+            dialog.making = false
+            dialog.clear()
             dialog.close()
             dialog.made(id)
         }, (words) => {
@@ -59,7 +61,7 @@ AppDialog {
     }
     Problem { Layout.fillWidth: true; text: dialog.problem }
     footer: [
-        AppButton { variant: "outline"; text: "Cancel"; onClicked: dialog.close() },
+        AppButton { variant: "outline"; text: "Cancel"; onClicked: { dialog.clear(); dialog.close() } },
         AppButton { id: makes; text: "Make it"; enabled: !dialog.making; onClicked: dialog.make() }
     ]
 }

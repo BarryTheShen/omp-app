@@ -16,26 +16,33 @@ ColumnLayout {
     property string zone: ""
     property string problem: ""
     /** The form that is open: `{kind, id, typed, problem}`, a new one of its kind (`id` "") or that of the one with the id. */
-    property var form: null
+    property var open: null
+    // Taken away meanwhile, on another device: its form goes with it.
+    readonly property var form: open === null || open.id === "" || agent.wakes.some((wake) => wake.id === open.id) ? open : null
     spacing: 8
 
     readonly property string agentId: agent.id
     onAgentIdChanged: {
         problem = ""
-        form = null
+        open = null
+        open = agents.typedIn("wake:" + agentId)
+    }
+    /** Opens an agent's form, or closes it (null). */
+    function put(id, form) {
+        agents.keepTyped("wake:" + id, form)
+        if (id === agentId) open = form
     }
     function edit(wake) {
         problem = ""
-        form = { kind: wake.kind, id: wake.id, typed: A.wakeTyped(wake), problem: "" }
+        put(agentId, { kind: wake.kind, id: wake.id, typed: A.wakeTyped(wake), problem: "" })
     }
     // As the page's other forms: it closes at the press, and one refused is back with what was typed and why.
     function save(next, typed) {
         const id = agentId, was = form
-        form = null
+        put(id, null)
         problem = ""
-        agents.change((as) => A.withFields(as, { wakes: A.withWake(as.wakes, next) }), (words) => {
-            if (wakes.agentId === id) wakes.form = { kind: was.kind, id: was.id, typed: typed, problem: words }
-        })
+        agents.change((as) => A.withFields(as, { wakes: A.withWake(as.wakes, next) }),
+            (words) => wakes.put(id, { kind: was.kind, id: was.id, typed: typed, problem: words }))
     }
     function change(how) {
         const id = agentId
@@ -149,7 +156,7 @@ ColumnLayout {
                     shape: adds.shape
                     onTriggered: {
                         wakes.problem = ""
-                        wakes.form = { kind: adds.kind, id: "", typed: A.wakeTyped(null), problem: "" }
+                        wakes.put(wakes.agentId, { kind: adds.kind, id: "", typed: A.wakeTyped(null), problem: "" })
                     }
                 }
             }
@@ -163,7 +170,8 @@ ColumnLayout {
         typed: wakes.form?.typed ?? A.wakeTyped(null)
         problem: wakes.form?.problem ?? ""
         zone: wakes.zone
-        onCancelled: wakes.form = null
+        onTypedOn: (typed) => wakes.agents.keepTyped("wake:" + wakes.agentId, Object.assign({}, wakes.form, { typed: typed, problem: "" }))
+        onCancelled: wakes.put(wakes.agentId, null)
         onSaved: (next, typed) => wakes.save(next, typed)
     }
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Item, inside, type Which } from "./desktop";
 import { type Server, serverHas, until } from "./server";
@@ -107,6 +107,33 @@ check(
 );
 
 check(
+  "what a job noted stands on the page and opens its thread, and the row says what it used",
+  async ({ app, server }) => {
+    await app.press(agentRow(KEEPER));
+    appendFileSync(
+      join(server.root, "data/agents/board-keeper/spent.txt"),
+      `${Date.now()} it 1.5\n`,
+    );
+    await app.press({ kind: "TextArea", name: `Give ${KEEPER} a job` });
+    const note = { action: "add", text: "The **north** board asks for a sign-in." };
+    app.type(`call_tool agent_notes ${JSON.stringify(note)}`);
+    app.key("Return");
+    await app.one({ text: /^The .*north.* board asks for a sign-in\.$/, kind: "Rich" }, 60_000);
+    await app.one(agentRow(KEEPER, /\$1\.50 in seven days$/), 20_000);
+    await app.settle();
+    app.picture("agents-notes");
+    await app.press({ name: /^Noted .* · call/ });
+    await app.one({ kind: "TextArea", name: "Write in the thread" }, 20_000);
+    await app.press(agentRow(KEEPER));
+    // The app waits a while before it asks a quiet job whether it is done.
+    await app.press({ name: /^Stop call_tool/ });
+    await app.one(agentRow(KEEPER, /When you give it a job/), 30_000);
+    await app.press({ name: "Workbench", kind: /ToolButton/, top: true });
+  },
+  90_000,
+);
+
+check(
   "its name, what it does, what it may use and how much change where they stand",
   async ({ app, server }) => {
     await app.press({ name: "Something may wake it" });
@@ -178,6 +205,8 @@ check(
     app.type("Plans the week.");
     await app.press({ name: "Make it" });
     await app.one(agentRow("Gym"), 20_000);
+    // The list may have it before the dialog has its answer, and goes.
+    await app.one({ text: "Gym", in: await app.one(page) }, 10_000);
     await app.press({ name: "Search chats" });
     app.type("board");
     await app.gone(agentRow("Gym"));
@@ -200,23 +229,6 @@ check(
   },
 );
 
-check("one deleted is gone from the list, and back passes over it", async ({ app }) => {
-  await app.press(agentRow(KEEPER));
-  await app.one({ text: KEEPER, in: await app.one(page) });
-  await app.press(agentRow("Gym"));
-  await app.press({ name: "More", in: await app.one(page) });
-  await app.press({ says: "Delete…", top: true });
-  await app.one({ text: "Delete Gym?" });
-  await app.settle();
-  app.picture("agents-delete");
-  await app.press({ name: "Delete", top: true });
-  await app.gone(agentRow("Gym"), 10_000);
-  await app.one({ text: KEEPER, in: await app.one(page) });
-  app.key("alt+Right");
-  await app.settle();
-  await app.one({ text: KEEPER, in: await app.one(page) });
-});
-
 /** Opens the form of a new wake of this kind. */
 const adding = async (app: Hand, kind: string): Promise<void> => {
   await app.press({ name: "Add", in: await app.one(page), at: 0 });
@@ -236,6 +248,11 @@ check(
     app.type("Look at the board.");
     await app.settle();
     app.picture("agents-wake-time");
+    // Another agent's page has no such form; back here it is as it was left.
+    await app.press(agentRow("Gym"));
+    await app.one({ text: "Nothing yet: it works when you give it a job." });
+    await app.press(agentRow(KEEPER));
+    await app.one({ kind: "AppArea", name: "What it does then", text: "Look at the board." });
     await app.press({ name: "Add", at: 0, in: await app.one(page) });
     await app.one({ text: "Mon, Wed, Thu, Fri at 9:30 AM" });
     // What wakes it next is under its name.
@@ -309,6 +326,24 @@ check(
     await app.gone({ text: server.folder });
   },
 );
+
+check("one deleted is gone from the list, and back passes over it", async ({ app }) => {
+  await app.press(agentRow(KEEPER));
+  await app.one({ text: KEEPER, in: await app.one(page) });
+  await app.press(agentRow("Gym"));
+  await app.press({ name: "More", in: await app.one(page) });
+  await app.press({ says: "Delete…", top: true });
+  await app.one({ text: "Delete Gym?" });
+  await app.settle();
+  app.picture("agents-delete");
+  await app.press({ name: "Delete", top: true });
+  // Out of the list at the press; the server's answer is what takes its page away.
+  await app.gone(agentRow("Gym"), 500);
+  await app.one({ text: KEEPER, in: await app.one(page) });
+  app.key("alt+Right");
+  await app.settle();
+  await app.one({ text: KEEPER, in: await app.one(page) });
+});
 
 check("how many jobs work at once is in the settings", async ({ app }) => {
   app.key("ctrl+comma");

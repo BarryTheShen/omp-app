@@ -117,6 +117,9 @@ ApplicationWindow {
     /** The agents there are, as the server lists them; null on a server without them, and until one has said. */
     readonly property var agents: session.agents === "" ? null : JSON.parse(session.agents)?.agents ?? null
     // The chat list's sections (`omp_core::chat_list`) and the ones folded on this computer.
+    /** Those of the chat list: one whose deletion is on its way is out of it. */
+    readonly property var agentsListed: agentState.going.length === 0 ? agents
+        : agents?.filter((agent) => agentState.going.every((one) => one.id !== agent.id)) ?? null
     readonly property var listedSections: {
         try {
             return JSON.parse(session.chatList || "[]")
@@ -126,7 +129,7 @@ ApplicationWindow {
     }
     // The open chat where it stands in the list only because it is open: the list is made anew for no other.
     readonly property string stays: ChatList.restsElsewhere(listedSections, session.chatId) ? session.chatId : ""
-    readonly property var chatSections: ChatList.standing(listedSections, root.agents ?? [], stays)
+    readonly property var chatSections: ChatList.standing(listedSections, root.agentsListed ?? [], stays)
     /** The chat the window's middle shows; "" while something else is there. */
     readonly property string chatShown: overChat ? "" : session.chatId
     readonly property var foldedSections: {
@@ -1126,7 +1129,7 @@ ApplicationWindow {
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
                     // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
-                    readonly property var shown: ChatList.listItems(root.agents, root.chatSections, search.text, root.foldedSections, agentsNow.at)
+                    readonly property var shown: ChatList.listItems(root.agentsListed, root.chatSections, search.text, root.foldedSections, agentsNow.at)
                     WaitProbe { name: "chat list: agents"; screen: "chat list"; waiting: session.state === "connected" && session.agents === "" }
                     Timer {
                         id: agentsNow

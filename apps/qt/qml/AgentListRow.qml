@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// An agent in the chat list with what it does now or what wakes it next under its name, or, under it, the chat of one of its
+// An agent in the chat list with what it does now or what wakes it next under its name and what it used in seven days, or, under it, the chat of one of its
 // open jobs (the web's `AgentRows.tsx`): `item` as `chatlist.mjs` gives it.
 AbstractButton {
     id: row
@@ -15,7 +15,7 @@ AbstractButton {
     // The web's 28 px for a job; an agent's two lines with 4 px above and under.
     implicitHeight: job ? 28 : 36
     activeFocusOnTab: true
-    Accessible.name: job ? item.label : item.name + ", " + item.line
+    Accessible.name: item.label
     Accessible.checked: selected
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
@@ -34,7 +34,7 @@ AbstractButton {
         AgentMark { Layout.leftMargin: row.job ? 24 : 8; kind: row.item.mark }
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.rightMargin: 8
+            Layout.rightMargin: used.visible ? 0 : 8
             spacing: 0
             Label {
                 Layout.fillWidth: true
@@ -53,6 +53,19 @@ AbstractButton {
                 font.pixelSize: Theme.px(11)
                 elide: Text.ElideRight
             }
+        }
+        Label {
+            id: used
+            visible: !row.job && text !== ""
+            Layout.rightMargin: 8
+            text: row.item.used ?? ""
+            color: Theme.t3
+            font.pixelSize: Theme.px(11)
+            font.features: ({ "tnum": 1 })
+            HoverHandler { id: overUsed }
+            ToolTip.visible: overUsed.hovered
+            ToolTip.delay: Theme.tipDelay
+            ToolTip.text: "Used in the last seven days"
         }
     }
 }

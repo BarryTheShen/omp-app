@@ -24,29 +24,39 @@ Rectangle {
     /** Every minute anew, for what is told by the clock. */
     property double now: Date.now()
 
-    readonly property var page: agents.gone ? null : agents.page
+    /** Its deletion was pressed, and the server has not answered. */
+    readonly property bool leaving: agents.going.some((one) => one.id === agents.agent)
+    readonly property var page: agents.gone && !leaving ? null : agents.page
     readonly property bool there: page !== null
     readonly property var nobody: ({ id: "", name: "", about: "", brief: "", model: null, on: false, wakes: [],
                                      can: { tools: [], reads: [], writes: [], hosts: [] }, jobsADay: 1, dollarsAWeek: null })
     readonly property var agent: there ? page.agent : nobody
     /** The agent as the chat list has it, or null. */
     property var row: null
-    // The list hears of a job's thread before the page is read again: the job opens it from then on.
-    readonly property var jobs: !there ? [] : A.jobsInOrder(page.jobs.map((job) =>
-        job.thread !== null ? job : row?.jobs.find((each) => each.id === job.id) ?? job))
+    // The list hears of a job's thread and chat before the page is read again: the job opens them from then on.
+    readonly property var jobs: !there ? [] : A.jobsInOrder(page.jobs.map((job) => {
+        const listed = job.chat !== null ? undefined : row?.jobs.find((each) => each.id === job.id)
+        return listed === undefined ? job : A.withFields(job, { thread: job.thread ?? listed.thread, chat: listed.chat })
+    }))
+    readonly property var notes: there ? page.notes : []
     /** The agent's own folder, which its notes' links open in. */
     readonly property string folder: row?.folder ?? ""
     color: Theme.page
 
-    // What was typed on one agent's page is not the next one's.
+    // What was typed on one agent's page is not the next one's: each has its forms as they were left.
     readonly property string shownId: agents.agent
     onShownIdChanged: {
         scroll.contentY = 0
-        naming = false
+        const named = agents.typedIn("name:" + shownId)
+        nameField.text = named?.name ?? ""
+        aboutField.text = named?.about ?? ""
+        naming = named !== null
         headProblem = ""
         allJobs = false
         jobsProblem = ""
-        briefing = false
+        const brief = agents.typedIn("brief:" + shownId)
+        briefField.text = brief ?? ""
+        briefing = brief !== null
         briefProblem = ""
         notSent = ""
     }
@@ -60,10 +70,16 @@ Rectangle {
     /** Why the last job was not given. */
     property string notSent: ""
 
+    function keepName() { agents.keepTyped("name:" + shownId, { name: nameField.text, about: aboutField.text }) }
+    function leaveName() {
+        naming = false
+        agents.keepTyped("name:" + shownId, null)
+    }
     function nameIt(name, about) {
         nameField.text = name
         aboutField.text = about
         naming = true
+        keepName()
         nameField.forceActiveFocus()
     }
     function saveName() {
@@ -74,10 +90,10 @@ Rectangle {
             headProblem = "Give it a name."
             return
         }
-        naming = false
+        leaveName()
         const id = shownId
         agents.change((as) => A.withFields(as, { name: name, about: about }), (words) => {
-            if (view.shownId !== id) return
+            if (view.shownId !== id) return agents.keepTyped("name:" + id, { name: name, about: about })
             view.headProblem = words
             view.nameIt(name, about)
         })
@@ -85,15 +101,20 @@ Rectangle {
     function changeBrief(text) {
         briefField.text = text
         briefing = true
+        agents.keepTyped("brief:" + shownId, text)
         briefField.forceActiveFocus()
+    }
+    function leaveBrief() {
+        briefing = false
+        agents.keepTyped("brief:" + shownId, null)
     }
     function saveBrief() {
         const typed = briefField.text
         briefProblem = ""
-        briefing = false
+        leaveBrief()
         const id = shownId
         agents.change((as) => A.withFields(as, { brief: typed.trim() }), (words) => {
-            if (view.shownId !== id) return
+            if (view.shownId !== id) return agents.keepTyped("brief:" + id, typed)
             view.briefProblem = words
             view.changeBrief(typed)
         })
@@ -153,7 +174,7 @@ Rectangle {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: (view.agent.about === "" ? "" : view.agent.about + " · ")
+                    text: view.leaving ? "Deleting…" : (view.agent.about === "" ? "" : view.agent.about + " · ")
                         + A.rowLine({ on: view.agent.on, jobs: view.jobs, next: view.there ? view.page.next : null }, view.now)
                     textFormat: Text.PlainText
                     color: Theme.t3
@@ -199,16 +220,16 @@ Rectangle {
             Accessible.name: "Name and purpose"
             NamedField {
                 label: "Name"
-                AppField { id: nameField; Layout.fillWidth: true; maximumLength: A.NAME_MAX; Accessible.name: "Name"; enters: savesName }
+                AppField { id: nameField; Layout.fillWidth: true; maximumLength: A.NAME_MAX; Accessible.name: "Name"; enters: savesName; onTextEdited: view.keepName() }
             }
             NamedField {
                 label: "What it is for, in a line (may stay empty)"
-                AppField { id: aboutField; Layout.fillWidth: true; maximumLength: A.ABOUT_MAX; Accessible.name: "What it is for, in a line (may stay empty)"; enters: savesName }
+                AppField { id: aboutField; Layout.fillWidth: true; maximumLength: A.ABOUT_MAX; Accessible.name: "What it is for, in a line (may stay empty)"; enters: savesName; onTextEdited: view.keepName() }
             }
             Row {
                 spacing: 8
                 AppButton { id: savesName; text: "Save"; onClicked: view.saveName() }
-                AppButton { variant: "ghost"; text: "Cancel"; onClicked: { view.naming = false; view.headProblem = "" } }
+                AppButton { variant: "ghost"; text: "Cancel"; onClicked: { view.leaveName(); view.headProblem = "" } }
             }
         }
         Problem {
@@ -222,6 +243,8 @@ Rectangle {
         Flickable {
             id: scroll
             SmoothScroll {}
+            enabled: !view.leaving
+            opacity: view.leaving ? 0 : 1
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
@@ -350,6 +373,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 Layout.minimumHeight: 6 * Theme.px(20) + 18
                                 most: A.BRIEF_MAX
+                                onTextChanged: if (view.briefing) view.agents.keepTyped("brief:" + view.shownId, text)
                                 Accessible.name: "What it does"
                             }
                             Problem { Layout.fillWidth: true; text: view.briefProblem }
@@ -357,15 +381,45 @@ Rectangle {
                                 visible: view.briefing
                                 spacing: 8
                                 AppButton { text: "Save"; onClicked: view.saveBrief() }
-                                AppButton { variant: "ghost"; text: "Cancel"; onClicked: { view.briefing = false; view.briefProblem = "" } }
+                                AppButton { variant: "ghost"; text: "Cancel"; onClicked: { view.leaveBrief(); view.briefProblem = "" } }
                             }
                         }
                         Part {
                             title: "Notes"
                             hint: "What its jobs leave for the next one. It writes them itself, a page at most."
                             last: true
-                            Label { visible: !notes.visible; text: "Nothing yet."; color: Theme.t3; font.pixelSize: Theme.px(13) }
-                            Words { id: notes; visible: markdown.trim() !== ""; markdown: view.there ? view.page.notes : "" }
+                            Label { visible: view.notes.length === 0; text: "Nothing yet."; color: Theme.t3; font.pixelSize: Theme.px(13) }
+                            // A line each, and under it when and by which job, whose thread a click opens.
+                            SteadyRepeater {
+                                places: view.notes.length
+                                delegate: ColumnLayout {
+                                    id: line
+                                    required property int index
+                                    readonly property var note: view.notes[index] ?? { text: "", at: 0, thread: "" }
+                                    readonly property var job: A.jobOf(note, view.jobs)
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Words { markdown: line.note.text }
+                                    AbstractButton {
+                                        id: noted
+                                        readonly property bool opens: line.note.thread !== null
+                                        Layout.maximumWidth: line.width
+                                        text: A.noteWords(line.note, line.job, view.now)
+                                        focusPolicy: opens ? Qt.StrongFocus : Qt.NoFocus
+                                        Accessible.role: opens ? Accessible.Button : Accessible.StaticText
+                                        onClicked: if (opens) view.threadWanted(line.note.thread, line.job?.chat ?? "")
+                                        HoverHandler { id: overNoted; cursorShape: noted.opens ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                        contentItem: Label {
+                                            text: noted.text
+                                            textFormat: Text.PlainText
+                                            color: noted.opens && (overNoted.hovered || noted.visualFocus) ? Theme.t1 : Theme.t3
+                                            font.pixelSize: Theme.small
+                                            font.underline: noted.visualFocus
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -399,7 +453,7 @@ Rectangle {
                                     x: 13
                                     y: 9
                                     width: parent.width - 26
-                                    text: "On this computer nothing holds it to that: " + (view.there ? view.page.open : "")
+                                    text: "On this computer its jobs reach all that your own chats do. " + (view.there ? view.page.open : "")
                                     textFormat: Text.PlainText
                                     color: Theme.warn
                                     font.pixelSize: Theme.small
@@ -451,7 +505,10 @@ Rectangle {
         onAccepted: {
             const id = agentId
             view.headProblem = ""
-            view.agents.remove(id, () => view.deleted(id), (words) => { if (view.shownId === id) view.headProblem = words })
+            view.agents.remove(id, () => view.deleted(id), (words) => {
+                if (view.shownId === id) view.headProblem = words
+                else view.said(words)
+            })
         }
     }
 

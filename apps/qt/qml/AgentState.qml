@@ -34,9 +34,25 @@ Item {
     readonly property var givenNow: page === null ? []
         : A.onItsWay(Pressed.pressesOf(session.presses, "jobs given"), agent, page.jobs, made)
     readonly property var stoppingNow: Pressed.pressesOf(session.presses, "jobs stopped").map((press) => press.on)
+    /** The agents whose deletion was pressed, as `{id, over}`: out of the list from the press on, until it is out of the server's. */
+    property var going: []
+    /** What is typed in the agents' forms, by their names: a form is as it was left when its page is back. */
+    property var typed: ({})
     readonly property PortCalls calls: PortCalls {}
 
+    /** What a form was left with; null: it was not open. */
+    function typedIn(form) { return typed[form] ?? null }
+    function keepTyped(form, words) {
+        if (words === null) delete typed[form]
+        else typed[form] = words
+    }
+
     onAgentChanged: show()
+    onIdsChanged: settle()
+    function settle() {
+        const left = going.filter((one) => !one.over || ids === null || ids.includes(one.id))
+        if (left.length !== going.length) going = left
+    }
     onShownChanged: look()
     Component.onCompleted: show()
     function show() {
@@ -72,6 +88,8 @@ Item {
         function onServerChanged() {
             state.newest = {}
             state.changes = []
+            state.going = []
+            state.typed = {}
             state.show()
         }
     }
@@ -123,8 +141,19 @@ Item {
             (page) => { if (page !== null) state.take(page) }, failed)
     }
     function remove(id, done, failed) {
-        // Deleted on another device meanwhile, it is as good.
-        calls.call("A0.agents", "remove", { id: id }, done, (words) => state.ids !== null && !state.ids.includes(id) ? done() : failed(words))
+        const one = { id: id, over: false }
+        going = going.concat([one])
+        const gone = () => {
+            done()
+            one.over = true
+            state.settle()
+        }
+        calls.call("A0.agents", "remove", { id: id }, gone, (words) => {
+            // Deleted on another device meanwhile, it is as good.
+            if (state.ids !== null && !state.ids.includes(id)) return gone()
+            state.going = state.going.filter((each) => each !== one)
+            failed(words)
+        })
     }
     /** Makes an agent; `done` with its id. */
     function make(name, brief, done, failed) {

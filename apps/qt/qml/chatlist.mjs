@@ -2,7 +2,7 @@
 // sections the core makes (`omp_core::chat_list`, the session's `chatList`) turned into the rows a ListView draws, a header
 // before each section. A search keeps the rows whose title has the words and opens folded sections; a section left with no
 // rows is not shown, except Chats.
-import { agentHolds, chatsUnder, markOf, rowLine } from "./agents.mjs";
+import { agentHolds, chatsUnder, markOf, rowLabel, rowLine, weekWords } from "./agents.mjs";
 
 /**
  * The core's sections as they show beside the agents: a chat of another folder stands there while it works, waits or is
@@ -21,7 +21,7 @@ export function restsElsewhere(sections, id) {
 }
 
 /**
- * The list's items: `{kind: "header", label, folded}`, `{kind: "agent", id, name, line, mark}`, `{kind: "job", id, title,
+ * The list's items: `{kind: "header", label, folded}`, `{kind: "agent", id, name, line, used, label, mark}`, `{kind: "job", id, title,
  * mark, label}` (an agent's open job by its chat) and `{kind: "row", section, …row}`. `agents` is null where the server has
  * none: no section for them then.
  */
@@ -38,7 +38,15 @@ export function listItems(agents, sections, query, folded, now) {
   // There without an agent too: its ＋ makes the first.
   if (agents !== null && (needle === "" || listed.length > 0) && begin("Agents"))
     for (const agent of listed) {
-      items.push({ kind: "agent", id: agent.id, name: agent.name, line: rowLine(agent, now), mark: markOf(agent) });
+      items.push({
+        kind: "agent",
+        id: agent.id,
+        name: agent.name,
+        line: rowLine(agent, now),
+        used: weekWords(agent),
+        label: rowLabel(agent, now),
+        mark: markOf(agent),
+      });
       for (const job of chatsUnder(agent))
         items.push({ kind: "job", id: job.chat, title: job.title, mark: job.mark, label: job.label });
     }

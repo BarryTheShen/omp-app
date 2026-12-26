@@ -48,10 +48,11 @@ const AGENTS = [
 		name: "Board keeper",
 		on: true,
 		next: null,
+		week: 1.5,
 		folder: "/agents/keeper",
 		jobs: [job("asks", "k", "Look at issue 12"), job("waiting", null, "Plan the board")],
 	},
-	{ id: "gym", name: "Gym", on: false, next: null, folder: "/agents/gym", jobs: [] },
+	{ id: "gym", name: "Gym", on: false, next: null, week: 0, folder: "/agents/gym", jobs: [] },
 ];
 const NOW = 1_700_000_000_000;
 
@@ -76,7 +77,7 @@ test("the agents stand first with their open jobs' chats, then the pinned chats,
 		"row a",
 		"row b",
 	]);
-	expect(list("", [])[1]).toMatchObject({ name: "Board keeper", line: "Asks you · 1 job waits", mark: "asks" });
+	expect(list("", [])[1]).toMatchObject({ name: "Board keeper", line: "Asks you · 1 job waits", used: "$1.50", mark: "asks" });
 	expect(list("", [])[2]).toMatchObject({ mark: "asks", label: "Look at issue 12, asks you" });
 });
 
