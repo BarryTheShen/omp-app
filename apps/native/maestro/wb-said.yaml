@@ -1,0 +1,23 @@
+# Writes WORDS in the thread THREAD, opened from its chat's Workbench: for a chat to quote (`wb-quote.yaml`).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*${THREAD}.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn: "${THREAD}.*"
+- tapOn:
+    id: "thread-reply"
+- inputText: "${WORDS}"
+- tapOn: "Send reply"
+- extendedWaitUntil:
+    visible: "${WORDS}"
+    timeout: 20000

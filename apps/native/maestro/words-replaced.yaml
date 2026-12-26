@@ -1,0 +1,26 @@
+# What the server tells the person's own words by was replaced (sim-check.ts did it): the app says so over the chat until
+# the person says they know, and not again at the next start.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "(?s)What tells your own words from others' was replaced.*"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: words-replaced
+- tapOn: "I set it up anew"
+- extendedWaitUntil:
+    notVisible: "I set it up anew"
+    timeout: 10000
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+# It looks once the start is through: some seconds, and longer on a busy Mac.
+- extendedWaitUntil:
+    visible: "I set it up anew"
+    timeout: 20000
+    optional: true
+- assertNotVisible: "I set it up anew"

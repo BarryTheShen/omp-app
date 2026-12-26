@@ -6,7 +6,7 @@
 import type { AppClient } from "@omp-app/client";
 import { AppPort, SharesPort, type SharesSettings } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Keyboard, Text, TextInput, View } from "react-native";
+import { Keyboard, Text, View } from "react-native";
 import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickPrompts";
 import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
 import { AppSwitch } from "../../AppSwitch";
@@ -14,10 +14,9 @@ import { setBoxJumpsOn, useBoxJumpsOn } from "../../boxJumpsSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { shareBase64 } from "../../fileTransfer";
 import { setQuickPrompts, useQuickPrompts } from "../../quickPrompts";
-import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { encodeUtf8, toBase64 } from "../../utf8";
-import { failureWords, Line } from "./kit";
+import { failureWords, Line, LinesField } from "./kit";
 import { useKept, useReading } from "./useKept";
 
 /** The prompts ⚡ offers above the keyboard, one a line, kept on this phone. */
@@ -32,23 +31,11 @@ export function QuickPromptsPart() {
       <Text style={kit.muted}>
         One prompt a line, kept on this phone. A tap on ⚡ sends one as it is.
       </Text>
-      <TextInput
-        accessibilityLabel="Quick prompts"
+      <LinesField
+        label="Quick prompts"
         testID="quick-prompts"
-        multiline
         value={text}
         onChangeText={setText}
-        style={{
-          minHeight: 160,
-          color: colors.text,
-          fontSize: 15,
-          padding: 10,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.background,
-          textAlignVertical: "top",
-        }}
       />
       <View style={kit.row}>
         <Button

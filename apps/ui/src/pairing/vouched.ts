@@ -1,9 +1,20 @@
 import type { AppClient } from "@omp-app/client";
-import { DevicesPort } from "@omp-app/contracts";
+import { DevicesPort, type PairedDevice } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { lastSeen } from "../lastSeen";
 import { whenLinkQuiet } from "../linkQuiet";
 import { useGone } from "../useAtPress";
+
+/** What stands on a device whose words do not count: on one that counts, which can say it is theirs, and elsewhere. */
+export const NOT_COUNTED = {
+  here: "What is written on it does not count as your word yet: it was let in by a command on the app's computer.",
+  elsewhere:
+    "What is written on it does not count as your word yet. Say that it is yours on a device that counts.",
+} as const;
+
+/** Said while what the server checks the person's words with is another than this device knows (`useOtherMark`). */
+export const WORDS_MARK_CHANGED =
+  "What tells your own words from others' was replaced on the app's computer. If you did not set the app up anew there, a program did: quotes of you may be false.";
 
 /** The mark of what this server checks the person's words with, as this device first saw it or took it since. */
 const kept = lastSeen<string>("words-mark", (stored) =>
@@ -48,17 +59,20 @@ export function useOtherMark(client: AppClient): readonly [other: string | null,
 
 /**
  * What is written on which devices counts as the person's own words (`DevicesVouched`), read as the list of devices
- * changes (`devices`, how many there are); null while unknown, and from a server that does not tell. `mine` says of one
- * that it is theirs, which only a device that counts can (`here`: this one does); it rejects with why the server refused.
+ * changes (`devices`, how many there are).
  */
 export function useVouched(
   client: AppClient,
   devices: number | undefined,
   thisDevice: string | null | undefined,
 ): {
-  readonly counts: ((deviceId: string) => boolean) | null;
-  readonly here: boolean;
-  readonly mine: (deviceId: string) => Promise<unknown>;
+  /** Whether what is written on this one counts; true also while it is not known, and from a server that does not tell. */
+  readonly counts: (device: Pick<PairedDevice, "id" | "kind">) => boolean;
+  /**
+   * Says of a device that it is the person's, and rejects with why the server refused; undefined where this device does
+   * not count itself: only one that does can.
+   */
+  readonly mine: ((deviceId: string) => Promise<unknown>) | undefined;
 } {
   const [counting, setCounting] = useState<readonly string[] | null>(null);
   useEffect(() => {
@@ -82,9 +96,10 @@ export function useVouched(
       const { devices: ids } = await client.port(DevicesPort).vouchFor({ deviceId });
       setCounting(ids);
     });
+  const here = counting !== null && thisDevice != null && counting.includes(thisDevice);
   return {
-    counts: counting === null ? null : (id) => counting.includes(id) || said.has(id),
-    here: counting !== null && thisDevice != null && counting.includes(thisDevice),
-    mine,
+    counts: ({ id, kind }) =>
+      kind === "browser-relay" || counting === null || counting.includes(id) || said.has(id),
+    mine: here ? mine : undefined,
   };
 }

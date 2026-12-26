@@ -26,7 +26,7 @@ import { panelInside, panelWarning } from "../pairing/panelWords";
 import { runsWords, useDeviceRuns } from "../pairing/runs";
 import { ShowCode } from "../pairing/ShowCode";
 import { useDeviceEdits } from "../pairing/useDeviceEdits";
-import { useVouched } from "../pairing/vouched";
+import { NOT_COUNTED, useVouched } from "../pairing/vouched";
 import { relTime } from "../vendor/collab-web/lib/format";
 
 const failureText = (failure: unknown): string =>
@@ -85,10 +85,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
     setProblem(failure === null ? null : failureText(failure)),
   );
   const fromOf = useAskedFrom(client, overview?.requests ?? []);
-  const vouched = useVouched(client, overview?.devices.length, overview?.thisDeviceId);
-  /** Whether what is written on this device counts as the person's; true also where it is not known. */
-  const counts = ({ id, kind }: PairedDevice): boolean =>
-    kind === "browser-relay" || vouched.counts?.(id) !== false;
+  const { counts, mine } = useVouched(client, overview?.devices.length, overview?.thisDeviceId);
 
   return (
     <section aria-label="Devices" data-tour="devices">
@@ -158,14 +155,11 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                   current={device.id === overview.thisDeviceId}
                   counts={counts(device)}
                   onMine={
-                    vouched.here
-                      ? () => {
-                          setProblem(null);
-                          vouched
-                            .mine(device.id)
-                            .catch((failure: unknown) => setProblem(failureText(failure)));
-                        }
-                      : undefined
+                    mine &&
+                    (() => {
+                      setProblem(null);
+                      mine(device.id).catch((failure: unknown) => setProblem(failureText(failure)));
+                    })
                   }
                   onRename={(name) => edits.rename(device.id, name)}
                   onRemove={() => edits.remove(device.id)}
@@ -253,11 +247,7 @@ function DeviceRow({
           )}
           {!counts && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-t2">
-              <span>
-                {onMine === undefined
-                  ? "What is written on it does not count as your word yet. Say that it is yours on a device that counts."
-                  : "What is written on it does not count as your word yet: it was let in by a command on the app's computer."}
-              </span>
+              <span>{onMine === undefined ? NOT_COUNTED.elsewhere : NOT_COUNTED.here}</span>
               {onMine !== undefined && (
                 <Button size="xs" variant="outline" className="max-sm:h-11" onClick={onMine}>
                   It is mine

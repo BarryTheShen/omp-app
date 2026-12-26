@@ -12,7 +12,12 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "nod
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { type PairingAsked, type PairingClaimed, readScanLink } from "@omp-app/contracts";
+import {
+  type PairingAsked,
+  type PairingClaimed,
+  type PairingCodeEntered,
+  readScanLink,
+} from "@omp-app/contracts";
 import { sendScan } from "../../ui/src/pairing/scan";
 import {
   type Line,
@@ -1534,6 +1539,33 @@ await step(
 );
 
 await step(
+  "Workbench: your own words under what a chat posts say where you said them, and a tap goes there",
+  async () => {
+    const words = "The letter may go out on Friday, not before.";
+    const from = await threadThatAsks("The landlord", []);
+    const hungSaid = flow("wb-said", { THREAD: "The landlord", WORDS: words });
+    const { entries } = (await port("WorkThreadsPort").read?.({ id: from })) as {
+      entries: { id: string; type: string; text?: string }[];
+    };
+    const entry = entries.find((each) => each.type === "message" && each.text === words)?.id;
+    if (entry === undefined) throw new Error(`${hungSaid}the words are not in the thread`);
+    // Under them more than a screen: the thread would open at its end.
+    await inThread(from, "thread_update", { text: longWords("It is written.") });
+    const to = await threadThatAsks("Send the letter", []);
+    await inThread(to, "thread_update", {
+      text: "It goes out then.",
+      quotes: [{ thread: from, entry }],
+    });
+    const hung = `${hungSaid}${flow("wb-quote", { WORDS: words })}`;
+    const [bar, said] = [edgesOf(/: details$/), edgesOf(/^The letter may go out on Friday/)];
+    const under = bar === null || said === null ? null : said.top - bar.bottom;
+    if (under === null || under < 0 || under > 90)
+      throw new Error(`${hung}they stand ${under ?? "nowhere, that is not"} points under the bar`);
+    return `${hung}they stand ${under} points under the bar`;
+  },
+);
+
+await step(
   "Workbench: a slow finger near a thread's end: the text goes with it, whatever comes and goes over the box",
   () =>
     recorded("finger", async () => {
@@ -1651,7 +1683,7 @@ await step(
 );
 
 await step(
-  "F14: Settings → App's pages: the server's version, quick prompts saved, omp, a watch stopped, a pairing code, Bark, the debug log",
+  "F14: Settings → App's pages: the server's version, quick prompts saved, omp, a watch stopped, a device said to be yours, a pairing code, what needs your yes, Bark, the debug log",
   async () => {
     // As `omp-app watch add` posts it on the server's computer.
     await own(String(contracts.WATCH_COMMAND_PATH), {
@@ -1665,7 +1697,16 @@ await step(
       keep: false,
       replace: false,
     });
-    return flow("f14-app");
+    // A code of `omp-app pair`, a command on that computer: what is written on such a device does not count yet.
+    const { code } = (await own("/pair/new-code", {})) as { code: string };
+    const by = { code, name: "Kitchen tablet", kind: "browser" };
+    const { status } = await pairing<PairingCodeEntered>("/pair/code", by);
+    if (status !== "paired") throw new Error(`the tablet's code came to ${status}`);
+    const hung = flow("f14-app");
+    const { lines } = (await port("YourYesPort").read?.({})) as { lines: string[] };
+    if (!lines.some((line) => line.includes("My piano")))
+      throw new Error(`${hung}the list holds ${JSON.stringify(lines)}`);
+    return hung;
   },
 );
 
@@ -1970,6 +2011,21 @@ await step("the server restarts mid-reply: the app reconnects by itself and send
     await chatHolds("stream_steady restart test", "hello after restart");
     return `${hung}${after}the message after the restart reached omp`;
   }),
+);
+
+await step(
+  "what the server tells your own words by is replaced there: the app says so until you say you know",
+  async () => {
+    // The phone knows the one it saw first.
+    const known = () =>
+      readdirSync(join(documents(), "last-seen")).some((name) => name.includes("words-mark"));
+    for (const until = Date.now() + 60_000; !known(); await sleep(1_000))
+      if (Date.now() > until) throw new Error("the app never looked at what its words are told by");
+    await stopServer();
+    await rm(join(dirs.data, "seal"), { recursive: true });
+    await startAgain();
+    return flow("words-replaced");
+  },
 );
 
 await step(
