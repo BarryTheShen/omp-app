@@ -657,6 +657,43 @@ async function threadThatAsks(
   return id;
 }
 
+/** The chat that has the thread `id` writes in it, or asks there; waited for until the thread has it. */
+async function inThread(
+  id: string,
+  tool: "thread_update" | "thread_ask",
+  args: Record<string, unknown>,
+): Promise<void> {
+  const list = (await port("WorkThreadsPort").list?.({})) as {
+    threads: { id: string; owner: string }[];
+  };
+  const entries = async () => {
+    const read = (await port("WorkThreadsPort").read?.({ id })) as { entries: unknown[] };
+    return read.entries.length;
+  };
+  const before = await entries();
+  await port("ChatSessionPort").request?.({
+    threadId: list.threads.find((thread) => thread.id === id)?.owner,
+    method: "prompt",
+    params: {
+      text: `call_tool ${tool} ${JSON.stringify({ id, ...args })}`,
+      streamingBehavior: "followUp",
+    },
+  });
+  for (const end = Date.now() + 60_000; (await entries()) === before; await sleep(500))
+    if (Date.now() > end) throw new Error(`${tool} was not in the thread after a minute`);
+}
+
+/** Words that fill more than a phone's screen, with `first` at their top. */
+const longWords = (first: string): string =>
+  [
+    first,
+    ...Array.from(
+      { length: 14 },
+      (_, at) =>
+        `**Part ${at + 1}** says in two lines on a phone what was done in it and what came of that.`,
+    ),
+  ].join("\n\n");
+
 /** The app's own documents on the simulator. */
 function documents(): string {
   const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "data"];
@@ -690,6 +727,46 @@ function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
       .filter((line) => line.includes('"type":"jump"'))
       .map((line) => JSON.parse(line)),
   );
+}
+
+/**
+ * How a thread's text went to and fro since `before` jumps were told of, or null. Another app comes to the front: ours
+ * tells at once what it saw then, on a busy Mac some seconds later.
+ */
+async function threadFlung(before: number): Promise<string | null> {
+  spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
+  for (let waited = 0; waited < 20; waited += 1) {
+    await sleep(1_000);
+    const flung = jumpsTold()
+      .slice(before)
+      .filter(({ name }) => name.startsWith("thread: the text went back"));
+    if (flung.length > 0) return flung.map(({ px }) => `${px} points`).join(", ");
+  }
+  return null;
+}
+
+/** The lowest thing the screen shows now by the name `named`: its upper and lower edge, in points from the screen's top. */
+function edgesOf(named: RegExp): { top: number; bottom: number } | null {
+  interface Shown {
+    readonly attributes?: Readonly<Record<string, string>>;
+    readonly children?: readonly Shown[];
+  }
+  const { stdout } = spawnSync("maestro", ["--device", udid as string, "hierarchy"], {
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  const found: { top: number; bottom: number }[] = [];
+  const look = ({ attributes = {}, children = [] }: Shown): void => {
+    const edges = /\[-?\d+,(-?\d+)\]\[-?\d+,(-?\d+)\]/.exec(attributes.bounds ?? "");
+    if (
+      edges !== null &&
+      [attributes.text, attributes.accessibilityText].some((words) => named.test(words ?? ""))
+    )
+      found.push({ top: Number(edges[1]), bottom: Number(edges[2]) });
+    children.forEach(look);
+  };
+  look(JSON.parse(stdout.slice(stdout.indexOf("{"))) as Shown);
+  return found.sort((a, b) => b.top - a.top)[0] ?? null;
 }
 
 /** What moved under someone who did not touch it, for whoever reads the report. */
@@ -1445,6 +1522,7 @@ await step(
           options: [{ label: "Tonight" }, { label: "Tomorrow" }, { label: "On Monday" }],
         },
       ]);
+      const before = jumpsTold().length;
       let hung = flow("wb-finger-open", { THREAD: title });
       // Each message moves the question further up: past the place where a pull brings it back into view, and the line
       // over the box that leads to it goes.
@@ -1456,15 +1534,10 @@ await step(
         await sleep(1_500);
         hung += flow("wb-finger");
       }
-      // Another app in front: ours tells at once what it saw.
-      spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
-      await sleep(5_000);
       // Of the thread's list: the chat's own is told of in the report, by "Moved by itself".
-      const flung = jumpsTold().filter(({ name }) => name.startsWith("thread: the text went back"));
-      if (flung.length > 0)
-        throw new Error(
-          `${hung}the text went back and forth under the finger: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
-        );
+      const flung = await threadFlung(before);
+      if (flung !== null)
+        throw new Error(`${hung}the text went back and forth under the finger: ${flung}`);
       return `${hung}pulled with nine messages under the question`;
     }),
 );
@@ -1474,37 +1547,56 @@ await step(
   async () => {
     const title = "Longer than the screen";
     const id = await threadThatAsks(title, []);
-    const chat = (await port("WorkThreadsPort").list?.({})) as {
-      threads: { id: string; owner: string }[];
-    };
-    const paragraphs = Array.from(
-      { length: 14 },
-      (_, at) =>
-        `**Part ${at + 1}** says in two lines on a phone what was done in it and what came of that.`,
-    );
-    await port("ChatSessionPort").request?.({
-      threadId: chat.threads.find((thread) => thread.id === id)?.owner,
-      method: "prompt",
-      params: {
-        text: `call_tool thread_update ${JSON.stringify({ id, text: paragraphs.join("\n\n") })}`,
-        streamingBehavior: "followUp",
-      },
-    });
-    await sleep(5_000);
+    await inThread(id, "thread_update", { text: longWords("What was done.") });
     const before = jumpsTold().length;
     const hung = flow("wb-finger-open", { THREAD: title });
-    // Another app in front: ours tells at once what it saw.
-    spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
-    await sleep(5_000);
-    const flung = jumpsTold()
-      .slice(before)
-      .filter(({ name }) => name.startsWith("thread: the text went back"));
-    if (flung.length > 0)
-      throw new Error(
-        `${hung}the text went back and forth as it opened: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
-      );
+    const flung = await threadFlung(before);
+    if (flung !== null)
+      throw new Error(`${hung}the text went back and forth as it opened: ${flung}`);
     return `${hung}opened at its end at once`;
   },
+);
+
+await step(
+  "Workbench: a thread with new words opens at the first of them, and shows no other place first",
+  () =>
+    recorded("new-words", async () => {
+      const title = "New words in it";
+      const id = await threadThatAsks(title, []);
+      // Read before, and far longer than the list guesses: it learns their heights only as they are drawn.
+      for (const part of ["first", "second", "third"])
+        await inThread(id, "thread_update", { text: longWords(`The ${part} part, read before.`) });
+      await port("WorkThreadsPort").seen?.({ id, at: Date.now() });
+      await inThread(id, "thread_update", { text: longWords("These words are new.") });
+      await inThread(id, "thread_ask", {
+        questions: [
+          {
+            id: "go",
+            type: "decide",
+            question: "Should it go out?",
+            options: [{ label: "Yes" }, { label: "No" }],
+          },
+        ],
+      });
+      const before = jumpsTold().length;
+      const hung = flow("wb-new-words", { THREAD: title });
+      const [bar, words] = [edgesOf(/: details$/), edgesOf(/^These words are new\./)];
+      if (bar !== null && words === null)
+        console.log("  the new words have no place on the screen");
+      const flung = await threadFlung(before);
+      const under = bar === null || words === null ? null : words.top - bar.bottom;
+      const wrong = [
+        ...(flung === null ? [] : [`the text went back and forth as it opened: ${flung}`]),
+        // Over them stands only who wrote them and when.
+        ...(under !== null && under >= 0 && under < 90
+          ? []
+          : [
+              `its new words begin ${under ?? "nowhere, that is not"} points under the thread's bar`,
+            ]),
+      ];
+      if (wrong.length > 0) throw new Error(`${hung}${wrong.join("; ")}`);
+      return `${hung}opened with its new words ${under} points under the bar`;
+    }),
 );
 
 await step(

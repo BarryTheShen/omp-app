@@ -225,6 +225,8 @@ export function ThreadScreen({
   /** From the reader's finger down until their scroll comes to rest: nothing else moves the list then. */
   const dragged = useRef(false);
   const swing = useSwingWatch(client, "thread");
+  const scrollView = () =>
+    listRef.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null | undefined;
   const stand = () => {
     const list = listRef.current;
     if (dragged.current || !stays.current || standsOn.current === "here") return;
@@ -235,9 +237,7 @@ export function ThreadScreen({
       swing.put("end");
       // Straight to the scroll view's end, as the chat does (`pinEnd`): with the last entry not drawn yet, FlashList's
       // own `scrollToEnd` goes to its top first.
-      (list.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
-        animated: false,
-      });
+      scrollView()?.scrollToEnd({ animated: false });
       return;
     }
     const above = list.getFirstItemOffset();
@@ -258,17 +258,24 @@ export function ThreadScreen({
    * The keyboard (or the box's panel in its place) makes the list shorter, and iOS leaves its place: what stood right
    * above the box went under. At its end the list stays there; standing on an entry it moves up as the keyboard does,
    * and stays where that leaves it: a question's field one taps into is as a rule at the foot of the screen.
+   *
+   * That is only while a field is typed in, and only as far as the list's foot goes up. The page gets its own top bar
+   * (116 pt) a moment after its first layout, which took the list's top: taken for the keyboard, a thread opened on new
+   * words stood that far into them, their first lines out of sight (Dec 26).
    */
-  const height = useRef(0);
-  const resized = (now: number) => {
-    const shorter = height.current - now;
-    height.current = now;
+  const foot = useRef(0);
+  const resized = () => {
+    // The line that leads to a question makes the list shorter too, which is not the keyboard's doing.
+    const now = (scrollView()?.getBoundingClientRect().bottom ?? 0) + (awayShown ? AWAY_ROOM : 0);
+    const higher = foot.current - now;
+    foot.current = now;
     if (dragged.current || !stays.current) return;
-    if (shorter > 0 && standingAt() !== -1) standsOn.current = "here";
+    const typing = TextInput.State.currentlyFocusedInput() !== null;
+    if (higher > 0 && typing && standingAt() !== -1) standsOn.current = "here";
     if (standsOn.current !== "here") stand();
     else if (listRef.current !== null)
       listRef.current.scrollToOffset({
-        offset: Math.max(0, listRef.current.getAbsoluteLastScrollOffset() + shorter),
+        offset: Math.max(0, listRef.current.getAbsoluteLastScrollOffset() + higher),
         animated: false,
       });
   };
@@ -359,9 +366,8 @@ export function ThreadScreen({
                 stand();
                 lookForWaiting();
               }}
-              onLayout={({ nativeEvent }) => {
-                // That line makes it shorter too, which is not the keyboard's doing.
-                resized(nativeEvent.layout.height + (awayShown ? AWAY_ROOM : 0));
+              onLayout={() => {
+                resized();
                 lookForWaiting();
               }}
               keyExtractor={(entry) => entry.id}

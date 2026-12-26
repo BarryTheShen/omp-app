@@ -1,0 +1,26 @@
+# The thread THREAD, with words not read yet and a question that waits, opened from its chat's Workbench and left as it
+# opens: sim-check.ts reads where its new words stand.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*${THREAD}.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn: "${THREAD}.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "(?s)These words are new\\..*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: wb-new-words

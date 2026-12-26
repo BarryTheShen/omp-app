@@ -113,6 +113,8 @@ function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: L
   const [client, setClient] = useState<AppClient | null>(null);
   /** The person pressed Forget: the server ending this phone's key is no news then. */
   const leaving = useRef(false);
+  /** The server said that it knows this phone no more. */
+  const unpaired = useRef(false);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -124,6 +126,7 @@ function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: L
     setState(next.connectionState);
     const stop = next.onConnectionState((event) => {
       if (event.refusal === "unpaired") {
+        unpaired.current = true;
         if (!leaving.current)
           onLeave({
             origin: server.origin,
@@ -164,7 +167,8 @@ function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: L
       new Promise<undefined>((done) => setTimeout(done, LEAVE_MS)),
     ]).then(
       (answer) => answer !== undefined,
-      () => false,
+      // The server ends this phone's link with its key, and that is all it hears of it: the answer stays behind.
+      () => unpaired.current,
     );
     onLeave({
       origin: server.origin,
