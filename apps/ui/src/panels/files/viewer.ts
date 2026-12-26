@@ -1,4 +1,4 @@
-import { OFFICE_ENDINGS, SHEET_ENDINGS } from "@omp-app/contracts";
+import { ARCHIVE_ENDINGS, OFFICE_ENDINGS, SHEET_ENDINGS } from "@omp-app/contracts";
 
 /**
  * Which viewer opens a file in the Files panel (#2782), from the media type the server names and the file's size. The
@@ -85,7 +85,7 @@ export function chooseViewer(mediaType: string, size: number): ViewerChoice {
 
 /** The web panel's own kinds, beside those it shares with the phone (which shows such files with iOS's viewers). */
 export interface PanelChoice extends Omit<ViewerChoice, "kind"> {
-  readonly kind: ViewerKind | "pages" | "table" | "notebook";
+  readonly kind: ViewerKind | "pages" | "archive" | "table" | "notebook";
 }
 
 /** The end of a file's name, in small letters: `docx`; "" for none. */
@@ -102,9 +102,11 @@ export const isSheets = (path: string): boolean => SHEETS.includes(endingOf(path
 export function choosePanelViewer(
   path: string,
   { mediaType, size }: { readonly mediaType: string; readonly size: number },
-  can: { readonly pages: boolean },
+  can: { readonly pages: boolean; readonly archives: boolean },
 ): PanelChoice {
   if (can.pages && OFFICE.includes(endingOf(path))) return { ...OTHER, kind: "pages" };
+  if (can.archives && ARCHIVE_ENDINGS.some((ending) => path.toLowerCase().endsWith(`.${ending}`)))
+    return { ...OTHER, kind: "archive" };
   const choice = chooseViewer(mediaType, size);
   if (choice.kind === "text" && TABLES.includes(endingOf(path)))
     return { ...choice, kind: "table" };

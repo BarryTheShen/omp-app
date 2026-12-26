@@ -26,6 +26,7 @@ import { pictureFile } from "../../links/textPictures";
 import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import { ArchiveView } from "./ArchiveView";
 import { HtmlPreview } from "./HtmlPreview";
 import { NotebookView } from "./NotebookView";
 import { NotShown } from "./NotShown";
@@ -162,11 +163,12 @@ export function FileViewer({
       const show = async (stat: WorkspaceStatResult, whole: Uint8Array | null): Promise<void> => {
         let choice = choosePanelViewer(path, stat, {
           pages: client.hasCapability("host.file-pages"),
+          archives: client.hasCapability("host.file-archives"),
         });
         // A longer PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing
         // until every byte had come over the link.
         const byParts = choice.kind === "pdf" && whole === null;
-        if (choice.kind === "other" || choice.kind === "pages" || byParts) {
+        if (["other", "pages", "archive"].includes(choice.kind) || byParts) {
           setShown({ state: "ready", stat, choice, bytes: new Uint8Array(), complete: false });
           return;
         }
@@ -637,6 +639,16 @@ export function FileViewer({
             path={path}
             name={name}
             sheets={isSheets(path)}
+            onDownload={() => void download()}
+          />
+        )}
+        {ready !== null && kind === "archive" && (
+          <ArchiveView
+            key={ready.stat.hash ?? ready.stat.modifiedMs}
+            client={client}
+            folder={folder}
+            path={path}
+            name={name}
             onDownload={() => void download()}
           />
         )}

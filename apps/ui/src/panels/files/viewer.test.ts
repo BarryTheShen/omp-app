@@ -11,7 +11,7 @@ import {
 } from "./viewer";
 
 /** An older server. */
-const NONE = { pages: false };
+const NONE = { pages: false, archives: false };
 
 describe("the Files panel's viewer for each type and size (#2782)", () => {
   test("text is editable up to 2 MiB, read-only in part up to 20 MiB, then download only", () => {
@@ -50,7 +50,7 @@ describe("the Files panel's viewer for each type and size (#2782)", () => {
 
   test("a Word, PowerPoint or Excel file is pages in the panel, when its server makes them", () => {
     const file = { mediaType: "application/octet-stream", size: 60 * 1024 * 1024 };
-    const pages = { pages: true };
+    const pages = { pages: true, archives: false };
     for (const name of ["a.doc", "a.b.DOCX", "docs/a.odt", "a.rtf", "a.ppt", "a.xlsm", "a.ods"])
       expect(choosePanelViewer(name, file, pages).kind).toBe("pages");
     expect(choosePanelViewer("a.docx", file, NONE).kind).toBe("other");
@@ -83,6 +83,16 @@ describe("the Files panel's viewer for each type and size (#2782)", () => {
       editable: false,
       partial: false,
     });
+  });
+
+  test("a ZIP, TAR or TAR.GZ of any size is listed, when its server reads them", () => {
+    const file = { mediaType: "application/octet-stream", size: 5_000_000_000 };
+    const can = { pages: false, archives: true };
+    for (const name of ["a.zip", "a.TAR", "a.b.tar.gz", "docs/a.tgz"])
+      expect(choosePanelViewer(name, file, can).kind).toBe("archive");
+    for (const name of ["a.gz", "zip", "a.zip.txt"])
+      expect(choosePanelViewer(name, file, can).kind).toBe("other");
+    expect(choosePanelViewer("a.zip", file, NONE).kind).toBe("other");
   });
 
   // iOS shows these itself there (`apps/native/src/previews.ts`): what is new in the panel must not reach the phone.

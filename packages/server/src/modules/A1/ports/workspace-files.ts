@@ -1,5 +1,6 @@
 import { type WorkspaceFileChanged, WorkspaceFilesPort } from "@omp-app/contracts";
 import type { PortHandlerContext, PortRegistration } from "../../../registry/ports";
+import { listArchive } from "../workspace-files/archive";
 import { listEntries, openSmall, readChunk, statPath } from "../workspace-files/read";
 import type { A1PortContext } from "./context";
 import { createA1PortRegistration } from "./helper";
@@ -20,6 +21,7 @@ export function createWorkspaceFilesRegistration(context: A1PortContext): PortRe
       read: (args) => readChunk(args),
       pages: (args) => files.pages.of(args),
       readPages: (args) => files.pages.read(args),
+      archive: (args) => listArchive(args),
       downloadLink: (args, call) => files.downloads.link(args, device(call)),
       beginWrite: (args, call) => files.writes.beginWrite(args, device(call)),
       writeChunk: (args) => files.writes.writeChunk(args),
