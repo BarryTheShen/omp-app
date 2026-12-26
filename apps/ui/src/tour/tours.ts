@@ -5581,7 +5581,7 @@ const FILE_PREVIEWS_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2026-12-27-file-previews",
-    when: "2026-12-26T18:45:00Z",
+    when: "2026-12-26T15:30:00Z",
     summary:
       "In the browser and the desktop window, the Files panel shows more kinds of files: Word, PowerPoint and Excel files as pages, CSV files as tables you can sort, Jupyter notebooks with their results, and what is inside a ZIP or TAR.",
     tours: [FILE_PREVIEWS_TOUR],
