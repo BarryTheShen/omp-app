@@ -107,7 +107,17 @@ export async function longChat(app: Desktop): Promise<void> {
   await app.press({ id: "search-chats" });
   app.key("ctrl+a");
   app.type("The long chat");
-  await app.press({ kind: "ChatListRow", name: /The long chat/ });
+  // The list changes with each letter: pressed before its last change, another row stood where this one was seen.
+  const rows: Which = { kind: "ChatListRow" };
+  const long = (row: Item): boolean => /The long chat/.test(row.name ?? "");
+  await until("the long chat alone in the list", async () => {
+    const all = await app.all(rows);
+    return all.length > 0 && all.every(long);
+  });
+  await app.press(await app.still(rows));
+  await until("the long chat to be the one shown", async () =>
+    (await app.all(rows)).some((row) => long(row) && row.selected === true),
+  );
   await shows(app, { id: "transcript" }, "the long chat");
   await app.press({ id: "search-chats" });
   app.key("ctrl+a", "BackSpace");
