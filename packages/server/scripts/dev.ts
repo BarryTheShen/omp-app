@@ -19,6 +19,7 @@ import {
   type UsageLimitsResult,
   WORK_THREAD_ETAS_SECTION,
   WORK_THREAD_HOOK_PATH,
+  WORK_THREAD_QUESTION_CLOCKS_SECTION,
   WORK_THREAD_QUESTION_TYPES_SECTION,
   WORK_THREAD_SHARES_SECTION,
   withAppNotice,
@@ -189,6 +190,7 @@ import { carryOverQuestions } from "../src/threads/carry-over";
 import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
 import { backMessage, PutAway } from "../src/threads/put-away";
+import { QuestionClocks } from "../src/threads/question-clocks";
 import { QuestionTypes } from "../src/threads/question-types";
 import { SharedThreads } from "../src/threads/shared";
 import { WorkThreadStore } from "../src/threads/store";
@@ -624,6 +626,7 @@ export async function createCompositionServer(
   const sharedThreads = await SharedThreads.open(workThreadStore);
   const putAway = await PutAway.open(workThreadStore);
   const questionTypes = await QuestionTypes.open(workThreadStore, putAway);
+  const questionClocks = await QuestionClocks.open(workThreadStore, putAway);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
@@ -737,6 +740,7 @@ export async function createCompositionServer(
             etas: threadEtas,
             shared: sharedThreads,
             types: questionTypes,
+            clocks: questionClocks,
             agents: {
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),
@@ -1162,6 +1166,12 @@ export async function createCompositionServer(
         watch: (_threadId, changed) => questionTypes.subscribe(changed),
       },
       {
+        name: WORK_THREAD_QUESTION_CLOCKS_SECTION,
+        scope: "threads",
+        read: async () => questionClocks.all(),
+        watch: (_threadId, changed) => questionClocks.subscribe(changed),
+      },
+      {
         // When the providers' sign-ins end, for the chats on them and Settings. omp's file is read again now and then:
         // a sign-in in one chat takes the warning out of all the others.
         name: SIGN_INS_SECTION,
@@ -1252,6 +1262,7 @@ export async function createCompositionServer(
     etas: threadEtas,
     away: putAway,
     types: questionTypes,
+    clocks: questionClocks,
     shared: sharedThreads,
     publish,
     titleOf: chatTitle,
@@ -1510,6 +1521,7 @@ export async function createCompositionServer(
       .forget(deviceId)
       .catch((error: unknown) => logger.warn("push.forget_failed", { message: String(error) }));
   });
+  questionClocks.start((clock) => workThreads.goAhead(clock));
   // Pushed too: a question the person put away whose time came. It counts as waiting again on every device.
   putAway.start((back) => {
     workThreads.cameBack(back.map((each) => each.thread));
@@ -1705,6 +1717,7 @@ export async function createCompositionServer(
           threadEtas.close();
           sharedThreads.close();
           questionTypes.close();
+          questionClocks.close();
           putAway.close();
           signInReminders.stop();
           workThreads.stop();

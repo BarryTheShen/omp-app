@@ -9,6 +9,7 @@ import {
   WAITING_WORDS_MAX,
   type WaitingQuestion,
   type WaitingQuestions,
+  WORK_THREAD_WENT_AHEAD,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
   type WorkThreadEntry,
@@ -31,6 +32,7 @@ import type { PortHandlerContext, PortRegistration } from "../../registry/ports"
 import { namedChat, sharedRules, stillNeeds } from "../../threads/agent";
 import { readEta, type ThreadEtas } from "../../threads/etas";
 import type { PutAway } from "../../threads/put-away";
+import type { QuestionClock, QuestionClocks } from "../../threads/question-clocks";
 import type { QuestionTypes } from "../../threads/question-types";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
@@ -69,6 +71,8 @@ export interface WorkThreadsContext {
   readonly away?: PutAway;
   /** What each question needs of the person. */
   readonly types?: QuestionTypes;
+  /** The questions that go ahead by themselves. */
+  readonly clocks?: QuestionClocks;
   /** Which chats share which threads. */
   readonly shared?: SharedThreads;
   /** Whether a thread is an agent's job whose chat has not started: it reads what is written there as it starts. */
@@ -381,6 +385,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly setAside: () => Promise<ReadonlySet<WorkThreadId>>;
   /** Questions of these threads that were put away wait again: every app hears of it. */
   readonly cameBack: (threads: readonly WorkThreadId[]) => void;
+  /** A question's time is over: the option its chat recommended is its answer, and the thread's chats go on with it. */
+  readonly goAhead: (clock: QuestionClock) => Promise<void>;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
@@ -959,6 +965,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (!asked.answers.has(questionId)) await types.set(thread, ask, questionId, type);
         return shown(found(id));
       }),
+    stopQuestionClock: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, ask, questionId } = args as { id: string; ask: string; questionId: string };
+        const thread = found(id).id;
+        await context.clocks?.stop(thread, ask, questionId);
+        return shown(found(id));
+      }),
     answer: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, ask, questionId, answer } = args as {
@@ -1151,6 +1164,38 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const summary = store.read(id)?.summary;
         if (summary !== undefined) tell(summary);
       }
+    },
+    goAhead: async ({ thread, ask, question: questionId, pick, undo }) => {
+      const state = store.askOf(thread, ask);
+      const question = state?.questions.find(({ id }) => id === questionId);
+      const summary = store.read(thread)?.summary;
+      if (state === null || question === undefined || summary?.state !== "open") return;
+      const note = `${WORK_THREAD_WENT_AHEAD} ${undo}`;
+      const given = state.answers.get(questionId);
+      // The person answered it, and the others of its ask are still to come; or it went ahead already.
+      if (state.sent.has(questionId) || (given !== undefined && given.note !== note)) return;
+      if (given === undefined)
+        await store.post(
+          thread,
+          { type: "answer", ask, questionId, answer: { picked: [pick], note, skipped: false } },
+          APP,
+        );
+      await tellChats(
+        summary,
+        `${named(summary)}: nobody answered "${question.header ?? question.question}" (${questionId}) in the time you gave, so go on with the option you recommended: ${pick}. How you said it is taken back: ${undo}. The user sees both in the thread and may still want it undone.`,
+      );
+      const { summary: after } = await store.post(
+        thread,
+        { type: "sent", ask, questionIds: [questionId] },
+        APP,
+      );
+      // What the person answered of the same ask waited for this one.
+      const left = store.askOf(thread, ask);
+      if (
+        left?.questions.every(({ id }) => left.answers.has(id)) === true &&
+        left.questions.some(({ id }) => !left.sent.has(id))
+      )
+        await sendReady(after, ask);
     },
   };
 }
