@@ -79,6 +79,10 @@ export const agentNamed = (id: AgentId): string =>
 export const agentFolder = (id: AgentId): FolderPath | null =>
   keptList.get()?.agents.find((agent) => agent.id === id)?.folder ?? null;
 
+/** Whether an agent's chats work in this folder. */
+export const isAgentFolder = (folder: FolderPath): boolean =>
+  keptList.get()?.agents.some((agent) => agent.folder === folder) ?? false;
+
 /** Makes an agent and gives back its id; its page is there at once. */
 export async function makeAgent(
   client: AppClient,

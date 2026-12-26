@@ -116,6 +116,8 @@ describe("an agent behind its wall", () => {
         `curl -sS -m 5 http://${page}/; echo`,
         `cd ${home}/copy`,
         "git init -q . && git add . && git commit -q -m One && git log --format='%an, %ae: %s'",
+        "git config user.email kim@work.example && git commit -q --allow-empty -m Two",
+        "git log -1 --format='%an, %ae: %s'",
         "git mine",
         "echo two >> a.ts",
         "sh test.sh",
@@ -123,6 +125,8 @@ describe("an agent behind its wall", () => {
       ]);
       expect(said).toContain("a note\nmy notes\n");
       expect(said).toContain("Kim, kim@example.org: One");
+      // A repository that has a name of its own for the person keeps it.
+      expect(said).toContain("Kim, kim@work.example: Two");
       expect(said).toContain("'mine' is not a git command");
       expect(said).toContain("the tests pass");
       expect(said).toContain("Read-only file system");

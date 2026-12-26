@@ -78,7 +78,7 @@ export function MayUse({
   };
   return (
     <div className="flex flex-col gap-4">
-      <fieldset className="m-0 flex flex-col border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col border-0 p-0">
         <legend className="mb-1 text-xs text-t2">Tools</legend>
         {TOOL_GROUPS.map((group) => {
           const on = group.tools.every((tool) => can.tools.includes(tool));
@@ -115,7 +115,7 @@ export function MayUse({
           />
         ))}
       </fieldset>
-      <fieldset aria-label="Folders" className="m-0 flex flex-col gap-1 border-0 p-0">
+      <fieldset aria-label="Folders" className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
         <legend className="mb-1 text-xs text-t2">Folders beside its own</legend>
         {folders.length === 0 && <p className="text-xs text-t3">None.</p>}
         {folders.map(({ folder, changes }) => (
@@ -158,7 +158,7 @@ export function MayUse({
           Add a folder
         </Button>
       </fieldset>
-      <fieldset aria-label="Sites" className="m-0 flex flex-col gap-1 border-0 p-0">
+      <fieldset aria-label="Sites" className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
         <legend className="mb-1 text-xs text-t2">Sites its programs and pages may reach</legend>
         {can.hosts.length === 0 && <p className="text-xs text-t3">None.</p>}
         {can.hosts.map((host) => (

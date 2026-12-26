@@ -12,6 +12,7 @@ import {
 } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import type { TaskDelivery } from "../ports/A0/tasks";
+import type { JobNews } from "../push/triggers";
 import { WorkThreadStore } from "../threads/store";
 import { type AgentsContext, createAgentsRuntime } from "./runtime";
 import { AgentStore } from "./store";
@@ -406,8 +407,51 @@ describe("an agent at work", () => {
     );
   });
 
+  test("what a job asks, and that one the person gave is done, is news once; its turns and a chat's job's end are not", async () => {
+    const { ask, agents, begun, threads, until, settled, endTurn } = await rig();
+    const heard: JobNews[] = [];
+    agents.onNews((news) => heard.push(news));
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    await ask("give", { id: "scout", text: "Look around", call: "c1" });
+    const [job] = await begun();
+    const thread = job?.thread as WorkThreadId;
+    const id = ThreadId.parse("chat-1");
+    const chat = { kind: "chat", threadId: id, title: null } as const;
+    const which = { id: "which", question: "Which board?", options: [], multi: false };
+    await threads.post(thread, { type: "question", questions: [which] }, chat);
+    settled.add(id);
+    endTurn("chat-1");
+    await until((all) => all[0]?.state === "asks");
+    expect(agents.jobs.asks(id)).toBe(true);
+    expect(heard).toMatchObject([
+      { title: "Scout: Look around", says: "Asks you: Which board?", chat: id, done: false },
+    ]);
+    expect(heard[0]?.still()).toBe(true);
+    // Its chat takes a turn meanwhile, and the same question waits.
+    settled.delete(id);
+    endTurn("chat-1");
+    await until((all) => all[0]?.state === "working");
+    expect(heard[0]?.still()).toBe(false);
+    settled.add(id);
+    endTurn("chat-1");
+    await until((all) => all[0]?.state === "asks");
+    expect(heard).toHaveLength(1);
+    await threads.post(thread, { type: "state", state: "closed" }, chat);
+    await until((all) => all[0]?.state === "done");
+    expect(heard[1]).toMatchObject({ says: "Done", chat: id, done: true });
+    const by = { kind: "chat", threadId: ThreadId.parse("main"), title: "omp-app" } as const;
+    const given = { title: "Check the docs", kind: "task", text: "Read them.", by } as const;
+    const handed = await agents.hand("scout", { ...given, from: "omp-app" });
+    await threads.post(handed.thread as WorkThreadId, { type: "state", state: "closed" }, by);
+    await until((all) => all[0]?.state === "done" || all[0]?.state === "stopped");
+    expect(heard).toHaveLength(2);
+  });
+
   test("a failed job goes on when the person writes in its thread, not when they sort or close it", async () => {
     const { ask, agents, until, begun, threads, jobs, next } = await rig();
+    const heard: JobNews[] = [];
+    agents.onNews((news) => heard.push(news));
     await ask("save", { agent: scout, revision: null });
     await agents.start();
     next.outcome = { outcome: "gone", problem: "omp could not start." };
@@ -417,6 +461,9 @@ describe("an agent at work", () => {
       await agents.jobs.tick();
     }
     const [failed] = await until((all) => all[0]?.state === "failed");
+    expect(heard).toMatchObject([
+      { says: "Failed: It could not begin: omp could not start.", chat: null },
+    ]);
     const thread = failed?.thread as WorkThreadId;
     delete next.outcome;
     const person = { kind: "person" } as const;

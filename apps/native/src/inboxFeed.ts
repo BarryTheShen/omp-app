@@ -2,13 +2,15 @@
  * The inbox on the phone (the web app's `Inbox`, `apps/ui/src/inbox/inbox.ts`), fed from the chats running on the
  * server: a chat that waits for you is a row for as long as it waits; a chat whose turn ends while you are in another
  * chat is a "Done" row until you look at it or clear the inbox. The web app feeds it from the chats open in the page;
- * the phone has one chat open, so the server's running list tells it about the others.
+ * the phone has one chat open, so the server's running list tells it about the others. An agent's chat says what came of
+ * its job in its thread: only its waiting is told here.
  */
 import type { AppClient } from "@omp-app/client";
 import type { RunningChat, ThreadId } from "@omp-app/contracts";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { type Inbox, type InboxChat, inbox } from "../../ui/src/inbox/inbox";
+import { isAgentFolder } from "../../ui/src/standing/useAgents";
 import { keepKnownChats } from "./knownChats";
 
 /** What the feed knew of each running chat at the last list. */
@@ -44,6 +46,7 @@ export function feedInbox(
     const before = was.get(each.threadId)?.state;
     if (each.threadId === currentId) continue;
     if (before === "working" && each.state === "idle") {
+      if (isAgentFolder(each.folder)) continue;
       target.add(chat, { kind: "done" });
       tell({ chat, state: "done" });
     } else if (before !== "waiting" && each.state === "waiting") tell({ chat, state: "waiting" });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RunningChat, SessionFilePath, ThreadId } from "@omp-app/contracts";
 import { Inbox } from "../../ui/src/inbox/inbox";
+import { lastSeen } from "../../ui/src/lastSeen";
 import type { Known } from "../src/inboxFeed";
 import "./fakeFiles";
 import "./fakeReactNative";
@@ -44,6 +45,16 @@ describe("the phone's inbox, from the running chats", () => {
 
   test("a waiting chat that leaves the running list waits for nobody", () => {
     expect(run([[chat("a", "waiting")], []])).toEqual([]);
+  });
+
+  test("an agent's chat is no Done row for each of its turns, but one while it asks you", () => {
+    lastSeen("agents").set({ agents: [{ id: "mail", folder: "/agents/mail/home" }], atWork: 3 });
+    const its = (state: RunningChat["state"]) => [
+      { ...chat("a", state), folder: "/agents/mail/home" } as RunningChat,
+    ];
+    expect(run([its("working"), its("idle")])).toEqual([]);
+    expect(news([its("working"), its("idle"), its("waiting")])).toEqual(["a:waiting"]);
+    expect(run([its("working"), its("idle"), its("waiting")])).toEqual(["a:waiting"]);
   });
 
   test("an idle chat first seen idle, or paused, says nothing", () => {

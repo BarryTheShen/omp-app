@@ -4,7 +4,7 @@
  * starts nothing twice.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { AGENT_WAKE_PATH, ChatSessionPort, FolderPath } from "@omp-app/contracts";
+import { AGENT_WAKE_PATH, ChatSessionPort, FolderPath, RunningChatsPort } from "@omp-app/contracts";
 import { on, scout, tool } from "./agents-rig";
 import { endServers, setup, until } from "./whole-server";
 
@@ -118,6 +118,22 @@ describe("agents on real omp", () => {
       const woken = await job("Disk 91 % full", (each) => each.chat !== null);
       expect(woken.why).toMatchObject({ kind: "program", from: "watcher" });
       expect(woken.chat).not.toBe(handed.chat);
+
+      // What it asks in its thread waits for the person in every list of what runs.
+      const question = { id: "free", type: "decide", question: "Free some of it?" };
+      await threads.message({
+        id: woken.thread,
+        text: tool("thread_ask", { id: woken.thread, questions: [question] }),
+        sendId: crypto.randomUUID(),
+      });
+      await job("Disk 91 % full", (each) => each.state === "asks");
+      const runs = running.client.port(RunningChatsPort);
+      await until(
+        async () =>
+          (await runs.list({})).chats.find(({ threadId }) => threadId === woken.chat)?.state ===
+          "waiting",
+        10_000,
+      );
     },
     180_000,
   );

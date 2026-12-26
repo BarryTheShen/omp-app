@@ -1109,33 +1109,6 @@ export async function createCompositionServer(
     keptFile: join(appDataDir, "shares.json"),
     logger,
   });
-  // The chats that run, from every folder, and an event each time that changes (D1).
-  const runningChats = createRunningChatsRuntime({
-    held: () => processRegistry.held(),
-    waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
-    titleOf: (threadId) =>
-      runningChatTitle(threadId, {
-        sessionFileOf: (id) => a0Runtime.sessionFileOf(id),
-        readFile: (sessionFile) => sessionFileStore.readSessionRow(sessionFile),
-        findById: (id) => sessionFileStore.findSession(id),
-        display: sessionDisplayTitle,
-      }),
-    sessionFileOf: (threadId) => a0Runtime.sessionFileOf(threadId),
-    changes: [
-      (listener) => processRegistry.onHeldChange(listener),
-      (listener) => processRegistry.onBusyChange(() => listener()),
-      (listener) => processRegistry.onPauseChange(() => listener()),
-      (listener) => a0Runtime.waiting.onWaitingChange(listener),
-    ],
-    publish,
-    views: {
-      viewsOf: (threadId, connectionId) => a0Runtime.views.viewsOf(threadId, connectionId),
-      watcherCount: (threadId) => a0Runtime.views.watcherCount(threadId),
-    },
-    busyOf: (threadId) => processRegistry.busyOf(threadId),
-    abortTurn: (threadId, call) => a0Runtime.abortTurn(threadId, call),
-    stopChat: (threadId, ownViews) => processRegistry.stop(threadId, ownViews),
-  });
   // The to-do list's port: the pages' changes, and `changed` to every device after anyone's; its copy in SiYuan, when set.
   const siyuanCopy = await SiyuanMirror.open(appDataDir, todoStore, {
     onProblem: (problem) => logger.warn("todos.siyuan_copy", { problem }),
@@ -1358,6 +1331,35 @@ export async function createCompositionServer(
     logger,
   });
   agentsThere.resolve(agents);
+  // The chats that run, from every folder, and an event each time that changes (D1). An agent's chat that asked in its
+  // job's thread waits for you as one with a question of omp's does.
+  const runningChats = createRunningChatsRuntime({
+    held: () => processRegistry.held(),
+    waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId) || agents.jobs.asks(threadId),
+    titleOf: (threadId) =>
+      runningChatTitle(threadId, {
+        sessionFileOf: (id) => a0Runtime.sessionFileOf(id),
+        readFile: (sessionFile) => sessionFileStore.readSessionRow(sessionFile),
+        findById: (id) => sessionFileStore.findSession(id),
+        display: sessionDisplayTitle,
+      }),
+    sessionFileOf: (threadId) => a0Runtime.sessionFileOf(threadId),
+    changes: [
+      (listener) => processRegistry.onHeldChange(listener),
+      (listener) => processRegistry.onBusyChange(() => listener()),
+      (listener) => processRegistry.onPauseChange(() => listener()),
+      (listener) => a0Runtime.waiting.onWaitingChange(listener),
+      (listener) => agents.onJob(listener),
+    ],
+    publish,
+    views: {
+      viewsOf: (threadId, connectionId) => a0Runtime.views.viewsOf(threadId, connectionId),
+      watcherCount: (threadId) => a0Runtime.views.watcherCount(threadId),
+    },
+    busyOf: (threadId) => processRegistry.busyOf(threadId),
+    abortTurn: (threadId, call) => a0Runtime.abortTurn(threadId, call),
+    stopChat: (threadId, ownViews) => processRegistry.stop(threadId, ownViews),
+  });
   const stopAgentsLimits = usageLimitStore.subscribe(() => void agents.jobs.fill());
   agents
     .start()
@@ -1532,6 +1534,8 @@ export async function createCompositionServer(
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
+    ofAgent: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    onNews: (listener) => agents.onNews(listener),
     // An app that goes on behind others, or whose link is gone without a word, shows the chat to nobody.
     watchers: (threadId) =>
       a0Runtime.views.watcherCount(threadId, (id) => resting.has(id) || links.silent(id)),
