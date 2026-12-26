@@ -229,6 +229,36 @@ describe("a job's own copy of a repository", () => {
     expect(repositoryAt("/")).rejects.toThrow("There is no git repository in /.");
   });
 
+  test("a copy with something in it that no commit holds stays, and its thread hears of what", async () => {
+    const { project, agent, copies, path } = await rig();
+    await copies.make(agent, job);
+    await writeFile(join(path, "a.txt"), "better\n");
+    await writeFile(join(path, "locked.txt"), "hours of work\n", { mode: 0 });
+    // Made there by a program that begins a project: with a commit, and without one.
+    await commit(await repository(join(path, "app")), "app.txt", "app\n", "App");
+    await writeFile(join(await repository(join(path, "bare")), "b.txt"), "b\n");
+    const said = await copies.bring(job, true);
+    expect(said).toContain(`1 commit is on the branch \`${BRANCH}\` of project.`);
+    for (const each of ["bare/", "locked.txt", "app"]) expect(said).toContain(`\`${each}\``);
+    expect(said).toContain(`could not be committed. It stays in the job's copy: \`${path}\`.`);
+    expect(await git(project, ["show", `${BRANCH}:a.txt`])).toBe("better");
+    expect(await copies.bring(job, true)).toBeNull();
+    expect(await readFile(join(path, "app/app.txt"), "utf8")).toBe("app\n");
+  });
+
+  walled(
+    "a folder made for reading only goes with the copy, and what came over is said",
+    async () => {
+      const { agent, copies, path } = await rig();
+      await copies.make(agent, job);
+      await writeFile(join(path, ".gitignore"), "store\n");
+      await Bun.write(join(path, "store/one.txt"), "x");
+      await Bun.$`chmod -R a-w ${path}/store`.quiet();
+      expect(await copies.bring(job, true)).toContain("1 commit is on the branch");
+      expect(existsSync(path)).toBe(false);
+    },
+  );
+
   test("commits that git would not take, or too many of them, stay in the copy, which is said once", async () => {
     const { project, base, agent, copies, path } = await rig({ mostBytes: 1024 ** 2 });
     await copies.make(agent, job);

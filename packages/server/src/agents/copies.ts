@@ -33,7 +33,7 @@ const Kept = z.object({
   brought: z.string().nullable(),
   /** It could not be made anew for a job that goes on: said once. */
   lost: z.boolean().default(false),
-  /** Why its commits could not be brought over the last time, which was said. */
+  /** What was wrong with it the last time, which was said. */
   problem: z.string().nullable().default(null),
 });
 type Kept = z.infer<typeof Kept>;
@@ -178,19 +178,29 @@ export class WorkCopies {
    */
   bring(job: Job, over: boolean): Promise<string | null> {
     return this.#inTurn(job, async () => {
-      const kept = await this.#read(job);
+      const before = await this.#read(job);
       const { copy, kept: file } = this.#places(job);
-      if (kept === null || !existsSync(copy)) return null;
+      if (before === null || !existsSync(copy)) return null;
+      const said: string[] = [];
+      let problem: string | null = null;
       try {
-        const said = await this.#bring(job, kept);
-        if (over) await this.#remove(job, copy);
-        return said;
+        const brought = await this.#bring(job, before);
+        if (brought !== null) said.push(brought);
+        const loose = await this.#loose(job, before.base);
+        if (loose.length > 0)
+          problem = `${someOf(loose)} could not be committed. It stays in the job's copy: \`${copy}\`.`;
       } catch (error) {
-        const problem = reasonOf(error);
-        if (problem === kept.problem) return null;
-        await writeKept(file, { ...kept, problem });
-        return `What this job committed could not be brought into ${basename(kept.repo)}: ${problem} It stays in the job's copy: \`${copy}\`.`;
+        problem = `What this job committed could not be brought into ${basename(before.repo)}: ${reasonOf(error)} It stays in the job's copy: \`${copy}\`.`;
       }
+      if (problem === null && over)
+        await this.#remove(job, copy).catch((error: unknown) => {
+          problem = `The job's copy could not be taken away: ${reasonOf(error)} It is \`${copy}\`.`;
+        });
+      if (problem !== before.problem) {
+        if (problem !== null) said.push(problem);
+        await writeKept(file, { ...((await this.#read(job)) ?? before), problem });
+      }
+      return said.length === 0 ? null : said.join(" ");
     });
   }
 
@@ -272,6 +282,18 @@ export class WorkCopies {
     }
   }
 
+  /** What no commit of a copy holds: files git could not read, and repositories of their own that the job made in there. */
+  async #loose(job: Job, base: string): Promise<readonly string[]> {
+    const files = ["ls-files", "--others", "--modified", "--exclude-standard", "-z"];
+    const changes = ["diff", "--raw", "--no-renames", "-z", base, "HEAD"];
+    const [left, changed] = [await this.#must(job, files), await this.#must(job, changes)];
+    const { copy } = this.#places(job);
+    const repositories = [...changed.matchAll(/:\d{6} 160000 \S+ \S+ \w\0([^\0]+)/g)]
+      .map(([, path]) => path ?? "")
+      .filter((path) => existsSync(join(copy, path, ".git")));
+    return [...new Set([...left.split("\0"), ...repositories])].filter((path) => path !== "");
+  }
+
   async #bring(job: Job, kept: Kept): Promise<string | null> {
     const { copy, aside, kept: file } = this.#places(job);
     const { repo, base } = kept;
@@ -299,7 +321,7 @@ export class WorkCopies {
     // Only where the branch still stands as it did.
     const before = at ?? "0".repeat(tip.length);
     await git([...inRepo, "update-ref", `refs/heads/${branch}`, tip, before]);
-    await writeKept(file, { ...kept, branch, brought: tip, problem: null });
+    await writeKept(file, { ...kept, branch, brought: tip });
     const count = Number(await git([...inRepo, "rev-list", "--count", `${base}..${tip}`]));
     const last = await git([...inRepo, "log", "-1", "--format=%s", tip]);
     return `${commits(count)} on the branch \`${branch}\` of ${basename(repo)}.${
@@ -363,7 +385,9 @@ export class WorkCopies {
 
   async #remove(job: Job, path: string): Promise<void> {
     if (!this.#options.walled) return removeTree(path);
-    const running = this.#walled(["rm", "-rf", "--", path], this.#places(job).work);
+    // Folders a program made for reading only (a package store's) are taken away too.
+    const away = `chmod -R u+rwX -- "$0" 2>/dev/null; rm -rf -- "$0"`;
+    const running = this.#walled(["sh", "-c", away, path], this.#places(job).work);
     const { code, reason } = await ended(running, running.stdout.text());
     if (code !== 0) throw new Error(reason);
   }
@@ -399,6 +423,13 @@ export class WorkCopies {
 function reasonOf(error: unknown): string {
   const said = error instanceof Error ? error.message : String(error);
   return /[.!?]$/.test(said) ? said : `${said}.`;
+}
+
+/** The first of some paths, as a sentence names them. */
+function someOf(paths: readonly string[]): string {
+  const named = paths.slice(0, 3).map((path) => `\`${path}\``);
+  const more = paths.length - named.length;
+  return `${named.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
 }
 
 /** The commit a branch of the person's stands at; null: there is no such branch. */
