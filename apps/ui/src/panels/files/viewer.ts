@@ -85,7 +85,7 @@ export function chooseViewer(mediaType: string, size: number): ViewerChoice {
 
 /** The web panel's own kinds, beside those it shares with the phone (which shows such files with iOS's viewers). */
 export interface PanelChoice extends Omit<ViewerChoice, "kind"> {
-  readonly kind: ViewerKind | "pages" | "table";
+  readonly kind: ViewerKind | "pages" | "table" | "notebook";
 }
 
 /** The end of a file's name, in small letters: `docx`; "" for none. */
@@ -108,6 +108,9 @@ export function choosePanelViewer(
   const choice = chooseViewer(mediaType, size);
   if (choice.kind === "text" && TABLES.includes(endingOf(path)))
     return { ...choice, kind: "table" };
+  // A part of a notebook cannot be read: one longer than can be edited is read whole too.
+  if (choice.kind === "text" && endingOf(path) === "ipynb")
+    return { ...choice, kind: "notebook", partial: false };
   return choice;
 }
 

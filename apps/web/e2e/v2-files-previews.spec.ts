@@ -1,4 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { openFiles, row } from "./files-panel";
@@ -8,7 +10,11 @@ import { inked } from "./v2-pdf-checks";
 /** Programs that stand in for LibreOffice and bubblewrap, which a test's computer need not have. */
 const STAND_INS = resolve(APP_ROOT, "packages/server/test/fixtures/office");
 
-/** Files the Files panel shows in a way of their own: Office files as pages, tables. */
+/** A PNG of one pixel. */
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** Files the Files panel shows in a way of their own: Office files as pages, tables, notebooks. */
 realTest.describe("new UI: previews in the Files panel", () => {
   realTest.setTimeout(240_000);
   realTest.use({
@@ -180,6 +186,74 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await viewer(page, "rows.csv").getByRole("button", { name: "Table" }).click();
       await expect(line(2).nth(0)).toHaveText("Row 0, here");
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a notebook shows its cells with what they gave under them, and runs nothing",
+    async ({ realApp }) => {
+      let reached = 0;
+      const outside = createServer((_, answer) => {
+        reached += 1;
+        answer.end();
+      });
+      await new Promise<void>((up) => outside.listen(0, "127.0.0.1", up));
+      const address = `http://127.0.0.1:${(outside.address() as AddressInfo).port}`;
+      const ran = `fetch("${address}/ran"); document.body.append("it ran")`;
+      const cells = [
+        { cell_type: "markdown", source: ["# Weather\n", "The *data*."] },
+        {
+          cell_type: "code",
+          execution_count: 7,
+          source: "print(2)",
+          outputs: [
+            { output_type: "stream", name: "stdout", text: ["two\n"] },
+            {
+              output_type: "execute_result",
+              data: {
+                "text/html": `<table><tr><td>cell of a table</td></tr></table><img src="${address}/a.png" onerror='${ran}'><script>${ran}</script>`,
+              },
+            },
+            { output_type: "display_data", data: { "image/png": PIXEL } },
+            { output_type: "error", traceback: ["\u001b[31mValueError\u001b[0m: no"] },
+          ],
+        },
+      ];
+      await writeFile(
+        join(realApp.folder, "weather.ipynb"),
+        JSON.stringify({ nbformat: 4, metadata: { language_info: { name: "python" } }, cells }),
+      );
+      await writeFile(join(realApp.folder, "broken.ipynb"), "{");
+      // The browser says of each picture and program that it held back.
+      realApp.allowProblem(/Content Security Policy/);
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      await row(page, "weather.ipynb").click();
+      const notebook = page.getByRole("region", { name: "weather.ipynb as a notebook" });
+      await expect(notebook.getByRole("heading", { name: "Weather" })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(notebook).toContainText("[7]");
+      await expect(notebook.locator("code .hljs-built_in")).toHaveText("print");
+      await expect(notebook.getByText("two", { exact: true })).toBeVisible();
+      const frame = notebook.frameLocator("iframe[title='Output']");
+      await expect(frame.getByRole("cell", { name: "cell of a table" })).toBeVisible();
+      await expect(notebook.getByRole("img", { name: "Output" })).toHaveJSProperty(
+        "naturalWidth",
+        1,
+      );
+      await expect(notebook.getByText("ValueError: no")).toBeVisible();
+      await page.waitForTimeout(1_000);
+      await expect(frame.locator("body")).not.toContainText("it ran");
+      expect(reached).toBe(0);
+      outside.close();
+
+      await viewer(page, "weather.ipynb").getByRole("button", { name: "Source" }).click();
+      await expect(page.locator(".cm-content")).toContainText('"nbformat":4');
+      await row(page, "broken.ipynb").click();
+      await expect(viewer(page, "broken.ipynb").getByRole("alert")).toContainText(
+        "This is not a notebook the app can read.",
+      );
     },
   );
 

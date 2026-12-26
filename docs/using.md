@@ -194,6 +194,8 @@ A Word, PowerPoint or Excel file (also the old `.doc`, `.ppt` and `.xls`, OpenDo
 
 A CSV or TSV file opens as a table: its first row stays at the top, a press on a column sorts by it (smallest first, then largest first, then the file's own order), with numbers as numbers. It shows the first 5,000 rows and says how many there are. **Source** shows the text, and the app remembers that choice for the file.
 
+A Jupyter notebook (`.ipynb`) opens as its cells: text as in a chat, code in colours, and under it what its last run gave: text, pictures, tables and errors. Nothing in it runs, so a chart that is a program says so instead. **Source** shows the file itself.
+
 ### Ports
 
 The services running on the app's computer, and the pages you shared, which you can open on your paired devices. See [Other devices](devices.md#how-do-i-share-a-port-with-my-devices).
