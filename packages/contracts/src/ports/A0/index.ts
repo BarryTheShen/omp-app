@@ -16,4 +16,5 @@ export * from "./stats";
 export * from "./status";
 export * from "./tasks";
 export * from "./todos";
+export * from "./watches";
 export * from "./work-threads";

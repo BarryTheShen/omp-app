@@ -61,6 +61,21 @@ A program's word to an agent, which wakes it and gives it a job (a watcher that 
                  words from the same program within an hour are one job;
                  for example: df -h | omp-app agent wake keeper --from disk -
 
+A program that looks after something for hours or days, kept by the app: it runs on beside the chat
+that starts it, and again after the computer or the app was restarted (Settings → App → Watches):
+  watch add <name> --for "<what for>" [--thread <thread id>] [--until <time>] [--every <time>]
+            [--keep] [--replace] -- <command> [<argument> ...]
+                 runs the command in this folder; its end, with its last lines, is posted to the
+                 thread and told to that thread's chat. --until stops it then ("+3d", or a time
+                 with its zone). --every runs it again and again (30s, 10m, 6h) until it ends well:
+                 that is how it says that it found something. --keep starts it again however it ends.
+                 Of this shell it keeps the folder and PATH, nothing else;
+                 for example: omp-app watch add nc-cert --for "the new certificate" --every 10m
+                 --thread <thread id> -- bash -c 'curl -sf https://example.com >/dev/null'
+  watch list     the watches, each with what it does now
+  watch stop <name>
+                 stop one and take it off the list
+
 Your own browser for the app's chats, from the computer it runs on (Browser panel → Your own
 browser, with omp's relay extension in that browser):
   relay <app address>
@@ -123,6 +138,7 @@ export type LauncherArgs = {
     | "device-ssh"
     | "relay"
     | "thread"
+    | "watch"
     | "agent";
   readonly folder: string | undefined;
   readonly port: number | undefined;
@@ -145,7 +161,75 @@ export type LauncherArgs = {
   readonly thread?: ThreadHookCommand;
   /** For `agent wake <agent> …`: what a program tells an agent. */
   readonly wake?: AgentWakeCommand;
+  /** For `watch add|list|stop`: what the running app is asked (`WatchCommand`). */
+  readonly watch?: WatchAsked;
 };
+
+/** `omp-app watch …` as the app takes it (`WatchCommand`), which checks what is in it. */
+export type WatchAsked =
+  | { readonly action: "list" }
+  | { readonly action: "stop"; readonly name: string }
+  | {
+      readonly action: "add";
+      readonly name: string;
+      readonly about: string;
+      readonly argv: readonly string[];
+      readonly folder: string;
+      readonly path: string;
+      readonly thread?: string;
+      readonly until?: string;
+      readonly every?: string;
+      readonly keep: boolean;
+      readonly replace: boolean;
+    };
+
+const WATCH_USE =
+  'Use omp-app watch add <name> --for "<what for>" [--thread <id>] [--until <time>] [--every <time>] [--keep] [--replace] -- <command>, omp-app watch list, or omp-app watch stop <name>.';
+
+/** `watch`'s words after the command; a message when they ask for nothing it knows. */
+export function parseWatch(
+  argv: readonly string[],
+  shell: { readonly folder: string; readonly path: string },
+): WatchAsked | string {
+  const [action = "list", name = "", ...rest] = argv;
+  if (action === "list" && argv.length <= 1) return { action };
+  if (name === "" || name.startsWith("-")) return WATCH_USE;
+  if (action === "stop") return rest.length === 0 ? { action, name } : WATCH_USE;
+  if (action !== "add") return WATCH_USE;
+  const end = rest.indexOf("--");
+  const command = end === -1 ? [] : rest.slice(end + 1);
+  if (command.length === 0) return `Say what to run, after --. ${WATCH_USE}`;
+  const said = new Map<string, string>();
+  let keep = false;
+  let replace = false;
+  for (let at = 0; at < end; at += 1) {
+    const flag = rest[at] ?? "";
+    if (flag === "--keep") keep = true;
+    else if (flag === "--replace") replace = true;
+    else if (["--for", "--thread", "--until", "--every"].includes(flag)) {
+      at += 1;
+      const value = at < end ? (rest[at] ?? "") : "";
+      if (value === "") return `${flag} needs a value.`;
+      said.set(flag.slice(2), value);
+    } else return `${flag} is no option of omp-app watch add. ${WATCH_USE}`;
+  }
+  const about = said.get("for");
+  if (about === undefined) return `Say what it is for: --for "<what for>".`;
+  const given = (["thread", "until", "every"] as const).flatMap((key) => {
+    const value = said.get(key);
+    return value === undefined ? [] : [[key, value] as const];
+  });
+  return {
+    action,
+    name,
+    about,
+    argv: command,
+    ...shell,
+    keep,
+    replace,
+    ...Object.fromEntries(given),
+  };
+}
 
 /** `omp-app agent wake <agent> --from <name> <text>`; a text of `-` is read from what comes in. */
 export interface AgentWakeCommand {
@@ -264,6 +348,12 @@ export function parseLauncherArgs(argv: readonly string[]): ParsedArgs {
     return typeof thread === "string"
       ? { ok: false, message: thread }
       : { ok: true, args: { ...NO_ARGS, command: "thread", thread } };
+  }
+  if (argv[0] === "watch") {
+    const watch = parseWatch(argv.slice(1), { folder: process.cwd(), path: Bun.env.PATH ?? "" });
+    return typeof watch === "string"
+      ? { ok: false, message: watch }
+      : { ok: true, args: { ...NO_ARGS, command: "watch", watch } };
   }
   if (argv[0] === "agent") {
     const wake = parseAgentWake(argv.slice(1));

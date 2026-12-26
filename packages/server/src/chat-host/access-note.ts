@@ -86,6 +86,8 @@ export const MESSAGES_NOTE = [
   "",
   "A thread can follow a long job by itself: on the app's computer, end the job's command with `omp-app thread <id> --step <step> [--text <words>] [--close]` (`bash release.sh && omp-app thread <id> --step Release --close`), and when the job finishes the step is ticked, its words posted and the thread closed, written as the app. Use it for builds, tests and releases you start in the background, instead of coming back to tick or close the thread by hand.",
   "",
+  'What has to go on for hours or days, also after this chat ended or the computer restarted (waiting for something to come, a program kept running), is a watch, not a background job: `omp-app watch add <name> --for "<what for>" --thread <id> [--every 10m] [--keep] [--until +3d] -- <command>` on the app\'s computer. `--every` runs the command again and again until it ends well, `--keep` starts it again however it ends; how it ended, with its last lines, is posted in that thread and comes into its chat as an `<app-notice source="watch">`. The person sees and stops them in Settings → App → Watches; `omp-app watch list` and `omp-app watch stop <name>` are yours.',
+  "",
   "## Visual answers",
   "",
   "The app draws these forms; a reply must still read well without them, and most replies need none:",
