@@ -53,7 +53,9 @@ const STOPS_WITHIN_MS = 5_000;
 /** What `systemctl` ends with for a service that is not there. */
 const NOT_THERE = 5;
 
-/** The files of each watch's last run: what it wrote, how it ended, and whether something else had it stop. */
+const KINDS = ["log", "ended", "asked", "process"] as const;
+
+/** The files of each watch's last run: what it wrote, how it ended, whether something else had it stop, its process. */
 class RunFiles {
   readonly #folder: string;
 
@@ -61,7 +63,7 @@ class RunFiles {
     this.#folder = folder;
   }
 
-  of(name: string, kind: "log" | "ended" | "asked"): string {
+  of(name: string, kind: (typeof KINDS)[number]): string {
     return join(this.#folder, `${name}.${kind}`);
   }
 
@@ -71,8 +73,7 @@ class RunFiles {
   }
 
   async forget(name: string): Promise<void> {
-    for (const kind of ["log", "ended", "asked"] as const)
-      await rm(this.of(name, kind), { force: true });
+    for (const kind of KINDS) await rm(this.of(name, kind), { force: true });
   }
 
   /** systemd's three words of an end: `$SERVICE_RESULT $EXIT_CODE $EXIT_STATUS`. */
@@ -273,6 +274,18 @@ export class SystemdRuns extends FiledRuns implements Runs {
 const GIVEN =
   /^(HOME|USER|LOGNAME|SHELL|LANG|LC_\w+|TZ|TMPDIR|TEMP|TMP|XDG_\w+|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|ComSpec|PATHEXT)$/;
 
+/** When a process began, as `ps` says it; null: there is none, or no `ps`. */
+async function bornAt(pid: number): Promise<number | null> {
+  const command = ["env", "LC_ALL=C", "ps", "-o", "lstart=", "-p", String(pid)];
+  const seen = await ask(command).catch(() => null);
+  const at = Date.parse(seen?.said.trim() ?? "");
+  return Number.isNaN(at) ? null : at;
+}
+
+/** Whether a process is the one that was noted; `ps` may say the same start a second apart. */
+const isNoted = async ({ pid, born }: { readonly pid: number; readonly born: number }) =>
+  Math.abs(((await bornAt(pid)) ?? 0) - born) <= 2_000;
+
 /** Each program as a child of the server. */
 export class ChildRuns extends FiledRuns implements Runs {
   readonly #children = new Map<string, Bun.Subprocess>();
@@ -286,6 +299,7 @@ export class ChildRuns extends FiledRuns implements Runs {
   async start(program: WatchProgram): Promise<void> {
     const { name, folder, path } = program;
     const argv = found(program);
+    await this.#endLeft(name);
     await this.files.clear(name);
     const given = Object.entries(this.#env).filter(([key]) => GIVEN.test(key));
     const log = openSync(this.files.of(name, "log"), "a", 0o600);
@@ -300,6 +314,9 @@ export class ChildRuns extends FiledRuns implements Runs {
         detached: true,
       });
       this.#children.set(name, child);
+      const born = await bornAt(child.pid);
+      if (born !== null)
+        await Bun.write(this.files.of(name, "process"), JSON.stringify({ pid: child.pid, born }));
       void child.exited.then(async () => {
         // Stopped by the app, or as the server ends: no end of its own.
         if (this.#children.get(name) !== child) return;
@@ -321,9 +338,22 @@ export class ChildRuns extends FiledRuns implements Runs {
     return new Set(this.#children.keys());
   }
 
+  /** Ends what runs on from a server that was killed: it took none of its programs with it. */
+  async #endLeft(name: string): Promise<void> {
+    const noted = await readFile(this.files.of(name, "process"), "utf8")
+      .then((text) => JSON.parse(text) as { readonly pid: number; readonly born: number })
+      .catch(() => null);
+    if (noted === null || !(await isNoted(noted))) return;
+    const left = { pid: noted.pid, exitCode: null };
+    stopProcessTree(left, "SIGTERM");
+    for (let waited = 0; waited < STOPS_WITHIN_MS && (await isNoted(noted)); waited += 100)
+      await Bun.sleep(100);
+    stopProcessTree(left, "SIGKILL");
+  }
+
   async stop(name: string): Promise<void> {
     const child = this.#children.get(name);
-    if (child === undefined) return;
+    if (child === undefined) return this.#endLeft(name);
     this.#children.delete(name);
     stopProcessTree(child, "SIGTERM");
     const late = Bun.sleep(STOPS_WITHIN_MS).then(() => "late");
