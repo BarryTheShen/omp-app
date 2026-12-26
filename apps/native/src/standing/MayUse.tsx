@@ -20,7 +20,7 @@ import {
   withFolder,
   withTools,
 } from "../../../ui/src/standing/forms";
-import { otherTools, TOOL_GROUPS } from "../../../ui/src/standing/words";
+import { otherTools, REPO, TOOL_GROUPS } from "../../../ui/src/standing/words";
 import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
 import { chatCache } from "../chatCache";
@@ -55,11 +55,13 @@ export const MayUsePart = memo(function MayUsePart({
   onChange: Change;
 }) {
   const [problem, act] = useSaid();
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<"folder" | "repository" | null>(null);
   /** The site being typed; null: its form is shut. */
   const [site, setSite] = useState<string | null>(null);
   const setCan = (on: string, how: (now: Can) => Can): Promise<void> =>
     onChange(on, (now) => ({ ...now, can: how(now.can) }));
+  const setRepo = (repo: string | null): Promise<void> =>
+    setCan("repo", (now) => ({ ...now, repo }));
   const setFolder = (folder: string, as: "reads" | "writes" | null): void =>
     void act(setCan(`folder:${folder}`, (now) => withFolder(now, folder, as)));
   const folders = foldersOf(can);
@@ -117,6 +119,24 @@ export const MayUsePart = memo(function MayUsePart({
           />
         ))}
       </Under>
+      {can.repo === undefined ? null : (
+        <Under title={REPO.title}>
+          {can.repo === null ? (
+            <Text style={kit.muted}>None.</Text>
+          ) : (
+            <>
+              <Taken label={can.repo} path onRemove={() => void act(setRepo(null))} />
+              <Text style={styles.note}>{REPO.about}</Text>
+            </>
+          )}
+          <View style={kit.row}>
+            <Button
+              label={can.repo === null ? REPO.add : REPO.other}
+              onPress={() => setChoosing("repository")}
+            />
+          </View>
+        </Under>
+      )}
       <Under title="Folders beside its own">
         {folders.length === 0 ? <Text style={kit.muted}>None.</Text> : null}
         {folders.map(({ folder, changes }) => {
@@ -143,7 +163,7 @@ export const MayUsePart = memo(function MayUsePart({
           </Text>
         ) : null}
         <View style={kit.row}>
-          <Button label="Add a folder" onPress={() => setChoosing(true)} />
+          <Button label="Add a folder" onPress={() => setChoosing("folder")} />
         </View>
       </Under>
       <Under title="Sites its programs and pages may reach">
@@ -167,24 +187,28 @@ export const MayUsePart = memo(function MayUsePart({
         </View>
       </Under>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
-      {choosing ? (
+      {choosing === null ? null : (
         <FolderSheet
           client={client}
           home={chatCache(serverOrigin()).launch()?.home ?? null}
           start={
             keptFolder() ?? chatCache(serverOrigin()).launch()?.folder ?? FolderPath.parse("/")
           }
-          title="A folder it may use"
-          about={`${name} may read what is in it. Say afterwards whether it may change it too.`}
-          action="Allow"
-          onOpen={async (folder) => {
-            await client.port(HostMetadataPort).read({ folder });
-            if (!can.reads.includes(folder) && !can.writes.includes(folder))
-              setFolder(folder, "reads");
-          }}
-          onClose={() => setChoosing(false)}
+          {...(choosing === "repository"
+            ? { title: REPO.title, about: REPO.about, action: "Choose", onOpen: setRepo }
+            : {
+                title: "A folder it may use",
+                about: `${name} may read what is in it. Say afterwards whether it may change it too.`,
+                action: "Allow",
+                onOpen: async (folder: FolderPath) => {
+                  await client.port(HostMetadataPort).read({ folder });
+                  if (!can.reads.includes(folder) && !can.writes.includes(folder))
+                    setFolder(folder, "reads");
+                },
+              })}
+          onClose={() => setChoosing(null)}
         />
-      ) : null}
+      )}
       {site === null ? null : (
         <FormSheet
           title="A site it may reach"
@@ -320,10 +344,22 @@ function Under({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** One thing it may use, with what takes it away again. */
-function Taken({ label, onRemove }: { label: string; onRemove: () => void }) {
+function Taken({
+  label,
+  path = false,
+  onRemove,
+}: {
+  label: string;
+  path?: boolean;
+  onRemove: () => void;
+}) {
   return (
     <View style={styles.row}>
-      <Text style={styles.label} numberOfLines={1}>
+      <Text
+        style={[styles.label, path && styles.path]}
+        numberOfLines={1}
+        ellipsizeMode={path ? "head" : "tail"}
+      >
         {label}
       </Text>
       <Pressable

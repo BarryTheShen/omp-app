@@ -255,6 +255,15 @@ export const TOOL_GROUPS: readonly {
   },
 ];
 
+/** The repository whose copy each job works in (`can.repo`), as the page and the choice of one say it. */
+export const REPO = {
+  title: "A repository it works on",
+  about:
+    "Each job works in a copy of its own, made from the last commit there. What it commits comes back as a branch, and your files stay as they are.",
+  add: "Choose a repository",
+  other: "Choose another",
+} as const;
+
 /** The tools an agent has beside those of the groups. */
 export const otherTools = (tools: readonly string[]): readonly string[] =>
   tools.filter((tool) => !TOOL_GROUPS.some((group) => group.tools.includes(tool)));

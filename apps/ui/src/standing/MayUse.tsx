@@ -27,7 +27,7 @@ import {
   withTools,
 } from "./forms";
 import { Field } from "./Wakes";
-import { otherTools, TOOL_GROUPS } from "./words";
+import { otherTools, REPO, TOOL_GROUPS } from "./words";
 
 type Change = (on: string, how: (agent: Agent) => Agent) => Promise<void>;
 
@@ -56,12 +56,14 @@ export function MayUse({
 }): ReactNode {
   const { can } = agent;
   const [problem, act] = useSaid();
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<"folder" | "repository" | null>(null);
   const [site, setSite] = useState("");
   const [siteProblem, setSiteProblem] = useState<string | null>(null);
   const siteId = useId();
   const setCan = (on: string, how: (now: Agent["can"]) => Agent["can"]): void =>
     void act(change(on, (now) => ({ ...now, can: how(now.can) })));
+  const setRepo = (repo: string | null): Promise<void> =>
+    change("repo", (now) => ({ ...now, can: { ...now.can, repo } }));
   const folders = foldersOf(can);
   const setFolder = (folder: string, as: "reads" | "writes" | null): void =>
     setCan(`folder:${folder}`, (now) => withFolder(now, folder, as));
@@ -115,6 +117,27 @@ export function MayUse({
           />
         ))}
       </fieldset>
+      {can.repo !== undefined && (
+        <fieldset aria-label="Repository" className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
+          <legend className="mb-1 text-xs text-t2">{REPO.title}</legend>
+          {can.repo === null ? (
+            <p className="text-xs text-t3">None.</p>
+          ) : (
+            <>
+              <Row label={can.repo} mono onRemove={() => void act(setRepo(null))} />
+              <p className="text-xs text-t3">{REPO.about}</p>
+            </>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="self-start max-sm:h-11 tablet:h-11"
+            onClick={() => setChoosing("repository")}
+          >
+            {can.repo === null ? REPO.add : REPO.other}
+          </Button>
+        </fieldset>
+      )}
       <fieldset aria-label="Folders" className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
         <legend className="mb-1 text-xs text-t2">Folders beside its own</legend>
         {folders.length === 0 && <p className="text-xs text-t3">None.</p>}
@@ -153,7 +176,7 @@ export function MayUse({
           variant="secondary"
           size="sm"
           className="self-start max-sm:h-11 tablet:h-11"
-          onClick={() => setChoosing(true)}
+          onClick={() => setChoosing("folder")}
         >
           Add a folder
         </Button>
@@ -205,8 +228,20 @@ export function MayUse({
           {problem}
         </p>
       )}
-      <Dialog open={choosing} onOpenChange={setChoosing}>
-        {choosing && (
+      <Dialog open={choosing !== null} onOpenChange={() => setChoosing(null)}>
+        {choosing === "repository" && (
+          <OpenFolder
+            client={client}
+            start={keptLaunchFolder() ?? FolderPath.parse("/")}
+            home={null}
+            title={REPO.title}
+            about={REPO.about}
+            action="Choose"
+            onOpen={(folder) => setRepo(folder).then(() => setChoosing(null))}
+            onClose={() => setChoosing(null)}
+          />
+        )}
+        {choosing === "folder" && (
           <OpenFolder
             client={client}
             start={keptLaunchFolder() ?? FolderPath.parse("/")}
@@ -215,11 +250,11 @@ export function MayUse({
             about={`${agent.name} may read what is in it. Say afterwards whether it may change it too.`}
             action="Allow"
             onOpen={(folder) => {
-              setChoosing(false);
+              setChoosing(null);
               if (!can.reads.includes(folder) && !can.writes.includes(folder))
                 setFolder(folder, "reads");
             }}
-            onClose={() => setChoosing(false)}
+            onClose={() => setChoosing(null)}
           />
         )}
       </Dialog>
