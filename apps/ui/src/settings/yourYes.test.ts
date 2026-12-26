@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { linesFrom, listProblem } from "./YourYesSection";
+import { linesFrom, listProblem } from "./useYourYes";
 
 test("each line with words is one of the list", () => {
   expect(linesFrom("Money \n\n  Mails to my professors\n")).toEqual([

@@ -52,6 +52,7 @@ import {
   typeOf,
   useQuestionTypes,
 } from "../../ui/src/panels/workbench/questionTypes";
+import { standsAt } from "../../ui/src/panels/workbench/quotes";
 import { hereOf } from "../../ui/src/panels/workbench/shares";
 import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import {
@@ -69,6 +70,7 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import { ago } from "./ChatDrawer";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
+import { EntryQuotes } from "./EntryQuotes";
 import { useFocusedChat } from "./focusedChat";
 import { GoesAhead } from "./GoesAhead";
 import { useMinutes, useThreads } from "./inView";
@@ -105,6 +107,7 @@ const AWAY_ROOM = AWAY_HEIGHT + 6;
 export function ThreadScreen({
   client,
   id: opened,
+  at,
   chatId,
   folder,
   onOpenThread,
@@ -113,6 +116,8 @@ export function ThreadScreen({
 }: {
   client: AppClient;
   id: WorkThreadSummary["id"];
+  /** The entry it opens at, where a quote's words stand; undefined: as `opensAt` says. */
+  at: ThreadToOpen["at"];
   /** The chat the Workbench was opened from; null from the dashboard (every chat's Workbench). */
   chatId: ThreadId | null;
   /**
@@ -127,7 +132,7 @@ export function ThreadScreen({
   // Opened while on its way to the server, it goes on under the id it got there, its reply box with it (`renameKept`).
   const id = useRealThreadId(client, opened);
   const replyBox = `reply:${id}` as const;
-  const { summary: readSummary, entries, reread, problem, current } = useThread(client, id);
+  const { summary: readSummary, entries, quotes, reread, problem, current } = useThread(client, id);
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.
   useWaitProbe(
@@ -219,7 +224,11 @@ export function ThreadScreen({
   const standsOn = useRef<WorkThreadEntry["id"] | "end" | "here">("end");
   const chosen = useRef(false);
   if (!chosen.current && readSummary !== null && shown.length > 0) {
-    standsOn.current = opensAt(shown, asks, readSummary.seenAt ?? 0)?.id ?? "end";
+    const named = at === undefined ? undefined : standsAt(entries, at);
+    standsOn.current =
+      shown.find((entry) => entry.id === named)?.id ??
+      opensAt(shown, asks, readSummary.seenAt ?? 0)?.id ??
+      "end";
     chosen.current = current;
   }
   /** That entry's place in the list; -1: the end. */
@@ -308,24 +317,48 @@ export function ThreadScreen({
 
   const here = hereOf(owner, shared, chatId);
   const openChat = useLatest(onOpenChat);
+  const openQuoted = useLatest((thread: WorkThreadSummary["id"], entry: string | undefined) => {
+    if (thread !== id) openLinkedThread(thread, entry);
+    else if (entry !== undefined) goTo(standsAt(entries, entry));
+  });
   const openNamed = useLatest((name: string) => void openSent?.(name));
   const onOpenSent = openSent === undefined ? undefined : openNamed;
   const renderEntry = useCallback(
-    ({ item }: { item: WorkThreadEntry }) => (
-      <EntryView
-        client={client}
-        threadId={id}
-        here={here}
-        entry={item}
-        answers={item.type === "question" ? answers : null}
-        sent={asks.get(item.id)?.sent ?? null}
-        minute={minute}
-        onOpenChat={openChat}
-        onOpenThread={openLinkedThread}
-        onOpenSent={onOpenSent}
-      />
-    ),
-    [client, id, here, answers, asks, minute, openChat, openLinkedThread, onOpenSent],
+    ({ item }: { item: WorkThreadEntry }) => {
+      const quoted = quotes?.[item.id];
+      return (
+        <>
+          <EntryView
+            client={client}
+            threadId={id}
+            here={here}
+            entry={item}
+            answers={item.type === "question" ? answers : null}
+            sent={asks.get(item.id)?.sent ?? null}
+            minute={minute}
+            onOpenChat={openChat}
+            onOpenThread={openLinkedThread}
+            onOpenSent={onOpenSent}
+          />
+          {quoted === undefined ? null : (
+            <EntryQuotes quotes={quoted} onOpenThread={openQuoted} onOpenChat={openChat} />
+          )}
+        </>
+      );
+    },
+    [
+      client,
+      id,
+      here,
+      answers,
+      asks,
+      quotes,
+      minute,
+      openChat,
+      openLinkedThread,
+      openQuoted,
+      onOpenSent,
+    ],
   );
 
   return (

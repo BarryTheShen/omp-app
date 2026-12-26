@@ -71,6 +71,7 @@ import { Confetti, RoundEnd } from "./RoundEnd";
 import { canAnswer, RoundQuestion } from "./RoundQuestion";
 import { ThreadScreen } from "./ThreadScreen";
 import { clockStyle, colors } from "./theme";
+import type { ThreadToOpen } from "./threadLinks";
 import { useToDoAsked } from "./toDoAsked";
 
 type Pages = {
@@ -78,6 +79,7 @@ type Pages = {
   Thread: {
     readonly id: WorkThreadSummary["id"];
     readonly title: string;
+    readonly at?: ThreadToOpen["at"];
     readonly folder: FolderPath | null;
   };
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
@@ -148,11 +150,12 @@ export function QuestionRound({
             <ThreadScreen
               client={client}
               id={route.params.id}
+              at={route.params.at}
               chatId={null}
               folder={route.params.folder}
               onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
-              onOpenThread={({ id, title }) =>
-                navigation.push("Thread", { id, title, folder: route.params.folder })
+              onOpenThread={({ id, title, at }) =>
+                navigation.push("Thread", { id, title, at, folder: route.params.folder })
               }
               onOpenChat={onOpenChat}
             />

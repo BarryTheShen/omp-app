@@ -17,6 +17,7 @@ const PHONE_SECTIONS = new Set([
   "watches",
   "search",
   "devices",
+  "your-yes",
   "notifications",
   "sharing",
   "debug-log",

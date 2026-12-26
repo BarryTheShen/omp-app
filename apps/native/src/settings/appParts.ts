@@ -18,7 +18,12 @@ export const APP_PARTS: readonly (readonly AppPart[])[] = [
     part("quick-prompts", "Quick prompts"),
     part("notifications", "Notifications"),
   ],
-  [part("connection", "Connection"), part("devices", "Devices"), part("sharing", "Sharing")],
+  [
+    part("connection", "Connection"),
+    part("devices", "Devices"),
+    part("your-yes", "What needs your yes"),
+    part("sharing", "Sharing"),
+  ],
   [
     part("omp", "omp"),
     part("watches", "Watches"),

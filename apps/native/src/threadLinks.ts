@@ -8,7 +8,10 @@ import type { Sight } from "./sight";
 import { knownIds } from "./threadIds";
 
 /** A thread to open: its page reads the rest, its title too when it is not known here. */
-export type ThreadToOpen = Pick<WorkThreadSummary, "id" | "title">;
+export type ThreadToOpen = Pick<WorkThreadSummary, "id" | "title"> & {
+  /** The entry its page opens at (a quote's place), by its id; without one as `opensAt` says. */
+  readonly at?: string | undefined;
+};
 
 /**
  * Thread ids in a reply or a thread's entries: the ids the list knows (`known`), those of threads closed long ago too,
@@ -20,16 +23,16 @@ export function useThreadLinks(
   client: AppClient,
   onOpenThread: (thread: ThreadToOpen) => void,
   sight?: Sight,
-): { readonly known: ReadonlySet<string>; readonly open: (id: string) => void } {
+): { readonly known: ReadonlySet<string>; readonly open: (id: string, at?: string) => void } {
   const [idsOf] = useState(knownIds);
   const known = useThreads(client, ({ list }) => idsOf(list), sight);
   const openThread = useLatest(onOpenThread);
   const open = useCallback(
-    (written: string) => {
+    (written: string, at?: string) => {
       const id = WorkThreadId.safeParse(written).data;
       if (id === undefined) return;
       const threads = sharedListOf(client).getSnapshot().list?.threads;
-      openThread(threads?.find((one) => one.id === id) ?? { id, title: "" });
+      openThread({ id, title: threads?.find((one) => one.id === id)?.title ?? "", at });
     },
     [client, openThread],
   );

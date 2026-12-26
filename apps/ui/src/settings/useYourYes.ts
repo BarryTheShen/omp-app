@@ -1,0 +1,111 @@
+import type { AppClient } from "@omp-app/client";
+import { YOUR_YES_LINE_MAX, YOUR_YES_LINES_MAX, YourYes, YourYesPort } from "@omp-app/contracts";
+import { useEffect, useState } from "react";
+import { afterOutage, follow } from "../follow";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+
+const kept = lastSeen("your-yes", checkedBy(YourYes));
+
+/** What the page says, on the phone too. */
+export const YOUR_YES = {
+  title: "What needs your yes",
+  about: "What chats and agents ask you about before they do it",
+  detail:
+    "One a line, in your words. A yes covers the one matter you were asked about. Every chat is told this list as it starts; only you can change it, on your own devices.",
+  field: "What needs your yes, one a line",
+  lost: "Your list was changed by a program on the app's computer. The app's own list holds until you save yours again.",
+  save: "Save what needs your yes",
+  standard: "Use the app's list",
+} as const;
+
+const failureText = (failure: unknown): string =>
+  failure instanceof Error ? failure.message : String(failure);
+
+/** The list typed as text, one line each; blank ones are left out. */
+export const linesFrom = (text: string): string[] =>
+  text.split("\n").flatMap((line) => line.trim() || []);
+
+/** Why the server would not take this list; null: it does. */
+export function listProblem(lines: readonly string[]): string | null {
+  if (lines.length > YOUR_YES_LINES_MAX) return `At most ${YOUR_YES_LINES_MAX} lines.`;
+  const long = lines.find((line) => line.length > YOUR_YES_LINE_MAX);
+  return long === undefined
+    ? null
+    : `“${long.slice(0, 30)}…” is longer than ${YOUR_YES_LINE_MAX} letters.`;
+}
+
+/**
+ * What needs the person's yes (`A0.yourYes`), as the page that changes it holds it. `list` is null until it is known,
+ * and from a server that has none.
+ */
+export function useYourYes(client: AppClient): {
+  readonly list: YourYes | null;
+  /** The list as text: what is typed, else what is saved. */
+  readonly text: string;
+  readonly setText: (text: string) => void;
+  readonly problem: string | null;
+  readonly canSave: boolean;
+  readonly save: () => void;
+  /** Whether the field holds something else than the app's own list. */
+  readonly canReset: boolean;
+  /** Puts the app's own list into the field, to be saved. */
+  readonly reset: () => void;
+} {
+  const [last, setList] = useLastSeen(kept);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!client.hasCapability("host.your-yes")) return;
+    let alive = true;
+    const read = (): void =>
+      void client
+        .port(YourYesPort)
+        .read({})
+        .then(
+          (now) => alive && setList(now),
+          () => undefined,
+        );
+    read();
+    const stopChanges = follow(client.subscribe(YourYesPort, "changed"), setList);
+    const stopOutages = afterOutage(client, read);
+    return () => {
+      alive = false;
+      stopChanges();
+      stopOutages();
+    };
+  }, [client, setList]);
+  const list = client.hasCapability("host.your-yes") ? last : null;
+  const saved = list?.lines.join("\n") ?? "";
+  const standard = list?.standard.join("\n") ?? "";
+  const text = typed ?? saved;
+  const lines = linesFrom(text);
+  const same = lines.join("\n") === saved;
+  const save = (): void => {
+    const wrong = listProblem(lines);
+    setProblem(wrong);
+    if (wrong !== null) return;
+    setSaving(true);
+    client
+      .port(YourYesPort)
+      .save({ lines })
+      .then(
+        (now) => {
+          setList(now);
+          setTyped(null);
+        },
+        (failure: unknown) => setProblem(`Not saved: ${failureText(failure)}`),
+      )
+      .finally(() => setSaving(false));
+  };
+  return {
+    list,
+    text,
+    setText: setTyped,
+    problem,
+    canSave: list !== null && !saving && (!same || list.lost),
+    save,
+    canReset: list !== null && !saving && text !== standard,
+    reset: () => setTyped(standard),
+  };
+}
