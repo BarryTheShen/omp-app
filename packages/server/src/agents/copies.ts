@@ -138,8 +138,11 @@ export async function repositoryAt(folder: string): Promise<string> {
   return root.code === 0 ? root.out : folder;
 }
 
-/** A name for a job's folder and branch: its title in plain letters, and enough of its id to be one of its own. */
-const nameOf = (job: Job): string => `${agentIdOf(job.title, [])}-${job.id.slice(0, 4)}`;
+/**
+ * A name for a job's folder and branch: its title in plain letters, and enough of its id to be one of its own. (With four
+ * signs, two of three hundred jobs of the same title, as a set time gives them, had one name about every second time.)
+ */
+const nameOf = (job: Job): string => `${agentIdOf(job.title, [])}-${job.id.slice(0, 8)}`;
 
 const commits = (count: number): string => (count === 1 ? "1 commit is" : `${count} commits are`);
 

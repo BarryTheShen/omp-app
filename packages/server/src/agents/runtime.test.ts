@@ -673,7 +673,7 @@ describe("an agent at work", () => {
     await agents.start();
     await ask("give", { id: "scout", text: "Look around", call: "c1" });
     const [job] = await begun();
-    const name = `look-around-${job?.id.slice(0, 4)}`;
+    const name = `look-around-${job?.id.slice(0, 8)}`;
     const copy = join(store.folderOf("scout"), "work", name);
     expect(started[0]?.text).toContain(
       `a work copy of the user's repository project, at its last commit (${git(project, "rev-parse", "HEAD").slice(0, 9)}): \`${copy}\`, on the branch \`agents/scout/${name}\`.`,
