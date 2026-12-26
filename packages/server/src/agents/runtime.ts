@@ -16,6 +16,7 @@ import {
   type WorkThreadId,
   type WorkThreadImageUpload,
   type WorkThreadKind,
+  type WorkThreadState,
   type WorkThreadSummary,
   withAppNotice,
 } from "@omp-app/contracts";
@@ -31,7 +32,7 @@ import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { Alarms } from "./alarms";
 import { AGENTS_UP_TO_PERCENT } from "./held-back";
 import { type AskGithub, IssueWatch, KeptIssues } from "./issues";
-import { AgentJobs, JobMustWait, KeptJob } from "./jobs";
+import { AgentJobs, JOBS_TICK_MS, JobMustWait, KeptJob } from "./jobs";
 import { nextWake } from "./next-wake";
 import { answerNotesCall, refusal } from "./notes";
 import { AgentRefused } from "./refused";
@@ -39,6 +40,7 @@ import { type Disk, DiskRoom } from "./room";
 import type { AgentStore } from "./store";
 import {
   addedTo,
+  asideWords,
   hasItGoOn,
   isPersonsMessage,
   JOB_NOTICE_SOURCE,
@@ -284,6 +286,20 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     };
   };
 
+  /** Says something in a job's thread, as the app; `state`: and closes it, or opens it again. */
+  const post = async (id: WorkThreadId, text: string, state?: WorkThreadState): Promise<void> => {
+    const { summary } = await threads.post(id, { type: "update", text }, APP);
+    if (state !== undefined && summary.state !== state)
+      await threads.post(id, { type: "state", state }, APP);
+    // The chat that gave the job hears its agent's words by itself, but not the app's.
+    const first = threads.read(id)?.entries[0]?.by;
+    if (first?.kind === "chat")
+      await chats.tell(
+        first.threadId,
+        withAppNotice(JOB_NOTICE_SOURCE, `Thread ${id} "${summary.title}": ${text}`),
+      );
+  };
+
   const jobs = new AgentJobs({
     now,
     load: async () => {
@@ -322,18 +338,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     },
     settled: chats.settled,
     tell: (chat, text) => chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, text)),
-    post: async (id, text, state) => {
-      const { summary } = await threads.post(id, { type: "update", text }, APP);
-      if (state !== undefined && summary.state !== state)
-        await threads.post(id, { type: "state", state }, APP);
-      // The chat that gave the job hears its agent's words by itself, but not the app's.
-      const first = threads.read(id)?.entries[0]?.by;
-      if (first?.kind === "chat")
-        await chats.tell(
-          first.threadId,
-          withAppNotice(JOB_NOTICE_SOURCE, `Thread ${id} "${summary.title}": ${text}`),
-        );
-    },
+    post,
     refused: chats.refused,
     spent: async (agent, chat) => {
       const book = store.spentOf(agent);
@@ -349,6 +354,22 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     },
     ...(logger === undefined ? {} : { logger }),
   });
+
+  store.stays.onAside((id, chat, aside) => {
+    logger?.warn("agents.put_aside", { agent: id, chat, files: aside.map(({ path }) => path) });
+    const its = chat === null ? null : jobs.threadOf(chat);
+    // A chat whose program ended before it was known by name: its agent's newest job.
+    const thread = its ?? jobs.lastOf(id, 1)[0]?.thread ?? null;
+    if (thread === null) return;
+    void post(thread, asideWords(store.get(id)?.name ?? id, aside)).catch((error: unknown) =>
+      logger?.warn("agents.not_said", { agent: id, error: String(error) }),
+    );
+  });
+  const lookAtStays = () =>
+    void store.stays.look((problem) =>
+      logger?.warn("agents.stay_not_looked_at", { problem: String(problem) }),
+    );
+  let staysLooked: ReturnType<typeof setInterval> | undefined;
 
   /** The kept jobs are read: one given before would be lost under them. */
   const restored = Promise.withResolvers<void>();
@@ -521,9 +542,12 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       tellApps(null);
       await alarms.start();
       await issues.start();
+      lookAtStays();
+      staysLooked = setInterval(lookAtStays, JOBS_TICK_MS);
     },
     close: () => {
       for (const stop of stops) stop();
+      clearInterval(staysLooked);
       alarms.close();
       issues.close();
       jobs.close();

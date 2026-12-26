@@ -7,6 +7,7 @@ import { madeFiles } from "./home";
 import { isZone } from "./next-wake";
 import { NotesPage } from "./notes";
 import { AgentRefused } from "./refused";
+import { Stays } from "./stays";
 import { waysPast } from "./wall/places";
 import { SpentBook } from "./wall/purse";
 import { ownPorts, SEARCH_HOSTS, type WallSpec } from "./wall/spec";
@@ -42,6 +43,8 @@ export interface AgentStoreOptions {
  */
 export class AgentStore {
   readonly folder: string;
+  /** What its agents' chats leave in the person's folders. */
+  readonly stays = new Stays(() => this.list().map(({ id }) => [id, this.folderOf(id)] as const));
   readonly #now: () => number;
   readonly #appPorts: readonly number[];
   readonly #onUnreadable: NonNullable<AgentStoreOptions["onUnreadable"]>;

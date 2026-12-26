@@ -1,4 +1,6 @@
+import { basename } from "node:path";
 import type { Agent, AgentJob, AgentNote, WorkThreadEntry, WorkThreadId } from "@omp-app/contracts";
+import type { Aside } from "./stays";
 
 /** The source of the notice that gives a chat its job, when it is not the person's own words that do. */
 export const JOB_NOTICE_SOURCE = "job";
@@ -88,6 +90,29 @@ export function refusedWords(name: string, hosts: readonly string[]): string {
   const last = all.pop();
   const said = all.length === 0 ? last : `${all.join(", ")} and ${last}`;
   return `${name} tried to reach ${said}, which it is not allowed. If its work needs ${hosts.length === 1 ? "it, add it" : "them, add them"} to the web hosts on its page.`;
+}
+
+/** A path as a line may show it: an agent can give a folder any words for a name. */
+const pathShown = (path: string): string => {
+  const plain = path.replace(/[\p{C}\p{Zl}\p{Zp}`]/gu, "?");
+  return `\`${plain.length <= 200 ? plain : `${plain.slice(0, 60)}…${plain.slice(-120)}`}\``;
+};
+
+/** What a job's thread says of what came into the person's folders while the job worked, and was put aside. */
+export function asideWords(name: string, aside: readonly Aside[]): string {
+  const [first] = aside;
+  if (first !== undefined && aside.length === 1)
+    return `While ${name} worked, ${pathShown(first.path)} came or changed. A chat opened there would run what it names, so it is called ${pathShown(basename(first.to))} now. Look into it before you give it its old name back.`;
+  const named = aside.slice(0, HOSTS_NAMED).map(({ to }) => `- ${pathShown(to)}`);
+  const more = aside.length - named.length;
+  return [
+    `While ${name} worked, ${aside.length} things came or changed from which a chat opened there would run programs. Each has another name now:`,
+    "",
+    ...named,
+    ...(more === 0 ? [] : [`- and ${more} more`]),
+    "",
+    "Look into one before you give it its old name back.",
+  ].join("\n");
 }
 
 /** Whether an entry is something the person wrote in a thread after it was opened. */

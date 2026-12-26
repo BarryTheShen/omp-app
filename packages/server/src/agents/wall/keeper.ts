@@ -21,6 +21,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { discoverAuthStorage } from "@oh-my-pi/pi-coding-agent/sdk";
 import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
 import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
+import { beginStay } from "../stays";
 import { dollarsAllowed } from "../store";
 import { modelsBehindWall, wallArguments } from "./bwrap";
 import { Purse } from "./purse";
@@ -166,7 +167,8 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   const overlays = (process.env.PI_CONFIG_FILES ?? "").split(":").filter((path) => path !== "");
   const bwrap = Bun.which("bwrap");
   if (bwrap === null) throw new Error("bubblewrap (bwrap) is gone from the server's computer.");
-  const { args, meant } = wallArguments({
+  const since = Date.now();
+  const { args, meant, folders, kept } = wallArguments({
     spec,
     run,
     sessions,
@@ -186,6 +188,8 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
     },
   });
   await writeFile(join(run, MEANT_FILE), JSON.stringify(meant));
+  if (folders.length > 0)
+    await beginStay(dirname(spec.definition), { pid: process.pid, file, since, folders, kept });
   const wall = Bun.spawn(
     [bwrap, ...args, "--", ...command],
     // Its own environment is nothing: it is the first process behind the wall, where every other can read it.

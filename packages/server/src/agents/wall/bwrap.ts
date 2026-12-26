@@ -61,6 +61,9 @@ export interface BuiltWall {
   readonly args: readonly string[];
   /** What is to stand at the person's places behind it: the chat's program compares before it does anything else. */
   readonly meant: Meant;
+  /** Where the folders lie that the agent may change, and what it may only read in them. */
+  readonly folders: readonly string[];
+  readonly kept: readonly string[];
 }
 
 /** What every wall begins with: the computer's programs and their settings, for reading, and nothing else of it. */
@@ -159,6 +162,8 @@ export function wallArguments(wall: Wall): BuiltWall {
   const writes = new Set(spec.writes.map((path) => resolve(path)));
   const named = [...new Set([...spec.reads.map((path) => resolve(path)), ...writes])].sort();
   const way = waysPast([...writes, ...spec.changed]);
+  const folders: string[] = [];
+  const onlyRead: string[] = [];
   for (const path of named) {
     // In a folder it may change: that one brought it, and what it may only read there.
     const over = named.findLast((each) => each !== path && under(path, each));
@@ -172,6 +177,8 @@ export function wallArguments(wall: Wall): BuiltWall {
       const at = under(each, path) ? way(each) : null;
       return at === null ? [] : writes.has(each) ? keptIn(at) : [at];
     });
+    folders.push(from);
+    onlyRead.push(...kept);
     for (const [each, isKept] of pinned(from, kept))
       put(each, join(path, each.slice(from.length)), !isKept);
   }
@@ -203,7 +210,7 @@ export function wallArguments(wall: Wall): BuiltWall {
   for (const [name, value] of Object.entries(variables))
     if (value !== undefined) args.push("--setenv", name, value);
   args.push("--chdir", spec.folder);
-  return { args, meant: Object.fromEntries(meant) };
+  return { args, meant: Object.fromEntries(meant), folders, kept: onlyRead };
 }
 
 /** omp's `models.yml` behind the wall: every provider the person is signed in to, through the wall's own way out. */

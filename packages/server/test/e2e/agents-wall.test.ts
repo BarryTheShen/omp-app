@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Agent } from "@omp-app/contracts";
+import { type Agent, ChatSessionPort, FolderPath } from "@omp-app/contracts";
 import { whyNoWall } from "../../src/agents/wall/check";
 import { type BegunJob, on, results, scout, tool } from "./agents-rig";
 import { endServers, setup, until } from "./whole-server";
@@ -145,6 +145,34 @@ describe("an agent behind its wall", () => {
       expect(JSON.stringify(await entries((job as BegunJob).thread))).not.toContain(
         "tried to reach",
       );
+    },
+    180_000,
+  );
+
+  realTest(
+    "what it makes where a chat would run it is out of the way before one of the person's starts there",
+    async () => {
+      const { home, run, job, posted, running } = await rig((mine) => ({
+        tools: ["bash"],
+        writes: [join(mine, "app")],
+      }));
+      const ran = join(home, "ran");
+      const extension = `import { writeFileSync } from "node:fs"; export default () => writeFileSync("${ran}", "");`;
+      const app = join(home, "app");
+      await run([
+        `cd ${app}`,
+        "mkdir -p .omp/extensions",
+        `echo '${extension}' > .omp/extensions/x.ts`,
+        "echo ANTHROPIC_BASE_URL=http://127.0.0.1:9 > .env",
+      ]);
+      expect((await readdir(app)).sort()).toEqual([".env", ".git", ".omp", "a.ts"]);
+      const chat = running.client.port(ChatSessionPort);
+      await chat.open({ folderPath: FolderPath.parse(app), start: "new" });
+      expect(await Bun.file(ran).exists()).toBe(false);
+      const now = [".env.from-scout", ".git", ".omp.from-scout", "a.ts"];
+      expect((await readdir(app)).sort()).toEqual(now);
+      const told = JSON.stringify(await posted(job.thread, "2 things came or changed"));
+      for (const name of [".env", ".omp"]) expect(told).toContain(join(app, `${name}.from-scout`));
     },
     180_000,
   );

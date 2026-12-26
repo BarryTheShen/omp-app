@@ -556,6 +556,7 @@ export async function createCompositionServer(
     createProcess: (processOptions) => {
       const agent = fence.starting(processOptions.folder, resumedFile(processOptions.args ?? []));
       const own = agent === undefined ? null : startOf(agent, agentStore.madeOf(agent.id));
+      if (agent === undefined) agentStore.stays.clear(processOptions.folder);
       const spawnOptions = {
         ...processOptions,
         chatCommand: chats,

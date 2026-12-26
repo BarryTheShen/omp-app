@@ -91,19 +91,13 @@ export function isChanged(folder: string, changed: readonly string[]): boolean {
 }
 
 /**
- * What omp starts programs from as a chat opens in a folder (its `discovery/`): extensions, hooks, tools and servers of
- * its own, and those of the other agents whose settings it reads.
+ * What omp goes by in a folder as a chat opens there, or works on a file: its own settings, extensions, hooks, tools and
+ * servers and those of the other agents it reads (its `discovery/`), language servers and debuggers (`lsp.json`), and
+ * `.env`, which can send the person's login to another address (`ANTHROPIC_BASE_URL`).
  */
-const STARTED_FROM: ReadonlySet<string> = new Set([
-  ".omp",
-  ".claude",
-  ".codex",
-  ".opencode",
-  ".agent",
-  ".agents",
-  ".mcp.json",
-  "mcp.json",
-]);
+const STARTED_FROM =
+  /^(?:\.(?:omp|claude|codex|opencode|agents?|env)|\.?mcp\.json|opencode\.jsonc?|\.?(?:lsp|dap)\.(?:json|ya?ml))$/;
+export const startsPrograms = (name: string): boolean => STARTED_FROM.test(name);
 
 /** How many folders down from one an agent may change these are looked for: one deeper is as any file there. */
 const KEPT_DEPTH = 3;
@@ -125,7 +119,7 @@ export function keptIn(folder: string, further = KEPT_DEPTH): readonly string[] 
   const git = named(".git");
   if (git?.isSymbolicLink() || ["HEAD", "objects", "refs"].every(named)) return [folder];
   // One that is a link has no place of its own to hold on to.
-  const started = found.filter((each) => STARTED_FROM.has(each.name) && !each.isSymbolicLink());
+  const started = found.filter((each) => startsPrograms(each.name) && !each.isSymbolicLink());
   const below = found.filter(
     (each) =>
       each.isDirectory() && each !== git && !started.includes(each) && each.name !== "node_modules",
