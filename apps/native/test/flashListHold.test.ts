@@ -356,3 +356,18 @@ test("a chat opens where it was left: rows above that measured meanwhile do not 
     jest.useRealTimers();
   }
 });
+
+test("a chat left at its very first words opens there and says so, though a list at its top tells no scroll", async () => {
+  jest.useFakeTimers();
+  try {
+    const list = await listAt(158, 0, [{ key: "first", height: 300 }]);
+    // As FlashList counts itself before anything scrolled: at its first row, below the header.
+    list.state.known = 0;
+    list.first({ viewOffset: -158 });
+    jest.advanceTimersByTime(50);
+    expect(list.scrolls).toEqual([0, 0]);
+    expect(list.state.known).toBe(-158);
+  } finally {
+    jest.useRealTimers();
+  }
+});

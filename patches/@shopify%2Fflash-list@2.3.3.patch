@@ -195,7 +195,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              get props() {
                  return recyclerViewManager.props;
              },
-@@ -473,23 +522,32 @@
+@@ -473,23 +522,38 @@
                  pauseOffsetCorrection.current = false;
              }, 100);
              pauseOffsetCorrection.current = true;
@@ -233,18 +233,24 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +                    return;
 +                }
 +                const layout = recyclerViewManager.getLayout(at);
++                const offset = (horizontal ? layout.x : layout.y) + additionalOffset;
 +                handlerMethods.scrollToOffset({
-+                    offset: (horizontal ? layout.x : layout.y) + additionalOffset,
++                    offset,
 +                    animated: false,
 +                    skipFirstItemOffset: false,
 +                });
++                // It stands at its very top from the start and tells no scroll for it: counted at its first item, it
++                // said it was the header's height further down, and the text stayed hidden until that was given up.
++                if (offset + recyclerViewManager.firstItemOffset < 1) {
++                    updateScrollOffsetWithCallback(0, () => { });
++                }
 +            };
 +            toItem();
 +            setTimeout(toItem, 0);
          }
      }, [handlerMethods, recyclerViewManager, setTimeout]);
      // Expose imperative methods through the ref
-@@ -509,6 +567,7 @@
+@@ -509,6 +573,7 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,
