@@ -1,10 +1,16 @@
 import { FileText, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { useMessageFiles } from "../links/LinkEngine";
+import { Opening } from "./AttachedFiles";
 import type { BoxFiles } from "./useBoxFiles";
 
-/** The pictures and files in a message box, each a chip with how far its upload is and a way to take it out. */
+/**
+ * The pictures and files in a message box, each a chip with how far its upload is and a way to take it out. A press on a
+ * file that is up opens it in the app's viewer.
+ */
 export function BoxAttachments({ box }: { readonly box: BoxFiles }): ReactNode {
+  const { open, opening } = useMessageFiles(box.folder);
   if (box.pictures.length === 0 && box.files.length === 0) return null;
   return (
     // A phone keeps them on one row that scrolls sideways: the box stays low.
@@ -27,10 +33,19 @@ export function BoxAttachments({ box }: { readonly box: BoxFiles }): ReactNode {
         const again = file.failed === undefined ? null : box.again(file);
         return (
           <li key={file.id} className={CHIP}>
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-secondary text-t2">
-              <FileText className="size-4" />
-            </span>
-            <span className="max-w-40 truncate text-xs text-t2">{file.name}</span>
+            <button
+              type="button"
+              aria-label={`Open ${file.name}`}
+              title={file.name}
+              disabled={open === undefined || file.progress !== null || file.failed !== undefined}
+              className="flex items-center gap-1.5 rounded-sm text-t2 outline-none enabled:cursor-pointer enabled:hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11"
+              onClick={() => open?.(file.name)}
+            >
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-sm bg-secondary">
+                <FileText className="size-4" />
+              </span>
+              <span className="max-w-40 truncate text-xs">{file.name}</span>
+            </button>
             {file.failed !== undefined ? (
               <>
                 <span role="alert" title={file.failed} className="text-xs text-bad-ink">
@@ -44,7 +59,13 @@ export function BoxAttachments({ box }: { readonly box: BoxFiles }): ReactNode {
               </>
             ) : (
               <span className="text-xs text-t3 tabular-nums">
-                {file.progress === null ? file.size : `${Math.floor(file.progress * 100)}%`}
+                {file.progress !== null ? (
+                  `${Math.floor(file.progress * 100)}%`
+                ) : opening === file.name ? (
+                  <Opening>{file.size}</Opening>
+                ) : (
+                  file.size
+                )}
               </span>
             )}
             <TakeOut what={file.name} onPress={() => box.removeFile(file)} />

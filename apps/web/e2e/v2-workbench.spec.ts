@@ -1017,9 +1017,10 @@ realTest.describe("Workbench", () => {
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       await send(page, 'call_tool read {"path":"local://notes 1.txt"}');
       await expect(transcript(page)).toContainText("milk and bread", { timeout: 60_000 });
-      const download = page.waitForEvent("download");
-      await timeline.getByRole("button", { name: "Download notes 1.txt" }).click();
-      expect((await download).suggestedFilename()).toBe("notes 1.txt");
+      await timeline.getByRole("button", { name: "Open notes 1.txt" }).click();
+      await expect(page.getByRole("region", { name: "File notes 1.txt" })).toContainText(
+        "milk and bread",
+      );
       expect(realApp.problems).toEqual([]);
     },
   );
