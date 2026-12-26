@@ -39,8 +39,10 @@ import { wallForGit } from "../src/agents/wall/git-reads";
 import { isChanged } from "../src/agents/wall/places";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
+import { YOUR_YES_VARIABLE } from "../src/authority/note";
 import { Quotes } from "../src/authority/quotes";
 import { UsersWords } from "../src/authority/said";
+import { YourYesList } from "../src/authority/your-yes";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import {
   browserDownloads,
@@ -164,6 +166,7 @@ import {
   createDeviceAccessPortRegistration,
   deviceAccessPublishers,
 } from "../src/ports/A0/device-access";
+import { createYourYesRegistration } from "../src/ports/A0/your-yes";
 import {
   type ProbeCacheHit,
   type ProbeCacheIdentity,
@@ -577,7 +580,12 @@ export async function createCompositionServer(
           ...(options.ompArgs ?? []),
           ...(own === null ? [] : own.args),
         ],
-        env: { ...env, ...processOptions.env, ...own?.env },
+        env: {
+          ...env,
+          ...processOptions.env,
+          ...own?.env,
+          [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines),
+        },
       };
       if (!detachedHosts) return logOmpProcess(spawnOmpProcess(spawnOptions), logger);
       return logOmpProcess(
@@ -649,6 +657,10 @@ export async function createCompositionServer(
       usersWords.asFound(id, workThreadStore.read(id)?.entries ?? []);
   });
   const deviceOf = (connectionId: string) => devices.connections.deviceOf(connectionId);
+  /** Whether what comes over this connection is the user's own word. */
+  const fromUser = (connectionId: string) => devices.seal.counts(deviceOf(connectionId));
+  // What needs the user's own yes, told to each chat as it starts (`createProcess` above).
+  const yourYes = await YourYesList.open({ appDataDir, seal: devices.seal, logger });
   const quotes = await Quotes.open({
     store: workThreadStore,
     words: usersWords,
@@ -720,6 +732,7 @@ export async function createCompositionServer(
       Math.max(
         await startFilesChangedAt(agentDir, folder),
         lastSignIn(providerAccountStore.dbPath) ?? 0,
+        yourYes.changedAt,
       ),
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
@@ -1356,6 +1369,7 @@ export async function createCompositionServer(
   };
   // The agents at work: what wakes one gives it a job, a Workbench thread and a fresh chat in the agent's own folder.
   const agents = createAgentsRuntime({
+    counts: fromUser,
     store: agentStore,
     threads: workThreadStore,
     chats: {
@@ -1656,6 +1670,7 @@ export async function createCompositionServer(
     workThreads.registration,
     agents.registration,
     watches.registration,
+    createYourYesRegistration({ list: yourYes, counts: fromUser, publish }),
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),
