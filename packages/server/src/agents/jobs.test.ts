@@ -511,9 +511,23 @@ describe("how many work at once", () => {
     world.held = null;
     await world.later(MINUTE);
     // The person's chats go on first.
-    expect(world.states(agent)).toBe("waiting");
+    expect(world.jobs.lastOf(agent.id, 1)[0]).toMatchObject({ state: "waiting", problem: null });
     await world.later(AFTER_LIMIT_MS);
     expect(world.states(agent)).toBe("working");
+  });
+
+  test("a job stopped while a limit held it does not make a later one wait for that limit", async () => {
+    const agent = world.agent("issues");
+    world.held = "The Claude limit is at 61 %.";
+    const job = await world.give(agent);
+    await settle();
+    await world.jobs.stop(job.id);
+    await settle();
+    world.held = null;
+    world.now += 60 * MINUTE;
+    await world.give(agent, "Later");
+    await settle();
+    expect(world.states(agent)).toBe("stopped working");
   });
 
   test("once a limit is over, the jobs it held begin one after another; those after them wait for nothing", async () => {

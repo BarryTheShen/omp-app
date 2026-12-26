@@ -381,7 +381,10 @@ export class AgentJobs {
     const waiting = this.#jobs
       .filter((job) => job.state === "waiting" && !this.#beginning.has(job.id))
       .sort((a, b) => a.createdAt - b.createdAt);
-    if (waiting.length === 0) this.#nextAfterLimit = null;
+    if (waiting.length === 0) {
+      this.#nextAfterLimit = null;
+      this.#held.clear();
+    }
     const noRoom = waiting.length === 0 ? null : await this.#deps.noRoom();
     for (const { id, agent: agentId } of waiting) {
       if (this.#working() >= this.#deps.atWork()) return;
@@ -400,6 +403,7 @@ export class AgentJobs {
         this.#set(id, { problem: held });
         continue;
       }
+      this.#set(id, { problem: null });
       if (this.#nextAfterLimit !== null) {
         if (now < this.#nextAfterLimit) return;
         this.#nextAfterLimit = now + AFTER_LIMIT_MS;
