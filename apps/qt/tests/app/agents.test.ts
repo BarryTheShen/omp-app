@@ -300,6 +300,18 @@ check(
   120_000,
 );
 
+check("the model of its chats is chosen from the server's", async ({ app, server }) => {
+  await app.press(agentRow(KEEPER));
+  await app.press(await scrolled(app, { name: "Model", kind: "AppSelect" }));
+  await app.settle();
+  app.picture("agents-models");
+  app.key("Down");
+  app.key("Return");
+  await until("the model on the server", () => /"model":"[^"]+"/.test(kept(server)));
+  const model = /"model":"([^"]+)"/.exec(kept(server))?.[1] ?? "";
+  expect(model).toContain("/");
+});
+
 check(
   "a folder it may use is chosen from the server's, to read or to change",
   async ({ app, server }) => {
