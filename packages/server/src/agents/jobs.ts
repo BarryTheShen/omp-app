@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
 import { AgentRefused } from "./refused";
-import { refusedWords } from "./words";
+import { paragraphs, refusedWords } from "./words";
 
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
@@ -36,8 +36,10 @@ const JOBS_KEPT = 300;
 
 /** A job as the server keeps it: what the apps read, and what beginning and ending it takes. */
 export const KeptJob = AgentJob.extend({
-  /** All it says, for its thread and its chat. */
+  /** What it says itself: the person's words, another chat's, or what came with what woke the agent. */
   text: z.string(),
+  /** What the person wrote on the agent's page for each job of this wake. */
+  standing: z.string().default(""),
   /** What it was asked for with: the same call, or the same issue, is the same job. */
   once: z.string().nullable(),
   tries: z.int().nonnegative(),
@@ -61,7 +63,10 @@ export interface NewJob {
   readonly why: JobWhy;
   readonly title: string;
   readonly text: string;
+  readonly standing?: string;
   readonly once?: string;
+  /** The connection the person gave it over. */
+  readonly over?: string;
   /** Pictures the person sent with it: they go into its thread. */
   readonly images?: readonly WorkThreadImageUpload[];
   /** The thread it has already: another chat opened it. */
@@ -96,6 +101,7 @@ export interface AgentJobsDeps {
     agent: Agent,
     job: KeptJob,
     images: readonly WorkThreadImageUpload[],
+    over?: string,
   ) => Promise<WorkThreadId>;
   /** Starts the job's chat and gives it the job. */
   readonly startChat: (agent: Agent, job: KeptJob, thread: WorkThreadId) => Promise<ThreadId>;
@@ -270,6 +276,7 @@ export class AgentJobs {
       endedAt: null,
       problem: null,
       text: given.text,
+      standing: given.standing ?? "",
       once: given.once ?? null,
       tries: 0,
       nudged: false,
@@ -286,7 +293,7 @@ export class AgentJobs {
     this.#beginning.add(job.id);
     try {
       await this.#saving;
-      if (job.thread === null) await this.#open(agent, job, given.images ?? []);
+      if (job.thread === null) await this.#open(agent, job, given.images ?? [], given.over);
     } catch (error) {
       // Whoever asked is told it did not go, and may ask again.
       this.#jobs = this.#jobs.filter((each) => each.id !== job.id);
@@ -307,7 +314,7 @@ export class AgentJobs {
     const job = this.#jobs.findLast((each) => each.agent === agent && each.once === once);
     if (job === undefined || job.state === "stopped" || job.thread === null) return;
     // One whose chat has not started is told with the job.
-    if (job.chat === null) this.#set(job.id, { text: `${job.text}\n\n${text}` });
+    if (job.chat === null) this.#set(job.id, { text: paragraphs(job.text, text) });
     await this.#deps.post(job.thread, text, "open");
     this.onThread(job.thread, true);
     if (job.chat !== null) await this.#deps.tell(job.chat, `New in thread ${job.thread}. ${text}`);
@@ -463,8 +470,9 @@ export class AgentJobs {
     agent: Agent,
     job: KeptJob,
     images: readonly WorkThreadImageUpload[],
+    over?: string,
   ): Promise<WorkThreadId> {
-    const thread = await this.#deps.openThread(agent, job, images);
+    const thread = await this.#deps.openThread(agent, job, images, over);
     this.#set(job.id, { thread });
     if (this.#job(job.id)?.state === "stopped") await this.#deps.post(thread, "Stopped.", "closed");
     return thread;
@@ -706,7 +714,9 @@ export class AgentJobs {
   #trim(): void {
     const old = this.#deps.now() - SAME_ALARM_MS;
     this.#jobs = this.#jobs.map((job) =>
-      job.left && job.text !== "" && job.createdAt < old ? { ...job, text: "" } : job,
+      job.left && paragraphs(job.standing, job.text) !== "" && job.createdAt < old
+        ? { ...job, text: "", standing: "" }
+        : job,
     );
     const over = this.#jobs.length - JOBS_KEPT;
     if (over <= 0) return;

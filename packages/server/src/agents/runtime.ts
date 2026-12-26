@@ -13,6 +13,7 @@ import {
   streamKey,
   type ThreadId,
   type WorkThreadAuthor,
+  type WorkThreadEntry,
   type WorkThreadId,
   type WorkThreadImageUpload,
   type WorkThreadKind,
@@ -22,6 +23,7 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
+import type { Found, Quotes } from "../authority/quotes";
 import { refuseOthers } from "../authority/your-yes";
 import type { Logger } from "../logging/logger";
 import { readKept, readKeptList, writeKept } from "../modules/A1/fs";
@@ -49,6 +51,7 @@ import {
   JOB_NOTICE_SOURCE,
   jobNews,
   jobWords,
+  paragraphs,
   quoted,
   timeIn,
   titleOf,
@@ -111,6 +114,13 @@ export interface AgentsContext {
   readonly open: string | null;
   /** Whether what comes over this connection is the user's own word (`authority/seal.ts`): only they change an agent. */
   readonly counts: (connectionId: string) => boolean;
+  /** Which entries of a thread are the user's own word (`authority/said.ts`), told of each that a call posts. */
+  readonly said: {
+    readonly posted: (thread: WorkThreadId, entry: WorkThreadEntry, connectionId: string) => void;
+    readonly holds: (thread: WorkThreadId, entry: WorkThreadEntry) => Promise<boolean>;
+  };
+  /** The user's own words under what a chat wrote in a thread. */
+  readonly quotes: Pick<Quotes, "keep" | "of">;
   /** The disk a folder is on; the computer's own when not given (tests). */
   readonly disk?: (folder: string) => Promise<Disk>;
   readonly github: AskGithub;
@@ -129,6 +139,8 @@ export interface HandedJob {
   readonly by: WorkThreadAuthor;
   /** The chat as a sentence names it. */
   readonly from: string;
+  /** The user's own words it quotes, which the app looked up. */
+  readonly quotes?: Found | null;
   /** The tool call: the same one asked again gives the job it gave. */
   readonly call?: string;
 }
@@ -180,7 +192,7 @@ const notThere = (message: string): AppFailure =>
  * folder, and the apps read and change them through `A0.agents`.
  */
 export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
-  const { store, threads, chats, logger } = context;
+  const { store, threads, chats, said, logger } = context;
   const now = context.now ?? Date.now;
   const changed = streamKey(AgentsPort.name, "changed");
   const tellApps = (agent: AgentId | null): void => {
@@ -220,6 +232,24 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     }
   };
 
+  /** What entries add to a job whose chat has not started, each under whose it is. */
+  const addedIn = async (
+    thread: WorkThreadId,
+    entries: readonly WorkThreadEntry[],
+  ): Promise<string[]> => {
+    const quotes = await context.quotes.of(thread);
+    const added = await Promise.all(
+      entries.map(async (entry) =>
+        addedTo(
+          entry,
+          !isPersonsMessage(entry) || (await said.holds(thread, entry)),
+          quotes[entry.id] ?? [],
+        ),
+      ),
+    );
+    return added.filter((each) => each !== null);
+  };
+
   const startIn = async (
     agent: Agent,
     job: KeptJob,
@@ -229,9 +259,16 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     const before = threads.read(thread);
     if (before === null) throw new Error("Its thread is gone.");
     if (before.summary.owner !== null) return before.summary.owner;
-    const added = before.entries.flatMap(addedTo);
-    const notes = await store.notesOf(agent.id).lines();
-    const words = jobWords(agent, job, thread, added, notes, copy);
+    const [first, ...later] = before.entries;
+    const quotes = await context.quotes.of(thread);
+    const words = jobWords(agent, job, {
+      thread,
+      theirs: first === undefined || job.why.kind !== "person" || (await said.holds(thread, first)),
+      quotes: quotes[first?.id ?? ""] ?? [],
+      added: await addedIn(thread, later),
+      notes: await store.notesOf(agent.id).lines(),
+      copy,
+    });
     const source = job.why.kind === "person" ? "thread" : JOB_NOTICE_SOURCE;
     const delivery = await chats.start(
       FolderPath.parse(store.homeOf(agent.id)),
@@ -257,8 +294,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       if (entry === undefined) break;
       its ||= entry.type === "owner";
       if (!isPersonsMessage(entry)) {
-        for (const said of its ? [] : addedTo(entry))
-          await chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, `In thread ${thread}. ${said}`));
+        for (const added of its ? [] : await addedIn(thread, [entry]))
+          await chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, `In thread ${thread}. ${added}`));
         continue;
       }
       const pictures = await Promise.all(
@@ -266,7 +303,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           store.pictureFor(agent.id, threads.imagePath(thread, name)),
         ),
       );
-      const notice = messageNotice(summary, entry.text, pictures);
+      const theirs = await said.holds(thread, entry);
+      const notice = messageNotice(summary, entry.text, pictures, theirs);
       await chats.tell(chat, withAppNotice("thread", notice));
     }
     void Promise.all([
@@ -357,10 +395,13 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           memory: chat === null ? null : chats.socketsOf(chat),
         })),
       ),
-    openThread: async (agent, job, images) => {
+    openThread: async (agent, job, images, over) => {
       const by = job.why.kind === "person" ? PERSON : APP;
-      const opening = { title: job.title, kind: "task", text: job.text, owner: null } as const;
+      const text = paragraphs(job.standing, job.text);
+      const opening = { title: job.title, kind: "task", text, owner: null } as const;
       const opened = await threads.open(opening, by, images, `agent-job:${job.id}`);
+      const first = threads.read(opened.id)?.entries[0];
+      if (over !== undefined && first !== undefined) said.posted(opened.id, first, over);
       await tag(opened, agent);
       return opened.id;
     },
@@ -436,7 +477,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       await give(agent, {
         why: { kind: "time", wake: wake.id, from: when },
         title: titleOf(wake.text, `${agent.name}, ${when}`),
-        text: wake.text,
+        text: "",
+        standing: wake.text,
         once: `time:${wake.id}:${at}`,
       });
     },
@@ -451,13 +493,13 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     save: (kept) => writeKept(issuesFile, kept),
     opened: async (agent, wake, issue) => {
       const name = `${wake.repo}#${issue.number}`;
-      const said = `${issue.title}\n\n${issue.body ?? ""}`;
+      const says = `${issue.title}\n\n${issue.body ?? ""}`;
       const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
-      const quote = quoted(`Issue ${name} (${issue.html_url})`, said, room);
       await give(agent, {
         why: { kind: "issue", wake: wake.id, from: name },
         title: titleOf(issue.title, name),
-        text: [wake.text, quote].filter((each) => each !== "").join("\n\n"),
+        text: quoted(`Issue ${name} (${issue.html_url})`, says, room),
+        standing: wake.text,
         once: `issue:${name}`,
       });
     },
@@ -545,7 +587,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       await store.remove(id);
       return null;
     },
-    give: (args: unknown): Promise<AgentJob> =>
+    give: (args: unknown, { connectionId }: PortHandlerContext): Promise<AgentJob> =>
       refusedAsArgs(async () => {
         const { id, text, images, call } = args as {
           id: string;
@@ -558,6 +600,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           why: { kind: "person", wake: null, from: null },
           title: titleOf(text, agent.name),
           text,
+          over: connectionId,
           once: `call:${call}`,
           ...(images === undefined ? {} : { images }),
         });
@@ -617,11 +660,11 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
             `"${from}" does not wake ${agent.name}: ${wake === undefined ? "add it" : "turn it on"} under "Wakes it" on its page.`,
           );
         const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
-        const words = [wake.text, quoted(`From ${from}`, text, room)].filter((each) => each !== "");
         const job = await give(agent, {
           why: { kind: "program", wake: wake.id, from },
           title: titleOf(text, agent.name),
-          text: words.join("\n\n"),
+          text: quoted(`From ${from}`, text, room),
+          standing: wake.text,
         });
         return { job };
       }),
@@ -631,17 +674,23 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         const wake = takesFromChats(agent);
         if (wake === undefined)
           throw new AgentRefused(`${agent.name} takes no jobs from other chats.`);
+        const theirs = given.quotes ?? null;
         const opened = await threads.open(
           { title: given.title, kind: given.kind, text: given.text, owner: null },
           given.by,
           [],
           given.call,
+          theirs !== null,
         );
+        const first = threads.read(opened.id)?.entries[0];
+        if (theirs !== null && first !== undefined)
+          await context.quotes.keep(opened.id, first.id, theirs);
         await tag(opened, agent, given.tags);
         return give(agent, {
           why: { kind: "chat", wake: wake.id, from: given.from.slice(0, 300) },
           title: opened.title,
-          text: wake.text === "" ? given.text : `${wake.text}\n\n${given.text}`,
+          text: given.text,
+          standing: wake.text,
           thread: opened.id,
           once: `thread:${opened.id}`,
         });
