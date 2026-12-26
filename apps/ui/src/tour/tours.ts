@@ -5550,14 +5550,14 @@ const SCAN_A_CODE_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2026-12-27-scan-a-code",
-    when: "2026-12-26T14:50:00Z",
+    when: "2026-12-26T18:56:00Z",
     summary:
       "Pair a new device by scanning a code, with nothing to type: Settings → App → Devices → Pair a new device. The screen that shows the code then asks you to allow the device. A device that asks without a code also says where it asks from.",
     tours: [SCAN_A_CODE_TOUR],
   },
   {
     id: "2026-12-26-agents",
-    when: "2026-12-25T22:15:00Z",
+    when: "2026-12-26T18:55:00Z",
     summary:
       "Agents: helpers that stay, at the top of the chat list. Each has a page where you give it jobs and choose what wakes it, what it may use and what it may cost. The list is Agents, Pinned and Chats now; a chat that waits for you or runs stands first in its part.",
     tours: [AGENTS_TOUR],
