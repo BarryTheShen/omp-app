@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import type { WorkThreadQuestionType } from "@omp-app/contracts";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { aheadAt } from "../panels/workbench/questionClocks";
 import { QUESTION_TYPES, setQuestionType } from "../panels/workbench/questionTypes";
 import type { ThreadItem } from "../panels/workbench/round";
 import { TypeMark } from "../panels/workbench/TypeMark";
@@ -118,6 +119,7 @@ function Group({
                 </span>
                 <span className="line-clamp-1 text-xs text-t3">
                   {[
+                    ...(item.clock === null ? [] : [`goes ahead ${aheadAt(item.clock, now)}`]),
                     sinceText(askedAt, now),
                     ...(chatTitle === null ? [] : [chatTitle]),
                     title,
