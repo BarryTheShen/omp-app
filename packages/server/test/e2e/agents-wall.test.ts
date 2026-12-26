@@ -3,7 +3,7 @@
  * what its page names, on the disk and on the network, and what they asked for in vain is said in the job's thread.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Agent } from "@omp-app/contracts";
 import { whyNoWall } from "../../src/agents/wall/check";
@@ -18,6 +18,12 @@ afterEach(async () => {
   await Promise.all(pages.splice(0).map((page) => page.stop(true)));
 }, 90_000);
 
+/** Git as the person runs it: what it prints. */
+const git = (folder: string, ...args: readonly string[]): string =>
+  Bun.spawnSync(["git", "-C", folder, ...args])
+    .stdout.toString()
+    .trim();
+
 /** A server with an agent at work, a person's home around it, and a page only their own computer has. */
 async function rig(can: (home: string, page: string) => Partial<Agent["can"]>) {
   const made = await setup("60000", { FAKE_OPENAI_ENABLE_RULES: "1" });
@@ -31,23 +37,25 @@ async function rig(can: (home: string, page: string) => Partial<Agent["can"]>) {
     [join(home, "notes/a.txt")]: "a note",
     [join(home, "copy/test.sh")]: "test -f a.ts && echo the tests pass",
     [join(home, "copy/a.ts")]: "one\n",
+    [join(home, "project/a.ts")]: "one\n",
     [join(home, ".gitconfig")]:
       "[user]\n\tname = Kim\n\temail = kim@example.org\n[alias]\n\tmine = status\n",
     [join(agentDir, "sessions/-work/2026-12-26T08-00-00-000Z_another.jsonl")]: "my chat",
   };
   for (const [path, text] of Object.entries(files)) await Bun.write(path, text);
-  // A repository of theirs, with a commit.
-  await Bun.write(join(home, "app/a.ts"), "one\n");
-  const theirs = "git init -q . && git add . && git commit -q -m First";
-  const git = Bun.spawnSync(["sh", "-c", theirs], { cwd: join(home, "app"), env });
-  expect(git.stderr.toString()).toBe("");
+  const project = join(home, "project");
+  git(project, "init", "-q");
+  git(project, "config", "user.name", "Kim");
+  git(project, "config", "user.email", "kim@work.example");
+  git(project, "add", ".");
+  git(project, "commit", "-q", "-m", "One");
   const running = await made.start();
   const app = on(running);
   const agent = { ...scout, can: { ...scout.can, ...can(home, `127.0.0.1:${page.port}`) } };
   await app.agents.save({ agent, revision: null });
   await app.agents.give({ id: "scout", text: "Look around", call: "c1" });
   const job = await app.job("Look around", (each) => each.chat !== null);
-  const own = join(agentDir, "app/agents/scout");
+  const own = join(made.appDataDir, "agents/scout");
   /** What a script prints as the agent's own command runs it. */
   const run = async (lines: readonly string[]): Promise<string> => {
     const before = (await results(agentDir, job.chat)).length;
@@ -112,7 +120,7 @@ describe("an agent behind its wall", () => {
       const { home, page, run, job, entries } = await rig((mine, host) => ({
         tools: ["bash", "read"],
         reads: [join(mine, "notes")],
-        writes: [join(mine, "copy"), join(mine, "app")],
+        writes: [join(mine, "copy"), join(mine, "project")],
         hosts: [host],
       }));
       const said = await run([
@@ -127,7 +135,7 @@ describe("an agent behind its wall", () => {
         "echo two >> a.ts",
         "sh test.sh",
         `echo x >> ${home}/notes/a.txt`,
-        `cd ${home}/app && echo two >> a.ts && git log --format='theirs: %s' && git status --short`,
+        `cd ${home}/project && echo two >> a.ts && git log --format='theirs: %s' && git status --short`,
         "git commit -q -a -m Second",
       ]);
       expect(said).toContain("a note\nmy notes\n");
@@ -140,11 +148,49 @@ describe("an agent behind its wall", () => {
       expect(await readFile(join(home, "copy/a.ts"), "utf8")).toBe("one\ntwo\n");
       expect(await readFile(join(home, "notes/a.txt"), "utf8")).toBe("a note");
       // In a repository of theirs it changes files, and commits nothing.
-      expect(said).toContain("theirs: First\n M a.ts\n");
-      expect(said).toContain("app/.git/index.lock': Read-only file system");
+      expect(said).toContain("theirs: One\n M a.ts\n");
+      expect(said).toContain("project/.git/index.lock': Read-only file system");
       expect(JSON.stringify(await entries((job as BegunJob).thread))).not.toContain(
         "tried to reach",
       );
+    },
+    180_000,
+  );
+
+  realTest(
+    "works in a copy of the person's repository, and what it commits comes back as a branch of theirs",
+    async () => {
+      const { home, own, run, job, posted, say } = await rig((mine) => ({
+        tools: ["bash"],
+        repo: join(mine, "project"),
+      }));
+      const project = join(home, "project");
+      await writeFile(join(project, "a.ts"), "mine\n");
+      const said = await run([
+        "exec 2>&1",
+        `ls ${project}`,
+        `cd ${own}/work/look-around-* && cat a.ts && ls ${own}`,
+        "echo two > a.ts && git commit -q -a -m Two && echo three > b.ts",
+        "git log -1 --format='%an, %ae: %s'",
+        "git push",
+      ]);
+      expect(said).toContain("No such file or directory");
+      expect(said).toContain("one\nhome\nmade\nwork\nKim, kim@work.example: Two");
+      expect(said).toContain("No configured push destination");
+      await say(job.thread, tool("thread_state", { id: job.thread, state: "closed" }));
+      const told = await posted(job.thread, "2 commits are on the branch");
+      const branch = /`(agents\/scout\/look-around-\w{4})` of project/.exec(
+        told?.type === "update" ? told.text : "",
+      )?.[1];
+      expect(git(project, "log", "--format=%an, %ae: %s", branch ?? "none")).toBe(
+        [
+          "Kim, kim@work.example: Not committed by the job",
+          "Kim, kim@work.example: Two",
+          "Kim, kim@work.example: One",
+        ].join("\n"),
+      );
+      expect(git(project, "log", "--format=%s", "HEAD")).toBe("One");
+      expect(await readFile(join(project, "a.ts"), "utf8")).toBe("mine\n");
     },
     180_000,
   );

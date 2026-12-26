@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { AGENTS_AT_WORK, AGENTS_AT_WORK_MAX, Agent, AgentId } from "@omp-app/contracts";
 import { z } from "zod";
 import { readKept, writeFileAtomic, writeKept } from "../modules/A1/fs";
+import { repositoryAt } from "./copies";
 import { madeFiles } from "./home";
 import { isZone } from "./next-wake";
 import { NotesPage } from "./notes";
@@ -11,7 +12,11 @@ import { waysPast } from "./wall/places";
 import { SpentBook } from "./wall/purse";
 import { SEARCH_HOSTS, type WallSpec } from "./wall/spec";
 
-const Kept = z.object({ revision: z.int().nonnegative(), agent: Agent });
+const Kept = z.object({
+  revision: z.int().nonnegative(),
+  // One saved before there were copies of a repository has none.
+  agent: Agent.transform((agent): Agent => ({ ...agent, can: { repo: null, ...agent.can } })),
+});
 type Kept = z.infer<typeof Kept>;
 const Settings = z.object({ atWork: z.int().min(1).max(AGENTS_AT_WORK_MAX) });
 
@@ -167,6 +172,7 @@ export class AgentStore {
       definition: join(own, DEFINITION),
       spent: join(own, SPENT),
       folder: this.homeOf(id),
+      work: join(own, "work"),
       ownHome: join(own, "user"),
       ownOmp: this.ompOf(id),
       made: this.madeOf(id),
@@ -208,9 +214,11 @@ export class AgentStore {
   }
 
   /** Makes an agent (`revision` null) or changes it; the same save sent again changes nothing. */
-  save(given: Agent, revision: number | null): Promise<Agent> {
+  save(asked: Agent, revision: number | null): Promise<Agent> {
     return this.#change(async () => {
-      const before = this.#agents.get(given.id);
+      const before = this.#agents.get(asked.id);
+      const repo = await this.#repoOf(asked, before?.agent);
+      const given: Agent = { ...asked, can: { ...asked.can, repo } };
       if (before !== undefined && sameAgent(before.agent, given)) return before.agent;
       if (revision === null && before !== undefined)
         throw new AgentRefused(`There is an agent "${before.agent.name}" with this id already.`);
@@ -243,6 +251,16 @@ export class AgentStore {
       this.#tell(agent.id);
       return agent;
     });
+  }
+
+  /** The repository each of its jobs gets a copy of, by its root; an app from before those copies says nothing of it. */
+  async #repoOf({ can }: Agent, before: Agent | undefined): Promise<string | null> {
+    const had = before?.can.repo ?? null;
+    if (can.repo === undefined) return had;
+    if (can.repo === null || can.repo === had) return can.repo;
+    if (`${can.repo}/`.startsWith(`${this.folder}/`))
+      throw new AgentRefused("That is an agent's own folder: choose a repository of yours.");
+    return repositoryAt(can.repo);
   }
 
   /** Takes an agent away; its folder is put aside whole. False when there is none. */

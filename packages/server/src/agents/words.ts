@@ -1,4 +1,6 @@
+import { basename } from "node:path";
 import type { Agent, AgentJob, AgentNote, WorkThreadEntry, WorkThreadId } from "@omp-app/contracts";
+import type { WorkCopy } from "./copies";
 
 /** The source of the notice that gives a chat its job, when it is not the person's own words that do. */
 export const JOB_NOTICE_SOURCE = "job";
@@ -121,9 +123,13 @@ export function addedTo(entry: WorkThreadEntry): string[] {
   return [`${chat} added in the thread:\n\n${entry.text}`];
 }
 
+/** What a job is told of its own copy of the person's repository. */
+const copyWords = ({ path, repo, branch, base }: WorkCopy): string =>
+  `For this job you have a work copy of the user's repository ${basename(repo)}, at its last commit (${base.slice(0, 9)}): \`${path}\`, on the branch \`${branch}\`. Work there, once you read what the repository says to agents (AGENTS.md, CLAUDE.md). Commit there what should stay: when the thread closes, the app takes what is checked out into the user's repository as that branch, so do not push. The copy goes away after the job; a file only for the user to look at goes into your own folder.`;
+
 /**
- * The first words of a job's chat: the job, what was added in its thread since (`addedTo`), what earlier jobs left, and
- * where its words go.
+ * The first words of a job's chat: the job, what was added in its thread since (`addedTo`), its copy of a repository, what
+ * earlier jobs left, and where its words go.
  */
 export function jobWords(
   agent: Agent,
@@ -131,11 +137,13 @@ export function jobWords(
   thread: WorkThreadId,
   added: readonly string[],
   notes: readonly AgentNote[],
+  copy: WorkCopy | null,
 ): string {
   return [
     `A job for you, ${agent.name}, from ${giver(job.why)}: "${job.title}". Its Workbench thread is ${thread}.`,
     ...(job.text === "" ? [] : ["", job.text]),
     ...added.flatMap((said) => ["", said]),
+    ...(copy === null ? [] : ["", copyWords(copy)]),
     ...(notes.length === 0
       ? []
       : [

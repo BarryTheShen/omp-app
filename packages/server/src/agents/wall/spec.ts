@@ -10,6 +10,8 @@ export const WallSpec = z.object({
   home: z.string(),
   /** omp's folder of the person's, with the login and every chat: likewise. */
   agentDir: z.string(),
+  /** Where its jobs' copies of a repository lie; a wall built by a server from before has none. */
+  work: z.string().optional(),
   /** Where the agent's chats work, the home folder it keeps from job to job, and what its omp keeps. */
   folder: z.string(),
   ownHome: z.string(),

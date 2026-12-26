@@ -71,8 +71,8 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   await writeFileAtomic(file, JSON.stringify({ ...spec, pid: process.pid }));
   const { run, made } = spec;
   const sessions = sessionDirForCwd(spec.folder, join(spec.agentDir, "sessions"));
-  for (const folder of [spec.ownHome, spec.ownOmp, sessions, run])
-    await mkdir(folder, { recursive: true, mode: 0o700 });
+  for (const folder of [spec.ownHome, spec.ownOmp, sessions, run, spec.work])
+    if (folder !== undefined) await mkdir(folder, { recursive: true, mode: 0o700 });
 
   // The settings' folder is the app's own: what an agent writes into its folder is read behind the wall alone.
   const settings = await Settings.init({ cwd: made });
