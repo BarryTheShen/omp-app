@@ -103,7 +103,7 @@ jobs:
         env:
           # That release's specs that go wrong by themselves with this server and are mended since: taken as they are
           # here. Empty again after a release.
-          MENDED: apps/web/e2e/v2-signed-out.spec.ts
+          MENDED: ""
         run: |
           set -euo pipefail
           before=$(git describe --tags --match 'v*' --abbrev=0)
