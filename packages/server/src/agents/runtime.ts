@@ -267,7 +267,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     heldBack: context.heldBack,
     noRoom: () => room.short(),
     tooMuch: (working) =>
-      room.tooMuch(working.map(({ id, agent }) => ({ id, folder: store.homeOf(agent) }))),
+      room.tooMuch(working.map(({ id, agent }) => ({ id, folder: store.folderOf(agent) }))),
     openThread: async (agent, job, images) => {
       const by = job.why.kind === "person" ? PERSON : APP;
       const opening = { title: job.title, kind: "task", text: job.text, owner: null } as const;

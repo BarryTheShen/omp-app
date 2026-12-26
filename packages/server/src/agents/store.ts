@@ -105,6 +105,11 @@ export class AgentStore {
     return this.list().find((agent) => agent.id === plain || agent.name.toLowerCase() === plain);
   }
 
+  /** All that is an agent's: its definition, what its chats write, and what the app keeps for them. */
+  folderOf(id: AgentId): string {
+    return join(this.folder, id);
+  }
+
   /** The folder its chats start in. */
   homeOf(id: AgentId): string {
     return join(this.folder, id, "home");
@@ -152,7 +157,7 @@ export class AgentStore {
     { id, can }: Agent,
     person: { readonly home: string; readonly agentDir: string },
   ): WallSpec {
-    const own = join(this.folder, id);
+    const own = this.folderOf(id);
     return {
       ...person,
       definition: join(own, DEFINITION),
