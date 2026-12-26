@@ -9,8 +9,13 @@ import {
   PairingClaimed,
   PairingCodeEntered,
   PairingMachine,
+  PairingScanned,
+  readScanLink,
+  SCANNER_BYTES,
+  type ScanLink,
 } from "@omp-app/contracts";
 import type { PageFrame } from "./framed-by";
+import { type Answer, type ScanAnswer, sendScan } from "./scan";
 
 /** What a contracts schema offers that this file uses: a checked parse. */
 interface Checks<T> {
@@ -18,11 +23,6 @@ interface Checks<T> {
     value: unknown,
   ): { readonly success: true; readonly data: T } | { readonly success: false };
 }
-
-/** A route's answer, or why there is none: the server's own words when it gave them. */
-export type Answer<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly message: string };
 
 async function post<T>(
   path: string,
@@ -65,17 +65,42 @@ export function askToPair(
   return post(PAIRING_PATHS.ask, { name, kind, ...frame }, PairingAsked);
 }
 
-/** Whether the request was answered; when it was allowed, the key comes as a cookie, and to the page when `keep`. */
+/**
+ * Whether the request was answered; when it was allowed, the key comes as a cookie, and to the page when `keep`. After a
+ * scan `scanner` holds the bytes the page made for it.
+ */
 export function claimPairing(
   requestId: string,
   keep: "host" | null = null,
+  scanner?: string,
 ): Promise<Answer<PairingClaimed>> {
   return post(
     PAIRING_PATHS.claim,
-    { requestId, ...(keep === null ? {} : { keep }) },
+    {
+      requestId,
+      ...(keep === null ? {} : { keep }),
+      ...(scanner === undefined ? {} : { scanner }),
+    },
     PairingClaimed,
   );
 }
+
+const OWN_BYTES = crypto.getRandomValues(new Uint8Array(SCANNER_BYTES));
+
+/** Asks the screen whose code this page was opened with to allow this device. */
+export const askWithScan = (
+  link: ScanLink,
+  name: string,
+  kind: DeviceKind,
+): Promise<Answer<ScanAnswer>> =>
+  sendScan(link, {
+    name,
+    kind,
+    own: OWN_BYTES,
+    sha256: async (bytes) =>
+      new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)),
+    post: (body) => post(PAIRING_PATHS.scan, body, PairingScanned),
+  });
 
 const ENTRY_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
   byte.toString(16).padStart(2, "0"),
@@ -119,14 +144,26 @@ export function codeFromAddress(hash: string): string | null {
 export function takePairingCode(): string | null {
   if (window.parent !== window) return null;
   const code = codeFromAddress(window.location.hash);
-  if (code === null) return null;
+  if (code !== null) dropFromAddress("pair");
+  return code;
+}
+
+/** Takes a code to scan that another screen shows (`/#scan=…`) out of the address, as `takePairingCode` does. */
+export function takeScan(): ScanLink | null {
+  if (window.parent !== window) return null;
+  const { origin, hash } = window.location;
+  if (new URLSearchParams(hash.slice(1)).get("scan") === null) return null;
+  dropFromAddress("scan");
+  return readScanLink(`${origin}/${hash}`);
+}
+
+function dropFromAddress(name: string): void {
   const params = new URLSearchParams(window.location.hash.slice(1));
-  params.delete("pair");
+  params.delete(name);
   const rest = params.toString();
   window.history.replaceState(
     null,
     "",
     `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
   );
-  return code;
 }

@@ -8,7 +8,7 @@ import {
 } from "@omp-app/contracts";
 import type { Locator, Page } from "@playwright/test";
 import { expectInNotices } from "./notices";
-import { expect, realTest } from "./real-omp";
+import { codeToType, expect, realTest } from "./real-omp";
 
 /**
  * Agent access (#20) on the real server: a computer enrolls with a one-time code from Settings → Devices and opens its
@@ -41,15 +41,7 @@ interface Computer {
 }
 
 async function enrollComputer(page: Page, alias: string): Promise<Computer> {
-  // The one-time code, as a person reads it in Settings → Devices.
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const devices = page.getByRole("region", { name: "Devices" });
-  await devices.getByRole("button", { name: "Pair a new device" }).click();
-  const shown = devices
-    .getByRole("region", { name: "One-time code" })
-    .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-  await expect(shown).toBeVisible();
-  const code = (await shown.textContent()) ?? "";
+  const code = await codeToType(page);
   await page.keyboard.press("Escape");
 
   const identity = generateKeyPairSync("ed25519");

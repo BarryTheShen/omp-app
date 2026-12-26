@@ -11,6 +11,7 @@
       "url": "https://updates.invalid/app-updates/manifest",
       "checkAutomatically": "NEVER",
       "fallbackToCacheTimeout": 0,
+      "excludeFromBackup": true,
       "codeSigningCertificate": "./certs/certificate.pem",
       "codeSigningMetadata": {
         "keyid": "main",
@@ -24,9 +25,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#14171c",
-    "platforms": [
-      "ios"
-    ],
+    "platforms": ["ios"],
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -40,9 +39,7 @@
         "PHPhotoLibraryPreventAutomaticLimitedAccessAlert": true
       },
       "entitlements": {
-        "com.apple.security.application-groups": [
-          "group.app.ompapp.native"
-        ]
+        "com.apple.security.application-groups": ["group.app.ompapp.native"]
       }
     },
     "plugins": [
@@ -51,7 +48,14 @@
         "expo-image-picker",
         {
           "photosPermission": "omp shows your photos in its own picker, so you attach one with a tap.",
-          "cameraPermission": "omp attaches the photos you take to your message.",
+          "cameraPermission": "omp attaches the photos you take to your message, and scans the code that pairs this device with your server.",
+          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "omp attaches the photos you take to your message, and scans the code that pairs this device with your server.",
           "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
         }
       ],

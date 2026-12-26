@@ -4,6 +4,8 @@ import {
   type DeviceOverview,
   DevicesPort,
   type PairingCode,
+  type ShownCode,
+  type ShownCodeState,
   type StreamKey,
   streamKey,
 } from "@omp-app/contracts";
@@ -64,10 +66,30 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
         if (!desk.allow(requestId)) throw notFound("That request has ended.");
         return overview(call);
       },
+      askedFrom: () => ({ requests: desk.askedFrom() }),
       deny: (args: unknown, call: PortHandlerContext) => {
         const { requestId } = args as { requestId: string };
         if (!desk.deny(requestId)) throw notFound("That request has ended.");
         return overview(call);
+      },
+      showCode: async (): Promise<ShownCode> => {
+        const made = await context.pairing.shown.show(context.address());
+        context.logger?.info("device.code_shown");
+        return made;
+      },
+      shownCode: (args: unknown): ShownCodeState =>
+        context.pairing.shown.state((args as { id: string }).id),
+      answerCode: (args: unknown): ShownCodeState => {
+        const { id, requestId, allow } = args as {
+          id: string;
+          requestId: string;
+          allow: boolean;
+        };
+        return context.pairing.shown.answer(id, requestId, allow);
+      },
+      hideCode: (args: unknown) => {
+        context.pairing.shown.hide((args as { id: string }).id);
+        return {};
       },
       newCode: (): PairingCode => {
         const made = desk.newCode();

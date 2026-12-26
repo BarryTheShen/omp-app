@@ -132,7 +132,7 @@ A page of plain HTML that shows the panel, keeps its key in the page's own stora
 </script>
 ```
 
-The first time, the panel asks to pair; allow it, or make a one-time code in **Settings → App → Devices** and type it in the panel. Each load after that, the panel opens signed in. The end-to-end test `apps/web/e2e/v2-embed-hosts.spec.ts` runs this page against the real app.
+The first time, the panel asks to pair; allow it, or make a one-time code in **Settings → App → Devices** (**Pair a new device**, then **Type a code instead**) and type it in the panel. Each load after that, the panel opens signed in. The end-to-end test `apps/web/e2e/v2-embed-hosts.spec.ts` runs this page against the real app.
 
 ## Hosts in this repository
 

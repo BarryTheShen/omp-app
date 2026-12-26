@@ -1,5 +1,11 @@
 import { type AppClient, createAppClient } from "@omp-app/client";
-import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
+import {
+  LAUNCH_TICKET_PATH,
+  type LaunchTicket,
+  LaunchTicketUsed,
+  LIGHT_WANTS,
+  PING_PATH,
+} from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";
 import { watchSmoothness } from "./perf/smoothness";
 import { keepServerCan, keptServerCan } from "./serverCan";
@@ -10,26 +16,57 @@ const RUNNING = import.meta.url.split("/").pop()?.split("?")[0] ?? "";
 /** Where the tab keeps the launch token. */
 const TOKEN_KEY = "omp-app.websocket-token";
 
+/** What the address's fragment holds under a name (`#name=…`); the address then loses it. Null when it holds none. */
+function takeFromAddress(name: string): string | null {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const value = params.get(name);
+  if (value === null || value.length === 0) return null;
+  params.delete(name);
+  const rest = params.toString();
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
+  );
+  return value;
+}
+
+function keepToken(token: string): void {
+  try {
+    window.sessionStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // Storage may be off; the token still works for this page.
+  }
+}
+
+/**
+ * The launch token for the ticket in the address (`#ticket=…`), which `omp-app` starts the browser with in the token's
+ * place; null for one that was used before or is older than a minute. Undefined when the address holds none.
+ */
+export function tokenForTicket(): Promise<string | null> | undefined {
+  const ticket = takeFromAddress("ticket");
+  if (ticket === null) return undefined;
+  return fetch(LAUNCH_TICKET_PATH, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ticket } satisfies LaunchTicket),
+  }).then(async (answer) => {
+    if (answer.status === 410) return null;
+    if (!answer.ok) throw new Error(`it answered ${answer.status} to its link`);
+    const { token } = LaunchTicketUsed.parse(await answer.json());
+    keepToken(token);
+    return token;
+  });
+}
+
 /**
  * The launch token: from the address (`#token=…`), which then loses it, or the one this tab kept. Null when the app was
  * opened without its link, as every device but this computer's is: it signs in with its paired key's cookie.
  */
 export function readToken(): string | null {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const fromAddress = params.get("token");
-  if (fromAddress !== null && fromAddress.length > 0) {
-    try {
-      window.sessionStorage.setItem(TOKEN_KEY, fromAddress);
-    } catch {
-      // Storage may be off; the token still works for this page.
-    }
-    params.delete("token");
-    const rest = params.toString();
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
-    );
+  const fromAddress = takeFromAddress("token");
+  if (fromAddress !== null) {
+    keepToken(fromAddress);
     return fromAddress;
   }
   try {

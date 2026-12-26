@@ -1,0 +1,22 @@
+# Two devices ask to pair at once: both stand in the one prompt with their digits and where they come from. Allow answers
+# the one it stands at, and the other stays until it is denied.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "2 devices want to pair"
+    timeout: 20000
+- assertVisible: "${ONE}"
+- assertVisible: "${TWO}"
+- assertVisible: "Check one .* asks to pair\\. The server sees it come from its own computer.*"
+- takeScreenshot: ask-two
+- tapOn: "Allow Check one"
+- extendedWaitUntil:
+    visible: "A device wants to pair"
+    timeout: 20000
+- assertVisible: "${TWO}"
+- assertNotVisible: "${ONE}"
+- takeScreenshot: ask-two-left
+- tapOn: "Deny"
+- extendedWaitUntil:
+    notVisible: "A device wants to pair"
+    timeout: 20000

@@ -71,12 +71,13 @@ describe("pairing by a paired device's answer", () => {
       expect(asks(`d${n}`, "1.1.1.1")).not.toBe("busy");
     expect(asks("one more", "1.1.1.1")).toBe("busy");
     expect(asks("the owner's phone", "2.2.2.2")).toMatchObject({ code: expect.any(String) });
-    // Turned down, what else it asked goes with it, and it may ask once more; after the second time it waits.
-    expect(desk.deny(desk.waiting()[0]?.id ?? "")).toBe(true);
-    expect(desk.waiting().map(({ name }) => name)).toEqual(["the owner's phone"]);
-    expect(asks("again", "1.1.1.1")).toMatchObject({ code: expect.any(String) });
-    expect(desk.deny(desk.waiting().find(({ name }) => name === "again")?.id ?? "")).toBe(true);
-    expect(asks("and again", "1.1.1.1")).toBe("denied");
+    // A Deny answers the one it stands at; an address turned down as often as it may be has nothing left waiting.
+    const names = () => desk.waiting().map(({ name }) => name);
+    desk.deny(desk.waiting()[0]?.id ?? "");
+    expect(names()).toEqual(["d1", "d2", "the owner's phone"]);
+    desk.deny(desk.waiting()[0]?.id ?? "");
+    expect(names()).toEqual(["the owner's phone"]);
+    expect(asks("again", "1.1.1.1")).toBe("denied");
     desk.dispose();
   });
 

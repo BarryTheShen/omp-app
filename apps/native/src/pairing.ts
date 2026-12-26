@@ -9,12 +9,11 @@ import {
   PairingAsked,
   PairingClaimed,
   PairingCodeEntered,
+  PairingScanned,
+  type ScanLink,
+  type Sha256,
 } from "@omp-app/contracts";
-
-/** A route's answer, or why there is none: the server's own words when it gave them. */
-export type Answer<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly message: string };
+import { type Answer, type ScanAnswer, sendScan } from "../../ui/src/pairing/scan";
 
 interface Checks<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };
@@ -82,9 +81,34 @@ export function askToPair(origin: string, name: string): Promise<Answer<PairingA
   return post(origin, PAIRING_PATHS.ask, { name, kind: KIND }, PairingAsked);
 }
 
-/** Whether the request was answered; when it was allowed, the answer holds the key. */
-export function claimPairing(origin: string, requestId: string): Promise<Answer<PairingClaimed>> {
-  return post(origin, PAIRING_PATHS.claim, { requestId, keep: "host" }, PairingClaimed);
+/** Asks the screen whose code was scanned to allow this one; `own` are this launch's random bytes. */
+export function askWithScan(
+  link: ScanLink,
+  name: string,
+  own: Uint8Array,
+  sha256: Sha256,
+): Promise<Answer<ScanAnswer>> {
+  return sendScan(link, {
+    name,
+    kind: KIND,
+    own,
+    sha256,
+    post: (body) => post(link.origin, PAIRING_PATHS.scan, body, PairingScanned),
+  });
+}
+
+/** Whether the request was answered; when it was allowed, the answer holds the key. After a scan, `scanner` collects it. */
+export function claimPairing(
+  origin: string,
+  requestId: string,
+  scanner?: string,
+): Promise<Answer<PairingClaimed>> {
+  return post(
+    origin,
+    PAIRING_PATHS.claim,
+    { requestId, keep: "host", ...(scanner === undefined ? {} : { scanner }) },
+    PairingClaimed,
+  );
 }
 
 /** Pairs with a one-time code (`omp-app pair`, or Settings → Devices); when it is right, the answer holds the key. */

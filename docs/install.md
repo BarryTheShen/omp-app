@@ -85,7 +85,7 @@ omp app <version>
 Press Ctrl+C or close this window to quit.
 ```
 
-If no browser opens by itself, the command says so: open the address it printed. The secret after `#token=` signs your browser in. The page keeps it for its tab and takes it out of the address bar. Ctrl+C, or closing the terminal, stops the server, and the chats it was running stop with it.
+If no browser opens by itself, the command says so: open the address it printed. The secret after `#token=` signs your browser in. The page keeps it for its tab and takes it out of the address bar. A browser the command opens gets a ticket instead (`#ticket=`), which works once and for a minute, as other accounts on the computer can read what a program is started with. Ctrl+C, or closing the terminal, stops the server, and the chats it was running stop with it.
 
 The link opens the app on this computer only, and it stays the same when the app restarts or the computer reboots. The app keeps the token in a file that only your account can read, `~/.local/state/omp-app/launch-token` (under `$XDG_STATE_HOME/omp-app` instead when that variable is set to an absolute path). Every other device pairs once instead; see [Other devices](devices.md).
 

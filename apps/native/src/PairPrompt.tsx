@@ -1,12 +1,13 @@
 /**
- * A device asking to pair, wherever the app is, as the web's prompt (`RequestPrompt`): its name and the 6 digits it
- * shows, to allow or deny. Not now puts it away (the request waits in Settings → App → Devices); it closes by itself
- * when the request is answered elsewhere or ends.
+ * A device asking to pair, wherever the app is, as the web's prompt (`RequestPrompt`): its name, where it asks from and
+ * the 6 digits it shows, to allow or deny; all that wait stand side by side. Not now puts it away (the requests wait in
+ * Settings → App → Devices); it closes by itself when they are answered elsewhere or end.
  */
 import type { AppClient } from "@omp-app/client";
-import { DevicesPort } from "@omp-app/contracts";
+import { DevicesPort, type PairingRequest } from "@omp-app/contracts";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { askTitle, SEVERAL_ASK, useAskedFrom } from "../../ui/src/pairing/askedFrom";
 import { DEVICE_KIND_WORDS } from "../../ui/src/pairing/deviceKinds";
 import { panelWarning } from "../../ui/src/pairing/panelWords";
 import { usePairingRequests } from "../../ui/src/pairing/requests";
@@ -19,14 +20,15 @@ export function PairPrompt({ client }: { client: AppClient }) {
   const requests = usePairingRequests(client);
   const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  // Answered, it closes at the press; refused by the server, it is back with why. The next request asks once this one's
-  // answer is in: a double click never answers that one too.
+  // Answered, it goes at the press; refused by the server, it is back with why. The others take no press until this one's
+  // answer is in: a double tap never answers one that moved under it.
   const { gone: answered, away } = useGone<string>();
-  const request = answered.size > 0 ? undefined : requests.find((each) => !putAway.has(each.id));
-  if (request === undefined) return null;
-  const warning = panelWarning(request);
-  const notNow = () => setPutAway((now) => new Set([...now, request.id]));
-  const answer = (allow: boolean) => {
+  const fromOf = useAskedFrom(client, requests);
+  const shown = requests.filter((each) => !putAway.has(each.id) && !answered.has(each.id));
+  if (shown.length === 0) return null;
+  const several = shown.length > 1;
+  const notNow = () => setPutAway((now) => new Set([...now, ...shown.map(({ id }) => id)]));
+  const answer = (request: PairingRequest, allow: boolean) => {
     setProblem(null);
     const devices = client.port(DevicesPort);
     const requestId = request.id;
@@ -39,33 +41,57 @@ export function PairPrompt({ client }: { client: AppClient }) {
       <View style={styles.scrim}>
         <View style={styles.card} accessibilityViewIsModal>
           <Text style={styles.title} accessibilityRole="header">
-            A device wants to pair
+            {askTitle(shown.length)}
           </Text>
-          <Text style={styles.words}>
-            <Text style={styles.name}>{request.name}</Text> ({DEVICE_KIND_WORDS[request.kind]}) asks
-            to pair with this app. Once paired, it can use the app as you: your chats, files and
-            settings.
-          </Text>
-          <View style={styles.digitsBox}>
-            <Text style={styles.small}>It should show the same digits:</Text>
-            <Text style={styles.digits}>
-              {request.code.slice(0, 3)} {request.code.slice(3)}
-            </Text>
-          </View>
-          {warning === null ? null : <Text style={styles.warning}>{warning}</Text>}
+          {several ? <Text style={styles.warning}>{SEVERAL_ASK}</Text> : null}
+          <ScrollView
+            style={styles.asking}
+            contentContainerStyle={styles.askingRows}
+            alwaysBounceVertical={false}
+          >
+            {shown.map((request) => (
+              <View key={request.id} style={styles.request}>
+                <Text style={styles.words}>
+                  <Text style={styles.name}>{request.name}</Text> ({DEVICE_KIND_WORDS[request.kind]}
+                  ) asks to pair. {fromOf(request)}
+                </Text>
+                {panelWarning(request) === null ? null : (
+                  <Text style={styles.warning}>{panelWarning(request)}</Text>
+                )}
+                <View style={styles.digitsBox}>
+                  <Text style={styles.small}>It should show the same digits:</Text>
+                  <Text style={styles.digits}>
+                    {request.code.slice(0, 3)} {request.code.slice(3)}
+                  </Text>
+                </View>
+                <View style={styles.buttons}>
+                  <Button
+                    label="Deny"
+                    accessibilityLabel={several ? `Deny ${request.name}` : "Deny"}
+                    disabled={answered.size > 0}
+                    onPress={() => answer(request, false)}
+                  />
+                  <Button
+                    label="Allow"
+                    primary
+                    accessibilityLabel={several ? `Allow ${request.name}` : "Allow"}
+                    disabled={answered.size > 0}
+                    onPress={() => answer(request, true)}
+                  />
+                </View>
+              </View>
+            ))}
+          </ScrollView>
           <Text style={styles.small}>
-            Allow only if the digits match and you just asked on that device. Deny turns it down; it
-            can ask again.
+            Once paired, a device can use the app as you: your chats, files and settings. Allow only
+            if the digits match and you just asked on that device. Deny turns it down; it can ask
+            again.
           </Text>
           {problem === null ? null : (
             <Text style={styles.problem} accessibilityRole="alert">
               {problem}
             </Text>
           )}
-          <View style={styles.buttons}>
-            <Button label="Deny" onPress={() => answer(false)} />
-            <Button label="Allow" primary onPress={() => answer(true)} />
-          </View>
           <Pressable accessibilityRole="button" onPress={notNow} hitSlop={8}>
             <Text style={styles.notNow}>Not now (it waits in Settings → App → Devices)</Text>
           </Pressable>
@@ -86,6 +112,7 @@ const styles = StyleSheet.create({
   card: {
     width: "100%",
     maxWidth: 420,
+    maxHeight: "88%",
     gap: 12,
     padding: 20,
     borderRadius: 18,
@@ -93,6 +120,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.background,
   },
+  // As tall as its rows, and shorter once they do not fit: the words and buttons under it stay in view.
+  asking: { flexGrow: 0, flexShrink: 1 },
+  askingRows: { gap: 18 },
+  request: { gap: 10 },
   title: { color: colors.text, fontSize: 18, fontWeight: "700" },
   words: { color: colors.muted, fontSize: 15, lineHeight: 21 },
   name: { color: colors.text, fontWeight: "600" },

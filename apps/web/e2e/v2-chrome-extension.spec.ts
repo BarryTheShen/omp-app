@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
-import { APP_ROOT, expect, realTest } from "./real-omp";
+import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
 /**
  * The browser extension's Chrome and Edge build (`apps/zen`, `bun scripts/build.ts --chrome`) in a real Google Chrome:
@@ -105,14 +105,7 @@ realTest.describe("the browser extension in Chrome", () => {
       const extension = resolve(APP_ROOT, "apps/zen/dist-chrome");
       const owner = await realApp.open({ path: "/" });
       const app = new URL(owner.url()).origin;
-      await owner.getByRole("button", { name: "Settings", exact: true }).click();
-      const devices = owner.getByRole("region", { name: "Devices" });
-      await devices.getByRole("button", { name: "Pair a new device" }).click();
-      const shown = devices
-        .getByRole("region", { name: "One-time code" })
-        .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-      await expect(shown).toBeVisible();
-      const code = (await shown.textContent()) ?? "";
+      const code = await codeToType(owner);
 
       const pages = await shop();
       const profile = mkdtempSync(join(tmpdir(), "omp-chrome-ext-"));

@@ -4,9 +4,10 @@
  *
  *   bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--data <server data folder>]
  *
- * - The runtime version is the fingerprint of the app's native side (`expo-updates runtimeversion:resolve`); it must equal
- *   the one in the installed .ipa (its Expo.plist), or the phone would never take the update: a change of native code
- *   needs a new .ipa, and the script says so and stops.
+ * - The runtime version is the fingerprint of the app's native side (`expo-updates runtimeversion:resolve`). The phone
+ *   takes only updates of its own .ipa's (its Expo.plist), so the update is published for that one: when it is this
+ *   code's, or one that this code runs on without the native parts added since (`older-builds.ts`). Any other needs a new
+ *   .ipa, and the script says so and stops.
  * - `expo export` makes the bundle and assets, `expo config` the public config the manifest carries; both go into a new
  *   folder `<data>/app-updates/<runtime>/<now, ms>/`, renamed into place whole, so the server never serves half of one.
  * - The newest five updates of a runtime are kept; each publish is a line in `<data>/app-updates/publish.log`.
@@ -37,6 +38,7 @@ import { homedir, tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { bsdiff } from "./bsdiff";
+import { OLDER_BUILDS } from "./older-builds";
 import { plistString } from "./plist";
 
 const KEEP = 5;
@@ -178,12 +180,11 @@ const resolved = JSON.parse(
 ) as {
   runtimeVersion: string;
 };
-const runtime = resolved.runtimeVersion;
-const installed = runtimeOfIpa(ipa);
-if (runtime !== installed) {
+const runtime = runtimeOfIpa(ipa);
+if (runtime !== resolved.runtimeVersion && !OLDER_BUILDS.has(runtime)) {
   console.error(
-    `This code's native side (${runtime}) is not the installed build's (${installed}): native code changed since that ` +
-      "build, so it needs a new .ipa, not an update.",
+    `This code's native side (${resolved.runtimeVersion}) is not the installed build's (${runtime}): native code ` +
+      "changed since that build, so it needs a new .ipa, not an update.",
   );
   process.exit(1);
 }

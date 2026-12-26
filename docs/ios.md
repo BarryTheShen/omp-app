@@ -36,11 +36,16 @@ Once, on the computer and the phone:
 
 ## How do I pair it with my server?
 
-1. On a computer where the app is open: Settings → App → Devices → **Pair a new device**. It shows a one-time code and
-   a link.
-2. Open omp app on the iPhone. Enter your server's address (as you open it in a browser, for example
-   `https://your-computer.your-tailnet.ts.net`), tap **Enter a code instead**, type the code and tap **Pair**. Or tap
-   **Ask a paired device**: the iPhone shows 6 digits, and you allow it on a device already paired that shows the same.
+1. On a computer or phone where the app is open: Settings → App → Devices → **Pair a new device**. It shows a QR code.
+2. Open omp app on the iPhone, tap **Scan a code** and point it at the QR code. The first time, iOS asks whether the app
+   may use the camera.
+3. The iPhone names the server it is about to pair with: tap **Pair**. Both screens show the same 6 digits; press
+   **Allow** on the other one.
+
+**Without the camera:** on the iPhone, type your server's address (as you open it in a browser, for example
+`https://your-computer.your-tailnet.ts.net`). Then tap **Enter a code instead** and type the code that **Type a code
+instead** shows on the other screen. Or tap **Ask a paired device** and allow the iPhone on a device already paired that
+shows the same 6 digits. An app installed from a file older than December 27, 2026 has only these two ways.
 
 The app keeps the address and its key in the iPhone's Keychain: it reopens without pairing again, also after a
 refresh or an update. Once you remove it in Settings → App → Devices on the server, it has to pair again.

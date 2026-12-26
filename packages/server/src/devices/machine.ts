@@ -3,6 +3,7 @@
  * Tailscale machine name of the address a proxy marked the request with (`X-Forwarded-For`), or the server's own name
  * for a page on the server's computer. A name is never written to the log, and neither is the address it was asked for.
  */
+import type { AskedFrom } from "@omp-app/contracts";
 import { z } from "zod";
 
 /** What a name looks like: a computer name's one label (Tailscale's `ComputedName`, a hostname). Anything else is no name. */
@@ -57,6 +58,16 @@ export function forwardedTailnetAddress(request: Request): string | undefined {
  */
 export const callerOf = (request: Request): string =>
   (request.headers.get("x-forwarded-for")?.split(",").at(-1) ?? "").trim().slice(0, 64);
+
+/**
+ * Where a request comes from, for the person who is to allow it. Without a proxy's mark it is a page of this computer, or
+ * one that came through a tunnel nobody marked: only at this computer's own address is the first said.
+ */
+export function placeOf(request: Request): AskedFrom["place"] {
+  if (request.headers.has("x-forwarded-for"))
+    return forwardedTailnetAddress(request) === undefined ? "outside" : "tailnet";
+  return LOOPBACK.has(new URL(request.url).hostname) ? "here" : "unknown";
+}
 
 const checked = (name: string | undefined): string | null =>
   name !== undefined && NAME_SHAPE.test(name) ? name : null;

@@ -2076,7 +2076,7 @@ const DEVICES_TOUR: Tour = {
     {
       target: part("pair-new-device"),
       title: "A new device",
-      text: "<b>Pair a new device</b> makes a one-time code and its QR code: scan it with the new device's camera, or enter the code there. A new device can also ask: every paired device then shows its request with 6 digits to compare, to allow or deny.",
+      text: "<b>Pair a new device</b> shows a code for the new device to scan, and then its name and 6 digits to compare, to allow or deny; it can also make a one-time code to type. A new device can also ask without a code: every paired device then shows its request.",
       action: next,
     },
     {
@@ -2136,7 +2136,7 @@ const PAIRED_ONLY_TOUR: Tour = {
     {
       target: part("pair-new-device"),
       title: "Pairing a device",
-      text: "<b>Pair a new device</b> shows a one-time code and its QR code for the new device. Or the new device asks, and a paired device allows it after comparing 6 digits.",
+      text: "<b>Pair a new device</b> shows a code for the new device to scan, or makes one to type. Or the new device asks, and a paired device allows it after comparing 6 digits.",
       action: next,
     },
     {
@@ -5509,11 +5509,52 @@ const AGENTS_TOUR: Tour = {
   ],
 };
 
+/** A new device scans a code, with nothing to type (2026-12-27). */
+const SCAN_A_CODE_TOUR: Tour = {
+  id: "scan-a-code",
+  title: "Pair by scanning",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("settings"),
+      title: "Settings",
+      text: "{settings} or this gear opens settings. Open them.",
+      action: { kind: "appears", selector: SETTINGS_SHEET },
+    },
+    {
+      target: part("settings-tab-app"),
+      title: "App",
+      text: "The devices are under <b>App</b>. Click it.",
+      action: { kind: "click" },
+    },
+    {
+      target: part("pair-new-device"),
+      title: "A code to scan",
+      text: "This shows a code. Scan it with the new device: nothing to type there. The device's name and six digits then stand in the code's place, and <b>Allow</b> lets it in. A scan alone lets nobody in, and the code changes every two minutes.",
+      action: next,
+    },
+    {
+      target: SETTINGS_SHEET,
+      title: "Close settings",
+      text: "Esc closes settings.",
+      action: { kind: "disappears", selector: SETTINGS_SHEET },
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-27-scan-a-code",
+    when: "2026-12-26T14:50:00Z",
+    summary:
+      "Pair a new device by scanning a code, with nothing to type: Settings → App → Devices → Pair a new device. The screen that shows the code then asks you to allow the device. A device that asks without a code also says where it asks from.",
+    tours: [SCAN_A_CODE_TOUR],
+  },
   {
     id: "2026-12-26-agents",
     when: "2026-12-25T22:15:00Z",

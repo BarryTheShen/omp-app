@@ -1,4 +1,4 @@
-import { expect, realTest, startNewChat } from "./real-omp";
+import { codeToType, expect, realTest, startNewChat } from "./real-omp";
 
 /** The new UI's chat states (`apps/ui`, under `/v2/`) on real omp: a new chat's welcome, and a link that expired. */
 realTest.describe("new UI chat states", () => {
@@ -65,14 +65,7 @@ realTest.describe("new UI chat states", () => {
       // A paired device, as a phone is: its pairing outlasts the restart, so the same page comes back on its own and
       // picks the chat up where it was (a page on the launch link would have to be given the new link).
       const owner = await realApp.open({ path: "/" });
-      await owner.getByRole("button", { name: "Settings", exact: true }).click();
-      const devices = owner.getByRole("region", { name: "Devices" });
-      await devices.getByRole("button", { name: "Pair a new device" }).click();
-      const shown = devices
-        .getByRole("region", { name: "One-time code" })
-        .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-      await expect(shown).toBeVisible();
-      const code = ((await shown.textContent()) ?? "").replace("-", "");
+      const code = (await codeToType(owner)).replace("-", "");
       const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });

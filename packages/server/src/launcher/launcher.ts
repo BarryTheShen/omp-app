@@ -7,7 +7,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { delimiter, dirname, join } from "node:path";
-import { AccessAlias, SecretName } from "@omp-app/contracts";
+import { AccessAlias, LAUNCH_TICKET_PATH, LaunchTicket, SecretName } from "@omp-app/contracts";
 import { z } from "zod";
 import { stateDirectory } from "../logging";
 import { type MaintenanceCommand, parseMaintenance } from "./maintenance-cli";
@@ -529,6 +529,32 @@ export function printsToJournal(
  */
 export function launchAddress(link: string, folder: string | undefined): string {
   return folder === undefined ? link : `${link}&folder=${encodeURIComponent(folder)}`;
+}
+
+/**
+ * The link to start the browser with: a ticket stands in the token's place, as every account of the computer can read a
+ * program's arguments. An app from before tickets that still runs is opened with its link as it is; null when the app
+ * does not answer, as its token is not worth a guess.
+ */
+export async function linkForBrowser(link: string): Promise<string | null> {
+  const url = new URL(link);
+  const params = new URLSearchParams(url.hash.slice(1));
+  let answer: Response;
+  try {
+    answer = await fetch(new URL(LAUNCH_TICKET_PATH, url.origin), {
+      method: "POST",
+      headers: { authorization: `Bearer ${params.get("token") ?? ""}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    return null;
+  }
+  if (!answer.ok) return link;
+  const { ticket } = LaunchTicket.parse(await answer.json());
+  params.delete("token");
+  params.set("ticket", ticket);
+  url.hash = params.toString();
+  return url.href;
 }
 
 /**

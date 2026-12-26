@@ -6,7 +6,7 @@
 //! each start of the app while it stays chosen here, and it stops with the app.
 
 use std::ffi::OsStr;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -84,17 +84,22 @@ fn start(app: &AppHandle, server: &str, code: Option<&str>) -> Result<(), String
         .resource_dir()
         .map_err(|error| error.to_string())?
         .join(crate::server::SERVER);
-    let mut command = Command::new(program);
-    command.args([OsStr::new("relay"), OsStr::new(server)]);
-    if let Some(code) = code {
-        command.args(["--code", code]);
-    }
-    let mut child = command
-        .stdin(Stdio::null())
+    // The code goes in as it asks for one: every account of the computer can read a program's arguments.
+    let mut child = Command::new(program)
+        .args([OsStr::new("relay"), OsStr::new(server)])
+        .stdin(if code.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("the relay could not start: {error}"))?;
+    if let (Some(code), Some(mut typed)) = (code, child.stdin.take()) {
+        // One that ended before it asked says why itself, below.
+        let _ = writeln!(typed, "{code}");
+    }
     if let Some(out) = child.stdout.take() {
         keep_lines(out);
     }

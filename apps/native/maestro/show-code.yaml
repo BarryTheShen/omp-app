@@ -1,0 +1,35 @@
+# Settings → App → Devices → Pair a new device: the code stays on the screen, and the script reads it from a picture of it
+# as another device's camera would.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "Version and updates(, .*)?"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Devices"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Devices"
+- scrollUntilVisible:
+    element: "Pair a new device"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Pair a new device"
+- extendedWaitUntil:
+    visible: "QR code for the new device to scan|Making a code…"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Type a code instead"
+    direction: DOWN
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "QR code for the new device to scan"

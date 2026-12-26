@@ -1,0 +1,21 @@
+# Pairs by a code that another screen shows (`show-code.ts`), up to the six digits: what its QR code holds comes as a
+# launch argument, as a simulator has no camera. Then the script looks at the digits and that screen allows it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+    arguments:
+      scannedCode: ${LINK}
+- extendedWaitUntil:
+    visible: "Scan a code"
+    timeout: 30000
+- takeScreenshot: scan-start
+- tapOn: "Scan a code"
+- extendedWaitUntil:
+    visible: "Pair this iPhone with ${HOST}\\?"
+    timeout: 15000
+- takeScreenshot: scan-asks
+- tapOn: "Pair"
+- extendedWaitUntil:
+    visible: "Pairing digits .*"
+    timeout: 20000

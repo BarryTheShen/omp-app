@@ -308,6 +308,19 @@ export async function startNewChat(page: Page): Promise<void> {
   await ((await focusedBlank.count()) > 0 ? focusedBlank : blank).first().click();
 }
 
+/** A one-time code to type on a new device, made in Settings → App → Devices as a person does; as it is shown. */
+export async function codeToType(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const devices = page.getByRole("region", { name: "Devices" });
+  await devices.getByRole("button", { name: "Pair a new device" }).click();
+  await devices.getByRole("button", { name: "Type a code instead" }).click();
+  const shown = devices
+    .getByRole("region", { name: "One-time code" })
+    .getByText(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  await expect(shown).toBeVisible();
+  return (await shown.textContent()) ?? "";
+}
+
 /**
  * Types the prompt and presses Enter, as a person does. A chat that is still opening keeps the text and says so under the
  * box ("Opening session… omp is starting"), and a person waits for that line to go before pressing Enter. The empty chat
