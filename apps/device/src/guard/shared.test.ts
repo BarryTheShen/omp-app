@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IdmapMounter, mountsBelow, type SharedFolder, SharedFolders } from "./shared";
@@ -71,6 +71,29 @@ describe("shared folders (PLAN §7d)", () => {
     );
     await mounter.unmount(target);
     expect(calls[1]).toEqual(["umount", "--lazy", target]);
+    await expect(stat(target)).rejects.toThrow();
+  });
+
+  test("a folder taken back is taken from who stands in it: its programs end, others' go on, then it is unmounted", async () => {
+    const ids = { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 };
+    const target = join(await folder(), "shared", "workspace");
+    await mkdir(target, { recursive: true });
+    const inside = Bun.spawn(["sleep", "30"], { cwd: target });
+    const outside = Bun.spawn(["sleep", "30"], { cwd: tmpdir() });
+    const calls: string[] = [];
+    // Busy as long as somebody stands in it, as a mount is.
+    const mounter = new IdmapMounter(ids, ids, async (argv) => {
+      calls.push(argv.join(" "));
+      const busy = argv[0] === "umount" && argv[1] === target && !inside.killed;
+      return { code: busy ? 32 : 0, stderr: "" };
+    });
+    await mounter.unmount(target, true);
+    expect(inside.killed).toBe(true);
+    expect(outside.killed).toBe(false);
+    outside.kill();
+    expect(calls[0]).toBe(`umount ${target}`);
+    expect(calls[1]).toBe("systemctl freeze omp-agent-access.slice");
+    expect(calls.slice(-2)).toEqual([`umount ${target}`, "systemctl thaw omp-agent-access.slice"]);
     await expect(stat(target)).rejects.toThrow();
   });
 

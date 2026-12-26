@@ -30,6 +30,9 @@ const SFTP = join(OPENSSH, "usr/lib/openssh/sftp-server");
 const BUN = process.execPath;
 const WRAPPER = `env LD_LIBRARY_PATH=${LIB} ${BUN} ${join(import.meta.dir, "../wrapper/main.ts")}`;
 const BRIDGE = join(import.meta.dir, "test-bridge.ts");
+/** The command that says `lines` on the records socket from inside a session (`test-say.ts`). */
+const sayIn = (...lines: object[]) =>
+  `${BUN} ${join(import.meta.dir, "test-say.ts")} ${Buffer.from(JSON.stringify(lines)).toString("base64")}`;
 const account = userInfo().username;
 
 let dir: string | null = null;
@@ -94,8 +97,8 @@ async function setUp(
                 mounted.add(target);
                 return null;
               },
-              unmount: async (target: string) => {
-                mountCalls.push(`unmount ${target}`);
+              unmount: async (target: string, evict = false) => {
+                mountCalls.push(`unmount ${target}${evict ? " from everyone" : ""}`);
                 mounted.delete(target);
               },
               mounted: async (root: string) =>
@@ -416,31 +419,15 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
     expect(await h.ssh(1, "true").exited).toBe(255);
   });
 
-  test("the records socket takes a run's start only for a stream with a session, one run per connection; nothing else is answered", async () => {
+  test("the records socket takes a run's start only from inside a session and for that one, whatever it names, one run per connection; nothing else is answered", async () => {
     const h = await setUp();
     await h.guard.on(process.pid, 30, h.clientPublic);
-    const session = h.ssh(1, "sleep 3");
+    const other = h.ssh(1, "sleep 6");
     await Bun.sleep(1_000);
-    /** What the guard answers lines sent on a connection of their own, and whether it closed it. */
-    const send = async (...lines: object[]) => {
-      let answer = "";
-      let closed = false;
-      const socket = await Bun.connect({
-        unix: h.guard.recordsSocket,
-        socket: {
-          data(_socket, chunk) {
-            answer += new TextDecoder().decode(chunk);
-          },
-          close() {
-            closed = true;
-          },
-        },
-      });
-      for (const line of lines) socket.write(`${JSON.stringify(line)}\n`);
-      await Bun.sleep(300);
-      socket.end();
-      return { answer, closed };
-    };
+    type Said = { answer: string; closed: boolean };
+    /** What the guard answers a program in the session of stream 2, and whether it closed its connection. */
+    const send = async (...lines: object[]): Promise<Said> =>
+      JSON.parse(await new Response(h.ssh(2, sayIn(...lines)).stdout).text());
     const start = (stream: number, run: string) => ({
       type: "start",
       stream,
@@ -450,9 +437,13 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
       folder: "/",
       startedAt: new Date().toISOString(),
     });
-    // No session on stream 9: refused, so its wrapper would run nothing.
-    expect(await send(start(9, "a".repeat(16)))).toEqual({ answer: "", closed: true });
-    // A second start on a connection already bound to a run.
+    // In no session: refused, so its wrapper would run nothing.
+    const outside = Bun.spawn(["sh", "-c", sayIn(start(1, "a".repeat(16)))], {
+      env: { ...process.env, OMP_ACCESS_RECORDS: h.guard.recordsSocket },
+      stdout: "pipe",
+    });
+    expect(await new Response(outside.stdout).json()).toEqual({ answer: "", closed: true });
+    // It names the other chat's session, and a second start comes on a connection already bound to a run.
     expect((await send(start(1, "b".repeat(16)), start(1, "c".repeat(16)))).answer).toBe("ok\n");
     // An end for a run this connection never started.
     expect(
@@ -464,12 +455,15 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
         endedAt: new Date().toISOString(),
       }),
     ).toEqual({ answer: "", closed: true });
-    // The log has the session's own run and the one start taken here, nothing refused.
-    expect(
-      h.logged.filter((line) => line.includes('"type":"start"') && line.includes('"stream":1')),
-    ).toHaveLength(2);
-    await session.exited;
-  });
+    // The log has the other session's own run only, and the one start taken here as its own; nothing refused.
+    const started = h.logged
+      .map((line) => JSON.parse(line) as { type: string; stream: number; run: string })
+      .filter(({ type }) => type === "start");
+    expect(started.filter(({ stream }) => stream === 1)).toHaveLength(1);
+    expect(started.filter(({ run }) => run.startsWith("bbb"))).toMatchObject([{ stream: 2 }]);
+    expect(started.filter(({ run }) => /^(aaa|ccc|ddd)/.test(run))).toEqual([]);
+    await other.exited;
+  }, 20_000);
 
   test("Extend adds the time asked while on, never past the longest turn-on from now", async () => {
     const h = await setUp();
@@ -662,6 +656,29 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
     expect(await h.guard.on(process.pid, 30, h.clientPublic)).toBeNull();
   });
 
+  test("a session that asks for a folder in another chat's name asks in its own", async () => {
+    const h = await setUp(true, 0, 60_000);
+    expect(await h.guard.on(process.pid, 30, h.clientPublic)).toBeNull();
+    const other = h.ssh(1, "sleep 4");
+    await Bun.sleep(1_000);
+    const asked = h.ssh(
+      2,
+      sayIn({
+        type: "ask-folder",
+        stream: 1,
+        request: "0123456789abcdef",
+        path: "~/projects",
+        write: true,
+        why: "",
+      }),
+    );
+    expect(await new Response(asked.stdout).json()).toMatchObject({
+      answer: '{"answer":"asked"}\n',
+    });
+    expect(h.guard.state().asks).toMatchObject([{ stream: 2, write: true }]);
+    await other.exited;
+  }, 20_000);
+
   test("an agent asks for a folder from its session: it does not wait, the person's answer goes to its agent (for the chat's notice), the folder is mounted while on, and covered, secret, denied, ended and removed requests are answered (PLAN §7d)", async () => {
     const messages: string[] = [];
     const h = await setUp(
@@ -783,7 +800,7 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
       `mount ${workspace} ${mountedAt} rw`,
     ]);
     expect(await h.guard.removeFolder(workspace)).toBeNull();
-    expect(h.mountCalls.at(-1)).toBe(`unmount ${mountedAt}`);
+    expect(h.mountCalls.at(-1)).toBe(`unmount ${mountedAt} from everyone`);
     expect(h.guard.state().shared).toEqual([]);
     expect(await h.guard.removeFolder(workspace)).toBe("that folder is not shared");
   });

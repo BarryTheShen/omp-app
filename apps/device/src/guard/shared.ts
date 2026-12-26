@@ -8,9 +8,10 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, readlink, rename, rmdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
+import { AGENT_SLICE } from "./launcher";
 
 export const SharedFolder = z.strictObject({
   /** The folder's real path in the person's home. */
@@ -84,8 +85,11 @@ export class SharedFolders {
 export interface FolderMounter {
   /** Mounts `source` at `target`; null once mounted, else why not. */
   mount(source: string, target: string, write: boolean): Promise<string | null>;
-  /** Unmounts `target` (lazily, so a session inside it never holds it) and removes its mount point. */
-  unmount(target: string): Promise<void>;
+  /**
+   * Unmounts `target` and removes its mount point. A session that stands in it, or has a file of it open, keeps that; with
+   * `evict` its programs there are ended first.
+   */
+  unmount(target: string, evict?: boolean): Promise<void>;
   /** What is mounted below `root` now, deepest first: also what a crash left. */
   mounted(root: string): Promise<string[]>;
 }
@@ -153,9 +157,49 @@ export class IdmapMounter implements FolderMounter {
     return done.stderr.trim() || `mount ended with ${done.code}`;
   }
 
-  async unmount(target: string): Promise<void> {
-    await this.#run(["umount", "--lazy", target]);
+  async unmount(target: string, evict = false): Promise<void> {
+    if (!evict || !(await this.#taken(target))) await this.#run(["umount", "--lazy", target]);
     await rmdir(target).catch(() => undefined);
+  }
+
+  /** Unmounts `target` for everyone: a lazy unmount leaves it to who is in it, to go on reading and writing there. */
+  async #taken(target: string): Promise<boolean> {
+    const unmounted = async () => (await this.#run(["umount", target])).code === 0;
+    if (await unmounted()) return true;
+    // The sessions stand still meanwhile: one could start its programs in there anew as fast as they are ended.
+    await this.#run(["systemctl", "freeze", AGENT_SLICE]);
+    try {
+      for (let round = 0; round < 20; round += 1) {
+        await this.#endIn(target);
+        await Bun.sleep(50);
+        if (await unmounted()) return true;
+      }
+      return false;
+    } finally {
+      await this.#run(["systemctl", "thaw", AGENT_SLICE]);
+    }
+  }
+
+  /** Ends the agent account's programs that stand in `folder`, or have a file of it open. */
+  async #endIn(folder: string): Promise<void> {
+    const inside = (path: string) => path === folder || path.startsWith(`${folder}/`);
+    for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
+      try {
+        const account = /^Uid:\s+(\d+)/m.exec(await readFile(`/proc/${pid}/status`, "utf8"))?.[1];
+        if (Number(account) !== this.#agent.uid) continue;
+        const open = (await readdir(`/proc/${pid}/fd`)).map((fd) => `fd/${fd}`);
+        const links = ["cwd", "root", "exe", ...open].map((link) =>
+          readlink(`/proc/${pid}/${link}`).catch(() => ""),
+        );
+        const mapped = (await readFile(`/proc/${pid}/maps`, "utf8")).split("\n");
+        const holds =
+          (await Promise.all(links)).some(inside) ||
+          mapped.some((line) => inside(line.slice(line.indexOf("/"))));
+        if (holds) process.kill(Number(pid), "SIGKILL");
+      } catch {
+        // Gone while it was read.
+      }
+    }
   }
 
   async mounted(root: string): Promise<string[]> {

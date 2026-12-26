@@ -44,7 +44,7 @@ In the Agent access panel, under **This computer**:
 | Share a folder before it is asked for | **Share a folder**: type its path (`~/projects/app` or a full path), then **Share, reading only** or **Share, reading and changes** |
 | Answer a chat's or a folder's request | The request in the panel (its notification opens the panel): **Allow** (or **Allow reading only**) asks your password; **Deny** |
 | See what runs | **Agent sessions on this computer**, each named by its chat |
-| Stop a chat or a folder | **Remove** beside it in the lists of chats and shared folders |
+| Stop a chat or a folder | **Remove** beside it in the lists of chats and shared folders. A chat's program that is still in the folder is ended |
 | Turn it off | **Turn off**, or the tray icon |
 
 Shared folders and allowed chats stay until you remove them; they only work while access is on.

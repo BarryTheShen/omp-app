@@ -16,6 +16,7 @@ import { z } from "zod";
 import { SERVER_NAME } from "../agent/guard-client";
 import type { AgentAccount } from "./account";
 import { checkFolder, sharedAt } from "./folders";
+import { peerPid } from "./peer";
 import { changedSince, type Snapshot, snapshot } from "./persistence";
 import type { FolderMounter, SharedFolder, SharedFolders } from "./shared";
 import { authorizedKeyLine, sessionConfig } from "./sshd-config";
@@ -29,6 +30,8 @@ export interface SessionLauncher {
     readonly stdout: ReadableStream<Uint8Array>;
     readonly exited: Promise<number>;
     kill(): void;
+    /** Whether this process is one of the session's. */
+    holds(pid: number): boolean;
   };
   /** Ends every session and whatever they started (the slice). */
   stopAll(): Promise<void>;
@@ -286,7 +289,10 @@ export class Guard {
   #deadline: ReturnType<typeof setTimeout> | null = null;
   readonly #sessions = new Set<{ kill(): void }>();
   /** Streams with a session now, and how many runs each has started (one connection to the records socket per run). */
-  readonly #openStreams = new Map<number, number>();
+  readonly #openStreams = new Map<
+    number,
+    { runs: number; readonly session: ReturnType<SessionLauncher["start"]> }
+  >();
   /** Runs started in the current minute, all streams together: below the server's record limit. */
   #runsThisMinute = { minute: 0, count: 0 };
   readonly #watchers = new Set<(line: string) => void>();
@@ -611,11 +617,7 @@ export class Guard {
     event: Extract<WrapperEvent, { type: "ask-folder" }>,
     socket: Bun.Socket<ConnectionData>,
   ): void {
-    if (
-      socket.data.run !== null ||
-      !this.#openStreams.has(event.stream) ||
-      this.#asks.has(event.request)
-    ) {
+    if (socket.data.run !== null || this.#asks.has(event.request)) {
       socket.end();
       return;
     }
@@ -794,7 +796,7 @@ export class Guard {
     const folders = this.#options.folders;
     if (folders === undefined) return "this computer does not share folders";
     for (const inner of this.#shared.filter((each) => each.path.startsWith(`${checked.path}/`)))
-      await this.#unshare(inner);
+      await this.#unshare(inner, inner.write && !write);
     const folder: SharedFolder = {
       path: checked.path,
       place: checked.place,
@@ -834,23 +836,27 @@ export class Guard {
     return given ? null : "the password was not given";
   }
 
-  /** Stops sharing a folder, unmounting it at once (no password: it only takes away). Returns why not, or null. */
+  /**
+   * Stops sharing a folder, unmounting it at once, from who stands in it too (no password: it only takes away). Returns
+   * why not, or null.
+   */
   async removeFolder(path: string): Promise<string | null> {
     const folder = this.#shared.find((each) => each.path === path);
     if (folder === undefined) return "that folder is not shared";
-    await this.#unshare(folder);
+    await this.#unshare(folder, true);
     this.#tell({ type: "state", state: this.state() });
     return null;
   }
 
-  async #unshare(folder: SharedFolder): Promise<void> {
+  /** `evict`: whoever stands in it goes too; else they keep what they have open. */
+  async #unshare(folder: SharedFolder, evict: boolean): Promise<void> {
     const folders = this.#options.folders;
     if (folders === undefined) return;
     await folders.shared.remove(folder.path);
     this.#shared = await folders.shared.list();
     const at = sharedAt(folder.place, folders.root);
     if ((await folders.mounter.mounted(folders.root)).includes(at))
-      await folders.mounter.unmount(at);
+      await folders.mounter.unmount(at, evict);
     this.#options.log(JSON.stringify({ type: "folder-removed", path: folder.path }));
   }
 
@@ -1085,7 +1091,7 @@ export class Guard {
     }
     const session = this.#options.launcher.start(configPath);
     this.#sessions.add(session);
-    this.#openStreams.set(stream, 0);
+    this.#openStreams.set(stream, { runs: 0, session });
     socket.write("ok\n");
     // The open sessions are part of the state the person and the app see.
     this.#tell({ type: "state", state: this.state() });
@@ -1108,11 +1114,19 @@ export class Guard {
     })().finally(() => socket.end());
     void session.exited.finally(() => {
       this.#sessions.delete(session);
-      this.#openStreams.delete(stream);
+      if (this.#openStreams.get(stream)?.session === session) this.#openStreams.delete(stream);
       void rm(configPath, { force: true });
       // An ended session while still on (at off, the off state says it).
       if (this.#until !== null) this.#tell({ type: "state", state: this.state() });
     });
+  }
+
+  /** The stream whose session the program at the other end of a records connection is in; null: in none. */
+  #streamOf(socket: Bun.Socket<ConnectionData>): number | null {
+    const pid = peerPid(socket);
+    if (pid === null) return null;
+    for (const [stream, { session }] of this.#openStreams) if (session.holds(pid)) return stream;
+    return null;
   }
 
   /**
@@ -1121,33 +1135,47 @@ export class Guard {
    * takes 600 records a minute: a start and an end each); every later event must be that run's, and the end is its last.
    * A session runs as the same account as its wrapper, so it can still report its own runs falsely: this keeps it from
    * reporting for other streams, flooding the log or closing the computer's link.
+   *
+   * Which stream it is, the kernel says and not the line: the sessions of all chats run as one account and reach this one
+   * socket, and one that named another chat's asked for folders, and was logged, in that chat's name.
    */
   #record(line: string, socket: Bun.Socket<ConnectionData>): void {
-    let event: WrapperEvent;
+    let said: WrapperEvent;
     try {
-      event = WrapperEvent.parse(JSON.parse(line));
+      said = WrapperEvent.parse(JSON.parse(line));
     } catch {
       return;
     }
+    const stream = socket.data.run?.stream ?? this.#streamOf(socket);
+    if (stream === null) {
+      socket.end();
+      return;
+    }
+    const event = { ...said, stream };
     if (event.type === "ask-folder") {
       this.#ask(event, socket);
       return;
     }
     const bound = socket.data.run;
     if (event.type === "start") {
-      const runs = this.#openStreams.get(event.stream);
+      const open = this.#openStreams.get(stream);
       const minute = Math.floor((this.#options.now ?? Date.now)() / 60_000);
       if (this.#runsThisMinute.minute !== minute) this.#runsThisMinute = { minute, count: 0 };
-      if (bound !== null || runs === undefined || runs >= 16 || this.#runsThisMinute.count >= 300) {
+      if (
+        bound !== null ||
+        open === undefined ||
+        open.runs >= 16 ||
+        this.#runsThisMinute.count >= 300
+      ) {
         socket.end();
         return;
       }
-      this.#openStreams.set(event.stream, runs + 1);
+      open.runs += 1;
       this.#runsThisMinute.count += 1;
-      socket.data.run = { stream: event.stream, run: event.run };
+      socket.data.run = { stream, run: event.run };
       // The wrapper runs nothing until this: a refused start runs nothing.
       socket.write("ok\n");
-    } else if (bound === null || bound.stream !== event.stream || bound.run !== event.run) {
+    } else if (bound === null || bound.run !== event.run) {
       socket.end();
       return;
     }
