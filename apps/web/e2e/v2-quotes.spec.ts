@@ -96,8 +96,12 @@ realTest.describe("your own words, quoted", () => {
       await expect(there.getByText("Step 40 of the letter.")).not.toBeInViewport();
 
       await page.reload();
-      await openWorkbench();
-      await panel.getByRole("button", { name: /^Send the letter, Open/ }).click();
+      // The panel comes back as it was left: at the thread, or at the list.
+      const row = panel.getByRole("button", { name: /^Send the letter, Open/ });
+      const back = there.getByRole("button", { name: "Threads" });
+      await expect(row.or(back)).toBeVisible({ timeout: 60_000 });
+      if (await back.isVisible()) await back.click();
+      await row.click();
       await expect(quoted("e1")).toContainText(words, { timeout: 30_000 });
     },
   );
