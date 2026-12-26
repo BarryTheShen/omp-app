@@ -13,8 +13,8 @@ import "mdblocks.mjs" as Md
 
 // The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
 // rendered or as source, text in the theme's code colours, a picture fitted or at 100%, a PDF's pages, a Word, PowerPoint or
-// Excel file as the pages its server makes of it, or for any other file the words that it cannot be shown
-// here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
+// Excel file as the pages its server makes of it, sound and video with their controls, or for any other file the words that
+// it cannot be shown here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
 // (Discard mine, Save as copy, Overwrite, Compare); a change on disk reloads an unedited file in place and puts a banner
 // over an edited one; unsaved edits are kept on this computer and come back. Open with the system's app saves it here
 // and opens it there; Close puts the viewer away.
@@ -40,6 +40,9 @@ Rectangle {
     readonly property string unshown: {
         const failed = drawn.none || (drawn.view !== null && drawn.view.failed)
         if (kind === "pdf") return failed ? "This PDF can't be drawn here: open it with the system's app." : ""
+        if (kind === "audio" || kind === "video")
+            return media.status === Loader.Error || (media.item !== null && media.item.failed)
+                ? "This " + (kind === "audio" ? "sound" : "video") + " can't be played here: open it with the system's app." : ""
         if (kind !== "pages" || file === null) return ""
         return file.why !== undefined ? file.why : failed ? "Could not show its pages: they can't be drawn here." : ""
     }
@@ -937,6 +940,25 @@ Rectangle {
                 function onThereChanged() { drawn.letGo() }
                 function onFailedChanged() { drawn.letGo() }
             }
+        }
+        // Sound and video, from the copy on this computer (`MediaPage.qml`). They end with the file; how loud stays for the next.
+        Loader {
+            id: media
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: address !== "" && viewer.unshown === ""
+            readonly property string address: viewer.file !== null && viewer.file.media !== undefined ? viewer.file.media : ""
+            readonly property QtObject sound: QtObject {
+                property real loud: 1
+                property bool muted: false
+            }
+            onAddressChanged: take()
+            Component.onCompleted: take()
+            function take() {
+                if (address === "") source = ""
+                else setSource("MediaPage.qml", { source: address, name: viewer.file.name, video: viewer.file.viewer === "video", sound: sound })
+            }
+            onLoaded: if (viewer.activeFocus) item.forceActiveFocus()
         }
         NotShown {
             Layout.fillWidth: true

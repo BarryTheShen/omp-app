@@ -26,7 +26,9 @@ fn the_viewer_is_the_web_ones() {
     assert_eq!(choose("image/png", 51 * MIB), shown(Viewer::Other));
     assert_eq!(choose("application/pdf", 10), shown(Viewer::Pdf));
     assert_eq!(choose("application/pdf", 101 * MIB), shown(Viewer::Other));
-    assert_eq!(choose("video/mp4", 10), shown(Viewer::Other));
+    assert_eq!(choose("video/mp4", 100 * MIB), shown(Viewer::Video));
+    assert_eq!(choose("audio/mpeg", 10), shown(Viewer::Audio));
+    assert_eq!(choose("video/mp4", 101 * MIB), shown(Viewer::Other));
     // Unknown: tried as text up to 2 MiB.
     assert_eq!(choose("application/octet-stream", 10), Choice { viewer: Viewer::Text, editable: true, partial: false, sniff: true });
     assert_eq!(choose("application/octet-stream", 3 * MIB), shown(Viewer::Other));
@@ -157,6 +159,7 @@ async fn a_linked_file_is_shown_as_its_kind() {
         ("paper.pdf", "application/pdf", b"%PDF"),
         ("site/index.html", "text/html", b"<p>hi</p>"),
         ("logo.png", "image/png", b"\x89PNG"),
+        ("song.mp3", "audio/mpeg", b"ID3"),
     ]);
     let guide = view("/work", "docs/guide.md", None, false, &call).await.unwrap();
     assert_eq!(guide["viewer"], "markdown");
@@ -169,10 +172,13 @@ async fn a_linked_file_is_shown_as_its_kind() {
     assert_eq!(view("/work", "paper.pdf", None, false, &call).await, Err("this computer has no folder to keep it in".to_owned()));
     let dir = std::env::temp_dir().join(format!("omp-view-test-{}", std::process::id()));
     let logo = view("/work", "logo.png", Some(&dir), false, &call).await.unwrap();
-    assert!(logo["image"].as_str().unwrap().starts_with("file:///") && logo["image"].as_str().unwrap().ends_with("/logo.png"));
+    assert!(logo["image"].as_str().unwrap().starts_with("file:///") && logo["image"].as_str().unwrap().ends_with("/file.png"));
+    let song = view("/work", "song.mp3", Some(&dir), false, &call).await.unwrap();
+    assert_eq!(song["viewer"], "audio");
+    assert!(song["media"].as_str().unwrap().ends_with("/file.mp3"));
     let paper = view("/work", "paper.pdf", Some(&dir), false, &call).await.unwrap();
     assert_eq!(paper["viewer"], "pdf");
-    assert!(paper["pdf"].as_str().unwrap().ends_with("/paper.pdf"));
+    assert!(paper["pdf"].as_str().unwrap().ends_with("/file.pdf"));
     let page = view("/work", "site/index.html", None, false, &call).await.unwrap();
     assert_eq!((page["viewer"].as_str(), page["text"].as_str(), page["editable"].as_bool()), (Some("html"), Some("<p>hi</p>"), Some(true)));
     let saved = omp_core::files::save("/work", "paper.pdf", &dir, false, &call).await.unwrap();

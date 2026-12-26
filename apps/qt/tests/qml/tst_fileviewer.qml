@@ -96,6 +96,21 @@ Item {
             show("broken.pdf", { viewer: "pdf", pdf: String(Qt.resolvedUrl("tst_fileviewer.qml")) })
             tryVerify(() => named("This PDF can't be drawn here: open it with the system's app.") !== null, 5000)
         }
+        function test_soundAndWhatIsNone() {
+            reading("tone.wav")
+            show("tone.wav", { viewer: "audio", media: String(Qt.resolvedUrl("media/tone.wav")) })
+            tryVerify(() => named("Play") !== null, 5000)
+            reading("film.avi")
+            show("film.avi", { viewer: "video", media: String(Qt.resolvedUrl("media/film.avi")) })
+            tryVerify(() => {
+                const picture = find(viewer, (each) => each.videoSink !== undefined)
+                return picture !== null && picture.sourceRect.width === 32
+            }, 5000, "its first picture")
+            reading("none.mp4")
+            compare(named("Play"), null)
+            show("none.mp4", { viewer: "video", media: String(Qt.resolvedUrl("tst_fileviewer.qml")) })
+            tryVerify(() => named("This video can't be played here: open it with the system's app.") !== null, 5000)
+        }
         // A server without the call: an Office file is one that cannot be shown.
         function test_anOlderServersOfficeFile() {
             reading("letter.docx")

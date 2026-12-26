@@ -7,7 +7,7 @@ import { world } from "./world";
 
 /** The programs that stand in for LibreOffice and bubblewrap; a server without the call has no use for them. */
 const OFFICE = process.env.OMP_TEST_OFFICE ?? "";
-const PDFS = join(import.meta.dir, "../qml/pdfs");
+const made = (kind: string): string => join(import.meta.dir, "../qml", kind);
 
 /** Files the viewer shows in a way of their own, as the web's `v2-files-previews.spec.ts` checks them. */
 const check = world({
@@ -27,7 +27,8 @@ const check = world({
             OMP_APP_OFFICE: join(OFFICE, "program/soffice"),
           },
     before: async (server) => {
-      copyFileSync(join(PDFS, "letters.pdf"), join(server.folder, "paper.pdf"));
+      copyFileSync(join(made("pdfs"), "letters.pdf"), join(server.folder, "paper.pdf"));
+      copyFileSync(join(made("media"), "tone.wav"), join(server.folder, "tone.wav"));
     },
   },
 });
@@ -63,6 +64,13 @@ check("a PDF opens in the Files panel, and the keys go through its pages", async
   await app.one(await inPanel(app, { name: "Page 40 of 40" }));
   await app.press(await inPanel(app, { name: "Zoom in" }));
   await app.one(await inPanel(app, { name: /^Fit to width \(now 1\d\d%\)/ }));
+});
+
+check("a sound plays and pauses", async ({ app }) => {
+  await open(app, "tone.wav");
+  await app.press(await inPanel(app, { name: "Play" }));
+  await app.press(await inPanel(app, { name: "Pause" }));
+  await app.one(await inPanel(app, { name: "Play" }));
 });
 
 office(

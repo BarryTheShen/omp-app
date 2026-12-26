@@ -96,6 +96,8 @@ export const ICONS = [
   "replace",
   "minus",
   "move-horizontal",
+  "volume-2",
+  "volume-x",
 ] as const;
 
 /** Icons the web also draws filled (`fill-current`): a starred model's star, Stop's square. Written as `<name>-filled.svg`. */

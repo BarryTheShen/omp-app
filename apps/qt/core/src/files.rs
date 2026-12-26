@@ -1,7 +1,7 @@
 //! A file shown in the app's viewer (#8, #10), read through the app's server (`A1.workspaceFiles`), as the web app's
 //! file links and Files panel open its viewer. Which viewer is the web's choice (`panels/files/viewer.ts`): text
-//! editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all); a PDF is drawn from a copy on
-//! this computer, and a Word, PowerPoint or Excel file from the pages its server makes of it; HTML shows as its
+//! editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all); a PDF, sound and video play and draw from a
+//! copy on this computer, and a Word, PowerPoint or Excel file from the pages its server makes of it; HTML shows as its
 //! source. A file this viewer cannot show is saved on this computer and opened there.
 
 use std::future::Future;
@@ -17,7 +17,7 @@ pub const TEXT_READ_BYTES: u64 = 2 * MIB;
 pub const TEXT_VIEW_BYTES: u64 = 20 * MIB;
 pub const IMAGE_BYTES: u64 = 50 * MIB;
 pub const HTML_BYTES: u64 = 5 * MIB;
-/// The largest file saved for the system's app, and the largest PDF (the web's media limit).
+/// The largest file saved for the system's app, and the largest PDF, sound and video (the web's media limit).
 pub const SAVE_BYTES: u64 = 100 * MIB;
 /// The files kept on this computer take at most this together; the ones opened longest ago go first.
 pub const KEPT_ON_DISK_BYTES: u64 = 500 * MIB;
@@ -33,6 +33,9 @@ pub enum Viewer {
     Image,
     /// Drawn by Qt PDF from a copy kept on this computer.
     Pdf,
+    /// Played by Qt Multimedia from a copy kept on this computer.
+    Audio,
+    Video,
     /// Shown here as nothing: saved and opened with the system's app.
     Other,
 }
@@ -93,8 +96,10 @@ pub fn choose(media_type: &str, size: u64) -> Choice {
         OTHER
     } else if kind == "application/pdf" {
         shown(Viewer::Pdf)
-    } else if kind.starts_with("audio/") || kind.starts_with("video/") {
-        OTHER
+    } else if kind.starts_with("audio/") {
+        shown(Viewer::Audio)
+    } else if kind.starts_with("video/") {
+        shown(Viewer::Video)
     } else {
         as_text(Viewer::Text, size, true)
     }
@@ -112,8 +117,8 @@ pub fn office(path: &str) -> Option<bool> {
     (sheets || PAGE_ENDINGS.contains(&ending.as_str())).then_some(sheets)
 }
 
-/// How many bytes a viewer reads: text whole, or its first 2 MiB when partial until Load all (`all`); a picture, a page
-/// and a PDF all of it; nothing for the system's app.
+/// How many bytes a viewer reads: text whole, or its first 2 MiB when partial until Load all (`all`); a picture, a page,
+/// a PDF, sound and video all of it; nothing for the system's app.
 pub fn read_length(choice: Choice, size: u64, all: bool) -> u64 {
     match choice.viewer {
         Viewer::Text | Viewer::Markdown if choice.partial && !all => size.min(TEXT_READ_BYTES),
@@ -223,9 +228,11 @@ pub fn keep(dir: &Path, folder: &str, path: &str, bytes: &[u8]) -> std::io::Resu
 }
 
 /// Where this very version of a file is kept for the viewer: a changed one is another file, so what draws or plays the
-/// one before keeps it whole, and the new one is read anew.
+/// one before keeps it whole, and the new one is read anew. Without the file's own name: Qt's FFmpeg writes the name of all
+/// it opens to the system's log.
 fn version_place(dir: &Path, folder: &str, path: &str, stat: &Value) -> PathBuf {
-    place_of(dir, (folder, path, stat["size"].to_string(), stat["modifiedMs"].to_string()), path)
+    let ending = path.rsplit('/').next().and_then(|name| name.rsplit_once('.')).map_or("", |(_, ending)| ending);
+    place_of(dir, (folder, path, stat["size"].to_string(), stat["modifiedMs"].to_string()), &format!("file.{ending}"))
 }
 
 /// Whether `file` is kept whole; it then counts as opened now.
@@ -395,9 +402,9 @@ impl Kept {
 
 /// What the viewer shows of a file of `folder` at `path` as it was `opened` (`open`), the rest of it read with
 /// `call(method, args)` (the files port): the fields of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`,
-/// `from`, `cut` and `editable`, or `image` or `pdf`); a source's colours come by themselves (`colouring`). Long text is
-/// read to its first 2 MiB unless `all` (Load all). A picture and a PDF are kept under `cache` for the window to
-/// draw; the version that is there from before is not read again.
+/// `from`, `cut` and `editable`, or `image`, `pdf` or `media`); a source's colours come by themselves (`colouring`). Long text is
+/// read to its first 2 MiB unless `all` (Load all). A picture, a PDF, sound and video are kept under `cache` for the window
+/// to draw and play; the version that is there from before is not read again.
 pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, all: bool, opened: &Opened, call: C) -> Result<Value, String>
 where
     C: Fn(&'static str, Value) -> Fut,
@@ -413,6 +420,8 @@ where
     let copy = match choice.viewer {
         Viewer::Image => Some(("image", "image")),
         Viewer::Pdf => Some(("pdf", "pdf")),
+        Viewer::Audio => Some(("audio", "media")),
+        Viewer::Video => Some(("video", "media")),
         _ => None,
     };
     let place = match copy {
