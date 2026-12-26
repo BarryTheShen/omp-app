@@ -203,6 +203,8 @@ A CSV or TSV file opens as a table: its first row stays at the top, a press on a
 
 A Jupyter notebook (`.ipynb`) opens as its cells: text as in a chat, code in colours, and under it what its last run gave: text, pictures, tables and errors. Nothing in it runs, so a chart that is a program says so instead. **Source** shows the file itself.
 
+A ZIP, TAR or TAR.GZ file (`.tgz` too) lists what is inside, with sizes and dates and its folders closed; nothing is unpacked. It names the first 10,000.
+
 ### Ports
 
 The services running on the app's computer, and the pages you shared, which you can open on your paired devices. See [Other devices](devices.md#how-do-i-share-a-port-with-my-devices).

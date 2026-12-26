@@ -145,6 +145,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "open",
     "pages",
     "readPages",
+    "archive",
     "downloadLink",
     "watch",
   ],

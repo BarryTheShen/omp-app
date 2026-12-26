@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
+import { zipOf } from "../../../packages/server/test/fixtures/zip";
 import { openFiles, row } from "./files-panel";
 import { APP_ROOT, expect, realTest } from "./real-omp";
 import { inked } from "./v2-pdf-checks";
@@ -14,7 +15,7 @@ const STAND_INS = resolve(APP_ROOT, "packages/server/test/fixtures/office");
 const PIXEL =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/** Files the Files panel shows in a way of their own: Office files as pages, tables, notebooks. */
+/** Files the Files panel shows in a way of their own: Office files as pages, tables, notebooks, and what is inside archives. */
 realTest.describe("new UI: previews in the Files panel", () => {
   realTest.setTimeout(240_000);
   realTest.use({
@@ -254,6 +255,41 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await expect(viewer(page, "broken.ipynb").getByRole("alert")).toContainText(
         "This is not a notebook the app can read.",
       );
+    },
+  );
+
+  realTest(
+    "an archive lists what is inside, its folders closed; a damaged one says so",
+    async ({ realApp }) => {
+      const files = Array.from({ length: 2_000 }, (_, at) => [`app/many/f${at}.txt`, "x"] as const);
+      await writeFile(
+        join(realApp.folder, "app.zip"),
+        zipOf([["app/read me.md", "hello"], ["app/../../out.txt", "x"], ...files]),
+      );
+      await writeFile(join(realApp.folder, "cut.tar.gz"), "no archive");
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      await row(page, "app.zip").click();
+      const inside = page.getByRole("list", { name: "Inside app.zip" });
+      // The one folder that holds everything is open.
+      await expect(inside.getByRole("listitem")).toHaveText(
+        [/^app/, /^\.\./, /^many2\.0 KB/, /^read me\.md5 B/],
+        {
+          timeout: 30_000,
+        },
+      );
+      await expect(viewer(page, "app.zip")).toContainText("2,002 files, 2.0 KB unpacked.");
+      await inside.getByRole("button", { name: "many" }).click();
+      await expect(inside.getByText("f0.txt")).toBeVisible();
+      expect(await inside.getByRole("listitem").count()).toBeLessThan(80);
+      await inside.getByRole("button", { name: "many" }).click();
+      await expect(inside.getByText("f0.txt")).toHaveCount(0);
+
+      await row(page, "cut.tar.gz").click();
+      await expect(viewer(page, "cut.tar.gz").getByRole("alert")).toContainText(
+        "What is inside cannot be listed: this archive is damaged, or a part of it is missing.",
+      );
+      expect(realApp.problems).toEqual([]);
     },
   );
 
