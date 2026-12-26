@@ -71,6 +71,9 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It follows one scope's changes, one setting at a time.",
   },
   "host.link-rest": { desktop: RESTS },
+  "host.shown-codes": {
+    web: "A page comes from the server it asks, so it is never newer than that one.",
+  },
   "host.threads-waiting": {
     desktop:
       "It reads what waits where the questions are sorted (`host.question-types`), which came later.",

@@ -893,7 +893,7 @@ export const TOURS = [
       {
         "target": "pair-new-device",
         "title": "A new device",
-        "text": "<b>Pair a new device</b> makes a one-time code and its QR code: scan it with the new device's camera, or enter the code there. A new device can also ask: every paired device then shows its request with 6 digits to compare, to allow or deny.",
+        "text": "<b>Pair a new device</b> shows a code for the new device to scan, and then its name and 6 digits to compare, to allow or deny; it can also make a one-time code to type. A new device can also ask without a code: every paired device then shows its request.",
         "action": {
           "kind": "next"
         },
@@ -1510,7 +1510,7 @@ export const TOURS = [
       {
         "target": "pair-new-device",
         "title": "Pairing a device",
-        "text": "<b>Pair a new device</b> shows a one-time code and its QR code for the new device. Or the new device asks, and a paired device allows it after comparing 6 digits.",
+        "text": "<b>Pair a new device</b> shows a code for the new device to scan, or makes one to type. Or the new device asks, and a paired device allows it after comparing 6 digits.",
         "action": {
           "kind": "next"
         },
@@ -6515,6 +6515,53 @@ export const TOURS = [
     "supported": true
   },
   {
+    "id": "scan-a-code",
+    "title": "Pair by scanning",
+    "minutes": 1,
+    "sandbox": false,
+    "steps": [
+      {
+        "target": "settings",
+        "title": "Settings",
+        "text": "{settings} or this gear opens settings. Open them.",
+        "action": {
+          "kind": "appears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings"
+      },
+      {
+        "target": "settings-tab-app",
+        "title": "App",
+        "text": "The devices are under <b>App</b>. Click it.",
+        "action": {
+          "kind": "click"
+        },
+        "qtTarget": "settings-tab-app"
+      },
+      {
+        "target": "pair-new-device",
+        "title": "A code to scan",
+        "text": "This shows a code. Scan it with the new device: nothing to type there. The device's name and six digits then stand in the code's place, and <b>Allow</b> lets it in. A scan alone lets nobody in, and the code changes every two minutes.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "pair-new-device"
+      },
+      {
+        "target": "settings-sheet",
+        "title": "Close settings",
+        "text": "Esc closes settings.",
+        "action": {
+          "kind": "disappears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings-sheet"
+      }
+    ],
+    "supported": true
+  },
+  {
     "id": "one-chat-at-a-time",
     "title": "One chat at a time",
     "minutes": 1,
@@ -6669,7 +6716,7 @@ export const TOURS = [
 export const UPDATES = [
   {
     "id": "2026-12-30-watches",
-    "when": "2026-12-26T01:02:00Z",
+    "when": "2026-12-26T19:02:00Z",
     "summary": "Watches: when a chat leaves something running that looks after a page, a certificate or a download, it goes on after the chat's turn and after a restart, and tells its thread. Settings → App → Watches lists them all, each with Stop.",
     "tours": [
       "watches"
@@ -6677,7 +6724,7 @@ export const UPDATES = [
   },
   {
     "id": "2026-12-30-question-clocks",
-    "when": "2026-12-26T01:01:00Z",
+    "when": "2026-12-26T19:01:00Z",
     "summary": "A small question that can be taken back need not hold up the work: its chat may give it a time, and goes ahead with what it recommends if you say nothing until then. Wait for me keeps it until you answer.",
     "tours": [
       "question-clocks"
@@ -6685,7 +6732,7 @@ export const UPDATES = [
   },
   {
     "id": "2026-12-30-agent-repository",
-    "when": "2026-12-26T01:00:00Z",
+    "when": "2026-12-26T19:00:00Z",
     "summary": "An agent can work on a git repository: each of its jobs gets a copy of its own, and what it commits comes back into your repository as a branch.",
     "tours": [
       "agent-repository"
@@ -6693,15 +6740,23 @@ export const UPDATES = [
   },
   {
     "id": "2026-12-29-one-chat-at-a-time",
-    "when": "2026-12-25T23:30:00Z",
+    "when": "2026-12-26T18:57:00Z",
     "summary": "One chat at a time: workspaces, tabs and split windows are gone. The middle of the window shows one thing, and Back and Forward go through what you looked at before. New chats you wrote in and did not send come up in New chat, one after the other.",
     "tours": [
       "one-chat-at-a-time"
     ]
   },
   {
+    "id": "2026-12-27-scan-a-code",
+    "when": "2026-12-26T18:56:00Z",
+    "summary": "Pair a new device by scanning a code, with nothing to type: Settings → App → Devices → Pair a new device. The screen that shows the code then asks you to allow the device. A device that asks without a code also says where it asks from.",
+    "tours": [
+      "scan-a-code"
+    ]
+  },
+  {
     "id": "2026-12-26-agents",
-    "when": "2026-12-25T22:15:00Z",
+    "when": "2026-12-26T18:55:00Z",
     "summary": "Agents: helpers that stay, at the top of the chat list. Each has a page where you give it jobs and choose what wakes it, what it may use and what it may cost. The list is Agents, Pinned and Chats now; a chat that waits for you or runs stands first in its part.",
     "tours": [
       "agents"
