@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController, ChatUsage } from "../../chat/controller";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
-import { useLimits } from "../../dashboard/limits";
+import { oldReadingAt, useLimits } from "../../dashboard/limits";
 import { follow } from "../../follow";
 import { ownLastSeenOf } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
@@ -434,16 +434,20 @@ function LimitBar({
   name,
   window,
   now,
+  old,
 }: {
   /** Whose window it is, for the bar's name: the provider, or the provider and an account. */
   readonly name: string;
   readonly window: UsageLimitWindow;
   readonly now: Date;
+  /** When this was so, if it is from before the line was lost (`oldReadingAt`). */
+  readonly old: Date | null;
 }): ReactNode {
   const combined = combinedShare(window);
   const percent = combined?.percent ?? window.usedPercent;
   const known = Number.isFinite(percent);
-  const percentText = !known ? "usage unknown" : (combined?.used ?? `${Math.round(percent)}% used`);
+  const used = !known ? "usage unknown" : (combined?.used ?? `${Math.round(percent)}% used`);
+  const percentText = old === null ? used : `${used} at ${clock.format(old)}`;
   const reset = resetsInWords(window.resetsAt, now);
   // A server from before #13 sends the fullest account's share alone.
   const below =
@@ -456,7 +460,7 @@ function LimitBar({
     <div className="flex flex-col gap-1">
       <span className="text-[0.8125rem] text-t1">{window.label}</span>
       <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
+        <div className={`min-w-0 flex-1 ${old === null ? "" : "opacity-50"}`}>
           <Bar
             label={`${name}, ${window.label.toLowerCase()} limit`}
             percent={percent}
@@ -464,7 +468,9 @@ function LimitBar({
             valueText={`${percentText}, ${below}`}
           />
         </div>
-        <span className="shrink-0 text-xs text-t1 tabular-nums">{percentText}</span>
+        <span className={`shrink-0 text-xs tabular-nums ${old === null ? "text-t1" : "text-t3"}`}>
+          {percentText}
+        </span>
       </div>
       <p className="text-xs text-t3" title={resetAtWords(window.resetsAt, now)}>
         {below}
@@ -481,10 +487,12 @@ function LimitBar({
 function ProviderLimits({
   provider,
   now,
+  old,
   onPause,
 }: {
   readonly provider: UsageLimitProvider;
   readonly now: Date;
+  readonly old: Date | null;
   /** Pauses or continues every running chat on this provider by hand (#14): how many took it. */
   readonly onPause?: (paused: boolean) => Promise<number>;
 }): ReactNode {
@@ -534,7 +542,13 @@ function ProviderLimits({
         )}
       </div>
       {provider.windows.map((window) => (
-        <LimitBar key={window.label} name={provider.providerId} window={window} now={now} />
+        <LimitBar
+          key={window.label}
+          name={provider.providerId}
+          window={window}
+          now={now}
+          old={old}
+        />
       ))}
       {onPause !== undefined && (
         <div className="flex flex-wrap items-center gap-2">
@@ -582,6 +596,7 @@ function ProviderLimits({
                   name={`${provider.providerId} ${account.label}`}
                   window={{ ...window, accounts: 1 }}
                   now={now}
+                  old={old}
                 />
               ))}
             </section>
@@ -612,6 +627,7 @@ export function AccountsSection({ client }: { readonly client: AppClient }): Rea
           key={provider.providerId}
           provider={provider}
           now={now}
+          old={oldReadingAt(result, now)}
           onPause={(paused) =>
             client
               .port(ChatSessionPort)

@@ -68,7 +68,7 @@ import { addTask } from "../dashboard/addTask";
 import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
-import { whenLinkQuiet } from "../linkQuiet";
+import { whenLinkQuiet, whenNoneWaits } from "../linkQuiet";
 import { embed } from "../lite/embed";
 import { isLiteView, pageHost } from "../lite/lite";
 import { ModelHubToggle } from "../models/hub";
@@ -125,6 +125,46 @@ const smallWindows = (): boolean => isPhone() || isLiteView();
  * the phone's 3.5 KB/s link (2026-12-22) it held the next open half a minute. The phone app draws the same line.
  */
 const READ_AHEAD_LEAST_KB_PER_S = 30;
+/**
+ * The first window on a line below that speed, a screen or two: 128 KB of a chat are 24 KB on the way, eight seconds at
+ * the owner's 3 KB a second (Dec 26), and each chat on the screen reads one after a time away.
+ */
+const CRAWL_FIRST_WINDOW_BYTES = 32 * 1024;
+
+/**
+ * After events were missed the states of the chats on the screen have the line for themselves, for this long at most,
+ * before a chat's newest messages are asked for. A state is a few hundred bytes and says what the chat does now. Behind
+ * the messages it came 8 s later on a slow line: the chat stood as working, its clock running, an hour after a usage rule
+ * had paused it (Dec 26).
+ */
+const STATE_FIRST_MS = 3_000;
+/** The states asked for whose answer is not here yet, of every chat on the screen. */
+const statesAsked = new Set<Promise<void>>();
+
+/**
+ * A chat heard nothing of for longer than this asks for its state as soon as a new link is there. Whether events were
+ * missed is known only a round trip later, two seconds on a slow line; after a moment without the line they come again.
+ */
+const STATE_AT_ONCE_MS = 60_000;
+
+/** Once those states are here, or have had their time. */
+const afterStates = (): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, STATE_FIRST_MS);
+    void Promise.allSettled(statesAsked).then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+/** The chats no pane shows are read again one after the other, each once nothing else waits for its answer. */
+let turns: Promise<unknown> = Promise.resolve();
+const inTurn = (client: AppClient, read: () => Promise<unknown>): void => {
+  turns = turns
+    .then(() => whenNoneWaits(client))
+    .then(read)
+    .catch(() => undefined);
+};
 
 /**
  * How much of a chat's file its first window reads on this device and link. A light window (`windowCuts`) holds several
@@ -133,6 +173,8 @@ const READ_AHEAD_LEAST_KB_PER_S = 30;
 export function firstWindowBytes(
   client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond" | "hasCapability">,
 ): number {
+  if ((client.kbPerSecond ?? Number.POSITIVE_INFINITY) < READ_AHEAD_LEAST_KB_PER_S)
+    return CRAWL_FIRST_WINDOW_BYTES;
   return client.hasCapability("host.window-light") || smallWindows() || slowLink(client)
     ? PHONE_FIRST_WINDOW_BYTES
     : FIRST_WINDOW_BYTES;
@@ -305,6 +347,10 @@ export class ChatController {
   #openAnswered = false;
   /** The page keeps this chat while no pane shows it, holding no view (see `park`). */
   #parked = false;
+  /** Events were missed while no pane showed it: it is read again in its turn, or once a pane shows it. */
+  #missed: { readonly instanceChanged: boolean } | null = null;
+  /** The state asked for as the link `link` came (`STATE_AT_ONCE_MS`): events found missing then need no second one. */
+  #stateOfLink: { readonly link: number; readonly read: Promise<void> } | null = null;
   /** Events before the subscription is acknowledged are the server's replay: history, not new requests. */
   #live = false;
   /**
@@ -435,9 +481,31 @@ export class ChatController {
    * question asked meanwhile showed nowhere while omp waited for it, and one answered on another device stayed.
    */
   #readAgain(instanceChanged: boolean): void {
+    if (!this.#parked) {
+      void this.#readNow(instanceChanged);
+      return;
+    }
+    this.#missed = {
+      instanceChanged: instanceChanged || this.#missed?.instanceChanged === true,
+    };
+    inTurn(this.client, () => this.#readMissed());
+  }
+
+  async #readMissed(): Promise<void> {
+    const missed = this.#missed;
+    this.#missed = null;
+    if (missed !== null && !this.#disposed) await this.#readNow(missed.instanceChanged);
+  }
+
+  #readNow(instanceChanged: boolean): Promise<void> {
+    const asked = this.#stateOfLink?.link === this.#link ? this.#stateOfLink.read : null;
+    this.#stateOfLink = null;
+    const state = asked ?? this.#stateFirst();
     this.#catchUpLive();
-    this.#refreshWindow("resync");
-    this.#refreshState().then(
+    void afterStates().then(() => {
+      if (!this.#disposed) this.#refreshWindow("resync");
+    });
+    return state.then(
       async () => {
         if (instanceChanged) await this.#holdAgain();
         const threadId = this.#threadId;
@@ -836,17 +904,17 @@ export class ChatController {
   }
 
   /**
-   * This chat's usage pause (#2781 part 3): read once, then followed, as the continue above. A chat a usage rule or its
-   * own budget holds has no mark (#2836, #14), so its hold is read from the held chats' queue. A server older than this
-   * has neither, and the chat's menu does not offer it.
+   * This chat's usage pause (#2781 part 3): read, then followed, as the continue above, and read again after an outage:
+   * a pause that came meanwhile stood without its reason. A chat a usage rule or its own budget holds has no mark (#2836,
+   * #14), so its hold is read from the held chats' queue. A server older than this has neither, and the chat's menu does
+   * not offer it.
    */
   #followUsagePause(): void {
-    let heard = false;
-    this.#stopUsagePause = follow(
+    const stopChanges = follow(
       this.client.subscribe(SessionFileStore, "usagePauseChanged"),
       (change) => {
         if (change.id !== this.#threadId) return;
-        heard = true;
+        this.#usagePauseChanges += 1;
         // A chat a usage rule holds has a hold and no mark (#2836); neither, and it has no usage pause.
         this.store.setUsagePause(
           change.percent === null && change.hold === null
@@ -855,11 +923,27 @@ export class ChatController {
         );
       },
     );
+    const stopOutages = this.client.onOutage(() => {
+      const free = this.#parked ? whenNoneWaits(this.client) : Promise.resolve();
+      void free.then(() => this.#readUsagePause());
+    });
+    this.#stopUsagePause = () => {
+      stopChanges();
+      stopOutages();
+    };
+    this.#readUsagePause();
+  }
+
+  /** How often this chat's usage pause changed: a change heard while it is read is newer than the answer. */
+  #usagePauseChanges = 0;
+
+  #readUsagePause(): void {
+    const changes = this.#usagePauseChanges;
     this.client
       .port(SessionFileStore)
       .listUsagePauses({ folder: this.folder })
       .then(async (listed) => {
-        if (this.#disposed || heard) return;
+        if (this.#disposed || changes !== this.#usagePauseChanges) return;
         const mine = listed.chats.find((chat) => chat.id === this.#threadId);
         if (mine !== undefined) {
           this.store.setUsagePause({ percent: mine.percent, hold: mine.hold });
@@ -869,7 +953,7 @@ export class ChatController {
           .port(ChatSessionPort)
           .usageQueue({})
           .catch(() => null);
-        if (this.#disposed || heard) return;
+        if (this.#disposed || changes !== this.#usagePauseChanges) return;
         const held = queued?.chats.find((chat) => chat.id === this.#threadId);
         this.store.setUsagePause(held === undefined ? null : { percent: null, hold: held.hold });
       })
@@ -2206,6 +2290,15 @@ export class ChatController {
     );
   }
 
+  /** The state, in front of every chat's newest messages (`afterStates`). */
+  #stateFirst(): Promise<void> {
+    const read = this.#refreshState();
+    statesAsked.add(read);
+    const end = (): void => void statesAsked.delete(read);
+    read.then(end, end);
+    return read;
+  }
+
   async #refreshState(): Promise<void> {
     const asked = this.store.activityMark;
     const turns = this.#liveTurns;
@@ -2521,6 +2614,7 @@ export class ChatController {
    */
   async unpark(): Promise<void> {
     this.#parked = false;
+    void this.#readMissed();
     const threadId = this.#threadId;
     if (!this.#openAnswered || threadId === null || this.#viewTaken || this.#disposed) return;
     if (!(await this.#takeViewBack(threadId))) return;
@@ -2571,7 +2665,16 @@ export class ChatController {
     });
     const stopLinks = this.client.onNewLink(() => {
       lost();
-      if (this.client.instanceId === this.#viewInstance) void this.#holdAgain();
+      if (this.client.instanceId !== this.#viewInstance) return;
+      if (
+        this.#openAnswered &&
+        !this.#parked &&
+        !this.#disposed &&
+        Date.now() - this.#lastEventAt > STATE_AT_ONCE_MS
+      ) {
+        this.#stateOfLink = { link: this.#link, read: this.#stateFirst() };
+      }
+      void this.#holdAgain();
     });
     return () => {
       stopState();

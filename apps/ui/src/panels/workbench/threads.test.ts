@@ -254,6 +254,7 @@ describe("the list this device keeps", () => {
     });
     await settle();
     linkBack();
+    await settle();
     expect(asked).toEqual([
       { closed: "recent", since: "" },
       { closed: "recent", since: "run1:4" },

@@ -7,7 +7,7 @@ import {
 } from "@omp-app/contracts";
 import { isOmpQuestion } from "@omp-app/contracts/chat-host";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { follow } from "../follow";
+import { afterOutage, follow } from "../follow";
 import { useToAnswer } from "../panels/workbench/questionTypes";
 import { sharedListOf } from "../panels/workbench/threads";
 
@@ -73,7 +73,7 @@ export function useDashboardWaiting(client: AppClient): number {
     const stopTodos = follow(client.subscribe(TodosPort, "changed"), readTodos);
     const hourly = setInterval(readTodos, 3_600_000);
     // Back from an outage: questions and to-dos changed meanwhile.
-    const stopOutage = client.onOutage(() => {
+    const stopOutage = afterOutage(client, () => {
       readQuestions();
       readTodos();
     });

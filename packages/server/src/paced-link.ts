@@ -359,6 +359,26 @@ export class PacedLink {
     return undefined;
   }
 
+  /**
+   * The answer that waits longest: one that may go as soon as it is there, or one of a chat with none of its events in
+   * front of it. That one waited until no other answer did, a chat's state behind every list (Dec 26: 16 s).
+   */
+  #answer(): Waiting | undefined {
+    let of: StreamKey | undefined;
+    let longest = this.#first[0]?.at ?? Number.POSITIVE_INFINITY;
+    for (const [stream, [first]] of this.#chats) {
+      if (first === undefined || first.frame.type === "event" || first.at >= longest) continue;
+      if (this.#held.has(stream)) continue;
+      of = stream;
+      longest = first.at;
+    }
+    if (of === undefined) return this.#first.shift();
+    const queue = this.#chats.get(of);
+    const answer = queue?.shift();
+    if (queue?.length === 0) this.#chats.delete(of);
+    return answer;
+  }
+
   /** What goes now; undefined when nothing waits, or nothing of it may go yet. */
   #next(): Waiting | undefined {
     const onTheWay = this.#unpaced ? 0 : this.#sent - this.#arrived;
@@ -368,7 +388,7 @@ export class PacedLink {
     const first = queue?.[0];
     const starved =
       first !== undefined && this.#now() - Math.max(first.at, this.#chatAt) > STARVED_MS;
-    const sooner = starved ? undefined : this.#first.shift();
+    const sooner = starved ? undefined : this.#answer();
     if (sooner !== undefined) return sooner;
     if (onTheWay >= this.#window && !starved) return undefined;
     const [page, picture] = this.#pictures.entries().next().value ?? [];

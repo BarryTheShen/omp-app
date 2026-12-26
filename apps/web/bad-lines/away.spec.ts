@@ -94,6 +94,7 @@ realTest(
 
       line.die();
       line.cut();
+      const gone = Date.now();
       const send = async (page: Page, text: string): Promise<void> => {
         await messageBox(page).last().fill(text);
         await messageBox(page).last().press("Enter");
@@ -109,6 +110,8 @@ realTest(
       await near.getByRole("button", { name: "Pause", exact: true }).click({ timeout: 60_000 });
       await expect(near.getByText("Paused", { exact: true })).toBeVisible({ timeout: 30_000 });
 
+      // Long: more than the minute after which a page asks how its chats stand as soon as it is back.
+      await far.waitForTimeout(Math.max(0, 70_000 - (Date.now() - gone)));
       line.become(CRAWL);
       line.recover();
       const back = Date.now();
@@ -146,6 +149,7 @@ realTest(
       );
       expect(paused - linked).toBeLessThan(5_000);
       expect((usage ?? Number.POSITIVE_INFINITY) - linked).toBeLessThan(5_000);
+      // On this line their 40 KB alone take ten seconds.
       expect(newest - linked).toBeLessThan(30_000);
     } finally {
       await line.close();

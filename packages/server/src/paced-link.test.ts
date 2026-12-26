@@ -171,6 +171,17 @@ describe("what goes first", () => {
     on.run(60_000);
     expect(order(on)).toEqual(["any other", `${CHAT}#2`, "chat's own"]);
   });
+  test("a chat's answer with none of its events before it waits in its order among the answers, not behind them all", () => {
+    const on = full();
+    on.link.send(answer("before"));
+    on.run(10);
+    on.link.send(answer("chat's state"), CHAT);
+    on.run(10);
+    on.link.send(answer("a list", 5_000));
+    on.link.send(text(CHAT, 2, 50));
+    on.run(60_000);
+    expect(order(on)).toEqual(["before", "chat's state", "a list", `${CHAT}#2`]);
+  });
 
   test("a chat left behind sends nothing more, and one behind many answers is not starved", () => {
     const on = full();

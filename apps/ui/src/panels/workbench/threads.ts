@@ -13,7 +13,7 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
-import { follow } from "../../follow";
+import { afterOutage, follow } from "../../follow";
 import { checkedBy, lastSeen } from "../../lastSeen";
 import { whenLinkQuiet, whenNoneWaits } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
@@ -377,7 +377,7 @@ class SharedList {
     this.#listeners.add(listener);
     if (this.#stop === null) {
       const stopChanged = follow(this.client.subscribe(WorkThreadsPort, "changed"), this.#heard);
-      const stopOutage = this.client.onOutage(this.#readSoon);
+      const stopOutage = afterOutage(this.client, this.#readSoon);
       const stopShares = followStatusSection<unknown>(
         this.client,
         "threads",
@@ -921,7 +921,7 @@ export function usePreloadThreads(client: AppClient, chat: ChatController | null
     if (owner === null) return;
     void preloadOpenThreads(client, owner);
     // A link that came back reads again (its changes may have been missed).
-    return client.onOutage(() => void preloadOpenThreads(client, owner));
+    return afterOutage(client, () => void preloadOpenThreads(client, owner));
   }, [client, owner]);
 }
 

@@ -1,6 +1,6 @@
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
 import { useSyncExternalStore } from "react";
-import { follow } from "./follow";
+import { afterOutage, follow } from "./follow";
 import type { LastSeen } from "./lastSeen";
 
 /**
@@ -37,7 +37,7 @@ export function known<T>(options: {
     const ask = (): void => void read(client).then(show, () => undefined);
     // Followed for as long as the client lives: the next box to open has it.
     follow(changes(client), show);
-    client.onOutage(ask);
+    afterOutage(client, ask);
     ask();
     return entry;
   };

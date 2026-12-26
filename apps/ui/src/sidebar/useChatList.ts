@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readFirstPrompts } from "../chat/firstPrompts";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
-import { follow } from "../follow";
+import { afterOutage, follow } from "../follow";
 import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
 import { pressedSet } from "../pressed";
 import { keepSameList, keepSameSet } from "../same";
@@ -171,7 +171,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       // Back from an outage (a computer asleep, a phone in the background): events missed meanwhile may not all come
       // again (a page that had none yet, too many, a restarted server), so the list is read again once the link's
       // streams are back.
-      client.onOutage(() => soon()),
+      afterOutage(client, soon),
       follow(client.subscribe(SessionFileStore, "changed"), (change) => {
         if (change.folder === folder) soon();
       }),
@@ -255,7 +255,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       void readPins().catch(() => undefined);
     });
     // Back from an outage: pins changed meanwhile, as the list's chats.
-    const stopOutage = client.onOutage(() => void readPins().catch(() => undefined));
+    const stopOutage = afterOutage(client, () => void readPins().catch(() => undefined));
     return () => {
       stopPins();
       stopOutage();
