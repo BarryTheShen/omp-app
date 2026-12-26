@@ -11,10 +11,12 @@ import type {
   WaitingQuestion,
   WorkThreadAnswer,
   WorkThreadQuestion,
+  WorkThreadQuestionClock,
   WorkThreadQuestionType,
 } from "@omp-app/contracts";
 import { isOmpQuestion, type OmpQuestionRequest } from "@omp-app/contracts/chat-host";
 import type { Draft } from "./keptForms";
+import type { ClockOf } from "./questionClocks";
 import { QUESTION_TYPES, typeName } from "./questionTypes";
 
 /** A question asked in a thread: it is answered here, or put away until later. */
@@ -25,6 +27,8 @@ export interface ThreadItem {
   readonly asked: WaitingQuestion;
   /** What it needs of the person; null on a server that does not sort them. */
   readonly type: WorkThreadQuestionType | null;
+  /** When it goes ahead by itself; null: it waits for the person. */
+  readonly clock: WorkThreadQuestionClock | null;
 }
 /** omp's own question that stops its chat: its card answers it (`Questions.tsx`), and it cannot be put away. */
 export interface OmpItem {
@@ -48,13 +52,15 @@ export interface WaitingItems {
 
 /**
  * What waits, in a round's order: what stops a chat first, then the threads' questions by what they need (`typeOf`; to
- * decide before what only the person knows), each kind in the server's order.
+ * decide before what only the person knows), each kind in the server's order. Those that go ahead by themselves
+ * (`clockOf`) come after all that wait for the person.
  */
 export function itemsOf(
   chats: readonly OpenQuestionsChat[],
   waiting: readonly WaitingQuestion[],
   typeOf: (asked: WaitingQuestion) => WorkThreadQuestionType | null,
   now: number,
+  clockOf: ClockOf = () => null,
 ): WaitingItems {
   const threads = waiting
     .filter((asked) => !isAway(asked, now))
@@ -65,8 +71,10 @@ export function itemsOf(
         chat: asked.chat,
         asked,
         type: typeOf(asked),
+        clock: clockOf({ thread: asked.thread, ask: asked.ask, question: asked.question.id }),
       }),
     );
+  const waits = threads.filter(({ clock }) => clock === null);
   return {
     answer: [
       ...chats.flatMap((chat) =>
@@ -81,8 +89,9 @@ export function itemsOf(
           }),
         ),
       ),
-      ...threads.filter(({ type }) => type !== "do" && type !== "tell"),
-      ...threads.filter(({ type }) => type === "tell"),
+      ...waits.filter(({ type }) => type !== "do" && type !== "tell"),
+      ...waits.filter(({ type }) => type === "tell"),
+      ...threads.filter(({ clock, type }) => clock !== null && type !== "do"),
     ],
     toDo: threads.filter(({ type }) => type === "do"),
   };
