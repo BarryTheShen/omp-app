@@ -4,8 +4,10 @@ const GB = 1e9;
 /** With less than this free no job begins, or than this share of a small disk. */
 const TO_BEGIN = 10 * GB;
 const TO_BEGIN_SHARE = 0.05;
-/** How much an agent's folder may grow in one job; past it, the person says whether the job goes on. */
+/** How much an agent's folder and its chats may grow in one job; past it, the person says whether the job goes on. */
 const JOB_ADDS = 10 * GB;
+/** What a chat may keep in its folder for sockets: that lies in the computer's memory, a small place all chats need. */
+const IN_MEMORY = 0.1 * GB;
 /** How often a folder is measured while a job works: that looks at every file in it. */
 const MEASURED_EVERY_MS = 5 * 60_000;
 const MEASURED_WITHIN_MS = 60_000;
@@ -21,17 +23,20 @@ export interface DiskRoomDeps {
   readonly folder: string;
   readonly now: () => number;
   readonly disk?: (folder: string) => Promise<Disk>;
-  /** The bytes of all that is in a folder; null when they cannot be told. */
-  readonly measure?: (folder: string) => Promise<number | null>;
+  /** The bytes of all that is in some folders; null when they cannot be told. */
+  readonly measure?: (folders: readonly string[]) => Promise<number | null>;
 }
 
-/** A job at work, and the folder it works in. */
+/** A job at work, and where it writes. */
 interface AtWork {
   readonly id: string;
-  readonly folder: string;
+  /** The agent's own folder, and omp's of its chats. */
+  readonly folders: readonly string[];
+  /** Its chat's folder for sockets, in memory; null: it has none. */
+  readonly memory: string | null;
 }
 
-/** What a job's folder held when it began, or when the person had it go on, and when it was measured last. */
+/** What a job's folders held when it began, or when the person had it go on, and when they were measured last. */
 interface Measured {
   readonly began: number;
   readonly at: number;
@@ -45,15 +50,15 @@ export async function diskOf(folder: string): Promise<Disk> {
 }
 
 /** A program of its own counts, after everything else: a folder may hold a hundred thousand files. */
-export async function bytesIn(folder: string): Promise<number | null> {
+export async function bytesIn(folders: readonly string[]): Promise<number | null> {
   try {
-    const counting = Bun.spawn(["nice", "-n", "19", "du", "-skx", folder], {
+    const counting = Bun.spawn(["nice", "-n", "19", "du", "-skxc", ...folders], {
       stdout: "pipe",
       stderr: "ignore",
       timeout: MEASURED_WITHIN_MS,
     });
-    // A file that goes meanwhile makes it end with an error, and the sum is there all the same.
-    const said = /^(\d+)\s/.exec(await new Response(counting.stdout).text())?.[1];
+    // A file that goes meanwhile, or a folder not made yet, makes it end with an error; the sum is there all the same.
+    const said = /^(\d+)\s+total$/m.exec(await new Response(counting.stdout).text())?.[1];
     return said === undefined ? null : Number(said) * 1024;
   } catch {
     return null;
@@ -85,13 +90,19 @@ export class DiskRoom {
     if (working.length > 0) {
       const left = await this.#left();
       const short = left !== null && left.free < left.toBegin / 2;
-      for (const { id, folder } of working) {
+      for (const { id, folders, memory } of working) {
         const last = this.#measured.get(id);
+        const inMemory = memory === null ? null : await this.#deps.measure([memory]);
         if (short) why.set(id, `The disk has only ${gb(left.free)} left.`);
+        else if (inMemory !== null && inMemory > IN_MEMORY)
+          why.set(
+            id,
+            `It keeps ${gb(inMemory)} in the computer's memory, in its folder for sockets, and ${gb(IN_MEMORY)} is the most.`,
+          );
         else if (last !== undefined && this.#deps.now() - last.at < MEASURED_EVERY_MS)
           measured.set(id, last);
         else {
-          const bytes = await this.#deps.measure(folder);
+          const bytes = await this.#deps.measure(folders);
           const began = last?.began ?? bytes;
           if (bytes === null || began === null) continue;
           if (bytes - began <= JOB_ADDS) measured.set(id, { began, at: this.#deps.now() });

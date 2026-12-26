@@ -87,7 +87,7 @@ export interface AgentJobsDeps {
   readonly noRoom: () => Promise<string | null>;
   /** Which jobs at work must stop for what they take of the disk, and why. */
   readonly tooMuch: (
-    working: readonly Pick<AgentJob, "id" | "agent">[],
+    working: readonly Pick<AgentJob, "id" | "agent" | "chat">[],
   ) => Promise<ReadonlyMap<string, string>>;
   /** Opens the job's thread; for a job that has one, answers that. */
   readonly openThread: (

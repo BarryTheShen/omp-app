@@ -85,6 +85,10 @@ export interface AgentChats {
   readonly settled: (chat: ThreadId) => Promise<boolean>;
   /** The hosts a chat's programs asked for and may not reach. */
   readonly refused: (chat: ThreadId) => Promise<readonly string[]>;
+  /** omp's folder of an agent's chats, which they write. */
+  readonly folderOf: (agent: AgentId) => string;
+  /** The folder for sockets a chat has to itself, in the computer's memory; null: none. */
+  readonly socketsOf: (chat: ThreadId) => string | null;
   /** Pauses a chat once its provider's 5-hour window is this full. */
   readonly pauseAt: (chat: ThreadId, percent: number) => Promise<void>;
   /** Ends a chat's turn, as Stop does, and what it left running when nobody looks at it; what waits for it goes. */
@@ -317,7 +321,13 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     heldBack: context.heldBack,
     noRoom: () => room.short(),
     tooMuch: (working) =>
-      room.tooMuch(working.map(({ id, agent }) => ({ id, folder: store.folderOf(agent) }))),
+      room.tooMuch(
+        working.map(({ id, agent, chat }) => ({
+          id,
+          folders: [store.folderOf(agent), chats.folderOf(agent)],
+          memory: chat === null ? null : chats.socketsOf(chat),
+        })),
+      ),
     openThread: async (agent, job, images) => {
       const by = job.why.kind === "person" ? PERSON : APP;
       const opening = { title: job.title, kind: "task", text: job.text, owner: null } as const;

@@ -407,6 +407,11 @@ export class OmpProcessRegistry {
     return (await this.#entries.get(threadId)?.process.refused?.()) ?? [];
   }
 
+  /** The folder for sockets a thread's omp has to itself (an agent's chat); null: none. */
+  socketsOf(threadId: ThreadId): string | null {
+    return this.#entries.get(threadId)?.process.socketsFolder?.() ?? null;
+  }
+
   /** The folder registered for a thread, including a first turn before omp writes its session file. */
   folderOf(threadId: ThreadId): string | undefined {
     return this.#entries.get(threadId)?.folder;

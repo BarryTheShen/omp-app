@@ -1324,6 +1324,8 @@ export async function createCompositionServer(
       settled: async (threadId) =>
         !taskQueue.hasWaitingFor(threadId) && (await a0Runtime.jobChats.settled(threadId)),
       refused: (threadId) => processRegistry.refusedOf(threadId),
+      folderOf: (agent) => fence.chatsOf(agent),
+      socketsOf: (threadId) => processRegistry.socketsOf(threadId),
       pauseAt: (threadId, percent) => a0Runtime.jobChats.pauseAt(threadId, percent),
       stop: async (threadId) => {
         taskQueue.withdraw(threadId);

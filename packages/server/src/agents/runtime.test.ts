@@ -129,6 +129,8 @@ async function rig(root?: string) {
       name: async (chat, name) => void names.set(chat, name),
       settled: async (chat) => settled.has(chat),
       refused: async () => [],
+      folderOf: (agent) => join(dir, "chats", agent),
+      socketsOf: () => null,
       stop: async (chat) => void settled.add(chat),
       leave: async (chat) => left.push(chat) > 0,
       pauseAt: async (chat, percent) => void marks.set(chat, percent),

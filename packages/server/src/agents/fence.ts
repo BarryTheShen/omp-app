@@ -61,6 +61,11 @@ export class AgentsFence {
     return id.success ? id.data : null;
   }
 
+  /** omp's folder of this agent's chats. */
+  chatsOf(agent: AgentId): string {
+    return join(this.#sessionsRoot, `${this.#before}${agent}${this.#after}`);
+  }
+
   /**
    * What the lists of chats go by for a file: its folder of omp's, and the chat its name says. Undefined: no agent's. Null:
    * a file there that is no chat the server started, whatever it says.

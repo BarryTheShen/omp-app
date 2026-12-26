@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { type Agent, type FolderPath, type SessionFilePath, ThreadId } from "@omp-app/contracts";
+import { dirname, join } from "node:path";
+import {
+  type Agent,
+  AgentId,
+  type FolderPath,
+  type SessionFilePath,
+  ThreadId,
+} from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { sessionBucketPath } from "../modules/A1/sessions/paths";
 import { SessionFileStore } from "../modules/A1/sessions/store";
@@ -172,6 +178,7 @@ describe("what the server believes of agents' chats", () => {
       `2026-12-26T08-00-00-000Z_${JOB}.jsonl`,
     );
     expect(own).toContain("disk-app");
+    expect(fence.chatsOf(AgentId.parse("scout"))).toBe(dirname(own));
     await fence.admit(scout, { threadId: JOB, sessionFile: own }, async () => false);
     expect(book.agentOf(JOB)).toBe("scout");
   });

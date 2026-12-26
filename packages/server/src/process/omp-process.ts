@@ -102,6 +102,8 @@ export interface OmpProcess extends LineDuplex {
   serves?(threadId: ThreadId): void;
   /** The hosts its programs asked for and may not reach, behind an agent's wall (`agents/wall/`). */
   refused?(): Promise<readonly string[]>;
+  /** The folder for its sockets that it has to itself, behind an agent's wall; null: it has none. */
+  socketsFolder?(): string | null;
   onEvent(listener: OmpProcessListener): () => void;
 }
 

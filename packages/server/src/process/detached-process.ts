@@ -536,6 +536,10 @@ class DetachedOmpProcess implements OmpProcess {
     return text.split("\n").filter((host) => host !== "");
   }
 
+  socketsFolder(): string | null {
+    return this.#files?.walled?.folder ?? null;
+  }
+
   /** Lets go of the host without ending it: it keeps its chat until a server attaches again or it hands it back. */
   async release(): Promise<void> {
     if (this.#terminal) return;
