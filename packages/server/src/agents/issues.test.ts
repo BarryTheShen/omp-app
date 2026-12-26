@@ -183,6 +183,22 @@ describe("the issues that wake an agent", () => {
     watch.close();
   });
 
+  test("an issue that changes later is not handed on again, also after the server started again", async () => {
+    const github = new Github();
+    const { watch, opened, kept } = watchOf(github, [agent()]);
+    await watch.start();
+    const issue = github.open(1, "kim", 1);
+    await watch.look();
+    Object.assign(issue, { title: "Better said", updated_at: github.at(60) });
+    await watch.look();
+    watch.close();
+    Object.assign(issue, { updated_at: github.at(90 * 24 * 60) });
+    const again = watchOf(github, [agent()], kept);
+    await again.watch.start();
+    again.watch.close();
+    expect([...opened, ...again.opened]).toEqual(["scout #1"]);
+  });
+
   test("a comment of theirs is told once, also when it is edited; a program's with their account never", async () => {
     const github = new Github();
     const { watch, commented, kept } = watchOf(github, [agent()]);

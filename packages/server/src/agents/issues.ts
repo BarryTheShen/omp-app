@@ -53,6 +53,8 @@ export const KeptIssues = z.object({
   ),
   /** Since when each wake counts (`<agent>/<wake>`): what was there before it gives no job. */
   wakes: z.record(z.string(), z.number()),
+  /** The issues each wake handed on: one that changes months later is no new job, though its old one is kept no more. */
+  given: z.record(z.string(), z.array(z.int())).default({}),
   /** The account behind each name, as it was first looked up: another one that takes the name later is not that person. */
   people: z.record(z.string(), z.int()),
 });
@@ -97,7 +99,7 @@ export interface IssuesDeps {
   readonly ask: AskGithub;
   readonly load: () => Promise<KeptIssues | null>;
   readonly save: (kept: KeptIssues) => Promise<void>;
-  /** One of a wake's people opened an issue; the same one may be told of again. */
+  /** One of a wake's people opened an issue; told of again only when the server ended before it kept that it was. */
   readonly opened: (agent: Agent, wake: IssueWake, issue: Issue) => Promise<void>;
   /** One of them wrote under an issue. */
   readonly commented: (
@@ -116,7 +118,7 @@ interface Wanted {
   readonly wake: IssueWake;
 }
 
-const NOTHING: KeptIssues = { repos: {}, wakes: {}, people: {} };
+const NOTHING: KeptIssues = { repos: {}, wakes: {}, given: {}, people: {} };
 
 /**
  * The issues that wake agents: each repository named is asked every two minutes for what changed, and what one of the
@@ -179,6 +181,7 @@ export class IssueWatch {
     this.#kept = {
       ...this.#kept,
       wakes: Object.fromEntries(wanted.map(({ key }) => [key, this.#kept.wakes[key] ?? now])),
+      given: Object.fromEntries(wanted.map(({ key }) => [key, this.#kept.given[key] ?? []])),
     };
     for (const repo of new Set(wanted.map(({ wake }) => wake.repo))) {
       const its = wanted.filter(({ wake }) => wake.repo === repo);
@@ -229,8 +232,14 @@ export class IssueWatch {
         const labelled =
           wake.label === null ||
           issue.labels.some(({ name }) => plain(name) === plain(wake.label ?? ""));
-        if (labelled && its(want, issue.user?.id, issue.created_at))
-          await this.#deps.opened(agent, wake, issue);
+        const given = this.#kept.given[want.key] ?? [];
+        if (!labelled || !its(want, issue.user?.id, issue.created_at)) continue;
+        if (given.includes(issue.number)) continue;
+        await this.#deps.opened(agent, wake, issue);
+        this.#kept = {
+          ...this.#kept,
+          given: { ...this.#kept.given, [want.key]: [...given, issue.number] },
+        };
       }
     });
     await this.#each(
