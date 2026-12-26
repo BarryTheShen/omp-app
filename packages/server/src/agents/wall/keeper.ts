@@ -126,6 +126,8 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   for (const port of ownPorts(spec.hosts))
     lead({ unix: join(run, socketOfPort(port)) }, { hostname: "localhost", port });
 
+  const git = join(made, "gitconfig");
+  await writeFileAtomic(git, await gitSettings());
   const models = join(made, "models.yml");
   const providers = new Set(registry.getAvailable().map(({ provider }) => provider));
   // One that needs no key (a model on the person's own computer) has none to be found; the gateway wants to be told so.
@@ -182,7 +184,7 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
           PI_CONFIG_FILES: [shared, ...overlays].join(":"),
           // Told, omp does not ask the internet for it at each start.
           PI_AI_CODEX_CLIENT_VERSION: getCodexClientVersion(),
-          ...(await gitIdentity()),
+          GIT_CONFIG_SYSTEM: git,
         },
       }),
       "--",
@@ -215,8 +217,11 @@ const record = (part: unknown): Readonly<Record<string, unknown>> =>
     ? (part as Readonly<Record<string, unknown>>)
     : {};
 
-/** The person's name for git: an agent's commits are made in it, as their other chats' are. Their own settings stay out. */
-async function gitIdentity(): Promise<Readonly<Record<string, string>>> {
+/**
+ * What an agent's git goes by where a repository says nothing: the computer's own settings, and the person's name, as
+ * their other chats' commits are made in it. The rest of the person's settings stays out.
+ */
+async function gitSettings(): Promise<string> {
   const read = async (key: string): Promise<string> => {
     const asked = Bun.spawn(["git", "config", "--global", "--get", key], {
       stdin: "ignore",
@@ -225,15 +230,11 @@ async function gitIdentity(): Promise<Readonly<Record<string, string>>> {
     });
     return (await asked.stdout.text()).trim();
   };
-  if (Bun.which("git") === null) return {};
+  const computers = "[include]\n\tpath = /etc/gitconfig\n";
+  if (Bun.which("git") === null) return computers;
   const [name, email] = await Promise.all([read("user.name"), read("user.email")]);
-  if (name === "" || email === "") return {};
-  return {
-    GIT_AUTHOR_NAME: name,
-    GIT_AUTHOR_EMAIL: email,
-    GIT_COMMITTER_NAME: name,
-    GIT_COMMITTER_EMAIL: email,
-  };
+  if (name === "" || email === "") return computers;
+  return `${computers}[user]\n\tname = ${JSON.stringify(name)}\n\temail = ${JSON.stringify(email)}\n`;
 }
 
 /** Where this program lies: the compiled one's folder; from source, Bun's own and the whole checkout. */
