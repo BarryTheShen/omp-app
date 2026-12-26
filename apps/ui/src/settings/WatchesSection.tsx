@@ -15,14 +15,14 @@ export function WatchesSection({ client }: { readonly client: AppClient }): Reac
   const { watches, stop, problem } = useWatches(client);
   const now = useMinute();
   const openThread = use(ThreadLinkContext);
-  if (watches === null) return null;
+  if (watches === null && problem === null) return null;
   return (
     <section aria-label="Watches" data-tour="watches">
       <h3 className="mt-6 text-xs font-medium text-t3">Watches</h3>
       <p className="mt-2 text-xs text-pretty text-t3">{WATCHES.about}</p>
-      {watches.length === 0 && <p className="py-3 text-sm text-t2">{WATCHES.none}</p>}
+      {watches?.length === 0 && <p className="py-3 text-sm text-t2">{WATCHES.none}</p>}
       <ul className="flex flex-col">
-        {watches.map((watch) => {
+        {watches?.map((watch) => {
           const { name, about, thread, over } = watch;
           const act = over === null ? WATCHES.stop : WATCHES.remove;
           return (

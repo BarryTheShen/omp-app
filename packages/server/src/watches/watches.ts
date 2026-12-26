@@ -248,7 +248,7 @@ export class Watches {
     await this.#put(started);
     await this.#deps.runs.start(started).catch((error: unknown) => {
       const how = `it did not start: ${error instanceof Error ? error.message : String(error)}`;
-      return this.#ended(started, { at, well: false, how, asked: false });
+      return this.#ended(started, { at, well: false, how, itself: false, asked: false });
     });
   }
 
@@ -257,12 +257,12 @@ export class Watches {
     const { every, keep } = watch;
     if (!keep && (every === null || end.well))
       return this.#end(watch, { at: end.at, how: end.well ? "well" : "badly" }, end.how);
-    // One that looks until it finds something ends with an error each time it does not.
-    const counts = keep && !end.well;
+    // One that looks until it finds something ends with an error each time it does not: only that it could not look counts.
+    const counts = !end.well && (keep || !end.itself);
     const long = every === null && end.at - (watch.startedAt ?? end.at) >= LONG_RUN_MS;
     const bad = counts ? (long ? 1 : watch.bad + 1) : 0;
     const next = end.at + (every ?? pauseAfter(bad));
-    if (bad === WATCH_BAD_TOLD) {
+    if (bad === (keep ? WATCH_BAD_TOLD : 1)) {
       const again = everyWords(every ?? PAUSE_MAX_MS);
       await this.#tell(watch, "troubled", troubledWords(watch, end.how, again));
     }
@@ -272,6 +272,7 @@ export class Watches {
   /** It is over: told first, once, and then on the disk. */
   async #end(watch: KeptWatch, over: NonNullable<Watch["over"]>, how?: string): Promise<void> {
     await this.#tell(watch, "over", overWords(watch, over.how, how, over.at));
+    await this.#deps.runs.trim(watch.name);
     await this.#put({ ...watch, running: false, next: null, over });
   }
 

@@ -42,8 +42,9 @@ export function overWords(
   }
 }
 
-/** What its thread is told once as a watch that is kept ends with an error again and again. */
+/** What its thread is told once as a watch that is kept ends with an error again and again, or one cannot look at all. */
 export function troubledWords(watch: Watch, how: string, again: string): string {
+  if (!watch.keep) return `${named(watch)} could not look: ${how}. It tries again every ${again}.`;
   return `${named(watch)} has ended with an error ${watch.bad + 1} times in a row, the last time so: ${how}. It is started again, at the latest every ${again}.`;
 }
 
