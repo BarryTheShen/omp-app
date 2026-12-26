@@ -305,6 +305,30 @@ describe("an agent at work", () => {
     expect([started, threads.list().length, store.list().length, until]).toBeDefined();
   });
 
+  test("a kept job that cannot be made out takes neither the others nor the set times with it", async () => {
+    const before = await rig();
+    await before.ask("save", { agent: scout, revision: null });
+    await before.agents.start();
+    await before.ask("give", { id: "scout", text: "Look around", call: "c1" });
+    await before.begun();
+    await before.agents.jobs.saved();
+    before.agents.close();
+    const file = join(before.dir, "agents", "jobs.json");
+    const { jobs } = await Bun.file(file).json();
+    await Bun.write(
+      file,
+      JSON.stringify({ jobs: [{ ...jobs[0], id: "x", state: "new" }, ...jobs] }),
+    );
+
+    const after = await rig(before.dir);
+    after.clock.now = START + 2 * 60 * MINUTE;
+    await after.agents.start();
+    expect((await after.until((all) => all.length > 1)).map(({ title }) => title)).toEqual([
+      "Look at the boards.",
+      "Look around",
+    ]);
+  });
+
   test("a program's word gives a job with what it said as a quote; one that does not wake it is refused with why", async () => {
     const { ask, agents, begun, started, jobs, store } = await rig();
     await ask("save", { agent: scout, revision: null });

@@ -22,7 +22,7 @@ import {
 import type { ChatHostImage, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
-import { readKept, writeKept } from "../modules/A1/fs";
+import { readKept, readKeptList, writeKept } from "../modules/A1/fs";
 import type { TaskDelivery } from "../ports/A0/tasks";
 import { messageNotice } from "../ports/A0/work-threads";
 import type { PortRegistration } from "../registry/ports";
@@ -46,7 +46,6 @@ const NAME_MAX = 120;
 /** How much of a comment goes into a job's thread. */
 const COMMENT_MAX = 8_000;
 
-const KeptJobs = z.object({ jobs: z.array(KeptJob) });
 const KeptClock = z.object({ lookedUntil: z.number() });
 
 /** What `omp-app agent wake` sends (`AGENT_WAKE_PATH`). */
@@ -231,7 +230,15 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
 
   const jobs = new AgentJobs({
     now,
-    load: () => readKept(jobsFile, [], (saved) => KeptJobs.parse(saved).jobs),
+    load: async () => {
+      const { entries, damaged } = await readKeptList(
+        jobsFile,
+        "jobs",
+        (each) => KeptJob.safeParse(each).data,
+      );
+      if (damaged) logger?.warn("agents.jobs_damaged", { path: jobsFile });
+      return entries;
+    },
     save: (kept) => writeKept(jobsFile, { jobs: kept }),
     agent: (id) => store.get(id),
     atWork: () => store.atWork,

@@ -175,7 +175,8 @@ export class AgentJobs {
   async restore(): Promise<void> {
     this.#jobs = [...(await this.#deps.load())];
     this.#ticker = setInterval(() => void this.tick(), JOBS_TICK_MS);
-    await this.tick();
+    // Not waited for: a chat that does not answer would hold up what comes after the jobs.
+    void this.tick();
   }
 
   close(): void {

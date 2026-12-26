@@ -23,6 +23,8 @@ class World {
   failing = 0;
   failure = "omp could not start.";
   watched = false;
+  /** Chats whose omp answers nothing. */
+  silent = new Set<string>();
   jobs = this.server();
 
   /** A server that starts with what the last one kept. */
@@ -55,7 +57,10 @@ class World {
         return id as ThreadId;
       },
       threadOf: (id) => (this.threads.get(id) as JobThread | undefined) ?? null,
-      settled: async (chat) => this.chats.get(chat)?.busy !== true,
+      settled: (chat) =>
+        this.silent.has(chat)
+          ? new Promise(() => undefined)
+          : Promise.resolve(this.chats.get(chat)?.busy !== true),
       refused: async (chat) => this.refused.get(chat) ?? [],
       spent: async (_agent, chat) => this.spent.get(chat) ?? 0,
       spentInWeek: () => [...this.spent.values()].reduce((sum, each) => sum + each, 0),
@@ -514,5 +519,18 @@ describe("a server that starts again", () => {
     expect(world.chats.size).toBe(chats);
     await world.turnEnds(working.id, { closed: true });
     expect(world.states(agent)).toBe("done asks working");
+  });
+
+  test("does not wait for a chat that answers nothing", async () => {
+    const agent = world.agent("issues");
+    const job = await world.give(agent);
+    await settle();
+    await world.jobs.saved();
+    world.jobs.close();
+    world.silent.add(`c-${job.id}`);
+    world.jobs = world.server();
+    const restored = world.jobs.restore().then(() => "restored");
+    expect(await Promise.race([restored, settle().then(() => "waits")])).toBe("restored");
+    expect(world.states(agent)).toBe("working");
   });
 });
