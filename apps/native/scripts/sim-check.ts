@@ -878,6 +878,43 @@ await step("lists the chats newest first, opens one and swipes back", async () =
   return flow("list");
 });
 
+await step("Frozen: back after iOS froze the app over a busy chat", async () =>
+  recorded("frozen", async () => {
+    const hung = flow("frozen-1");
+    await sleep(8_000);
+    const list = spawnSync("xcrun", ["simctl", "spawn", udid as string, "launchctl", "list"], {
+      encoding: "utf8",
+    }).stdout;
+    const pid = /^(\d+)\s.*app\.ompapp\.native/m.exec(list)?.[1];
+    if (pid === undefined) throw new Error("no process of the app");
+    process.kill(Number(pid), "SIGSTOP");
+    const over = () =>
+      spawnSync("grep", ["-rlq", "worked through 200 steps", join(dirs.agent, "sessions")]).status === 0;
+    const from = Date.now();
+    while (!over() && Date.now() - from < 240_000) await sleep(1_000);
+    // As long as an app is frozen that is left for a while.
+    await sleep(25_000);
+    const back = Date.now();
+    spawn("sample", [pid, "8", "-mayDie", "-file", join(OUT, "frozen-sample.txt")], { stdio: "ignore" });
+    process.kill(Number(pid), "SIGCONT");
+    spawnSync("xcrun", ["simctl", "launch", udid as string, "app.ompapp.native"]);
+    const seen = flow("frozen-2");
+    const shown = Date.now() - back;
+    await sleep(10_000);
+    // Another app in front: ours tells at once what it saw.
+    spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
+    await sleep(8_000);
+    const folder = join(dirs.logs, "moments");
+    const told = readdirSync(folder)
+      .flatMap((day) => readFileSync(join(folder, day), "utf8").split("\n"))
+      .filter((line) => line !== "" && Date.parse(JSON.parse(line).t) > back - 2_000);
+    const log = (await readFile(join(dirs.logs, "omp-app.log"), "utf8"))
+      .split("\n")
+      .filter((line) => Date.parse(line.slice(0, 24)) > back - 2_000 && /trace |connection\./.test(line));
+    console.log(["", "FROZEN moments", ...told, "FROZEN log", ...log].join("\n"));
+    return `${hung}${seen}frozen for ${Math.round((back - from) / 1_000)} s; its last words on the screen ${shown} ms after`;
+  }),
+);
 await step("opens a long chat at its end and loads its start while scrolling up", async () => {
   return flow("long");
 });

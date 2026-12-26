@@ -627,6 +627,18 @@ function reply(request: Request): Reply {
     if (done === 0) return readReference;
     return { text: "reference read" };
   }
+  // A chat that works through many steps, each a short command: what a busy chat tells a client that follows it.
+  const through = Number(/work_through (\d+)/.exec(text(messages[lastUser]?.content))?.[1] ?? 0);
+  if (through > 0) {
+    const done = messages.slice(lastUser + 1).filter((message) => message.role === "tool").length;
+    if (done >= through) return { text: `worked through ${through} steps` };
+    return {
+      tool: "bash",
+      args: { command: `seq ${done * 10} ${done * 10 + 60}` },
+      id: `call_step_${done}`,
+      thinking: `Step ${done + 1} of ${through}.`,
+    };
+  }
   if (last?.role === "tool") return { text: `tool said: ${text(last.content)}` };
   const prompt = last?.role === "user" ? text(last.content) : "";
   // `count_images`: how many images came with the message that asks (a Workbench message's images, #119), as `images: N`.
