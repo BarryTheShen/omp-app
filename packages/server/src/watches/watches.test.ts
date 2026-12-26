@@ -64,12 +64,17 @@ async function rig(change: Partial<Add> = {}) {
   const clock = { now: START };
   const runs = new PretendRuns();
   const told: string[] = [];
+  const calls = new Set<string>();
   const open = async (): Promise<Watches> => {
     const watches = new Watches({
       file: join(dir, "watches.json"),
       runs,
       now: () => clock.now,
-      tell: async (id, text) => void told.push(`${id}: ${text}`),
+      // As a thread takes them: the same call twice is one entry.
+      tell: async (id, text, call) => {
+        if (!calls.has(call)) told.push(`${id}: ${text}`);
+        calls.add(call);
+      },
       changed: () => undefined,
     });
     await watches.start();
@@ -220,6 +225,20 @@ describe("what becomes of a watch", () => {
     expect(runs.stopped).toEqual(["cert"]);
     expect(its().over).toEqual({ at: START + 120 * MINUTE, how: "time" });
     expect(told[0]).toContain("is over: its time is up.");
+  });
+
+  test("its time up, or stopped, before it runs again after five errors in a row, it is told too", async () => {
+    for (const how of ["its time is up", "was stopped in Settings"]) {
+      const { told, end, wait, watches } = await rig({ every: "6h", keep: true, until: "+25h" });
+      for (let run = 1; run <= 5; run += 1) {
+        await end(false);
+        if (run < 5) await wait(6 * 60 * MINUTE);
+      }
+      if (how === "its time is up") await wait(60 * MINUTE);
+      else await watches.stop("cert", true);
+      expect(told).toHaveLength(2);
+      expect(told[1]).toContain(how);
+    }
   });
 
   test("one that something else had stop, or that went with the computer, starts again untold", async () => {
