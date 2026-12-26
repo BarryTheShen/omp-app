@@ -26,6 +26,7 @@ import {
 import { answerOf, EMPTY_DRAFT, type ThreadItem } from "../../ui/src/panels/workbench/round";
 import type { RoundRun, RunState } from "../../ui/src/panels/workbench/roundRun";
 import { Icon } from "./chrome";
+import { GoesAhead } from "./GoesAhead";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { Md } from "./Rows";
 import { spokenAt } from "./spoken";
@@ -172,6 +173,12 @@ export function RoundQuestion({
         <Text style={styles.question} accessibilityRole="header">
           {question.question}
         </Text>
+        <GoesAhead
+          client={client}
+          thread={item.asked.thread}
+          ask={item.asked.ask}
+          question={question.id}
+        />
         {reason === null ? null : <Reason text={reason} />}
         {question.options.length === 0 ? null : (
           // The answers stand low, near the thumb, when there is room.

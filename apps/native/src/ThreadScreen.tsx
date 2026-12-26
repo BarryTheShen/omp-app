@@ -46,6 +46,7 @@ import {
 } from "../../ui/src/panels/workbench/keptForms";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
+import { wentAhead } from "../../ui/src/panels/workbench/questionClocks";
 import {
   setQuestionType,
   typeOf,
@@ -69,6 +70,7 @@ import { ago } from "./ChatDrawer";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
+import { GoesAhead } from "./GoesAhead";
 import { useMinutes, useThreads } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
 import { useLatest } from "./latest";
@@ -811,6 +813,7 @@ function QuestionView({
                 ", ",
               )}
         </Text>
+        {wentAhead(answered) ? <Text style={styles.meta}>{answered.note}</Text> : null}
       </View>
     );
 
@@ -840,6 +843,7 @@ function QuestionView({
       )}
       {question.context === undefined ? null : <Md text={question.context} selectable />}
       <Text style={styles.questionText}>{question.question}</Text>
+      <GoesAhead client={client} thread={threadId} ask={ask.id} question={question.id} />
       {question.options.map((option, at) =>
         isOtherLabel(option.label) ? null : (
           <Choice
