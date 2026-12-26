@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import type { Logger } from "../logging";
@@ -61,6 +61,8 @@ export interface ServerBrowserOptions {
   readonly chrome: string;
   /** Its profile: sign-ins and cookies stay here across restarts. */
   readonly profileDir: string;
+  /** Where what a page saves goes (`browserDownloads`); Chrome makes it with the first file. */
+  readonly downloadsDir: string;
   /** Its DevTools port on 127.0.0.1, which omp's browser tool attaches to (`browser.cdpUrl`); 0 lets Chrome choose one. */
   readonly port: number;
   /**
@@ -69,6 +71,25 @@ export interface ServerBrowserOptions {
    */
   readonly noSandbox?: boolean;
   readonly logger?: Logger;
+}
+
+/**
+ * Where the browser's files go: a folder of its own in the person's Downloads, by the name the desktop gives those. A page
+ * saves without asking (nobody sits at this browser), so its files never stand among the person's own, to be opened for one.
+ */
+export function browserDownloads(
+  home: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  let named = "Downloads";
+  try {
+    const folders = join(env.XDG_CONFIG_HOME ?? join(home, ".config"), "user-dirs.dirs");
+    named =
+      /^XDG_DOWNLOAD_DIR="\$HOME\/([^"]+)"/m.exec(readFileSync(folders, "utf8"))?.[1] ?? named;
+  } catch {
+    // Only a Linux desktop has that file.
+  }
+  return join(home, named, "omp-app browser");
 }
 
 /** The DevTools port the app's browser uses unless told another. */
@@ -293,7 +314,7 @@ export class ServerBrowser {
   }
 
   async #start(): Promise<void> {
-    const { chrome, profileDir, port, logger, noSandbox } = this.#options;
+    const { chrome, profileDir, downloadsDir, port, logger, noSandbox } = this.#options;
     await mkdir(profileDir, { recursive: true });
     const portFile = join(profileDir, "DevToolsActivePort");
     await rm(portFile, { force: true });
@@ -352,6 +373,10 @@ export class ServerBrowser {
     cdp.on((event) => this.#onEvent(event));
     cdp.onClose(() => this.#onClosed());
     child.once("exit", () => cdp.close());
+    await cdp.send("Browser.setDownloadBehavior", {
+      behavior: "allow",
+      downloadPath: downloadsDir,
+    });
     this.#discovering = true;
     await cdp.send("Target.setDiscoverTargets", { discover: true });
     const { targetInfos } = await cdp.send<{ targetInfos: TargetInfo[] }>("Target.getTargets");

@@ -38,7 +38,12 @@ import { isChanged } from "../src/agents/wall/places";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
-import { findChrome, SERVER_BROWSER_PORT, ServerBrowser } from "../src/browser/server-browser";
+import {
+  browserDownloads,
+  findChrome,
+  SERVER_BROWSER_PORT,
+  ServerBrowser,
+} from "../src/browser/server-browser";
 import {
   type CapabilityProbeResult,
   capabilityProbeResultFromRaw,
@@ -1415,6 +1420,7 @@ export async function createCompositionServer(
         : new ServerBrowser({
             chrome,
             profileDir: join(appDataDir, "server-browser", "profile"),
+            downloadsDir: browserDownloads(homeDir, env),
             port: browserPort,
             noSandbox: env.OMP_APP_BROWSER_NO_SANDBOX === "1",
             logger,

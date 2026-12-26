@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -201,6 +201,43 @@ realTest.describe("new UI: the app's own browser", () => {
       await view.click();
       await expect(shown).toHaveAccessibleName("Page one clicked", { timeout: 15_000 });
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "what a page saves goes into a folder of its own in Downloads, never among the person's files",
+    async ({ realApp }) => {
+      const started = createServer((request, response) => {
+        served += 1;
+        if (request.url === "/save") {
+          response.setHeader("content-disposition", 'attachment; filename="invoice.txt"');
+          response.end("from the page");
+          return;
+        }
+        response.setHeader("content-type", "text/html");
+        response.end('<!doctype html><title>Saves</title><script>location = "/save"</script>');
+      });
+      site = started;
+      await new Promise<void>((done) => started.listen(0, "127.0.0.1", done));
+
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await page.getByRole("button", { name: "Browser", exact: true }).click();
+      await panel(page).getByRole("button", { name: "Start the browser" }).click();
+      const address = panel(page).getByRole("textbox", { name: "Address" });
+      await expect(address).toBeVisible({ timeout: 60_000 });
+      await address.fill(`http://127.0.0.1:${(started.address() as AddressInfo).port}/`);
+      await address.press("Enter");
+      const downloads = join(realApp.agentDir, "../home/Downloads");
+      await expect
+        .poll(
+          () => readFile(join(downloads, "omp-app browser/invoice.txt"), "utf8").catch(() => ""),
+          {
+            timeout: 30_000,
+          },
+        )
+        .toBe("from the page");
+      expect(await readdir(downloads)).toEqual(["omp-app browser"]);
     },
   );
 

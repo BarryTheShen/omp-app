@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { CdpEvent } from "./cdp";
-import { chromeUserAgent, devToolsAddress, streamPage } from "./server-browser";
+import { browserDownloads, chromeUserAgent, devToolsAddress, streamPage } from "./server-browser";
 
 const soon = (ms = 20) => new Promise((done) => setTimeout(done, ms));
 
@@ -126,6 +128,22 @@ describe("devToolsAddress: where Chrome's DevTools listen, from its output", () 
   test("nothing said yet, or the line cut before its address ends: none", () => {
     expect(devToolsAddress("[1:1:ERROR:dbus] Failed to call method")).toBeNull();
     expect(devToolsAddress("DevTools listening on ws://127.0.0.1:9333")).toBeNull();
+  });
+});
+
+describe("browserDownloads: where the app's browser saves", () => {
+  test("a folder of its own in Downloads, by the name the desktop gives those", async () => {
+    const home = await mkdtemp(join(import.meta.dir, "../../../../.data/downloads-"));
+    try {
+      expect(browserDownloads(home, {})).toBe(join(home, "Downloads", "omp-app browser"));
+      await Bun.write(
+        join(home, ".config/user-dirs.dirs"),
+        '# made by xdg-user-dirs\nXDG_DESKTOP_DIR="$HOME/Bureau"\nXDG_DOWNLOAD_DIR="$HOME/Téléchargements"\n',
+      );
+      expect(browserDownloads(home, {})).toBe(join(home, "Téléchargements", "omp-app browser"));
+    } finally {
+      await rm(home, { recursive: true });
+    }
   });
 });
 
