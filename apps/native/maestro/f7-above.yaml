@@ -24,7 +24,10 @@ appId: app.ompapp.native
     visible: "Every agent holds at its next step\\."
     timeout: 10000
 - takeScreenshot: f7-above-why
-- tapOn: "Resume"
+# The box's own Resume button stands behind the alert, and is found as well.
+- tapOn:
+    text: "Resume"
+    above: "Edit queued message: And then say what you found"
 - extendedWaitUntil:
     visible: "Pause"
     timeout: 20000
