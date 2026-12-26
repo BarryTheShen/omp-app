@@ -33,6 +33,16 @@ appId: app.ompapp.native
     visible: "Your chats run on omp .*|This server found no omp to run."
     timeout: 20000
 - tapOn: "App"
+- tapOn: "Watches"
+- extendedWaitUntil:
+    visible: "Looks every 6 h, last .*"
+    timeout: 20000
+- takeScreenshot: f14-watches
+- tapOn: "Stop The new certificate"
+- extendedWaitUntil:
+    visible: "Nothing is watched."
+    timeout: 20000
+- tapOn: "App"
 - tapOn: "Devices"
 - extendedWaitUntil:
     visible: "Pair a new device"

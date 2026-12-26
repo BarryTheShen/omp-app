@@ -1281,8 +1281,22 @@ await step(
 );
 
 await step(
-  "F14: Settings → App's pages: the server's version, quick prompts saved, omp, a pairing code, Bark, the debug log",
-  async () => flow("f14-app"),
+  "F14: Settings → App's pages: the server's version, quick prompts saved, omp, a watch stopped, a pairing code, Bark, the debug log",
+  async () => {
+    // As `omp-app watch add` posts it on the server's computer.
+    await own(String(contracts.WATCH_COMMAND_PATH), {
+      action: "add",
+      name: "certificate",
+      about: "The new certificate",
+      argv: ["sh", "-c", "exit 1"],
+      folder: dirs.workspace,
+      path: process.env.PATH,
+      every: "6h",
+      keep: false,
+      replace: false,
+    });
+    return flow("f14-app");
+  },
 );
 
 await step(
