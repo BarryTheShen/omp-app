@@ -22,6 +22,8 @@ export interface RunEnd {
   readonly well: boolean;
   /** How, in words: "exit code 3", "ended by the signal KILL". */
   readonly how: string;
+  /** It came to an answer of its own, well or not: it was found, and nothing ended it. */
+  readonly itself: boolean;
   /** Something other than the app asked it to stop, as the computer going off does: no end of its own. */
   readonly asked: boolean;
 }
@@ -52,6 +54,13 @@ const SAID_LINE_MAX = 300;
 const STOPS_WITHIN_MS = 5_000;
 /** What `systemctl` ends with for a service that is not there. */
 const NOT_THERE = 5;
+/** What a shell ends with when a command in it could not be run, and what that says. */
+const NOT_RUN: Readonly<Record<string, string>> = {
+  "126": " (a command that cannot be run)",
+  "127": " (a command that was not found)",
+};
+/** One file of a program's, its log too: one that writes without end is ended before the disk is full. */
+const FILE_MAX = "5G";
 
 const KINDS = ["log", "ended", "asked", "process"] as const;
 
@@ -99,8 +108,11 @@ class RunFiles {
         result === "oom-kill"
           ? "it took too much memory"
           : how === "exited"
-            ? `exit code ${status}`
-            : `ended by the signal ${status}`,
+            ? `exit code ${status}${NOT_RUN[status] ?? ""}`
+            : status === "XFSZ"
+              ? `it wrote more than ${FILE_MAX} into one file`
+              : `ended by the signal ${status}`,
+      itself: how === "exited" && NOT_RUN[status] === undefined,
       asked,
     };
   }
@@ -232,6 +244,7 @@ export class SystemdRuns extends FiledRuns implements Runs {
           // They look after things beside the chats: they give way to those, and one that leaks ends alone.
           "CPUWeight=50",
           "MemoryMax=15%",
+          `LimitFSIZE=${FILE_MAX}`,
           `TimeoutStopSec=${STOPS_WITHIN_MS / 1_000}`,
           // systemd names the main process here only while it runs: when something asks the service to stop.
           `ExecStop=/bin/sh -c 'test -z "$$MAINPID" || : > "$$0"' ${word(this.files.of(name, "asked"))}`,
