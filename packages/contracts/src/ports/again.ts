@@ -83,6 +83,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "setMainChat",
   ],
   "A0.todos": ["list", "update", "remove", "history", "mirror", "setMirror"],
+  "A0.watches": ["list", "stop"],
   "A1.appLookStore": ["read", "set"],
   "A1.attachmentStore": ["get", "list"],
   "A1.checkpointStore": ["list", "diff", "planRestore"],

@@ -17,6 +17,7 @@ import {
   streamKey,
   ThreadId,
   type UsageLimitsResult,
+  WATCH_COMMAND_PATH,
   WORK_THREAD_ETAS_SECTION,
   WORK_THREAD_HOOK_PATH,
   WORK_THREAD_QUESTION_CLOCKS_SECTION,
@@ -197,6 +198,7 @@ import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall, NOT_THIS_AGENTS_LIST } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
 import { TodoStore } from "../src/todos/store";
+import { createWatchesRuntime } from "../src/watches/runtime";
 
 export interface CompositionServerOptions {
   readonly port?: number;
@@ -1397,6 +1399,19 @@ export async function createCompositionServer(
     tell: (threadId, text) => taskQueue.tell(threadId, text),
     onProblem: (problem) => logger.warn("threads.late_notice_failed", { problem }),
   });
+  // Programs that look after something for hours or days: started again when they should run and do not.
+  const watches = createWatchesRuntime({
+    appDataDir,
+    systemd: systemdScope,
+    env,
+    threads: workThreadStore,
+    tellChat: (threadId, text) => taskQueue.tell(threadId, text),
+    publish,
+    logger,
+  });
+  await watches.watches
+    .start()
+    .catch((error: unknown) => logger.warn("watches.not_started", { error: String(error) }));
   // omp's questions that stop a chat until you answer, in every chat, for the dashboard and Workbench, and `changed`
   // to every device.
   const questions = createQuestionsRuntime({
@@ -1588,6 +1603,7 @@ export async function createCompositionServer(
     tasks.registration,
     workThreads.registration,
     agents.registration,
+    watches.registration,
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),
@@ -1637,6 +1653,8 @@ export async function createCompositionServer(
       [WORK_THREAD_HOOK_PATH, (args) => workThreads.hook(args)],
       // `omp-app agent wake`: a program found something for an agent.
       [AGENT_WAKE_PATH, (args) => agents.wake(args)],
+      // `omp-app watch`: what must go on after a turn, or over a restart.
+      [WATCH_COMMAND_PATH, (args) => watches.command(args)],
     ]),
     browserRelay: edgeRelay,
     machineOf: createMachineNames({ whois: tailscaleWhois, hostname }),
@@ -1714,6 +1732,7 @@ export async function createCompositionServer(
           stopLateThreads();
           stopAgentsLimits();
           agents.close();
+          await watches.watches.close();
           threadEtas.close();
           sharedThreads.close();
           questionTypes.close();
