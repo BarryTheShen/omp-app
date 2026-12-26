@@ -5,6 +5,7 @@ import {
 	hasRows,
 	listItems,
 	menuOf,
+	restsElsewhere,
 	shownIds,
 	spoken,
 	standing,
@@ -91,6 +92,7 @@ test("a chat of another folder stands there while it works or is the one shown, 
 	expect(ids("")).toEqual(["w", "x", "a", "b"]);
 	expect(ids("y")).toEqual(["w", "x", "y", "a", "b"]);
 	expect(ids("k")).toEqual(["w", "x", "a", "b"]);
+	expect(["w", "x", "y", "a", "gone"].filter((id) => restsElsewhere(SECTIONS, id))).toEqual(["y"]);
 	expect(standing(SECTIONS, [], "")[1]?.rows.map((each: { id: string }) => each.id)).toContain("k");
 });
 

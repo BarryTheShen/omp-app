@@ -117,13 +117,16 @@ ApplicationWindow {
     /** The agents there are, as the server lists them; null on a server without them, and until one has said. */
     readonly property var agents: session.agents === "" ? null : JSON.parse(session.agents)?.agents ?? null
     // The chat list's sections (`omp_core::chat_list`) and the ones folded on this computer.
-    readonly property var chatSections: {
+    readonly property var listedSections: {
         try {
-            return ChatList.standing(JSON.parse(session.chatList || "[]"), root.agents ?? [], session.chatId)
+            return JSON.parse(session.chatList || "[]")
         } catch (error) {
             return []
         }
     }
+    // The open chat where it stands in the list only because it is open: the list is made anew for no other.
+    readonly property string stays: ChatList.restsElsewhere(listedSections, session.chatId) ? session.chatId : ""
+    readonly property var chatSections: ChatList.standing(listedSections, root.agents ?? [], stays)
     /** The chat the window's middle shows; "" while something else is there. */
     readonly property string chatShown: overChat ? "" : session.chatId
     readonly property var foldedSections: {

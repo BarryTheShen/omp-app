@@ -15,6 +15,11 @@ export function standing(sections, agents, shown) {
   return sections.map((section) => Object.assign({}, section, { rows: section.rows.filter(stands) }));
 }
 
+/** Whether the chat is one of another folder at rest, which stands in the list only while it is shown. */
+export function restsElsewhere(sections, id) {
+  return sections.some((section) => section.rows.some((row) => row.id === id && row.folder !== undefined && row.mark === null));
+}
+
 /**
  * The list's items: `{kind: "header", label, folded}`, `{kind: "agent", id, name, line, mark}`, `{kind: "job", id, title,
  * mark, label}` (an agent's open job by its chat) and `{kind: "row", section, …row}`. `agents` is null where the server has
