@@ -11,6 +11,7 @@ import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { restarting } from "./diagnostics";
 import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
 import { takeWebLook, themeWeb } from "./theme";
@@ -35,6 +36,12 @@ let asked: { readonly at: number; readonly failed: () => void } | null = null;
 /** Settings → App → Look: the person is changing the look here; show the theme it picks at once, or say it can not. */
 export function lookChangeAsked(failed: () => void): void {
   asked = { at: Date.now(), failed };
+}
+
+/** Shows the kept theme: the app loads itself again, and the next launch must not take that for a crash. */
+async function reloadForTheme(): Promise<void> {
+  restarting("theme");
+  await reloadAppAsync("The theme changed.");
 }
 
 export function useThemeSync(client: AppClient | null, origin: string): void {
@@ -71,7 +78,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
         reopenLookAfterReload();
       }
       if ((byHand !== null || Date.now() - started < AT_LAUNCH_MS) && !hasUnsaved())
-        await reloadAppAsync("The theme changed.");
+        await reloadForTheme();
       else waiting = true;
     };
     const take = (next: { look: AppLookValues }): void => {
@@ -88,8 +95,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       .read({})
       .then(take, () => undefined);
     const front = AppState.addEventListener("change", (state) => {
-      if (state === "active" && waiting && !hasUnsaved())
-        reloadAppAsync("The theme changed.").catch(() => undefined);
+      if (state === "active" && waiting && !hasUnsaved()) reloadForTheme().catch(() => undefined);
     });
     return () => {
       alive = false;
