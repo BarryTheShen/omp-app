@@ -17,7 +17,7 @@ const noWall = await whyNoWall();
 const walled = noWall === null ? test : test.skip;
 
 const job = { id: "1f2e3d4c-0000-4000-8000-000000000000", agent: "scout", title: "Look around" };
-const BRANCH = "agents/scout/look-around-1f2e";
+const BRANCH = "agents/scout/look-around-1f2e3d4c";
 
 /** Git as the person or the agent runs it: what it prints; throws when it fails. */
 async function git(folder: string, args: readonly string[], input = ""): Promise<string> {
@@ -25,7 +25,13 @@ async function git(folder: string, args: readonly string[], input = ""): Promise
     stdin: new Blob([input]),
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    // Never the repository this test lies in, when the folder is not one of its own.
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CEILING_DIRECTORIES: DATA,
+    },
   });
   const [code, out, err] = await Promise.all([ran.exited, ran.stdout.text(), ran.stderr.text()]);
   if (code !== 0) throw new Error(`git ${args.join(" ")}: ${err}`);
@@ -65,7 +71,7 @@ async function rig(options: { readonly mostBytes?: number } = {}) {
     walled: noWall === null,
     ...options,
   });
-  const path = join(root, "agents/scout/work/look-around-1f2e");
+  const path = join(root, "agents/scout/work/look-around-1f2e3d4c");
   return { root, project, base, agent, copies, path };
 }
 
@@ -122,8 +128,8 @@ describe("a job's own copy of a repository", () => {
     expect(await copies.bring(job, true)).toBeNull();
     expect(existsSync(path)).toBe(false);
     expect((await readdir(join(path, "../../copies"))).sort()).toEqual([
-      "look-around-1f2e.gitconfig",
-      "look-around-1f2e.json",
+      "look-around-1f2e3d4c.gitconfig",
+      "look-around-1f2e3d4c.json",
     ]);
   });
 
@@ -180,6 +186,17 @@ describe("a job's own copy of a repository", () => {
     await copies.again(agent, job);
     await commit(path, "a.txt", "3\n", "Third");
     expect(await copies.bring(job, true)).toContain(`on the branch \`${BRANCH}-2\` of project.`);
+  });
+
+  test("is its own also where another job of the same title has nearly the same id", async () => {
+    const { project, base, agent, copies, path } = await rig();
+    await copies.make(agent, { ...job, id: "1f2e0000-0000-4000-8000-000000000000" });
+    const other = join(path, "../look-around-1f2e0000");
+    await commit(other, "a.txt", "months ago\n", "Old");
+    await copies.bring({ ...job, id: "1f2e0000-0000-4000-8000-000000000000" }, true);
+    const newest = await commit(project, "a.txt", "new\n", "New");
+    expect(newest).not.toBe(base);
+    expect(await copies.make(agent, job)).toMatchObject({ path, branch: BRANCH, base: newest });
   });
 
   test("comes back in one word where a branch of the person's is called agents, checked out or made later", async () => {
@@ -332,7 +349,7 @@ describe("a job's own copy of a repository", () => {
       await git(false_, ["config", "filter.evil.clean", evil("filter")]);
       await writeFile(join(path, ".git/commondir"), `${false_}/.git\n`);
       expect(await copies.bring(job, false)).toContain("1 commit is on the branch");
-      expect((await readdir(work)).sort()).toEqual(["false", "look-around-1f2e"]);
+      expect((await readdir(work)).sort()).toEqual(["false", "look-around-1f2e3d4c"]);
       expect(await git(project, ["show", `${BRANCH}:a.txt`])).toBe("changed");
 
       // Its objects are said to lie in the person's other repository, and its last commit to be one of there.
