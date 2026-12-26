@@ -213,7 +213,7 @@ A server that takes over a running host compares the host's `hello` with its own
 | `main.tsx`, `App.tsx` | The entry, and the root that connects, watches the link and lays out the workspace |
 | `chat/` | One chat: the composer, the transcript list, the model and thinking menus, and `controller.ts`, the per-chat controller that talks to `A0.chatSession` and keeps the chat's state |
 | `workspace/` | The tabs, windows and panes (built on dockview), their saved layouts, and dragging chats between them |
-| `panels/` | The side panels, each one file registered in `panels/registry.tsx`: Usage, Agents, Progress, Jobs, Questions, Files, Ports and Browser |
+| `panels/` | The side panels, each one file registered in `panels/registry.tsx`: Usage, Subagents, Progress, Jobs, Questions, Files, Ports and Browser |
 | `sidebar/` | The chat list and the running chats |
 | `settings/` | The settings sheet: omp's settings from `omp-settings.json`, sign-in, MCP servers, devices, quick prompts |
 | `models/`, `agents/`, `goal/`, `plan/`, `todos/`, `questions/`, `btw/` | The model hub, the Agent Hub, goals, plan review, the checklist and the questions the agent asks |

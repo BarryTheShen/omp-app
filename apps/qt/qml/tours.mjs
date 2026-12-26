@@ -649,7 +649,7 @@ export const TOURS = [
   },
   {
     "id": "agents-progress-2026-10-30",
-    "title": "Agents and progress",
+    "title": "Subagents and progress",
     "minutes": 1,
     "sandbox": true,
     "steps": [
@@ -666,7 +666,7 @@ export const TOURS = [
       {
         "target": "side-panel-rail",
         "title": "Four panels",
-        "text": "<b>Usage</b>; <b>Agents</b>: the chat's subagents (a click opens the Agent Hub on one); <b>Progress</b>: its goal, omp's todo list and plan mode; and <b>Questions</b>: its side questions, and what omp asks you. They follow the chat you are in.",
+        "text": "<b>Usage</b>; <b>Subagents</b>: those of the chat (a click opens the Agent Hub on one); <b>Progress</b>: its goal, omp's todo list and plan mode; and <b>Questions</b>: its side questions, and what omp asks you. They follow the chat you are in.",
         "action": {
           "kind": "next"
         },
@@ -740,7 +740,7 @@ export const TOURS = [
       {
         "target": "side-panel-rail",
         "title": "One button per panel",
-        "text": "The side panel's buttons are on this rail at the right edge, where the panel opens: <b>Usage</b>, <b>Agents</b>, <b>Progress</b> and <b>Questions</b>, among others. A button opens the panel on its panel; the same button again puts it away. Click <b>Questions</b>, the one with the question mark.",
+        "text": "The side panel's buttons are on this rail at the right edge, where the panel opens: <b>Usage</b>, <b>Subagents</b>, <b>Progress</b> and <b>Questions</b>, among others. A button opens the panel on its panel; the same button again puts it away. Click <b>Questions</b>, the one with the question mark.",
         "action": {
           "kind": "appears",
           "selector": "questions"
@@ -2220,7 +2220,7 @@ export const TOURS = [
       {
         "target": "side-panel",
         "title": "Progress first",
-        "text": "It opens the chat's details at Progress, or at Agents when there is no list. ‹ Chat brings you back to the chat as you left it.",
+        "text": "It opens the chat's details at Progress, or at Subagents when there is no list. ‹ Chat brings you back to the chat as you left it.",
         "action": {
           "kind": "next"
         },
@@ -8884,7 +8884,7 @@ export const UPDATES = [
   {
     "id": "2026-10-30-agents-progress",
     "when": "2026-10-30T09:19:00-05:00",
-    "summary": "The side panel gains Agents and Progress: the subagents, the goal, the todo list and plan mode.",
+    "summary": "The side panel gains Subagents and Progress: the chat's subagents, the goal, the todo list and plan mode.",
     "tours": [
       "agents-progress-2026-10-30"
     ]

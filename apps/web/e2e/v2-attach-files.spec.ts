@@ -1,5 +1,6 @@
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 import { anyByte, png } from "./png";
 import { expect, realTest, startNewChat } from "./real-omp";
 
@@ -125,6 +126,77 @@ realTest(
     await page.getByRole("button", { name: "Edit this message" }).first().click();
     await expect(box(page)).toHaveValue("hello");
     await expect(fileChip).toContainText("1.2 MB");
+    expect(realApp.problems).toEqual([]);
+  },
+);
+
+realTest(
+  "a file goes up whole over a line that is cut in the middle, takes an answer away, or is away as the file is attached",
+  async ({ realApp }, testInfo) => {
+    testInfo.setTimeout(240_000);
+    const links = new Set<WebSocketRoute>();
+    let away = false;
+    /** The chunk of the next upload the line goes with, before it reaches the server or before its answer comes back. */
+    let goes: { chunk: number; readonly after: "nothing" | "chunk" } | null = null;
+    const cut = (): void => {
+      away = true;
+      for (const link of links) void link.close();
+      links.clear();
+      setTimeout(() => {
+        away = false;
+      }, 3_000);
+    };
+    const page = await realApp.open({
+      path: "/",
+      beforeLoad: (opened) =>
+        opened.routeWebSocket(
+          () => true,
+          (link) => {
+            if (away) return void link.close();
+            links.add(link);
+            const server = link.connectToServer();
+            link.onMessage((message) => {
+              if (goes !== null && String(message).includes('"method":"writeChunk"'))
+                goes.chunk -= 1;
+              if (goes?.chunk !== 0) return server.send(message);
+              if (goes.after === "chunk") server.send(message);
+              goes = null;
+              cut();
+            });
+            server.onMessage((message) => {
+              if (links.has(link)) link.send(message);
+            });
+          },
+        ),
+    });
+    await startNewChat(page);
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+
+    const attached = page.getByRole("list", { name: "Attachments" });
+    const files = ["cut.bin", "unanswered.bin", "away.bin"].map((name) => ({
+      name,
+      mimeType: "application/octet-stream",
+      buffer: randomBytes(1_700_000),
+    }));
+    for (const file of files) {
+      if (file.name === "cut.bin") goes = { chunk: 3, after: "nothing" };
+      else if (file.name === "unanswered.bin") goes = { chunk: 2, after: "chunk" };
+      else cut();
+      await page.getByLabel("Files to attach").setInputFiles(file);
+      const chip = attached.getByRole("listitem").filter({ hasText: file.name });
+      await expect(chip).toContainText("1.6 MB", { timeout: 30_000 });
+      expect(goes).toBeNull();
+    }
+
+    await box(page).fill("hello");
+    await box(page).press("Enter");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    await expect(transcript.getByText("pong")).toBeVisible({ timeout: 60_000 });
+    for (const { name, buffer } of files) {
+      const download = page.waitForEvent("download");
+      await transcript.getByRole("button", { name: `Download ${name}` }).click();
+      expect((await readFile(await (await download).path())).equals(buffer)).toBe(true);
+    }
     expect(realApp.problems).toEqual([]);
   },
 );

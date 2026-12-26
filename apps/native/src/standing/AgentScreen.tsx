@@ -9,6 +9,7 @@ import type {
   Agent,
   AgentId,
   AgentJob,
+  AgentNote,
   FolderPath,
   WorkspaceRelativePath,
   WorkThreadImageUpload,
@@ -20,7 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLate } from "../../../ui/src/late";
 import { useDrawn } from "../../../ui/src/perf/drawn";
 import { agentFolder, useAgentPage } from "../../../ui/src/standing/useAgents";
-import { rowLine } from "../../../ui/src/standing/words";
+import { jobOf, rowLine } from "../../../ui/src/standing/words";
 import { fmtCost } from "../../../ui/src/vendor/collab-web/lib/format";
 import { AppSwitch } from "../AppSwitch";
 import { callId } from "../callId";
@@ -30,12 +31,12 @@ import { useKeyboardRoom } from "../keyboard";
 import { useLatest } from "../latest";
 import { LinkPlace } from "../links";
 import { sayFailure } from "../panelReads";
-import { Md } from "../Rows";
 import { ThreadBox } from "../ThreadBox";
 import { colors } from "../theme";
 import { Brief, TitleMenu } from "./AboutIt";
 import { Jobs } from "./Jobs";
 import { LimitsPart, MayUsePart } from "./MayUse";
+import { Notes } from "./Notes";
 import { useSaid } from "./useSaid";
 import { WakesPart } from "./Wakes";
 
@@ -65,9 +66,12 @@ export function AgentScreen({
   const room = useKeyboardRoom(useSafeAreaInsets().bottom, 0);
   const folder = agentFolder(id);
   const list = useRef<ScrollViewInstance>(null);
-  const openJob = useLatest(({ thread, title }: AgentJob) => {
+  const openJob = useLatest(({ thread, title }: Pick<AgentJob, "thread" | "title">) => {
     if (thread !== null) onOpenThread({ id: thread, title }, folder);
   });
+  const openNote = useLatest((note: AgentNote) =>
+    openJob({ thread: note.thread, title: jobOf(note, page?.jobs ?? [])?.title ?? "" }),
+  );
   const setOn = useLatest((on: boolean) => change("on", (agent) => ({ ...agent, on })));
   const setWakes = useLatest(
     (on: string, how: (wakes: Agent["wakes"]) => Agent["wakes"]): Promise<void> =>
@@ -126,11 +130,7 @@ export function AgentScreen({
             title="Notes"
             hint="What its jobs leave for the next one. It writes them itself, a page at most."
           >
-            {page.notes.trim() === "" ? (
-              <Text style={kit.muted}>Nothing yet.</Text>
-            ) : (
-              <Md text={page.notes} />
-            )}
+            <Notes notes={page.notes} jobs={page.jobs} onOpen={openNote} />
           </Part>
           <Part
             title="What it may use"

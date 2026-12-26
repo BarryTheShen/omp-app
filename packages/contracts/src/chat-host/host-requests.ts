@@ -3,6 +3,7 @@
  * schemes. The server answers each with one response; the host checks each answer before omp sees it.
  */
 import { z } from "zod";
+import type { AgentNotesRequest } from "./agent-notes";
 import {
   ApproveAnswer,
   type ApproveDialog,
@@ -46,6 +47,11 @@ export interface ChatHostHostMethodMap {
   /** A Workbench tool's call (`thread_*`): the server answers it itself, from the threads; no page sees it. */
   readonly "app.threads": {
     readonly params: WorkThreadToolRequest;
+    readonly result: ToolCallAnswer;
+  };
+  /** The `agent_notes` tool's call in an agent's chat: the server answers it from that agent's notes; no page sees it. */
+  readonly "app.agent_notes": {
+    readonly params: AgentNotesRequest;
     readonly result: ToolCallAnswer;
   };
 }
@@ -134,6 +140,7 @@ export const HOST_METHOD_ANSWERS: {
   "uri.write": UriWriteAnswer,
   "app.todos": ToolCallAnswer,
   "app.threads": ToolCallAnswer,
+  "app.agent_notes": ToolCallAnswer,
 };
 
 /** Whether a host's request names one of the host's methods; never an object's inherited names. */

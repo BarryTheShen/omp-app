@@ -1,4 +1,4 @@
-# The chat's details: the chat menu opens them; each tab shows (Usage, Agents, Progress, Jobs, Workbench, Questions,
+# The chat's details: the chat menu opens them; each tab shows (Usage, Subagents, Progress, Jobs, Workbench, Questions,
 # Files, Ports, Browser, Agent access; the tab bar brings each one chosen to its start, and the next ones into view);
 # /btw in the box asks a side question and opens it there.
 appId: app.ompapp.native
@@ -41,9 +41,9 @@ appId: app.ompapp.native
     direction: UP
     timeout: 90000
 - takeScreenshot: f9-usage
-- tapOn: "Agents"
+- tapOn: "Subagents"
 - assertVisible: "No subagents in this chat yet. omp starts them with its task tool."
-# The bar holds Progress, Workbench, Agents and Files; the rest are under More modules (PanelTabBar's sheet).
+# The bar holds Progress, Workbench, Subagents and Files; the rest are under More modules (PanelTabBar's sheet).
 - tapOn: "More modules"
 - tapOn: "Jobs"
 - extendedWaitUntil:

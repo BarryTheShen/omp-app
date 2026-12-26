@@ -1,10 +1,9 @@
 /**
  * Workbench's boxes, a thread's reply and the list's "Message the Workbench" (which opens a thread), and the box on an
- * agent's page that gives it a job: the app's one box
- * (`MessageBox`) for a chat that need not be open here. What is typed is kept as the web's box keeps it (`useKeptText`,
- * under the same key), so it survives leaving the screen or the app and shows on the web too; its pictures and files are
- * kept on the phone. With `chat` (the chat the box's thread goes to, while its screen is open), `@` offers its files and
- * omp's extensions' rows.
+ * agent's page that gives it a job: the app's one box (`MessageBox`) for a chat that need not be open here. What is typed
+ * is kept as the web's box keeps it (`useKeptText`, under the same key), so it survives leaving the screen or the app and
+ * shows on the web too; its pictures and files are kept on the phone. With `chat` (the chat the box's thread goes to,
+ * while its screen is open), `@` offers its files and omp's extensions' rows.
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath, WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";

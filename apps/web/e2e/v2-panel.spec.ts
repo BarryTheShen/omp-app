@@ -237,7 +237,7 @@ realTest.describe("new UI side panel", () => {
   );
 
   realTest(
-    "Progress shows the todo list, sets and pauses a goal and turns plan mode on; Agents lists a subagent and opens the Agent Hub on it",
+    "Progress shows the todo list, sets and pauses a goal and turns plan mode on; Subagents lists one and opens the Agent Hub on it",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -282,9 +282,9 @@ realTest.describe("new UI side panel", () => {
       await progress.getByRole("button", { name: "Turn off" }).click();
       await expect(progress).toContainText("Off: omp works on the chat directly.");
 
-      // Agents: the chat's subagent, live; a click opens the Agent Hub on it, where Kill stops it.
-      await tab("Agents").click();
-      const agents = panel(page).getByRole("tabpanel", { name: "Agents" });
+      // Subagents: the chat's, live; a click opens the Agent Hub on it, where Kill stops it.
+      await tab("Subagents").click();
+      const agents = panel(page).getByRole("tabpanel", { name: "Subagents" });
       await expect(agents).toContainText("No subagents in this chat yet.");
       await boxes(page).first().fill("spawn_long_subagent");
       await boxes(page).first().press("Enter");
@@ -321,7 +321,7 @@ realTest.describe("new UI side panel", () => {
       const tabs = details.getByRole("tab");
       await expect(tabs).toHaveText([
         "Usage",
-        "Agents",
+        "Subagents",
         "Progress",
         "Jobs",
         "Workbench",

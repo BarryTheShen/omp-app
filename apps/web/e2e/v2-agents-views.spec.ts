@@ -20,7 +20,7 @@ realTest.describe("new UI subagents of a chat shown again", () => {
       // Forty steps of two seconds: well over a minute of progress.
       await box(page).fill("spawn_steps_subagent 40");
       await box(page).press("Enter");
-      const running = page.getByRole("button", { name: "1 agent running" });
+      const running = page.getByRole("button", { name: "1 subagent running" });
       await expect(running).toBeVisible({ timeout: 60_000 });
       const row = (on: Page) =>
         on
@@ -32,7 +32,7 @@ realTest.describe("new UI subagents of a chat shown again", () => {
       const elsewhere = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const other = await realApp.open({ path: "/", context: elsewhere });
       await row(other).click();
-      await expect(other.getByRole("button", { name: "1 agent running" })).toBeVisible({
+      await expect(other.getByRole("button", { name: "1 subagent running" })).toBeVisible({
         timeout: 60_000,
       });
 
@@ -56,7 +56,7 @@ realTest.describe("new UI subagents of a chat shown again", () => {
         .toBeGreaterThan(first + 2);
 
       // And its end shows: no Kill, and the pill no longer says running.
-      await expect(page.getByRole("button", { name: "1 agent", exact: true })).toBeVisible({
+      await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
         timeout: 180_000,
       });
       await expect(hub.getByRole("button", { name: "Kill" })).toHaveCount(0);

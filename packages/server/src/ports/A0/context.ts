@@ -10,6 +10,7 @@ import type {
   UsageLimitsResult,
   UsagePaceResult,
 } from "@omp-app/contracts";
+import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import type { AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
@@ -24,6 +25,18 @@ import type { OpenLinks } from "../../shown-check";
 import type { CallingChat } from "../../todos/agent";
 import type { AppUpdater } from "./app-updates";
 import type { OmpUpdateFiles } from "./omp-updates";
+
+/**
+ * Answers a chat's calls of one of the app's own tools; the chat is named by its id and folder. `id` names the call, the
+ * same when the chat's host asks it again of the next server.
+ */
+export interface OwnToolAnswers {
+  readonly agentCall: (
+    chat: Omit<CallingChat, "title">,
+    call: unknown,
+    id: string,
+  ) => Promise<ToolCallAnswer>;
+}
 
 /** How a chat starts: its id and file (a provisional pair until its host names its own), and omp's launch flags. */
 export interface ThreadBootstrap {
@@ -156,17 +169,12 @@ export interface A0PortContext {
   };
   /** Each window's pace from the server's readings (#2836), for the rules' pace condition; absent: it never holds. */
   readonly usagePace?: () => UsagePaceResult;
-  /**
-   * Answers a chat's `shared_todos` call (`app.todos`, D7) from the to-do list, the chat named by its id and folder;
-   * absent: the tool says the app keeps no list. `id` names the call, as for `threads`.
-   */
-  readonly todos?: {
-    readonly agentCall: (
-      chat: Omit<CallingChat, "title">,
-      call: unknown,
-      id: string,
-    ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
-  };
+  /** The to-do list for `shared_todos` (`app.todos`, D7); absent, as with the next two: the tool says there is none. */
+  readonly todos?: OwnToolAnswers;
+  /** Workbench's threads for `thread_*` (`app.threads`). */
+  readonly threads?: OwnToolAnswers;
+  /** An agent's notes for `agent_notes` (`app.agent_notes`). */
+  readonly agentNotes?: OwnToolAnswers;
   /**
    * Asked before a chat goes by what its host says it is: refuses a host in an agent's folder that names another chat's id
    * or file (`agents/fence.ts`).
@@ -177,15 +185,4 @@ export interface A0PortContext {
   ) => Promise<void>;
   /** Whether a chat is an agent's; absent: none is. */
   readonly isAgentsChat?: (threadId: ThreadId) => boolean;
-  /**
-   * Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. `id` names the
-   * call, the same when the chat's host asks it again of the next server.
-   */
-  readonly threads?: {
-    readonly agentCall: (
-      chat: Omit<CallingChat, "title">,
-      call: unknown,
-      id: string,
-    ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
-  };
 }

@@ -1,22 +1,14 @@
-import { constants } from "node:fs";
-import { copyFile, link, mkdir, open, readdir, readFile, rename } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import {
-  AGENT_NOTES_MAX,
-  AGENTS_AT_WORK,
-  AGENTS_AT_WORK_MAX,
-  Agent,
-  AgentId,
-} from "@omp-app/contracts";
+import { AGENTS_AT_WORK, AGENTS_AT_WORK_MAX, Agent, AgentId } from "@omp-app/contracts";
 import { z } from "zod";
 import { readKept, writeFileAtomic, writeKept } from "../modules/A1/fs";
-import { madeFiles, NOTES_FILE } from "./home";
+import { madeFiles } from "./home";
 import { isZone } from "./next-wake";
+import { NotesPage } from "./notes";
+import { AgentRefused } from "./refused";
 import { SpentBook } from "./wall/purse";
 import { SEARCH_HOSTS, type WallSpec } from "./wall/spec";
-
-/** A change an agent cannot take, in words for whoever asked for it. */
-export class AgentRefused extends Error {}
 
 const Kept = z.object({ revision: z.int().nonnegative(), agent: Agent });
 type Kept = z.infer<typeof Kept>;
@@ -25,6 +17,7 @@ const Settings = z.object({ atWork: z.int().min(1).max(AGENTS_AT_WORK_MAX) });
 const DEFINITION = "agent.json";
 const SETTINGS = "settings.json";
 const SPENT = "spent.txt";
+const NOTES = "notes.json";
 /** Agents taken away, each folder as it was: nothing of theirs is thrown out. */
 const REMOVED = ".removed";
 
@@ -35,8 +28,8 @@ export async function dollarsAllowed(definition: string): Promise<number | null>
 
 export interface AgentStoreOptions {
   readonly now?: () => number;
-  /** Told of an agent whose file could not be read: it is left out, and its file kept beside it. */
-  readonly onUnreadable?: (folder: string, reason: string) => void;
+  /** Told of an agent, or its notes, whose file could not be read: it is left out, and its file kept beside it. */
+  readonly onUnreadable?: (path: string, reason: string) => void;
 }
 
 /**
@@ -47,20 +40,23 @@ export interface AgentStoreOptions {
 export class AgentStore {
   readonly folder: string;
   readonly #now: () => number;
+  readonly #onUnreadable: NonNullable<AgentStoreOptions["onUnreadable"]>;
   readonly #agents = new Map<AgentId, Kept>();
   readonly #spent = new Map<AgentId, SpentBook>();
+  readonly #notes = new Map<AgentId, NotesPage>();
   readonly #listeners = new Set<(id: AgentId | null) => void>();
   #atWork = AGENTS_AT_WORK;
   /** One change at a time: each reads what the one before it left. */
   #changing: Promise<unknown> = Promise.resolve();
 
-  private constructor(folder: string, now: () => number) {
+  private constructor(folder: string, options: AgentStoreOptions) {
     this.folder = folder;
-    this.#now = now;
+    this.#now = options.now ?? Date.now;
+    this.#onUnreadable = options.onUnreadable ?? (() => {});
   }
 
   static async open(folder: string, options: AgentStoreOptions = {}): Promise<AgentStore> {
-    const store = new AgentStore(folder, options.now ?? Date.now);
+    const store = new AgentStore(folder, options);
     const names = await readdir(folder, { withFileTypes: true }).catch(() => []);
     for (const entry of names) {
       const id = AgentId.safeParse(entry.name);
@@ -72,7 +68,7 @@ export class AgentStore {
         if (kept !== null && kept.agent.id === id.data) store.#agents.set(id.data, kept);
         await store.spentOf(id.data).forget(store.#now());
       } catch (error) {
-        options.onUnreadable?.(join(folder, id.data), String(error));
+        store.#onUnreadable(join(folder, id.data), String(error));
       }
     }
     const settings = await readKept(join(folder, SETTINGS), null, (saved) =>
@@ -191,21 +187,14 @@ export class AgentStore {
   }
 
   /** The page its jobs leave for the next one. */
-  async notesOf(id: AgentId): Promise<string> {
-    try {
-      // A link here could lead to any file of the person's.
-      const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
-      const file = await open(join(this.homeOf(id), NOTES_FILE), flags);
-      try {
-        const notes = Buffer.alloc(AGENT_NOTES_MAX * 4);
-        const { bytesRead } = await file.read(notes, 0, notes.length, 0);
-        return notes.toString("utf8", 0, bytesRead).slice(0, AGENT_NOTES_MAX);
-      } finally {
-        await file.close();
-      }
-    } catch {
-      return "";
+  notesOf(id: AgentId): NotesPage {
+    let page = this.#notes.get(id);
+    if (page === undefined) {
+      const file = join(this.folder, id, NOTES);
+      page = new NotesPage(file, this.#now, (reason) => this.#onUnreadable(file, reason));
+      this.#notes.set(id, page);
     }
+    return page;
   }
 
   /** Makes an agent (`revision` null) or changes it; the same save sent again changes nothing. */
@@ -254,6 +243,7 @@ export class AgentStore {
       await rename(join(this.folder, id), join(this.folder, REMOVED, `${id}-${this.#now()}`));
       this.#agents.delete(id);
       this.#spent.delete(id);
+      this.#notes.delete(id);
       this.#tell(id);
       return true;
     });

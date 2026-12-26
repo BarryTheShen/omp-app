@@ -115,7 +115,7 @@ export function AgentHub({
     >
       <header className="ag-drawer-head">
         <div className="ag-drawer-title">
-          <span className="ag-drawer-name">Agents</span>
+          <span className="ag-drawer-name">Subagents</span>
         </div>
         <div className="ag-drawer-actions">
           <button

@@ -30,7 +30,7 @@ export interface PanelTab {
 export const PANEL_TABS: readonly PanelTab[] = [
   { id: "progress", title: "Progress", icon: "checklist" },
   { id: "workbench", title: "Workbench", icon: "tray.full" },
-  { id: "agents", title: "Agents", icon: "person.2" },
+  { id: "agents", title: "Subagents", icon: "person.2" },
   { id: "files", title: "Files", icon: "folder" },
   { id: "jobs", title: "Jobs", icon: "terminal" },
   { id: "usage", title: "Usage", icon: "gauge.with.dots.needle.33percent" },

@@ -1,4 +1,7 @@
+import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import type { ChatHostHostMethodMap } from "@omp-app/contracts/chat-host";
+import type { HostRequests } from "./ui-context";
 
 /**
  * The app's own tool as omp's SDK takes a tool definition. omp takes a `customTools` entry for one only when it is marked
@@ -9,4 +12,31 @@ import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/ext
  */
 export function appToolDefinition(definition: ToolDefinition): ToolDefinition {
   return Object.assign(definition, { __isToolDefinition: true });
+}
+
+/**
+ * Passes a call of one of the app's own tools on to the server and gives the agent its answer. What the server refuses is
+ * thrown in its words, which the agent gets as a failed call.
+ */
+export async function askServer<M extends "app.todos" | "app.threads" | "app.agent_notes">(
+  requests: HostRequests | undefined,
+  method: M,
+  params: ChatHostHostMethodMap[M]["params"],
+  signal: AbortSignal | undefined,
+): Promise<AgentToolResult<unknown>> {
+  if (requests === undefined) throw new Error("The app is not ready for this yet.");
+  const sent = requests.send(method, params);
+  signal?.addEventListener("abort", () => requests.forget(sent.id), { once: true });
+  const answer = await sent.answer;
+  if (answer.isError) {
+    const words = answer.content
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join("\n")
+      .trim();
+    throw new Error(words || "The app refused that.");
+  }
+  return {
+    content: answer.content,
+    ...(answer.details === undefined ? {} : { details: answer.details }),
+  };
 }

@@ -24,7 +24,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 - **Questions.** omp's questions come in one card above the message box, sent with **Submit** or left with **Skip**. A question that a thread asks waits there while the chat keeps working. The answers you pick wait too, until you send them; they then reach the chat as one notice, also while it works.
 - **Side questions.** The Questions panel holds your `/btw` side questions, which are answered beside the chat without joining it.
 - **Notifications.** A device that turns them on gets one when a chat starts waiting for you or a reply ends ([docs/devices.md](docs/devices.md#how-do-i-get-notifications-on-a-device)).
-- **A side panel** beside your chats: Usage, Agents (open the Agent Hub for a subagent's live log), Progress (goal, to-do list, plan mode), Jobs, Workbench, Questions, Files, Ports, Browser and Agent access.
+- **A side panel** beside your chats: Usage, Subagents (open the Agent Hub for one's live log), Progress (goal, to-do list, plan mode), Jobs, Workbench, Questions, Files, Ports, Browser and Agent access.
 
 ### The same chats on every device
 

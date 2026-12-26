@@ -6,6 +6,7 @@ import {
   type Agent,
   type AgentJob,
   type AgentNext,
+  type AgentNote,
   type AgentRow,
   type AgentWake,
   type AgentWakeKind,
@@ -37,6 +38,22 @@ export function rowLine(agent: Pick<AgentRow, "on" | "jobs" | "next">, now: numb
   ];
   if (doing.length > 0) return doing.join(" · ");
   return agent.on ? nextWords(agent.next, now) : "Off";
+}
+
+/** What an agent used of the models in the last seven days, at its row's end: whole dollars from ten on; null: no cent. */
+export function weekWords({ week }: Pick<AgentRow, "week">): string | null {
+  if (week < 0.005) return null;
+  return `$${week < 9.995 ? week.toFixed(2) : Math.round(week).toLocaleString("en-US")}`;
+}
+
+/** An agent's row as a screen reader says it. */
+export function rowLabel(
+  agent: Pick<AgentRow, "name" | "on" | "jobs" | "next" | "week">,
+  now: number,
+): string {
+  const used = weekWords(agent);
+  const line = `${agent.name}, ${rowLine(agent, now)}`;
+  return used === null ? line : `${line}, ${used} in seven days`;
 }
 
 /** How many of its open jobs' chats stand under an agent in the chat list. */
@@ -190,6 +207,20 @@ export function whyWords({ why }: Pick<AgentJob, "why">): string {
       return why.from === null ? "from another chat" : `from “${why.from}”`;
   }
 }
+
+/** The job that left a note, while the page still lists it. */
+export const jobOf = (
+  { thread }: Pick<AgentNote, "thread">,
+  jobs: readonly AgentJob[],
+): AgentJob | undefined =>
+  thread === null ? undefined : jobs.find((job) => job.thread === thread);
+
+/** The line under a note: when it was written, and by which job. */
+export const noteWords = (
+  { at }: Pick<AgentNote, "at">,
+  job: AgentJob | undefined,
+  now: number,
+): string => `Noted ${moment(at, now)}${job === undefined ? "" : ` · ${job.title}`}`;
 
 /**
  * omp's tools as an agent's page offers them, by what they let it do. A tool of an agent's that is in none of them keeps

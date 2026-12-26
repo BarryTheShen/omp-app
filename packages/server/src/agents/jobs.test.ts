@@ -10,6 +10,8 @@ class World {
   atWork = 3;
   kept: readonly KeptJob[] = [];
   held: string | null = null;
+  /** Why each job at work takes too much of the disk. */
+  tooMuch = new Map<string, string>();
   agents = new Map<string, Agent>();
   threads = new Map<string, { closed: boolean; asks: boolean; said: string[] }>();
   chats = new Map<string, { busy: boolean; told: string[]; stopped: number; left: boolean }>();
@@ -34,6 +36,9 @@ class World {
       agent: (id) => this.agents.get(id),
       atWork: () => this.atWork,
       heldBack: async () => this.held,
+      noRoom: async () => null,
+      tooMuch: async (working) =>
+        new Map([...this.tooMuch].filter(([id]) => working.some((job) => job.id === id))),
       openThread: async (_agent, job) => {
         const id = `thread${job.id}`;
         if (!this.threads.has(id)) this.threads.set(id, { closed: false, asks: false, said: [] });
@@ -245,6 +250,29 @@ describe("a job", () => {
     world.jobs.onThread(`thread${job.id}` as WorkThreadId, true);
     await settle();
     expect(world.states(agent)).toBe("working");
+  });
+
+  test("that takes too much of the disk is stopped and says why; the person's word has it go on", async () => {
+    const agent = world.agent("issues");
+    const job = await world.give(agent);
+    const other = await world.give(agent, "Another");
+    await settle();
+    world.tooMuch.set(job.id, "The disk has only 2 GB left.");
+    await world.later(MINUTE);
+    expect(world.jobs.lastOf(agent.id, 2)).toMatchObject([
+      { id: other.id, state: "working" },
+      { id: job.id, state: "failed", problem: "The disk has only 2 GB left." },
+    ]);
+    const [chat, thread] = [`c-${job.id}`, `thread${job.id}`];
+    expect(world.chats.get(chat)?.stopped).toBe(1);
+    expect(world.threads.get(thread)?.said).toEqual([
+      "The disk has only 2 GB left. The job was stopped. Write here to have it go on.",
+    ]);
+
+    world.tooMuch.clear();
+    world.jobs.onThread(thread as WorkThreadId, true);
+    await settle();
+    expect(world.states(agent)).toBe("working working");
   });
 
   test("an answer on its way to the chat is not taken for a chat that does nothing", async () => {

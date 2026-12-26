@@ -127,7 +127,11 @@ export function Field({
   hint,
   style,
   ...input
-}: { label: string /** What to write in it. */; hint?: string } & TextInputProps) {
+}: {
+  label: string;
+  /** What to write in it. */
+  hint?: string;
+} & TextInputProps) {
   return (
     <View style={styles.field}>
       <Text style={styles.detail}>{label}</Text>

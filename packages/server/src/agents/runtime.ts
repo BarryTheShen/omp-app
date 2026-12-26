@@ -19,7 +19,7 @@ import {
   type WorkThreadSummary,
   withAppNotice,
 } from "@omp-app/contracts";
-import type { ChatHostImage } from "@omp-app/contracts/chat-host";
+import type { ChatHostImage, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
 import { readKept, writeKept } from "../modules/A1/fs";
@@ -32,7 +32,10 @@ import { AGENTS_UP_TO_PERCENT } from "./held-back";
 import { type AskGithub, IssueWatch, KeptIssues } from "./issues";
 import { AgentJobs, JobMustWait, KeptJob } from "./jobs";
 import { nextWake } from "./next-wake";
-import { AgentRefused, type AgentStore } from "./store";
+import { answerNotesCall, refusal } from "./notes";
+import { AgentRefused } from "./refused";
+import { type Disk, DiskRoom } from "./room";
+import type { AgentStore } from "./store";
 import { isPersonsMessage, JOB_NOTICE_SOURCE, jobWords, quoted, timeIn, titleOf } from "./words";
 
 const PERSON: WorkThreadAuthor = { kind: "person" };
@@ -85,6 +88,8 @@ export interface AgentsContext {
   readonly heldBack: (agent: Agent) => Promise<string | null>;
   /** Why this agent's chats are not walled in on this computer; null when they are. */
   readonly open: (agent: Agent) => string | null;
+  /** The disk a folder is on; the computer's own when not given (tests). */
+  readonly disk?: (folder: string) => Promise<Disk>;
   readonly github: AskGithub;
   /** Publishes an event into the replay hub. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
@@ -121,6 +126,12 @@ export interface AgentsRuntime {
   readonly wake: (args: unknown) => Promise<{ readonly job: AgentJob }>;
   /** Another chat's job for an agent; refuses, with why, one that takes none. */
   readonly hand: (agent: string, given: HandedJob) => Promise<AgentJob>;
+  /** A chat's `agent_notes` call; `id` names it, the same when the chat's host asks it again of the next server. */
+  readonly notesCall: (
+    chat: { readonly threadId: ThreadId; readonly folder: FolderPath | null },
+    call: unknown,
+    id: string,
+  ) => Promise<ToolCallAnswer>;
 }
 
 /** What cannot be done reaches whoever asked in its own words, not as a server fault. */
@@ -167,7 +178,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     // The server ended between the chat's start and its note here: the thread names the chat already.
     if (before.summary.owner !== null) return before.summary.owner;
     const added = before.entries.filter(isPersonsMessage).map(({ text }) => text);
-    const words = jobWords(agent, job, thread, added);
+    const words = jobWords(agent, job, thread, added, await store.notesOf(agent.id).lines());
     const source = job.why.kind === "person" ? "thread" : JOB_NOTICE_SOURCE;
     const delivery = await chats.start(
       FolderPath.parse(store.homeOf(agent.id)),
@@ -212,6 +223,12 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     if (tags.length > has.length) await threads.post(thread.id, { type: "tags", tags }, APP);
   };
 
+  const room = new DiskRoom({
+    folder: store.folder,
+    now,
+    ...(context.disk === undefined ? {} : { disk: context.disk }),
+  });
+
   const jobs = new AgentJobs({
     now,
     load: () => readKept(jobsFile, [], (saved) => KeptJobs.parse(saved).jobs),
@@ -219,6 +236,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     agent: (id) => store.get(id),
     atWork: () => store.atWork,
     heldBack: context.heldBack,
+    noRoom: () => room.short(),
+    tooMuch: (working) =>
+      room.tooMuch(working.map(({ id, agent }) => ({ id, folder: store.homeOf(agent) }))),
     openThread: async (agent, job, images) => {
       const by = job.why.kind === "person" ? PERSON : APP;
       const opening = { title: job.title, kind: "task", text: job.text, owner: null } as const;
@@ -336,7 +356,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
   const page = async (agent: Agent): Promise<AgentPage> => ({
     agent,
     revision: store.revisionOf(agent.id),
-    notes: await store.notesOf(agent.id),
+    notes: [...(await store.notesOf(agent.id).lines())],
     next: agent.on ? nextWake(agent.wakes, now()) : null,
     jobs: [...jobs.lastOf(agent.id, JOBS_ON_PAGE)],
     week: store.spentOf(agent.id).week(now()),
@@ -466,5 +486,13 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           once: `thread:${opened.id}`,
         });
       }),
+    notesCall: async ({ threadId, folder }, call, id) => {
+      const agent = folder === null ? undefined : store.ofFolder(folder);
+      if (agent === undefined) return refusal("Only an agent's chat keeps notes.");
+      const from = { thread: jobs.threadOf(threadId), call: `${threadId} ${id}` };
+      const answer = await answerNotesCall(store.notesOf(agent.id), call, from);
+      if (answer.isError !== true) tellApps(agent.id);
+      return answer;
+    },
   };
 }

@@ -43,7 +43,7 @@ import { deleteWords } from "./forms";
 import { Limits, MayUse } from "./MayUse";
 import { type AgentPageState, useAgentPage } from "./useAgents";
 import { Field, Wakes } from "./Wakes";
-import { isOpen, jobsInOrder, rowLine, stateWords, whyWords } from "./words";
+import { isOpen, jobOf, jobsInOrder, noteWords, rowLine, stateWords, whyWords } from "./words";
 
 /** The jobs its page shows before "All of them". */
 const JOBS_SHOWN = 8;
@@ -118,13 +118,7 @@ export function AgentPageBody({
                 title="Notes"
                 hint="What its jobs leave for the next one. It writes them itself, a page at most."
               >
-                {page.notes.trim() === "" ? (
-                  <p className="text-[0.8125rem] text-t3">Nothing yet.</p>
-                ) : (
-                  <div className="text-sm break-words text-t1">
-                    <Markdown text={page.notes} />
-                  </div>
-                )}
+                <Notes page={page} onThread={onThread} />
               </Section>
             </Card>
           </div>
@@ -410,6 +404,45 @@ function Jobs({
         </p>
       )}
     </div>
+  );
+}
+
+/** What its jobs left for the next one: a line each, and under it when and by which job, whose thread a click opens. */
+function Notes({
+  page: { notes, jobs },
+  onThread,
+}: {
+  readonly page: AgentPageRead;
+  readonly onThread: (thread: string, chat: string | null) => void;
+}): ReactNode {
+  const now = useMinute();
+  if (notes.length === 0) return <p className="text-[0.8125rem] text-t3">Nothing yet.</p>;
+  return (
+    <ul aria-label="Notes" className="flex flex-col gap-3">
+      {notes.map((note) => {
+        const { thread } = note;
+        const job = jobOf(note, jobs);
+        const words = noteWords(note, job, now);
+        return (
+          <li key={note.id} className="flex min-w-0 flex-col items-start">
+            <div className="w-full text-sm break-words text-t1">
+              <Markdown text={note.text} />
+            </div>
+            {thread === null ? (
+              <span className="text-xs text-t3">{words}</span>
+            ) : (
+              <button
+                type="button"
+                className="max-w-full truncate rounded-sm text-left text-xs text-t3 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 tablet:min-h-11"
+                onClick={() => onThread(thread, job?.chat ?? null)}
+              >
+                {words}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

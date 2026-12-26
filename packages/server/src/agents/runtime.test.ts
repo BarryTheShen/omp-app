@@ -92,6 +92,7 @@ async function rig(root?: string) {
   const next: { outcome?: TaskDelivery; meanwhile?: () => Promise<void> } = {};
   /** What GitHub answers by the start of a path; nothing for any other. */
   const github = new Map<string, unknown>([["users/kim", { id: 7, login: "kim" }]]);
+  const disk = { bytes: 500e9, free: 200e9 };
   const context: AgentsContext = {
     store,
     threads,
@@ -116,6 +117,7 @@ async function rig(root?: string) {
       },
     },
     heldBack: async () => null,
+    disk: async () => disk,
     open: () => null,
     github: async (path) => {
       const answer = [...github].find(([start]) => path.startsWith(start))?.[1] ?? [];
@@ -159,6 +161,7 @@ async function rig(root?: string) {
     published,
     next,
     github,
+    disk,
     endTurn: (chat: string) => turnEnded(ThreadId.parse(chat)),
   };
 }
@@ -219,6 +222,23 @@ describe("an agent at work", () => {
     await ask("give", { id: "scout", text: "Second", call: "c2" });
     await until((all) => all[0]?.chat === "chat-2");
     expect(started).toHaveLength(2);
+  });
+
+  test("while the disk is short of room no job begins, and the job says why; it begins once there is", async () => {
+    const { ask, agents, until, begun, started, disk } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    disk.free = 3e9;
+    await ask("give", { id: "scout", text: "Look at the boards", images: [], call: "c1" });
+    const [waits] = await until((all) => all[0]?.problem != null);
+    expect(waits).toMatchObject({
+      state: "waiting",
+      problem: "The disk has only 3 GB left. It begins once 10 GB are free.",
+    });
+    expect(started).toEqual([]);
+    disk.free = 200e9;
+    await agents.jobs.tick();
+    expect((await begun())[0]).toMatchObject({ state: "working", problem: null });
   });
 
   test("what the person writes in the thread before its chat is there goes to that chat", async () => {

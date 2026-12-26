@@ -13,6 +13,16 @@ const refused = (message: string): AppFailure =>
 const anotherChat = ({ name }: Agent): AppFailure =>
   refused(`The chat ${name} works in says it is another chat, so it was not opened.`);
 
+/** The path with the links in it followed as far as it is there: what comes after is made later, as plain folders. */
+function linksFollowed(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    const above = dirname(path);
+    return above === path ? path : join(linksFollowed(above), basename(path));
+  }
+}
+
 /**
  * What the server believes of the agents' chats. Their files lie in omp's folder of chats like every other, but an agent's
  * own programs can write them, and speak for its chat's host: a chat's folder, its id and its file count only as far as the
@@ -36,13 +46,9 @@ export class AgentsFence {
     this.#book = options.book;
     this.#sessionsRoot = options.sessionsRoot;
     const any = "any-agent";
-    let agents = options.store.folder;
-    try {
-      agents = realpathSync(agents);
-    } catch {
-      // Made with the first agent; there is no link in it then.
-    }
-    const name = sessionBucketName(join(agents, any, "home"), { home: options.home });
+    const name = sessionBucketName(join(linksFollowed(options.store.folder), any, "home"), {
+      home: options.home,
+    });
     const at = name.lastIndexOf(any);
     this.#before = name.slice(0, at);
     this.#after = name.slice(at + any.length);

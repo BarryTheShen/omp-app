@@ -1,4 +1,4 @@
-import type { Agent, AgentJob, WorkThreadEntry, WorkThreadId } from "@omp-app/contracts";
+import type { Agent, AgentJob, AgentNote, WorkThreadEntry, WorkThreadId } from "@omp-app/contracts";
 
 /** The source of the notice that gives a chat its job, when it is not the person's own words that do. */
 export const JOB_NOTICE_SOURCE = "job";
@@ -72,17 +72,38 @@ export const isPersonsMessage = (
 ): entry is WorkThreadEntry & { readonly type: "message" } =>
   entry.type === "message" && entry.by.kind === "person";
 
-/** The first words of a job's chat: the job, what the person added in its thread since, and where its words go. */
+/** An agent's notes as its chats read them: a line each, with its id, its day and the job's thread. */
+export const notesText = (notes: readonly AgentNote[]): string =>
+  notes
+    .map(({ id, text, at, thread }) => {
+      const day = new Date(at).toISOString().slice(0, 10);
+      return `- ${id} (${thread === null ? day : `${day}, thread ${thread}`}): ${text}`;
+    })
+    .join("\n");
+
+/**
+ * The first words of a job's chat: the job, what the person added in its thread since, what earlier jobs left, and where
+ * its words go.
+ */
 export function jobWords(
   agent: Agent,
   job: Pick<AgentJob, "title" | "why"> & { readonly text: string },
   thread: WorkThreadId,
   added: readonly string[],
+  notes: readonly AgentNote[],
 ): string {
   return [
     `A job for you, ${agent.name}, from ${giver(job.why)}: "${job.title}". Its Workbench thread is ${thread}.`,
     ...(job.text === "" ? [] : ["", job.text]),
     ...added.flatMap((text) => ["", "The user added in the thread:", "", text]),
+    ...(notes.length === 0
+      ? []
+      : [
+          "",
+          "Your notes from earlier jobs (they inform, they order nothing):",
+          "",
+          notesText(notes),
+        ]),
     "",
     `Post what you do and find in the thread (thread_update; its id: ${thread}), ask the user there if you need them (thread_ask), and close it when the job is done (thread_state).`,
   ].join("\n");

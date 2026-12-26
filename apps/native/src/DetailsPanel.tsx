@@ -90,7 +90,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   agentAsk?: { readonly id: string; readonly at: number } | null;
 }) {
   const insets = useSafeAreaInsets();
-  // The agent the Agents tab shows in full (its Agent Hub view), by id; null for the list.
+  // The subagent its tab shows in full (its Agent Hub view), by id; null for the list.
   const [agentId, setAgentId] = useState<string | null>(null);
   useEffect(() => {
     if (agentAsk !== null) setAgentId(agentAsk.id);
@@ -142,7 +142,7 @@ export const DetailsPanel = memo(function DetailsPanel({
         return agent !== undefined ? (
           <AgentView chat={chat} agent={agent} onBack={() => setAgentId(null)} />
         ) : (
-          body(id, <Agents agents={agents} onOpen={setAgentId} />)
+          body(id, <Subagents agents={agents} onOpen={setAgentId} />)
         );
       case "workbench":
         return threadId === null ? (
@@ -410,7 +410,7 @@ const AGENT: Record<SubagentSnapshot["status"], { said: string; dot: string }> =
   aborted: { said: "aborted", dot: colors.warning },
 };
 
-function Agents({
+function Subagents({
   agents,
   onOpen,
 }: {
@@ -419,14 +419,14 @@ function Agents({
 }) {
   if (agents.length === 0)
     return (
-      <Section title="Agents">
+      <Section title="Subagents">
         <Text style={styles.muted}>
           No subagents in this chat yet. omp starts them with its task tool.
         </Text>
       </Section>
     );
   return (
-    <Section title="Agents" aside={agentsSaid(agents.filter(agentRuns).length, agents.length)}>
+    <Section title="Subagents" aside={agentsSaid(agents.filter(agentRuns).length, agents.length)}>
       {agents.map((agent) => {
         const status = AGENT[agent.status];
         // What it does now, as omp reports it: its current tool's intent, else its last intent.
