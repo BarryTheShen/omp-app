@@ -445,15 +445,24 @@ export class WorkCopies {
   }
 }
 
+/**
+ * Words the job may have chosen (a file's name, git's answer about one) as a piece of one of the app's sentences: a line
+ * break or a backtick would end the quotes they stand in, and what follows would read as the app's own.
+ */
+function quotable(words: string, most: number): string {
+  const signs = [...words.replace(/[\p{C}\p{Z}`]+/gu, " ").trim()];
+  return `${signs.slice(0, most).join("")}${signs.length > most ? "…" : ""}`;
+}
+
 /** Why something failed, as a sentence. */
 function reasonOf(error: unknown): string {
-  const said = error instanceof Error ? error.message : String(error);
-  return /[.!?]$/.test(said) ? said : `${said}.`;
+  const said = quotable(error instanceof Error ? error.message : String(error), 300);
+  return /[.!?…]$/.test(said) ? said : `${said}.`;
 }
 
 /** The first of some paths, as a sentence names them. */
 function someOf(paths: readonly string[]): string {
-  const named = paths.slice(0, 3).map((path) => `\`${path}\``);
+  const named = paths.slice(0, 3).map((path) => `\`${quotable(path, 120)}\``);
   const more = paths.length - named.length;
   return `${named.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
 }
