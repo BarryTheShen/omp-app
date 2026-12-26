@@ -1,0 +1,27 @@
+[workspace]
+members = [".", "core"]
+
+[package]
+name = "omp-desktop"
+version = "0.0.3"
+edition = "2021"
+license = "MIT"
+description = "omp app's desktop client drawn by Qt Quick, with no web engine"
+
+[dependencies]
+cxx = "1.0.176"
+cxx-qt = "0.10"
+base64 = "0.22"
+cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
+omp-core = { path = "core" }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+# The package's binary is stripped as it is packed (`packaging/build-deb.sh`), which keeps the names beside it.
+strip = false

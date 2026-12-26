@@ -1,0 +1,26 @@
+import QtQuick
+import QtQuick.Controls
+
+// A text field as the web's (`components/ui/input.tsx`): 32 px, 8 px corners, a border of the input line (the accent's
+// while it has the keys) on its 30 % tint in the dark, 10 px aside, 13 px text.
+TextField {
+    id: field
+    /** The line around it while it has not the keys. */
+    property color line: Theme.l3
+    /** The button Enter presses, as in a form on the web; none: the field does what Enter does, if anything. */
+    property var enters: null
+    onAccepted: if (enters !== null && enters.enabled) enters.clicked()
+    implicitHeight: 32
+    leftPadding: 11
+    rightPadding: 11
+    topPadding: 0
+    bottomPadding: 0
+    verticalAlignment: TextInput.AlignVCenter
+    color: Theme.t1
+    placeholderTextColor: Theme.t3
+    selectionColor: Theme.accentFill
+    selectedTextColor: "#ffffff"
+    selectByMouse: true
+    font.pixelSize: Theme.body
+    background: FieldFace { keyed: field.activeFocus; line: field.line }
+}

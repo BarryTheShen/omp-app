@@ -1,0 +1,271 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import app.omp.desktop
+import "details.mjs" as D
+
+// The open chat's progress, as the web's Progress panel (`panels/progress/ProgressPanel.tsx`): its goal (objective,
+// state, tokens and time, with Pause, Resume and Drop, or Set a goal…), omp's todo list phase by phase with the task
+// it works on, and plan mode with Turn on or off.
+ScrollView {
+    id: panel
+    readonly property Item wheel: SmoothScroll { parent: panel; anchors.fill: parent; z: 10; flickable: panel.contentItem as Flickable }
+    required property var session
+    /** `session.chatDetails`, parsed: `{todos, goal, agents}`. */
+    property var details: null
+    /** Plan mode (`session.plan`, parsed): `{available, enabled}`, or null. */
+    property var plan: null
+
+    contentWidth: availableWidth
+    clip: true
+
+    readonly property var todos: details !== null ? details.todos : []
+    readonly property var goal: details !== null ? details.goal : null
+    /** The palette's Set a goal for this chat…. */
+    function openGoal() { goalDialog.open() }
+    readonly property var now: D.currentTask(todos)
+
+    ColumnLayout {
+        width: panel.availableWidth
+        spacing: 0
+
+        Label {
+            visible: panel.session.chatId === ""
+            Layout.fillWidth: true
+            Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
+            text: "Open a chat to see its progress."
+            color: Theme.t3
+            font.pixelSize: Theme.px(13)
+            wrapMode: Text.Wrap
+        }
+
+        // Goal
+        ColumnLayout {
+            visible: panel.session.chatId !== ""
+            Layout.fillWidth: true
+            Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
+            spacing: 10
+            Label { text: "Goal"; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
+            Label {
+                visible: !D.showGoal(panel.goal)
+                Layout.bottomMargin: -2
+                text: "No goal in this chat."
+                color: Theme.t3
+                font.pixelSize: Theme.px(13)
+            }
+            PanelButton {
+                visible: !D.showGoal(panel.goal)
+                text: "Set a goal…"
+                outlined: true
+                onClicked: goalDialog.open()
+            }
+            ColumnLayout {
+                visible: D.showGoal(panel.goal)
+                Layout.fillWidth: true
+                spacing: 10
+                Accessible.role: Accessible.Grouping
+                Accessible.name: "Goal"
+                Label {
+                    Layout.fillWidth: true
+                    text: panel.goal ? panel.goal.objective : ""
+                    color: Theme.t1
+                    font.pixelSize: Theme.px(14)
+                    wrapMode: Text.Wrap
+                }
+                GridLayout {
+                    columns: 2
+                    columnSpacing: 12
+                    rowSpacing: 4
+                    Label { text: "State"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+                    Label { text: panel.goal ? (D.GOAL_SAID[panel.goal.status] || "") : ""; color: Theme.t2; font.pixelSize: Theme.px(12) }
+                    Label { text: "Tokens"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+                    Label { text: panel.goal ? D.goalTokens(panel.goal) : ""; color: Theme.t2; font.pixelSize: Theme.px(12) }
+                    Label { text: "Time"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+                    Label { text: panel.goal ? D.goalTime(panel.goal.timeUsedSeconds) : ""; color: Theme.t2; font.pixelSize: Theme.px(12) }
+                }
+                Label {
+                    visible: panel.session.goalProblem !== ""
+                    Layout.fillWidth: true
+                    text: panel.session.goalProblem
+                    color: Theme.bad
+                    font.pixelSize: Theme.px(12)
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.AlertMessage
+                }
+                RowLayout {
+                    spacing: 8
+                    PanelButton {
+                        visible: panel.goal !== null && panel.goal.status === "active"
+                        text: "Pause"
+                        outlined: true
+                        onClicked: panel.session.goalOp("pause")
+                    }
+                    PanelButton {
+                        visible: panel.goal !== null && (panel.goal.status === "paused" || panel.goal.status === "budget-limited")
+                        text: "Resume"
+                        outlined: true
+                        onClicked: panel.session.goalOp("resume")
+                    }
+                    PanelButton {
+                        id: dropButton
+                        text: "Drop"
+                        onClicked: panel.session.goalOp("drop")
+                        contentItem: Label {
+                            text: dropButton.text
+                            color: Theme.bad
+                            font.pixelSize: dropButton.font.pixelSize
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: Theme.radius(6)
+                            color: dropButton.hovered ? Qt.rgba(Theme.bad.r, Theme.bad.g, Theme.bad.b, 0.15) : Qt.rgba(Theme.bad.r, Theme.bad.g, Theme.bad.b, 0.08)
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle { visible: panel.session.chatId !== ""; Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
+
+        // Todos
+        ColumnLayout {
+            visible: panel.session.chatId !== ""
+            objectName: "todos"
+            Layout.fillWidth: true
+            Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
+            spacing: 10
+            RowLayout {
+                spacing: 8
+                Label { text: "Todos"; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
+                Label { text: D.doneWords(panel.todos); color: Theme.t3; font.pixelSize: Theme.px(12) }
+            }
+            Label {
+                visible: panel.todos.length === 0 || D.tasksOf(panel.todos).length === 0
+                text: "omp keeps no todo list in this chat."
+                color: Theme.t3
+                font.pixelSize: Theme.px(13)
+            }
+            Label {
+                visible: panel.now !== null
+                Layout.fillWidth: true
+                textFormat: Text.StyledText
+                text: "Now: <font color='" + Theme.t1 + "'>" + (panel.now ? panel.now.content.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "") + "</font>"
+                color: Theme.t2
+                font.pixelSize: Theme.px(13)
+                wrapMode: Text.Wrap
+            }
+            TodoList { visible: D.tasksOf(panel.todos).length > 0; Layout.fillWidth: true; phases: panel.todos }
+        }
+
+        // Plan mode, when omp offers it.
+        Rectangle {
+            visible: panel.session.chatId !== "" && panel.plan !== null && panel.plan.available === true
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.l2
+        }
+        ColumnLayout {
+            visible: panel.session.chatId !== "" && panel.plan !== null && panel.plan.available === true
+            Layout.fillWidth: true
+            Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
+            spacing: 10
+            Label { text: "Plan mode"; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                Label {
+                    Layout.fillWidth: true
+                    text: panel.plan !== null && panel.plan.enabled ? "On: omp plans and changes nothing until you approve."
+                                                                     : "Off: omp works on the chat directly."
+                    color: Theme.t2
+                    font.pixelSize: Theme.px(13)
+                    wrapMode: Text.Wrap
+                }
+                PanelButton {
+                    text: panel.plan !== null && panel.plan.enabled ? "Turn off" : "Turn on"
+                    tip: text + "  Alt+Shift+P"
+                    outlined: true
+                    pressedLook: panel.plan !== null && panel.plan.enabled
+                    onClicked: panel.session.setPlanMode(!(panel.plan !== null && panel.plan.enabled))
+                }
+            }
+        }
+    }
+
+    // Set a goal (`goal/GoalDialog.tsx`): the objective, and a token budget if wanted.
+    AppDialog {
+        id: goalDialog
+        title: "Set a goal"
+        description: "omp keeps the goal for this chat and works toward it."
+        footerGap: 12
+        onOpened: {
+            objective.text = ""
+            budget.text = ""
+            objective.forceActiveFocus()
+        }
+        readonly property string budgetWrong: D.budgetProblem(budget.text)
+        function submit() {
+            if (objective.text.trim() === "" || budgetWrong !== "") return
+            panel.session.createGoal(objective.text.trim(), budget.text.trim() === "" ? 0 : Number(budget.text))
+            close()
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Label { text: "Objective"; color: Theme.t2; font.pixelSize: Theme.body }
+            AppArea {
+                line: Theme.l2
+                id: objective
+                Layout.fillWidth: true
+                Layout.preferredHeight: 73
+                Accessible.name: "Objective"
+                Keys.onReturnPressed: (event) => {
+                    if (event.modifiers & Qt.ShiftModifier) event.accepted = false
+                    else goalDialog.submit()
+                }
+                Keys.onEnterPressed: goalDialog.submit()
+                // Tab goes on to the budget, as the web's textarea does (a goal's objective holds no tab).
+                Keys.onTabPressed: (event) => {
+                    budget.forceActiveFocus()
+                    event.accepted = true
+                }
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Label { text: "Token budget (optional)"; color: Theme.t2; font.pixelSize: Theme.body }
+            AppField {
+                line: Theme.l2
+                id: budget
+                Layout.fillWidth: true
+                inputMethodHints: Qt.ImhDigitsOnly
+                Accessible.name: "Token budget (optional)"
+                onAccepted: goalDialog.submit()
+            }
+        }
+        Label {
+            visible: goalDialog.budgetWrong !== ""
+            text: goalDialog.budgetWrong
+            color: Theme.bad
+            font.pixelSize: Theme.px(12)
+            Accessible.role: Accessible.AlertMessage
+        }
+        footer: [
+            AppButton { variant: "outline"; text: "Cancel"; onClicked: goalDialog.close() },
+            AppButton {
+                text: "Set goal"
+                enabled: objective.text.trim() !== "" && goalDialog.budgetWrong === ""
+                onClicked: goalDialog.submit()
+            }
+        ]
+    }
+}

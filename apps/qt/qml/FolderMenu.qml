@@ -1,0 +1,155 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQml.Models
+import app.omp.desktop
+import "folder.mjs" as Folder
+
+// The sidebar's folder and the choices in its menu (the web's folders/FolderMenu.tsx).
+ColumnLayout {
+    id: picker
+    spacing: 4
+    readonly property var home: session.serverHome === "" ? null : session.serverHome
+    readonly property PortCalls calls: PortCalls {}
+    property var folders: []
+    property int listRequest: 0
+
+    Connections {
+        target: session
+        function onServerChanged() {
+            ++picker.listRequest
+            picker.folders = []
+            menu.close()
+            openFolder.close()
+        }
+    }
+
+    // The web's ghost button (h-8, px-2, gap-2, 13 px medium): as wide as the folder's name, the chevrons right after it.
+    PanelButton {
+        objectName: "folder"
+        id: trigger
+        Layout.fillWidth: true
+        Layout.maximumWidth: Math.ceil(implicitWidth)
+        enabled: session.folder !== ""
+        implicitHeight: 32
+        leftPadding: 8
+        rightPadding: 8
+        font.pixelSize: Theme.px(13)
+        font.weight: Font.Medium
+        text: session.folder === "" ? "omp app" : Folder.folderName(session.folder, picker.home)
+        Accessible.name: "Folder: " + Folder.shownFolder(session.folder, picker.home)
+        pressedLook: menu.opened
+        onClicked: menu.under(trigger)
+        contentItem: RowLayout {
+            spacing: 8
+            opacity: trigger.enabled ? 1 : 0.5
+            readonly property color ink: trigger.hovered || trigger.pressedLook ? Theme.t1 : Theme.t2
+            Icon { shape: "folder"; color: parent.ink }
+            Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.ceil(implicitWidth)
+                text: trigger.text
+                textFormat: Text.PlainText
+                color: parent.ink
+                font.pixelSize: trigger.font.pixelSize
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+            }
+            Icon { shape: "chevrons-up-down"; size: 14; color: Theme.t3 }
+        }
+    }
+    Label {
+        visible: text !== ""
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        Layout.rightMargin: 8
+        text: session.folderNotice
+        textFormat: Text.PlainText
+        color: Theme.bad
+        font.pixelSize: Theme.small
+        wrapMode: Text.Wrap
+        Accessible.role: Accessible.AlertMessage
+    }
+
+    AppMenu {
+        id: menu
+        objectName: "folder-menu"
+        autoWidth: false
+        width: 288
+        height: Math.min(implicitHeight, 320)
+        onAboutToShow: {
+            const request = ++picker.listRequest
+            picker.calls.call("A1.sessionFileStore", "listFolders", { limit: 50 }, (result) => {
+                if (request === picker.listRequest) picker.folders = result.folders
+            }, () => {
+                if (request === picker.listRequest) picker.folders = []
+            })
+        }
+        AppMenuTitle { text: "Folders with chats" }
+        Instantiator {
+            model: session.folder === "" ? [] : Array.from(new Set([session.folder, ...picker.folders]))
+            delegate: FolderItem {
+                required property string modelData
+                text: Folder.folderName(modelData, picker.home)
+                detail: Folder.shownFolder(modelData, picker.home)
+                shape: modelData === session.folder ? "check" : ""
+                onTriggered: session.chooseFolder(modelData)
+            }
+            onObjectAdded: (index, item) => menu.insertItem(index + 1, item)
+            onObjectRemoved: (index, item) => menu.removeItem(item)
+        }
+        AppMenuLine {}
+        FolderItem {
+            shape: "folder-open"
+            objectName: "open-a-folder"
+            text: "Open a folder…"
+            onTriggered: Qt.callLater(openFolder.open)
+        }
+    }
+
+    component FolderItem: MenuItem {
+        id: entry
+        property string shape: ""
+        property string detail: ""
+        Accessible.name: detail === "" ? text : text + ", " + detail
+        leftPadding: 6
+        rightPadding: 6
+        topPadding: 4
+        bottomPadding: 4
+        indicator: null
+        background: Rectangle { radius: Theme.radius(6); color: entry.highlighted ? Theme.l1 : "transparent" }
+        contentItem: RowLayout {
+            spacing: 6
+            Icon { shape: entry.shape; size: 16; Layout.alignment: Qt.AlignTop; color: Theme.t2 }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Label {
+                    Layout.fillWidth: true
+                    text: entry.text
+                    textFormat: Text.PlainText
+                    color: Theme.t1
+                    font.pixelSize: Theme.body
+                    elide: Text.ElideRight
+                }
+                Label {
+                    visible: text !== ""
+                    Layout.fillWidth: true
+                    text: entry.detail
+                    textFormat: Text.PlainText
+                    color: Theme.t3
+                    font.pixelSize: Theme.small
+                    // The whole path, on more lines when long, as the web's menu shows it (round 27).
+                    wrapMode: Text.WrapAnywhere
+                }
+            }
+        }
+    }
+
+    OpenFolder {
+        id: openFolder
+        home: picker.home
+        start: session.folder
+        onChosen: (folder) => session.chooseFolder(folder)
+    }
+}
