@@ -17,7 +17,7 @@ const FILE = "question-clocks.json";
 const HOUR = 60 * 60_000;
 const SOONEST_MS = HOUR;
 const LATEST_MS = 14 * 24 * HOUR;
-/** A timer cannot wait longer than 24 days, and one that failed is tried again after this. */
+/** The clocks are looked at this often: a timer stands still while the computer sleeps. One that failed is tried again then. */
 const AGAIN_MS = 60_000;
 
 const Clock = z.object({
@@ -146,7 +146,8 @@ export class QuestionClocks {
     clearTimeout(this.#timer);
     if (this.#goAhead === null || this.#clocks.length === 0) return;
     const next = Math.min(...this.#clocks.map(({ at }) => at));
-    this.#timer = setTimeout(() => void this.#look(), Math.max(ms, next - this.#now()));
+    const wait = Math.min(AGAIN_MS, Math.max(ms, next - this.#now()));
+    this.#timer = setTimeout(() => void this.#look(), wait);
     this.#timer.unref?.();
   }
 
