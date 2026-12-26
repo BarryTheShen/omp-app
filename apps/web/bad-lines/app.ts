@@ -55,7 +55,7 @@ export const thread = (page: Page, title: string): Locator =>
   panel(page, "Workbench").getByRole("region", { name: `Thread: ${title}`, exact: true });
 
 /** A new chat whose first message is `text`, answered. */
-async function newChat(page: Page, text: string): Promise<void> {
+export async function newChat(page: Page, text: string): Promise<void> {
   await startNewChat(page);
   const box = messageBox(page).last();
   await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });

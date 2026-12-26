@@ -627,6 +627,20 @@ function reply(request: Request): Reply {
     if (done === 0) return readReference;
     return { text: "reference read" };
   }
+  // `work_through <n> [of <bytes>]`: a turn of many steps, each a short command that prints so much of what does not
+  // pack: what a chat that works for an hour tells the pages that follow it.
+  const [, through = "0", prints = "200"] =
+    /work_through (\d+)(?: of (\d+))?/.exec(text(messages[lastUser]?.content)) ?? [];
+  if (Number(through) > 0) {
+    const done = messages.slice(lastUser + 1).filter((message) => message.role === "tool").length;
+    if (done >= Number(through)) return { text: `worked through ${through} steps` };
+    return {
+      tool: "bash",
+      args: { command: `echo ${done}; head -c ${prints} /dev/urandom | base64` },
+      id: `call_step_${done}`,
+      thinking: `Step ${done + 1} of ${through}.`,
+    };
+  }
   if (last?.role === "tool") return { text: `tool said: ${text(last.content)}` };
   const prompt = last?.role === "user" ? text(last.content) : "";
   // `count_images`: how many images came with the message that asks (a Workbench message's images, #119), as `images: N`.
