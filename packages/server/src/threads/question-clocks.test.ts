@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
+import { questionTypeKey, ThreadId, type WorkThreadAuthor } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
+import { PutAway } from "./put-away";
+import { QuestionClocks, readAfter } from "./question-clocks";
+import { WorkThreadStore } from "./store";
+
+const DATA = join(import.meta.dir, "../../../../.data");
+const HOUR = 60 * 60_000;
+const ends: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const end of ends.splice(0).reverse()) await end();
+});
+
+const CHAT = ThreadId.parse("chat-owner");
+const BY: WorkThreadAuthor = { kind: "chat", threadId: CHAT, title: "a chat" };
+const PERSON: WorkThreadAuthor = { kind: "person" };
+
+/** A thread that asks some questions, the clocks as a start of the server reads them, and those that went ahead. */
+async function setUp(...names: string[]) {
+  await Bun.write(join(DATA, ".keep"), "");
+  const root = await mkdtemp(join(DATA, "question-clocks-"));
+  ends.push(() => removeTree(root));
+  const store = await WorkThreadStore.open(root);
+  const away = await PutAway.open(store);
+  const { id } = await store.open({ title: "Keep it?", kind: "task", text: "", owner: CHAT }, BY);
+  const questions = names.map((name) => ({
+    id: name,
+    question: `Keep ${name}?`,
+    options: [{ label: "Yes" }, { label: "No" }],
+    multi: false,
+    recommended: 0,
+  }));
+  const { entry } = await store.post(id, { type: "question", questions }, BY);
+  const went: string[] = [];
+  const start = async (goAhead?: () => Promise<void>): Promise<QuestionClocks> => {
+    const clocks = await QuestionClocks.open(store, away);
+    ends.push(() => clocks.close());
+    clocks.start(async ({ question }) => {
+      await goAhead?.();
+      went.push(question);
+    });
+    return clocks;
+  };
+  const clock = (question: string, inMs: number) => {
+    const at = Date.now() + inMs;
+    return { thread: id, ask: entry.id, question, at, pick: "Yes", undo: "Say so." };
+  };
+  const left = (clocks: QuestionClocks): string[] =>
+    names.filter((name) => clocks.all()[id]?.[questionTypeKey(entry.id, name)] !== undefined);
+  return { store, away, id, ask: entry.id, went, start, clock, left };
+}
+
+describe("a question that goes ahead by itself", () => {
+  test("goes when its time comes, once, also one whose time came while the server was off", async () => {
+    const { went, start, clock, left } = await setUp("soon", "later", "off");
+    const clocks = await start();
+    await clocks.set([clock("soon", 30), clock("later", HOUR), clock("off", 150)]);
+    expect(left(clocks)).toEqual(["soon", "later", "off"]);
+    await Bun.sleep(80);
+    expect(went).toEqual(["soon"]);
+    expect(left(clocks)).toEqual(["later", "off"]);
+    clocks.close();
+    await Bun.sleep(120);
+    expect(went).toEqual(["soon"]);
+
+    const after = await start();
+    await Bun.sleep(30);
+    expect(went).toEqual(["soon", "off"]);
+    expect(left(after)).toEqual(["later"]);
+  });
+
+  test("does not once it is answered, put away or stopped, or its thread is closed", async () => {
+    const { store, away, id, ask, went, start, clock, left } = await setUp("a", "b", "c", "d");
+    const clocks = await start();
+    let told = 0;
+    clocks.subscribe(() => {
+      told += 1;
+    });
+    await clocks.set(["a", "b", "c", "d"].map((name) => clock(name, 100)));
+    const answer = { picked: ["No"], skipped: false };
+    await store.post(id, { type: "answer", ask, questionId: "a", answer }, PERSON);
+    await away.set(id, ask, "b", Date.now() + HOUR);
+    await clocks.stop(id, ask, "c");
+    expect(left(clocks)).toEqual(["d"]);
+    expect(told).toBe(4);
+    await store.post(id, { type: "state", state: "closed" }, PERSON);
+    await Bun.sleep(150);
+    expect(went).toEqual([]);
+    expect(clocks.all()).toEqual({});
+  });
+
+  test("keeps its clock when it could not go ahead", async () => {
+    const { went, start, clock, left } = await setUp("one", "two");
+    const clocks = await start(() => Promise.reject(new Error("the disk is full")));
+    await clocks.set([clock("one", 10), clock("two", 10)]);
+    await Bun.sleep(50);
+    expect(went).toEqual([]);
+    expect(left(clocks)).toEqual(["one", "two"]);
+  });
+
+  test("goes an hour from now at the soonest, two weeks at the latest", () => {
+    const now = Date.parse("2026-12-26T08:00:00Z");
+    expect(readAfter("24h", now)).toBe(now + 24 * HOUR);
+    expect(readAfter("1h", now)).toBe(now + HOUR);
+    for (const wrong of ["30m", "15d", "none", "soon"])
+      expect(() => readAfter(wrong, now)).toThrow('after: from "1h" to "14d"');
+  });
+});

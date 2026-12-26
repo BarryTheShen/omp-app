@@ -79,6 +79,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "waiting",
     "putAway",
     "setQuestionType",
+    "stopQuestionClock",
     "answer",
     "setState",
     "setKind",
