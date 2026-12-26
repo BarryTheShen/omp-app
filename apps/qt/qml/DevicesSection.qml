@@ -34,6 +34,7 @@ ColumnLayout {
     property string removing: ""
     property real now: Date.now()
     readonly property PortCalls calls: PortCalls {}
+    readonly property AskedFrom from: AskedFrom { calls: devices.calls; requests: devices.requests }
 
     function read() {
         calls.call("A0.devices", "list", {}, (answer) => {
@@ -53,8 +54,8 @@ ColumnLayout {
     readonly property var presses: Pressed.pressesOf(session.presses, "devices")
     readonly property var paired: overview === null ? [] : Pressed.pressedItems(overview.devices, presses)
     readonly property var requests: overview === null ? [] : Pressed.pressedItems(overview.requests, presses)
-    /** A request's answer is on its way: the next one moved up to where its buttons were, and waits. */
-    readonly property bool answering: overview !== null && overview.requests.some((request) => presses.some((press) => press.on === request.id))
+    /** A request's answer is on its way, or just in: the next one moved up to where its buttons were, and waits. */
+    readonly property bool answering: presses.some((press) => press.makes.gone === true)
     function act(on, makes, method, args) {
         problem = ""
         calls.press({ kind: "devices", on: on, makes: makes, steps: [["A0.devices", method, args]] },
@@ -127,6 +128,7 @@ ColumnLayout {
                     id: requestItem
                     required property var modelData
                     readonly property var warning: Words.panelWarning(modelData)
+                    readonly property var from: devices.from.words(modelData.id)
                     Layout.fillWidth: true
                     spacing: 0
                     RowLayout {
@@ -146,6 +148,14 @@ ColumnLayout {
                                       + requestItem.modelData.code.slice(0, 3) + " " + requestItem.modelData.code.slice(3) + "</b>"
                                 color: Theme.t1
                                 font.pixelSize: Theme.body
+                                wrapMode: Text.Wrap
+                            }
+                            Label {
+                                visible: requestItem.from !== null
+                                Layout.fillWidth: true
+                                text: requestItem.from ?? ""
+                                color: Theme.t2
+                                font.pixelSize: Theme.small
                                 wrapMode: Text.Wrap
                             }
                             Label {

@@ -116,6 +116,7 @@ fn main() {
         QmlFile::from("qml/LinkLabel.qml"),
         QmlFile::from("qml/PairingPrompt.qml"),
         QmlFile::from("qml/PairDigits.qml"),
+        QmlFile::from("qml/AskedFrom.qml"),
         QmlFile::from("qml/ShowCode.qml"),
         QmlFile::from("qml/ShownCode.qml"),
         QmlFile::from("qml/QrPicture.qml"),

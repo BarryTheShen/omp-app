@@ -1,5 +1,5 @@
-// Pairing a device in the web app's words (apps/ui/src/pairing/: deviceKinds.ts, panelWords.ts, RequestPrompt.tsx,
-// ShowCode.tsx), held to them by tools/pairing.test.ts.
+// Pairing a device in the web app's words (apps/ui/src/pairing/: deviceKinds.ts, panelWords.ts, askedFrom.ts,
+// RequestPrompt.tsx, ShowCode.tsx), held to them by tools/pairing.test.ts.
 
 /** The requests a notification was raised for, by id: one module for the app, so a second window tells none again. */
 const told = new Set()
@@ -68,12 +68,34 @@ export function digits(code) {
 }
 
 /** A device's own words in a styled text: shown as they are, tags and all. */
-const plain = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+export const plain = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 
 /** Who asks, as a styled text: its name and its kind. */
 export function whoAsks(request) {
     return "<b>" + plain(request.name) + "</b> (" + (KIND_WORDS[request.kind] || request.kind) + ")"
 }
+
+/** Where a request comes from (`askedFrom`). */
+export function fromWords(from) {
+    switch (from.place) {
+    case "here":
+        return "The server sees it come from its own computer, or through a tunnel there."
+    case "tailnet":
+        return "The server sees it come from " + (from.machine === null ? "a device" : from.machine) + " in your tailnet."
+    case "outside":
+        return "The server sees it come from outside your tailnet."
+    default:
+        return "The server cannot tell where it comes from."
+    }
+}
+
+/** The prompt's title for the devices that wait. */
+export function askTitle(count) {
+    return count > 1 ? count + " devices want to pair" : "A device wants to pair"
+}
+
+/** With more than one waiting, only the digits tell the person's own. */
+export const SEVERAL_ASK = "Allow only the one you are pairing now: its screen shows the same digits. Deny the others."
 
 /** The device that scanned a shown code (`asks`), as a styled text. */
 export function scannedWords(code) {

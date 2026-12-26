@@ -60,6 +60,7 @@ const AGAIN: &[&str] = &[
     "A0.deviceAccess.off",
     "A0.devices.list",
     "A0.devices.versions",
+    "A0.devices.askedFrom",
     "A0.devices.rename",
     "A0.devices.allow",
     "A0.devices.deny",

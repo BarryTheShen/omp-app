@@ -309,25 +309,36 @@ check(
 );
 
 check(
-  "a device let in: the window that asks closes, the next asks later, a double click never lets both in",
+  "a device let in: it goes at the press, the other waits for its answer, a double click never lets both in",
   async (app) => {
     const asked: Record<string, string> = {};
     for (const name of ["First laptop", "Second laptop"])
       asked[name] = (await post("/pair/ask", { name, kind: "desktop-window" })).requestId ?? "";
     const asks = async (name: string): Promise<boolean> =>
-      (await app.all({ text: new RegExp(`^<b>${name}|^${name} `), top: true })).length > 0;
-    await until("the first to be asked for", () => asks("First laptop"));
-    const allow = await app.still({ says: "Allow", kind: /Button/, top: true, at: 0 });
+      (await app.all({ text: new RegExp(`^<b>${name}</b>`), top: true })).length > 0;
+    const buttons = async (says: string): Promise<Item[]> =>
+      app.all({ says, kind: "AnswerButton" });
+    // Both stand in it side by side.
+    await until("both to be asked for", async () => (await buttons("Allow")).length === 2);
+    for (const name of Object.keys(asked)) expect(await asks(name)).toBe(true);
+    const allow = await app.still({ says: "Allow", kind: "AnswerButton", at: 0 });
+    // So soon after another one came, a press was meant for what stood there before.
+    await Bun.sleep(400);
     far();
     await app.press(allow, { times: 2 });
-    await until("its window to close", async () => !(await asks("First laptop")), AT_ONCE);
-    expect(await asks("Second laptop")).toBe(false);
-    await until("the second to be asked for", () => asks("Second laptop"), 5_000);
+    await until("the first to go", async () => !(await asks("First laptop")), AT_ONCE);
+    expect(await asks("Second laptop")).toBe(true);
+    expect((await buttons("Deny")).map((one) => one.disabled)).toEqual([true]);
+    await until(
+      "the other's turn",
+      async () => (await buttons("Deny"))[0]?.disabled !== true,
+      5_000,
+    );
     expect(
       (await post("/pair/claim", { requestId: asked["Second laptop"], keep: "host" })).status,
     ).toBe("waiting");
-    await app.press({ says: "Deny", kind: /Button/, top: true, at: 0 });
-    await until("its window to close", async () => !(await asks("Second laptop")), 300);
+    await app.press({ says: "Deny", kind: "AnswerButton", at: 0 });
+    await until("the prompt to close", async () => !(await asks("Second laptop")), 300);
     world?.line.become({ delayMs: 0, bytesPerSecond: 1e9 });
     // It is a paired device once it has taken its key.
     const taken = await post("/pair/claim", { requestId: asked["First laptop"], keep: "host" });
@@ -375,14 +386,11 @@ check(
   async (app) => {
     for (const name of ["Third laptop", "Fourth laptop"])
       expect((await post("/pair/ask", { name, kind: "desktop-window" })).requestId).toBeDefined();
-    const prompt: Which = { text: /asks to pair with this app/, top: true };
-    // Put away, a request waits in Settings.
-    for (const name of ["Third laptop", "Fourth laptop"]) {
-      await app.one({ text: new RegExp(`^${name} `), top: true }, 20_000);
-      app.key("Escape");
-      await app.gone({ text: new RegExp(`^${name} `), top: true });
-    }
-    expect(await app.all(prompt)).toEqual([]);
+    const answers: Which = { kind: "AnswerButton" };
+    // Put away, both wait in Settings.
+    await until("both to be asked for", async () => (await app.all(answers)).length === 4, 20_000);
+    app.key("Escape");
+    await app.gone(answers);
     await app.press({ name: "Settings" });
     const page = await app.still({ text: /^Its version, how it looks/, top: true });
     const denies = async (): Promise<Item[]> =>

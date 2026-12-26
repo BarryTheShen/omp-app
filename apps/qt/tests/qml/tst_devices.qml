@@ -35,8 +35,14 @@ Item {
             const answer = method === "list" ? { devices: [], requests: requests, thisDeviceId: null }
                 : method === "showCode" ? { id: "code-" + made, link: "https://omp.example/#scan=SECRET" + made, expiresAt: "" }
                 : method === "newCode" ? { code: "ABCD2345", expiresAt: "", address: "https://omp.example" }
+                : method === "askedFrom" ? { requests: requests.map((request) => ({ id: request.id, place: "tailnet", machine: request.name })) }
                 : method === "shownCode" || method === "answerCode" ? state : {}
             portAnswered(tag, false, JSON.stringify(answer))
+        }
+        function press(tag, change) {
+            const one = JSON.parse(change)
+            sent = sent.concat([{ method: one.steps[0][1], args: one.steps[0][2] }])
+            presses = JSON.stringify([{ kind: one.kind, on: one.on, makes: one.makes }])
         }
         function calls(method) { return sent.filter((call) => call.method === method).map((call) => call.args) }
     }
@@ -196,6 +202,24 @@ Item {
             keyClick(Qt.Key_Backtab)
             keyClick(Qt.Key_Space)
             compare(session.calls("answerCode")[0].allow, true)
+        }
+        function test_thoseThatAskSayFromWhereAndWaitForEachOther() {
+            devices.destroy()
+            session.requests = ["one", "two"].map((id) => ({ id: id, name: id, kind: "browser", code: "123456" }))
+            session.has = ["host.asked-from"]
+            devices = section.createObject(window)
+            tryVerify(() => shown("The server sees it come from two in your tailnet.").length === 1)
+            waitForRendering(devices)
+            mouseClick(shown("Deny")[0])
+            compare(session.calls("deny"), [{ requestId: "one" }])
+            compare(shown("Deny").length, 1)
+            // Also once its answer is in, until a double click's other half is over (`session.presses`).
+            session.requests = session.requests.slice(1)
+            devices.read()
+            verify(!shown("Deny")[0].enabled)
+            session.presses = ""
+            verify(shown("Deny")[0].enabled)
+            session.requests = []
         }
         function test_anOlderServerHasOnlyTheCodeToType() {
             session.has = []

@@ -3,8 +3,10 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { CALLS_BY_TRIES } from "../../../packages/contracts/src/ports/again";
 
-/** What pairing by a shown code asks, which a server without `host.shown-codes` is never asked. */
-const SHOWN_CODES = ["shownCode", "answerCode", "hideCode"].map((method) => `A0.devices.${method}`);
+/** What pairing by a shown code asks, which a server without `host.shown-codes` and `host.asked-from` is never asked. */
+const SHOWN_CODES = ["askedFrom", "shownCode", "answerCode", "hideCode"].map(
+  (method) => `A0.devices.${method}`,
+);
 const source = readFileSync(new URL("../core/src/again.rs", import.meta.url), "utf8");
 
 test("the desktop app makes the same calls again as the pages do", () => {

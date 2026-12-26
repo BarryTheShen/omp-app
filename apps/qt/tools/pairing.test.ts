@@ -42,6 +42,24 @@ describe("a request to pair in the web app's words", () => {
     expect(qt.digits("123456")).toBe("123 456");
   });
 
+  test("where a request comes from, and the title for one and for several", () => {
+    const from = (place: string, machine: string | null = null) => qt.fromWords({ place, machine });
+    expect(from("here")).toBe(
+      "The server sees it come from its own computer, or through a tunnel there.",
+    );
+    expect(from("tailnet", "pixel-9")).toBe(
+      "The server sees it come from pixel-9 in your tailnet.",
+    );
+    expect(from("tailnet")).toBe("The server sees it come from a device in your tailnet.");
+    expect(from("outside")).toBe("The server sees it come from outside your tailnet.");
+    expect(from("unknown")).toBe("The server cannot tell where it comes from.");
+    expect([1, 2, 3].map(qt.askTitle)).toEqual([
+      "A device wants to pair",
+      "2 devices want to pair",
+      "3 devices want to pair",
+    ]);
+  });
+
   test("the device that scanned a code: its own words as they are, its computer where its name does not say it", () => {
     const code = { state: "asks", name: "A <b> & B", kind: "browser", machine: null };
     const rest =
