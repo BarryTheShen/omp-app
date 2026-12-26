@@ -5560,14 +5560,14 @@ const FILE_PREVIEWS_TOUR: Tour = {
     {
       target: FILES_PANEL,
       title: "Click one to see it",
-      text: "Word, PowerPoint and Excel files show their pages, a workbook one sheet at a time (the app's computer needs LibreOffice for them). A CSV file is a table: click a column to sort by it. A notebook shows its cells with their results, and a ZIP or TAR what is inside. <b>Download</b> gives the file itself.",
+      text: "Word, PowerPoint and Excel files show their pages, a workbook one sheet at a time (the app's computer needs LibreOffice for them). A CSV file is a table: click a column to sort by it. A notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there. <b>Download</b> gives the file itself.",
       action: next,
       notOnPhone: true,
     },
     {
       target: null,
       title: "More files to look at",
-      text: "Under <b>Details</b> → <b>Files</b>, tap a file to see it: Word, PowerPoint and Excel files show their pages, a CSV file is a table, a notebook shows its cells with their results, and a ZIP or TAR what is inside.",
+      text: "Under <b>Details</b> → <b>Files</b>, tap a file to see it: Word, PowerPoint and Excel files show their pages, a CSV file is a table, a notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there.",
       action: next,
       phoneOnly: true,
     },
