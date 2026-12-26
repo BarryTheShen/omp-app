@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  choosePanelViewer,
   chooseViewer,
   decodeText,
   HTML_BYTES,
@@ -42,5 +43,33 @@ describe("the Files panel's viewer for each type and size (#2782)", () => {
     expect(chooseViewer("application/octet-stream", TEXT_EDIT_BYTES + 1).kind).toBe("other");
     expect(decodeText(new TextEncoder().encode("Makefile: all\n"))).toBe("Makefile: all\n");
     expect(decodeText(new Uint8Array([0xff, 0xfe, 0x00, 0xc3]))).toBeNull();
+  });
+
+  test("a Word, PowerPoint or Excel file is pages in the panel, when its server makes them", () => {
+    const file = { mediaType: "application/octet-stream", size: 60 * 1024 * 1024 };
+    const pages = { pages: true };
+    for (const name of ["a.doc", "a.b.DOCX", "docs/a.odt", "a.rtf", "a.ppt", "a.xlsm", "a.ods"])
+      expect(choosePanelViewer(name, file, pages).kind).toBe("pages");
+    expect(choosePanelViewer("a.docx", file, { pages: false }).kind).toBe("other");
+    for (const name of ["docx", "docx/a", "a.docx.txt"])
+      expect(choosePanelViewer(name, file, pages).kind).toBe("other");
+  });
+
+  // iOS shows these itself there (`apps/native/src/previews.ts`): what is new in the panel must not reach the phone.
+  test("the phone's choice goes by the type alone, and names none of the panel's own kinds", () => {
+    const unknown = { kind: "text", editable: true, partial: false, sniff: true };
+    expect(chooseViewer("application/octet-stream", 100)).toEqual(unknown);
+    expect(
+      chooseViewer("application/vnd.openxmlformats-officedocument.wordprocessingml.document", 100),
+    ).toEqual(unknown);
+    const text = { ...unknown, sniff: false };
+    for (const type of ["text/csv", "text/tab-separated-values", "application/x-ipynb+json"])
+      expect(chooseViewer(type, 100)).toEqual(text);
+  });
+
+  test("the first part of a text may end inside a letter", () => {
+    const bytes = new TextEncoder().encode("数据");
+    expect(decodeText(bytes.subarray(0, 4), true)).toBe("数");
+    expect(decodeText(bytes.subarray(0, 4))).toBeNull();
   });
 });
