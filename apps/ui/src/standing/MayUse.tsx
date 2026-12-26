@@ -276,8 +276,9 @@ function Row({
 }): ReactNode {
   return (
     <div className="flex min-h-8 items-center gap-1">
+      {/* A path says the most at its end, and a touch screen shows no title: it takes a second line. */}
       <span
-        className={`min-w-0 flex-1 truncate text-[0.8125rem] text-t1 ${mono ? "font-mono text-xs" : ""}`}
+        className={`min-w-0 flex-1 text-t1 ${mono ? "font-mono text-xs break-all" : "truncate text-[0.8125rem]"}`}
         title={label}
       >
         {label}
