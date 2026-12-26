@@ -253,11 +253,19 @@ export class AgentJobs {
     this.#trim();
     this.#changed(agent.id);
     // Kept once it is on disk: a server that ends now finds it at its start, and opens its thread as it begins.
-    await this.#saving;
+    // It begins only then: begun before, its thread would be opened without the pictures.
+    this.#beginning.add(job.id);
     try {
+      await this.#saving;
       if (job.thread === null)
         this.#set(job.id, { thread: await this.#deps.openThread(agent, job, given.images ?? []) });
+    } catch (error) {
+      // Whoever asked is told it did not go, and may ask again.
+      this.#jobs = this.#jobs.filter((each) => each.id !== job.id);
+      this.#changed(agent.id);
+      throw error;
     } finally {
+      this.#beginning.delete(job.id);
       void this.fill();
     }
     return shown(this.#job(job.id) ?? job);
