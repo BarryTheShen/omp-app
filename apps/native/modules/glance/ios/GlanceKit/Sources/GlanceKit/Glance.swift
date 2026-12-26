@@ -150,6 +150,12 @@ public struct ServerThreadList: Decodable, Sendable {
     public var chats: [Chat]?
 }
 
+/// The server's glance (`A0.threads.glance`): its open threads, and the questions and sends of those asking, by thread.
+public struct ServerGlance: Decodable, Sendable {
+    public var list: ServerThreadList
+    public var reads: [String: ServerThreadRead]
+}
+
 /// The parts of a thread's timeline (`A0.threads.read`) that say which questions wait.
 public struct ServerThreadRead: Decodable, Sendable {
     public struct Entry: Decodable, Sendable {
