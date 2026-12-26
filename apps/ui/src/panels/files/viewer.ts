@@ -117,10 +117,28 @@ export function choosePanelViewer(
 }
 
 /** Text from bytes when they are valid UTF-8; null when they are not (a binary file). `partial`: a letter may be cut. */
-export function decodeText(bytes: Uint8Array, partial = false): string | null {
+export function decodeText(bytes: Uint8Array, partial = false, encoding = "utf-8"): string | null {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: partial });
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes, { stream: partial });
   } catch {
     return null;
   }
+}
+
+/**
+ * A CSV's or TSV's text. Excel does not always write one in UTF-8: it is read as UTF-16 when it begins with that one's
+ * mark, and as GB18030 (a Chinese Windows's) when all of it is valid there. `foreign` names the encoding then.
+ */
+export function decodeTable(
+  bytes: Uint8Array,
+  partial = false,
+): { readonly text: string | null; readonly foreign: "UTF-16" | "GB18030" | null } {
+  const [first, second] = bytes;
+  if (first === 0xff && second === 0xfe)
+    return { text: decodeText(bytes, partial, "utf-16le"), foreign: "UTF-16" };
+  if (first === 0xfe && second === 0xff)
+    return { text: decodeText(bytes, partial, "utf-16be"), foreign: "UTF-16" };
+  const text = decodeText(bytes, partial);
+  if (text !== null) return { text, foreign: null };
+  return { text: decodeText(bytes, partial, "gb18030"), foreign: "GB18030" };
 }

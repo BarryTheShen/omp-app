@@ -191,6 +191,42 @@ realTest.describe("new UI: previews in the Files panel", () => {
   );
 
   realTest(
+    "a table from a Chinese Windows, or in UTF-16, reads right, and is shown only; one in neither is a plain file",
+    async ({ realApp }) => {
+      const cities = [
+        ...[0xb3, 0xc7, 0xca, 0xd0, 0x2c, 0x6e, 0x0a], // 城市,n
+        ...[0xc9, 0xcf, 0xba, 0xa3, 0x2c, 0x35, 0x0a], // 上海,5
+      ];
+      await writeFile(join(realApp.folder, "cities.csv"), Buffer.from(cities));
+      await writeFile(join(realApp.folder, "wide.tsv"), "\ufeffname\tleft\nПример\t7\n", "utf16le");
+      await writeFile(join(realApp.folder, "west.csv"), "caf\u00e9,3\n", "latin1");
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      for (const [name, encoding, first, source] of [
+        ["cities.csv", "GB18030", "上海", "上海,5"],
+        ["wide.tsv", "UTF-16", "Пример", "Пример"],
+      ] as const) {
+        await row(page, name).click();
+        const shown = viewer(page, name);
+        await expect(shown.getByRole("cell", { name: first, exact: true })).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(shown.getByRole("status")).toContainText(`This file is in ${encoding}`);
+        await shown.getByRole("button", { name: "Source" }).click();
+        await expect(shown.locator(".cm-content")).toContainText(source);
+        await expect(shown.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
+        await expect(shown.getByRole("button", { name: "Edit" })).toHaveCount(0);
+      }
+      const saved = page.waitForEvent("download");
+      await viewer(page, "wide.tsv").getByRole("button", { name: "Download" }).click();
+      expect(await readFile(await (await saved).path(), "utf16le")).toContain("Пример\t7");
+      await row(page, "west.csv").click();
+      await expect(viewer(page, "west.csv")).toContainText("7 B");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a notebook shows its cells with what they gave under them, and runs nothing",
     async ({ realApp }) => {
       let reached = 0;

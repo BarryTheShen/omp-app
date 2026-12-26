@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   choosePanelViewer,
   chooseViewer,
+  decodeTable,
   decodeText,
   HTML_BYTES,
   IMAGE_BYTES,
@@ -111,5 +112,21 @@ describe("the Files panel's viewer for each type and size (#2782)", () => {
     const bytes = new TextEncoder().encode("数据");
     expect(decodeText(bytes.subarray(0, 4), true)).toBe("数");
     expect(decodeText(bytes.subarray(0, 4))).toBeNull();
+  });
+
+  test("a table that is not UTF-8 is read as UTF-16 by its mark, or as GB18030 when all of it is that", () => {
+    const utf16 = [0xff, 0xfe, 0x70, 0x65, 0x2c, 0x00];
+    expect(decodeTable(new Uint8Array(utf16))).toEqual({ text: "数,", foreign: "UTF-16" });
+    const swapped = new Uint8Array([0xfe, 0xff, 0x65, 0x70, 0x00, 0x2c]);
+    expect(decodeTable(swapped)).toEqual({ text: "数,", foreign: "UTF-16" });
+    // "上海,": two bytes a letter, the second cut where a part of the file ends.
+    const gb = new Uint8Array([0xc9, 0xcf, 0xba, 0xa3, 0x2c]);
+    expect(decodeTable(gb)).toEqual({ text: "上海,", foreign: "GB18030" });
+    expect(decodeTable(gb.subarray(0, 3), true).text).toBe("上");
+    expect(decodeTable(gb.subarray(0, 3)).text).toBeNull();
+    // "é," as Western Europe's Windows writes it.
+    expect(decodeTable(new Uint8Array([0xe9, 0x2c])).text).toBeNull();
+    const utf8 = new TextEncoder().encode("上海,");
+    expect(decodeTable(utf8)).toEqual({ text: "上海,", foreign: null });
   });
 });
