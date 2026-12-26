@@ -4,7 +4,15 @@ import { Clock, Power } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ChatTarget } from "../chat/controller";
 import { useMinute } from "../panels/workbench/threads";
-import { type AgentMark, chatsUnder, type JobChat, markOf, rowLine } from "./words";
+import {
+  type AgentMark,
+  chatsUnder,
+  type JobChat,
+  markOf,
+  rowLabel,
+  rowLine,
+  weekWords,
+} from "./words";
 
 const ROW =
   "flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:text-t1";
@@ -28,8 +36,8 @@ export function Mark({ mark }: { readonly mark: AgentMark }): ReactNode {
 }
 
 /**
- * The agents of the chat list: each with what it does now or what wakes it next, and under it the chats of its jobs that
- * are open. A click opens its page; one on a job, that job's chat.
+ * The agents of the chat list: each with what it does now or what wakes it next and what it used in seven days, and under
+ * it the chats of its jobs that are open. A click opens its page; one on a job, that job's chat.
  */
 export function AgentRows({
   agents,
@@ -49,8 +57,8 @@ export function AgentRows({
   return (
     <ul>
       {agents.map((agent) => {
-        const line = rowLine(agent, now);
         const mark = markOf(agent);
+        const used = weekWords(agent);
         const chats = chatsUnder(agent);
         return (
           <li key={agent.id}>
@@ -59,7 +67,7 @@ export function AgentRows({
                 type="button"
                 className={cn(ROW, "min-h-8 py-1 max-sm:min-h-11 tablet:min-h-11")}
                 aria-current={agentShown === agent.id ? "true" : undefined}
-                aria-label={`${agent.name}, ${line}`}
+                aria-label={rowLabel(agent, now)}
                 onClick={() => onAgent(agent.id)}
               >
                 <Mark mark={mark} />
@@ -71,9 +79,17 @@ export function AgentRows({
                       mark === "asks" ? "text-warn-ink" : "text-t3",
                     )}
                   >
-                    {line}
+                    {rowLine(agent, now)}
                   </span>
                 </span>
+                {used !== null && (
+                  <span
+                    className="shrink-0 text-[11px] text-t3 tabular-nums"
+                    title="Used in the last seven days"
+                  >
+                    {used}
+                  </span>
+                )}
               </button>
             </div>
             {chats.length > 0 && (

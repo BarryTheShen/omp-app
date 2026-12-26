@@ -40,7 +40,7 @@ import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
 import { hasAgents, useAgents } from "../../ui/src/standing/useAgents";
-import { markOf, rowLine } from "../../ui/src/standing/words";
+import { markOf, rowLabel, rowLine, weekWords } from "../../ui/src/standing/words";
 import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
@@ -420,6 +420,8 @@ const ChatDrawer = memo(function ChatDrawer({
                       id={agent.id}
                       name={agent.name}
                       line={rowLine(agent, minute * 60_000)}
+                      used={weekWords(agent)}
+                      label={rowLabel(agent, minute * 60_000)}
                       mark={markOf(agent)}
                       onOpen={onAgent}
                     />

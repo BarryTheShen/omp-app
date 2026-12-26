@@ -6,24 +6,33 @@ import type { AgentMark, JobChat } from "../../../ui/src/standing/words";
 import { Icon } from "../chrome";
 import { colors } from "../theme";
 
-/** One agent, with what it does now or what wakes it next. Its values are plain: it is drawn again only for another. */
+/**
+ * One agent, with what it does now or what wakes it next and what it used in seven days. Its values are plain: it is drawn
+ * again only for another.
+ */
 export const AgentLine = memo(function AgentLine({
   id,
   name,
   line,
+  used,
+  label,
   mark,
   onOpen,
 }: {
   id: AgentId;
   name: string;
   line: string;
+  /** In dollars; null: nothing yet. */
+  used: string | null;
+  /** The row as a screen reader says it. */
+  label: string;
   mark: AgentMark;
   onOpen: (id: AgentId) => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${line}`}
+      accessibilityLabel={label}
       onPress={() => onOpen(id)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
@@ -35,6 +44,7 @@ export const AgentLine = memo(function AgentLine({
           {line}
         </Text>
       </View>
+      {used === null ? null : <Text style={styles.used}>{used}</Text>}
       <AgentSign mark={mark} />
     </Pressable>
   );
@@ -101,5 +111,6 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 15 },
   line: { color: colors.muted, fontSize: 11 },
   asks: { color: colors.warning },
+  used: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
 });

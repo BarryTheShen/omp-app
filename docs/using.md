@@ -46,7 +46,7 @@ An agent is a helper that stays. It has a name, a description of what it does, t
 
 **＋** beside "Agents" in the chat list makes one: give it a name and write what it does, in your own words. It is made with nothing that wakes it and its own folder only; the rest is set on its page.
 
-- **In the list** its name has under it what it does now ("Working", "Asks you", "1 job waits") or what wakes it next ("Next: tomorrow 9:00 AM"), and under that the chats of its open jobs. Click the agent for its page, or a job for its chat. These chats stand nowhere else in the list, and the menu of folders leaves the agents' folders out.
+- **In the list** its name has under it what it does now ("Working", "Asks you", "1 job waits") or what wakes it next ("Next: tomorrow 9:00 AM"), at its end what it used of the models in the last seven days, and under it the chats of its open jobs. Click the agent for its page, or a job for its chat. These chats stand nowhere else in the list, and the menu of folders leaves the agents' folders out.
 - **Give it a job** is the box at the top of its page; pictures go with it. The job's thread is yours, as one you open in Workbench: answer in it, close it when the job is done.
 - **Jobs** lists the open ones first, each with its state, what gave it and what it cost. A click opens its thread, and the square stops it. A job whose agent asks you something waits for you as any question does, on the dashboard and in the notifications. One that ends without closing its thread or asking says that it failed, and why.
 - **What it does** is what every job starts with; **Change** edits it there. **Notes** are what its jobs leave for the next one, a line each: the agent writes them itself, and every job begins with them.

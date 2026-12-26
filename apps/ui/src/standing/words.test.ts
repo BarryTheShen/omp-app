@@ -6,10 +6,12 @@ import {
   jobsInOrder,
   newAgent,
   noteWords,
+  rowLabel,
   rowLine,
   spanWords,
   stateWords,
   wakeWords,
+  weekWords,
 } from "./words";
 
 const NOW = new Date(2026, 11, 26, 8, 0).getTime();
@@ -84,6 +86,15 @@ describe("the agents' words", () => {
     expect(stateWords(job("failed", { problem: "Its chat ended." }), NOW)).toBe(
       "Failed: Its chat ended.",
     );
+  });
+
+  it("a row ends with what the agent used in seven days, once it is a cent", () => {
+    const agent = { name: "Scout", on: true, jobs: [job("working")], next: null, week: 0.004 };
+    expect(weekWords(agent)).toBeNull();
+    expect(rowLabel(agent, NOW)).toBe("Scout, Working");
+    expect(weekWords({ week: 0.4 })).toBe("$0.40");
+    expect(weekWords({ week: 9.999 })).toBe("$10");
+    expect(rowLabel({ ...agent, week: 1_234.4 }, NOW)).toBe("Scout, Working, $1,234 in seven days");
   });
 
   it("a note says when it was written and by which job, while that one is listed", () => {

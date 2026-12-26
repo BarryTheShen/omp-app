@@ -40,6 +40,22 @@ export function rowLine(agent: Pick<AgentRow, "on" | "jobs" | "next">, now: numb
   return agent.on ? nextWords(agent.next, now) : "Off";
 }
 
+/** What an agent used of the models in the last seven days, at its row's end: whole dollars from ten on; null: no cent. */
+export function weekWords({ week }: Pick<AgentRow, "week">): string | null {
+  if (week < 0.005) return null;
+  return `$${week < 9.995 ? week.toFixed(2) : Math.round(week).toLocaleString("en-US")}`;
+}
+
+/** An agent's row as a screen reader says it. */
+export function rowLabel(
+  agent: Pick<AgentRow, "name" | "on" | "jobs" | "next" | "week">,
+  now: number,
+): string {
+  const used = weekWords(agent);
+  const line = `${agent.name}, ${rowLine(agent, now)}`;
+  return used === null ? line : `${line}, ${used} in seven days`;
+}
+
 /** How many of its open jobs' chats stand under an agent in the chat list. */
 const JOBS_SHOWN = 3;
 
