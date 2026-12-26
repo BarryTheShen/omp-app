@@ -12,3 +12,6 @@ export const setIn = (text: string): string =>
     .split(/\r\n?|\n|\u2028|\u2029/)
     .map((line) => (line === "" ? "" : `  ${line}`))
     .join("\n");
+
+/** Words that go on in one of the app's lines: whatever begins a line of its own in them is set in. */
+export const goingOn = (text: string): string => setIn(text).trimStart();

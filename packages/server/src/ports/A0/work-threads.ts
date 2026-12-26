@@ -37,7 +37,7 @@ import type { QuestionTypes } from "../../threads/question-types";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
-import { titled } from "../../threads/words";
+import { goingOn, titled } from "../../threads/words";
 import { REMEMBERED_SENDS } from "./chat-session";
 import type { NoticeExtras } from "./tasks";
 
@@ -231,8 +231,10 @@ export function titleNotice(summary: WorkThreadSummary): string {
 /** An answer's lines: the one choice alone, else each as a list item, then the written answer and the note. */
 function answerLines(answer: WorkThreadAnswer): string[] {
   const lines: string[] = [];
-  if (answer.picked.length === 1 && answer.typed === undefined) lines.push(answer.picked[0] ?? "");
-  else for (const label of answer.picked) lines.push(`- ${label}`);
+  // A choice's words are the chat's that asked, which may be another than the one that reads them.
+  if (answer.picked.length === 1 && answer.typed === undefined)
+    lines.push(goingOn(answer.picked[0] ?? ""));
+  else for (const label of answer.picked) lines.push(`- ${goingOn(label)}`);
   if (answer.typed !== undefined && answer.typed.trim() !== "") lines.push(answer.typed.trim());
   if (answer.note !== undefined && answer.note.trim() !== "")
     lines.push(`Note: ${answer.note.trim()}`);
@@ -257,7 +259,7 @@ export function answersNotice(
   if (given.length === 0) return null;
   const parts = given.map((question) =>
     [
-      `"${question.header ?? question.question}" (${question.id}):`,
+      `${titled(question.header ?? question.question)} (${goingOn(question.id)}):`,
       ...answerLines(answers.get(question.id) as WorkThreadAnswer),
     ].join("\n"),
   );
@@ -1193,7 +1195,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         );
       await tellChats(
         summary,
-        `${named(summary)}: nobody answered "${question.header ?? question.question}" (${questionId}) in the time you gave, so go on with the option you recommended: ${pick}. How you said it is taken back: ${undo}. The user sees both in the thread and may still want it undone.`,
+        `${named(summary)}: nobody answered ${titled(question.header ?? question.question)} (${goingOn(questionId)}) in the time you gave, so go on with the option you recommended: ${goingOn(pick)}. How you said it is taken back: ${goingOn(undo)}. The user sees both in the thread and may still want it undone.`,
       );
       const { summary: after } = await store.post(
         thread,
