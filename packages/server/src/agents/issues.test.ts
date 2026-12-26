@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { chmod, mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
 import type { Agent } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
+  askWithGh,
   type Comment,
   ISSUES_EVERY_MS,
   type Issue,
@@ -106,6 +110,23 @@ function watchOf(
   });
   return { clock, opened, commented, changed, watch, kept };
 }
+
+test("a page of long issues, 5 MB of them, is read whole", async () => {
+  const data = join(import.meta.dir, "../../../../.data");
+  await Bun.write(join(data, ".keep"), "");
+  const dir = await mkdtemp(join(data, "gh-"));
+  const ghBinary = join(dir, "gh");
+  await Bun.write(
+    ghBinary,
+    `#!/bin/sh\nprintf 'HTTP/2.0 200 OK\\r\\nEtag: "m"\\r\\n\\r\\n'\nhead -c 5000000 /dev/zero | tr '\\0' x\n`,
+  );
+  await chmod(ghBinary, 0o755);
+  const { mark, body } = await askWithGh({ ghBinary })("repos/kim/boards/issues", null).finally(
+    () => removeTree(dir),
+  );
+  expect(mark).toBe('"m"');
+  expect(body).toHaveLength(5_000_000);
+});
 
 describe("the issues that wake an agent", () => {
   test("only what its people open from then on counts: no older issue, no pull request, nobody else's", async () => {

@@ -9,6 +9,8 @@ type IssueWake = Extract<AgentWake, { kind: "issue" }>;
 export const ISSUES_EVERY_MS = 2 * 60_000;
 /** GitHub gives this many at most at once. */
 const PAGE = 100;
+/** Room for a page of the longest issues: one that did not fit would be asked for again and again, and never come. */
+const ANSWER_MAX_BYTES = 64 * 1024 * 1024;
 /** In a comment that a program writes with a person's own account: it is not that person's. */
 export const NOT_THE_PERSONS = "<!-- omp-app -->";
 
@@ -66,7 +68,7 @@ export const askWithGh =
     const run = await runGh(
       tmpdir(),
       ["api", "-i", path, ...(mark === null ? [] : ["-H", `If-None-Match: ${mark}`])],
-      { timeoutMs: 30_000, ...options },
+      { timeoutMs: 30_000, maxOutputBytes: ANSWER_MAX_BYTES, ...options },
     );
     const [head = "", ...rest] = run.stdout.split(/\r?\n\r?\n/);
     const status = Number(/^HTTP\/\S+ (\d+)/.exec(head)?.[1] ?? 0);
