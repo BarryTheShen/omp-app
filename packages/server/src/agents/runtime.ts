@@ -30,6 +30,7 @@ import type { JobNews } from "../push/triggers";
 import type { PortRegistration } from "../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { Alarms } from "./alarms";
+import { WorkCopies, type WorkCopy } from "./copies";
 import { AGENTS_UP_TO_PERCENT } from "./held-back";
 import { type AskGithub, IssueWatch, KeptIssues } from "./issues";
 import { AgentJobs, JOBS_TICK_MS, JobMustWait, KeptJob } from "./jobs";
@@ -104,8 +105,8 @@ export interface AgentsContext {
   readonly chats: AgentChats;
   /** Why no job of this agent may begin now (its provider's limit); null: it may. */
   readonly heldBack: (agent: Agent) => Promise<string | null>;
-  /** Why this agent's chats are not walled in on this computer; null when they are. */
-  readonly open: (agent: Agent) => string | null;
+  /** Why agents' chats are not walled in on this computer; null when they are. */
+  readonly open: string | null;
   /** The disk a folder is on; the computer's own when not given (tests). */
   readonly disk?: (folder: string) => Promise<Disk>;
   readonly github: AskGithub;
@@ -194,13 +195,39 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     return read.flatMap((image) => (image === null ? [] : [{ type: "image" as const, ...image }]));
   };
 
+  const copies = new WorkCopies({
+    folderOf: (agent) => store.folderOf(agent),
+    walled: context.open === null,
+  });
+
+  /** Starts a job's chat, in a work copy of its own where its agent has a repository. */
   const startChat = async (agent: Agent, job: KeptJob, thread: WorkThreadId): Promise<ThreadId> => {
+    // The server ended between the chat's start and its note here: the thread names the chat already.
+    const there = threads.read(thread)?.summary.owner ?? null;
+    if (there !== null) return there;
+    const copy = await copies.make(agent, job);
+    try {
+      return await startIn(agent, job, thread, copy);
+    } catch (error) {
+      await copies.drop(job).catch((left: unknown) => {
+        logger?.warn("agents.copy_left", { job: job.id, error: String(left) });
+      });
+      throw error;
+    }
+  };
+
+  const startIn = async (
+    agent: Agent,
+    job: KeptJob,
+    thread: WorkThreadId,
+    copy: WorkCopy | null,
+  ): Promise<ThreadId> => {
     const before = threads.read(thread);
     if (before === null) throw new Error("Its thread is gone.");
-    // The server ended between the chat's start and its note here: the thread names the chat already.
     if (before.summary.owner !== null) return before.summary.owner;
     const added = before.entries.flatMap(addedTo);
-    const words = jobWords(agent, job, thread, added, await store.notesOf(agent.id).lines());
+    const notes = await store.notesOf(agent.id).lines();
+    const words = jobWords(agent, job, thread, added, notes, copy);
     const source = job.why.kind === "person" ? "thread" : JOB_NOTICE_SOURCE;
     const delivery = await chats.start(
       FolderPath.parse(store.homeOf(agent.id)),
@@ -358,6 +385,15 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     spentInWeek: (agent) => store.spentOf(agent).week(now()),
     stop: chats.stop,
     leave: chats.leave,
+    haveCopy: async (agent, job) => {
+      const said = await copies.again(agent, job);
+      if (said !== null && job.chat !== null)
+        await chats.tell(job.chat, withAppNotice(JOB_NOTICE_SOURCE, said));
+    },
+    bringWork: async (job, over) => {
+      const said = await copies.bring(job, over);
+      if (said !== null && job.thread !== null) await post(job.thread, said);
+    },
     changed: tellApps,
     became: (job) => {
       for (const listener of heard) listener(job);
@@ -474,7 +510,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         return problem === null ? [] : [[wake.id, problem.slice(0, 300)]];
       }),
     ),
-    open: context.open(agent),
+    open: context.open,
   });
 
   const list = (): AgentsResult => ({
