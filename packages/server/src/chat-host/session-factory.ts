@@ -129,6 +129,7 @@ import {
 } from "@oh-my-pi/pi-utils/dirs";
 import { $env, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
+import { authorityNote } from "../authority/note";
 import { MESSAGES_NOTE, readAccessNote, readAgentNote, withNote } from "./access-note";
 import { AgentNotesTool } from "./agent-notes";
 import { LiveSecrets } from "./live-secrets";
@@ -320,16 +321,14 @@ export async function createChatSession(
   );
   sessionOptions.authStorage = authStorage;
   sessionOptions.modelRegistry = modelRegistry;
-  // How messages in omp-app are made, and the computers agent access reaches, after what omp itself appends (PLAN §7e);
-  // an agent's chat gets its instructions instead.
+  // How messages in omp-app are made, whose word counts, and the computers agent access reaches, after what omp itself
+  // appends (PLAN §7e); an agent's chat gets its instructions and whose word counts.
   const agentNote = await readAgentNote(process.env);
-  const appended =
+  const notes =
     agentNote === null
-      ? withNote(
-          withNote(sessionOptions.appendSystemPrompt, MESSAGES_NOTE),
-          await readAccessNote(process.env),
-        )
-      : withNote(sessionOptions.appendSystemPrompt, agentNote);
+      ? [MESSAGES_NOTE, authorityNote(process.env), await readAccessNote(process.env)]
+      : [agentNote, authorityNote(process.env)];
+  const appended = notes.reduce(withNote, sessionOptions.appendSystemPrompt);
   if (appended !== undefined) sessionOptions.appendSystemPrompt = appended;
   // An agent has only the tools its start names (`--no-tools --tools …`); the app's own may be among them.
   if (agentNote !== null) sessionOptions.allowRestrictedCustomTools = true;

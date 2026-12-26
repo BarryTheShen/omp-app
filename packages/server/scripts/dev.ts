@@ -32,13 +32,17 @@ import { AgentsFence } from "../src/agents/fence";
 import { CHATS_ARE_HELD, heldBack, lastGood } from "../src/agents/held-back";
 import { AGENT_CPU_WEIGHT, AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
-import { type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
+import { type AgentsContext, type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
 import { whyNoWall } from "../src/agents/wall/check";
 import { wallForGit } from "../src/agents/wall/git-reads";
 import { isChanged } from "../src/agents/wall/places";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
+import { YOUR_YES_VARIABLE } from "../src/authority/note";
+import { Quotes } from "../src/authority/quotes";
+import { UsersWords } from "../src/authority/said";
+import { YourYesList } from "../src/authority/your-yes";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import {
   browserDownloads,
@@ -101,6 +105,7 @@ import {
   ompEnvironmentValues,
   ompEnvironmentVariableNames,
   probeOmpDefaults,
+  startFilesChangedAt,
 } from "../src/modules/A1/config";
 import { createDraftStore } from "../src/modules/A1/drafts";
 import { createExtensionCatalog } from "../src/modules/A1/extensions";
@@ -161,6 +166,7 @@ import {
   createDeviceAccessPortRegistration,
   deviceAccessPublishers,
 } from "../src/ports/A0/device-access";
+import { createYourYesRegistration } from "../src/ports/A0/your-yes";
 import {
   type ProbeCacheHit,
   type ProbeCacheIdentity,
@@ -574,7 +580,12 @@ export async function createCompositionServer(
           ...(options.ompArgs ?? []),
           ...(own === null ? [] : own.args),
         ],
-        env: { ...env, ...processOptions.env, ...own?.env },
+        env: {
+          ...env,
+          ...processOptions.env,
+          ...own?.env,
+          [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines),
+        },
       };
       if (!detachedHosts) return logOmpProcess(spawnOmpProcess(spawnOptions), logger);
       return logOmpProcess(
@@ -635,8 +646,26 @@ export async function createCompositionServer(
   const todoStore = await TodoStore.open(appDataDir, {
     onUnreadable: (movedTo, reason) => logger.warn("todos.unreadable", { movedTo, reason }),
   });
+  // Device pairing: each device has a key of its own; the address a new device opens is known once the server listens.
+  const devices = await openDevicePairing({ appDataDir, logger });
   // Workbench's threads (one per piece of work), kept in the app's data folder.
   const workThreadStore = await WorkThreadStore.open(appDataDir);
+  // What the user wrote themselves, on their devices: one chat can quote it to another, and none can make it up.
+  const usersWords = new UsersWords({ appDataDir, seal: devices.seal, logger });
+  devices.seal.whenNew(() => {
+    for (const { id } of workThreadStore.list())
+      usersWords.asFound(id, workThreadStore.read(id)?.entries ?? []);
+  });
+  const deviceOf = (connectionId: string) => devices.connections.deviceOf(connectionId);
+  /** Whether what comes over this connection is the user's own word. */
+  const fromUser = (connectionId: string) => devices.seal.counts(deviceOf(connectionId));
+  // What needs the user's own yes, told to each chat as it starts (`createProcess` above).
+  const yourYes = await YourYesList.open({ appDataDir, seal: devices.seal, logger });
+  const quotes = await Quotes.open({
+    store: workThreadStore,
+    words: usersWords,
+    titleOf: (threadId) => chatTitle(threadId),
+  });
   const threadEtas = await ThreadEtas.open(workThreadStore);
   const sharedThreads = await SharedThreads.open(workThreadStore);
   const putAway = await PutAway.open(workThreadStore);
@@ -699,6 +728,12 @@ export async function createCompositionServer(
     // A chat kept ready starts the programs its folder names, with nobody there to have asked for it.
     noChatAhead: (folder) =>
       agentStore.ofFolder(folder) !== undefined || isChanged(folder, changedByAgents()),
+    setUpAt: async (folder) =>
+      Math.max(
+        await startFilesChangedAt(agentDir, folder),
+        lastSignIn(providerAccountStore.dbPath) ?? 0,
+        yourYes.changedAt,
+      ),
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
@@ -730,6 +765,10 @@ export async function createCompositionServer(
     admitChat: (folder, chat) =>
       fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
     isAgentsChat: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    said: {
+      sent: (threadId, text, connection) => usersWords.sent(threadId, text, deviceOf(connection)),
+      moved: (from, to) => void usersWords.moved(from, to),
+    },
     todos: {
       agentCall: async (chat, call, name) => {
         // Asked for by whatever runs behind an agent's wall, whether or not the chat has the tool.
@@ -758,6 +797,7 @@ export async function createCompositionServer(
             shared: sharedThreads,
             types: questionTypes,
             clocks: questionClocks,
+            quotes,
             agents: {
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),
@@ -858,6 +898,7 @@ export async function createCompositionServer(
     // Another omp holds a chat by its lease: the store refuses to delete such a chat, and lists it as held.
     leaseProbe,
     views: a0Runtime.views,
+    deleted: (id) => usersWords.forgotten(ThreadId.parse(id)),
   });
   // The questions chats asked with ask_async before Workbench, carried into threads once, in the background.
   void (async () => {
@@ -1054,8 +1095,6 @@ export async function createCompositionServer(
     openSessionFile: (threadId) => a0Runtime.sessionFileOf(threadId),
     logger,
   };
-  // Device pairing: each device has a key of its own; the address a new device opens is known once the server listens.
-  const devices = await openDevicePairing({ appDataDir, logger });
   const uiRoot = options.uiRoot ?? resolve(import.meta.dir, "../../..", "apps/ui/dist");
   const appUpdatesDir = join(appDataDir, "app-updates");
   const deviceVersions = new DeviceVersions({
@@ -1275,6 +1314,11 @@ export async function createCompositionServer(
     if (known !== undefined) return sessionFileStore.readSessionRow(known);
     return threadId.startsWith("provisional-") ? undefined : sessionFileStore.findSession(threadId);
   };
+  /** Which entries of threads are the user's own word. */
+  const said: AgentsContext["said"] = {
+    posted: (thread, entry, connection) => usersWords.posted(thread, entry, deviceOf(connection)),
+    holds: (thread, entry) => usersWords.holds(thread, entry),
+  };
   const workThreads = createWorkThreadsRuntime({
     store: workThreadStore,
     etas: threadEtas,
@@ -1282,6 +1326,8 @@ export async function createCompositionServer(
     types: questionTypes,
     clocks: questionClocks,
     shared: sharedThreads,
+    quotes,
+    said,
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.
@@ -1326,6 +1372,9 @@ export async function createCompositionServer(
   };
   // The agents at work: what wakes one gives it a job, a Workbench thread and a fresh chat in the agent's own folder.
   const agents = createAgentsRuntime({
+    counts: fromUser,
+    said,
+    quotes,
     store: agentStore,
     threads: workThreadStore,
     chats: {
@@ -1443,7 +1492,12 @@ export async function createCompositionServer(
   // profile, shown in the Browser panel; none when no Chrome is found) or the user's Edge through omp's relay, run here
   // while chosen. Chosen in the panel: omp's `browser.cdpUrl` or `browser.relay`, every folder.
   const chrome = findChrome(env);
-  const edgeRelay = new EdgeRelay({ port: EDGE_RELAY_PORT, logger });
+  const edgeRelay = new EdgeRelay({
+    port: EDGE_RELAY_PORT,
+    logger,
+    // The person's browser is signed in to the app as them: a chat that drove its page would write as them.
+    isOwnPage: (url) => URL.canParse(url) && new URL(url).origin === remote?.origin,
+  });
   const browserRuntime = createBrowserRuntime({
     browser:
       chrome === null
@@ -1626,6 +1680,7 @@ export async function createCompositionServer(
     workThreads.registration,
     agents.registration,
     watches.registration,
+    createYourYesRegistration({ list: yourYes, counts: fromUser, publish }),
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),

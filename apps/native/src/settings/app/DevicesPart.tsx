@@ -1,7 +1,7 @@
 /**
  * App → Devices, as the web app's (`apps/ui/src/settings/Devices.tsx`): the devices paired with the app (Rename,
- * Remove), the requests waiting (Allow, Deny, with which app a panel request is inside), and a code for a new device to
- * scan or type.
+ * Remove, and It is mine for one whose words do not count as the person's yet), the requests waiting (Allow, Deny, with
+ * which app a panel request is inside), and a code for a new device to scan or type.
  */
 import type { AppClient } from "@omp-app/client";
 import {
@@ -17,6 +17,7 @@ import { DEVICE_KIND_WORDS } from "../../../../ui/src/pairing/deviceKinds";
 import { panelInside, panelWarning } from "../../../../ui/src/pairing/panelWords";
 import { runsWords, useDeviceRuns } from "../../../../ui/src/pairing/runs";
 import { useDeviceEdits } from "../../../../ui/src/pairing/useDeviceEdits";
+import { NOT_COUNTED, useVouched } from "../../../../ui/src/pairing/vouched";
 import { relTime } from "../../../../ui/src/vendor/collab-web/lib/format";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
@@ -72,6 +73,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
     setProblem(failure === null ? null : failureWords(failure)),
   );
   const fromOf = useAskedFrom(client, overview?.requests ?? []);
+  const { counts, mine } = useVouched(client, overview?.devices.length, overview?.thisDeviceId);
   const rename = (device: PairedDevice): void =>
     Alert.prompt(
       "Rename",
@@ -159,7 +161,24 @@ export function DevicesPart({ client }: { client: AppClient }) {
                 {ran === undefined ? null : (
                   <Text style={ran.newer === null ? kit.note : kit.muted}>{runsWords(ran)}</Text>
                 )}
+                {counts(device) ? null : (
+                  <Text style={kit.muted}>
+                    {mine === undefined ? NOT_COUNTED.elsewhere : NOT_COUNTED.here}
+                  </Text>
+                )}
                 <View style={kit.row}>
+                  {counts(device) || mine === undefined ? null : (
+                    <Button
+                      label="It is mine"
+                      primary
+                      onPress={() => {
+                        setProblem(null);
+                        mine(device.id).catch((failure: unknown) =>
+                          setProblem(failureWords(failure)),
+                        );
+                      }}
+                    />
+                  )}
                   <Button
                     label="Rename"
                     accessibilityLabel={`Rename ${device.name}`}

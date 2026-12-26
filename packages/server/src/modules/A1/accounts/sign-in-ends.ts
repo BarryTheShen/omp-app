@@ -86,10 +86,10 @@ function storedIn(dbPath: string): (StoredCredential & { readonly updated_at: nu
 /** When the sign-ins of omp's `agent.db` end. */
 export const readSignInEnds = (dbPath: string): SignInEnd[] => endsOf(storedIn(dbPath));
 
-/** When somebody last signed in to a provider, of the sign-ins and keys it still has; null while it has none. */
-export function lastSignIn(dbPath: string, provider: string): number | null {
+/** When somebody last signed in to a provider (none given: to any), of the sign-ins and keys it still has; null for none. */
+export function lastSignIn(dbPath: string, provider?: string): number | null {
   const times = storedIn(dbPath)
-    .filter((each) => each.provider === provider)
+    .filter((each) => provider === undefined || each.provider === provider)
     // A sign-in's row is written again each time its access is renewed; the sign-in itself is `authorizedAt`.
     .map((each) => keptOf(each)?.authorizedAt ?? each.updated_at * 1000);
   return times.length === 0 ? null : Math.max(...times);

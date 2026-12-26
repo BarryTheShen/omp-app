@@ -26,6 +26,7 @@ import { panelInside, panelWarning } from "../pairing/panelWords";
 import { runsWords, useDeviceRuns } from "../pairing/runs";
 import { ShowCode } from "../pairing/ShowCode";
 import { useDeviceEdits } from "../pairing/useDeviceEdits";
+import { NOT_COUNTED, useVouched } from "../pairing/vouched";
 import { relTime } from "../vendor/collab-web/lib/format";
 
 const failureText = (failure: unknown): string =>
@@ -84,6 +85,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
     setProblem(failure === null ? null : failureText(failure)),
   );
   const fromOf = useAskedFrom(client, overview?.requests ?? []);
+  const { counts, mine } = useVouched(client, overview?.devices.length, overview?.thisDeviceId);
 
   return (
     <section aria-label="Devices" data-tour="devices">
@@ -151,6 +153,14 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                   device={device}
                   runs={runs.find((each) => each.deviceId === device.id)}
                   current={device.id === overview.thisDeviceId}
+                  counts={counts(device)}
+                  onMine={
+                    mine &&
+                    (() => {
+                      setProblem(null);
+                      mine(device.id).catch((failure: unknown) => setProblem(failureText(failure)));
+                    })
+                  }
                   onRename={(name) => edits.rename(device.id, name)}
                   onRemove={() => edits.remove(device.id)}
                 />
@@ -184,6 +194,8 @@ function DeviceRow({
   device,
   runs,
   current,
+  counts,
+  onMine,
   onRename,
   onRemove,
 }: {
@@ -191,6 +203,10 @@ function DeviceRow({
   /** What it runs; none from a device that has not said, or a server that does not keep it. */
   readonly runs: DeviceRuns | undefined;
   readonly current: boolean;
+  /** What is written on it counts as your own words: chats may quote it as yours. */
+  readonly counts: boolean;
+  /** Says that it is yours; undefined on a device that does not count itself. */
+  readonly onMine: (() => void) | undefined;
   readonly onRename: (name: string) => void;
   readonly onRemove: () => void;
 }): ReactNode {
@@ -228,6 +244,16 @@ function DeviceRow({
             <p className={`mt-0.5 text-xs ${runs.newer === null ? "text-t3" : "text-t2"}`}>
               {runsWords(runs)}
             </p>
+          )}
+          {!counts && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-t2">
+              <span>{onMine === undefined ? NOT_COUNTED.elsewhere : NOT_COUNTED.here}</span>
+              {onMine !== undefined && (
+                <Button size="xs" variant="outline" className="max-sm:h-11" onClick={onMine}>
+                  It is mine
+                </Button>
+              )}
+            </div>
           )}
         </div>
       ) : (

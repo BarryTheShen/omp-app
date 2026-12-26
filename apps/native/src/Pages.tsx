@@ -41,6 +41,7 @@ import { AgentScreen } from "./standing/AgentScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { ToDoScreen } from "./ToDoScreen";
 import { clockStyle, colors } from "./theme";
+import type { ThreadToOpen } from "./threadLinks";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
 export type Screens = {
@@ -49,6 +50,7 @@ export type Screens = {
   Thread: {
     readonly id: WorkThreadSummary["id"];
     readonly title: string;
+    readonly at?: ThreadToOpen["at"];
     /** The chat the Workbench was opened from; null from the dashboard. */
     readonly chatId: ThreadId | null;
     /** The folder of the chat the Workbench was opened from. */
@@ -200,6 +202,7 @@ export const Pages = memo(function Pages({
             <ThreadScreen
               client={client}
               id={route.params.id}
+              at={route.params.at}
               chatId={route.params.chatId}
               folder={route.params.folder}
               onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
@@ -207,6 +210,7 @@ export const Pages = memo(function Pages({
                 navigation.push("Thread", {
                   id: thread.id,
                   title: thread.title,
+                  at: thread.at,
                   chatId: route.params.chatId,
                   folder: route.params.folder,
                 })

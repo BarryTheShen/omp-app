@@ -57,6 +57,11 @@ export interface A0PortContext {
   readonly newChatsReady?: boolean;
   /** Folders where only the app itself starts chats (an agent's): no new chat is kept started there. */
   readonly noChatAhead?: (folder: FolderPath) => boolean;
+  /**
+   * When what a chat in the folder starts from was last changed (omp's settings, models, sign-ins, instructions), in epoch
+   * ms: a new chat kept ready since before still has the old ones, and is not given out. Absent: nobody looks.
+   */
+  readonly setUpAt?: (folder: FolderPath) => Promise<number>;
   /** The timer that replaces a new chat kept ready before it ages out (#2768); the global one when absent. */
   readonly spareTimer?: ProcessTimer;
   /** Whether another omp holds a chat's lease (`active`), asked before an open starts omp for it. Absent: no check. */
@@ -185,4 +190,9 @@ export interface A0PortContext {
   ) => Promise<void>;
   /** Whether a chat is an agent's; absent: none is. */
   readonly isAgentsChat?: (threadId: ThreadId) => boolean;
+  /** Hears what the user writes in chats, and over which connection it came (`authority/said.ts`). */
+  readonly said?: {
+    readonly sent: (threadId: ThreadId, text: string, connectionId: string) => void;
+    readonly moved: (from: ThreadId, to: ThreadId) => void;
+  };
 }

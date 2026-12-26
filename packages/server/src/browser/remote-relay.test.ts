@@ -8,20 +8,22 @@ import { RemoteRelay } from "./remote-relay";
 
 test("the browser of another computer answers this account's programs by this computer's own name, and nobody else", async () => {
   const asked: string[] = [];
-  const relay = new RemoteRelay({
-    send: (data) => {
+  const [app, news] = [{ url: "https://app.example/#a" }, { url: "https://news.example/" }];
+  const carrier = {
+    send: (data: string | Uint8Array) => {
       const { id, path } = JSON.parse(data as string) as { id: string; path: string };
       asked.push(path);
-      relay.receive(
-        JSON.stringify({ t: "http", id, status: 200, contentType: "text/plain", body: "tabs" }),
-      );
+      const answer = { status: 200, contentType: "text/plain", body: JSON.stringify([app, news]) };
+      relay.receive(JSON.stringify({ t: "http", id, ...answer }));
     },
     close: () => undefined,
-  });
+  };
+  const relay = new RemoteRelay(carrier, (url) => url.startsWith("https://app.example/"));
   try {
     const list = (headers: Record<string, string> = {}) =>
       fetch(`${relay.address()}/json/list`, { headers });
-    expect(await (await list()).text()).toBe("tabs");
+    // Without the app's own page.
+    expect(await (await list()).json()).toEqual([news]);
     // A web page names itself, and one whose own name was pointed here is known by that name.
     expect((await list({ origin: "https://example.com" })).status).toBe(403);
     expect((await list({ host: `example.com:${relay.port}` })).status).toBe(403);

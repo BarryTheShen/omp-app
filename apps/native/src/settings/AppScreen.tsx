@@ -22,6 +22,7 @@ import { StayPart } from "./app/StayPart";
 import { VersionPart } from "./app/VersionPart";
 import { VoicePart } from "./app/VoicePart";
 import { WatchesPart } from "./app/WatchesPart";
+import { YourYesPart } from "./app/YourYesPart";
 import { APP_PARTS, type AppPart } from "./appParts";
 import { WhatsNewSheet } from "./WhatsNewSheet";
 
@@ -126,6 +127,8 @@ function partOn(part: string, client: AppClient, origin: string, onForget: () =>
       );
     case "devices":
       return <DevicesPart client={client} />;
+    case "your-yes":
+      return <YourYesPart client={client} />;
     case "sharing":
       return <SharingPart client={client} />;
     case "omp":

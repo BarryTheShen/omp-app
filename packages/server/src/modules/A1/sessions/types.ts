@@ -226,6 +226,8 @@ export interface SessionFileStoreOptions {
    * because omp may still write the file.
    */
   readonly stopUnwatched?: (sessionId: string, ownViews: number) => Promise<void>;
+  /** Hears of each chat whose file was deleted here: what the app keeps of it elsewhere goes too. */
+  readonly deleted?: (sessionId: string) => void;
   /** The turn state of the chat's omp on this server; `undefined` when this server runs no omp for the chat. */
   readonly turnOf?: (sessionId: string) => SessionTurn | undefined;
   /**

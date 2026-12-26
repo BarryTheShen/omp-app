@@ -1,3 +1,5 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
@@ -59,4 +61,28 @@ realTest.describe("a new chat always ready", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest.describe("on omp's own default model", () => {
+    realTest.use({ defaultModel: false });
+
+    realTest(
+      "has the default model picked since, though the one kept ready began before",
+      async ({ realApp }) => {
+        const file = join(realApp.agentDir, "config.yml");
+        const others = await readFile(file, "utf8");
+        const pick = (model: string) =>
+          writeFile(file, `${others}\nmodelRoles:\n  default: fake/${model}\n`);
+        await pick("fake-model");
+        const page = await realApp.open({ path: "/" });
+        await newChat(page);
+        await turn(page, "first");
+        // The next one has been started ahead meanwhile.
+        await page.waitForTimeout(5_000);
+        await pick("claude-3-haiku-20240307");
+        await newChat(page);
+        await expect(page.getByRole("button", { name: /^Model: Claude Haiku 3/ })).toBeVisible();
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+  });
 });

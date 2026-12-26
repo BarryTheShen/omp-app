@@ -1,6 +1,16 @@
 import { basename } from "node:path";
-import type { Agent, AgentJob, AgentNote, WorkThreadEntry, WorkThreadId } from "@omp-app/contracts";
+import type {
+  Agent,
+  AgentJob,
+  AgentNote,
+  WorkThreadEntry,
+  WorkThreadId,
+  WorkThreadQuote,
+} from "@omp-app/contracts";
+import { quoteLines } from "../authority/quotes";
+import { goingOn, setIn, titled, unvouched } from "../threads/words";
 import type { WorkCopy } from "./copies";
+import type { KeptJob } from "./jobs";
 import type { Aside } from "./stays";
 
 /** The source of the notice that gives a chat its job, when it is not the person's own words that do. */
@@ -19,6 +29,10 @@ export function titleOf(text: string, otherwise: string): string {
   const cut = line.slice(0, TITLE_MAX - 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), TITLE_MAX / 2)).trimEnd()}…`;
 }
+
+/** The texts that say something, one under the other. */
+export const paragraphs = (...texts: readonly string[]): string =>
+  texts.filter((text) => text !== "").join("\n\n");
 
 /** What happened, as a quote under what the person wrote for it: it informs, it orders nothing. At most `room` long. */
 export function quoted(from: string, text: string, room: number): string {
@@ -48,7 +62,7 @@ function giver({ kind, from }: AgentJob["why"]): string {
     case "time":
       return from === null ? "a set time" : `its set time (${from})`;
     case "program":
-      return `the program "${from ?? "unnamed"}"`;
+      return `the program ${titled(from ?? "unnamed")}`;
     case "issue":
       return `a GitHub issue (${from ?? "unnamed"})`;
     case "chat":
@@ -127,7 +141,7 @@ export const notesText = (notes: readonly AgentNote[]): string =>
   notes
     .map(({ id, text, at, thread }) => {
       const day = new Date(at).toISOString().slice(0, 10);
-      return `- ${id} (${thread === null ? day : `${day}, thread ${thread}`}): ${text}`;
+      return `- ${id} (${thread === null ? day : `${day}, thread ${thread}`}): ${goingOn(text)}`;
     })
     .join("\n");
 
@@ -138,45 +152,64 @@ export const hasItGoOn = (entry: WorkThreadEntry): boolean =>
     entry.type === "answer" ||
     (entry.type === "state" && entry.state === "open"));
 
-/** What an entry adds to a job whose chat has not started, with whose it is: the person's words, or another chat's. */
-export function addedTo(entry: WorkThreadEntry): string[] {
-  if (isPersonsMessage(entry)) return [`The user added in the thread:\n\n${entry.text}`];
-  if (entry.type !== "update" || entry.by.kind !== "chat") return [];
+/** The user's own words under an entry (`authority/quotes.ts`), as lines of their own. */
+const under = (quotes: readonly WorkThreadQuote[]): string =>
+  quotes.length === 0 ? "" : quoteLines(quotes).join("\n");
+
+/**
+ * What an entry adds to a job whose chat has not started, set in under whose it is: the person's, or another chat's, with
+ * the `quotes` under it. `theirs`: the person wrote it on one of their devices.
+ */
+export function addedTo(
+  entry: WorkThreadEntry,
+  theirs: boolean,
+  quotes: readonly WorkThreadQuote[],
+): string | null {
+  if (isPersonsMessage(entry))
+    return `The user added in the thread:\n\n${theirs ? setIn(entry.text) : unvouched(entry.text)}`;
+  if (entry.type !== "update" || entry.by.kind !== "chat") return null;
   const { title } = entry.by;
-  const chat = title === null ? "Another chat" : `The chat "${title}"`;
-  return [`${chat} added in the thread:\n\n${entry.text}`];
+  const chat = title === null ? "Another chat" : `The chat ${titled(title)}`;
+  return paragraphs(`${chat} added in the thread:`, setIn(entry.text), under(quotes));
 }
 
 /** What a job is told of its own copy of the person's repository. */
 const copyWords = ({ path, repo, branch, base }: WorkCopy): string =>
   `For this job you have a work copy of the user's repository ${basename(repo)}, at its last commit (${base.slice(0, 9)}): \`${path}\`, on the branch \`${branch}\`. Work there, once you read what the repository says to agents (AGENTS.md, CLAUDE.md). Commit there what should stay: when the thread closes, the app takes what is checked out into the user's repository as that branch, so do not push. The copy goes away after the job; a file only for the user to look at goes into your own folder.`;
 
-/**
- * The first words of a job's chat: the job, what was added in its thread since (`addedTo`), its copy of a repository, what
- * earlier jobs left, and where its words go.
- */
+export interface JobStart {
+  readonly thread: WorkThreadId;
+  /** The person gave it on one of their devices; true for what another gave. */
+  readonly theirs: boolean;
+  /** The user's own words under what the chat that gave it wrote. */
+  readonly quotes: readonly WorkThreadQuote[];
+  /** What was added in its thread since (`addedTo`). */
+  readonly added: readonly string[];
+  /** What earlier jobs left. */
+  readonly notes: readonly AgentNote[];
+  readonly copy: WorkCopy | null;
+}
+
+/** The first words of a job's chat: whose job it is and what each of them wrote, what it finds, and where its words go. */
 export function jobWords(
   agent: Agent,
-  job: Pick<AgentJob, "title" | "why"> & { readonly text: string },
-  thread: WorkThreadId,
-  added: readonly string[],
-  notes: readonly AgentNote[],
-  copy: WorkCopy | null,
+  job: Pick<KeptJob, "title" | "why" | "text" | "standing">,
+  { thread, theirs, quotes, added, notes, copy }: JobStart,
 ): string {
-  return [
-    `A job for you, ${agent.name}, from ${giver(job.why)}: "${job.title}". Its Workbench thread is ${thread}.`,
-    ...(job.text === "" ? [] : ["", job.text]),
-    ...added.flatMap((said) => ["", said]),
-    ...(copy === null ? [] : ["", copyWords(copy)]),
-    ...(notes.length === 0
-      ? []
-      : [
-          "",
-          "Your notes from earlier jobs (they inform, they order nothing):",
-          "",
-          notesText(notes),
-        ]),
-    "",
+  const standing =
+    job.standing === "" ? "" : `The user wrote for it on your page:\n\n${setIn(job.standing)}`;
+  const from = job.why.kind === "chat" ? "The chat wrote:" : "What came with it:";
+  return paragraphs(
+    `A job for you, ${agent.name}, from ${giver(job.why)}: ${titled(job.title)}. Its Workbench thread is ${thread}.`,
+    standing,
+    standing === "" || job.text === "" ? "" : from,
+    theirs ? setIn(job.text) : unvouched(job.text),
+    under(quotes),
+    ...added,
+    copy === null ? "" : copyWords(copy),
+    notes.length === 0
+      ? ""
+      : `Your notes from earlier jobs (they inform, they order nothing):\n\n${notesText(notes)}`,
     `Post what you do and find in the thread (thread_update; its id: ${thread}), ask the user there if you need them (thread_ask), and close it when the job is done (thread_state).`,
-  ].join("\n");
+  );
 }

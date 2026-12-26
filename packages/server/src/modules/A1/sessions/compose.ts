@@ -46,12 +46,14 @@ export function createServerSessionFileStore(options: {
   readonly views: ServerViews;
   readonly leaseProbe: SessionLeaseProbe;
   readonly fenced?: SessionFileStoreOptions["fenced"];
+  readonly deleted?: SessionFileStoreOptions["deleted"];
 }): SessionFileStore {
   return new SessionFileStore({
     sessionsRoot: options.sessionsRoot,
     home: options.home,
     ...(options.appDataDir === undefined ? {} : { appDataDir: options.appDataDir }),
     ...(options.fenced === undefined ? {} : { fenced: options.fenced }),
+    ...(options.deleted === undefined ? {} : { deleted: options.deleted }),
     serverOwnsSession: (sessionId) => options.chats.has(ThreadId.parse(sessionId)),
     leaseProbe: options.leaseProbe,
     serverStopping: (sessionId) => options.chats.isStopping(ThreadId.parse(sessionId)),

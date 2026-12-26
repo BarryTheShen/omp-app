@@ -95,6 +95,8 @@ fail() {
     tail -n 30 "$state/omp-app.log"
     echo "--- end of the server's log"
   fi
+  # What stood on the screen then, beside the pictures of the steps before.
+  import -window root "$shots/failed.png" 2>/dev/null || true
   note "FAIL: $1"
   finish 1
 }

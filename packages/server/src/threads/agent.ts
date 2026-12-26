@@ -23,12 +23,13 @@ import {
 } from "@omp-app/contracts";
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
+import { type Found, QUOTES_MAX, QuotePlaces, type Quotes, quoteLines } from "../authority/quotes";
 import { etaWords, readEta, type ThreadEtas } from "./etas";
 import { type QuestionClocks, readAfter } from "./question-clocks";
 import type { QuestionTypes } from "./question-types";
 import { askerOf, type SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
-import { setIn, titled } from "./words";
+import { goingOn, setIn, titled } from "./words";
 
 /** The chat whose agent called: its id, its folder and its name now. */
 export interface ThreadCallingChat {
@@ -107,6 +108,7 @@ export interface ThreadAgents {
       readonly tags?: readonly string[];
       readonly by: WorkThreadAuthor;
       readonly from: string;
+      readonly quotes: Found | null;
       readonly call?: string;
     },
   ) => Promise<AgentJob>;
@@ -279,12 +281,12 @@ function entryLines(
       const said = skipped
         ? "skipped"
         : [...picked, ...(typed === undefined ? [] : [typed])].join("; ");
-      return `${head} answered ${entry.questionId} of ask ${entry.ask}:\n${setIn(
+      return `${head} answered ${goingOn(entry.questionId)} of ask ${entry.ask}:\n${setIn(
         `${said}${note === undefined ? "" : ` (note: ${note})`}`,
       )}`;
     }
     case "sent":
-      return `${head} sent the answers to ${entry.questionIds.join(", ")} of ask ${entry.ask}`;
+      return `${head} sent the answers to ${goingOn(entry.questionIds.join(", "))} of ask ${entry.ask}`;
     case "message":
       return `${head} wrote:\n${setIn(entry.text)}${images}`;
     case "link":
@@ -409,6 +411,8 @@ export interface ThreadCallContext {
   readonly own?: (thread: WorkThreadSummary) => boolean;
   /** Where the asking chat reads a picture kept in this file; the file itself for a chat that reaches it. */
   readonly pictureFor?: (file: string) => Promise<string>;
+  /** Looks up the user's own words where a chat says they stand. */
+  readonly quotes?: Pick<Quotes, "find" | "keep" | "of">;
 }
 
 /** What an agent's chat may not say to other chats. */
@@ -427,7 +431,18 @@ export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
-  { relay, call, etas, shared, types, clocks, agents, own, pictureFor }: ThreadCallContext = {},
+  {
+    relay,
+    call,
+    etas,
+    shared,
+    types,
+    clocks,
+    agents,
+    own,
+    pictureFor,
+    quotes,
+  }: ThreadCallContext = {},
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -447,12 +462,36 @@ export async function answerThreadCall(
   /** One of the things this call does (its entry's type, which of several): the same name when it is asked again. */
   const part = (name: string): string | undefined =>
     call === undefined ? undefined : `${call}:${name}`;
-  const post = async (id: WorkThreadId, value: unknown, which = ""): Promise<WorkThreadEntry> => {
+  /** Posts an entry; `found`: the user's words to stand under it. */
+  const post = async (
+    id: WorkThreadId,
+    value: unknown,
+    which = "",
+    found: Found | null = null,
+  ): Promise<WorkThreadEntry> => {
     const parsed = WorkThreadPost.safeParse(value);
     if (!parsed.success) throw new WorkThreadRefused(issues(parsed.error));
     const { data } = parsed;
-    return (await store.post(thread(id).id, data, by, [], part(data.type + which))).entry;
+    const asked = part(data.type + which);
+    const { entry } = await store.post(thread(id).id, data, by, [], asked, found !== null);
+    if (found !== null) await quotes?.keep(id, entry.id, found);
+    return entry;
   };
+  /** What the call quotes, looked up before it posts anything: one that does not hold refuses the call. */
+  const quoted = async (): Promise<Found | null> => {
+    const places = (params as { quotes?: unknown } | null)?.quotes;
+    if (places === undefined || (Array.isArray(places) && places.length === 0)) return null;
+    if (quotes === undefined) throw new WorkThreadRefused("quotes: this server keeps none");
+    const parsed = QuotePlaces.safeParse(places);
+    if (!parsed.success)
+      throw new WorkThreadRefused(
+        `quotes: at most ${QUOTES_MAX}, each { thread, entry } or { chat, words }`,
+      );
+    return quotes.find(parsed.data, chat.threadId, own);
+  };
+  /** The user's words as a notice has them, under what this chat wrote. */
+  const under = (found: Found | null): string =>
+    found === null ? "" : `\n\n${quoteLines(found.quotes).join("\n")}`;
   /** A reply's words, then what the thread still needs before anything else (`stillNeeds`). */
   const withNeeds = (text: string, id: WorkThreadId): ToolCallAnswer =>
     said(
@@ -543,9 +582,9 @@ export async function answerThreadCall(
         withAppNotice(
           CHAT_THREAD_NOTICE_SOURCE,
           [
-            `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}:`,
+            `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}${first?.by.kind === "person" ? ". The user opened it with these words" : ""}:`,
             "",
-            first?.type === "created" ? cut(first.text) : summary.title,
+            setIn(first?.type === "created" ? cut(first.text) : summary.title),
             "",
             `${sharedRules(leads)} Read it whole before you begin (thread_read with its id: ${id}).`,
           ].join("\n"),
@@ -613,12 +652,14 @@ export async function answerThreadCall(
           if (forChat !== undefined || sharing !== undefined || opening.parent !== undefined)
             return refused("With `agent`, leave `chat`, `share_with` and `parent` out.");
           const at = etaIn(eta);
+          const theirs = await quoted();
           const asked = part("open");
           const job = await agents
             .hand(agent, {
               ...opening,
               by,
               from: namedChat(chat.threadId, chat.title),
+              quotes: theirs,
               ...(tags === undefined ? {} : { tags }),
               ...(asked === undefined ? {} : { call: asked }),
             })
@@ -641,6 +682,7 @@ export async function answerThreadCall(
             `There is no chat ${sharing}; thread_read lists the chats with their ids.`,
           );
         const at = etaIn(eta);
+        const theirs = await quoted();
         const other = forChat !== undefined && forChat !== chat.threadId ? forChat : null;
         if (forChat !== undefined && other === null)
           return refused("Leave `chat` out to open a thread for this chat.");
@@ -653,11 +695,14 @@ export async function answerThreadCall(
         const owner = other ?? chat.threadId;
         const opened = part("open");
         const summary = await store
-          .open({ ...opening, owner }, by, [], opened)
+          .open({ ...opening, owner }, by, [], opened, theirs !== null)
           .catch((error: unknown) => {
             if (error instanceof z.ZodError) throw new WorkThreadRefused(issues(error));
             throw error;
           });
+        const first = store.read(summary.id)?.entries[0];
+        if (theirs !== null && first !== undefined)
+          await quotes?.keep(summary.id, first.id, theirs);
         if (tags !== undefined && tags.length > 0)
           await post(summary.id, { type: "tags", tags: [...new Set(tags)] });
         const due = at === undefined ? null : await setEta(summary.id, at);
@@ -677,7 +722,7 @@ export async function answerThreadCall(
           [
             `Thread ${summary.id} ${titled(summary.title)} (${summary.kind}) was opened for this chat by ${namedChat(chat.threadId, chat.title)}:`,
             "",
-            opening.text,
+            setIn(opening.text) + under(theirs),
             "",
             `It is this chat's thread: do the work, post updates and the result in it (thread_update), ask the user there if you need them (thread_ask), and close it when done (thread_state). It stands in the Workbench of ${namedChat(chat.threadId, chat.title)} too, which hears of each update, question and close.`,
           ].join("\n"),
@@ -756,13 +801,14 @@ export async function answerThreadCall(
             pictures.set(name, (await pictureFor?.(file)) ?? file);
           }
         }
+        const theirs = (await quotes?.of(read.summary.id)) ?? {};
         return said(
           [
             rowOf(read.summary, chat.threadId, shared?.with(read.summary.id)).slice(2),
             ...read.summary.links.map((link) => `link: ${JSON.stringify(link)}`),
             "Each entry begins at the margin with its id, time and author; the words set in under it are that author's.",
             "",
-            ...read.entries.map((entry) =>
+            ...read.entries.flatMap((entry) => [
               entryLines(
                 entry,
                 chat.threadId,
@@ -782,7 +828,8 @@ export async function answerThreadCall(
                   return `${types.of(id, ask, question)}, ${waits}`;
                 },
               ),
-            ),
+              ...quoteLines(theirs[entry.id] ?? []),
+            ]),
           ].join("\n"),
         );
       }
@@ -792,6 +839,9 @@ export async function answerThreadCall(
         const { id, kind, tags, title, eta, share_with: sharing, unshare: leaving } = parsed.data;
         const { text } = params as { text?: unknown };
         const at = etaIn(eta);
+        const theirs = await quoted();
+        if (theirs !== null && text === undefined)
+          return refused("quotes: they stand under what you write: give `text` too");
         // A thread the person opened has no kind yet (`new`): the chat gives it one, alone or with an update.
         if (kind !== undefined && kind !== thread(id).kind) await post(id, { type: "kind", kind });
         const next = tags === undefined ? undefined : [...new Set(tags)];
@@ -826,16 +876,17 @@ export async function answerThreadCall(
         ].filter((line) => line !== null);
         if (lines.length > 0 && text === undefined && progress === undefined)
           return withNeeds(lines.join(" "), id);
-        const entry = await post(id, {
-          type: "update",
-          text,
-          ...(progress === undefined ? {} : { progress }),
-        });
+        const update = { type: "update", text, ...(progress === undefined ? {} : { progress }) };
+        const entry = await post(id, update, "", theirs);
         await shared?.setSteps(id, whose);
         const steps = isShared(id) && entry.type === "update" ? entry.progress : undefined;
         const how = steps === undefined ? "" : ` (${steps.done} of ${steps.total} steps done)`;
         if (typeof text === "string" && text.trim() !== "")
-          await relayPost(id, "update", `it posted an update${how}:\n\n${cut(text)}`);
+          await relayPost(
+            id,
+            "update",
+            `it posted an update${how}:\n\n${setIn(cut(text))}${under(theirs)}`,
+          );
         return withNeeds([`Posted ${entry.id} to thread ${id}.`, ...lines].join(" "), id);
       }
       case "thread_ask": {
@@ -850,7 +901,8 @@ export async function answerThreadCall(
         const { questions, asked, ahead } = askedIn(params);
         if (ahead.size > 0 && clocks === undefined)
           throw new WorkThreadRefused("after: this server keeps no times for questions");
-        const entry = await post(summary.id, { type: "question", questions });
+        const theirs = await quoted();
+        const entry = await post(summary.id, { type: "question", questions }, "", theirs);
         await types?.said(summary.id, entry.id, asked);
         const goes = (entry.type === "question" ? entry.questions : []).flatMap(
           ({ id, options, recommended }) => {
@@ -865,7 +917,7 @@ export async function answerThreadCall(
         await relayPost(
           summary.id,
           "question",
-          `it asks the user (ask ${entry.id}); the thread waits on their answer.`,
+          `it asks the user (ask ${entry.id}); the thread waits on their answer.${under(theirs)}`,
         );
         return withNeeds(
           [
@@ -914,6 +966,7 @@ export async function answerThreadCall(
                 entry.type === "question" && asked(entry.by) ? [entry.id] : [],
               )
             : [parsed.data.ask];
+        const theirs = await quoted();
         const resolved: string[] = [];
         const given: string[] = [];
         for (const askId of askIds) {
@@ -926,10 +979,14 @@ export async function answerThreadCall(
             if (held !== undefined) {
               // What the person answered in the thread stands; it was only not sent yet.
               given.push(
-                `- ${question.id} of ask ${askId}: ${
+                `- ${goingOn(question.id)} of ask ${askId}: ${
                   held.skipped
                     ? "skipped"
-                    : [...held.picked, ...(held.typed === undefined ? [] : [held.typed])].join("; ")
+                    : goingOn(
+                        [...held.picked, ...(held.typed === undefined ? [] : [held.typed])].join(
+                          "; ",
+                        ),
+                      )
                 }`,
               );
               continue;
@@ -952,8 +1009,9 @@ export async function answerThreadCall(
                       },
               },
               `:${askId}:${question.id}`,
+              theirs,
             );
-            resolved.push(`${question.id} of ask ${askId}`);
+            resolved.push(`${goingOn(question.id)} of ask ${askId}`);
           }
           await post(
             id,
@@ -968,7 +1026,7 @@ export async function answerThreadCall(
           await relayPost(
             id,
             `sent${askIds.at(-1)}`,
-            `it ${withdraw === true ? "withdrew" : "settled"} ${[...resolved, ...given.map((line) => line.slice(2))].join(", ")}: ${cut(text)}`,
+            `it ${withdraw === true ? "withdrew" : "settled"} ${[...resolved, ...given.map((line) => line.slice(2))].join(", ")}: ${goingOn(cut(text))}${under(theirs)}`,
           );
         return said(
           [

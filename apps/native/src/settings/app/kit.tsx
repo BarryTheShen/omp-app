@@ -149,6 +149,31 @@ export function Field({
   );
 }
 
+/** A field of several lines, one thing on each. */
+export function LinesField({
+  label,
+  testID,
+  value,
+  onChangeText,
+}: {
+  /** For a screen reader; what it holds stands over it. */
+  label: string;
+  testID: string;
+  value: string;
+  onChangeText: (text: string) => void;
+}) {
+  return (
+    <TextInput
+      accessibilityLabel={label}
+      testID={testID}
+      multiline
+      value={value}
+      onChangeText={onChangeText}
+      style={styles.lines}
+    />
+  );
+}
+
 /** Text to copy (a command), selectable as a whole. */
 export function Command({ text }: { text: string }) {
   return (
@@ -205,6 +230,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.background,
+  },
+  lines: {
+    minHeight: 160,
+    color: colors.text,
+    fontSize: 15,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    textAlignVertical: "top",
   },
   command: {
     color: colors.text,

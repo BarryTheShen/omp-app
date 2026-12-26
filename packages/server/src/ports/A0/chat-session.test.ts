@@ -3409,6 +3409,28 @@ describe("the chat session runtime: a new chat kept ready (#2760)", () => {
     expect(created[2]?.status).toBe("running");
   });
 
+  test("one from before omp's settings, models or sign-ins changed is not given out: the chat starts with the new ones", async () => {
+    const afterAChange = async (ago: number) => {
+      const created: FakeChatHost[] = [];
+      const base = context(created);
+      const changedAt = Date.now() - ago;
+      const handlers = handlersFor({
+        ...base,
+        serverInfo: { ...base.serverInfo, launchFolder: folder },
+        newChatsReady: true,
+        spareTimer: firingTimer(),
+        setUpAt: async () => changedAt,
+      });
+      await ticks(20);
+      await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+      await ticks(20);
+      return created.map((host) => host.status);
+    };
+    expect(await afterAChange(1_000)).toEqual(["running", "running"]);
+    // Changed since it started: it goes, one starts for the chat, and one for the next.
+    expect(await afterAChange(-1_000)).toEqual(["stopped", "running", "running"]);
+  });
+
   test("let go at its refresh, it pushes no unwatched chat past the cap: that chat keeps its omp", async () => {
     const created: FakeChatHost[] = [];
     const timer = firingTimer();

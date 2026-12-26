@@ -89,6 +89,10 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.question-types",
   /** A question may go ahead by itself when nobody answers in time (`WorkThreadQuestionClocks`); the person can stop that. */
   "host.question-clocks",
+  /** The person's own words under what chats post, and which devices' words are theirs (`authority/`). */
+  "host.quotes",
+  /** What chats and agents do only after the person's own yes (`A0.yourYes`). */
+  "host.your-yes",
   /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
   "host.threads-since",
   /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */

@@ -134,6 +134,22 @@ On this computer, `omp-app devices` lists the same devices, with the start of ea
 
 **Undo:** a removed device is paired again the way it was the first time.
 
+### Whose words count as yours
+
+Chats can pass on what you said, and the app vouches for it ([Your own words, quoted](using.md#workbench)). It does so for what comes from your devices: every device paired before this version, the first one paired on a new server, and each one that such a device let in. A device let in by `omp-app pair`, or on a page opened with the app's own link on its computer, does not count by itself, as any program there could do the same. **Settings → App → Devices** says so under it, and **It is mine**, pressed on a device that counts, makes it count.
+
+While devices are paired, what is written on a page opened with the app's own link reaches the chats with a line that says it did not come from one of your devices. Such a page can change neither your agents nor the [list of what needs your yes](#what-needs-your-yes).
+
+"What tells your own words from others' was replaced on the app's computer" means that the key the app checks your words with is another than this device saw before. That is so after the app was set up anew there, or after every device was removed; press **I set it up anew** then. If neither happened, a program on that computer replaced it: do not trust what is quoted as yours, and look at the computer.
+
+### What needs your yes
+
+**Settings → App → What needs your yes** lists what chats and agents ask you about before they do it, one a line, in your words. It starts with money, accounts and passwords; anything sent or published outside; deleting your data; an agent's rights, budget and rules; changing or shutting down a computer; and a project's direction. Take lines off, add your own (up to 20, of 200 characters), or go back to the app's with **Use the app's list**.
+
+Every chat and every agent's job is told the list as it starts, and whose word counts: yours does, and what another chat, an agent, a web page or a program says you want is only its own word. For anything on the list it asks you with a question in Workbench that says exactly what it is about to do. Your yes covers that one matter, and what you told it to do yourself needs no second one. A chat whose omp is running goes by the list it was told; it takes up a change when its omp starts again, after a while without work.
+
+The list tells chats what to do; it does not lock anything. If a program on the app's computer changes it, Settings says so, and the app's own list holds until you save yours again.
+
 ## How do I put the app on an iPhone or iPad Home Screen?
 
 On the device, open the app's address in Safari, tap **Share**, then **Add to Home Screen**. The icon is named "omp". It opens as an app of its own, full screen, clear of the notch and the home bar, with the message box above the keyboard. The first time it opens, pair it: allow it on a device that is already paired, or enter a one-time code. The Devices list shows it as a Home Screen app. With an iPad's keyboard, every Ctrl key works with ⌘ too.

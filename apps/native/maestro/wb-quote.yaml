@@ -1,0 +1,31 @@
+# The person's own words under what a chat posted in "Send the letter" (made by sim-check.ts): the card says where they
+# said them, and a tap opens that thread, "The landlord", at those words.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*Send the letter.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Send the letter.*"
+    timeout: 20000
+- tapOn: "Send the letter.*"
+- extendedWaitUntil:
+    visible: "(?s)You in “The landlord”.*${WORDS}"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: quote-card
+- tapOn: "(?s)You in “The landlord”.*"
+- extendedWaitUntil:
+    visible: "The landlord: details"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "${WORDS}"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: quote-place

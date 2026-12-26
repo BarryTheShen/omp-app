@@ -1,6 +1,7 @@
 /**
- * The banners for updates, below a chat's top bar: the server's own update while it goes on and as it ended
- * (`serverUpdate.ts`), as the web app's card tells it; and the app's updates over the air. An update found is offered
+ * The banners below a chat's top bar: that what tells the person's words from others' was replaced on the server
+ * (`WordsBanner`); the server's own update while it goes on and as it ended (`serverUpdate.ts`), as the web app's card
+ * tells it; and the app's updates over the air. An update found is offered
  * first: Download, or Later (it is offered again at the next start), unless updates download by themselves (Settings →
  * App → This app). While it downloads its bar shows how far it is; once it is in, Restart runs it now, Later leaves it
  * for the next start. Over a chat only (`overChat`): on every other screen they lay on its first rows, the chat list's
@@ -11,6 +12,7 @@ import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useOtherMark, WORDS_MARK_CHANGED } from "../../ui/src/pairing/vouched";
 import { downloadBundleUpdate, restartIntoUpdate } from "./bundleUpdates";
 import { ServerUpdateLine } from "./ServerUpdateLine";
 import { inFront, serverUpdateOf, useServerUpdate } from "./serverUpdate";
@@ -30,8 +32,39 @@ export function UpdateBanner({ client, overChat }: { client: AppClient; overChat
   const insets = useSafeAreaInsets();
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + BELOW_BAR }]}>
+      <WordsBanner client={client} overChat={overChat} />
       <ServerUpdateBanner client={client} overChat={overChat} />
       <BundleUpdateBanner overChat={overChat} />
+    </View>
+  );
+}
+
+/** Until the person says they know, as the web app's `WordsNotice`. */
+function WordsBanner({ client, overChat }: { client: AppClient; overChat: boolean }) {
+  const [other, take] = useOtherMark(client);
+  const [away, setAway] = useState(false);
+  if (other === null || away || !overChat) return null;
+  return (
+    <View style={[styles.banner, styles.tall]} accessibilityLabel="Your words">
+      <Text style={styles.warning} accessibilityRole="alert" maxFontSizeMultiplier={LARGEST}>
+        {WORDS_MARK_CHANGED}
+      </Text>
+      <View style={styles.answers}>
+        <Pressable accessibilityRole="button" onPress={() => setAway(true)} hitSlop={8}>
+          <Text style={styles.later} maxFontSizeMultiplier={LARGEST}>
+            Not now
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={take}
+          style={({ pressed }) => [styles.known, pressed && styles.pressed]}
+        >
+          <Text style={styles.knownWords} maxFontSizeMultiplier={LARGEST}>
+            I set it up anew
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -166,6 +199,18 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
   },
+  // Its words over its buttons.
+  tall: { flexDirection: "column", alignItems: "stretch" },
+  warning: { color: colors.text, fontSize: 15, lineHeight: 20 },
+  answers: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 16 },
+  known: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  knownWords: { color: colors.text, fontSize: 15, fontWeight: "600" },
   words: { flex: 1, gap: 4 },
   title: { color: colors.text, fontSize: 15, fontWeight: "600" },
   said: { color: colors.muted, fontSize: 13 },

@@ -6,6 +6,7 @@ import {
   type WorkThreadEntry,
   type WorkThreadId,
   WorkThreadList,
+  type WorkThreadQuotes,
   WorkThreadShares,
   type WorkThreadSummary,
   WorkThreadsPort,
@@ -581,7 +582,7 @@ export function useWithOnTheWay(
     const summary = withEdits(held.summary, edits);
     const going = messagesOnTheWay(posts, id, held.entries);
     if (going.length === 0) return summary === held.summary ? held : { ...held, summary };
-    return { summary, entries: [...held.entries, ...going] };
+    return { ...held, summary, entries: [...held.entries, ...going] };
   }, [posts, edits, id, read]);
 }
 
@@ -633,10 +634,11 @@ export function useEveryThread(client: AppClient, wanted: boolean): void {
   }, [client, wanted]);
 }
 
-/** A thread as its page shows it: its summary and every entry. */
+/** A thread as its page shows it: its summary and every entry, with the person's own words that stand under some. */
 export interface ThreadRead {
   readonly summary: WorkThreadSummary;
   readonly entries: readonly WorkThreadEntry[];
+  readonly quotes?: WorkThreadQuotes;
 }
 
 /**
@@ -647,14 +649,14 @@ export interface ThreadRead {
 export function afterChange(shown: ThreadRead | null, change: ThreadChange): ThreadRead | null {
   const summary = change.summary;
   if (shown === null || summary === undefined) return null;
-  if (summary.entries === shown.entries.length) return { summary, entries: shown.entries };
+  if (summary.entries === shown.entries.length) return { ...shown, summary };
   const entry = change.entry;
   if (
     entry !== undefined &&
     summary.entries === shown.entries.length + 1 &&
     !shown.entries.some((each) => each.id === entry.id)
   )
-    return { summary, entries: [...shown.entries, entry] };
+    return { ...shown, summary, entries: [...shown.entries, entry] };
   return null;
 }
 
@@ -799,18 +801,34 @@ const AHEAD_PIECE = 16 * 1024;
 const entriesHeld = ({ summary, entries }: ThreadRead): number =>
   entries[0]?.at === summary.createdAt ? entries.length : 0;
 
+/** The person's words that stand under what was posted in one thread or in a chat's open ones; null when not told. */
+const readQuotes = (
+  client: AppClient,
+  of: { readonly id: WorkThreadId } | { readonly owner: ThreadId },
+): Promise<Readonly<Record<string, WorkThreadQuotes>> | null> =>
+  client.hasCapability("host.quotes")
+    ? client
+        .port(WorkThreadsPort)
+        .quotes(of)
+        .then(
+          ({ threads }) => threads,
+          () => null,
+        )
+    : Promise.resolve(null);
+
 /** A thread as the server has it now: only the entries this page does not hold yet come over the link. */
 export async function readThread(client: AppClient, id: WorkThreadId): Promise<ThreadRead> {
   const kept = client.hasCapability("host.thread-tails") ? keptThreadRead(client, id) : null;
   const have = kept === null ? 0 : entriesHeld(kept);
-  const {
-    summary,
-    entries,
-    from = 0,
-  } = await client.port(WorkThreadsPort).read({ id, ...(have === 0 ? {} : { have }) });
+  const [{ summary, entries, from = 0 }, quoted] = await Promise.all([
+    client.port(WorkThreadsPort).read({ id, ...(have === 0 ? {} : { have }) }),
+    readQuotes(client, { id }),
+  ]);
+  const quotes = quoted === null ? keptThreadRead(client, id)?.quotes : quoted[id];
   return {
     summary,
     entries: from === 0 ? entries : [...(kept?.entries.slice(0, from) ?? []), ...entries],
+    ...(quotes === undefined ? {} : { quotes }),
   };
 }
 
@@ -853,13 +871,26 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
             ? { summary, entries: [change.entry] }
             : null
           : afterChange(kept, change);
+      const keep = (read: ThreadRead): void => {
+        keepThreadRead(client, id, read);
+        for (const chat of chats) threadKeep?.save(chat, ownedReads(client, chat));
+      };
       if (next === null) {
-        if (kept !== null) freshReads(client).delete(id);
+        if (kept === null) return;
+        freshReads(client).delete(id);
+        // The person's words stand under what was added, and come with a read: made now, so that it opens with them.
+        if (client.hasCapability("host.quotes"))
+          void whenNoneWaits(client)
+            .then(() => readThread(client, id))
+            .then((read) => {
+              keep(read);
+              freshReads(client).add(id);
+            })
+            .catch(() => undefined);
         return;
       }
-      keepThreadRead(client, id, next);
+      keep(next);
       if (kept === null || freshReads(client).has(id)) freshReads(client).add(id);
-      for (const chat of chats) threadKeep?.save(chat, ownedReads(client, chat));
     });
     client.onOutage(() => started.clear());
   }
@@ -884,10 +915,17 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
         const held = begun.get(id) ?? keptThreadRead(client, id)?.entries ?? [];
         const entries = from === 0 ? rest : [...held.slice(0, from), ...rest];
         begun.set(id, entries);
-        if (entries.length >= summary.entries) keepThreadRead(client, id, { summary, entries });
+        if (entries.length >= summary.entries)
+          keepThreadRead(client, id, { ...keptThreadRead(client, id), summary, entries });
         have[id] = entries.length;
       }
       more = piece.more === true && piece.threads.length > 0;
+    }
+    const quoted = await readQuotes(client, { owner });
+    for (const read of quoted === null ? [] : ownedReads(client, owner)) {
+      const quotes = quoted?.[read.summary.id];
+      if (quotes !== undefined)
+        keepThreadRead(client, read.summary.id, { ...read, quotes: { ...read.quotes, ...quotes } });
     }
     // Those not sent are current as kept; their summaries come with the list.
     for (const read of ownedReads(client, owner)) freshReads(client).add(read.summary.id);
