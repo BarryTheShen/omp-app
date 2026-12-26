@@ -156,10 +156,18 @@ export function definePdfChecks(engine: "chromium" | "webkit"): void {
         });
       await expect.poll(sharpness, { timeout: 10_000 }).toBeGreaterThanOrEqual(0.95);
       const before = await first.evaluate((slot) => slot.clientWidth);
-      const viewport = page.viewportSize();
-      if (viewport === null) throw new Error("no viewport");
-      await page.setViewportSize({ width: viewport.width + 500, height: viewport.height });
-      await expect.poll(() => first.evaluate((slot) => slot.clientWidth)).toBeGreaterThan(before);
+      const edge = await page
+        .getByRole("separator", { name: "Resize the side panel" })
+        .boundingBox();
+      if (edge === null) throw new Error("no edge");
+      const from = { x: edge.x + edge.width / 2, y: edge.y + edge.height / 2 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x - 200, from.y, { steps: 8 });
+      await page.mouse.up();
+      await expect
+        .poll(() => first.evaluate((slot) => slot.clientWidth))
+        .toBeGreaterThan(before + 150);
       // Stretched, the canvas of the narrower panel was blurred: it is drawn again for the wider one.
       await expect.poll(sharpness, { timeout: 10_000 }).toBeGreaterThanOrEqual(0.95);
       await expect.poll(() => inked(first), { timeout: 10_000 }).toBe(true);

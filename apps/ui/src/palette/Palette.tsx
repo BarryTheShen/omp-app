@@ -35,6 +35,8 @@ import { LOCAL_SERVER_LABEL, remoteServerLabel } from "../desktop/ServerSection"
 import { KEYS, keycap } from "../keys/table";
 import { showPanel, togglePanel, usePanelState } from "../panels/panel-state";
 import { PANELS } from "../panels/registry";
+import type { MiddleHandle } from "../place/Middle";
+import type { PlaceStore } from "../place/placeStore";
 import { setSetupOpen } from "../setup/open";
 import { snippet, useMeaningSearch } from "../sidebar/meaning";
 import { type ChatList, searchableChats } from "../sidebar/useChatList";
@@ -42,7 +44,6 @@ import { setSystemTheme, setThemeChoice, setThemeMode } from "../theme/theme";
 import { THEMES } from "../theme/themes";
 import { useTours } from "../tour/data";
 import { startTour } from "../tour/runner";
-import type { OpenHow, WorkspaceCommand, WorkspaceHandle } from "../workspace/Workspace";
 
 const SCOPES = ["All", "Commands", "Files", "Chats", "Models"] as const;
 type Scope = (typeof SCOPES)[number];
@@ -68,27 +69,10 @@ interface Item {
 const BROWSE_ROWS = 8;
 const FOUND_ROWS = 30;
 
-/** The workspace's commands in the palette, with their keys (New chat is a row of its own, with a shorter name). */
-const WORKSPACE_COMMANDS: readonly Exclude<WorkspaceCommand, "newChat">[] = [
-  "splitRight",
-  "splitDown",
-  "zoom",
-  "closePane",
-  "swapPane",
-  "equalize",
-  "paneMode",
-  "newTab",
-  "nextTab",
-  "previousTab",
-  "renameTab",
-  "closeTab",
-  "reopenTab",
-];
-
 const FILE_PAUSE_MS = 120;
 
 /**
- * The focused chat's modes: plan mode on or off (where omp offers it), a goal when the chat has none going, the
+ * The shown chat's modes: plan mode on or off (where omp offers it), a goal when the chat has none going, the
  * chat's side questions (omp's `/btw`), and its pause (omp's `/pause`).
  */
 function chatModes(
@@ -210,16 +194,18 @@ function windowServers(
 
 /**
  * The palette (Ctrl+K), as Tern's: the app's commands and omp's, the folder's files, the chats and the models, each a
- * scope, with "All" by default. A file or one of omp's commands goes into the focused chat's message box.
+ * scope, with "All" by default. A file or one of omp's commands goes into the shown chat's message box.
  */
 export function Palette({
   open,
   onOpenChange,
   client,
   list,
-  workspace,
+  places,
+  middle,
   folder,
   onOpenChat,
+  onNewChat,
   onShortcuts,
   onSetGoal,
   onSettings,
@@ -233,9 +219,11 @@ export function Palette({
   readonly onOpenChange: (open: boolean) => void;
   readonly client: AppClient;
   readonly list: ChatList;
-  readonly workspace: RefObject<WorkspaceHandle | null>;
+  readonly places: PlaceStore;
+  readonly middle: RefObject<MiddleHandle | null>;
   readonly folder: string;
-  readonly onOpenChat: (target: ChatTarget, how: OpenHow) => void;
+  readonly onOpenChat: (target: ChatTarget) => void;
+  readonly onNewChat: () => void;
   readonly onShortcuts: () => void;
   /** Opens the goal dialog for a chat. */
   readonly onSetGoal: (controller: ChatController) => void;
@@ -261,7 +249,7 @@ export function Palette({
   const [commands, setCommands] = useState<readonly ChatHostCommand[]>([]);
   const [models, setModels] = useState<readonly ChatModel[]>([]);
   const [files, setFiles] = useState<readonly FileSearchCandidate[]>([]);
-  const focused = open ? (workspace.current?.focused() ?? null) : null;
+  const focused = open ? (middle.current?.focused() ?? null) : null;
   const controller = focused?.controller ?? null;
 
   // Each opening starts afresh: all scopes, nothing typed (however it was closed: Esc, a click or a run).
@@ -272,7 +260,7 @@ export function Palette({
     setHighlighted("");
   }, [open]);
 
-  // What the focused chat offers, read as the palette opens.
+  // What the shown chat offers, read as the palette opens.
   useEffect(() => {
     if (controller === null) return;
     let alive = true;
@@ -353,20 +341,25 @@ export function Palette({
   const items: readonly Item[] = (() => {
     const all: Item[] = [
       {
-        // A blank focused window takes it; else it opens in a workspace of its own (#2831).
         key: "app:newChat",
         group: "Commands",
-        label: "New chat",
+        label: KEYS.newChat.label,
         keys: keycap(KEYS.newChat),
-        run: () => close(() => workspace.current?.command("newChat")),
+        run: () => close(onNewChat),
       },
-      ...WORKSPACE_COMMANDS.map((id) => ({
-        key: `app:${id}`,
-        group: "Commands" as const,
-        label: KEYS[id].label,
-        keys: keycap(KEYS[id]),
-        run: () => close(() => workspace.current?.command(id)),
-      })),
+      // A browser has its own buttons for these.
+      ...(bridge === null ? [] : ([-1, 1] as const))
+        .filter((direction) => places.canGo(direction))
+        .map((direction) => {
+          const id = direction < 0 ? "back" : "forward";
+          return {
+            key: `app:${id}`,
+            group: "Commands" as const,
+            label: KEYS[id].label,
+            keys: keycap(KEYS[id]),
+            run: () => close(() => places.step(direction)),
+          };
+        }),
       {
         key: "theme:system",
         group: "Commands",
@@ -514,10 +507,7 @@ export function Palette({
         label: `Tour: ${tour.title}`,
         detail: `${tour.minutes} min`,
         typed: true as const,
-        run: () =>
-          close(() => {
-            if (workspace.current !== null) startTour(tour, workspace.current);
-          }),
+        run: () => close(() => startTour(tour, places)),
       })),
       ...windowServers(bridge, servers, close, onAddServer, controller),
       ...commands.map((command) => ({
@@ -540,10 +530,11 @@ export function Palette({
         label: session.displayTitle ?? session.title ?? session.firstPrompt ?? "Untitled chat",
         run: () =>
           close(() =>
-            onOpenChat(
-              { kind: "existing", threadId: session.id, sessionFile: session.sessionFile },
-              "front",
-            ),
+            onOpenChat({
+              kind: "existing",
+              threadId: session.id,
+              sessionFile: session.sessionFile,
+            }),
           ),
       })),
       // After the chats whose title has the words, the ones whose talk is closest in meaning (Search by meaning).
@@ -559,15 +550,12 @@ export function Palette({
           found: true as const,
           run: () =>
             close(() =>
-              onOpenChat(
-                {
-                  kind: "existing",
-                  threadId: match.threadId,
-                  sessionFile: match.sessionFile,
-                  folder: match.folder,
-                },
-                "front",
-              ),
+              onOpenChat({
+                kind: "existing",
+                threadId: match.threadId,
+                sessionFile: match.sessionFile,
+                folder: match.folder,
+              }),
             ),
         })),
       ...models.map((model) => ({

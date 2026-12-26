@@ -37,6 +37,7 @@ import { watchLink } from "../linkCheck";
 import { watchStuckLink } from "../linkRescue";
 import { LinkEngine, LinkPlace } from "../links/LinkEngine";
 import { followAppLook } from "../look/sync";
+import { chatCache } from "../place/chatCache";
 import { titleOf } from "../sidebar/title";
 import { type ChatList, useChatList } from "../sidebar/useChatList";
 import {
@@ -51,7 +52,6 @@ import { THEMES } from "../theme/themes";
 import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { OpenImageContext } from "../vendor/collab-web/tool-render/parts";
 import type { ToolResultImage } from "../vendor/collab-web/tool-render/types";
-import { chatCache } from "../workspace/chatCache";
 import { bindChat, embed, useEmbed } from "./embed";
 import { applyHostLook, BROWSER_CHECKS, hostLook } from "./hostLook";
 import { ImageDialog } from "./ImageDialog";
@@ -114,7 +114,7 @@ function folderChats(list: ChatList): readonly FolderChat[] {
 
 /**
  * The lite view (#2843, `/lite`): one chat and its message box, for another app's side panel, such as a notes app's
- * dock. The app's own server, chats and sign-in; none of its frame: no chat list, workspace, side panels, palette,
+ * dock. The app's own server, chats and sign-in; none of its frame: no chat list, dashboard, side panels, palette,
  * inbox, tours or settings. The header names the chat and switches to one of the folder's recent chats, starts a new
  * chat, and opens the chat in the full app. Its chats run in the folder the full app chose. Tool cards start folded, as
  * in the full app's chat.

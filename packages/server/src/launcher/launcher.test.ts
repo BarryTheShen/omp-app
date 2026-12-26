@@ -15,6 +15,7 @@ import {
   parseAgentWake,
   parseLauncherArgs,
   parseThreadHook,
+  parseWatch,
   portIsFree,
   readRunningInstance,
   recordInstance,
@@ -60,6 +61,55 @@ describe("omp-app thread", () => {
     expect(parseThreadHook(["mx1"])).toContain("Say what happened");
     expect(parseThreadHook(["--close"])).toContain("Name the thread");
     expect(parseThreadHook(["mx1", "--done"])).toContain("not --done");
+  });
+});
+
+describe("omp-app watch", () => {
+  const shell = { folder: "/work", path: "/usr/bin" };
+  const read = (...argv: string[]) => parseWatch(argv, shell);
+
+  test("reads what to run and for what, with all that is after -- as the command", () => {
+    expect(
+      read("add", "cert", "--for", "the new one", "--every", "10m", "--", "sh", "-c", "a --keep"),
+    ).toEqual({
+      action: "add",
+      name: "cert",
+      about: "the new one",
+      every: "10m",
+      argv: ["sh", "-c", "a --keep"],
+      ...shell,
+      keep: false,
+      replace: false,
+    });
+    expect(
+      read(
+        "add",
+        "a",
+        "--thread",
+        "mx1",
+        "--keep",
+        "--replace",
+        "--until",
+        "+3d",
+        "--for",
+        "b",
+        "--",
+        "x",
+      ),
+    ).toMatchObject({ thread: "mx1", until: "+3d", keep: true, replace: true, argv: ["x"] });
+    expect(read()).toEqual({ action: "list" });
+    expect(read("list")).toEqual({ action: "list" });
+    expect(read("stop", "cert")).toEqual({ action: "stop", name: "cert" });
+  });
+
+  test("says what is missing", () => {
+    expect(read("add", "cert", "--for", "a")).toContain("Say what to run, after --.");
+    expect(read("add", "cert", "--for", "a", "--")).toContain("Say what to run, after --.");
+    expect(read("add", "cert", "--", "x")).toContain("Say what it is for");
+    expect(read("add", "cert", "--for", "--", "x")).toContain("--for needs a value.");
+    expect(read("add", "cert", "--often", "--", "x")).toContain("--often is no option");
+    for (const wrong of [["add"], ["stop"], ["stop", "a", "b"], ["look", "a"], ["add", "--for"]])
+      expect(read(...wrong)).toStartWith("Use omp-app watch add <name>");
   });
 });
 

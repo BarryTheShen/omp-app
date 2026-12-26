@@ -23,8 +23,8 @@ async function chatWorks(page: Page): Promise<void> {
 /** Counts loads of the page from now on: a chat opened again in place loads nothing. */
 function countLoads(page: Page): () => number {
   let loads = 0;
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) loads += 1;
+  page.on("domcontentloaded", () => {
+    loads += 1;
   });
   return () => loads;
 }

@@ -85,6 +85,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.threads-shared",
   /** Each question a thread waits with has a type (`WorkThreadQuestionTypes`), and the person can change it. */
   "host.question-types",
+  /** A question may go ahead by itself when nobody answers in time (`WorkThreadQuestionClocks`); the person can stop that. */
+  "host.question-clocks",
   /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
   "host.threads-since",
   /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */
@@ -112,6 +114,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.moments-log",
   /** Agents: each gets jobs, and each job is a fresh chat with a Workbench thread (`A0.agents`). */
   "host.agents",
+  /** Programs that look after something for hours or days, kept running by the server (`A0.watches`). */
+  "host.watches",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

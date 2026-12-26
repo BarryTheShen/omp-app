@@ -52,8 +52,10 @@ realTest.describe("a new chat always ready", () => {
       ).toHaveCount(2, {
         timeout: 30_000,
       });
-      // No row for either chat without a reply (the list's own button is New workspace now, #2791).
-      await expect(chats(page).getByRole("button", { name: /^New chat\b/ })).toHaveCount(0);
+      // No row for either chat without a reply.
+      await expect(chats(page).getByRole("listitem").filter({ hasText: "New chat" })).toHaveCount(
+        0,
+      );
       expect(realApp.problems).toEqual([]);
     },
   );

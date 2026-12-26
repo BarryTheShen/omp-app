@@ -1,5 +1,6 @@
 import { type AppClient, createAppClient } from "@omp-app/client";
 import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
+import { dropFromAddress } from "./address";
 import { clientTags } from "./perf/frames";
 import { watchSmoothness } from "./perf/smoothness";
 import { keepServerCan, keptServerCan } from "./serverCan";
@@ -15,21 +16,14 @@ const TOKEN_KEY = "omp-app.websocket-token";
  * opened without its link, as every device but this computer's is: it signs in with its paired key's cookie.
  */
 export function readToken(): string | null {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const fromAddress = params.get("token");
+  const fromAddress = new URLSearchParams(window.location.hash.slice(1)).get("token");
   if (fromAddress !== null && fromAddress.length > 0) {
     try {
       window.sessionStorage.setItem(TOKEN_KEY, fromAddress);
     } catch {
       // Storage may be off; the token still works for this page.
     }
-    params.delete("token");
-    const rest = params.toString();
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
-    );
+    dropFromAddress("token");
     return fromAddress;
   }
   try {

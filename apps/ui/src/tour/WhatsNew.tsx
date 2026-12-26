@@ -1,8 +1,8 @@
-import { type ReactNode, type RefObject, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { usePhone } from "../phone";
+import type { PlaceStore } from "../place/placeStore";
 import { setSetupOpen } from "../setup/open";
-import type { WorkspaceHandle } from "../workspace/Workspace";
 import { useTours } from "./data";
 import { startTours } from "./runner";
 import { markOffered, offeredBefore, unoffered } from "./seen";
@@ -17,7 +17,7 @@ const NAMED = 3;
  * leaves them in the What's new list; either way the card does not come back for them. "All updates" opens the list.
  */
 export function WhatsNew(props: {
-  readonly workspace: RefObject<WorkspaceHandle | null>;
+  readonly places: PlaceStore;
   /** Opens the What's new list. */
   readonly onAllUpdates: () => void;
 }): ReactNode {
@@ -28,12 +28,12 @@ export function WhatsNew(props: {
 }
 
 function WhatsNewCard({
-  workspace,
+  places,
   onAllUpdates,
   tours,
   updates: allUpdates,
 }: {
-  readonly workspace: RefObject<WorkspaceHandle | null>;
+  readonly places: PlaceStore;
   readonly onAllUpdates: () => void;
   readonly tours: readonly Tour[];
   readonly updates: readonly Update[];
@@ -60,7 +60,7 @@ function WhatsNewCard({
   };
   const start = (): void => {
     dismiss();
-    if (workspace.current !== null) startTours(shown, workspace.current);
+    startTours(shown, places);
   };
 
   if (phone) {

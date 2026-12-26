@@ -17,8 +17,10 @@ import {
   streamKey,
   ThreadId,
   type UsageLimitsResult,
+  WATCH_COMMAND_PATH,
   WORK_THREAD_ETAS_SECTION,
   WORK_THREAD_HOOK_PATH,
+  WORK_THREAD_QUESTION_CLOCKS_SECTION,
   WORK_THREAD_QUESTION_TYPES_SECTION,
   WORK_THREAD_SHARES_SECTION,
   withAppNotice,
@@ -189,12 +191,14 @@ import { carryOverQuestions } from "../src/threads/carry-over";
 import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
 import { backMessage, PutAway } from "../src/threads/put-away";
+import { QuestionClocks } from "../src/threads/question-clocks";
 import { QuestionTypes } from "../src/threads/question-types";
 import { SharedThreads } from "../src/threads/shared";
 import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall, NOT_THIS_AGENTS_LIST } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
 import { TodoStore } from "../src/todos/store";
+import { createWatchesRuntime } from "../src/watches/runtime";
 
 export interface CompositionServerOptions {
   readonly port?: number;
@@ -624,6 +628,7 @@ export async function createCompositionServer(
   const sharedThreads = await SharedThreads.open(workThreadStore);
   const putAway = await PutAway.open(workThreadStore);
   const questionTypes = await QuestionTypes.open(workThreadStore, putAway);
+  const questionClocks = await QuestionClocks.open(workThreadStore, putAway);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
@@ -737,6 +742,7 @@ export async function createCompositionServer(
             etas: threadEtas,
             shared: sharedThreads,
             types: questionTypes,
+            clocks: questionClocks,
             agents: {
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),
@@ -1162,6 +1168,12 @@ export async function createCompositionServer(
         watch: (_threadId, changed) => questionTypes.subscribe(changed),
       },
       {
+        name: WORK_THREAD_QUESTION_CLOCKS_SECTION,
+        scope: "threads",
+        read: async () => questionClocks.all(),
+        watch: (_threadId, changed) => questionClocks.subscribe(changed),
+      },
+      {
         // When the providers' sign-ins end, for the chats on them and Settings. omp's file is read again now and then:
         // a sign-in in one chat takes the warning out of all the others.
         name: SIGN_INS_SECTION,
@@ -1252,6 +1264,7 @@ export async function createCompositionServer(
     etas: threadEtas,
     away: putAway,
     types: questionTypes,
+    clocks: questionClocks,
     shared: sharedThreads,
     publish,
     titleOf: chatTitle,
@@ -1325,7 +1338,7 @@ export async function createCompositionServer(
         agent.model?.split("/")[0] ?? (await defaultProvider()),
         Date.now(),
       ),
-    open: () => noWall,
+    open: noWall,
     github: askWithGh(),
     publish,
     logger,
@@ -1386,6 +1399,19 @@ export async function createCompositionServer(
     tell: (threadId, text) => taskQueue.tell(threadId, text),
     onProblem: (problem) => logger.warn("threads.late_notice_failed", { problem }),
   });
+  // Programs that look after something for hours or days: started again when they should run and do not.
+  const watches = createWatchesRuntime({
+    appDataDir,
+    systemd: systemdScope,
+    env,
+    threads: workThreadStore,
+    tellChat: (threadId, text) => taskQueue.tell(threadId, text),
+    publish,
+    logger,
+  });
+  await watches.watches
+    .start()
+    .catch((error: unknown) => logger.warn("watches.not_started", { error: String(error) }));
   // omp's questions that stop a chat until you answer, in every chat, for the dashboard and Workbench, and `changed`
   // to every device.
   const questions = createQuestionsRuntime({
@@ -1510,6 +1536,7 @@ export async function createCompositionServer(
       .forget(deviceId)
       .catch((error: unknown) => logger.warn("push.forget_failed", { message: String(error) }));
   });
+  questionClocks.start((clock) => workThreads.goAhead(clock));
   // Pushed too: a question the person put away whose time came. It counts as waiting again on every device.
   putAway.start((back) => {
     workThreads.cameBack(back.map((each) => each.thread));
@@ -1576,6 +1603,7 @@ export async function createCompositionServer(
     tasks.registration,
     workThreads.registration,
     agents.registration,
+    watches.registration,
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),
@@ -1625,6 +1653,8 @@ export async function createCompositionServer(
       [WORK_THREAD_HOOK_PATH, (args) => workThreads.hook(args)],
       // `omp-app agent wake`: a program found something for an agent.
       [AGENT_WAKE_PATH, (args) => agents.wake(args)],
+      // `omp-app watch`: what must go on after a turn, or over a restart.
+      [WATCH_COMMAND_PATH, (args) => watches.command(args)],
     ]),
     browserRelay: edgeRelay,
     machineOf: createMachineNames({ whois: tailscaleWhois, hostname }),
@@ -1702,9 +1732,11 @@ export async function createCompositionServer(
           stopLateThreads();
           stopAgentsLimits();
           agents.close();
+          await watches.watches.close();
           threadEtas.close();
           sharedThreads.close();
           questionTypes.close();
+          questionClocks.close();
           putAway.close();
           signInReminders.stop();
           workThreads.stop();

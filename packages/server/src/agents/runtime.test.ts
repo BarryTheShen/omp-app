@@ -16,11 +16,13 @@ import type { JobNews } from "../push/triggers";
 import { WorkThreadStore } from "../threads/store";
 import { type AgentsContext, createAgentsRuntime } from "./runtime";
 import { AgentStore } from "./store";
+import { whyNoWall } from "./wall/check";
 
 const DATA = join(import.meta.dir, "../../../../.data");
 /** Friday, 08:00 in Shanghai. */
 const START = Date.parse("2026-12-25T00:00:00Z");
 const MINUTE = 60_000;
+const noWall = await whyNoWall();
 const ends: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const end of ends.splice(0).reverse()) await end();
@@ -129,7 +131,7 @@ async function rig(root?: string) {
     },
     heldBack: async () => null,
     disk: async () => disk,
-    open: () => null,
+    open: noWall,
     github: async (path) => {
       const answer = [...github].find(([start]) => path.startsWith(start))?.[1] ?? [];
       return { mark: null, body: JSON.stringify(answer) };
@@ -643,6 +645,62 @@ describe("an agent at work", () => {
     await agents.jobs.tick();
     expect((await ask<AgentPage>("read", { id: "scout" })).jobs[0]?.state).toBe("stopped");
     expect(told).toHaveLength(1);
+  });
+
+  test("a job of an agent with a repository works in a copy of it; its thread says where its commits are, and going on it has the copy again", async () => {
+    const { dir, ask, agents, clock, begun, until, store, started, threads, told, settled, left } =
+      await rig();
+    const project = join(dir, "project");
+    const git = (folder: string, ...args: readonly string[]) => {
+      const own = ["-c", "user.name=Kim", "-c", "user.email=kim@work.example"];
+      const { stdout } = Bun.spawnSync(["git", "-C", folder, ...own, ...args]);
+      return stdout.toString().trim();
+    };
+    await Bun.write(join(project, "a.txt"), "one\n");
+    git(project, "init", "-q");
+    const can = { ...scout.can, repo: project };
+    await expect(ask("save", { agent: { ...scout, can }, revision: null })).rejects.toThrow(
+      `The repository in ${project} has no commit yet`,
+    );
+    git(project, "add", ".");
+    git(project, "commit", "-q", "-m", "One");
+    const page = await ask<AgentPage>("save", { agent: { ...scout, can }, revision: null });
+    expect(page.agent.can.repo).toBe(project);
+    // An app from before the copies saves it without saying anything of the repository.
+    await ask("save", { agent: { ...scout, about: "Looks." }, revision: page.revision });
+    expect((await ask<AgentPage>("read", { id: "scout" })).agent.can.repo).toBe(project);
+
+    await agents.start();
+    await ask("give", { id: "scout", text: "Look around", call: "c1" });
+    const [job] = await begun();
+    const name = `look-around-${job?.id.slice(0, 4)}`;
+    const copy = join(store.folderOf("scout"), "work", name);
+    expect(started[0]?.text).toContain(
+      `a work copy of the user's repository project, at its last commit (${git(project, "rev-parse", "HEAD").slice(0, 9)}): \`${copy}\`, on the branch \`agents/scout/${name}\`.`,
+    );
+    await Bun.write(join(copy, "a.txt"), "two\n");
+    git(copy, "commit", "-q", "-a", "-m", "Two");
+    const thread = job?.thread as WorkThreadId;
+    const chat = ThreadId.parse("chat-1");
+    settled.add(chat);
+    const by = { kind: "chat", threadId: chat, title: null } as const;
+    await threads.post(thread, { type: "state", state: "closed" }, by);
+    await until(() => entriesOf(threads, thread).at(-1)?.type === "update");
+    expect(entriesOf(threads, thread).at(-1)).toMatchObject({
+      by: { kind: "app" },
+      text: `1 commit is on the branch \`agents/scout/${name}\` of project.`,
+    });
+    expect(threads.read(thread)?.summary.state).toBe("closed");
+    expect(git(project, "show", `agents/scout/${name}:a.txt`)).toBe("two");
+
+    clock.now += 11 * MINUTE;
+    await agents.jobs.tick();
+    expect(left).toEqual([chat]);
+    expect(await Bun.file(join(copy, "a.txt")).exists()).toBe(false);
+    await threads.post(thread, { type: "state", state: "open" }, { kind: "person" });
+    await until(() => told.length > 0);
+    expect(told[0]?.[1]).toContain(`It was made anew at \`${copy}\``);
+    expect(await Bun.file(join(copy, "a.txt")).text()).toBe("two\n");
   });
 
   test("the list says what each does and what wakes it next; taking one away stops its jobs and closes their threads", async () => {

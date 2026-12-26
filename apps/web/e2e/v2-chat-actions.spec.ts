@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test";
-import { expect, realTest } from "./real-omp";
+import { welcome } from "./middle";
+import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * The new UI's chat menu (`apps/ui`, under `/v2/`) on real omp: a chat is renamed in its row, and deleted after a
- * confirmation, also while a pane shows it; a chat whose turn runs is not deleted.
+ * The new UI's chat menu on real omp: a chat is renamed in its row, and deleted after a confirmation, also while it is
+ * shown; a chat whose turn runs is not deleted.
  */
 realTest.describe("new UI chat rename and delete", () => {
   realTest.setTimeout(240_000);
@@ -110,7 +111,7 @@ realTest.describe("new UI chat rename and delete", () => {
   );
 
   realTest(
-    "a chat a window shows is deleted after a confirmation: its row goes, its window goes blank, and it stays gone",
+    "the chat shown is deleted after a confirmation: its row goes, New chat takes its place, and it stays gone",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
@@ -132,11 +133,7 @@ realTest.describe("new UI chat rename and delete", () => {
         timeout: 60_000,
       });
       await expect(transcript(page).getByText("Seeded chat 1")).toHaveCount(0);
-      // Its window stays, blank, with New chat (#2791).
-      await expect(page.locator("[data-tab]:not([data-hidden]) [data-blank-window]")).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(boxes(page)).toHaveCount(0);
+      await expect(welcome(page)).toBeVisible({ timeout: 30_000 });
       await expect(chats(page).getByRole("alert")).toHaveCount(0);
 
       await page.reload();
@@ -174,17 +171,15 @@ realTest.describe("new UI chat rename and delete", () => {
   );
 
   realTest(
-    "a chat put out of its pane is let go: another tab can then delete it",
+    "a chat no longer shown is let go: another tab can then delete it",
     async ({ realApp }) => {
       const first = await realApp.open({ path: "/" });
       await chats(first).getByRole("button", { name: "Seeded chat 1" }).click();
       await expect(boxes(first)).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
-      // Its window closes: this tab no longer shows the chat (a chat picked from the list now opens in a workspace of
-      // its own and leaves the open ones where they are, #2831).
-      await boxes(first).press("Control+Shift+W");
-      await expect(first.locator("[data-blank-window]")).toBeVisible();
+      await startNewChat(first);
+      await expect(welcome(first)).toBeVisible();
 
       const second = await realApp.open({ path: "/" });
       await choose(second, "Seeded chat 1", "Delete…");

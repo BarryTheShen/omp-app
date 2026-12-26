@@ -126,8 +126,8 @@ export class OlderReader {
         found.push(...page.sessions.map((session) => ({ ...session, subagents: [] })));
         // Each page as it comes: the first older matches show while the rest are read.
         this.#say(joined(found, this.#pushed, before), true);
-        // An older chat opened from a search is named as the list names it: its window, workspace and the phone's top
-        // bar showed "New chat" (live test, phone round 8).
+        // An older chat opened from a search is named as the list names it: the phone's top bar showed "New chat" (live
+        // test, phone round 8).
         noteSavedTitles(page.sessions.map((session) => [session.id, titleOf(session)] as const));
         cursor = page.nextCursor;
       }

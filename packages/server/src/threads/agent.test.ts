@@ -5,6 +5,7 @@ import { AgentId, AppFailure, FolderPath, ThreadId, WorkThreadId } from "@omp-ap
 import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { answerThreadCall, type ThreadAgents } from "./agent";
+import { QuestionClocks } from "./question-clocks";
 import { QuestionTypes } from "./question-types";
 import { WorkThreadStore } from "./store";
 
@@ -109,6 +110,55 @@ describe("Workbench's tools, as the server answers them", () => {
     await call("thread_resolve", { id, text: "Done", ask: "e2" });
     expect(await read()).toContain("- tap: tap?\n- name: name?");
     types.close();
+  });
+
+  test("a choice that can be taken back goes ahead by itself after the time its chat gives, and nothing else does", async () => {
+    const { store, call: ask } = await setup();
+    const types = await QuestionTypes.open(store);
+    const clocks = await QuestionClocks.open(store);
+    const call = (tool: string, params: unknown) =>
+      answerThreadCall(store, OWNER, { tool, agent: "main", params }, { types, clocks });
+    await ask(OWNER, "thread_open", { title: "Tidy", kind: "task", text: "plan" });
+    const id = WorkThreadId.parse("thread1");
+    const question = {
+      id: "old",
+      type: "decide",
+      question: "Move the old logs away?",
+      options: [{ label: " Yes " }, { label: "No" }],
+      recommended: 0,
+      after: "24h",
+      undo: "They go back from archive/.",
+    };
+    for (const [change, why] of [
+      [{ undo: undefined }, "after and undo go together"],
+      [{ after: undefined }, "after and undo go together"],
+      [{ type: "do" }, 'only a question of type "decide"'],
+      [{ recommended: undefined }, "with a recommended one"],
+      [{ multi: true }, "that takes one option"],
+      [{ after: "10m" }, 'after: from "1h" to "14d"'],
+    ] as const) {
+      const refused = await call("thread_ask", { id, questions: [{ ...question, ...change }] });
+      expect(refused.isError).toBe(true);
+      expect(words(refused)).toContain(why);
+    }
+    expect(store.read(id)?.summary.unanswered).toBe(0);
+
+    const asked = await call("thread_ask", {
+      id,
+      questions: [question, { ...question, id: "b", after: undefined, undo: undefined }],
+    });
+    expect(words(asked)).toContain('old goes ahead with "Yes" ');
+    const at = store.read(id)?.entries.at(-1)?.at ?? 0;
+    const clock = clocks.all()[id];
+    expect(clock).toEqual({
+      "e2/old": { at: expect.any(Number), pick: "Yes", undo: "They go back from archive/." },
+    });
+    expect(Math.abs((clock?.["e2/old"]?.at ?? 0) - at - 24 * 60 * 60_000)).toBeLessThan(60_000);
+    const timeline = words(await call("thread_read", { id }));
+    expect(timeline).toMatch(/- old \(decide, goes ahead with "Yes" .*, in 1 d\)/);
+    expect(timeline).toContain("- b (decide, waits)");
+    types.close();
+    clocks.close();
   });
 
   test("only the owner asks, a subagent only reads, and a call that does not fit is refused in words", async () => {

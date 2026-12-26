@@ -52,12 +52,12 @@ function shownTitle(list: ChatList, focused: ThreadId | null, named: string | un
 export function TitleMenu({
   list,
   focused,
-  onDeleted,
+  onDelete,
 }: {
   readonly list: ChatList;
   readonly focused: ThreadId | null;
-  /** The chat was deleted: the panes that showed it move on. */
-  readonly onDeleted: (id: ThreadId) => void;
+  /** The chat is being deleted: a page that shows it moves on at the press; returns the undo. */
+  readonly onDelete: (id: ThreadId) => () => void;
 }): ReactNode {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -159,10 +159,11 @@ export function TitleMenu({
               onClick={() => {
                 setDeleting(false);
                 setProblem(null);
-                list
-                  .remove(saved)
-                  .then(() => onDeleted(saved.id))
-                  .catch(failed("Could not delete it"));
+                const undo = onDelete(saved.id);
+                list.remove(saved).catch((failure: unknown) => {
+                  undo();
+                  failed("Could not delete it")(failure);
+                });
               }}
             >
               Delete

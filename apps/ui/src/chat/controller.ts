@@ -243,9 +243,7 @@ export class ChatController {
   #disposed = false;
   /**
    * When this chat's open began (its first `#open`), for the times it reports (`#mark`). Not when the controller was
-   * made: a desktop's panes wait for their workspace to come to the front (`OpenGate`), and the wait was counted as the
-   * first step (a kept copy "shown after 24 s") or, past two minutes, as an open stuck before its first step (three at
-   * once, the owner's desktop window, 2026-12-19).
+   * made: one that waited to be opened counted its wait as the first step, or as an open stuck before it.
    */
   #openStartedAt: number | null = null;
   /** Each step of the open, in milliseconds since `#openStartedAt`; reported into the server's log once it is live. */
@@ -1363,11 +1361,12 @@ export class ChatController {
 
   /**
    * The chat's own folder on the server, omp's `local://` (#2830), where files attached to a message go: asked once per
-   * chat, and again after a failure.
+   * chat, and again after a failure; for a chat that still opens, once it is open.
    */
-  localFolder(): Promise<FolderPath> {
+  async localFolder(): Promise<FolderPath> {
+    await this.#openThrough();
     const threadId = this.#threadId;
-    if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
+    if (threadId === null) throw new Error("The chat is not open yet.");
     const known = this.#localFolder;
     if (known !== null && known.threadId === threadId) return known.folder;
     const folder: Promise<FolderPath> = this.#request("local_folder", {}).then(
@@ -1438,8 +1437,9 @@ export class ChatController {
     return modelPreferencesFor(this.client);
   }
 
-  /** omp's sign-in providers, and whether each has a sign-in stored. */
+  /** omp's sign-in providers, and whether each has a sign-in stored; for a chat that still opens, once it is open. */
   async loginProviders(): Promise<readonly LoginProvider[]> {
+    await this.#openThrough();
     return (await this.#request("get_login_providers", {})).providers;
   }
 

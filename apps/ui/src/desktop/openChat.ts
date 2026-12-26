@@ -4,11 +4,11 @@ import { ThreadId } from "@omp-app/contracts";
  * The event the desktop window sends its page to show a chat a link named: the lite view's "Open in the desktop app"
  * opens `omp-app://chat/<id>?server=<origin>`, and the window's app runs the page's script for it
  * (`apps/desktop/src-tauri/src/chat_link.rs`). A window that opens for such a link has `#chat=<id>` in its address
- * instead (`workspace/linkChat.ts`).
+ * instead (`place/linkChat.ts`).
  */
 export const OPEN_CHAT_EVENT = "omp-app:open-chat";
 
-/** Chats asked for before the workspace listened (a link that came while the page was still starting). */
+/** Chats asked for before the app listened (a link that came while the page was still starting). */
 const waiting: ThreadId[] = [];
 let consumer: ((threadId: ThreadId) => void) | null = null;
 
@@ -22,7 +22,7 @@ window.addEventListener(OPEN_CHAT_EVENT, (event) => {
 
 /**
  * Calls `open` with each chat the desktop window asks this page to show, the ones asked before first; a detail that is
- * not a chat's id is dropped. One listener at a time: the workspace's.
+ * not a chat's id is dropped. One listener at a time: the app's.
  */
 export function onDesktopOpenChat(open: (threadId: ThreadId) => void): () => void {
   consumer = open;

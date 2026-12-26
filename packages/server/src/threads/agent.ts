@@ -24,6 +24,7 @@ import {
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import { etaWords, readEta, type ThreadEtas } from "./etas";
+import { type QuestionClocks, readAfter } from "./question-clocks";
 import type { QuestionTypes } from "./question-types";
 import type { SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
@@ -238,13 +239,13 @@ function rowOf(
 
 /**
  * One entry of a timeline as the agent reads it; a message's images by where their files are (`imagePath`), and what a
- * question that still waits needs of the person (`typeOf`; null for one that has its answer).
+ * question that has no answer yet needs of the person, and until when (`needs`; null for one that has its answer).
  */
 function entryLines(
   entry: WorkThreadEntry,
   chat: ThreadId,
   imagePath: (name: string) => string,
-  typeOf: (ask: string, question: WorkThreadQuestion) => WorkThreadQuestionType | null,
+  needs: (ask: string, question: WorkThreadQuestion) => string | null,
 ): string {
   const head = `${entry.id} ${new Date(entry.at).toISOString()} ${whoIn(entry.by, chat)}`;
   const images =
@@ -264,8 +265,8 @@ function entryLines(
     case "question":
       return `${head} asked (ask ${entry.id}):\n${entry.questions
         .map((question) => {
-          const type = typeOf(entry.id, question);
-          return `- ${question.id}${type === null ? "" : ` (${type}, waits)`}: ${question.question}`;
+          const still = needs(entry.id, question);
+          return `- ${question.id}${still === null ? "" : ` (${still})`}: ${question.question}`;
         })
         .join("\n")}`;
     case "answer":
@@ -302,29 +303,56 @@ function entryLines(
   }
 }
 
+/** When a question goes ahead by itself, as its chat wrote it, and how that is taken back. */
+interface GoesAhead {
+  readonly after: string;
+  readonly undo: string;
+}
+
+/** The longest `undo`: one line under the question. */
+const UNDO_MAX = 300;
+
 /**
- * The questions a `thread_ask` call asks, as a thread keeps them, and what each needs of the person (`type`), which is
- * kept beside it (`QuestionTypes`). A chat of the version before does not say it.
+ * The questions a `thread_ask` call asks, as a thread keeps them, and what is kept beside them: what each needs of the
+ * person (`type`, `QuestionTypes`; a chat of the version before does not say it), and which go ahead by themselves
+ * (`after` and `undo`, `QuestionClocks`).
  */
 function askedIn(params: unknown): {
   readonly questions: unknown;
   readonly asked: ReadonlyMap<string, WorkThreadQuestionType>;
+  readonly ahead: ReadonlyMap<string, GoesAhead>;
 } {
   const { questions = [] } = params as { questions?: unknown };
   const asked = new Map<string, WorkThreadQuestionType>();
-  if (!Array.isArray(questions)) return { questions, asked };
+  const ahead = new Map<string, GoesAhead>();
+  if (!Array.isArray(questions)) return { questions, asked, ahead };
   const kept = questions.map((question: unknown) => {
     if (typeof question !== "object" || question === null) return question;
-    const { type, ...own } = question as { readonly type?: unknown; readonly id?: unknown };
+    const { type, after, undo, ...own } = question as Record<string, unknown>;
+    const id = typeof own.id === "string" ? own.id.trim() : "";
     if (type !== undefined) {
       const read = WorkThreadQuestionType.safeParse(type);
       if (!read.success)
         throw new WorkThreadRefused('a question\'s type is "decide", "tell" or "do"');
-      if (typeof own.id === "string") asked.set(own.id.trim(), read.data);
+      asked.set(id, read.data);
+    }
+    if (after !== undefined || undo !== undefined) {
+      if (typeof after !== "string" || typeof undo !== "string" || undo.trim() === "")
+        throw new WorkThreadRefused(
+          "after and undo go together: when the question goes ahead by itself, and how that is taken back",
+        );
+      if (type !== "decide" || own.multi === true || typeof own.recommended !== "number")
+        throw new WorkThreadRefused(
+          'after: only a question of type "decide" that takes one option, with a recommended one, goes ahead by itself',
+        );
+      if (undo.trim().length > UNDO_MAX)
+        throw new WorkThreadRefused(`undo: one line, at most ${UNDO_MAX} characters`);
+      readAfter(after, Date.now());
+      ahead.set(id, { after, undo: undo.trim() });
     }
     return { options: [], multi: false, ...own };
   });
-  return { questions: kept, asked };
+  return { questions: kept, asked, ahead };
 }
 
 /** The link a `thread_link` call names, checked by the contract. */
@@ -367,6 +395,7 @@ export interface ThreadCallContext {
   readonly etas?: ThreadEtas;
   readonly shared?: SharedThreads;
   readonly types?: QuestionTypes;
+  readonly clocks?: QuestionClocks;
   readonly agents?: ThreadAgents;
   /**
    * Set for an agent's chat: the threads that are its agent's. It finds no other, and gives no other chat work: that one
@@ -393,7 +422,7 @@ export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
-  { relay, call, etas, shared, types, agents, own, pictureFor }: ThreadCallContext = {},
+  { relay, call, etas, shared, types, clocks, agents, own, pictureFor }: ThreadCallContext = {},
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -731,11 +760,20 @@ export async function answerThreadCall(
                 entry,
                 chat.threadId,
                 (name) => pictures.get(name) ?? name,
-                (ask, question) =>
-                  types === undefined ||
-                  store.askOf(read.summary.id, ask)?.answers.has(question.id) === true
-                    ? null
-                    : types.of(read.summary.id, ask, question),
+                (ask, question) => {
+                  const { id } = read.summary;
+                  if (
+                    types === undefined ||
+                    store.askOf(id, ask)?.answers.has(question.id) === true
+                  )
+                    return null;
+                  const clock = clocks?.of(id, ask, question.id);
+                  const waits =
+                    clock === undefined
+                      ? "waits"
+                      : `goes ahead with "${clock.pick}" ${etaWords(clock.at, Date.now())}`;
+                  return `${types.of(id, ask, question)}, ${waits}`;
+                },
               ),
             ),
           ].join("\n"),
@@ -800,16 +838,34 @@ export async function answerThreadCall(
             `Thread ${summary.id} is ${ownerIn(summary, chat.threadId)}'s: only the chat that owns a thread, or shares it, asks in it, so the answers come back to it.`,
           );
         }
-        const { questions, asked } = askedIn(params);
+        const { questions, asked, ahead } = askedIn(params);
+        if (ahead.size > 0 && clocks === undefined)
+          throw new WorkThreadRefused("after: this server keeps no times for questions");
         const entry = await post(summary.id, { type: "question", questions });
         await types?.said(summary.id, entry.id, asked);
+        const goes = (entry.type === "question" ? entry.questions : []).flatMap(
+          ({ id, options, recommended }) => {
+            const { after, undo } = ahead.get(id) ?? {};
+            const pick = options[recommended ?? -1]?.label;
+            if (after === undefined || undo === undefined || pick === undefined) return [];
+            const at = readAfter(after, entry.at);
+            return [{ thread: summary.id, ask: entry.id, question: id, at, pick, undo }];
+          },
+        );
+        await clocks?.set(goes);
         await relayPost(
           summary.id,
           "question",
           `it asks the user (ask ${entry.id}); the thread waits on their answer.`,
         );
         return withNeeds(
-          `Asked in thread ${summary.id} (ask ${entry.id}). The user answers when they have time; the answers reach this chat as one notice from the thread. Keep working on what does not depend on them, and do not ask again.`,
+          [
+            `Asked in thread ${summary.id} (ask ${entry.id}). The user answers when they have time; the answers reach this chat as one notice from the thread. Keep working on what does not depend on them, and do not ask again.`,
+            ...goes.map(
+              ({ question, at, pick }) =>
+                `${question} goes ahead with "${pick}" ${etaWords(at, Date.now())}, unless the user answers it, puts it away or has it wait for them. You are told then: do nothing of it before.`,
+            ),
+          ].join("\n"),
           summary.id,
         );
       }

@@ -13,6 +13,7 @@ import {
   DeviceList,
   PAIRING_PATHS,
   PairingCode,
+  WATCH_COMMAND_PATH,
   WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
 import { probeOmp } from "../src/capabilities/omp-version";
@@ -371,6 +372,10 @@ if (args.command === "agent" && args.wake !== undefined) {
     { ...wake, text },
   );
   console.log(`${job.title}${job.thread === null ? "" : `: thread ${job.thread}`}`);
+  process.exit(0);
+}
+if (args.command === "watch" && args.watch !== undefined) {
+  console.log((await tellApp<{ said: string }>(WATCH_COMMAND_PATH, args.watch)).said);
   process.exit(0);
 }
 if (args.command === "thread" && args.thread !== undefined) {

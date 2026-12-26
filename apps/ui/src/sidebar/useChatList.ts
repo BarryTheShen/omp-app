@@ -151,7 +151,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       setSessions((current) => keepSameList(current, rows));
       firstPage(listed);
       listedIds.current = new Set(rows.map((session) => session.id));
-      // A window and its workspace show the name the list shows (#2829).
+      // Wherever a chat is named it has the name the list shows (#2829).
       noteSavedTitles(rows.map((session) => [session.id, titleOf(session)] as const));
       setStarting((current) => keepSameList(current, listed.running ?? []));
       void nameStarting(listed.running ?? []);

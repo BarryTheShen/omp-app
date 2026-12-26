@@ -141,7 +141,7 @@ export function AccessPanel({
   openChat,
 }: {
   readonly client: AppClient;
-  /** The workspace whose recent chats this computer's section offers to give access. */
+  /** The folder whose recent chats this computer's section offers to give access. */
   readonly folder: FolderPath;
   /** The chat open beside the panel. */
   readonly current: ThreadId | null;

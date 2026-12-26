@@ -196,7 +196,7 @@ export function ThisComputer({
   onAlias,
 }: {
   readonly client: AppClient;
-  /** The workspace whose recent chats can be given access. */
+  /** The folder whose recent chats can be given access. */
   readonly folder: FolderPath;
   /** The chat open beside the panel, offered first; null when none is. */
   readonly current: ThreadId | null;
