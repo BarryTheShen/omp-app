@@ -10,6 +10,7 @@ export * from "./pictures";
 export * from "./push";
 export * from "./questions";
 export * from "./running-chats";
+export * from "./scan-code";
 export * from "./shares";
 export * from "./sign-ins";
 export * from "./stats";

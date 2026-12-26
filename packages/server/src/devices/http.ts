@@ -15,6 +15,8 @@ import {
   type PairingCodeEntered,
   PairingCodeEntry,
   type PairingMachine,
+  PairingScan,
+  type PairingScanned,
 } from "@omp-app/contracts";
 import { z } from "zod";
 import type { Logger } from "../logging";
@@ -87,7 +89,7 @@ export async function pairingRoute(
   options: PairingRouteOptions,
 ): Promise<Response | undefined> {
   if (!url.pathname.startsWith("/pair/")) return undefined;
-  const { store, desk } = options.pairing;
+  const { store, desk, shown } = options.pairing;
   /** The device made for a request or a code (`given`): one for each, however often its answer is asked for. */
   const pair = async (
     given: string,
@@ -116,6 +118,7 @@ export async function pairingRoute(
   switch (url.pathname) {
     case PAIRING_PATHS.ask:
     case PAIRING_PATHS.claim:
+    case PAIRING_PATHS.scan:
     case PAIRING_PATHS.code: {
       if (request.method !== "POST") return refused(405, "Method not allowed");
       if (!options.fromAppPage(request)) return refused(403, "Not this app's page");
@@ -133,13 +136,30 @@ export async function pairingRoute(
         options.logger?.info("device.pairing_asked", { kind: ask.kind });
         return json(200, asked satisfies PairingAsked);
       }
+      if (url.pathname === PAIRING_PATHS.scan) {
+        const scanned = await bodyOf(request, PairingScan);
+        if (scanned instanceof Response) return scanned;
+        const { scan, proof, by, name, kind } = scanned;
+        const machine = (await options.machineOf?.(request)) ?? null;
+        const answer = await shown.scan(scan, proof, {
+          by,
+          name,
+          kind,
+          framing: framingOf(scanned),
+          machine,
+        });
+        options.logger?.info("device.code_scanned", { kind, answer: answer.status });
+        return json(200, answer satisfies PairingScanned);
+      }
       if (url.pathname === PAIRING_PATHS.claim) {
         const claim = await bodyOf(request, PairingClaim);
         if (claim instanceof Response) return claim;
-        const result = desk.claim(claim.requestId);
+        const scanned = shown.claim(claim.requestId, claim.scanner);
+        const result = scanned ?? desk.claim(claim.requestId);
         if (result.status !== "allowed") return json(200, result satisfies PairingClaimed);
         const { name, kind, framing } = result;
-        const paired = await pair(claim.requestId, name, kind, "allow", framing);
+        const via = scanned === undefined ? "allow" : "scan";
+        const paired = await pair(claim.requestId, name, kind, via, framing);
         if (paired instanceof Response) return paired;
         // A panel in another app's frame gets its key to hand to that app (`keep: "host"`).
         const kept = claim.keep === "host" ? { key: paired.key } : {};

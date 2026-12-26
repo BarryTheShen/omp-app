@@ -1,7 +1,8 @@
 /**
  * Paired devices: each device the app is opened on has a key of its own, given once when it pairs and kept by the
  * device in a cookie its page cannot read. A device pairs either when a device already paired allows it (both show the
- * same 6 digits), or with a one-time code made on a paired device or by `omp-app pair` on the server.
+ * same 6 digits), or with a code: one that a paired device's screen shows to scan, which that screen then allows
+ * (`showCode`), or a one-time code to type, made on a paired device or by `omp-app pair` on the server.
  *
  * The `A0.devices` port is for paired devices; the `/pair/*` routes (`PAIRING_PATHS`) are for a device that is not
  * paired yet, which has no connection.
@@ -9,6 +10,7 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
+import { SCAN_TEXT_SHAPE } from "./scan-code";
 
 /**
  * What a device is, as its pairing screen tells it; "browser-relay" is `omp-app relay`, which carries no page;
@@ -189,6 +191,49 @@ export const PairingCode = z
   .strict();
 export type PairingCode = z.infer<typeof PairingCode>;
 
+/** A code shown to scan works for this long; the screen that goes on showing one asks for a new one. */
+export const SHOWN_CODE_MS = 2 * 60_000;
+/** The screen that shows a code asks how it stands about this often; one that no longer asks has closed. */
+export const SHOWN_CODE_ASKED_MS = 1_000;
+
+/**
+ * A code this screen shows for a new device to scan (`showCode`): whoever scans it only asks to pair, and only the holder
+ * of `id`, which is this screen, may allow that.
+ */
+export const ShownCode = z.object({
+  id: z.string().min(1),
+  /** What the QR code holds (`scanLink`). */
+  link: z.string(),
+  expiresAt: z.string(),
+});
+export type ShownCode = z.infer<typeof ShownCode>;
+
+/** How a shown code stands. */
+export const ShownCodeState = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("shown") }),
+  /** A device scanned it and waits for this screen's answer. */
+  z.object({
+    state: z.literal("asks"),
+    requestId: z.string().min(1),
+    /** What the device calls itself, in its own words. */
+    name: DeviceName,
+    kind: DeviceKind,
+    /** The six digits the device shows too. */
+    number: z.string().regex(/^\d{6}$/),
+    /** The computer it asks from, when the server knows it. */
+    machine: z.string().nullable(),
+  }),
+  z.object({ state: z.literal("allowed"), name: DeviceName }),
+  z.object({ state: z.literal("denied"), name: DeviceName }),
+  /** Two devices scanned the one code: neither may pair with it. */
+  z.object({ state: z.literal("twice") }),
+  /** Nobody scanned it in time, its screen closed, or a device was removed. */
+  z.object({ state: z.literal("over") }),
+]);
+export type ShownCodeState = z.infer<typeof ShownCodeState>;
+
+const ShownCodeArgs = z.object({ id: z.string().min(1) }).strict();
+
 const EmptyArgs = z.object({}).strict();
 const DeviceIdArgs = z.object({ deviceId: z.string().min(1) }).strict();
 const RequestIdArgs = z.object({ requestId: z.string().min(1) }).strict();
@@ -210,8 +255,20 @@ export const DevicesPort = definePort({
       args: EmptyArgs,
       result: z.object({ devices: z.array(DeviceRuns) }).strict(),
     },
-    /** A one-time code for a new device; it replaces the one made before. */
+    /** A one-time code to type on a new device; it replaces the one made before. */
     newCode: { args: EmptyArgs, result: PairingCode },
+    /** A code for this screen to show (`host.shown-codes`); it works while the screen goes on asking `shownCode`. */
+    showCode: { args: EmptyArgs, result: ShownCode },
+    shownCode: { args: ShownCodeArgs, result: ShownCodeState },
+    /** This screen's answer to the device that scanned its code. */
+    answerCode: {
+      args: z
+        .object({ id: z.string().min(1), requestId: z.string().min(1), allow: z.boolean() })
+        .strict(),
+      result: ShownCodeState,
+    },
+    /** The screen closed: its code is over at once. */
+    hideCode: { args: ShownCodeArgs, result: EmptyArgs },
   },
   events: {
     changed: { payload: DeviceList },
@@ -229,6 +286,11 @@ export const PAIRING_PATHS = {
   claim: "/pair/claim",
   /** POST `PairingCodeEntry` → `PairingCodeEntered`: pair with a one-time code; the key comes as a cookie. */
   code: "/pair/code",
+  /**
+   * POST `PairingScan` → `PairingScanned`: a code that another screen shows was scanned. It only asks: the key comes
+   * with `claim`, once that screen allows it. A server without it answers 404.
+   */
+  scan: "/pair/scan",
   /** POST, the launch token as a bearer, on the server only → `PairingCode` (`omp-app pair`). */
   newCode: "/pair/new-code",
   /** GET, the launch token as a bearer, on the server only → `DeviceList` (`omp-app devices`). */
@@ -274,8 +336,46 @@ export type PairingMachine = z.infer<typeof PairingMachine>;
  */
 const KeepWithHost = z.literal("host");
 
+/** A hash, a proof, or a scanning device's own bytes (`scan-code.ts`). */
+const ScanText = z.string().regex(SCAN_TEXT_SHAPE);
+
+export const PairingScan = z
+  .object({
+    /** The code's name, and the proof that the device holds its secret (`scanProofs`). */
+    scan: ScanText,
+    proof: ScanText,
+    /** The hash of the device's own bytes, which it shows only as it collects its key. */
+    by: ScanText,
+    name: DeviceName,
+    kind: DeviceKind,
+    framed: z.boolean().optional(),
+    framedBy: FramedBy.optional(),
+  })
+  .strict();
+export type PairingScan = z.infer<typeof PairingScan>;
+
+export const PairingScanned = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("waiting"),
+    requestId: z.string().min(1),
+    /** The proof that this server made the code. The six digits to show, the device works out itself. */
+    proof: ScanText,
+    expiresAt: z.string(),
+  }),
+  /** No screen shows this code now: it ran out, was used, or its window closed. */
+  z.object({ status: z.literal("expired") }),
+  /** Another device scanned it too: it is over for both. */
+  z.object({ status: z.literal("twice") }),
+]);
+export type PairingScanned = z.infer<typeof PairingScanned>;
+
 export const PairingClaim = z
-  .object({ requestId: z.string().min(1), keep: KeepWithHost.optional() })
+  .object({
+    requestId: z.string().min(1),
+    keep: KeepWithHost.optional(),
+    /** After `scan`: the bytes whose hash was sent with it, without which a copied answer collects nothing. */
+    scanner: ScanText.optional(),
+  })
   .strict();
 export type PairingClaim = z.infer<typeof PairingClaim>;
 
@@ -287,6 +387,8 @@ export const PairingClaimed = z.discriminatedUnion("status", [
   z.object({ status: z.literal("paired"), deviceId: z.string().min(1), key: PairedKey }).strict(),
   z.object({ status: z.literal("denied") }).strict(),
   z.object({ status: z.literal("expired") }).strict(),
+  /** Only after `scan`: another device scanned the code too. */
+  z.object({ status: z.literal("twice") }).strict(),
 ]);
 export type PairingClaimed = z.infer<typeof PairingClaimed>;
 

@@ -5,11 +5,14 @@
 import type { Logger } from "../logging";
 import { DeviceConnections } from "./connections";
 import { PairingDesk, type PairingDeskOptions } from "./pairing";
+import { ShownCodes } from "./shown-codes";
 import { DeviceStore } from "./store";
 
 export interface DevicePairing {
   readonly store: DeviceStore;
   readonly desk: PairingDesk;
+  /** The codes that screens of paired devices show to scan. */
+  readonly shown: ShownCodes;
   readonly connections: DeviceConnections;
 }
 
@@ -29,13 +32,15 @@ export async function openDevicePairing(options: DevicePairingOptions): Promise<
     ...options,
     framedBefore: (framedBy) => store.namedFramedBy(framedBy),
   });
+  const shown = new ShownCodes(options);
   const connections = new DeviceConnections();
   // A removed device's open pages are disconnected at once, and then nothing it began can let it in again.
   store.onRemoved((deviceId) => {
     connections.closeDevice(deviceId);
     desk.revoke();
+    shown.revoke();
   });
-  return { store, desk, connections };
+  return { store, desk, shown, connections };
 }
 
 export { DeviceConnections } from "./connections";

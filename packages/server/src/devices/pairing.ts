@@ -77,7 +77,7 @@ export interface PairingDeskOptions {
   readonly framedBefore?: (framedBy: string) => string | null;
 }
 
-function constantTimeEqual(a: string, b: string): boolean {
+export function constantTimeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.byteLength === right.byteLength && crypto.timingSafeEqual(left, right);
@@ -86,7 +86,7 @@ function constantTimeEqual(a: string, b: string): boolean {
 /** Control characters and those that turn text round: a device's name is shown to whoever allows it, as one plain line. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
 const UNSHOWN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]+/g;
-const plainName = (name: string): string =>
+export const plainName = (name: string): string =>
   name.replace(UNSHOWN, " ").replace(/\s+/g, " ").trim() || "A device";
 
 export class PairingDesk {
@@ -220,9 +220,7 @@ export class PairingDesk {
 
   /** A new one-time code; the one made before stops working. */
   newCode(): { readonly code: string; readonly expiresAt: number } {
-    const bytes = this.#randomBytes(8);
-    let code = "";
-    for (const byte of bytes) code += CODE_LETTERS[byte & 31];
+    const code = Array.from(this.#randomBytes(8), (byte) => CODE_LETTERS[byte & 31]).join("");
     this.#code = {
       code,
       expiresAt: this.#now() + PAIRING_CODE_MS,
