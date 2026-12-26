@@ -339,7 +339,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await row(page, "letter.odt").click();
       const why = viewer(page, "letter.odt").getByRole("alert");
       await expect(why).toContainText(
-        "Word, PowerPoint and Excel files are shown with LibreOffice, which is not installed on the app's computer.",
+        "Files of this kind are shown with LibreOffice, which is not installed on the app's computer.",
       );
       await expect(why.getByRole("button", { name: "Download" })).toBeVisible();
     });

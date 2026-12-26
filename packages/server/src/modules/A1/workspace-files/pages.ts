@@ -15,8 +15,9 @@ import { basename, dirname, extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
   type FolderPath,
-  OFFICE_ENDINGS,
+  PAGES_ENDINGS,
   SHEET_ENDINGS,
+  TIFF_ENDINGS,
   type WorkspacePagesId,
   type WorkspacePagesReadArgs,
   type WorkspacePagesResult,
@@ -42,8 +43,9 @@ const LIMITS = ["--cpu=60", "--fsize=200000000", "--as=2000000000", "--core=0"] 
 /** The signal that ends it at a limit or at its time, as `bwrap` hands it on. */
 const KILLED = 128 + 9;
 
-const OFFICE: readonly string[] = OFFICE_ENDINGS;
+const ALL: readonly string[] = PAGES_ENDINGS;
 const SHEETS: readonly string[] = SHEET_ENDINGS;
+const TIFFS: readonly string[] = TIFF_ENDINGS;
 
 /** No macro runs, whatever the document asks for. */
 const SETTINGS = `<?xml version="1.0" encoding="UTF-8"?>
@@ -61,6 +63,9 @@ const sheetsFilter = (whole: boolean): string =>
   })}`;
 /** How a PDF says that a page is larger than the 14,400 points one may have: LibreOffice's units are larger there. */
 const OVERSIZED = "/UserUnit";
+
+/** A TIFF is read as one, or not at all: LibreOffice took a file it did not know for a text, and made pages of its bytes. */
+const AS_TIFF = "--infilter=TIF - Tag Image File";
 
 interface Maker {
   readonly program: string;
@@ -81,7 +86,7 @@ export interface WorkspacePagesDeps {
 }
 
 /**
- * Office files as pages: LibreOffice makes a PDF of one, which the panel's PDF viewer shows. It runs behind the wall
+ * Office files and TIFFs as pages: LibreOffice makes a PDF of one, which the panel's PDF viewer shows. It runs behind the wall
  * (`officeWallArguments`) over a copy with a name of the app's own, one file at a time; two devices that ask for the same
  * file wait for the same pages. They are kept by what the file held, so a file that did not change is there at once.
  */
@@ -113,7 +118,7 @@ export class WorkspacePages {
     readonly path: WorkspaceRelativePath;
   }): Promise<WorkspacePagesResult> {
     const ending = extname(args.path).slice(1).toLowerCase();
-    if (!OFFICE.includes(ending)) throw invalidFailure(`${args.path} is no Office file.`);
+    if (!ALL.includes(ending)) throw invalidFailure(`${args.path} is not shown as pages.`);
     const at = await followInside(await folderRoot(args.folder), args.path);
     if (!at.info.isFile()) throw invalidFailure(`${args.path} is not a file.`);
     if (process.platform !== "linux") return { state: "missing", program: "wall" };
@@ -246,7 +251,9 @@ export class WorkspacePages {
           [
             ...[prlimit, ...LIMITS, bwrap, ...wall, "--", maker.program],
             ...["--headless", "--nologo", "--nodefault", "--nofirststartwizard", "--norestore"],
-            ...["-env:UserInstallation=file:///tmp/profile", "--convert-to", filter],
+            "-env:UserInstallation=file:///tmp/profile",
+            ...(TIFFS.includes(ending) ? [AS_TIFF] : []),
+            ...["--convert-to", filter],
             ...["--outdir", OFFICE_OUT, inside],
           ],
           { cwd: work, env: {}, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
