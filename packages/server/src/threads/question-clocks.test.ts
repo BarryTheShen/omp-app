@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { questionTypeKey, ThreadId, type WorkThreadAuthor } from "@omp-app/contracts";
@@ -90,6 +90,23 @@ describe("a question that goes ahead by itself", () => {
     await Bun.sleep(150);
     expect(went).toEqual([]);
     expect(clocks.all()).toEqual({});
+  });
+
+  test("goes within a minute of its time also when the computer slept meanwhile", async () => {
+    const { store, went, clock } = await setUp("one");
+    let now = Date.now();
+    jest.useFakeTimers();
+    try {
+      const clocks = await QuestionClocks.open(store, undefined, () => now);
+      clocks.start(async ({ question }) => void went.push(question));
+      await clocks.set([clock("one", 24 * HOUR)]);
+      now += 25 * HOUR;
+      jest.advanceTimersByTime(60_000);
+      expect(went).toEqual(["one"]);
+      clocks.close();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("keeps its clock when it could not go ahead", async () => {
