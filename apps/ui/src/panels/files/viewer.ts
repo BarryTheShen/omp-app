@@ -1,4 +1,4 @@
-import { ARCHIVE_ENDINGS, OFFICE_ENDINGS, SHEET_ENDINGS } from "@omp-app/contracts";
+import { ARCHIVE_ENDINGS, PAGES_ENDINGS, SHEET_ENDINGS } from "@omp-app/contracts";
 
 /**
  * Which viewer opens a file in the Files panel (#2782), from the media type the server names and the file's size. The
@@ -90,7 +90,7 @@ export interface PanelChoice extends Omit<ViewerChoice, "kind"> {
 
 /** The end of a file's name, in small letters: `docx`; "" for none. */
 const endingOf = (path: string): string => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
-const OFFICE: readonly string[] = OFFICE_ENDINGS;
+const PAGES: readonly string[] = PAGES_ENDINGS;
 const SHEETS: readonly string[] = SHEET_ENDINGS;
 const TABLES: readonly string[] = ["csv", "tsv"];
 /** Whether a table's fields are apart by tabs, not commas. */
@@ -104,7 +104,7 @@ export function choosePanelViewer(
   { mediaType, size }: { readonly mediaType: string; readonly size: number },
   can: { readonly pages: boolean; readonly archives: boolean },
 ): PanelChoice {
-  if (can.pages && OFFICE.includes(endingOf(path))) return { ...OTHER, kind: "pages" };
+  if (can.pages && PAGES.includes(endingOf(path))) return { ...OTHER, kind: "pages" };
   if (can.archives && ARCHIVE_ENDINGS.some((ending) => path.toLowerCase().endsWith(`.${ending}`)))
     return { ...OTHER, kind: "archive" };
   const choice = chooseViewer(mediaType, size);

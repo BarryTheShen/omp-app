@@ -196,14 +196,19 @@ export const WorkspaceDownloadLink = z.strictObject({
 });
 export type WorkspaceDownloadLink = z.infer<typeof WorkspaceDownloadLink>;
 
-/** The Office files that open as pages, by the end of their names; of a workbook each sheet is one page. */
+/**
+ * The files that open as pages, by the end of their names: Office files, of a workbook each sheet as one page, and TIFF
+ * pictures, which no browser but Safari draws and which may hold several (a scan, a fax).
+ */
 export const SHEET_ENDINGS = ["xls", "xlsx", "xlsm", "ods"] as const;
-export const OFFICE_ENDINGS = [
+export const TIFF_ENDINGS = ["tif", "tiff"] as const;
+export const PAGES_ENDINGS = [
   ...["doc", "docx", "odt", "rtf", "ppt", "pptx", "odp"],
   ...SHEET_ENDINGS,
+  ...TIFF_ENDINGS,
 ] as const;
 
-/** An Office file's pages as the server keeps them: made of these bytes by that maker, so a changed file has others. */
+/** Such a file's pages as the server keeps them: made of these bytes by that maker, so a changed file has others. */
 export const WorkspacePagesId = z.string().regex(/^[0-9a-f]{64}-[0-9a-f]{8}$/);
 export type WorkspacePagesId = z.infer<typeof WorkspacePagesId>;
 
@@ -271,7 +276,7 @@ export const WorkspaceFilesPort = definePort({
      */
     open: { args: WorkspaceFileOpenArgs, result: WorkspaceFileOpenResult, capability: CAPABILITY },
     read: { args: WorkspaceFileReadArgs, result: WorkspaceFileReadResult, capability: CAPABILITY },
-    /** An Office file as the pages of a PDF (`host.file-pages`): made with LibreOffice, or kept from the last time. */
+    /** An Office file or a TIFF as the pages of a PDF (`host.file-pages`): made with LibreOffice, or kept from the last time. */
     pages: { args: PathArgs, result: WorkspacePagesResult, capability: CAPABILITY },
     /** The names inside a ZIP, TAR or TAR.GZ (`host.file-archives`). */
     archive: { args: PathArgs, result: WorkspaceArchiveResult, capability: CAPABILITY },

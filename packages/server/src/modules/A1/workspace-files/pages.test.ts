@@ -324,6 +324,37 @@ describe("with the real LibreOffice", () => {
   );
 
   real(
+    "each picture of a TIFF is a page, and a file of another kind by that name is not read as text",
+    async () => {
+      // Two pictures of 8 by 8 grey points: what each is, then its points.
+      const words = [0x4949, 42, 8, 0];
+      for (const [at, next] of [
+        [8, 186],
+        [186, 0],
+      ] as const) {
+        const tags = [
+          ...[256, 3, 1, 8, 257, 3, 1, 8, 258, 3, 1, 8, 259, 3, 1, 1, 262, 3, 1, 1],
+          ...[273, 4, 1, at + 114, 277, 3, 1, 1, 278, 3, 1, 8, 279, 4, 1, 64],
+        ];
+        words.push(9);
+        for (let tag = 0; tag < tags.length; tag += 4)
+          words.push(...tags.slice(tag, tag + 2), 1, 0, tags[tag + 3] ?? 0, 0);
+        words.push(next, 0, ...Array<number>(32).fill(0x80ff));
+      }
+      await writeFile(join(folder, "scan.tif"), new Uint8Array(Uint16Array.from(words).buffer));
+      await writeFile(join(folder, "photo.tiff"), "\0\0\0\x18ftypheic");
+      const pages = office();
+      const said = await textOf(pages, await pages.of({ folder, path: at("scan.tif") }));
+      expect(said.match(/\/MediaBox/g)).toHaveLength(2);
+      expect(await pages.of({ folder, path: at("photo.tiff") })).toEqual({
+        state: "failed",
+        reason: "unreadable",
+      });
+    },
+    60_000,
+  );
+
+  real(
     "a workbook's sheets are pages with their names; an empty file and a broken one are told",
     async () => {
       const oasis = "urn:oasis:names:tc:opendocument:xmlns";

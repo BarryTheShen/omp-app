@@ -22,14 +22,14 @@ export const { Component: PdfView } = loadable("pdf", () =>
 
 const WHY_NOT = {
   office:
-    "Word, PowerPoint and Excel files are shown with LibreOffice, which is not installed on the app's computer.",
-  wall: "Word, PowerPoint and Excel files are shown only when the app's computer runs Linux and has bubblewrap installed.",
+    "Files of this kind are shown with LibreOffice, which is not installed on the app's computer.",
+  wall: "Files of this kind are shown only when the app's computer runs Linux and has bubblewrap installed.",
   unreadable: "LibreOffice could not read this file: it may be damaged, or have a password.",
   too_long: "LibreOffice took longer than a minute over this file, so it was stopped.",
   too_large: "This file is larger than 50 MB, too large to make pages of.",
 } as const;
 
-/** A Word, PowerPoint or Excel file as pages: the server makes a PDF of it, which is drawn as any PDF is. */
+/** An Office file or a TIFF as pages: the server makes a PDF of it, which is drawn as any PDF is. */
 export function PagesView({
   client,
   folder,
