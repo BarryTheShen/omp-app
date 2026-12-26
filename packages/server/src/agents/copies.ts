@@ -69,6 +69,10 @@ const FIRM = [
   ["pack.windowMemory", "100m"],
 ].flatMap(([name, value]) => ["-c", `${name}=${value}`]);
 
+/** Where git finds, inside the wall, what a repository's work copies share (`gitrepository-layout`), and its parts. */
+const SHARED = "/tmp/repository";
+const SHARED_PARTS = ["objects", "refs", "packed-refs", "reftable", "logs", "info", "shallow"];
+
 const plainEnv = (): Record<string, string | undefined> => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
   ...PLAIN,
@@ -360,19 +364,34 @@ export class WorkCopies {
     // Said outright: a file in there could name another repository, with settings of its own.
     const which = { GIT_DIR: git, GIT_COMMON_DIR: git, GIT_WORK_TREE: copy };
     if (!this.#options.walled) return start(command, { ...plainEnv(), ...which }, given);
-    return this.#walled(command, work, which, [[settings, join(git, "config")]], given);
+    // All a repository's work copies share is taken from a folder that holds the settings and leads to the rest. Laid
+    // over the ones in the copy, they would be put where a link in there leads: that is done before the wall stands.
+    return this.#walled(command, work, {
+      env: { ...which, GIT_COMMON_DIR: SHARED },
+      files: [[settings, join(SHARED, "config")]],
+      links: SHARED_PARTS.map((part) => [join(git, part), join(SHARED, part)]),
+      given,
+    });
   }
 
   /** A program that sees the agent's copies and nothing else, and reaches nothing. */
   #walled(
     command: readonly string[],
     folder: string,
-    env: Readonly<Record<string, string>> = {},
-    over: readonly (readonly [from: string, to: string])[] = [],
-    given?: Blob,
+    {
+      env = {},
+      files = [],
+      links = [],
+      given,
+    }: {
+      readonly env?: Readonly<Record<string, string>>;
+      readonly files?: readonly (readonly [from: string, to: string])[];
+      readonly links?: readonly (readonly [to: string, at: string])[];
+      readonly given?: Blob | undefined;
+    } = {},
   ) {
     const all = { ...PLAIN, HOME: "/tmp", PATH: `/usr/bin:/bin:${process.env.PATH ?? ""}`, ...env };
-    const wall = quietWallArguments({ folder, over, env: all, home: homedir() });
+    const wall = quietWallArguments({ folder, files, links, env: all, home: homedir() });
     return start(["bwrap", ...wall, "--", ...command], { PATH: process.env.PATH }, given);
   }
 

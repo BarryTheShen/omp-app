@@ -86,24 +86,28 @@ function bareWall(): string[] {
 }
 
 /**
- * A wall for a program of the server's own over what an agent wrote: it sees `folder`, for changing, with `over` in it
- * for reading (from, to), and reaches no network and nothing of the person's.
+ * A wall for a program of the server's own over what an agent wrote: it sees `folder`, for changing, `files` of the
+ * server's for reading, and reaches no network and nothing of the person's. Neither `files` nor `links` stand in `folder`:
+ * the way there could be a link of the agent's, which bwrap follows out of the wall it still builds.
  */
 export function quietWallArguments({
   folder,
-  over,
+  files,
+  links,
   env,
   home,
 }: {
   readonly folder: string;
-  readonly over: readonly (readonly [from: string, to: string])[];
+  readonly files: readonly (readonly [from: string, to: string])[];
+  readonly links: readonly (readonly [to: string, at: string])[];
   readonly env: Readonly<Record<string, string>>;
   readonly home: string;
 }): readonly string[] {
   const args = [...bareWall(), "--tmpfs", "/tmp"];
   for (const each of programFolders(env.PATH ?? "", home)) args.push("--ro-bind-try", each, each);
   args.push("--bind", folder, folder);
-  for (const [from, to] of over) args.push("--ro-bind", from, to);
+  for (const [from, to] of files) args.push("--ro-bind", from, to);
+  for (const [to, at] of links) args.push("--symlink", to, at);
   for (const [name, value] of Object.entries(env)) args.push("--setenv", name, value);
   return args;
 }
