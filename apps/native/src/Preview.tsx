@@ -30,6 +30,12 @@ const LEAVES = `if (/^https?:$/.test(location.protocol)) {
 }
 true;`;
 
+// iOS draws a slide a few points wider than the screen: the page could be moved that far sideways, and the swipe back to
+// the chat moved it instead. Nothing of a slide lies there.
+const STANDS = `document.documentElement.style.overflowX = "hidden";
+`;
+const SLIDES = /\.(?:pp[st]|pot)[mx]?$/i;
+
 /** A file that iOS shows, as its folder has it now; `uri` once this version is on the phone. */
 export interface Previewed {
   readonly stat: WorkspaceStatResult;
@@ -98,7 +104,7 @@ export function Preview({ uri }: { uri: string }) {
       <DomWebView
         source={{ uri }}
         style={styles.page}
-        injectedJavaScriptBeforeContentLoaded={LEAVES}
+        injectedJavaScriptBeforeContentLoaded={SLIDES.test(uri) ? STANDS + LEAVES : LEAVES}
         onMessage={({ nativeEvent }) => openOutside(nativeEvent.data)}
       />
     </View>
