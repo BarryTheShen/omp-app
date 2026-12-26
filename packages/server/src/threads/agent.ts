@@ -94,7 +94,7 @@ export interface ThreadRelay {
 /** The agents a chat can hand a job to (`agents/runtime.ts`). */
 export interface ThreadAgents {
   /** Those that take jobs from other chats. */
-  readonly list: () => readonly Pick<Agent, "id" | "name" | "about">[];
+  readonly list: () => Promise<readonly Pick<Agent, "id" | "name" | "about">[]>;
   /** Opens the job's thread in the chat's name; refuses, with why, an agent that takes none. */
   readonly hand: (
     agent: string,
@@ -673,7 +673,7 @@ export async function answerThreadCall(
                 (parsed.data.state === undefined || summary.state === parsed.data.state) &&
                 own?.(summary) !== false,
             );
-          const taking = own === undefined ? (agents?.list() ?? []) : [];
+          const taking = own === undefined ? ((await agents?.list()) ?? []) : [];
           // The chats with threads, latest first: the ids an agent opens a thread for another chat with.
           const chats: string[] = [];
           if (relay !== undefined && own === undefined) {

@@ -428,6 +428,29 @@ describe("an agent at work", () => {
     expect((await begun())[0]?.state).toBe("working");
   });
 
+  test("a job a chat gives as the server starts waits for the kept ones, and is not lost under them", async () => {
+    const before = await rig();
+    await before.ask("save", { agent: scout, revision: null });
+    await before.agents.start();
+    await before.ask("give", { id: "scout", text: "Look around", call: "c1" });
+    await before.begun();
+    await before.agents.jobs.saved();
+    before.agents.close();
+
+    const after = await rig(before.dir);
+    const by = { kind: "chat", threadId: ThreadId.parse("main"), title: "omp-app" } as const;
+    const given = { title: "Check the docs", kind: "task", text: "Read them all.", by } as const;
+    const handed = after.agents.hand("scout", { ...given, from: "omp-app" });
+    // The store takes one write after the other: a job that did not wait has its thread by the last of these.
+    for (let write = 0; write < 3; write += 1) await after.threads.setMainChat(null);
+    await after.agents.start();
+    await handed;
+    expect((await after.jobs()).map(({ title }) => title)).toEqual([
+      "Check the docs",
+      "Look around",
+    ]);
+  });
+
   test("what the chat that gave a job adds before the job's chat is there goes to that chat", async () => {
     const { ask, agents, until, begun, threads, started, told, next } = await rig();
     await ask("save", { agent: scout, revision: null });

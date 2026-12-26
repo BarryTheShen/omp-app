@@ -582,7 +582,9 @@ describe("a job handed to an agent", () => {
   function scouts() {
     const given: { agent: string; job: Parameters<ThreadAgents["hand"]>[1] }[] = [];
     const agents: ThreadAgents = {
-      list: () => [{ id: AgentId.parse("scout"), name: "Scout", about: "Looks at the boards." }],
+      list: async () => [
+        { id: AgentId.parse("scout"), name: "Scout", about: "Looks at the boards." },
+      ],
       hand: async (agent, job) => {
         if (agent !== "scout")
           throw new AppFailure({

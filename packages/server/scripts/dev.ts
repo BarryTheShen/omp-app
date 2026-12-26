@@ -30,7 +30,7 @@ import { AgentsFence } from "../src/agents/fence";
 import { heldBack, lastGood } from "../src/agents/held-back";
 import { AGENT_CPU_WEIGHT, AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
-import { createAgentsRuntime } from "../src/agents/runtime";
+import { type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
 import { whyNoWall } from "../src/agents/wall/check";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
@@ -529,6 +529,8 @@ export async function createCompositionServer(
     sessionsRoot,
   });
   neverRunGitIn(agentStore.folder);
+  // The agents at work, once they are made: chats of the server before ask for them as soon as they are taken over.
+  const agentsThere = Promise.withResolvers<AgentsRuntime>();
   // Why agents' chats run without their wall here; null: they are behind one.
   const noWall = detachedHosts ? await whyNoWall() : "This server's chats end with it.";
   if (noWall !== null) logger.info("agents.no_wall", { reason: noWall });
@@ -734,8 +736,8 @@ export async function createCompositionServer(
             shared: sharedThreads,
             types: questionTypes,
             agents: {
-              list: () => agents.taking(),
-              hand: (to, given) => agents.hand(to, given),
+              list: async () => (await agentsThere.promise).taking(),
+              hand: async (to, given) => (await agentsThere.promise).hand(to, given),
             },
             ...(agent === undefined
               ? {}
@@ -1351,6 +1353,7 @@ export async function createCompositionServer(
     publish,
     logger,
   });
+  agentsThere.resolve(agents);
   const stopAgentsLimits = usageLimitStore.subscribe(() => void agents.jobs.fill());
   agents
     .start()

@@ -449,6 +449,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     },
   };
 
+  /** The kept jobs are read: one given before would be lost under them. */
+  const restored = Promise.withResolvers<void>();
+
   const takesFromChats = (agent: Agent) =>
     agent.wakes.find((each) => each.kind === "chat" && each.on);
 
@@ -458,6 +461,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     jobs,
     start: async () => {
       await jobs.restore();
+      restored.resolve();
       await alarms.start();
       await issues.start();
     },
@@ -492,6 +496,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       }),
     hand: (said, given) =>
       refusedAsArgs(async () => {
+        await restored.promise;
         const agent = awake(said);
         const wake = takesFromChats(agent);
         if (wake === undefined)
