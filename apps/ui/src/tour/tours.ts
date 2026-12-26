@@ -5251,11 +5251,110 @@ const ONE_CHAT_TOUR: Tour = {
   ],
 };
 
+/** A git repository an agent works on (2026-12-30). */
+const AGENT_REPOSITORY_TOUR: Tour = {
+  id: "agent-repository",
+  title: "An agent on a repository",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: `${CHAT_LIST} section[aria-label="Agents"]`,
+      title: "A copy for each job",
+      text: "On an agent's page, choose a git repository under <b>What it may use</b>. Each of its jobs then works in a copy of its own: two jobs never meet in the same files, and yours stay as they are.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "What comes back",
+      text: "When a job is done, its commits come into your repository as a branch, and its thread says which. Nothing is merged or checked out for you.",
+      action: next,
+    },
+  ],
+};
+
+/** Questions that go ahead by themselves (2026-12-30). */
+const QUESTION_CLOCKS_TOUR: Tour = {
+  id: "question-clocks",
+  title: "Questions that go ahead",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("dashboard-button"),
+      title: "What waits for you",
+      text: "Open the dashboard with {dashboard}.",
+      action: { kind: "appears", selector: DASHBOARD },
+    },
+    {
+      target: `${DASHBOARD} [aria-label="Questions in threads"]`,
+      title: "Small ones need not hold up the work",
+      text: "A choice that can be taken back may have a time: when it goes ahead, and with what. These stand after those that wait for you. In its thread it says how to take it back, and <b>Wait for me</b> keeps it until you answer.",
+      action: next,
+    },
+  ],
+};
+
+/** The programs that go on after a chat's turn (2026-12-30). */
+const WATCHES_TOUR: Tour = {
+  id: "watches",
+  title: "Watches",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("settings"),
+      title: "Settings",
+      text: "{settings} or this gear opens settings. Open them.",
+      action: { kind: "appears", selector: SETTINGS_SHEET },
+    },
+    {
+      target: part("settings-tab-app"),
+      title: "The app's own page",
+      text: "Click <b>App</b>.",
+      action: { kind: "click" },
+    },
+    {
+      target: part("watches"),
+      title: "What your chats look after",
+      text: "A chat can leave a program running that looks after something: a page that should stay up, a certificate that is about to end. It goes on after the chat's turn and after a restart, and tells its thread when there is something. Here you see each one, and stop it.",
+      action: next,
+    },
+    {
+      target: SETTINGS_SHEET,
+      title: "Close settings",
+      text: "Esc closes settings.",
+      action: { kind: "disappears", selector: SETTINGS_SHEET },
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-30-watches",
+    when: "2026-12-26T01:02:00Z",
+    summary:
+      "Watches: when a chat leaves something running that looks after a page, a certificate or a download, it goes on after the chat's turn and after a restart, and tells its thread. Settings → App → Watches lists them all, each with Stop.",
+    tours: [WATCHES_TOUR],
+  },
+  {
+    id: "2026-12-30-question-clocks",
+    when: "2026-12-26T01:01:00Z",
+    summary:
+      "A small question that can be taken back need not hold up the work: its chat may give it a time, and goes ahead with what it recommends if you say nothing until then. Wait for me keeps it until you answer.",
+    tours: [QUESTION_CLOCKS_TOUR],
+  },
+  {
+    id: "2026-12-30-agent-repository",
+    when: "2026-12-26T01:00:00Z",
+    summary:
+      "An agent can work on a git repository: each of its jobs gets a copy of its own, and what it commits comes back into your repository as a branch.",
+    tours: [AGENT_REPOSITORY_TOUR],
+  },
   {
     id: "2026-12-29-one-chat-at-a-time",
     when: "2026-12-25T23:30:00Z",
