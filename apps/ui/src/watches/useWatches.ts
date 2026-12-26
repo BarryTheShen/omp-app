@@ -26,6 +26,7 @@ export function useWatches(client: AppClient): {
 } {
   const there = hasWatches(client);
   const [said, setSaid] = useLastSeen(kept);
+  const [unread, setUnread] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const { gone, away } = useGone<string>();
   useEffect(() => {
@@ -36,8 +37,12 @@ export function useWatches(client: AppClient): {
         .port(WatchesPort)
         .list({})
         .then(
-          (read) => alive && setSaid(read),
-          (failure: unknown) => alive && setProblem(`They could not be read: ${words(failure)}`),
+          (read) => {
+            if (!alive) return;
+            setSaid(read);
+            setUnread(null);
+          },
+          (failure: unknown) => alive && setUnread(`They could not be read: ${words(failure)}`),
         );
     });
     return () => {
@@ -45,7 +50,7 @@ export function useWatches(client: AppClient): {
       stop();
     };
   }, [client, there, setSaid]);
-  useWaitProbe(client, "settings: watches", there && said === null && problem === null, "settings");
+  useWaitProbe(client, "settings: watches", there && said === null && unread === null, "settings");
   const watches = useMemo(
     () => said?.watches.filter(({ name }) => !gone.has(name)) ?? null,
     [said, gone],
@@ -59,5 +64,5 @@ export function useWatches(client: AppClient): {
     },
     [client, away],
   );
-  return { watches: there ? watches : null, stop, problem };
+  return { watches: there ? watches : null, stop, problem: problem ?? unread };
 }
