@@ -179,7 +179,7 @@ describe("an agent behind its wall", () => {
       expect(said).toContain("No configured push destination");
       await say(job.thread, tool("thread_state", { id: job.thread, state: "closed" }));
       const told = await posted(job.thread, "2 commits are on the branch");
-      const branch = /`(agents\/scout\/look-around-\w{4})` of project/.exec(
+      const branch = /`(agents\/scout\/look-around-\w{8})` of project/.exec(
         told?.type === "update" ? told.text : "",
       )?.[1];
       expect(git(project, "log", "--format=%an, %ae: %s", branch ?? "none")).toBe(
