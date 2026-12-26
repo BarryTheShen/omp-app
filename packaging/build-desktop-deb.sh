@@ -40,9 +40,11 @@ bun packages/server/scripts/build-server.ts "$version" "$crate/resources/omp-app
 "${CHAT_HOST_BUN:-bun}" packages/server/scripts/build-chat-host.ts "$crate/resources/chat-host"
 
 # Agent access (#20), installed idle: packaging/stage-device.sh stages the computer part in dist/device-stage, which
-# tauri.conf.json's deb files carry, with the packages it needs added to the Depends.
+# tauri.conf.json's deb files carry, with the packages it needs added to the Depends. "Update this app" needs curl, openssl
+# and pkexec (apps/desktop/src-tauri/src/update.rs).
 bash packaging/stage-device.sh "$root/dist/device-stage"
-depends=$(jq -R . "$root/dist/device-stage.depends" | jq -s -c '["libc6 (>= 2.39)", "pkexec"] + .')
+depends=$(jq -R . "$root/dist/device-stage.depends" \
+  | jq -s -c '["libc6 (>= 2.39)", "curl", "openssl (>= 3.0)", "pkexec"] + .')
 config=$(jq -c -n --arg v "$version" --argjson d "$depends" '{version: $v, bundle: {linux: {deb: {depends: $d}}}}')
 
 # Tauri builds the window and the .deb (the deb target only); the version comes from here.

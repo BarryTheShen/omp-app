@@ -1,11 +1,11 @@
 /**
  * omp-app updating itself (Settings → App → omp-app): looks for the newest release on GitHub, and installs one (a newer
  * release, or the one before for Go back) on the server's own computer. The package is downloaded into the app's data
- * folder and checked against the release's checksums; the install and the restart run in a unit of their own outside
- * the server's service (`systemd-run --user`), since restarting the service ends every process in it. That needs the
- * installed package running as the `omp-app` user service, and `sudo` without a password; elsewhere the reason and the
- * command to run instead. A release carries the omp it pins, so nothing installs while omp's update job has an omp
- * waiting to be switched to: that move goes only through the job's switch.
+ * folder and checked against the release's checksums, which the release's key signed (`RELEASE_KEY`); the install and the
+ * restart run in a unit of their own outside the server's service (`systemd-run --user`), since restarting the service
+ * ends every process in it. That needs the installed package running as the `omp-app` user service, and `sudo` without a
+ * password; elsewhere the reason and the command to run instead. A release carries the omp it pins, so nothing installs
+ * while omp's update job has an omp waiting to be switched to: that move goes only through the job's switch.
  *
  * Files in `<app data>/updates`: `v<version>/` (a downloaded package and the release's `SHA256SUMS`; this release's and
  * the one before are kept), `last.json` (`{ version: 1, from, to, at }`, written before an install: after it, the new
@@ -13,7 +13,7 @@
  * apt fails) and `install-<version>.log` (that unit's output).
  */
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, verify } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -36,6 +36,12 @@ const INSTALL_KEPT_MS = 5 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 /** The installed app's user service: the unit whose restart moves the server to the new release. */
 const SERVICE = "omp-app.service";
+/**
+ * The public half of the key a release's checksums are signed with (Ed25519, DER in base64): whoever can change the files of
+ * a release at GitHub does not have the other half, which only the release workflow's last job may use
+ * (docs/releasing.md). The old desktop app holds the same one (`apps/desktop/src-tauri/src/update.rs`).
+ */
+export const RELEASE_KEY = "MCowBQYDK2VwAyEAr7iju7YdDspD6Xjic2s4JrEkNEUVsUF58jvv1C4lAYU=";
 
 export interface RunResult {
   readonly code: number;
@@ -49,6 +55,8 @@ export interface AppUpdaterOptions {
   readonly installed: string;
   /** omp's update job's status file (`<app data>/omp-update.json`); absent where no such job runs. */
   readonly ompStatus?: string;
+  /** Another key than `RELEASE_KEY`, in tests. */
+  readonly releaseKey?: string;
   readonly fetch?: (url: string, init?: RequestInit) => Promise<Response>;
   /** Runs a command to its end (`dpkg-query`, `sudo -n true`, `systemd-run`), replaced in tests. */
   readonly run?: (command: string, args: readonly string[]) => Promise<RunResult>;
@@ -379,14 +387,30 @@ export class AppUpdater {
     return Buffer.concat(chunks);
   }
 
+  /** What a release's `SHA256SUMS` says, once the signature beside it shows that the release's key made it. */
+  async #checksums(version: string): Promise<string> {
+    const url = `${APP_RELEASES}/download/v${version}/SHA256SUMS`;
+    const sums = await this.#download(url);
+    const answer = await this.#fetch(`${url}.sig`, {
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    });
+    if (!answer.ok && answer.status !== 404)
+      throw new Error(`${url}.sig answered ${answer.status}`);
+    const signature = Buffer.from(answer.ok ? await answer.arrayBuffer() : new ArrayBuffer(0));
+    const key = Buffer.from(this.#options.releaseKey ?? RELEASE_KEY, "base64");
+    if (!verify(null, sums, { key, format: "der", type: "spki" }, signature)) {
+      throw new Error(
+        `The release ${version} is not signed with omp-app's key: nothing was installed. One from before releases were signed is installed by hand.`,
+      );
+    }
+    return sums.toString("utf8");
+  }
+
   async #installRelease(version: string): Promise<void> {
     const { dir, installed } = this.#options;
     const name = `omp-app_${version}_amd64.deb`;
     const folder = join(dir, `v${version}`);
-    const sums = (await this.#download(`${APP_RELEASES}/download/v${version}/SHA256SUMS`)).toString(
-      "utf8",
-    );
-    const expected = sums
+    const expected = (await this.#checksums(version))
       .split("\n")
       .map((line) => line.trim().split(/\s+\*?/))
       .find((fields) => fields[1] === name)?.[0];

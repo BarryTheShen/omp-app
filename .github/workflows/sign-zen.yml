@@ -1,6 +1,7 @@
 # Signs a release's Firefox and Zen extension again, by hand, when its release could not have it signed (Mozilla
 # refused it, or its daily limit was reached): the release's own unsigned build goes to Mozilla, and the signed `.xpi`
-# and its checksum are added to that release. It runs only by hand, never from a pull request.
+# is added to that release with a checksum file of its own (`SHA256SUMS` is signed as the release came out). It runs only
+# by hand, never from a pull request.
 name: sign-zen
 
 on:
@@ -64,5 +65,6 @@ jobs:
           "$GITHUB_WORKSPACE/packaging/web-ext/node_modules/.bin/web-ext" sign --channel unlisted \
             --source-dir unsigned --artifacts-dir signed --upload-source-code zen-source.zip --approval-timeout 900000
           cp signed/*.xpi "omp-app-zen_${VERSION}.xpi"
-          sha256sum "omp-app-zen_${VERSION}.xpi" >>SHA256SUMS
-          gh release upload "v$VERSION" "omp-app-zen_${VERSION}.xpi" SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          sha256sum "omp-app-zen_${VERSION}.xpi" >"omp-app-zen_${VERSION}.xpi.sha256"
+          gh release upload "v$VERSION" "omp-app-zen_${VERSION}.xpi" "omp-app-zen_${VERSION}.xpi.sha256" --clobber \
+            --repo "$GITHUB_REPOSITORY"

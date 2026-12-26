@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppUpdates } from "@omp-app/contracts";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
-import { AppUpdater, type AppUpdaterOptions } from "./app-updates";
+import { AppUpdater, type AppUpdaterOptions, RELEASE_KEY } from "./app-updates";
 
 let dir: string | undefined;
 afterEach(async () => {
@@ -16,6 +16,17 @@ afterEach(async () => {
 const DEB = Buffer.from("the package of 0.3.1700");
 const SUM = createHash("sha256").update(DEB).digest("hex");
 const RELEASE = "https://github.com/BarryTheShen/omp-app/releases/download/v0.3.1700";
+const KEYS = generateKeyPairSync("ed25519");
+const publicHalf = (keys: { readonly publicKey: KeyObject }): string =>
+  keys.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+
+/** The checksums of 0.3.1700 with the signature beside them. */
+function signed(sums: string, keys = KEYS): Record<string, string | Buffer> {
+  return {
+    [`${RELEASE}/SHA256SUMS`]: sums,
+    [`${RELEASE}/SHA256SUMS.sig`]: sign(null, Buffer.from(sums), keys.privateKey),
+  };
+}
 
 /** GitHub as the updater sees it: the newest release, and its files; counts the looks for the newest. */
 function github(files: Record<string, string | Buffer> = {}) {
@@ -50,6 +61,7 @@ async function updater(overrides: Partial<AppUpdaterOptions> = {}) {
   const options: AppUpdaterOptions = {
     dir: join(dir, "updates"),
     installed: "0.3.1684",
+    releaseKey: publicHalf(KEYS),
     fetch: github().fetch,
     run: computer().run,
     cgroup: async () =>
@@ -120,7 +132,7 @@ test("it installs only as the installed package in the omp-app service, with sud
 
 test("Update downloads the package, checks it, keeps the way back, and hands the install to a unit outside the service", async () => {
   const hub = github({
-    [`${RELEASE}/SHA256SUMS`]: `${SUM}  omp-app_0.3.1700_amd64.deb\n`,
+    ...signed(`${SUM}  omp-app_0.3.1700_amd64.deb\n`),
     [`${RELEASE}/omp-app_0.3.1700_amd64.deb`]: DEB,
   });
   const machine = computer();
@@ -151,9 +163,38 @@ test("Update downloads the package, checks it, keeps the way back, and hands the
   );
 });
 
+test("a release that its key did not sign is never installed, nor is its package asked for", async () => {
+  const sums = `${SUM}  omp-app_0.3.1700_amd64.deb\n`;
+  const [good, other] = [signed(sums), signed(sums, generateKeyPairSync("ed25519"))];
+  const cases = {
+    "no signature": { [`${RELEASE}/SHA256SUMS`]: sums },
+    "somebody else's": other,
+    "other checksums than were signed": { ...good, [`${RELEASE}/SHA256SUMS`]: `${sums}x` },
+    "a broken one": { ...good, [`${RELEASE}/SHA256SUMS.sig`]: "x" },
+  };
+  for (const [what, files] of Object.entries(cases)) {
+    const hub = github({ ...files, [`${RELEASE}/omp-app_0.3.1700_amd64.deb`]: DEB });
+    const machine = computer();
+    const { updater: one } = await updater({ fetch: hub.fetch, run: machine.run });
+    await one.update("0.3.1700");
+    await Bun.sleep(50);
+    expect({ what, job: (await one.read()).job }).toMatchObject({
+      what,
+      job: { step: "failed", detail: expect.stringContaining("not signed with omp-app's key") },
+    });
+    expect(hub.asked.some((url) => url.endsWith(".deb"))).toBe(false);
+    expect(machine.ran.some((each) => each[0] === "systemd-run")).toBe(false);
+  }
+});
+
+test("the old desktop app trusts the same key", async () => {
+  const update = join(import.meta.dir, "../../../../../apps/desktop/src-tauri/src/update.rs");
+  expect(await readFile(update, "utf8")).toContain(RELEASE_KEY);
+});
+
 test("a package that does not match the release's checksum is never installed", async () => {
   const hub = github({
-    [`${RELEASE}/SHA256SUMS`]: `${"0".repeat(64)}  omp-app_0.3.1700_amd64.deb\n`,
+    ...signed(`${"0".repeat(64)}  omp-app_0.3.1700_amd64.deb\n`),
     [`${RELEASE}/omp-app_0.3.1700_amd64.deb`]: DEB,
   });
   const machine = computer();
@@ -174,8 +215,10 @@ test("the package's bytes are counted as they arrive, for the progress bar", asy
     release = done;
   });
   const half = Math.floor(DEB.length / 2);
+  const sums = signed(`${SUM}  omp-app_0.3.1700_amd64.deb\n`);
   const fetch = async (url: string): Promise<Response> => {
-    if (url.endsWith("/SHA256SUMS")) return new Response(`${SUM}  omp-app_0.3.1700_amd64.deb\n`);
+    const file = sums[url];
+    if (file !== undefined) return new Response(file);
     if (url.endsWith("_amd64.deb")) {
       const body = new ReadableStream<Uint8Array>({
         async start(controller) {
@@ -258,7 +301,7 @@ test("an install the package system's lock held up says which process holds it a
 
 test("two presses at once install once; an update that cannot be installed leaves nothing under way", async () => {
   const hub = github({
-    [`${RELEASE}/SHA256SUMS`]: `${SUM}  omp-app_0.3.1700_amd64.deb\n`,
+    ...signed(`${SUM}  omp-app_0.3.1700_amd64.deb\n`),
     [`${RELEASE}/omp-app_0.3.1700_amd64.deb`]: DEB,
   });
   const machine = computer();
@@ -283,7 +326,7 @@ test("two presses at once install once; an update that cannot be installed leave
 
 test("an install that ends without bringing the server back shows as failed, however long it took, and can be tried again", async () => {
   const hub = github({
-    [`${RELEASE}/SHA256SUMS`]: `${SUM}  omp-app_0.3.1700_amd64.deb\n`,
+    ...signed(`${SUM}  omp-app_0.3.1700_amd64.deb\n`),
     [`${RELEASE}/omp-app_0.3.1700_amd64.deb`]: DEB,
   });
   const machine = computer();

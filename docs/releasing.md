@@ -13,6 +13,7 @@ A release holds:
 | `omp-app-zen_<version>_unsigned.zip`, `omp-app-zen_<version>.xpi` | The Firefox and Zen sidebar; the `.xpi` only when Mozilla signed it ([apps/zen](../apps/zen/README.md)) |
 | `omp-app-vscode_<version>.vsix` | The VS Code panel |
 | `SHA256SUMS` | The SHA-256 of the Linux packages and the extensions, in the format `sha256sum -c` reads |
+| `SHA256SUMS.sig` | Its signature ([below](#the-key-that-signs-a-release)) |
 
 Every package and bundle holds its own chat host, built from the omp release the app pins, so none depends on an omp installed on the computer.
 
@@ -50,6 +51,18 @@ It only ever builds `main` and never starts from a pull request. Only one run go
 Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. `release` creates the GitHub release `v<version>`, titled `omp app <version>`, with the files above attached, tagged on the commit that was built.
 
 **macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come.
+
+### The key that signs a release
+
+`release` signs `SHA256SUMS` with an Ed25519 key, before anything is published. The key is the secret `RELEASE_KEY` of the repository's environment `release`, which only `main` may use. Its public half is in the server (`RELEASE_KEY` in `packages/server/src/ports/A0/app-updates.ts`) and in the desktop app (`apps/desktop/src-tauri/src/update.rs`): neither installs a release this key did not sign, so a package changed on the releases page is refused. Releases from before that have no signature, and go in by hand.
+
+A fork that releases makes a key of its own, puts the second line of the public half in those two files, and keeps a copy of the key: without it no server that runs its releases takes another one by itself.
+
+```bash
+openssl genpkey -algorithm ed25519 -out release-key.pem
+openssl pkey -in release-key.pem -pubout
+gh secret set RELEASE_KEY --env release < release-key.pem   # after making the environment, open to main alone
+```
 
 ### The version scheme
 
@@ -103,7 +116,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
 
 ## How an installed app gets an update
 
-**From inside the app** (Settings → App → omp-app, `packages/server/src/ports/A0/app-updates.ts`): the server looks for the newest release on GitHub. **Update server** downloads the release's `omp-app` package into the app data folder (`updates/`), checks it against the release's `SHA256SUMS`, and runs the install and the restart in a unit of its own outside the service (`systemd-run --user`), since restarting the service ends every process in it. It needs the installed package running as the `omp-app` user service and `sudo` without a password; elsewhere the section gives the reason and the command to run. While omp's own update job has an omp waiting to be switched to, nothing installs. **Go back** installs the release before the one an update brought. In the desktop window, **Update this app** downloads the newer desktop package, checks it and installs it with `pkexec` (your password), then restarts the window and the agent-access program (`apps/desktop/src-tauri/src/update.rs`).
+**From inside the app** (Settings → App → omp-app, `packages/server/src/ports/A0/app-updates.ts`): the server looks for the newest release on GitHub. **Update server** downloads the release's `omp-app` package into the app data folder (`updates/`), checks it against the release's `SHA256SUMS` and those against the release's signature, and runs the install and the restart in a unit of its own outside the service (`systemd-run --user`), since restarting the service ends every process in it. It needs the installed package running as the `omp-app` user service and `sudo` without a password; elsewhere the section gives the reason and the command to run. While omp's own update job has an omp waiting to be switched to, nothing installs. **Go back** installs the release before the one an update brought. In the desktop window, **Update this app** downloads the newer desktop package, checks it and installs it with `pkexec` (your password), then restarts the window and the agent-access program (`apps/desktop/src-tauri/src/update.rs`).
 
 **By hand,** an update is a new release's packages, installed over the old ones (`sudo apt install ./<file>.deb`). What the code does around either:
 

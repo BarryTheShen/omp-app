@@ -1,14 +1,17 @@
 //! Settings → App → omp-app → Update this app: the desktop app installs a newer release of itself. It downloads the
-//! release's package and checksums from omp-app's releases, checks the package, and installs it through `pkexec`, so
-//! Ubuntu asks the person's password: only because they pressed Update, never on its own. Then the computer's agent
-//! (`omp-app-device`, in the same package) restarts, and so does the app. Only a newer release than this one installs,
-//! so a page can never move the app back.
+//! release's package and checksums from omp-app's releases, checks that the release's key signed the checksums and that
+//! the package is the one they name, and installs it through `pkexec`, so Ubuntu asks the person's password: only because
+//! they pressed Update, never on its own. Then the computer's agent (`omp-app-device`, in the same package) restarts, and
+//! so does the app. Only a newer release than this one installs, so a page can never move the app back.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use tauri::{AppHandle, Manager};
 
 const RELEASES: &str = "https://github.com/BarryTheShen/omp-app/releases";
+/// The public half of the key a release's checksums are signed with, the same as the server's (`RELEASE_KEY` in
+/// `packages/server/src/ports/A0/app-updates.ts`, which says more).
+const RELEASE_KEY: &str = "MCowBQYDK2VwAyEAr7iju7YdDspD6Xjic2s4JrEkNEUVsUF58jvv1C4lAYU=";
 
 /// The three numbers of a version (`0.3.1684`); None for anything else.
 fn numbers(version: &str) -> Option<[u64; 3]> {
@@ -66,13 +69,36 @@ fn download(url: &str, to: &Path) -> Result<(), String> {
     .map(|_| ())
 }
 
+/// Whether the other half of `key` signed `sums`, whose signature `SHA256SUMS.sig` beside it is; an error when not.
+fn check_signature(sums: &Path, key: &str) -> Result<(), String> {
+    let public = sums.with_extension("pem");
+    let pem = format!("-----BEGIN PUBLIC KEY-----\n{key}\n-----END PUBLIC KEY-----\n");
+    std::fs::write(&public, pem).map_err(|error| format!("{}: {error}", public.display()))?;
+    run(
+        Command::new("openssl")
+            .args(["pkeyutl", "-verify", "-rawin", "-pubin", "-inkey"])
+            .arg(&public)
+            .arg("-sigfile")
+            .arg(sums.with_extension("sig"))
+            .arg("-in")
+            .arg(sums),
+        "checking who signed the release",
+    )
+    .map(|_| ())
+}
+
 /// Downloads, checks and installs the desktop package of `version` into `folder`.
 fn install(version: &str, folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let name = format!("omp-app-desktop_{version}_amd64.deb");
     let sums = folder.join("SHA256SUMS");
     let deb = folder.join(&name);
-    download(&format!("{RELEASES}/download/v{version}/SHA256SUMS"), &sums)?;
+    let from = format!("{RELEASES}/download/v{version}/SHA256SUMS");
+    download(&from, &sums)?;
+    download(&format!("{from}.sig"), &sums.with_extension("sig"))?;
+    check_signature(&sums, RELEASE_KEY).map_err(|error| {
+        format!("the release {version} is not signed with omp-app's key ({error}): nothing was installed")
+    })?;
     let text = std::fs::read_to_string(&sums).map_err(|error| error.to_string())?;
     let expected =
         sum_for(&text, &name).ok_or(format!("the release lists no checksum for {name}"))?;
@@ -147,6 +173,36 @@ mod tests {
         assert!(!is_newer("0.3.1700; rm -rf ~", "0.3.1684"));
         assert!(!is_newer("0.3", "0.3.1684"));
         assert!(!is_newer("0.3.1700.1", "0.3.1684"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_checksums_the_releases_key_signed_pass() {
+        let folder = std::env::temp_dir().join(format!("omp-app-signed-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let openssl = |args: &[&str]| {
+            run(
+                Command::new("openssl").args(args).current_dir(&folder),
+                "openssl",
+            )
+            .unwrap()
+        };
+        let key = |name: &str| {
+            openssl(&["genpkey", "-algorithm", "ed25519", "-out", name]);
+            let public = openssl(&["pkey", "-in", name, "-pubout"]);
+            public.lines().nth(1).unwrap().to_owned()
+        };
+        let (ours, theirs) = (key("ours.pem"), key("theirs.pem"));
+        let sums = folder.join("SHA256SUMS");
+        std::fs::write(&sums, "12  omp-app-desktop_0.3.1700_amd64.deb\n").unwrap();
+        assert!(check_signature(&sums, &ours).is_err());
+        let sign = "pkeyutl -sign -rawin -inkey ours.pem -in SHA256SUMS -out SHA256SUMS.sig";
+        openssl(&sign.split(' ').collect::<Vec<_>>());
+        check_signature(&sums, &ours).unwrap();
+        assert!(check_signature(&sums, &theirs).is_err());
+        std::fs::write(&sums, "13  omp-app-desktop_0.3.1700_amd64.deb\n").unwrap();
+        assert!(check_signature(&sums, &ours).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

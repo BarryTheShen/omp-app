@@ -40,7 +40,14 @@ Check them before you install. `SHA256SUMS` lists the checksum of both packages;
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Each package you downloaded must print `OK`.
+Each package you downloaded must print `OK`. That shows the download is whole. Whose it is shows the signature beside it, `SHA256SUMS.sig` (releases from December 28, 2026 on), which must print `Signature Verified Successfully`; the app checks it by itself when it updates:
+
+```bash
+gh release download --repo BarryTheShen/omp-app --pattern SHA256SUMS.sig
+printf '%s\n' '-----BEGIN PUBLIC KEY-----' \
+  MCowBQYDK2VwAyEAr7iju7YdDspD6Xjic2s4JrEkNEUVsUF58jvv1C4lAYU= '-----END PUBLIC KEY-----' > omp-app-key.pem
+openssl pkeyutl -verify -rawin -pubin -inkey omp-app-key.pem -sigfile SHA256SUMS.sig -in SHA256SUMS
+```
 
 ## How do I install it?
 
@@ -127,7 +134,7 @@ To give the service environment variables, such as the address for other devices
 
 **From inside the app.** When a newer release is out, a card says so at the corner of the app (at the top on a phone), with **Update** when this server can install it itself and **Later**, which hides it until the page loads again; after Update it shows the download with a progress bar, then the install. In the desktop window the same card offers **Update this app** for the window's own package. Settings → App → omp-app says the same (a dot on the Settings button too) and when the server last looked; **Look for a newer release** looks now. The iPhone app updates the server from Settings → App and shows the same steps, there and under the bar at the top of its other screens, until the server is back.
 
-- **Update server** downloads the release's `omp-app` package, checks it against the release's `SHA256SUMS`, installs it and restarts the server; open pages reload into the new release. It is offered where the server is the installed package running as the `omp-app` user service and `sudo` needs no password; elsewhere the section says why and shows the command to run. After an update, **Go back** installs the release before it.
+- **Update server** downloads the release's `omp-app` package, checks it against the release's signed `SHA256SUMS`, installs it and restarts the server; open pages reload into the new release. It is offered where the server is the installed package running as the `omp-app` user service and `sudo` needs no password; elsewhere the section says why and shows the command to run. After an update, **Go back** installs the release before it.
 - **Update this app**, in the desktop window, installs a newer desktop window the same way, asking your password (Linux only).
 
 **By hand.** Download and check the new packages the same way as the first time, then install them over the old ones:

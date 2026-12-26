@@ -321,6 +321,8 @@ jobs:
     if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Holds the key that signs a release, and is open to `main` alone.
+    environment: release
     permissions:
       contents: write
     steps:
@@ -341,6 +343,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           COMMIT: ${{ needs.build.outputs.commit }}
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
         run: |
           set -euo pipefail
           (cd server && sha256sum -c SHA256SUMS)
@@ -353,8 +356,18 @@ jobs:
             test -f "$each"
           done
           sha256sum -- * >../SHA256SUMS
+          # The server and the desktop app install only what this key signed (RELEASE_KEY in app-updates.ts, whose public
+          # half the signature is held against here: a wrong key must not go out as a release nobody can install).
+          (umask 077 && printf '%s\n' "$RELEASE_KEY" >../key.pem)
+          openssl pkeyutl -sign -rawin -inkey ../key.pem -in ../SHA256SUMS -out ../SHA256SUMS.sig
+          rm ../key.pem
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/packages/server/src/ports/A0/app-updates.ts?ref=$COMMIT" >../updates.ts
+          public=$(sed -n 's/^export const RELEASE_KEY = "\(.*\)";$/\1/p' ../updates.ts)
+          printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$public" >../public.pem
+          openssl pkeyutl -verify -rawin -pubin -inkey ../public.pem -sigfile ../SHA256SUMS.sig -in ../SHA256SUMS
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
-            --title "omp app $VERSION" --notes-file ../notes.md -- * ../SHA256SUMS
+            --title "omp app $VERSION" --notes-file ../notes.md -- * ../SHA256SUMS ../SHA256SUMS.sig
 
   # The window for macOS (.dmg) and Windows (an installer), built on those systems from the released tag, started (it
   # must start its server, whose page then loads; packaging/smoke-desktop.ts) and added to the release with a checksum
