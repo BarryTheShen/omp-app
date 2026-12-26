@@ -133,6 +133,7 @@ import { signedOutHint } from "./signed-out";
 import { cancelSubagent, readSubagentTranscript, SubagentRoster, steerSubagent } from "./subagents";
 import { nameUntitledChat } from "./title";
 import { HostRequests, HostUIContext } from "./ui-context";
+import { Waiting } from "./waiting";
 
 export interface ChatLoopOptions {
   readonly chat: ChatSession;
@@ -270,8 +271,27 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     if (pending) settle.markActive();
     return pending;
   };
-  const results = new PromptResults(session, emit, scheduledTurn);
-  const settle = new SettleWatcher(session, emit, log, scheduledTurn);
+  /** Messages for this chat while it is paused and at rest: they stand with omp's queue until it goes on. */
+  const waiting = new Waiting({
+    paused: () => agentPauseGate.paused,
+    streams: () => session.isStreaming,
+    changed: () => {
+      const { steering, followUp, liveSteered } = session.getQueuedMessages();
+      const images = queuedImages(session);
+      events.forward(
+        waiting.with({
+          type: "queue_update" as const,
+          steering: [...steering],
+          followUp: [...followUp],
+          liveSteered,
+          ...(images === undefined ? {} : { images }),
+        }),
+      );
+    },
+  });
+  const turnToCome = (): boolean => scheduledTurn() || waiting.size > 0;
+  const results = new PromptResults(session, emit, turnToCome);
+  const settle = new SettleWatcher(session, emit, log, turnToCome);
   // omp's `/btw` (`btw.ts`, a port of omp's own): one side question at a time beside the chat, its turns saved in the
   // session's BTW history, where omp's terminal reads them too; its answers and records go out as chat events, and a
   // history that cannot be saved as omp's `notice`.
@@ -427,8 +447,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     // omp's queue report names its messages by text only: the pictures they carry go with it (`QueuedImages`).
     if (event.type === "queue_update") {
       const images = queuedImages(session);
-      events.forward(images === undefined ? event : Object.assign({}, event, { images }));
+      events.forward(
+        waiting.with(images === undefined ? event : Object.assign({}, event, { images })),
+      );
     } else events.forward(event);
+    waiting.observe(event);
     // Before the prompt results and the settle report, so a continuation decided at this `agent_end` counts as pending.
     goal.observe(event);
     results.observe(event);
@@ -441,9 +464,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       void session.sessionManager.ensureOnDisk().catch(() => undefined);
   });
   // A pause, whoever engaged it, reaches every viewer. The gate is the process's, and this process serves one chat.
-  const stopPauseEvents = agentPauseGate.onChange(() =>
-    emit({ type: "pause_changed", pausedAt: agentPauseGate.pausedAt ?? null }),
-  );
+  const stopPauseEvents = agentPauseGate.onChange(() => {
+    emit({ type: "pause_changed", pausedAt: agentPauseGate.pausedAt ?? null });
+    if (!agentPauseGate.paused && waiting.size > 0) track(gate.enqueue(() => waiting.goOn()));
+  });
   // Every name omp gives the chat (from its first message, a replan's refresh, an old chat named below, a /rename)
   // reaches the chat list as it is given (#2798): the list read it from the chat's file only when something else changed.
   const stopTitleEvents = session.sessionManager.onSessionNameChanged(() =>
@@ -550,11 +574,18 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     get_state: async () => {
       // A goal exit the last turn started restores the tools first.
       await goal.settled();
-      return readState(session);
+      const state = readState(session);
+      if (waiting.size === 0) return state;
+      return {
+        ...state,
+        queuedMessages: waiting.with(state.queuedMessages),
+        queuedMessageCount: state.queuedMessageCount + waiting.size,
+        isSettled: false,
+      };
     },
     set_event_options: async (params) => events.setOptions(params),
     remove_queued_message: async ({ message, queue }) => {
-      const taken = session.takeQueuedMessage(message, queue);
+      const taken = waiting.take(message, queue) ?? session.takeQueuedMessage(message, queue);
       return taken ? { removed: true, ...queuedMessage(taken) } : { removed: false };
     },
     promote_queued_message: async ({ message }) => ({
@@ -563,11 +594,12 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     abort_and_restore_queue: async () => {
       // As omp's Escape: the queue is taken back before the abort, so neither the stopped run nor the abort's own drain
       // of the queue can send it (`rpc-mode.ts:1963-1972`).
+      const waited = waiting.clear();
       const restored = session.clearQueue({ forInterrupt: true });
       await interrupt();
       return {
-        steering: restored.steering.map(queuedMessage),
-        followUp: restored.followUp.map(queuedMessage),
+        steering: [...waited.steering, ...restored.steering].map(queuedMessage),
+        followUp: [...waited.followUp, ...restored.followUp].map(queuedMessage),
       };
     },
     local_folder: async () => localFolder(session),
@@ -1188,6 +1220,46 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       throw new Error(hint);
     });
 
+  /** Starts a message's turn, or lets it wait in a chat that is paused and at rest (`waiting.ts`). */
+  const startOrWait = async (
+    ticket: PromptTicket,
+    message: QueuedMessage,
+    asked: PromptParams["streamingBehavior"],
+    run: (
+      onPromptAdmitted: () => void,
+      behavior: PromptParams["streamingBehavior"],
+    ) => Promise<boolean>,
+  ): Promise<PromptOutcome> => {
+    if (!agentPauseGate.paused || session.isStreaming) {
+      const start = await startPrompt({
+        ticket,
+        results,
+        tracker,
+        run: (onPromptAdmitted) => run(onPromptAdmitted, asked),
+      });
+      return start.admitted ? { kind: "admitted" } : { kind: "failed", error: start.error };
+    }
+    waiting.add({
+      ...queuedMessage(message),
+      queue: asked === "followUp" ? "followUp" : "steering",
+      start: async () => {
+        // A result goes by the runs since its prompt was taken, which is now.
+        results.discard(ticket);
+        const now = results.begin(ticket.requestId);
+        const start = await startPrompt({
+          ticket: now,
+          results,
+          tracker,
+          run: (onPromptAdmitted) => run(onPromptAdmitted, asked ?? "steer"),
+        });
+        if (!start.admitted) results.fail(now, start.error.message);
+        return start.admitted;
+      },
+      taken: () => results.settle(ticket),
+    });
+    return { kind: "admitted" };
+  };
+
   const admitPrompt = async (
     params: PromptParams,
     ticket: PromptTicket,
@@ -1203,31 +1275,26 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       // Reading the skill file can fail (a removed SKILL.md): that is the prompt's failure, before admission.
       const built = await buildSkillPromptMessage(skill.skill, skill, "user");
       if (!isCurrent()) return { kind: "cancelled" };
-      const start = await startPrompt({
-        ticket,
-        results,
-        tracker,
-        run: (onPromptAdmitted) =>
-          withModelHint(
-            session.promptCustomMessage(
-              {
-                customType: SKILL_PROMPT_MESSAGE_TYPE,
-                content: images?.length
-                  ? [{ type: "text", text: built.message }, ...images]
-                  : built.message,
-                display: true,
-                details: built.details,
-                attribution: "user",
-              },
-              {
-                streamingBehavior: params.streamingBehavior ?? "steer",
-                queueChipText: text,
-                onPromptAdmitted,
-              },
-            ),
+      return startOrWait(ticket, message, params.streamingBehavior, (onPromptAdmitted, behavior) =>
+        withModelHint(
+          session.promptCustomMessage(
+            {
+              customType: SKILL_PROMPT_MESSAGE_TYPE,
+              content: images?.length
+                ? [{ type: "text", text: built.message }, ...images]
+                : built.message,
+              display: true,
+              details: built.details,
+              attribution: "user",
+            },
+            {
+              streamingBehavior: behavior ?? "steer",
+              queueChipText: text,
+              onPromptAdmitted,
+            },
           ),
-      });
-      return start.admitted ? { kind: "admitted" } : { kind: "failed", error: start.error };
+        ),
+      );
     }
 
     // omp's `/pause` has only the terminal's pause screen, so omp's text paths would hand it to the model as a message.
@@ -1267,20 +1334,15 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       }
       text = builtin.prompt;
     }
-    const start = await startPrompt({
-      ticket,
-      results,
-      tracker,
-      run: (onPromptAdmitted) =>
-        withModelHint(
-          session.prompt(text, {
-            images,
-            ...(params.streamingBehavior ? { streamingBehavior: params.streamingBehavior } : {}),
-            onPromptAdmitted,
-          }),
-        ),
-    });
-    return start.admitted ? { kind: "admitted" } : { kind: "failed", error: start.error };
+    return startOrWait(ticket, message, params.streamingBehavior, (onPromptAdmitted, behavior) =>
+      withModelHint(
+        session.prompt(text, {
+          images,
+          ...(behavior ? { streamingBehavior: behavior } : {}),
+          onPromptAdmitted,
+        }),
+      ),
+    );
   };
 
   const answer = async (id: string, run: () => Promise<unknown>): Promise<void> => {

@@ -19,6 +19,39 @@ realTest.describe("pausing a chat", () => {
   }
 
   const paused = (page: Page) => page.locator('[data-tour="paused"]');
+  const waiting = (page: Page) => page.getByRole("list", { name: "Queued messages" });
+
+  realTest(
+    "a message sent to a paused chat stands above the box after a reload too, and Edit takes it back",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      const pongs = page
+        .getByRole("region", { name: "Transcript" })
+        .getByText("pong", { exact: true });
+      await box.fill("say hello");
+      await box.press("Enter");
+      await expect(pongs).toHaveCount(1, { timeout: 60_000 });
+      await palette(page, "Pause this chat");
+      await expect(paused(page)).toBeVisible({ timeout: 30_000 });
+
+      await box.fill("say hello again");
+      await box.press("Enter");
+      const row = waiting(page).getByText("say hello again", { exact: true });
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      await page.reload();
+      await expect(row).toBeVisible({ timeout: 60_000 });
+      await waiting(page).getByRole("button", { name: "Edit queued message" }).click();
+      await expect(waiting(page)).toHaveCount(0);
+      await expect(box).toHaveValue("say hello again");
+
+      await paused(page).getByRole("button", { name: "Resume" }).click();
+      await expect(paused(page)).toHaveCount(0);
+      await page.waitForTimeout(2_000);
+      await expect(pongs).toHaveCount(1);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 
   async function palette(page: Page, command: string): Promise<void> {
     await page.keyboard.press("Control+k");
@@ -43,10 +76,12 @@ realTest.describe("pausing a chat", () => {
       await expect(paused(page).getByRole("button", { name: "Resume" })).toBeVisible();
       await expect(box).toHaveValue("");
 
-      // Sent while paused, the message waits (omp shows it when the chat goes on), and the model is not asked.
+      // Sent while paused, the message waits with the queue, and the model is not asked.
       await box.fill("say hello");
       await box.press("Enter");
-      await expect(paused(page)).toContainText("1 message waits", { timeout: 30_000 });
+      await expect(waiting(page).getByText("say hello", { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
       await expect(box).toHaveValue("");
       const transcript = page.getByRole("region", { name: "Transcript" });
       await page.waitForTimeout(2_000);

@@ -383,6 +383,25 @@ describe("sending a chat's messages", () => {
     await sent;
   });
 
+  test("in a paused chat it waits with the queue from Send on, and the pause counts none that stands there", async () => {
+    const { sender, store, last, shown } = chatOf();
+    const paused = (steering: readonly string[]) =>
+      store.setState(
+        { queuedMessages: { steering, followUp: [], liveSteered: 0 }, pausedAt: 1 } as never,
+        store.activityMark,
+      );
+    paused([]);
+    const sent = sender.send("hello", "auto", []);
+    await settle();
+    expect(store.getSnapshot().going.map(({ text }) => text)).toEqual(["hello"]);
+    expect(shown()).toEqual([]);
+    paused(["hello"]);
+    last().answer();
+    await sent;
+    const { going, queue, held } = store.getSnapshot();
+    expect([going, queue.steering, held]).toEqual([[], ["hello"], []]);
+  });
+
   test("a chat found paused holds it; a command shows only once a reply follows it", async () => {
     const { sender, store, last, shown } = chatOf();
     const sent = sender.send("hello", "auto", []);

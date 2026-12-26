@@ -380,8 +380,18 @@ export class MessageSender {
     // box's paused row), and a `/` command shows only once omp says a reply follows.
     const early = store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
     if (early) store.sendStarted(dressed.text, images, { at });
+    // In a paused chat it waits with the queue, which shows it from Send on.
+    const waits = store.getSnapshot().pausedAt !== null && !text.trimStart().startsWith("/");
+    if (waits)
+      store.addGoing({
+        sendId,
+        text: dressed.text,
+        images,
+        queue: mode === "followUp" ? "followUp" : "steering",
+      });
     const takeBack = (): void => {
       if (early) store.takeBackSent();
+      if (waits) store.goingAnswered(sendId, true);
     };
     // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in the
     // chat (omp starts later turns at once).
@@ -410,6 +420,7 @@ export class MessageSender {
       store.markWorking();
       return join();
     }
+    if (waits) store.goingAnswered(sendId);
     if (early) {
       store.sentTaken();
       if (!answer.resultFollows) takeBack();

@@ -62,6 +62,84 @@ describe("pausing a chat on the chat host", () => {
     );
 
     programTest(
+      `${program.name}: paused at rest, its messages stand in the queue, one is taken back, and the rest go in order`,
+      async () => {
+        const chat = await chats.start(command);
+        await chat.client.hello;
+        await chat.client.request("pause", {});
+        for (const text of ["count_reply one", "not this", "say hello"])
+          expect(await chat.client.request("prompt", { text })).toEqual({ resultFollows: true });
+        await chat.next((event) => event.type === "queue_update" && event.steering.length === 3);
+        const waits = await chat.client.request("get_state", {});
+        expect(waits.queuedMessages.steering).toEqual(["count_reply one", "not this", "say hello"]);
+        expect([waits.isStreaming, waits.isSettled]).toEqual([false, false]);
+
+        const taken = { message: "not this", queue: "steering" } as const;
+        expect(await chat.client.request("remove_queued_message", taken)).toEqual({
+          removed: true,
+          text: "not this",
+        });
+        expect(await chat.client.request("remove_queued_message", taken)).toEqual({
+          removed: false,
+        });
+        await chat.next(
+          (event) =>
+            event.type === "prompt_result" && event.status === "aborted" && !event.sessionSettled,
+        );
+
+        await chat.client.request("resume", {});
+        await chat.next((event) => event.type === "session_settled");
+        const said = chat.events.flatMap(({ event }) =>
+          event.type === "message_end" && event.message.role === "user"
+            ? [JSON.stringify(event.message.content)]
+            : [],
+        );
+        expect(said).toHaveLength(2);
+        expect(said[0]).toContain("count_reply one");
+        expect(said[1]).toContain("say hello");
+        const after = await chat.client.request("get_state", {});
+        expect(after.queuedMessages.steering).toEqual([]);
+        expect(after.isSettled).toBe(true);
+      },
+      90_000,
+    );
+
+    programTest(
+      `${program.name}: Stop gives back what waits in a paused chat, pictures too, and nothing of it is sent later`,
+      async () => {
+        const chat = await chats.start(command);
+        await chat.client.hello;
+        await chat.client.request("pause", {});
+        const picture = {
+          type: "image",
+          mimeType: "image/png",
+          data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        } as const;
+        await chat.client.request("prompt", { text: "look at this", images: [picture] });
+        await chat.client.request("prompt", {
+          text: "and then this",
+          streamingBehavior: "followUp",
+        });
+        const { queuedMessages } = await chat.client.request("get_state", {});
+        expect(queuedMessages).toMatchObject({
+          steering: ["look at this"],
+          followUp: ["and then this"],
+        });
+        expect(queuedMessages.images?.steering[0]).toHaveLength(1);
+        const back = await chat.client.request("abort_and_restore_queue", {});
+        expect(back.steering.map(({ text, images }) => [text, images?.length])).toEqual([
+          ["look at this", 1],
+        ]);
+        expect(back.followUp).toEqual([{ text: "and then this" }]);
+        await chat.next((event) => event.type === "prompt_result" && event.sessionSettled);
+        await chat.client.request("resume", {});
+        await Bun.sleep(HELD_MS);
+        expect(chat.events.some(({ event }) => event.type === "agent_start")).toBe(false);
+      },
+      60_000,
+    );
+
+    programTest(
       `${program.name}: a typed /pause pauses without reaching the model, and the command list names it`,
       async () => {
         const chat = await chats.start(command);
