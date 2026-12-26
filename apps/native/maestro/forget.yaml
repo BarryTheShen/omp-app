@@ -1,0 +1,16 @@
+# Forget server, from the drawer (sim-check.ts, right after `pair`, which ends in the drawer): the app asks, ends the
+# pairing on the server too, so it says nothing of a server it could not reach, and is back at pairing.
+appId: app.ompapp.native
+---
+- tapOn: "Forget server"
+- extendedWaitUntil:
+    visible: "Forget this server.*"
+    timeout: 10000
+- tapOn:
+    text: "Forget"
+    below: "Forget this server.*"
+- extendedWaitUntil:
+    visible: "Server address"
+    timeout: 15000
+- assertNotVisible: ".*could not be reached.*"
+- takeScreenshot: forgotten

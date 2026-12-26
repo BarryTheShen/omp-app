@@ -644,12 +644,28 @@ async function threadThatAsks(
   return id;
 }
 
+/** The app's own documents on the simulator. */
+function documents(): string {
+  const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "data"];
+  return join(spawnSync("xcrun", app, { encoding: "utf8" }).stdout.trim(), "Documents");
+}
+
 /** Where the app keeps each chat as it was read last (`readingPlaces.ts`), written as it is left; the newest last. */
 function placesRead(): [string, { key: string; into: number }][] {
-  const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "data"];
-  const data = spawnSync("xcrun", app, { encoding: "utf8" }).stdout.trim();
-  return JSON.parse(readFileSync(join(data, "Documents/reading-places.json"), "utf8"));
+  return JSON.parse(readFileSync(join(documents(), "reading-places.json"), "utf8"));
 }
+
+/** Waits until none of `gone` is in the app's documents (`leaving.ts`), and says what is still there. */
+async function cleared(gone: readonly string[]): Promise<string> {
+  for (const until = Date.now() + 20_000; ; await sleep(500)) {
+    const names = readdirSync(documents()).sort();
+    const left = names.filter((name) => gone.includes(name));
+    if (left.length === 0) return `kept: ${names.join(", ")}`;
+    if (Date.now() > until) throw new Error(`still on the phone: ${left.join(", ")}`);
+  }
+}
+/** What is of a server's chats, whoever ended the pairing. */
+const OF_CHATS = ["chat-cache", "thread-cache", "last-seen", "last-chat.json", "status-cache.json"];
 
 /** What the app told by itself of things that moved. */
 function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
@@ -1819,8 +1835,20 @@ await step("goes back to pairing when the server removes this iPhone", async () 
   const list = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };
   const device = list.devices.find((each) => each.kind === "iphone-app");
   if (device === undefined) throw new Error("no iPhone device to remove");
+  const before = readdirSync(documents());
+  if (!before.includes("chat-cache")) throw new Error(`no chats kept: ${before.join(", ")}`);
   await own("/pair/remove", { deviceId: device.id });
-  return flow("removed");
+  return `${flow("removed")}${await cleared(OF_CHATS)}`;
+});
+
+await step("Forget takes the chats off the phone and ends its key on the server", async () => {
+  const hung = await pairWith(ready.url);
+  const told = flow("forget");
+  const { devices } = (await own("/pair/devices")) as { devices: { kind: string }[] };
+  if (devices.some((each) => each.kind === "iphone-app"))
+    throw new Error("the server still lists the iPhone");
+  const waiting = ["drafts", "draft-attachments", "voice-recordings", "left-server.json"];
+  return `${hung}${told}${await cleared([...OF_CHATS, ...waiting])}`;
 });
 
 // ---- The iPad: columns, and chats side by side (SIM_PART=ipad, screenshots ipad-*) -------------------------------
