@@ -1,0 +1,32 @@
+# What stands above the box of a paused chat with a to-do list and a message that waits (sim-check.ts made it): the pause
+# and the list side by side, the message under them. A tap on the pause says why, and Resume there lets the chat go on.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "rows above the box, .*"
+    timeout: 20000
+- tapOn: "rows above the box, .*"
+- extendedWaitUntil:
+    visible: "Paused"
+    timeout: 20000
+- assertVisible: "Todos: 0 of 3 done, now: Read the log of the night"
+- assertVisible: "Edit queued message: And then say what you found"
+- waitForAnimationToEnd
+- takeScreenshot: f7-above
+- tapOn: "Paused"
+- extendedWaitUntil:
+    visible: "Every agent holds at its next step\\."
+    timeout: 10000
+- takeScreenshot: f7-above-why
+- tapOn: "Resume"
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 20000
+- assertNotVisible: "Every agent holds at its next step\\."
+- takeScreenshot: f7-above-on

@@ -29,9 +29,13 @@ export function holdLimitWords(percent: number | null, hold: UsagePauseHold): st
   }
 }
 
+/** The time a held chat is expected to go on, "14:01"; null with no end known. */
+export const heldUntil = ({ until }: UsagePauseHold): string | null =>
+  until === null ? null : clock.format(new Date(until));
+
 /** When a held chat goes on: at the hold's expected end, or once a reading says so (no end known). */
 export function holdResumeWords(percent: number | null, hold: UsagePauseHold): string {
-  if (hold.until !== null) return `resumes at ${clock.format(new Date(hold.until))}`;
+  if (hold.until !== null) return `resumes at ${heldUntil(hold)}`;
   if (budgetHold(hold)) return "resumes when the window resets";
   return markHold(percent, hold)
     ? `resumes once its usage is under ${percent}% again`
