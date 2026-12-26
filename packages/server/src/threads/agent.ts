@@ -654,6 +654,8 @@ export async function answerThreadCall(
           ].join("\n"),
         );
         const told = opened !== undefined && store.taken(opened)?.told === true;
+        // On the disk before anybody hears of it: a server that ended now would leave it in one Workbench only.
+        if (!told) await shared?.share(summary.id, chat.threadId);
         const reached = await (told ? Promise.resolve() : relay.tell(other, notice)).then(
           () => null,
           (error: unknown) => (error instanceof Error ? error.message : String(error)),

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentId, AppFailure, FolderPath, ThreadId, WorkThreadId } from "@omp-app/contracts";
 import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
@@ -467,8 +467,12 @@ describe("a thread one chat's agent opens for another", () => {
       [OTHER, "thread_state", { id: "thread1", state: "closed" }],
     ] as const;
     const first = await relayed();
-    for (const [at, [chat, tool, params]] of calls.entries())
+    for (const [at, [chat, tool, params]] of calls.entries()) {
       await first.call(chat, tool, params, "main", `41:host-${at}`);
+      // Both chats' on the disk as soon as it is opened, so also for a server that starts now.
+      const kept = JSON.parse(await readFile(join(first.store.folder, "shared.json"), "utf8"));
+      expect(kept.thread1?.with).toEqual([OWNER.threadId]);
+    }
     const shown = (store: WorkThreadStore) =>
       store.list().map(({ id }) => store.read(id)?.entries.map((entry) => [entry.id, entry.type]));
     const before = shown(first.store);

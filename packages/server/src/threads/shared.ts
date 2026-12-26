@@ -145,11 +145,17 @@ export class SharedThreads {
     );
   }
 
-  /** Shares a thread with one more chat; false when it was shared with it already, or is that chat's own. */
+  /**
+   * Shares a thread with one more chat, and has it on the disk; false when it was shared with it already, or is that
+   * chat's own.
+   */
   async share(id: WorkThreadId, chat: ThreadId): Promise<boolean> {
     const summary = this.#store.read(id)?.summary;
     if (summary === undefined) throw new WorkThreadRefused(`There is no thread ${id}.`);
-    if (this.chatsOf(summary).includes(chat)) return false;
+    if (this.chatsOf(summary).includes(chat)) {
+      await this.#writing.catch(() => undefined);
+      return false;
+    }
     const share = this.#shares.get(id) ?? { with: [], steps: {} };
     if (share.with.length >= WORK_THREAD_SHARES_MAX)
       throw new WorkThreadRefused(
