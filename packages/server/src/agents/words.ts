@@ -81,9 +81,18 @@ export const notesText = (notes: readonly AgentNote[]): string =>
     })
     .join("\n");
 
+/** What an entry adds to a job whose chat has not started, with whose it is: the person's words, or another chat's. */
+export function addedTo(entry: WorkThreadEntry): string[] {
+  if (isPersonsMessage(entry)) return [`The user added in the thread:\n\n${entry.text}`];
+  if (entry.type !== "update" || entry.by.kind !== "chat") return [];
+  const { title } = entry.by;
+  const chat = title === null ? "Another chat" : `The chat "${title}"`;
+  return [`${chat} added in the thread:\n\n${entry.text}`];
+}
+
 /**
- * The first words of a job's chat: the job, what the person added in its thread since, what earlier jobs left, and where
- * its words go.
+ * The first words of a job's chat: the job, what was added in its thread since (`addedTo`), what earlier jobs left, and
+ * where its words go.
  */
 export function jobWords(
   agent: Agent,
@@ -95,7 +104,7 @@ export function jobWords(
   return [
     `A job for you, ${agent.name}, from ${giver(job.why)}: "${job.title}". Its Workbench thread is ${thread}.`,
     ...(job.text === "" ? [] : ["", job.text]),
-    ...added.flatMap((text) => ["", "The user added in the thread:", "", text]),
+    ...added.flatMap((said) => ["", said]),
     ...(notes.length === 0
       ? []
       : [

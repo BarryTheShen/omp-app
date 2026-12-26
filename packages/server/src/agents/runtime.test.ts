@@ -405,6 +405,29 @@ describe("an agent at work", () => {
     );
   });
 
+  test("what the chat that gave a job adds before the job's chat is there goes to that chat", async () => {
+    const { ask, agents, until, begun, threads, started, told, next } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    const by = { kind: "chat", threadId: ThreadId.parse("main"), title: "omp-app" } as const;
+    next.outcome = { outcome: "held" };
+    const given = { title: "Check the docs", kind: "task", text: "Read them all.", by } as const;
+    const job = await agents.hand("scout", { ...given, from: 'the chat "omp-app"' });
+    await until((all) => all[0]?.problem != null);
+    const add = async (text: string) =>
+      void (await threads.post(job.thread as WorkThreadId, { type: "update", text }, by));
+    await add("Leave out the old ones.");
+    delete next.outcome;
+    next.meanwhile = () => add("And the drafts.");
+    await agents.jobs.tick();
+    await begun();
+    expect(started[0]?.text).toContain(
+      'The chat "omp-app" added in the thread:\n\nLeave out the old ones.',
+    );
+    expect(told.map(([chat]) => chat)).toEqual([ThreadId.parse("chat-1")]);
+    expect(told[0]?.[1]).toContain("And the drafts.");
+  });
+
   test("a chat found started for its job after the server ended is the job's; no second one starts", async () => {
     const before = await rig();
     await before.ask("save", { agent: scout, revision: null });

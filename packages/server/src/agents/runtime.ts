@@ -36,7 +36,15 @@ import { answerNotesCall, refusal } from "./notes";
 import { AgentRefused } from "./refused";
 import { type Disk, DiskRoom } from "./room";
 import type { AgentStore } from "./store";
-import { isPersonsMessage, JOB_NOTICE_SOURCE, jobWords, quoted, timeIn, titleOf } from "./words";
+import {
+  addedTo,
+  isPersonsMessage,
+  JOB_NOTICE_SOURCE,
+  jobWords,
+  quoted,
+  timeIn,
+  titleOf,
+} from "./words";
 
 const PERSON: WorkThreadAuthor = { kind: "person" };
 const APP: WorkThreadAuthor = { kind: "app" };
@@ -176,7 +184,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     if (before === null) throw new Error("Its thread is gone.");
     // The server ended between the chat's start and its note here: the thread names the chat already.
     if (before.summary.owner !== null) return before.summary.owner;
-    const added = before.entries.filter(isPersonsMessage).map(({ text }) => text);
+    const added = before.entries.flatMap(addedTo);
     const words = jobWords(agent, job, thread, added, await store.notesOf(agent.id).lines());
     const source = job.why.kind === "person" ? "thread" : JOB_NOTICE_SOURCE;
     const delivery = await chats.start(
@@ -194,12 +202,19 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       );
     const chat = delivery.threadId;
     await threads.post(thread, { type: "owner", owner: chat }, APP);
-    // What the person wrote there while the chat started, up to the last of it: nobody else passes it on until it has.
+    // What was written there while the chat started, up to the last of it: nobody else passes the person's words on until
+    // it has, nor another chat's from before the thread was this one's.
+    let its = false;
     for (let at = before.entries.length; ; at += 1) {
       const { summary, entries } = threads.read(thread) ?? before;
       const entry = entries[at];
       if (entry === undefined) break;
-      if (!isPersonsMessage(entry)) continue;
+      its ||= entry.type === "owner";
+      if (!isPersonsMessage(entry)) {
+        for (const said of its ? [] : addedTo(entry))
+          await chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, `In thread ${thread}. ${said}`));
+        continue;
+      }
       const pictures = await Promise.all(
         (entry.images ?? []).map(({ name }) =>
           store.pictureFor(agent.id, threads.imagePath(thread, name)),
