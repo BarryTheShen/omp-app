@@ -43,8 +43,13 @@ const Asked = z.object({ since: z.string(), mark: z.string().nullable() });
 export const KeptIssues = z.object({
   repos: z.record(
     z.string(),
-    /** `last`: the newest comment that was looked at. */
-    z.object({ issues: Asked, comments: Asked, last: z.int().nonnegative() }),
+    /** `last`: the newest comment of the lists read to their end; `taken`: those looked at of one that is not yet. */
+    z.object({
+      issues: Asked,
+      comments: Asked,
+      last: z.int().nonnegative(),
+      taken: z.array(z.int()).default([]),
+    }),
   ),
   /** Since when each wake counts (`<agent>/<wake>`): what was there before it gives no job. */
   wakes: z.record(z.string(), z.number()),
@@ -200,7 +205,7 @@ export class IssueWatch {
     if (this.#kept.repos[repo] === undefined) {
       const since = new Date(this.#deps.now()).toISOString();
       const asked = { since, mark: null };
-      this.#keep(repo, { issues: asked, comments: asked, last: 0 });
+      this.#keep(repo, { issues: asked, comments: asked, last: 0, taken: [] });
     }
     const its = ({ wake, key }: Wanted, by: number | undefined, at: string): boolean =>
       by !== undefined &&
@@ -224,16 +229,20 @@ export class IssueWatch {
       `repos/${repo}/issues/comments?`,
       Comment,
       async (comment) => {
-        // Changed since: it was handed on as it was written.
-        if (comment.id <= (this.#kept.repos[repo]?.last ?? 0)) return;
+        // Changed since: it was handed on as it was written. (They come by when they changed: an older one may still
+        // follow a newer one that was not known before either.)
+        const { last = 0, taken = [] } = this.#kept.repos[repo] ?? {};
+        if (comment.id <= last || taken.includes(comment.id)) return;
         const on = Number(comment.issue_url.split("/").at(-1));
         if (comment.body?.includes(NOT_THE_PERSONS) !== true)
           for (const want of wanted)
             if (its(want, comment.user?.id, comment.created_at))
               await this.#deps.commented(want.agent, want.wake, comment, on);
-        this.#keep(repo, { last: comment.id });
+        this.#keep(repo, { taken: [...taken, comment.id] });
       },
     );
+    const { last = 0, taken = [] } = this.#kept.repos[repo] ?? {};
+    if (taken.length > 0) this.#keep(repo, { last: Math.max(last, ...taken), taken: [] });
   }
 
   /** Hands on each row of a list that changed since it was last asked for, the oldest change first. */

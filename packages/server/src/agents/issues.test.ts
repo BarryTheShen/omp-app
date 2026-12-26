@@ -90,6 +90,7 @@ function watchOf(
   github: Github,
   agents: Agent[],
   kept: { value: KeptIssues | null } = { value: null },
+  taking: (body: string) => Promise<void> = async () => undefined,
 ) {
   const clock = { now: START };
   const opened: string[] = [];
@@ -104,8 +105,10 @@ function watchOf(
       kept.value = JSON.parse(JSON.stringify(now));
     },
     opened: async (one, _wake, issue) => void opened.push(`${one.id} #${issue.number}`),
-    commented: async (one, _wake, comment, on) =>
-      void commented.push(`${one.id} #${on}: ${comment.body}`),
+    commented: async (one, _wake, comment, on) => {
+      await taking(comment.body ?? "");
+      commented.push(`${one.id} #${on}: ${comment.body}`);
+    },
     changed: (id) => void changed.push(id),
   });
   return { clock, opened, commented, changed, watch, kept };
@@ -197,6 +200,27 @@ describe("the issues that wake an agent", () => {
     await again.watch.start();
     expect(again.commented).toEqual(["scout #1: Now it is gone."]);
     again.watch.close();
+  });
+
+  test("a comment edited after a newer one was written still comes, each of them once", async () => {
+    const github = new Github();
+    let fails = true;
+    const { watch, commented } = watchOf(github, [agent()], undefined, async (body) => {
+      if (body !== "First." || !fails) return;
+      fails = false;
+      throw new Error("the disk is full");
+    });
+    await watch.start();
+    const first = github.write(10, "kim", 1, "First.");
+    github.write(11, "kim", 2, "Second.");
+    Object.assign(first, { updated_at: github.at(3) });
+    // The first of them cannot be handed on at once: the second is not handed on again for it.
+    await watch.look();
+    expect(commented).toEqual(["scout #1: Second."]);
+    await watch.look();
+    await watch.look();
+    expect(commented).toEqual(["scout #1: Second.", "scout #1: First."]);
+    watch.close();
   });
 
   test("turned off and on again it begins anew; another account with the name later is not that person", async () => {
