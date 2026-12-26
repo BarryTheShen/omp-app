@@ -15,6 +15,7 @@ import {
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import { useOpenQuestions } from "../../dashboard/openQuestions";
 import { follow } from "../../follow";
+import { useQuestionClocks } from "./questionClocks";
 import { sortsQuestions, typeOf, useQuestionTypes } from "./questionTypes";
 import { isAway, itemsOf, type RoundItem, threadKey, type WaitingItems } from "./round";
 import { isOf } from "./shares";
@@ -218,6 +219,7 @@ export function useWaitingItems(client: AppClient, current = false): WaitingItem
   );
   const { chats, problem } = useOpenQuestions(client, current);
   const types = useQuestionTypes(client);
+  const clockOf = useQuestionClocks(client);
   // Without the types every question would be one to answer for a moment.
   const sorting = types === null && sortsQuestions(client);
   // An answered question may lose its type a moment before it leaves the list: it stays what it was.
@@ -233,6 +235,6 @@ export function useWaitingItems(client: AppClient, current = false): WaitingItem
       // One just asked has none yet.
       return now ?? last.current.get(key) ?? "decide";
     };
-    return itemsOf(chats ?? [], waiting, typed, Date.now());
-  }, [waiting, types, sorting, chats, problem]);
+    return itemsOf(chats ?? [], waiting, typed, Date.now(), clockOf);
+  }, [waiting, types, clockOf, sorting, chats, problem]);
 }
