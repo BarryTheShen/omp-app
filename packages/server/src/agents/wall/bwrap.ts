@@ -119,23 +119,27 @@ export function readingWallArguments({
 }
 
 /**
- * A wall for a program of the server's own over what an agent wrote: it sees `folder`, for changing, with `over` in it
- * for reading (from, to), and reaches no network and nothing of the person's.
+ * The program sees `folder`, for changing, `files` of the server's for reading, and nothing of the person's. Neither
+ * `files` nor `links` stand in `folder`: the way there could be a link of the agent's, which bwrap follows out of the wall
+ * it still builds.
  */
 export function quietWallArguments({
   folder,
-  over,
+  files,
+  links,
   env,
   home,
 }: {
   readonly folder: string;
-  readonly over: readonly (readonly [from: string, to: string])[];
+  readonly files: readonly (readonly [from: string, to: string])[];
+  readonly links: readonly (readonly [to: string, at: string])[];
   readonly env: Readonly<Record<string, string>>;
   readonly home: string;
 }): readonly string[] {
   return quietWall(env, home, [
     ...["--bind", folder, folder],
-    ...over.flatMap(([from, to]) => ["--ro-bind", from, to]),
+    ...files.flatMap(([from, to]) => ["--ro-bind", from, to]),
+    ...links.flatMap(([to, at]) => ["--symlink", to, at]),
   ]);
 }
 
