@@ -607,8 +607,14 @@ export class Desktop {
             line,
           ),
         )
-        // The test machine's own: its graphics card has no video decoder, and its desktop no place for icons.
-        .filter((line) => !/^omp\.probe|VDPAU|No native (?:SystemTrayIcon|Menu) impl/.test(line))
+        // The test machine's own: its graphics card has no video decoder, its desktop no place for icons, and a widget's
+        // Chromium finds neither a system bus nor a graphics card there.
+        .filter(
+          (line) =>
+            !/^omp\.probe|VDPAU|No native (?:SystemTrayIcon|Menu) impl|3rdparty\/chromium\//.test(
+              line,
+            ),
+        )
     );
   }
 

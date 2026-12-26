@@ -1675,7 +1675,7 @@ Item {
                         Layout.bottomMargin: index < dashboard.shares.providers.length - 1 ? 10 : 0
                         Label {
                             textFormat: Text.StyledText
-                            text: providerRow.modelData.providerId + " · <font color=\"" + Theme.t2 + "\">" + Math.round(providerRow.modelData.used) + "% used</font>"
+                            text: Md.escapeHtml(providerRow.modelData.providerId) + " · <font color=\"" + Theme.t2 + "\">" + Math.round(providerRow.modelData.used) + "% used</font>"
                             color: Theme.t1; font.pixelSize: Theme.body
                         }
                         Canvas {

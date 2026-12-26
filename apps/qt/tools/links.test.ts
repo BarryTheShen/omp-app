@@ -2,7 +2,16 @@
 import { describe, expect, test } from "bun:test";
 import { filesOf } from "../../ui/src/links/fileLinks";
 import * as web from "../../ui/src/vendor/collab-web/components/transcript/fileHref";
-import { filesIn, headingIndex, headingSlug, isFileHref, linkedFiles, linkKind, resolveFileLink } from "../qml/links.mjs";
+import {
+	filesIn,
+	headingIndex,
+	headingSlug,
+	isFileHref,
+	linkedFiles,
+	linkKind,
+	outside,
+	resolveFileLink,
+} from "../qml/links.mjs";
 
 const folder = "/home/user/work";
 
@@ -29,6 +38,13 @@ describe("what a link does", () => {
 		expect(linkKind("mailto:a@b.c").kind).toBe("system");
 		for (const href of ["javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,x", "siyuan://plugins/x", "vscode://x"])
 			expect(linkKind(href)).toEqual({ kind: "none" });
+	});
+
+	test("a thread's or a tool's link opens a page, a mail or a block, never another program's address or a file", () => {
+		for (const href of ["https://example.com/a", "http://127.0.0.1:8080/", "mailto:a@b.c", "siyuan://blocks/20261105162647-ghq0f0w"])
+			expect(outside(href)).toBe(href);
+		for (const href of ["vscode://file/x", "smb://host/share", "file:///etc/passwd", "omp-thread:mx8p466787ih0d", "a.md", "#x", "", undefined])
+			expect(outside(href)).toBe("");
 	});
 });
 

@@ -9,6 +9,7 @@ import "attach.mjs" as Attach
 import "tools.mjs" as Tools
 import "merge.mjs" as Merge
 import "filetree.mjs" as Files
+import "mdblocks.mjs" as Md
 
 // The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
 // rendered or as source, text in the theme's code colours, a picture fitted or at 100%, or for any other file the words
@@ -401,7 +402,7 @@ Rectangle {
                 // In a window of its own the window's title says it.
                 visible: !viewer.tabbed || viewer.dirty
                 width: head.width - 16 - (head.beside && actions.natural > 0 ? actions.natural + 4 : 0)
-                text: viewer.file === null ? "" : viewer.file.name + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
+                text: viewer.file === null ? "" : Md.escapeHtml(viewer.file.name) + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
                 textFormat: Text.StyledText
                 color: Theme.t1
                 font.pixelSize: Theme.body

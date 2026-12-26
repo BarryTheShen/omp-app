@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.syntaxhighlighting
 import app.omp.desktop
 import "tools.mjs" as Tools
+import "links.mjs" as Links
 
 // A tool call's card, as the web transcript's (`ToolView.tsx` with `tool-render.css`): its state's mark, the tool, what
 // it works on and a chevron; open, the model's intent over the body the tool's renderer gives (qml/tools.mjs). The tool
@@ -656,6 +657,8 @@ ColumnLayout {
         property color baseInk: Theme.t1
         property real room: -1
         readonly property bool chip: run.s === "badge"
+        /** The page its link opens; "" for none. */
+        readonly property string page: run.href === undefined ? "" : Links.outside(run.href)
         // A style's ink (`tv-err-text`, `tv-ok-text`, `tv-warn-text`, `tv-muted`, `tv-faint`, `tv-lines`, `tv-pattern`,
         // `tv-path`, a group's `title`).
         readonly property color ink: run.s === "plain" ? baseInk : run.s === "link" ? Theme.accentInk
@@ -699,8 +702,8 @@ ColumnLayout {
             font.letterSpacing: Theme.tight(Theme.fine(one.run.s === "title" ? 13 : 11.5), true)
             font.underline: link.hovered
             wrapMode: one.room < 0 ? Text.NoWrap : Text.WrapAnywhere
-            HoverHandler { id: link; enabled: one.run.href !== undefined; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: one.run.href !== undefined; onTapped: Qt.openUrlExternally(one.run.href) }
+            HoverHandler { id: link; enabled: one.page !== ""; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: one.page !== ""; onTapped: Qt.openUrlExternally(one.page) }
         }
     }
 

@@ -20,6 +20,15 @@ Item {
     property real reserved: 200
     property real pageHeight: 0
     implicitHeight: pageHeight > 0 ? Math.min(800, Math.max(120, Math.ceil(pageHeight))) : reserved
+    /** When the reader last pressed in the widget; 0 once that press has opened something. */
+    property double pressedAt: 0
+
+    /** Opens what the widget asks for in the person's browser: a web page, and only as they press in it. */
+    function openOutside(url) {
+        const pressed = Date.now() - pressedAt < 2000
+        pressedAt = 0
+        if (pressed && /^https?:\/\//i.test(url.toString())) Qt.openUrlExternally(url)
+    }
 
     /** The page's policy: the web's (`Widget.tsx` `POLICY`), and scripts from the app's own resources (the libraries). */
     readonly property string policy: "default-src 'none'; script-src 'unsafe-inline' qrc:; style-src 'unsafe-inline'; "
@@ -56,16 +65,37 @@ Item {
             settings.localContentCanAccessFileUrls: false
             settings.webGLEnabled: true
             onContentsSizeChanged: view.pageHeight = contentsSize.height
-            // A link the widget opens goes to the person's browser, never into this view.
+            /** Its own page has begun. */
+            property bool begun: false
+            // Its own page, once. Wherever it would go from there, by a link, a script or a refresh, is refused: a page of
+            // someone else's would stand in the chat, with no policy, and its address tell what the widget held. A link
+            // the reader presses opens in their browser.
             onNavigationRequested: (request) => {
-                if (request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation) {
-                    request.reject()
-                    Qt.openUrlExternally(request.url)
+                const url = request.url.toString()
+                if (!request.isMainFrame) {
+                    if (!/^about:/i.test(url)) request.reject()
+                    return
                 }
+                if (!begun && /^(?:data|qrc):/i.test(url)) {
+                    begun = true
+                    return
+                }
+                request.reject()
+                if (request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation) view.openOutside(request.url)
             }
-            onNewWindowRequested: (request) => Qt.openUrlExternally(request.requestedUrl)
+            onNewWindowRequested: (request) => view.openOutside(request.requestedUrl)
             // The base is the app's QML folder, so `widgetlibs/<name>.js` loads from its resources and nothing else can.
             Component.onCompleted: loadHtml(view.page(), Qt.resolvedUrl("."))
+        }
+    }
+
+    // A press in the widget is its page's; the window only takes note of it.
+    Item {
+        anchors.fill: parent
+        z: 1
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+            onActiveChanged: if (active) view.pressedAt = Date.now()
         }
     }
 

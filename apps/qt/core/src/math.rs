@@ -27,6 +27,9 @@ pub const KATEX_SCALE: f64 = 1.21;
 /// below its top (`QTextDocumentLayout`, `AlignMiddle`), puts the equation's baseline on the text's, as KaTeX's sits in
 /// a browser. Without it a formula with parts below its baseline sat low, and a period after it looked raised.
 pub fn equation(tex: &str, display: bool, color: &str, px: f64, x_height: f64) -> Option<Equation> {
+    if asks_too_much(tex) {
+        return None;
+    }
     let nodes = ratex_parser::parser::parse(tex).ok()?;
     let color = Color::from_hex(color).unwrap_or(Color::BLACK);
     let options = LayoutOptions::default()
@@ -47,6 +50,32 @@ pub fn equation(tex: &str, display: bool, color: &str, px: f64, x_height: f64) -
     let svg = if top > 0.0 || bottom > 0.0 { padded(&svg, width, height, top, bottom) } else { svg };
     let url = format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg));
     Some(Equation { url, width, height: height + top + bottom, baseline: baseline + top })
+}
+
+/// Whether a formula asks for more columns than any has. The typesetter makes as many as the number of an `alignat` or an
+/// `alignedat` says, whatever its rows hold: one of eight digits took all the memory there is, again each time its chat
+/// was opened. A formula that names commands of its own could write the number, or the environment's name, with one.
+fn asks_too_much(tex: &str) -> bool {
+    const NAMES: [&str; 7] = [r"\def", r"\gdef", r"\edef", r"\xdef", r"\let", "newcommand", "providecommand"];
+    let mut begins = tex.match_indices(r"\begin").peekable();
+    if begins.peek().is_some() && NAMES.iter().any(|name| tex.contains(name)) {
+        return true;
+    }
+    begins.any(|(at, begin)| {
+        let Some(named) = tex[at + begin.len()..].trim_start().strip_prefix('{') else { return false };
+        let Some((name, rest)) = named.split_once('}') else { return false };
+        if !matches!(name.trim().trim_end_matches('*'), "alignat" | "alignedat") {
+            return false;
+        }
+        let rest = rest.trim_start();
+        // `alignedat` may say first where it stands on the line: `[t]`.
+        let rest = rest.strip_prefix('[').and_then(|place| place.split_once(']')).map_or(rest, |(_, after)| after.trim_start());
+        let number = match rest.strip_prefix('{') {
+            Some(braced) => braced.split_once('}').map_or("", |(number, _)| number.trim()),
+            None => rest.get(..1).unwrap_or(""),
+        };
+        !matches!(number.len(), 1 | 2) || !number.bytes().all(|digit| digit.is_ascii_digit())
+    })
 }
 
 /// RaTeX's SVG (`<svg … viewBox="0 0 w h" width="…pt" height="…pt">body</svg>`, no padding) with `top` and `bottom`
@@ -78,6 +107,30 @@ mod tests {
         // Outlines, not text that needs KaTeX's fonts installed, in the colour asked for as `rgb(…)` (Qt reads no `rgba`).
         assert!(svg.contains("<path") && !svg.contains("<text"));
         assert!(svg.contains("rgb(237,237,237)") && !svg.contains("rgba("), "{svg}");
+    }
+
+    #[test]
+    fn a_formula_that_asks_for_a_million_columns_stays_as_it_is_written() {
+        for tex in [
+            r"\begin{alignat}{99999999}x\end{alignat}",
+            r"\begin {alignat*} {999} x \end{alignat*}",
+            r"\begin{alignedat}[t]{9999999}x\end{alignedat}",
+            r"\def\n{9999999}\begin{alignat}{\n}x\end{alignat}",
+            r"\def\e{alignat}\begin{\e}{9999999}x\end{\e}",
+            r"\newcommand{\n}{9999999}\begin{alignat}{\n}x\end{alignat}",
+        ] {
+            let began = std::time::Instant::now();
+            assert!(equation(tex, true, "#ededed", 14.0, 0.0).is_none(), "{tex}");
+            assert!(began.elapsed().as_millis() < 50, "{tex}");
+        }
+        for tex in [
+            r"\begin{alignat}{2} x &= 1 & y &= 2 \end{alignat}",
+            r"\begin{alignedat}{12} x &= 1 \end{alignedat}",
+            r"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}",
+            r"\def\half{\frac{1}{2}} \half + \half",
+        ] {
+            assert!(equation(tex, true, "#ededed", 14.0, 0.0).is_some(), "{tex}");
+        }
     }
 
     #[test]
