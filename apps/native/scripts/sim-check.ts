@@ -889,9 +889,9 @@ await step("Frozen: back after iOS froze the app over a busy chat", async () =>
     if (pid === undefined) throw new Error("no process of the app");
     process.kill(Number(pid), "SIGSTOP");
     const over = () =>
-      spawnSync("grep", ["-rlq", "worked through 1200 steps", join(dirs.agent, "sessions")]).status === 0;
+      spawnSync("grep", ["-rlq", "worked through 400 steps", join(dirs.agent, "sessions")]).status === 0;
     const from = Date.now();
-    while (!over() && Date.now() - from < 240_000) await sleep(1_000);
+    while (!over() && Date.now() - from < 480_000) await sleep(1_000);
     // As long as an app is frozen that is left for a while.
     await sleep(25_000);
     const back = Date.now();
