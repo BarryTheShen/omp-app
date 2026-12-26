@@ -1,0 +1,47 @@
+# A question that goes ahead by itself ("Move the old logs away?", made by sim-check.ts): one at a time it comes after what
+# waits for the person (the question `wb-round` leaves), says when it goes ahead and with what, and Wait for me takes that
+# off it; then it is answered as any other.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Answer 2 questions"
+    timeout: 20000
+- tapOn: "Answer 2 questions"
+- extendedWaitUntil:
+    visible: "Does it ring on your own phone\\?"
+    timeout: 20000
+- tapOn: "At the end"
+- extendedWaitUntil:
+    visible: "Move the old logs away\\?"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Goes ahead with “Move them” .* if you say nothing.*"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: clock-question
+- tapOn: "Wait for me"
+- extendedWaitUntil:
+    notVisible: "Goes ahead with .*"
+    timeout: 10000
+- tapOn:
+    text: "Leave them"
+    waitToSettleTimeoutMs: 400
+- extendedWaitUntil:
+    visible: "Does it ring on your own phone\\?"
+    timeout: 10000
+# The answer leaves five seconds after the tap.
+- waitForAnimationToEnd
+- takeScreenshot: clock-answered
+- extendedWaitUntil:
+    notVisible: "Take back"
+    timeout: 15000

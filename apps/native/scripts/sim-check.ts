@@ -8,7 +8,7 @@
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -1083,6 +1083,32 @@ await step(
   },
 );
 
+await step(
+  "Workbench: a question that goes ahead by itself says when, comes last, and Wait for me keeps it",
+  async () => {
+    const id = await threadThatAsks("On its own", [
+      {
+        id: "logs",
+        type: "decide",
+        question: "Move the old logs away?",
+        options: [{ label: "Move them" }, { label: "Leave them" }],
+        multi: false,
+        recommended: 0,
+        after: "24h",
+        undo: "They go back from the folder archive.",
+      },
+    ]);
+    const hung = flow("wb-clock");
+    const read = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: { answer?: { picked: string[] } }[];
+    };
+    const picked = read.entries.flatMap(({ answer }) => answer?.picked ?? []);
+    if (picked.join() !== "Leave them")
+      throw new Error(`${hung}the thread holds ${JSON.stringify(picked)}`);
+    return `${hung}answered by hand`;
+  },
+);
+
 // ---- The omp app's features, one by one (screenshots f<n>-*) -----------------------------------------------------
 
 await step(
@@ -1428,7 +1454,18 @@ await step(
   "F22: an agent's page: what wakes it, what it may use, how much, its name; and it is deleted",
   async () => {
     await agentMade("night-watch", "Night watch");
+    // A repository with one commit, beside the chats' folder's own files while the flow runs.
+    const site = join(dirs.workspace, "site");
+    await mkdir(site);
+    const who = ["-c", "user.name=Check", "-c", "user.email=check@example.com"];
+    for (const args of [
+      ["init", "-q"],
+      [...who, "commit", "-q", "--allow-empty", "-m", "first"],
+    ])
+      if (spawnSync("git", args, { cwd: site }).status !== 0)
+        throw new Error(`git ${args.join(" ")} did not work`);
     const hung = flow("f22-agent-page");
+    await rm(site, { recursive: true, force: true });
     const left = (await agentsNow()).map(({ name }) => name);
     if (left.includes("Log reader") || left.includes("Night watch"))
       throw new Error(`${hung}still there: ${left.join(", ")}`);

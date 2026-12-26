@@ -1,7 +1,7 @@
-# An agent's page, "Night watch" of the check's own making: every form of it (a set time, an issue, a program, a site, a
-# folder, a number, its name), each picture for whoever looks at the run; it is deleted at the end. Then the tour of the
-# agents, from What's new. (The message box stands over the page's foot, where a row counts as seen: each is brought to
-# the middle before it is tapped.)
+# An agent's page, "Night watch" of the check's own making: every form of it (a set time, an issue, a program, a
+# repository, a folder, a site, a number, its name), each picture for whoever looks at the run; it is deleted at the end.
+# Then the tour of the agents, from What's new. (The message box stands over the page's foot, where a row counts as seen:
+# each is brought to the middle before it is tapped.)
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -66,6 +66,31 @@ appId: app.ompapp.native
 - tapOn: "Cancel"
 - waitForAnimationToEnd
 - takeScreenshot: f22-wakes
+- scrollUntilVisible:
+    element: "Choose a repository"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Choose a repository"
+- extendedWaitUntil:
+    visible: "Choose workspace"
+    timeout: 10000
+# The folder it opens in is no repository: it says so and stays.
+- tapOn: "Choose workspace"
+- extendedWaitUntil:
+    visible: "There is no git repository in .*"
+    timeout: 20000
+- takeScreenshot: f22-no-repository
+- tapOn: "site"
+- extendedWaitUntil:
+    visible: "Choose site"
+    timeout: 10000
+- tapOn: "Choose site"
+- extendedWaitUntil:
+    visible: "Choose another"
+    timeout: 20000
+- assertVisible: ".*/site"
+- waitForAnimationToEnd
+- takeScreenshot: f22-repository
 - scrollUntilVisible:
     element: "Add a folder"
     direction: DOWN
