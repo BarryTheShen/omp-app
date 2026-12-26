@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Stands in for bubblewrap where there is none: runs the command without a wall, on the files themselves.
+declare -A places
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+  case "$1" in
+    --bind | --ro-bind) places[$3]=$2 && shift 3 ;;
+    *) shift ;;
+  esac
+done
+[ $# -gt 0 ] || exit 0 # only asked whether it works
+shift
+command=()
+for each; do command+=("${places[$each]:-$each}"); done
+exec "${command[@]}"

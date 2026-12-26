@@ -17,6 +17,15 @@ import { AGENT_NOTE_VARIABLE, LOGIN_PORT, NET_PORT, WALL_VARIABLE, type WallSpec
 const SYSTEM = ["/usr", "/etc", "/opt", "/nix"] as const;
 /** Links into `/usr` on most systems, folders of their own on some. */
 const MERGED = ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"] as const;
+/** What LibreOffice needs of the system: programs with their libraries, fonts, and its own settings. */
+const FOR_OFFICE = [
+  "/usr",
+  "/nix",
+  "/etc/fonts",
+  "/etc/ld.so.cache",
+  "/etc/alternatives",
+  "/etc/libreoffice",
+] as const;
 /** Folders a program expects, empty and gone with the chat. */
 const EMPTY: readonly string[] = ["/run", "/tmp", "/var/tmp"];
 
@@ -68,7 +77,7 @@ export interface BuiltWall {
 }
 
 /** What every wall begins with: the computer's programs and their settings, for reading, and nothing else of it. */
-function bareWall(): string[] {
+function bareWall(system: readonly string[] = SYSTEM): string[] {
   const args = [
     // Namespaces of its own: files, processes, network, users, the computer's name. It ends with the keeper.
     "--unshare-all",
@@ -79,7 +88,7 @@ function bareWall(): string[] {
     "--clearenv",
   ];
   const see = (path: string) => args.push("--ro-bind-try", path, path);
-  for (const folder of SYSTEM) if (existsSync(folder)) see(folder);
+  for (const folder of system) if (existsSync(folder)) see(folder);
   for (const folder of MERGED) {
     if (!existsSync(folder)) continue;
     if (lstatSync(folder).isSymbolicLink()) args.push("--symlink", readlinkSync(folder), folder);
@@ -142,6 +151,30 @@ export function quietWallArguments({
     ...files.flatMap(([from, to]) => ["--ro-bind", from, to]),
     ...links.flatMap(([to, at]) => ["--symlink", to, at]),
   ]);
+}
+
+/** The only folder the program behind `officeWallArguments` may leave anything in. */
+export const OFFICE_OUT = "/out";
+/** The most it may put into its temporary folder, which lies in the computer's memory. */
+const OFFICE_TEMPORARY_BYTES = 500_000_000;
+
+/** LibreOffice over a file from anywhere: it sees that file and what it runs on, and leaves its work in one folder. */
+export function officeWallArguments({
+  reads,
+  out,
+}: {
+  /** What it reads, each at a place inside that says nothing of the person's. */
+  readonly reads: readonly (readonly [from: string, to: string])[];
+  readonly out: string;
+}): readonly string[] {
+  const env = { HOME: "/tmp", PATH: "/usr/bin:/bin", LANG: "C.UTF-8", SAL_USE_VCLPLUGIN: "svp" };
+  return [
+    ...bareWall(FOR_OFFICE),
+    ...["--size", String(OFFICE_TEMPORARY_BYTES), "--tmpfs", "/tmp"],
+    ...reads.flatMap(([from, to]) => ["--ro-bind", from, to]),
+    ...["--bind", out, OFFICE_OUT, "--chdir", "/tmp"],
+    ...Object.entries(env).flatMap(([name, value]) => ["--setenv", name, value]),
+  ];
 }
 
 /** Builds the wall: the agent's own folders and what the person named, in the places where the person has them. */
