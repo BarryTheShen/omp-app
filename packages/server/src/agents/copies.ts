@@ -31,6 +31,8 @@ const Kept = z.object({
   base: z.string(),
   /** What the branch was set to last in the person's repository; null: not there yet. */
   brought: z.string().nullable(),
+  /** The person's own commit the branch stood at as the copy was made anew from it: the branch is moved on over it only. */
+  theirs: z.string().nullable().default(null),
   /** It could not be made anew for a job that goes on: said once. */
   lost: z.boolean().default(false),
   /** What was wrong with it the last time, which was said. */
@@ -259,7 +261,8 @@ export class WorkCopies {
       await git([...inFresh, "config", `user.${name}`, value]);
     await copyFile(join(places.fresh, ".git/config"), places.settings);
     const base = kept !== null && before !== null ? kept.base : head;
-    const made: Kept = { repo, branch, base, brought: before, lost: false, problem: null };
+    const theirs = before === kept?.brought ? (kept?.theirs ?? null) : before;
+    const made: Kept = { repo, branch, base, brought: before, theirs, lost: false, problem: null };
     await writeKept(places.kept, made);
     await rename(places.fresh, places.copy);
     return { path: places.copy, repo, branch, base };
@@ -317,11 +320,12 @@ export class WorkCopies {
     } finally {
       await rm(pack, { force: true });
     }
-    const { branch, at } = await freeBranch(repo, kept);
+    const { branch, at } = await freeBranch(repo, kept, tip);
     // Only where the branch still stands as it did.
     const before = at ?? "0".repeat(tip.length);
     await git([...inRepo, "update-ref", `refs/heads/${branch}`, tip, before]);
-    await writeKept(file, { ...kept, branch, brought: tip });
+    const theirs = branch === kept.branch ? kept.theirs : null;
+    await writeKept(file, { ...kept, branch, brought: tip, theirs });
     const count = Number(await git([...inRepo, "rev-list", "--count", `${base}..${tip}`]));
     const last = await git([...inRepo, "log", "-1", "--format=%s", tip]);
     return `${commits(count)} on the branch \`${branch}\` of ${basename(repo)}.${
@@ -450,13 +454,17 @@ async function placeFor(repo: string, branch: string): Promise<string> {
 /**
  * The branch a job's commits go to, and the commit it stands at (null: not there): its own, where that is not there or
  * stands as the job left it. Where the person committed on it, or has it checked out, it stays as it is, and the commits
- * go to one beside it.
+ * go to one beside it; `next`: the job's last commit, which may hold the person's.
  */
 async function freeBranch(
   repo: string,
-  { branch: wanted, brought }: Kept,
+  { branch: wanted, brought, theirs }: Kept,
+  next: string,
 ): Promise<{ readonly branch: string; readonly at: string | null }> {
   const branch = await placeFor(repo, wanted);
+  const holds = async (commit: string) =>
+    (await tryGit(["-C", repo, "merge-base", "--is-ancestor", commit, next])).code === 0;
+  const moves = theirs === null || (await holds(theirs));
   const worktrees = await git(["-C", repo, "worktree", "list", "--porcelain"]);
   const inUse = new Set(
     worktrees.split("\n").map((line) => line.replace("branch refs/heads/", "")),
@@ -465,7 +473,7 @@ async function freeBranch(
     const name = at === 1 ? branch : `${branch}-${at}`;
     if (inUse.has(name)) continue;
     const tip = await tipOf(repo, name);
-    if (tip === null || (at === 1 && tip === brought)) return { branch: name, at: tip };
+    if (tip === null || (at === 1 && moves && tip === brought)) return { branch: name, at: tip };
   }
   throw new Error(`There are ${NAMES_MAX} branches like ${branch} already.`);
 }

@@ -155,6 +155,33 @@ describe("a job's own copy of a repository", () => {
     expect(await git(project, ["rev-parse", `${BRANCH}-2`])).toBe(mine);
   });
 
+  test("moves a branch with a commit of the person's on over it, but never leaves that commit out", async () => {
+    const { root, project, agent, copies, path } = await rig();
+    await copies.make(agent, job);
+    await commit(path, "a.txt", "1\n", "First");
+    await copies.bring(job, true);
+    const beside = join(root, "beside");
+    await git(project, ["worktree", "add", "-q", beside, BRANCH]);
+    const mine = await commit(beside, "mine.txt", "mine\n", "By hand");
+    await git(beside, ["checkout", "-q", "--detach"]);
+
+    await copies.again(agent, job);
+    await commit(path, "a.txt", "2\n", "Second");
+    expect(await copies.bring(job, true)).toBe(
+      `3 commits are on the branch \`${BRANCH}\` of project.`,
+    );
+    await copies.again(agent, job);
+    await git(path, ["reset", "-q", "--soft", "HEAD~2"]);
+    await git(path, ["commit", "-q", "-m", "All in one"]);
+    expect(await copies.bring(job, true)).toContain(`on the branch \`${BRANCH}-2\` of project.`);
+    expect(await git(project, ["branch", "--contains", mine, "--format=%(refname:short)"])).toBe(
+      BRANCH,
+    );
+    await copies.again(agent, job);
+    await commit(path, "a.txt", "3\n", "Third");
+    expect(await copies.bring(job, true)).toContain(`on the branch \`${BRANCH}-2\` of project.`);
+  });
+
   test("comes back in one word where a branch of the person's is called agents, checked out or made later", async () => {
     for (const later of [false, true]) {
       const { project, agent, copies, path } = await rig();
