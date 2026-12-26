@@ -66,6 +66,7 @@ interface Maker {
   readonly program: string;
   /** What the program and its fonts are read from, beside the system's own. */
   readonly reads: readonly (readonly [from: string, to: string])[];
+  /** Other pages come of the same bytes by another program, other fonts, or as a file of another kind. */
   readonly version: string;
 }
 
@@ -116,7 +117,7 @@ export class WorkspacePages {
     const at = await followInside(await folderRoot(args.folder), args.path);
     if (!at.info.isFile()) throw invalidFailure(`${args.path} is not a file.`);
     if (process.platform !== "linux") return { state: "missing", program: "wall" };
-    const maker = await this.#maker();
+    const maker = await this.#maker(ending);
     if (maker === null) return { state: "missing", program: "office" };
     if (at.info.size > MAX_HASHED_BYTES) return { state: "failed", reason: "too_large" };
     const id = idOf(await hashFile(at.real, args.path), maker);
@@ -171,8 +172,8 @@ export class WorkspacePages {
     return { state: "ready", pages, size: info.size };
   }
 
-  /** LibreOffice as it is on this computer now; null when there is none. */
-  async #maker(): Promise<Maker | null> {
+  /** LibreOffice as it is on this computer now, for files of one ending; null when there is none. */
+  async #maker(ending: string): Promise<Maker | null> {
     const { env } = this.#deps;
     const named = env.OMP_APP_OFFICE || Bun.which("soffice", { PATH: env.PATH ?? "" });
     if (!named) return null;
@@ -199,7 +200,7 @@ export class WorkspacePages {
         ...(fonts === undefined ? [] : [[fonts, "/tmp/.fonts"] as const]),
       ],
       version: createHash("sha256")
-        .update(JSON.stringify([MAKING, parts]))
+        .update(JSON.stringify([MAKING, ending, parts]))
         .digest("hex")
         .slice(0, 8),
     };
