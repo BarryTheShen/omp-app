@@ -3,6 +3,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import { pauseClock } from "../../ui/src/chat/pauseClock";
+import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { heldUntil, holdReason } from "../../ui/src/chat/usagePause";
 import { currentTask, finished } from "../../ui/src/todos/progress";
 import type { NativeChat } from "./chat";
@@ -29,8 +30,8 @@ export function ChatPills({
   const phases = useChatPart(chat.store, ({ todos }) => todos);
   const agents = useChatPart(chat.store, (snapshot) => snapshot.agents);
   const pausedAt = useChatPart(chat.store, (snapshot) => snapshot.pausedAt);
+  if (!hasPills({ todos: phases, agents, pausedAt })) return null;
   const tasks = phases.flatMap((phase) => phase.tasks);
-  if (tasks.length === 0 && agents.length === 0 && pausedAt === null) return null;
   const done = tasks.filter(finished).length;
   const now = currentTask(phases);
   const running = agents.filter(agentRuns).length;
@@ -79,6 +80,14 @@ export function ChatPills({
     </View>
   );
 }
+
+/** Whether the chat has anything for its pills to say. */
+export const hasPills = ({
+  todos,
+  agents,
+  pausedAt,
+}: Pick<ChatSnapshot, "todos" | "agents" | "pausedAt">): boolean =>
+  pausedAt !== null || agents.length > 0 || todos.some(({ tasks }) => tasks.length > 0);
 
 /**
  * omp's pause, first in the row: until when, else for how long, and how many messages wait for its end. A tap says why
@@ -161,6 +170,8 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 1,
+    minWidth: 0,
     gap: 6,
     paddingHorizontal: 8,
     paddingBottom: 6,

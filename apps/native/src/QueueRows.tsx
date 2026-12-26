@@ -4,13 +4,17 @@
  * take). Each says what it is; no line over them counts them (the owner, 2026-12-26: too much room).
  */
 import { attachedSummary } from "@omp-app/contracts";
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useLate } from "../../ui/src/late";
-import { Icon } from "./chrome";
+import { hasPills } from "./ChatPills";
+import type { NativeChat } from "./chat";
+import { Glass, Icon } from "./chrome";
+import { useChatPart } from "./inView";
 import { queuedMessages } from "./queued";
 import { colors } from "./theme";
+import { useTightRoom } from "./tightRoom";
 
 /** The rows shown until all are asked for; the rest are counted. */
 const SHOWN = 3;
@@ -20,15 +24,58 @@ function Sending() {
   return useLate() ? <Text style={styles.kind}>Sending…</Text> : null;
 }
 
-export function QueueRows({
-  queue,
-  going,
-  onEdit,
-}: {
+interface Queued {
   queue: ChatQueue;
   going: readonly GoingMessage[];
   onEdit: (message: string, queue: "steering" | "followUp") => void;
-}) {
+}
+
+/**
+ * The chat's pills and, under them, the messages that wait. With the keyboard up both take one row: a last pill counts
+ * the messages, and a tap on it shows them (the owner, 2026-12-26: with the keyboard up the room is the tightest).
+ */
+export function RowsAbove({
+  chat,
+  pills,
+  ...queued
+}: Queued & { chat: NativeChat; pills: ReactNode }) {
+  const tight = useTightRoom();
+  const pilled = useChatPart(chat.store, hasPills);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!tight) setAsked(false);
+  }, [tight]);
+  const waits = queuedMessages(queued.queue, queued.going).length;
+  // One message with no pill beside it takes no less room as a pill.
+  const folds = tight && (pilled ? waits > 0 : waits > 1);
+  return (
+    <>
+      {pilled || folds ? (
+        <View style={styles.pills}>
+          {pills}
+          {folds ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: asked }}
+              accessibilityLabel={`${waits === 1 ? "1 message waits" : `${waits} messages wait`}, ${asked ? "hide" : "show"}`}
+              onPress={() => setAsked(!asked)}
+              hitSlop={6}
+              style={({ pressed }) => [styles.pillRoom, pressed && styles.pressed]}
+            >
+              <Glass style={styles.pill}>
+                <Icon name="text.bubble" size={12} color={colors.muted} />
+                <Text style={styles.count}>{waits} waiting</Text>
+              </Glass>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      {folds && !asked ? null : <QueueRows {...queued} />}
+    </>
+  );
+}
+
+function QueueRows({ queue, going, onEdit }: Queued) {
   const items = queuedMessages(queue, going);
   // All of them, in a box that scrolls once it is full.
   const [all, setAll] = useState(false);
@@ -87,6 +134,20 @@ export function QueueRows({
 }
 
 const styles = StyleSheet.create({
+  pills: { flexDirection: "row", alignItems: "center", paddingRight: 8 },
+  // As the pills beside it (`ChatPills`), which bring the room at their left and under them.
+  pillRoom: { flexShrink: 0, marginLeft: -2, paddingBottom: 6 },
+  pill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 28,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    overflow: "hidden",
+  },
+  count: { color: colors.text, fontSize: 13, fontVariant: ["tabular-nums"] },
+  pressed: { opacity: 0.6 },
   rows: { gap: 4 },
   // About six rows; more than that scroll, so the chat stays in sight above them.
   list: { flexGrow: 0, maxHeight: 220 },

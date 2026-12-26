@@ -36,7 +36,7 @@ import {
   type SentBy,
 } from "./MessageBox";
 import { ModelChip } from "./ModelChip";
-import { QueueRows } from "./QueueRows";
+import { RowsAbove } from "./QueueRows";
 import { colors } from "./theme";
 
 /** omp's `/pause`: the box pauses the chat itself rather than sending it. */
@@ -403,8 +403,7 @@ export const Composer = memo(function Composer({
         )
       }
       // While omp works, the box's Pause and Stop say so; no line above it (the owner, 2026-12-04: too crowded).
-      top={pills}
-      waiting={<QueueRows queue={queue} going={going} onEdit={takeBack} />}
+      top={<RowsAbove chat={chat} pills={pills} queue={queue} going={going} onEdit={takeBack} />}
     >
       <ChatSheet
         chat={chat}

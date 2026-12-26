@@ -81,6 +81,7 @@ import { panelRoom } from "./slides";
 import { smoothKey } from "./smoothness";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
+import { InKeyboardsPlace } from "./tightRoom";
 import { useBoxMenu } from "./useBoxMenu";
 import {
   MicButton,
@@ -177,7 +178,6 @@ export function MessageBox({
   chips,
   keys,
   top,
-  waiting,
   children,
 }: {
   readonly ref: Ref<MessageBoxHandle>;
@@ -241,8 +241,6 @@ export function MessageBox({
   readonly keys?: ReactNode;
   /** Above the box, over what it says itself. */
   readonly top?: ReactNode;
-  /** Above the box, under that: the messages that wait. */
-  readonly waiting?: ReactNode;
   /** The owner's sheets. */
   readonly children?: ReactNode;
 }) {
@@ -646,7 +644,7 @@ export function MessageBox({
 
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
-      {top}
+      <InKeyboardsPlace.Provider value={panel !== null}>{top}</InKeyboardsPlace.Provider>
       <RecordingElsewhere client={client} owner={voiceOwner} />
       {sendsOnceThere ? (
         <Text style={styles.waits} onPress={() => setSendsOnceThere(false)}>
@@ -654,7 +652,6 @@ export function MessageBox({
         </Text>
       ) : null}
       <RecoveredRecording client={client} onText={(words) => onSpoken(words, false)} />
-      {waiting}
       {problem === null ? null : (
         <Text style={styles.problem}>
           {problem}

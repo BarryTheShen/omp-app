@@ -1,0 +1,32 @@
+# The paused chat of f7-above with the keyboard up: what stands above the box is one row, where a pill counts the message
+# that waits; a tap on it shows the message, with its Edit.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "rows above the box, .*"
+    timeout: 20000
+- tapOn: "rows above the box, .*"
+- extendedWaitUntil:
+    visible: "Edit queued message: And then say what you found"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- extendedWaitUntil:
+    visible: "1 message waits, show"
+    timeout: 10000
+- assertNotVisible: "Edit queued message: And then say what you found"
+- assertVisible: "Paused"
+- assertVisible: "Todos: 0 of 3 done, now: Read the log of the night"
+- waitForAnimationToEnd
+- takeScreenshot: f7-above-keys
+- tapOn: "1 message waits, show"
+- extendedWaitUntil:
+    visible: "Edit queued message: And then say what you found"
+    timeout: 10000
+- takeScreenshot: f7-above-keys-shown

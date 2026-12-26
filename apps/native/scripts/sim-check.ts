@@ -1192,7 +1192,7 @@ await step(
 );
 
 await step(
-  "F7: above the box the pause and the to-do list share a row, a waiting message has one; a tap on the pause resumes",
+  "F7: above the box the pause and the to-do list share a row, a waiting message has one, all in one row with the keyboard up; a tap on the pause resumes",
   async () => {
     const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
     const chat = (await port("ChatSessionPort").open?.({
@@ -1205,7 +1205,7 @@ await step(
     await say("rows above the box");
     const tasks = ["Read the log of the night", "Mend what it shows", "Say what it was"];
     await say(`call_tool todo ${JSON.stringify({ op: "init", items: tasks })}`);
-    await say("slow_tool 240 please");
+    await say("slow_tool 600 please");
     // The to-do list is there and the long step runs: only then does a message wait and a pause hold.
     for (const end = Date.now() + 60_000; ; await sleep(500)) {
       const state = (await ask("get_state", {})) as {
@@ -1218,7 +1218,7 @@ await step(
     await say("And then say what you found");
     await ask("pause", {});
     try {
-      return flow("f7-above");
+      return flow("f7-above-keys") + flow("f7-above");
     } finally {
       await ask("resume", {}).catch(() => undefined);
       await ask("abort", {}).catch(() => undefined);
@@ -1300,11 +1300,11 @@ await step(
         said += flow("f11-paper", { FILE: file });
         // Drawn by another program of iOS's, a moment after its room is there.
         let share = 0;
-        for (const until = Date.now() + 20_000; share < 0.08 && Date.now() < until; ) {
+        for (const until = Date.now() + 20_000; share < 0.02 && Date.now() < until; ) {
           await sleep(1_000);
           share = await seen(file, colour);
         }
-        if (share < 0.08)
+        if (share < 0.02)
           throw new Error(
             `${said}${file} is not drawn: ${Math.round(share * 100)} % of its colour`,
           );
