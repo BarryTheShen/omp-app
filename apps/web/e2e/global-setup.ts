@@ -90,10 +90,11 @@ async function chatHostBun(dir: string): Promise<string> {
 }
 
 /**
- * The app's own code inside the program: its entry (`src/chat-host`) and the contracts it imports, with the manifests
- * whose `exports` resolve them. A change there needs a new build as much as a new lockfile does.
+ * The app's own code inside the program: the server's (its entry is `src/chat-host`, which imports from half a dozen
+ * folders beside it) and the contracts', with the manifests whose `exports` resolve them. A change there needs a new
+ * build as much as a new lockfile does: with the entry's folder alone, one in the others was tested on the old program.
  */
-const PROGRAM_SOURCES = ["packages/server/src/chat-host", "packages/contracts/src"];
+const PROGRAM_SOURCES = ["packages/server/src", "packages/contracts/src"];
 const PROGRAM_MANIFESTS = ["packages/server/package.json", "packages/contracts/package.json"];
 
 function hashProgramSources(hash: Hash): Hash {
