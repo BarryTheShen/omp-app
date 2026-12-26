@@ -72,6 +72,7 @@ import {
 import {
   type ChatEvent,
   type ChatHostHello,
+  type ChatHostHostMethod,
   type ChatHostImage,
   type ChatHostMethod,
   type ChatHostMethodMap,
@@ -104,7 +105,7 @@ import {
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
-import type { A0PortContext, ThreadBootstrap } from "./context";
+import type { A0PortContext, OwnToolAnswers, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { SignInResume, signInResumeFile } from "./sign-in-resume";
 import { startupReason } from "./startup-reason";
@@ -293,6 +294,14 @@ const RESTART_AFTER_MS = [2_000, 60_000, 5 * 60_000];
 const GO_ON_EVERY_MS = 30 * 60_000;
 /** Where that word comes from (an app notice's source). */
 const RESTART_NOTICE_SOURCE = "restart";
+/** The app's own tools, by the request their calls come as: what answers them, and what a chat hears where nothing does. */
+const OWN_TOOLS: Partial<
+  Record<ChatHostHostMethod, readonly [keeper: "todos" | "threads" | "agentNotes", none: string]>
+> = {
+  "app.todos": ["todos", "This app keeps no to-do list."],
+  "app.threads": ["threads", "This app keeps no Workbench."],
+  "app.agent_notes": ["agentNotes", "This app keeps no agents."],
+};
 
 /** The methods that give the chat a message, which its host takes once (`PromptParams.sendId`). */
 const MESSAGE_METHODS: ReadonlySet<ChatHostMethod> = new Set(["prompt", "steer", "follow_up"]);
@@ -2437,31 +2446,19 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * A host request waits in the open requests until the browser answers it or the host gives it up. The to-do list's
-   * tool (`app.todos`) and Workbench's (`app.threads`) are answered here (`#ownCall`), and reach no page. A call of a tool or URI scheme that no open
-   * page gives fails at once: no page may answer it, and a page that gives it again runs only the calls that come after,
-   * so it would wait until you stop the turn.
+   * A host request waits in the open requests until the browser answers it or the host gives it up. The app's own tools
+   * (`OWN_TOOLS`) are answered here (`#ownCall`), and reach no page. A call of a tool or URI scheme that no open page
+   * gives fails at once: no page may answer it, and a page that gives it again runs only the calls that come after, so it
+   * would wait until you stop the turn.
    */
   #hostRequest(entry: ChatEntry, request: HostRequest): Promise<unknown> {
-    if (request.method === "app.todos") {
-      const todos = this.#context.todos;
-      if (todos === undefined) {
-        return Promise.resolve({
-          content: [{ type: "text", text: "This app keeps no to-do list." }],
-          isError: true,
-        });
-      }
-      return this.#ownCall(entry, request, todos.agentCall);
-    }
-    if (request.method === "app.threads") {
-      const threads = this.#context.threads;
-      if (threads === undefined) {
-        return Promise.resolve({
-          content: [{ type: "text", text: "This app keeps no Workbench." }],
-          isError: true,
-        });
-      }
-      return this.#ownCall(entry, request, threads.agentCall);
+    const own = OWN_TOOLS[request.method];
+    if (own !== undefined) {
+      const [keeper, none] = own;
+      const answers = this.#context[keeper];
+      return answers === undefined
+        ? Promise.resolve({ content: [{ type: "text", text: none }], isError: true })
+        : this.#ownCall(entry, request, answers);
     }
     if (answererOf(entry, request) === undefined) {
       void this.#dropLeftovers(entry, isHostToolCall(request) ? "tools" : "schemes");
@@ -2475,15 +2472,11 @@ export class ChatSessionPortRuntime {
   }
 
   /** Answers a call of one of the app's own tools once those the agent made before it are (`ChatEntry.ownCalls`). */
-  #ownCall(
-    entry: ChatEntry,
-    request: HostRequest,
-    answer: NonNullable<A0PortContext["threads"]>["agentCall"],
-  ): Promise<unknown> {
+  #ownCall(entry: ChatEntry, request: HostRequest, answers: OwnToolAnswers): Promise<unknown> {
     const { threadId, folderPath } = entry.bootstrap;
     const name = callName(entry, request);
     const answered = entry.ownCalls.then(() =>
-      answer({ threadId, folder: folderPath }, request.params, name),
+      answers.agentCall({ threadId, folder: folderPath }, request.params, name),
     );
     entry.ownCalls = answered.catch(() => undefined);
     return answered;

@@ -38,6 +38,11 @@ describe("agents on real omp", () => {
         kind: "chat",
         threadId: first.chat,
       });
+      const note = "The north board asks for a sign-in.";
+      await say(tool("agent_notes", { action: "add", text: note }));
+      const notes = async () => (await agents.read({ id: "scout" })).notes;
+      await until(async () => (await notes()).length === 1, 30_000);
+      expect(await notes()).toMatchObject([{ id: "n1", text: note, thread: first.thread }]);
       await say(tool("thread_state", { id: first.thread, state: "closed" }));
       await job("Look around", (each) => each.state === "done");
 
@@ -45,6 +50,11 @@ describe("agents on real omp", () => {
       const second = await job("Look again", (each) => each.chat !== null);
       expect(second.chat).not.toBe(first.chat);
       expect(second.thread).not.toBe(first.thread);
+      // What the first one noted stands in the next one's first words.
+      await until(
+        async () => (await requests()).includes(`thread ${first.thread}): ${note}`),
+        30_000,
+      );
     },
     180_000,
   );
@@ -87,6 +97,13 @@ describe("agents on real omp", () => {
       await posted(handed.thread, "Read them, all fine.");
       // The chat that handed it over is told, by a notice of its own.
       await until(() => heard.some((event) => event.includes("Read them, all fine.")), 60_000);
+      // Notes from job to job are an agent's: no other chat has the tool.
+      await chat.request({
+        threadId: main.threadId,
+        method: "prompt",
+        params: { text: "tool_has agent_notes add" },
+      });
+      await until(() => heard.some((event) => event.includes("agent_notes missing add")), 60_000);
 
       const wake = (body: unknown, token = running.server.token) =>
         fetch(`${running.server.url}${AGENT_WAKE_PATH}`, {

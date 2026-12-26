@@ -4,14 +4,13 @@
  * `app.threads` request, saying which tool and whether the chat's own agent or a subagent made it (subagents only read),
  * and gives the agent the server's answer.
  */
-import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { TSchema } from "@oh-my-pi/pi-ai";
 import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import type {
   ThreadToolSpec as ThreadToolSpecWire,
   WorkThreadTool,
 } from "@omp-app/contracts/chat-host";
-import { appToolDefinition } from "./tool-definition";
+import { appToolDefinition, askServer } from "./tool-definition";
 import type { HostRequests } from "./ui-context";
 
 const ID = { type: "string", description: "The thread's id" } as const;
@@ -372,28 +371,10 @@ export class WorkThreadTools {
       // Shown to the agent with its own tools, not behind a tool search.
       loadMode: "essential",
       strict: false,
-      execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
-        const requests = this.#requests;
-        if (requests === undefined) throw new Error(`${spec.name} is not ready yet`);
-        const sent = requests.send("app.threads", {
-          tool: spec.name,
-          agent: ctx.agent?.kind === "sub" ? "sub" : "main",
-          params,
-        });
-        signal?.addEventListener("abort", () => requests.forget(sent.id), { once: true });
-        const answer = await sent.answer;
-        if (answer.isError) {
-          const words = answer.content
-            .flatMap((part) => (part.type === "text" ? [part.text] : []))
-            .join("\n")
-            .trim();
-          throw new Error(words || "Workbench refused that.");
-        }
-        const result: AgentToolResult<unknown> = {
-          content: answer.content,
-          ...(answer.details === undefined ? {} : { details: answer.details }),
-        };
-        return result;
+      execute: (_toolCallId, params, signal, _onUpdate, ctx) => {
+        const agent = ctx.agent?.kind === "sub" ? "sub" : "main";
+        const call = { tool: spec.name, agent, params } as const;
+        return askServer(this.#requests, "app.threads", call, signal);
       },
     }),
   );

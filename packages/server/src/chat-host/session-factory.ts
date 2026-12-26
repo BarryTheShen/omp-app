@@ -130,6 +130,7 @@ import {
 import { $env, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { MESSAGES_NOTE, readAccessNote, readAgentNote, withNote } from "./access-note";
+import { AgentNotesTool } from "./agent-notes";
 import { LiveSecrets } from "./live-secrets";
 import { NO_MODEL_HINT } from "./no-model";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
@@ -147,6 +148,8 @@ export interface ChatSession {
   readonly sharedTodos: SharedTodosTool;
   /** Workbench's `thread_*` tools; the loop gives them the host's line to the server. */
   readonly workThreads: WorkThreadTools;
+  /** An agent's notes from job to job; undefined in every other chat, which has no such tool. */
+  readonly agentNotes: AgentNotesTool | undefined;
   /** The providers the chat's usage pause holds, which its new subagents may not use (#108). */
   readonly providerHolds: ProviderHolds;
   /** What to tell its person as it opens; undefined for a chat that can go on. */
@@ -411,6 +414,7 @@ export async function createChatSession(
   // chat's usage pause holds.
   const sharedTodos = new SharedTodosTool();
   const workThreads = new WorkThreadTools();
+  const agentNotes = agentNote === null ? undefined : new AgentNotesTool();
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();
   let hint: string | undefined;
@@ -428,7 +432,11 @@ export async function createChatSession(
   }
   const created = await createAgentSession({
     ...sessionOptions,
-    customTools: [sharedTodos.definition, ...workThreads.definitions],
+    customTools: [
+      sharedTodos.definition,
+      ...workThreads.definitions,
+      ...(agentNotes === undefined ? [] : [agentNotes.definition]),
+    ],
     extensions: [
       ...(sessionOptions.extensions ?? []),
       liveSecrets.extension,
@@ -499,6 +507,7 @@ export async function createChatSession(
     subagentEventBus,
     sharedTodos,
     workThreads,
+    agentNotes,
     providerHolds,
     hint,
   };

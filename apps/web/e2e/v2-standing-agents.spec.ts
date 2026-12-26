@@ -61,6 +61,15 @@ realTest.describe("new UI agents", () => {
       await expect(row).toHaveAccessibleName("Board keeper, When you give it a job", {
         timeout: 30_000,
       });
+
+      // What a job notes for the next one stands on the page, with the job that did.
+      const notes = part(page, "Notes");
+      await expect(notes).toContainText("Nothing yet.");
+      const note = { action: "add", text: "The **north** board asks for a sign-in." };
+      await box.fill(`call_tool agent_notes ${JSON.stringify(note)}`);
+      await box.press("Enter");
+      await expect(notes.locator("strong")).toHaveText("north", { timeout: 120_000 });
+      await expect(notes.getByRole("button", { name: /^Noted .* · call/ })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

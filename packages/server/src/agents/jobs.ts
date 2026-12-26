@@ -9,7 +9,7 @@ import {
 } from "@omp-app/contracts";
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
-import { AgentRefused } from "./store";
+import { AgentRefused } from "./refused";
 import { refusedWords } from "./words";
 
 const MINUTE = 60_000;
@@ -196,6 +196,11 @@ export class AgentJobs {
   /** Whether a thread is an open job's whose chat has not started. */
   waitsForChat(thread: WorkThreadId): boolean {
     return this.#jobs.some((job) => job.thread === thread && isOpen(job) && job.chat === null);
+  }
+
+  /** The thread of the job a chat was started for. */
+  threadOf(chat: ThreadId): WorkThreadId | null {
+    return this.#jobs.findLast((job) => job.chat === chat)?.thread ?? null;
   }
 
   /** An agent's last jobs, the newest first. */

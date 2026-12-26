@@ -6,6 +6,7 @@ import {
   type Agent,
   type AgentJob,
   type AgentNext,
+  type AgentNote,
   type AgentRow,
   type AgentWake,
   type AgentWakeKind,
@@ -190,6 +191,20 @@ export function whyWords({ why }: Pick<AgentJob, "why">): string {
       return why.from === null ? "from another chat" : `from “${why.from}”`;
   }
 }
+
+/** The job that left a note, while the page still lists it. */
+export const jobOf = (
+  { thread }: Pick<AgentNote, "thread">,
+  jobs: readonly AgentJob[],
+): AgentJob | undefined =>
+  thread === null ? undefined : jobs.find((job) => job.thread === thread);
+
+/** The line under a note: when it was written, and by which job. */
+export const noteWords = (
+  { at }: Pick<AgentNote, "at">,
+  job: AgentJob | undefined,
+  now: number,
+): string => `Noted ${moment(at, now)}${job === undefined ? "" : ` · ${job.title}`}`;
 
 /**
  * omp's tools as an agent's page offers them, by what they let it do. A tool of an agent's that is in none of them keeps

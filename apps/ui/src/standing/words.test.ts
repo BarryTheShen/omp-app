@@ -2,8 +2,10 @@ import { Agent, type AgentJob, type AgentWake } from "@omp-app/contracts";
 import { describe, expect, it } from "vitest";
 import {
   daysWords,
+  jobOf,
   jobsInOrder,
   newAgent,
+  noteWords,
   rowLine,
   spanWords,
   stateWords,
@@ -82,6 +84,17 @@ describe("the agents' words", () => {
     expect(stateWords(job("failed", { problem: "Its chat ended." }), NOW)).toBe(
       "Failed: Its chat ended.",
     );
+  });
+
+  it("a note says when it was written and by which job, while that one is listed", () => {
+    const thread = "mxjob00000001" as NonNullable<AgentJob["thread"]>;
+    const jobs = [job("done"), job("stopped", { thread, title: "Look at the boards" })];
+    const note = { at: NOW - 86_400_000, thread };
+    expect(noteWords(note, jobOf(note, jobs), NOW)).toMatch(
+      /^Noted yesterday 8:00.AM · Look at the boards$/,
+    );
+    expect(jobOf({ thread: null }, jobs)).toBeUndefined();
+    expect(noteWords(note, undefined, NOW)).toMatch(/^Noted yesterday 8:00.AM$/);
   });
 
   it("makes an agent the server takes, with an id of its own and only its own folder to work in", () => {

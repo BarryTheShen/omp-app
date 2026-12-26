@@ -750,6 +750,7 @@ export async function createCompositionServer(
         );
       },
     },
+    agentNotes: { agentCall: (chat, call, id) => agents.notesCall(chat, call, id) },
     leaseProbe,
     replay,
     resolveThread,

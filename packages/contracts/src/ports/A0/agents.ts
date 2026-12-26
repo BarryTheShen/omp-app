@@ -18,7 +18,8 @@ export const AGENT_WAKES_MAX = 20;
 export const AGENT_WAKE_TEXT_MAX = 2_000;
 /** What one job says: a person's words, an issue's text, another chat's. */
 export const AGENT_JOB_TEXT_MAX = 20_000;
-/** The page of notes one job leaves for the next. */
+/** The page of notes one job leaves for the next: one line, and all of them together. */
+export const AGENT_NOTE_MAX = 500;
 export const AGENT_NOTES_MAX = 4_000;
 /** How many agents work at once, of all of them together, until the person sets it otherwise. */
 export const AGENTS_AT_WORK = 3;
@@ -173,11 +174,20 @@ export type AgentsResult = z.infer<typeof AgentsResult>;
 /** The agents (`AgentsResult`) kept current for the chat lists: a section of the status hub's scope `app`. */
 export const AGENTS_SECTION = "agents";
 
+/** A line one of its jobs left for the next: when it was written or changed last, and in which job's thread. */
+export const AgentNote = z.object({
+  id: z.string().min(1).max(16),
+  text: z.string().min(1).max(AGENT_NOTE_MAX),
+  at: z.number(),
+  thread: WorkThreadId.nullable(),
+});
+export type AgentNote = z.infer<typeof AgentNote>;
+
 /** All of one agent: `jobs` its last ones, newest first; `revision` goes with a save, which one from before it is refused. */
 export const AgentPage = z.object({
   agent: Agent,
   revision: z.int().nonnegative(),
-  notes: z.string(),
+  notes: z.array(AgentNote),
   next: AgentNext.nullable(),
   jobs: z.array(AgentJob),
   week: z.number().nonnegative(),
