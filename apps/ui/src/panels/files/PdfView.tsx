@@ -6,14 +6,7 @@ import {
   type PDFDocumentProxy,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import {
-  type CSSProperties,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { scrollParentOf } from "../../scrollParent";
 
@@ -37,7 +30,9 @@ const MAX_CANVAS_PIXELS = 16_000_000;
  */
 const BAND_SHAPE = 1.5;
 const BAND_HEIGHT = 1000;
-/** A workbook's sheet is shown no larger than this at first, in pixels of the screen for each of its points: Excel's 100%. */
+/** Browsers draw nothing on a canvas longer than this on one side. */
+const MAX_CANVAS_SIDE = 16_000;
+/** A workbook's sheet at 100%, as in Excel: this many pixels of the screen for each of its points. */
 const SHEET_SIZE = 4 / 3;
 /** How long the panel's width and the screen's density must hold before drawn pages are drawn again. */
 const REDRAW_AFTER_MS = 200;
@@ -55,22 +50,32 @@ export interface PdfSource {
   readonly read: (begin: number, end: number) => Promise<Uint8Array>;
 }
 
-/** A workbook's sheet: its name, and the page it begins on. */
+/** The panel's edge around the pages (`p-2`). */
+const EDGE_PX = 8;
+
+/** The pages' width at a zoom; `sheetWidth` as in the component. */
+const widthAt = (zoom: number, sheetWidth: number | null): string =>
+  sheetWidth === null ? `${zoom * 100}%` : `${zoom * sheetWidth}px`;
+
+/** A workbook's sheet: its name, and its first and last page. */
 export interface PdfSheet {
   readonly name: string;
-  readonly page: number;
+  readonly from: number;
+  readonly to: number;
 }
 
 /** The sheets of a workbook's PDF, from its outline; none when it has no outline that PDF.js can follow. */
 async function sheetsOf(pdf: PDFDocumentProxy): Promise<readonly PdfSheet[]> {
   const outline = (await pdf.getOutline()) ?? [];
-  const sheets = await Promise.all(
+  const begins = await Promise.all(
     outline.map(async ({ title, dest }) => {
       const [page] = (typeof dest === "string" ? await pdf.getDestination(dest) : dest) ?? [];
-      return page == null ? [] : [{ name: title, page: (await pdf.getPageIndex(page)) + 1 }];
+      return page == null ? [] : [{ name: title, from: (await pdf.getPageIndex(page)) + 1 }];
     }),
   );
-  return sheets.flat();
+  return begins
+    .flat()
+    .map((sheet, index, all) => ({ ...sheet, to: (all[index + 1]?.from ?? pdf.numPages + 1) - 1 }));
 }
 
 /**
@@ -85,34 +90,39 @@ export default function PdfView({
   source,
   name,
   onSheets,
+  sheet,
   onFailed,
 }: {
   readonly source: PdfSource;
   readonly name: string;
-  /** For a workbook's PDF, whose pages are sheets of any size: hears their names once they are on the screen. */
+  /** For a workbook's PDF: hears its sheets, and shows one at a time, `sheet`, in its own size. */
   readonly onSheets?: (sheets: readonly PdfSheet[]) => void;
+  readonly sheet?: PdfSheet;
   /** PDF.js could not read or draw it: the viewer offers Open and Download instead. */
   readonly onFailed: (reason: string) => void;
 }): ReactNode {
   const root = useRef<HTMLDivElement | null>(null);
   const host = useRef<HTMLDivElement | null>(null);
-  const [pages, setPages] = useState<number | null>(null);
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const zoomNow = useRef(MIN_ZOOM);
-  /** A wide sheet can be zoomed until it has its own size. */
-  const [maxZoom, setMaxZoom] = useState(MAX_ZOOM);
-  const maxZoomNow = useRef(MAX_ZOOM);
-  maxZoomNow.current = maxZoom;
+  /** The shown sheet's width at 100%; null for any other PDF, whose pages are as wide as the panel then. */
+  const [sheetWidth, setSheetWidth] = useState<number | null>(null);
+  const sheetWidthNow = useRef<number | null>(null);
 
   /**
-   * Sets the PDF's zoom (the pages' width against the panel's), keeping the point `at` (a screen point; the middle of
+   * Sets the PDF's zoom (the pages' width against the panel's, a sheet's against its own), keeping the point `at` (a screen point; the middle of
    * the view without one) where it is. The pages are drawn again, sharp, once the new width holds.
    */
   const zoomTo = useCallback((next: number, at?: { readonly x: number; readonly y: number }) => {
     const element = host.current;
     if (element === null) return;
     const before = zoomNow.current;
-    const after = Math.min(maxZoomNow.current, Math.max(MIN_ZOOM, next));
+    const sheet = sheetWidthNow.current;
+    // A sheet wider than the panel can be made smaller, until it fits.
+    const room = scrollParentOf(element)?.clientWidth ?? window.innerWidth;
+    const least = sheet === null ? MIN_ZOOM : Math.min(MIN_ZOOM, (room - 2 * EDGE_PX) / sheet);
+    const after = Math.min(MAX_ZOOM, Math.max(least, next));
     if (after === before) return;
     const scroller = scrollParentOf(element);
     const box = scroller?.getBoundingClientRect();
@@ -125,8 +135,7 @@ export default function PdfView({
     const left = (scroller?.scrollLeft ?? 0) + anchor.x;
     const top = (scroller?.scrollTop ?? 0) + anchor.y;
     zoomNow.current = after;
-    element.style.width = `${after * 100}%`;
-    element.style.setProperty("--zoom", String(after));
+    element.style.width = widthAt(after, sheet);
     if (scroller !== null) {
       scroller.scrollLeft = (left * after) / before - anchor.x;
       scroller.scrollTop = (top * after) / before - anchor.y;
@@ -222,6 +231,7 @@ export default function PdfView({
       let scale = (width / natural.width) * ratio();
       const pixels = (natural.width * natural.height * scale * scale) / bands;
       if (pixels > MAX_CANVAS_PIXELS) scale *= Math.sqrt(MAX_CANVAS_PIXELS / pixels);
+      scale = Math.min(scale, MAX_CANVAS_SIDE / natural.width);
       const whole = page.getViewport({ scale });
       const tall = Math.ceil(whole.height / bands);
       const drawBand = async (band: number): Promise<HTMLCanvasElement> => {
@@ -292,40 +302,28 @@ export default function PdfView({
       .then(async (pdf) => {
         if (stopped) return;
         const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
-        // Sheets differ in size, and a press goes to one far down: each has its own place from the start.
         const sheets = onSheets === undefined ? [] : await sheetsOf(pdf);
-        const sizes =
-          onSheets === undefined
-            ? []
-            : await Promise.all(
-                Array.from({ length: pdf.numPages }, async (_, index) =>
-                  (await pdf.getPage(index + 1)).getViewport({ scale: 1 }),
-                ),
-              );
         if (stopped) return;
-        setPages(pdf.numPages);
         const slots = Array.from({ length: pdf.numPages }, (_, index) => {
           const slot = window.document.createElement("div");
           slot.dataset.page = String(index + 1);
           slot.setAttribute("role", "img");
           slot.setAttribute("aria-label", `Page ${index + 1} of ${pdf.numPages}`);
           slot.className = "w-full bg-white shadow-sm";
-          const size = sizes[index];
-          slot.style.aspectRatio = `${(size ?? first).width} / ${(size ?? first).height}`;
-          if (size !== undefined)
-            slot.style.maxWidth = `calc(var(--zoom) * ${size.width * SHEET_SIZE}px)`;
+          slot.style.aspectRatio = `${first.width} / ${first.height}`;
+          slot.hidden = sheets.length > 0;
           whenNear(slot, () => draw(pdf, index + 1, slot));
           return slot;
         });
         element.replaceChildren(...slots);
-        const widest = Math.max(...sizes.map(({ width }) => width * SHEET_SIZE), 0);
-        setMaxZoom(Math.max(MAX_ZOOM, widest / element.clientWidth));
+        setPdf(pdf);
         onSheets?.(sheets);
         // The panel grew (or the window, or the app's zoom changed its width): drawn pages are drawn again once it holds.
         let width = element.clientWidth;
         resized = new ResizeObserver(() => {
-          if (element.clientWidth <= width) return;
+          const before = width;
           width = element.clientWidth;
+          if (width <= before) return;
           if (redrawTimer !== null) clearTimeout(redrawTimer);
           redrawTimer = setTimeout(() => {
             redrawTimer = null;
@@ -346,6 +344,37 @@ export default function PdfView({
     };
   }, [source, onSheets, onFailed]);
 
+  // Only the pages of the sheet are there, from its top left and in its own size.
+  useEffect(() => {
+    const element = host.current;
+    if (element === null || pdf === null || sheet === undefined) return;
+    let stopped = false;
+    pdf.getPage(sheet.from).then(
+      (page) => {
+        if (stopped) return;
+        const { width, height } = page.getViewport({ scale: 1 });
+        for (const slot of element.querySelectorAll<HTMLElement>("[data-page]")) {
+          const number = Number(slot.dataset.page);
+          slot.hidden = number < sheet.from || number > sheet.to;
+          if (!slot.hidden && slot.dataset.drawn === undefined)
+            slot.style.aspectRatio = `${width} / ${height}`;
+        }
+        zoomNow.current = MIN_ZOOM;
+        sheetWidthNow.current = width * SHEET_SIZE;
+        element.style.width = widthAt(MIN_ZOOM, sheetWidthNow.current);
+        setZoom(MIN_ZOOM);
+        setSheetWidth(sheetWidthNow.current);
+        scrollParentOf(element)?.scrollTo({ top: 0, left: 0 });
+      },
+      (failure: unknown) => {
+        if (!stopped) onFailed(failure instanceof Error ? failure.message : String(failure));
+      },
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [pdf, sheet, onFailed]);
+
   return (
     <div
       ref={root}
@@ -353,19 +382,19 @@ export default function PdfView({
       aria-label={name}
       className="flex touch-pan-x touch-pan-y flex-col gap-2 p-2"
     >
-      {pages === null && <p className="text-sm text-t3">Drawing the PDF…</p>}
-      {pages !== null && (
+      {pdf === null && <p className="text-sm text-t3">Drawing the PDF…</p>}
+      {pdf !== null && (
         <div
           role="toolbar"
           aria-label="Zoom"
-          className="sticky top-0 left-0 z-10 flex w-fit items-center gap-0.5 self-start rounded-md border border-l2 bg-l1 p-0.5 shadow-sm"
+          className="sticky top-0 left-0 z-10 flex w-fit items-center gap-0.5 self-start rounded-md border border-l2 bg-panel p-0.5 shadow-sm"
         >
           <Button
             type="button"
             size="sm"
             variant="ghost"
             aria-label="Zoom out"
-            disabled={zoom <= MIN_ZOOM}
+            disabled={sheetWidth === null && zoom <= MIN_ZOOM}
             onClick={() => zoomTo(zoom / ZOOM_STEP)}
           >
             <Minus />
@@ -375,8 +404,8 @@ export default function PdfView({
             size="sm"
             variant="ghost"
             aria-label={`Fit to width (now ${Math.round(zoom * 100)}%)`}
-            disabled={zoom === MIN_ZOOM}
-            onClick={() => zoomTo(MIN_ZOOM)}
+            disabled={sheetWidth === null && zoom === MIN_ZOOM}
+            onClick={() => zoomTo(sheetWidth === null ? MIN_ZOOM : 0)}
           >
             <MoveHorizontal /> {Math.round(zoom * 100)}%
           </Button>
@@ -385,7 +414,7 @@ export default function PdfView({
             size="sm"
             variant="ghost"
             aria-label="Zoom in"
-            disabled={zoom >= maxZoom}
+            disabled={zoom >= MAX_ZOOM}
             onClick={() => zoomTo(zoom * ZOOM_STEP)}
           >
             <Plus />
@@ -395,7 +424,7 @@ export default function PdfView({
       <div
         ref={host}
         className="flex flex-col gap-2"
-        style={{ width: `${zoom * 100}%`, "--zoom": zoom } as CSSProperties}
+        style={{ width: widthAt(zoom, sheetWidth) }}
       />
     </div>
   );
