@@ -1,0 +1,24 @@
+# A question whose reason is longer than the few lines it shows at first. It ends on that question: sim-check.ts then
+# looks whether the page stands still (the cut reason and the whole one once took turns, as fast as the screen draws).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Answer \\d+ questions?"
+    timeout: 20000
+- tapOn: "Answer \\d+ questions?"
+- extendedWaitUntil:
+    visible: "Which disk goes first\\?"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "The small one"
+    timeout: 10000

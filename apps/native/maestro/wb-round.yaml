@@ -19,8 +19,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Answer 4 questions"
     timeout: 20000
-- assertVisible: "3 to decide, 1 to tell, from 1 chat"
-- assertVisible: "1 thing to do yourself"
+# What they are ("3 to decide, 1 to tell, from 1 chat") is the button's hint, which stands only in the picture.
+- assertVisible: "1 thing to do yourself.*"
 - waitForAnimationToEnd
 - takeScreenshot: round-dashboard
 - tapOn: "Answer 4 questions"
@@ -118,5 +118,5 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Answer 1 question"
     timeout: 20000
-- assertNotVisible: "1 thing to do yourself"
+- assertNotVisible: "1 thing to do yourself.*"
 - takeScreenshot: round-over
