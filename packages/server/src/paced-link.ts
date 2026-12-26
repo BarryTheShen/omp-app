@@ -24,6 +24,16 @@ const IDLE_MS = 1_000;
 const STARVED_MS = 3_000;
 /** A client that never answers a ping cannot be paced: it gets everything at once, as before. */
 const UNANSWERED_MS = 45_000;
+/**
+ * Events of a chat that wait on a link which has answered nothing for this long are let go of once they are more than
+ * these few: it stands still, as that of a phone iOS froze behind other apps, whose socket stays open. The app takes them
+ * one by one when it is back, half an hour of a busy chat in a thousand frames, and an iPhone drew nothing for 3 s
+ * (Dec 26); it reads the chat again in one answer.
+ */
+const STANDS_STILL_MS = 20_000;
+const FEW_FRAMES = 32;
+/** On a link that carries, only too little: more than the hub keeps for a client that comes back (`replay.ts`). */
+const MOST_FRAMES = 256;
 
 /** The chats' own events: the only traffic heavy enough to hold a link. */
 const CHAT_STREAMS = "A0.chatSession/event/";
@@ -283,6 +293,24 @@ export class PacedLink {
     const one = last === undefined ? undefined : merged(last.frame, waiting.frame);
     if (last !== undefined && one !== undefined) last.frame = one;
     else queue.push(waiting);
+    if (this.#tooFarBehind(stream, queue.length)) this.#letGo(stream, queue);
+  }
+
+  /** A client that had none of the stream's events yet would not see that some are missing: it gets them all. */
+  #tooFarBehind(stream: StreamKey, waiting: number): boolean {
+    if (waiting <= FEW_FRAMES || !this.#sentOf.has(stream)) return false;
+    const unanswered = this.#marks[0];
+    return (
+      waiting > MOST_FRAMES ||
+      (unanswered !== undefined && this.#now() - unanswered.at > STANDS_STILL_MS)
+    );
+  }
+
+  /** Of a chat's events that wait only the newest stays: its number tells the client that it missed some (`resync`). */
+  #letGo(stream: StreamKey, queue: readonly Waiting[]): void {
+    const newest = queue.findLast(({ frame }) => frame.type === "event");
+    this.#first.push(...queue.filter(({ frame }) => frame.type !== "event"));
+    if (newest !== undefined) this.#chats.set(stream, [newest]);
   }
 
   /** The pump's own errors end the connection where a frame was sent (`send`); here its close is on the way already. */
