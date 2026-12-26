@@ -69,6 +69,8 @@ export interface NewJob {
 /** How a job's thread stands: open or closed, and whether something in it waits for the person. */
 export interface JobThread {
   readonly closed: boolean;
+  /** The person gave it to a chat that is not the agent's: the job is that chat's now. */
+  readonly elsewhere: boolean;
   readonly asks: boolean;
 }
 
@@ -95,7 +97,7 @@ export interface AgentJobsDeps {
   ) => Promise<WorkThreadId>;
   /** Starts the job's chat and gives it the job. */
   readonly startChat: (agent: Agent, job: KeptJob, thread: WorkThreadId) => Promise<ThreadId>;
-  readonly threadOf: (id: WorkThreadId) => JobThread | null;
+  readonly threadOf: (id: WorkThreadId, agent: AgentId) => JobThread | null;
   /** Whether a chat has nothing left to do: no turn, command, helper or background job. */
   readonly settled: (chat: ThreadId) => Promise<boolean>;
   /** Says something to a job's chat, as the app. */
@@ -107,7 +109,7 @@ export interface AgentJobsDeps {
   /** What a chat of an agent's used of the models so far, in dollars, and what all of its did in the last seven days. */
   readonly spent: (agent: AgentId, chat: ThreadId) => Promise<number>;
   readonly spentInWeek: (agent: AgentId) => number;
-  /** Stops what a chat does: its turn, and all it left running. */
+  /** Stops what a chat does: its turn, all it left running, and what waits for it. */
   readonly stop: (chat: ThreadId) => Promise<void>;
   /**
    * Ends a chat's omp, if nobody looks at it and it has settled (`stopped`: or not); the chat itself stays. False: it goes
@@ -316,7 +318,11 @@ export class AgentJobs {
   onThread(id: WorkThreadId, person = false): void {
     const job = this.#jobs.find((each) => each.thread === id);
     if (job === undefined) return;
-    if (person && job.state === "failed") {
+    if (
+      person &&
+      job.state === "failed" &&
+      this.#deps.threadOf(id, job.agent)?.elsewhere !== true
+    ) {
       this.#set(job.id, {
         ...GOES_ON,
         ...(job.chat === null ? { state: "waiting", startedAt: null, tries: 0 } : {}),
@@ -386,8 +392,10 @@ export class AgentJobs {
       this.#held.clear();
     }
     const noRoom = waiting.length === 0 ? null : await this.#deps.noRoom();
+    /** None begins any more in this round; the others are still told apart from those that something holds back. */
+    let full = false;
     for (const { id, agent: agentId } of waiting) {
-      if (this.#working() >= this.#deps.atWork()) return;
+      full ||= this.#working() >= this.#deps.atWork();
       const agent = this.#deps.agent(agentId);
       if (agent === undefined) {
         this.#fail(id, "The agent was taken away.");
@@ -399,15 +407,11 @@ export class AgentJobs {
       if (limit !== null) this.#held.add(agent.id);
       else if (this.#held.delete(agent.id)) this.#nextAfterLimit ??= now + AFTER_LIMIT_MS;
       const held = noRoom ?? this.#tooMany(agent) ?? limit;
-      if (held !== null) {
-        this.#set(id, { problem: held });
-        continue;
-      }
-      this.#set(id, { problem: null });
-      if (this.#nextAfterLimit !== null) {
-        if (now < this.#nextAfterLimit) return;
-        this.#nextAfterLimit = now + AFTER_LIMIT_MS;
-      }
+      this.#set(id, { problem: held });
+      if (held !== null) continue;
+      full ||= this.#nextAfterLimit !== null && now < this.#nextAfterLimit;
+      if (full) continue;
+      if (this.#nextAfterLimit !== null) this.#nextAfterLimit = now + AFTER_LIMIT_MS;
       this.#begin(agent, id);
     }
   }
@@ -453,14 +457,14 @@ export class AgentJobs {
       if (job === undefined) return;
       const thread = job.thread ?? (await this.#open(agent, job, []));
       await this.#saving;
-      const closed = () => this.#deps.threadOf(thread)?.closed === true;
-      if (closed()) this.#neverBegan(id);
+      const over = () => this.#unwanted(thread, agent.id);
+      if (over()) this.#neverBegan(id);
       if (this.#job(id)?.state !== "working") return;
       const chat = await this.#deps.startChat(agent, job, thread);
       this.#set(id, { chat });
       const now = this.#job(id);
-      // Stopped, or its thread closed, while its chat started: the chat is stopped as it comes.
-      if (now?.state === "stopped" || closed()) await this.#deps.stop(chat);
+      // Stopped, or its thread closed or given to another chat, while its chat started: the chat is stopped as it comes.
+      if (now?.state === "stopped" || over()) await this.#deps.stop(chat);
       // What was added meanwhile (`add`) is not in the words it started with.
       else if (now !== undefined && now.text !== job.text)
         await this.#deps.tell(
@@ -497,9 +501,16 @@ export class AgentJobs {
       });
   }
 
-  /** The thread of a job without a chat was closed: nobody wants it any more. */
+  /** Whether a thread was closed, or given to another chat: nobody wants its job of the agent any more. */
+  #unwanted(thread: WorkThreadId, agent: AgentId): boolean {
+    const its = this.#deps.threadOf(thread, agent);
+    return its?.closed === true || its?.elsewhere === true;
+  }
+
+  /** A job nobody wants any more before it has a chat. */
   #neverBegan(id: string): void {
     this.#set(id, { state: "stopped", startedAt: null, endedAt: this.#deps.now(), problem: null });
+    void this.fill();
   }
 
   /** Looks at one job, once more when something changed while it was looked at. */
@@ -530,11 +541,12 @@ export class AgentJobs {
     }
     if (job.thread === null) return;
     const { thread: threadId, chat } = job;
-    const thread = this.#deps.threadOf(threadId);
+    const thread = this.#deps.threadOf(threadId, job.agent);
     if (chat === null) {
-      if (job.state === "waiting" && thread?.closed === true) this.#neverBegan(id);
+      const unwanted = this.#unwanted(threadId, job.agent);
+      if (job.state === "waiting" && unwanted) this.#neverBegan(id);
       // Opened again after that: it waits for its turn once more.
-      else if (job.state === "stopped" && thread?.closed === false && !this.#stopping.has(id)) {
+      else if (job.state === "stopped" && !unwanted && !this.#stopping.has(id) && thread !== null) {
         this.#set(id, { state: "waiting", endedAt: null, tries: 0 });
         void this.fill();
       }
@@ -544,13 +556,18 @@ export class AgentJobs {
       if (isOpen(job)) this.#fail(id, "Its thread is gone.");
       return;
     }
+    if (thread.elsewhere && isOpen(job)) {
+      this.#set(id, { state: "stopped", endedAt: this.#deps.now(), problem: null });
+      await this.#deps.stop(chat);
+      return void this.fill();
+    }
     // To the cent: what an answer costs beyond that is no news.
     const spent = Math.round((await this.#deps.spent(job.agent, chat)) * 100) / 100;
     if (!job.left && spent > job.spent) this.#set(id, { spent });
     if (isOpen(job)) await this.#tellRefused(job, threadId, chat);
     if (!isOpen(job)) {
       // Its thread was opened again, by the person or its chat: the job goes on, before any that waits.
-      if (!thread.closed && job.state !== "failed" && !this.#stopping.has(id))
+      if (!this.#unwanted(threadId, job.agent) && job.state !== "failed" && !this.#stopping.has(id))
         this.#set(id, GOES_ON);
       else if (!job.left && this.#deps.now() - (job.endedAt ?? 0) >= JOB_LINGERS_MS) {
         if (await this.#deps.leave(chat, job.state === "stopped")) this.#set(id, { left: true });
@@ -566,7 +583,7 @@ export class AgentJobs {
       if (this.#job(id)?.state === "asks") this.#set(id, { state: "working" });
       return;
     }
-    const after = this.#deps.threadOf(threadId);
+    const after = this.#deps.threadOf(threadId, job.agent);
     const now = this.#job(id);
     if (after === null || after.closed || now === undefined || !isOpen(now)) return;
     if (after.asks) {

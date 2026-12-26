@@ -72,6 +72,8 @@ export interface AgentChats {
     text: string,
     images: readonly ChatHostImage[],
   ) => Promise<TaskDelivery>;
+  /** Whether a chat is one of this agent's. */
+  readonly isOf: (chat: ThreadId, agent: AgentId) => boolean;
   /** Says something to a chat, now or once it is free. */
   readonly tell: (chat: ThreadId, text: string) => Promise<void>;
   readonly name: (chat: ThreadId, name: string) => Promise<void>;
@@ -81,7 +83,7 @@ export interface AgentChats {
   readonly refused: (chat: ThreadId) => Promise<readonly string[]>;
   /** Pauses a chat once its provider's 5-hour window is this full. */
   readonly pauseAt: (chat: ThreadId, percent: number) => Promise<void>;
-  /** Ends a chat's turn, as Stop does, and what it left running when nobody looks at it. */
+  /** Ends a chat's turn, as Stop does, and what it left running when nobody looks at it; what waits for it goes. */
   readonly stop: (chat: ThreadId) => Promise<void>;
   /** Ends a chat's omp when nobody looks at it and it has settled (`stopped`: or not); whether it has ended. */
   readonly leave: (chat: ThreadId, stopped: boolean) => Promise<boolean>;
@@ -202,6 +204,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           : "Its chat could not take it yet.",
       );
     const chat = delivery.threadId;
+    // Given to another chat meanwhile: it stays that one's, and this chat is stopped as it comes.
+    if ((threads.read(thread)?.summary.owner ?? null) !== null) return chat;
     await threads.post(thread, { type: "owner", owner: chat }, APP);
     // What was written there while the chat started, up to the last of it: nobody else passes the person's words on until
     // it has, nor another chat's from before the thread was this one's.
@@ -272,11 +276,15 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       return opened.id;
     },
     startChat,
-    threadOf: (id) => {
+    threadOf: (id, agent) => {
       const summary = threads.read(id)?.summary;
       return summary === undefined
         ? null
-        : { closed: summary.state === "closed", asks: summary.unanswered > 0 };
+        : {
+            closed: summary.state === "closed",
+            elsewhere: summary.owner !== null && !chats.isOf(summary.owner, agent),
+            asks: summary.unanswered > 0,
+          };
     },
     settled: chats.settled,
     tell: (chat, text) => chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, text)),
@@ -305,6 +313,13 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     ...(logger === undefined ? {} : { logger }),
   });
 
+  /** The kept jobs are read: one given before would be lost under them. */
+  const restored = Promise.withResolvers<void>();
+  const give: AgentJobs["give"] = async (agent, job) => {
+    await restored.promise;
+    return jobs.give(agent, job);
+  };
+
   const alarms = new Alarms({
     now,
     agents: () => store.list(),
@@ -312,7 +327,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     keepLookedUntil: (at) => writeKept(clockFile, { lookedUntil: at }),
     ring: async (agent, wake, at) => {
       const when = timeIn(wake.zone, at);
-      await jobs.give(agent, {
+      await give(agent, {
         why: { kind: "time", wake: wake.id, from: when },
         title: titleOf(wake.text, `${agent.name}, ${when}`),
         text: wake.text,
@@ -333,7 +348,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       const said = `${issue.title}\n\n${issue.body ?? ""}`;
       const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
       const quote = quoted(`Issue ${name} (${issue.html_url})`, said, room);
-      await jobs.give(agent, {
+      await give(agent, {
         why: { kind: "issue", wake: wake.id, from: name },
         title: titleOf(issue.title, name),
         text: [wake.text, quote].filter((each) => each !== "").join("\n\n"),
@@ -431,7 +446,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           call: string;
         };
         const agent = found(id);
-        return jobs.give(agent, {
+        return give(agent, {
           why: { kind: "person", wake: null, from: null },
           title: titleOf(text, agent.name),
           text,
@@ -449,9 +464,6 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     },
   };
 
-  /** The kept jobs are read: one given before would be lost under them. */
-  const restored = Promise.withResolvers<void>();
-
   const takesFromChats = (agent: Agent) =>
     agent.wakes.find((each) => each.kind === "chat" && each.on);
 
@@ -462,6 +474,8 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     start: async () => {
       await jobs.restore();
       restored.resolve();
+      // An app that asked before has the agents without their jobs.
+      tellApps(null);
       await alarms.start();
       await issues.start();
     },
@@ -487,7 +501,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           );
         const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
         const words = [wake.text, quoted(`From ${from}`, text, room)].filter((each) => each !== "");
-        const job = await jobs.give(agent, {
+        const job = await give(agent, {
           why: { kind: "program", wake: wake.id, from },
           title: titleOf(text, agent.name),
           text: words.join("\n\n"),
@@ -496,7 +510,6 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       }),
     hand: (said, given) =>
       refusedAsArgs(async () => {
-        await restored.promise;
         const agent = awake(said);
         const wake = takesFromChats(agent);
         if (wake === undefined)
@@ -508,7 +521,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           given.call,
         );
         await tag(opened, agent, given.tags);
-        return jobs.give(agent, {
+        return give(agent, {
           why: { kind: "chat", wake: wake.id, from: given.from.slice(0, 300) },
           title: opened.title,
           text: wake.text === "" ? given.text : `${wake.text}\n\n${given.text}`,

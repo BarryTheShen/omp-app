@@ -13,7 +13,10 @@ class World {
   /** Why each job at work takes too much of the disk. */
   tooMuch = new Map<string, string>();
   agents = new Map<string, Agent>();
-  threads = new Map<string, { closed: boolean; asks: boolean; said: string[] }>();
+  threads = new Map<
+    string,
+    { closed: boolean; elsewhere: boolean; asks: boolean; said: string[] }
+  >();
   chats = new Map<string, { busy: boolean; told: string[]; stopped: number; left: boolean }>();
   /** The hosts each chat asked for and may not reach. */
   refused = new Map<string, string[]>();
@@ -51,7 +54,7 @@ class World {
         const id = `thread${job.id}`;
         await this.opening;
         if (!this.threads.has(id)) {
-          this.threads.set(id, { closed: false, asks: false, said: [] });
+          this.threads.set(id, { closed: false, elsewhere: false, asks: false, said: [] });
           this.pictures.set(id, images.length);
         }
         return id as WorkThreadId;
@@ -514,6 +517,20 @@ describe("how many work at once", () => {
     expect(world.jobs.lastOf(agent.id, 1)[0]).toMatchObject({ state: "waiting", problem: null });
     await world.later(AFTER_LIMIT_MS);
     expect(world.states(agent)).toBe("working");
+  });
+
+  test("one more than work at once no longer shows a limit that is over", async () => {
+    const agent = world.agent("issues");
+    world.atWork = 1;
+    await world.give(agent);
+    await settle();
+    world.held = "The Claude limit is at 61 %.";
+    await world.give(agent, "Later");
+    await world.later(MINUTE);
+    expect(world.jobs.lastOf(agent.id, 1)[0]?.problem).toBe("The Claude limit is at 61 %.");
+    world.held = null;
+    await world.later(MINUTE);
+    expect(world.jobs.lastOf(agent.id, 1)[0]).toMatchObject({ state: "waiting", problem: null });
   });
 
   test("a job stopped while a limit held it does not make a later one wait for that limit", async () => {

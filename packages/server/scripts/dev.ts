@@ -1327,6 +1327,7 @@ export async function createCompositionServer(
     chats: {
       start: (folder, text, images) =>
         a0Runtime.tasks.deliver({ kind: "new", folder }, text, { steer: true, images }),
+      isOf: (threadId, agent) => agentChats.agentOf(threadId) === agent,
       tell: (threadId, text) => taskQueue.tell(threadId, text),
       name: (threadId, name) => a0Runtime.jobChats.name(threadId, name),
       // A message on its way to it counts as work left.
@@ -1335,6 +1336,7 @@ export async function createCompositionServer(
       refused: (threadId) => processRegistry.refusedOf(threadId),
       pauseAt: (threadId, percent) => a0Runtime.jobChats.pauseAt(threadId, percent),
       stop: async (threadId) => {
+        taskQueue.withdraw(threadId);
         await a0Runtime.jobChats.stopTurn(threadId);
         await endAgentChat(threadId, true);
       },

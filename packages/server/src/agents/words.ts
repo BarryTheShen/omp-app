@@ -73,23 +73,19 @@ export const isPersonsMessage = (
   entry.type === "message" && entry.by.kind === "person";
 
 /** An agent's notes as its chats read them: a line each, with its id, its day and the job's thread. */
-
 export const notesText = (notes: readonly AgentNote[]): string =>
   notes
     .map(({ id, text, at, thread }) => {
       const day = new Date(at).toISOString().slice(0, 10);
       return `- ${id} (${thread === null ? day : `${day}, thread ${thread}`}): ${text}`;
     })
-    
     .join("\n");
 
-/** Whether the person has
- a failed job go on with an entry: they wrote, or opened its thread again. Not by sorting it. */
+/** Whether the person has a failed job go on with an entry: they wrote, or opened its thread again. Not by sorting it. */
 export const hasItGoOn = (entry: WorkThreadEntry): boolean =>
   entry.by.kind === "person" &&
   (entry.type === "message" ||
     entry.type === "answer" ||
-    
     (entry.type === "state" && entry.state === "open"));
 
 /** What an entry adds to a job whose chat has not started, with whose it is: the person's words, or another chat's. */

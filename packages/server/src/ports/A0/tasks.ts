@@ -253,6 +253,13 @@ export class TaskQueue {
     this.#deps.logger?.info("tasks.notice_kept", { task: id, threadId });
   }
 
+  /** Takes back the notices that wait for a chat that is to do nothing more: one of them would start it again later. */
+  withdraw(threadId: ThreadId): void {
+    for (const { id, target, text } of this.#waiting())
+      if (target.kind === "chat" && target.threadId === threadId && splitAppNotice(text) !== null)
+        this.remove({ id });
+  }
+
   /** Whether a task waits to go into this chat (a task that makes a new chat names no chat yet). */
   hasWaitingFor(threadId: ThreadId): boolean {
     return this.#waiting().some(
