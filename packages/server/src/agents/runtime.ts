@@ -29,6 +29,7 @@ import { messageNotice } from "../ports/A0/work-threads";
 import type { JobNews } from "../push/triggers";
 import type { PortRegistration } from "../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
+import { titled } from "../threads/words";
 import { Alarms } from "./alarms";
 import { WorkCopies, type WorkCopy } from "./copies";
 import { AGENTS_UP_TO_PERCENT, CHATS_ARE_HELD } from "./held-back";
@@ -325,7 +326,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     if (first?.kind === "chat")
       await chats.tell(
         first.threadId,
-        withAppNotice(JOB_NOTICE_SOURCE, `Thread ${id} "${summary.title}": ${text}`),
+        withAppNotice(JOB_NOTICE_SOURCE, `Thread ${id} ${titled(summary.title)}: ${text}`),
       );
   };
 
