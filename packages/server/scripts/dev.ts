@@ -29,7 +29,7 @@ import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contrac
 import serverPackage from "../package.json";
 import { ChatBook } from "../src/agents/chat-book";
 import { AgentsFence } from "../src/agents/fence";
-import { heldBack, lastGood } from "../src/agents/held-back";
+import { CHATS_ARE_HELD, heldBack, lastGood } from "../src/agents/held-back";
 import { AGENT_CPU_WEIGHT, AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
 import { type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
@@ -1350,11 +1350,13 @@ export async function createCompositionServer(
     },
     // Before the server's first reading of its own (minutes after a start) they are read for the job.
     heldBack: async (agent) =>
-      heldBack(
-        limits ?? (await usageLimitStore.read()),
-        agent.model?.split("/")[0] ?? (await defaultProvider()),
-        Date.now(),
-      ),
+      (await a0Runtime.tasks.held())
+        ? CHATS_ARE_HELD
+        : heldBack(
+            limits ?? (await usageLimitStore.read()),
+            agent.model?.split("/")[0] ?? (await defaultProvider()),
+            Date.now(),
+          ),
     open: noWall,
     github: askWithGh(),
     publish,
