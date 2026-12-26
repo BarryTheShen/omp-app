@@ -1,7 +1,8 @@
 //! A file shown in the app's viewer (#8, #10), read through the app's server (`A1.workspaceFiles`), as the web app's
 //! file links and Files panel open its viewer. Which viewer is the web's choice (`panels/files/viewer.ts`): text
-//! editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all); PDF, audio and video are the system's
-//! app's here, HTML shows as its source. A file this viewer cannot show is saved on this computer and opened there.
+//! editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all); a PDF is drawn from a copy on
+//! this computer, and a Word, PowerPoint or Excel file from the pages its server makes of it; HTML shows as its
+//! source. A file this viewer cannot show is saved on this computer and opened there.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -16,8 +17,10 @@ pub const TEXT_READ_BYTES: u64 = 2 * MIB;
 pub const TEXT_VIEW_BYTES: u64 = 20 * MIB;
 pub const IMAGE_BYTES: u64 = 50 * MIB;
 pub const HTML_BYTES: u64 = 5 * MIB;
-/// The largest file saved for the system's app, and the largest PDF drawn (the web's media limit).
+/// The largest file saved for the system's app, and the largest PDF (the web's media limit).
 pub const SAVE_BYTES: u64 = 100 * MIB;
+/// The files kept on this computer take at most this together; the ones opened longest ago go first.
+pub const KEPT_ON_DISK_BYTES: u64 = 500 * MIB;
 /// One read: the port's largest chunk.
 pub const CHUNK_BYTES: u64 = 512 * 1024;
 
@@ -69,7 +72,11 @@ fn as_text(viewer: Viewer, size: u64, sniff: bool) -> Choice {
     }
 }
 
-const OTHER: Choice = Choice { viewer: Viewer::Other, editable: false, partial: false, sniff: false };
+/// Shown whole and only looked at.
+const fn shown(viewer: Viewer) -> Choice {
+    Choice { viewer, editable: false, partial: false, sniff: false }
+}
+const OTHER: Choice = shown(Viewer::Other);
 
 /// Which viewer shows a file of this media type (as the server names it) and size (`chooseViewer`).
 pub fn choose(media_type: &str, size: u64) -> Choice {
@@ -81,9 +88,11 @@ pub fn choose(media_type: &str, size: u64) -> Choice {
     } else if kind.starts_with("text/") || TEXT_APPLICATION_TYPES.contains(&kind.as_str()) {
         as_text(Viewer::Text, size, false)
     } else if IMAGE_TYPES.contains(&kind.as_str()) {
-        if size <= IMAGE_BYTES { Choice { viewer: Viewer::Image, editable: false, partial: false, sniff: false } } else { OTHER }
+        if size <= IMAGE_BYTES { shown(Viewer::Image) } else { OTHER }
+    } else if size > SAVE_BYTES {
+        OTHER
     } else if kind == "application/pdf" {
-        if size <= SAVE_BYTES { Choice { viewer: Viewer::Pdf, editable: false, partial: false, sniff: false } } else { OTHER }
+        shown(Viewer::Pdf)
     } else if kind.starts_with("audio/") || kind.starts_with("video/") {
         OTHER
     } else {
@@ -91,13 +100,25 @@ pub fn choose(media_type: &str, size: u64) -> Choice {
     }
 }
 
+/// The Office files that open as pages, by the end of their names; of a workbook each sheet is one page. The contract's
+/// lists (`tools/previews.test.ts` holds them to it).
+const SHEET_ENDINGS: &[&str] = &["xls", "xlsx", "xlsm", "ods"];
+const PAGE_ENDINGS: &[&str] = &["doc", "docx", "odt", "rtf", "ppt", "pptx", "odp"];
+
+/// Whether an Office file of this name is a workbook; None for a file that is none of Office's.
+pub fn office(path: &str) -> Option<bool> {
+    let ending = path.rsplit('/').next()?.rsplit_once('.')?.1.to_ascii_lowercase();
+    let sheets = SHEET_ENDINGS.contains(&ending.as_str());
+    (sheets || PAGE_ENDINGS.contains(&ending.as_str())).then_some(sheets)
+}
+
 /// How many bytes a viewer reads: text whole, or its first 2 MiB when partial until Load all (`all`); a picture, a page
 /// and a PDF all of it; nothing for the system's app.
 pub fn read_length(choice: Choice, size: u64, all: bool) -> u64 {
     match choice.viewer {
         Viewer::Text | Viewer::Markdown if choice.partial && !all => size.min(TEXT_READ_BYTES),
-        Viewer::Text | Viewer::Markdown | Viewer::Html | Viewer::Image | Viewer::Pdf => size,
         Viewer::Other => 0,
+        _ => size,
     }
 }
 
@@ -121,13 +142,17 @@ pub struct Chunk {
     pub modified_ms: f64,
 }
 
+/// The bytes of an answer.
+fn decoded(answer: &Value) -> Result<Vec<u8>, String> {
+    base64::engine::general_purpose::STANDARD
+        .decode(answer["bytes"].as_str().ok_or("no bytes in the answer")?)
+        .map_err(|_| "the bytes were not base64".to_owned())
+}
+
 impl Chunk {
     pub fn from_result(value: &Value) -> Result<Chunk, String> {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(value["bytes"].as_str().ok_or("no bytes in the answer")?)
-            .map_err(|_| "the bytes were not base64".to_owned())?;
         Ok(Chunk {
-            bytes,
+            bytes: decoded(value)?,
             size: value["size"].as_u64().ok_or("no size in the answer")?,
             modified_ms: value["modifiedMs"].as_f64().ok_or("no time in the answer")?,
         })
@@ -167,6 +192,9 @@ where
     Err("it kept changing while it was read".to_owned())
 }
 
+const NO_CACHE: &str = "this computer has no folder to keep it in";
+const NOT_KEPT: &str = "it could not be kept on this computer";
+
 /// Where files are kept for the viewer and the system's app: `$XDG_CACHE_HOME/omp-desktop/files`, else
 /// `~/.cache/omp-desktop/files`.
 pub fn cache_dir() -> Option<PathBuf> {
@@ -177,18 +205,72 @@ pub fn cache_dir() -> Option<PathBuf> {
     Some(base.join("omp-desktop").join("files"))
 }
 
-/// Keeps a file's bytes under `dir`, in a folder of its own named for the file's place, under the file's own name (so
-/// the system's app shows that name): `<dir>/<folder-and-path hash>/<name>`.
-pub fn keep(dir: &Path, folder: &str, path: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    use std::hash::{DefaultHasher, Hash, Hasher};
+/// Where a file is kept under `dir`: in a folder of its own named for `what` it is, under the file's own name (so the
+/// system's app shows that name): `<dir>/<hash>/<name>`.
+fn place_of(dir: &Path, what: impl std::hash::Hash, path: &str) -> PathBuf {
+    use std::hash::{DefaultHasher, Hasher};
     let mut hasher = DefaultHasher::new();
-    (folder, path).hash(&mut hasher);
+    what.hash(&mut hasher);
     let name = path.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or("file");
-    let place = dir.join(format!("{:016x}", hasher.finish()));
-    std::fs::create_dir_all(&place)?;
-    let file = place.join(name);
-    std::fs::write(&file, bytes)?;
+    dir.join(format!("{:016x}", hasher.finish())).join(name)
+}
+
+/// Keeps a file's bytes under `dir` for the system's app, in the place of what it had of that file before.
+pub fn keep(dir: &Path, folder: &str, path: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    let file = place_of(dir, (folder, path), path);
+    put(dir, &file, bytes)?;
     Ok(file)
+}
+
+/// Where this very version of a file is kept for the viewer: a changed one is another file, so what draws or plays the
+/// one before keeps it whole, and the new one is read anew.
+fn version_place(dir: &Path, folder: &str, path: &str, stat: &Value) -> PathBuf {
+    place_of(dir, (folder, path, stat["size"].to_string(), stat["modifiedMs"].to_string()), path)
+}
+
+/// Whether `file` is kept whole; it then counts as opened now.
+fn is_kept(file: &Path, size: u64) -> bool {
+    let whole = std::fs::metadata(file).is_ok_and(|info| info.is_file() && info.len() == size);
+    if whole {
+        let _ = std::fs::File::options().append(true).open(file).and_then(|file| file.set_modified(std::time::SystemTime::now()));
+    }
+    whole
+}
+
+/// Writes a copy into its folder under `dir`, whole before it has its name, and lets go of the oldest ones past the limit.
+fn put(dir: &Path, file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let place = file.parent().unwrap_or(dir);
+    std::fs::create_dir_all(place)?;
+    let part = place.join(".new");
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, file)?;
+    let_go(dir, file, KEPT_ON_DISK_BYTES);
+    Ok(())
+}
+
+/// Lets go of the copies under `dir` that were opened longest ago, until the others take at most `most` bytes; `file`
+/// stays.
+pub fn let_go(dir: &Path, file: &Path, most: u64) {
+    let within = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect::<Vec<_>>();
+    let mut kept: Vec<_> = within(dir)
+        .into_iter()
+        .filter(|place| file.parent() != Some(place.as_path()))
+        .map(|place| {
+            let files = within(&place).into_iter().filter_map(|file| file.metadata().ok());
+            let (size, opened) = files.fold((0, std::time::SystemTime::UNIX_EPOCH), |(size, last), info| {
+                (size + info.len(), info.modified().map_or(last, |at| at.max(last)))
+            });
+            (opened, size, place)
+        })
+        .collect();
+    kept.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut held = file.metadata().map_or(0, |info| info.len());
+    for (_, size, place) in kept {
+        held += size;
+        if held > most {
+            let _ = std::fs::remove_dir_all(&place);
+        }
+    }
 }
 
 /// The language a file's code is in, for its colours: its extension, or its name for the ones without one.
@@ -312,10 +394,10 @@ impl Kept {
 }
 
 /// What the viewer shows of a file of `folder` at `path` as it was `opened` (`open`), the rest of it read with
-/// `call(method, args)` (the files port): the fields
-/// of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`, `from`, `cut`, `editable` or `image`); a source's
-/// colours come by themselves (`colouring`). Long text is read to its first 2 MiB unless `all` (Load all). A picture is kept under `cache` for the
-/// window to draw.
+/// `call(method, args)` (the files port): the fields of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`,
+/// `from`, `cut` and `editable`, or `image` or `pdf`); a source's colours come by themselves (`colouring`). Long text is
+/// read to its first 2 MiB unless `all` (Load all). A picture and a PDF are kept under `cache` for the window to
+/// draw; the version that is there from before is not read again.
 pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, all: bool, opened: &Opened, call: C) -> Result<Value, String>
 where
     C: Fn(&'static str, Value) -> Fut,
@@ -328,6 +410,19 @@ where
     let size = stat["size"].as_u64().unwrap_or(0);
     let hash = stat["hash"].clone();
     let choice = choose(stat["mediaType"].as_str().unwrap_or("application/octet-stream"), size);
+    let copy = match choice.viewer {
+        Viewer::Image => Some(("image", "image")),
+        Viewer::Pdf => Some(("pdf", "pdf")),
+        _ => None,
+    };
+    let place = match copy {
+        Some(_) => Some(version_place(cache.ok_or(NO_CACHE)?, folder, path, stat)),
+        None => None,
+    };
+    let as_copy = |file: &Path| copy.map(|(viewer, field)| json!({ "viewer": viewer, "size": size, "hash": hash, field: file_url(file) }));
+    if let Some(shown) = place.as_deref().filter(|file| is_kept(file, size)).and_then(as_copy) {
+        return Ok(shown);
+    }
     let bytes = match &opened.bytes {
         Some(bytes) => std::borrow::Cow::Borrowed(bytes.as_slice()),
         None => {
@@ -338,6 +433,10 @@ where
             std::borrow::Cow::Owned(read.await?.0)
         }
     };
+    if let (Some(dir), Some(file)) = (cache, place) {
+        put(dir, &file, &bytes).map_err(|_| NOT_KEPT)?;
+        return Ok(as_copy(&file).unwrap_or_default());
+    }
     let other = || json!({ "viewer": "other", "size": size, "hash": hash });
     Ok(match choice.viewer {
         Viewer::Text | Viewer::Markdown | Viewer::Html => {
@@ -355,18 +454,72 @@ where
                     "editable": editable })
             }
         }
-        Viewer::Image | Viewer::Pdf => {
-            let kept = cache
-                .ok_or("this computer has no folder to keep it in")
-                .and_then(|dir| keep(dir, folder, path, &bytes).map_err(|_| "it could not be kept on this computer"))?;
-            if choice.viewer == Viewer::Pdf {
-                json!({ "viewer": "pdf", "size": size, "pdf": file_url(&kept) })
-            } else {
-                json!({ "viewer": "image", "size": size, "image": file_url(&kept) })
-            }
-        }
-        Viewer::Other => other(),
+        _ => other(),
     })
+}
+
+/// Whether a server makes pages of Office files.
+pub const HAS_PAGES: &str = "host.file-pages";
+/// Why an Office file has no pages, in the web's words (`PagesView.tsx`; `tools/previews.test.ts` holds them to it).
+const WHY_NO_PAGES: &[(&str, &str)] = &[
+    ("office", "Word, PowerPoint and Excel files are shown with LibreOffice, which is not installed on the app's computer."),
+    ("wall", "Word, PowerPoint and Excel files are shown only when the app's computer runs Linux and has bubblewrap installed."),
+    ("unreadable", "LibreOffice could not read this file: it may be damaged, or have a password."),
+    ("too_long", "LibreOffice took longer than a minute over this file, so it was stopped."),
+    ("too_large", "This file is larger than 50 MB, too large to make pages of."),
+];
+
+/// An Office file while the server makes its pages.
+pub fn making_pages(path: &str) -> Value {
+    json!({ "viewer": "pages", "sheets": office(path) == Some(true), "making": true })
+}
+
+/// The pages `id` (the server's name for them) of the Office file at `path`, as this computer has them.
+fn pages_at(path: &str, id: &str, kept: &Path) -> Value {
+    // The name begins with the hash of the file they are made of.
+    json!({ "viewer": "pages", "sheets": office(path) == Some(true), "pages": id, "hash": id.split('-').next(), "pdf": file_url(kept) })
+}
+
+fn pages_place(cache: &Path, id: &str) -> Option<PathBuf> {
+    let safe = !id.is_empty() && id.bytes().all(|letter| letter.is_ascii_hexdigit() || letter == b'-');
+    safe.then(|| cache.join(id).join("pages.pdf"))
+}
+
+/// The pages that the file at `path` had when it was opened last, if this computer still has them.
+pub fn pages_here(path: &str, id: &str, cache: &Path) -> Option<Value> {
+    let kept = pages_place(cache, id)?;
+    kept.exists().then(|| pages_at(path, id, &kept))
+}
+
+/// What the viewer shows of an Office file: its pages, as the server makes them now, read with `call(method, args)` (the
+/// files port) and kept under `cache` by the server's name for them; or `why` there are none. The error is why it could not
+/// be asked.
+pub async fn pages<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, call: C) -> Result<Value, String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let made = call("pages", json!({ "folder": folder, "path": path })).await?;
+    if made["state"] != "ready" {
+        let reason = made["reason"].as_str().or(made["program"].as_str()).unwrap_or_default();
+        let why = WHY_NO_PAGES.iter().find(|(name, _)| *name == reason).map_or("Its pages could not be made.", |(_, why)| why);
+        return Ok(json!({ "viewer": "pages", "why": why }));
+    }
+    let (id, size) = (made["pages"].as_str().unwrap_or_default(), made["size"].as_u64().unwrap_or(0));
+    let cache = cache.ok_or(NO_CACHE)?;
+    let kept = pages_place(cache, id).ok_or("the answer named no pages")?;
+    if !is_kept(&kept, size) {
+        let (bytes, _) = read_start(size, |offset, length| {
+            let read = call("readPages", json!({ "pages": id, "offset": offset, "length": length }));
+            async move { Ok(Chunk { bytes: decoded(&read.await?)?, size, modified_ms: 0.0 }) }
+        })
+        .await?;
+        if bytes.len() as u64 != size {
+            return Err("they ended before their end".to_owned());
+        }
+        put(cache, &kept, &bytes).map_err(|_| NOT_KEPT)?;
+    }
+    Ok(pages_at(path, id, &kept))
 }
 
 /// A whole file of `size` bytes, chunk by chunk, read again from the start if it changes meanwhile.
@@ -398,8 +551,8 @@ where
         Some(bytes) => bytes,
         None => read_whole(folder, path, size, &call).await?,
     };
-    let kept = keep(cache, folder, path, &bytes).map_err(|_| "it could not be kept on this computer".to_owned())?;
-    file_url(&kept).ok_or_else(|| "it could not be kept on this computer".to_owned())
+    let kept = keep(cache, folder, path, &bytes).map_err(|_| NOT_KEPT)?;
+    file_url(&kept).ok_or_else(|| NOT_KEPT.to_owned())
 }
 
 /// Download from a server older than download links (`download.rs` streams from one): the whole file read in pieces,

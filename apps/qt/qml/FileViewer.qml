@@ -12,8 +12,9 @@ import "filetree.mjs" as Files
 import "mdblocks.mjs" as Md
 
 // The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
-// rendered or as source, text in the theme's code colours, a picture fitted or at 100%, or for any other file the words
-// that it cannot be shown here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
+// rendered or as source, text in the theme's code colours, a picture fitted or at 100%, a PDF's pages, a Word, PowerPoint or
+// Excel file as the pages its server makes of it, or for any other file the words that it cannot be shown
+// here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
 // (Discard mine, Save as copy, Overwrite, Compare); a change on disk reloads an unedited file in place and puts a banner
 // over an edited one; unsaved edits are kept on this computer and come back. Open with the system's app saves it here
 // and opens it there; Close puts the viewer away.
@@ -33,6 +34,15 @@ Rectangle {
     readonly property bool editable: ready && file.editable === true
     readonly property bool showsSource: kind === "text" || kind === "html" || (kind === "markdown" && !rendered)
     readonly property string place: file === null ? "" : file.folder + "\u0000" + file.path
+    /** The server is making the pages of an Office file. */
+    readonly property bool making: file !== null && file.making === true
+    /** Why this file is not shown here, for one that would be; "" for none. */
+    readonly property string unshown: {
+        const failed = drawn.none || (drawn.view !== null && drawn.view.failed)
+        if (kind === "pdf") return failed ? "This PDF can't be drawn here: open it with the system's app." : ""
+        if (kind !== "pages" || file === null) return ""
+        return file.why !== undefined ? file.why : failed ? "Could not show its pages: they can't be drawn here." : ""
+    }
     readonly property var colours: ({
         "keyword": Theme.c["syn-keyword"], "string": Theme.c["syn-string"], "number": Theme.c["syn-number"],
         "comment": Theme.c["syn-comment"], "function": Theme.c["syn-function"], "type": Theme.c["syn-type"],
@@ -198,7 +208,10 @@ Rectangle {
             baseText = ""
             setMine("")
         }
-        if (shown !== null && shown.state === "reading") read = true
+        if (shown !== null && shown.state === "reading") {
+            read = true
+            updatedOnLoad = false
+        }
         if (shown === null || shown.state !== "shown") return
         const stale = !read && at !== loadedPlace && shown.editable === true
         read = false
@@ -211,7 +224,14 @@ Rectangle {
             saving = ""
         }
         loadedPlace = at
-        if ((shown.viewer !== "text" && shown.viewer !== "markdown" && shown.viewer !== "html") || typeof shown.text !== "string") return
+        if (updatedOnLoad) {
+            updatedOnLoad = false
+            status = "Updated"
+        }
+        if ((shown.viewer !== "text" && shown.viewer !== "markdown" && shown.viewer !== "html") || typeof shown.text !== "string") {
+            baseHash = shown.hash ?? ""
+            return
+        }
         const kept = shown.unsaved ?? null
         const restore = kept !== null && shown.editable === true
         held = { folder: shown.folder, path: shown.path, name: shown.name }
@@ -227,10 +247,6 @@ Rectangle {
         if (stale) {
             keptAny = false
             session.reloadFile(false)
-        }
-        if (updatedOnLoad) {
-            updatedOnLoad = false
-            status = "Updated"
         }
     }
 
@@ -813,7 +829,7 @@ Rectangle {
             SmoothScroll {}
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: viewer.ready && viewer.kind !== "other" && viewer.kind !== "pdf" && !(viewer.showsSource && viewer.editing)
+            visible: (viewer.textual || viewer.kind === "image") && !(viewer.showsSource && viewer.editing)
             clip: true
             /** The room about what it shows (the web's `.tr-root` about a rendered page): by what is there, not by the file.
              *  As a file closed, a long page became wider and all its words were laid out once more before they went. */
@@ -839,24 +855,97 @@ Rectangle {
                     : viewer.kind === "image" ? pictureFile : null
             }
         }
-        // A PDF, drawn by Qt PDF (`PdfPage.qml`); without Qt PDF, or a PDF it cannot read, the system's app opens it.
-        Loader {
-            id: pdfView
+        // An Office file's pages on their way: said once they take longer than those that were made before do.
+        Label {
+            id: makingWords
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: viewer.kind === "pdf" && !pdfFailed.visible
-            source: viewer.kind === "pdf" ? "PdfPage.qml" : ""
-            onLoaded: item.source = Qt.binding(() => viewer.file !== null && viewer.file.pdf !== undefined ? viewer.file.pdf : "")
-        }
-        Label {
-            id: pdfFailed
-            Layout.fillWidth: true
             Layout.margins: 12
-            visible: viewer.kind === "pdf" && (pdfView.status === Loader.Error || (pdfView.item !== null && pdfView.item.failed))
-            text: "This PDF can't be drawn here: open it with the system's app."
-            color: Theme.t2
+            verticalAlignment: Text.AlignTop
+            visible: viewer.making
+            property bool late: false
+            onVisibleChanged: late = false
+            // Closed, or another one opened, it was left.
+            WaitProbe { name: "files: pages"; screen: "files"; waiting: !viewer.ready || viewer.making }
+            Timer { interval: 300; running: viewer.making; onTriggered: makingWords.late = true }
+            text: late ? "Making pages of it\u2026" : ""
+            color: Theme.t3
             font.pixelSize: Theme.px(13)
-            wrapMode: Text.Wrap
+        }
+        SheetRow {
+            id: sheetRow
+            Layout.fillWidth: true
+            visible: drawn.visible && sheets.length > 0
+            sheets: drawn.view === null ? [] : drawn.view.names
+            shown: drawn.view === null ? 0 : drawn.view.sheet
+            onPicked: (index) => drawn.view.goToSheet(index)
+        }
+        Rectangle { visible: sheetRow.visible; Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
+        // A PDF, and an Office file's pages, drawn by Qt PDF (`PdfPage.qml`). Another version of the file is drawn over the
+        // one before, at the reader's place in it.
+        Item {
+            id: drawn
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: view !== null && viewer.unshown === ""
+            /** The `PdfPage`, and which file it is of. */
+            property var view: null
+            property string of: ""
+            /** The one before, until the new one is drawn. */
+            property var before: null
+            /** This app has no Qt PDF. */
+            property bool none: false
+            readonly property string address: viewer.file !== null && viewer.file.pdf !== undefined ? viewer.file.pdf : ""
+            onAddressChanged: take()
+            Component.onCompleted: take()
+            function take() {
+                // Not `place`: it may not be up to date yet.
+                const file = viewer.file
+                const place = file === null ? "" : file.folder + "\u0000" + file.path
+                const same = view !== null && of === place && address !== ""
+                const from = same ? view.place() : null
+                // One that was never drawn goes; the one before it still shows.
+                if (same && (view.there || before === null)) {
+                    letGo()
+                    before = view
+                } else {
+                    if (!same) letGo()
+                    if (view !== null) view.retire()
+                }
+                view = null
+                if (address === "") return
+                const page = Qt.createComponent("PdfPage.qml")
+                none = page.status !== Component.Ready
+                if (none) {
+                    letGo()
+                    return
+                }
+                of = place
+                view = page.createObject(drawn, {
+                    source: address, name: file.name, sheets: file.sheets === true,
+                    from: from
+                })
+                view.anchors.fill = drawn
+                if (viewer.activeFocus) view.takeKeys()
+            }
+            function letGo() {
+                if (before !== null) before.retire()
+                before = null
+            }
+            Connections {
+                target: drawn.view
+                function onThereChanged() { drawn.letGo() }
+                function onFailedChanged() { drawn.letGo() }
+            }
+        }
+        NotShown {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.margins: 12
+            visible: viewer.unshown !== ""
+            why: viewer.unshown
+            onOpened: viewer.session.openFileWithSystem()
+            onDownloaded: viewer.download()
         }
         // A long text read to its first 2 MB: read-only until all of it is read.
         RowLayout {

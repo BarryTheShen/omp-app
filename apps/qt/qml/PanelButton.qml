@@ -68,6 +68,6 @@ ToolButton {
              : button.outlined ? Theme.alpha(Theme.l3, button.hovered || button.down ? 0.5 : 0.3)
              : button.hovered || button.down ? Theme.alpha(Theme.l1, 0.5) : "transparent"
         opacity: button.enabled ? 1 : 0.5
-        border.color: button.outlined ? Theme.l3 : "transparent"
+        border.color: button.visualFocus ? Theme.accent : button.outlined ? Theme.l3 : "transparent"
     }
 }

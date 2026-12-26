@@ -35,8 +35,8 @@ pub mod qobject {
         /// The chat list's folded sections, by name (JSON list), kept on this computer.
         #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
         /// The file a link opened in the viewer (`omp_core::files`), as JSON: `{state: "reading"|"shown"|"failed",
-        /// folder, path, name, viewer: "text"|"markdown"|"image"|"other", size, text?, from?, image?, cut?, error?}`; empty
-        /// when none is open.
+        /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"other", size, text?,
+        /// from?, image?, pdf?, cut?, making?, sheets?, why?, error?}`; empty when none is open.
         #[qproperty(QString, viewed_file, cxx_name = "viewedFile")]
         /// The colours of the source it shows (`omp_core::files::colouring`), as JSON; empty for none, and until they are
         /// there: a long source's come after its words.
@@ -2172,6 +2172,9 @@ fn load_threads(shared: &Shared, owner: &str) {
 /// The small files read, for the next time one opens (`omp_core::files::Kept`).
 static FILES: LazyLock<Mutex<files::Kept>> = LazyLock::new(Mutex::default);
 
+/// The pages each Office file had when it was opened last, by its place: they show while the server looks whether it changed.
+static PAGES: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
 /// What a file is kept under.
 fn files_place(server: &str, folder: &str, path: &str) -> String {
     format!("{server}\n{folder}\n{path}")
@@ -2270,7 +2273,8 @@ async fn load_ahead(shared: Arc<Shared>) {
             }
         };
         let Some(connection) = link else { return };
-        if FILES.lock().unwrap().get(&place).is_some() {
+        // An Office file shows its pages, none of its own bytes.
+        if FILES.lock().unwrap().get(&place).is_some() || makes_pages(&connection, &path) {
             continue;
         }
         let asked = json!({ "folder": folder, "path": path, "most": AHEAD_BYTES });
@@ -2287,6 +2291,11 @@ async fn load_ahead(shared: Arc<Shared>) {
             }
         }
     }
+}
+
+/// Whether the server shows this file as pages: Word's, PowerPoint's and Excel's.
+fn makes_pages(connection: &Connection, path: &str) -> bool {
+    files::office(path).is_some() && connection.has_capability(files::HAS_PAGES)
 }
 
 /// What the viewer shows of a file as it was `opened`, or why not.
@@ -7059,7 +7068,7 @@ impl qobject::Session {
                 let missing = missing.clone();
                 async move {
                     connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|error| match error {
-                        CallError::App(error) if error.code == "not_found" => missing,
+                        CallError::App(error) if error.code == "not_found" && method != "readPages" => missing,
                         error => error.to_string(),
                     })
                 }
@@ -7081,6 +7090,34 @@ impl qobject::Session {
                 }
             };
             let failed = |why: String| json!({ "state": "failed", "error": why });
+            if makes_pages(&connection, &path) {
+                let cache = files::cache_dir();
+                let as_shown = |mut fields: Value| {
+                    fields["state"] = json!("shown");
+                    fields
+                };
+                // Those it had last show at once; then the server says whether the file still has them.
+                let last = if quiet { None } else { PAGES.lock().unwrap().get(&kept_at).cloned() };
+                let here = last.and_then(|last| files::pages_here(&path, &last, cache.as_deref()?));
+                if !quiet {
+                    show(as_shown(here.clone().unwrap_or_else(|| files::making_pages(&path)))).await;
+                }
+                match files::pages(&folder, &path, cache.as_deref(), &call).await {
+                    Ok(made) => {
+                        if let Some(id) = made["pages"].as_str() {
+                            PAGES.lock().unwrap().insert(kept_at, id.to_owned());
+                        }
+                        if here.as_ref() != Some(&made) {
+                            show(as_shown(made)).await;
+                        }
+                    }
+                    Err(why) if why == missing || quiet => show(failed(why)).await,
+                    // What it had stays: the line went before the server could say whether it still has that.
+                    Err(_) if here.is_some() => {}
+                    Err(why) => show(as_shown(json!({ "viewer": "pages", "why": format!("Could not show its pages: {why}") }))).await,
+                }
+                return;
+            }
             // One that is here already shows at once; then the server says whether it is still what the folder holds.
             let kept = if quiet || all { None } else { FILES.lock().unwrap().get(&kept_at) };
             if let Some(kept) = kept {

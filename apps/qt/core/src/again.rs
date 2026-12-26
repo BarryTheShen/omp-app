@@ -190,6 +190,8 @@ const AGAIN: &[&str] = &[
     "A1.workspaceFiles.stat",
     "A1.workspaceFiles.read",
     "A1.workspaceFiles.open",
+    "A1.workspaceFiles.pages",
+    "A1.workspaceFiles.readPages",
     "A1.workspaceFiles.downloadLink",
     "A1.workspaceFiles.watch",
     "A1.workspaceState.read",

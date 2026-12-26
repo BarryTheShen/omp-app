@@ -4,6 +4,7 @@ import QtQuick
 // The app's Theme without the app: its sizes at no zoom, and plain colours.
 QtObject {
     readonly property bool dark: true
+    readonly property var c: ({})
     readonly property color page: "#111"
     readonly property color panel: "#161616"
     readonly property color card: "#1a1a1a"

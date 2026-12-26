@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use omp_core::files::{colouring, choose, decode_text, keep, language_of, read_length, read_start, Chunk, Choice, Viewer};
+use omp_core::files::{colouring, choose, decode_text, keep, language_of, let_go, office, pages, pages_here, read_length, read_start, Chunk, Choice, Viewer};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -98,6 +98,26 @@ fn kept_under_its_own_name_and_its_language_from_its_name() {
     assert_eq!(language_of("src/app.ts"), "ts");
     assert_eq!(language_of("Dockerfile"), "Dockerfile");
     assert_eq!(language_of(".bashrc"), ".bashrc");
+    assert_eq!(office("reports/Letter.DOCX"), Some(false));
+    assert_eq!(office("table.xlsx"), Some(true));
+    assert_eq!((office("docx"), office("docs.xlsx/notes.md")), (None, None));
+}
+
+#[test]
+fn the_copies_opened_longest_ago_go_first_and_the_one_just_opened_stays() {
+    let dir = std::env::temp_dir().join(format!("omp-files-limit-{}", std::process::id()));
+    let kept = |name: &str, hours: u64| {
+        let file = keep(&dir, "/work", name, &[0; 100]).unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+        std::fs::File::options().append(true).open(&file).unwrap().set_modified(at).unwrap();
+        file
+    };
+    let (old, older, new, open) = (kept("old", 5), kept("older", 9), kept("new", 1), kept("open", 20));
+    let_go(&dir, &open, 300);
+    assert_eq!([&old, &older, &new, &open].map(|file| file.exists()), [true, false, true, true]);
+    let_go(&dir, &open, 10);
+    assert_eq!([&old, &new, &open].map(|file| file.exists()), [false, false, true]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The files port of a folder holding these files (path, media type, bytes).
@@ -217,4 +237,70 @@ async fn a_small_file_opens_in_one_answer_and_a_longer_one_by_its_parts() {
     assert!(!again.is_of(&stat(6)));
     kept.forget("short");
     assert_eq!(kept.get("short"), None);
+}
+
+#[tokio::test]
+async fn a_version_kept_before_is_not_read_again_and_a_changed_file_is_another_copy() {
+    use omp_core::files::{view, Opened};
+    let dir = std::env::temp_dir().join(format!("omp-files-version-{}", std::process::id()));
+    let reads = RefCell::new(0);
+    let call = |_: &'static str, _: serde_json::Value| {
+        *reads.borrow_mut() += 1;
+        std::future::ready(Ok(serde_json::json!({ "bytes": "JVBERg==", "size": 4, "modifiedMs": 1.0 })))
+    };
+    let at = |modified: f64| Opened {
+        stat: serde_json::json!({ "kind": "file", "size": 4, "modifiedMs": modified, "hash": "a", "mediaType": "application/pdf" }),
+        bytes: None,
+    };
+    let first = view("/work", "paper.pdf", Some(&dir), false, &at(1.0), call).await.unwrap();
+    assert_eq!(view("/work", "paper.pdf", Some(&dir), false, &at(1.0), call).await.unwrap(), first);
+    assert_eq!(*reads.borrow(), 1);
+    let next = view("/work", "paper.pdf", Some(&dir), false, &at(2.0), call).await.unwrap();
+    assert_ne!(next["pdf"], first["pdf"]);
+    assert_eq!(*reads.borrow(), 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn an_office_files_pages_are_read_once_and_said_in_words_when_there_are_none() {
+    use base64::Engine;
+    let dir = std::env::temp_dir().join(format!("omp-files-pages-{}", std::process::id()));
+    let id = format!("{}-0123abcd", "a1".repeat(32));
+    let pdf: Vec<u8> = (0..1_200_000u32).map(|at| at as u8).collect();
+    let calls = RefCell::new(Vec::new());
+    let call = |method: &'static str, args: serde_json::Value| {
+        calls.borrow_mut().push(method);
+        let answer = match (method, args["path"].as_str()) {
+            ("pages", Some("letter.docx")) => serde_json::json!({ "state": "ready", "pages": id, "size": pdf.len() }),
+            ("pages", Some("broken.pptx")) => serde_json::json!({ "state": "failed", "reason": "unreadable" }),
+            ("pages", Some("table.ods")) => serde_json::json!({ "state": "missing", "program": "office" }),
+            ("pages", Some("away.xlsx")) => serde_json::json!({ "state": "ready", "pages": "../../escaped", "size": 1 }),
+            _ => {
+                assert_eq!(args["pages"], id.as_str());
+                let offset = args["offset"].as_u64().unwrap() as usize;
+                let part = &pdf[offset..offset + args["length"].as_u64().unwrap() as usize];
+                serde_json::json!({ "bytes": base64::engine::general_purpose::STANDARD.encode(part) })
+            }
+        };
+        std::future::ready(Ok(answer))
+    };
+    assert_eq!(pages_here("letter.docx", &id, &dir), None);
+    let letter = pages("/work", "letter.docx", Some(&dir), call).await.unwrap();
+    assert_eq!((letter["viewer"].as_str(), letter["sheets"].as_bool()), (Some("pages"), Some(false)));
+    assert_eq!(letter["hash"], "a1".repeat(32));
+    let kept = dir.join(&id).join("pages.pdf");
+    assert_eq!(letter["pdf"].as_str(), omp_core::files::file_url(&kept).as_deref());
+    assert_eq!(std::fs::read(&kept).unwrap(), pdf);
+    assert_eq!(*calls.borrow(), ["pages", "readPages", "readPages", "readPages"]);
+    // The next time they are here: only whether the file still has them is asked.
+    assert_eq!(pages_here("letter.docx", &id, &dir).as_ref(), Some(&letter));
+    assert_eq!(pages("/work", "letter.docx", Some(&dir), call).await.unwrap(), letter);
+    assert_eq!(calls.borrow().len(), 5);
+    let why = pages("/work", "broken.pptx", Some(&dir), call).await.unwrap();
+    assert_eq!(why["why"], "LibreOffice could not read this file: it may be damaged, or have a password.");
+    let why = pages("/work", "table.ods", Some(&dir), call).await.unwrap();
+    assert!(why["why"].as_str().unwrap().contains("not installed on the app's computer"));
+    // A name that is a way out of the folder is none.
+    assert!(pages("/work", "away.xlsx", Some(&dir), call).await.is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
 }
