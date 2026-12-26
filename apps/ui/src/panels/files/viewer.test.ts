@@ -49,10 +49,20 @@ describe("the Files panel's viewer for each type and size (#2782)", () => {
     expect(decodeText(new Uint8Array([0xff, 0xfe, 0x00, 0xc3]))).toBeNull();
   });
 
-  test("a Word, PowerPoint or Excel file is pages in the panel, when its server makes them", () => {
+  test("a Word, PowerPoint, Excel or TIFF file is pages in the panel, when its server makes them", () => {
     const file = { mediaType: "application/octet-stream", size: 60 * 1024 * 1024 };
     const pages = { pages: true, archives: false };
-    for (const name of ["a.doc", "a.b.DOCX", "docs/a.odt", "a.rtf", "a.ppt", "a.xlsm", "a.ods"])
+    for (const name of [
+      "a.doc",
+      "a.b.DOCX",
+      "docs/a.odt",
+      "a.rtf",
+      "a.ppt",
+      "a.xlsm",
+      "a.ods",
+      "a.TIF",
+      "a.tiff",
+    ])
       expect(choosePanelViewer(name, file, pages).kind).toBe("pages");
     expect(choosePanelViewer("a.docx", file, NONE).kind).toBe("other");
     for (const name of ["docx", "docx/a", "a.docx.txt"])

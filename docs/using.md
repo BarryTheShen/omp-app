@@ -199,6 +199,8 @@ A PDF (up to 100 MB) is drawn by the app itself, page by page, in every window. 
 
 A Word, PowerPoint or Excel file (also the old `.doc`, `.ppt` and `.xls`, OpenDocument and RTF; up to 50 MB) opens as its pages: the app's computer makes a PDF of it with LibreOffice, and shows it as any PDF. The first time takes about a second ("Making pages of it…"), later it is there at once, until the file changes. A workbook is one page a sheet, as wide and long as the sheet is, shown one at a time in its own size, with the sheets' names in a row above; the middle button of the zoom makes a wide one fit. Where LibreOffice is not installed on the app's computer, or cannot read the file (a damaged one, or one with a password), the panel says so and offers **Download**. How to install it: [Configuration](configuration.md#environment-variables), `OMP_APP_OFFICE`.
 
+A TIFF picture opens as pages too, one for each picture in it, as a scan or a fax may hold several.
+
 A CSV or TSV file opens as a table: its first row stays at the top, a press on a column sorts by it (smallest first, then largest first, then the file's own order), with numbers as numbers. It shows the first 5,000 rows and says how many there are. **Source** shows the text, and the app remembers that choice for the file. One that is not UTF-8 but UTF-16 or GB18030 (GBK), as Excel writes them, is read too, but not edited here: saving would change its encoding.
 
 A Jupyter notebook (`.ipynb`) opens as its cells: text as in a chat, code in colours, and under it what its last run gave: text, pictures, tables and errors. Nothing in it runs, so a chart that is a program says so instead. **Source** shows the file itself.
