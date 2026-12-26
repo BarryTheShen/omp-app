@@ -7,10 +7,12 @@
  * request as a message answered there, a WebSocket (`/cdp`) as a channel the carrier opens back to the app's
  * `/browser-relay?channel=<id>` and joins to the relay's own socket. The relay builds its socket addresses from the
  * `Host` it is given (`/json/version`'s `webSocketDebuggerUrl`), so the carrier names this proxy's address as the host
- * and nothing is rewritten. Like omp's relay, the proxy refuses anything that sends an `Origin` (a web page).
+ * and nothing is rewritten. Like omp's relay, the proxy refuses anything that sends an `Origin` (a web page), and on Linux
+ * any program of another account.
  */
 import { randomBytes } from "node:crypto";
 import type { Logger } from "../logging";
+import { accountAt } from "../ports/A0/shares/listening";
 import type { CarriedLink, CarrierEnd } from "./edge-relay";
 
 /** The app's messages to the carrier on the control link. */
@@ -151,8 +153,18 @@ export class RemoteRelay {
   }
 
   async #fetch(request: Request, server: Bun.Server<ProxySocket>): Promise<Response | undefined> {
-    // As omp's relay: a browser names its page as the Origin, omp's chats send none, and a web page must not reach it.
-    if (request.headers.get("origin")) return new Response("Forbidden", { status: 403 });
+    // As omp's relay: a browser names its page as the Origin, omp's chats send none, and a web page must not reach it, nor
+    // one whose own name leads here.
+    const named = (request.headers.get("host") ?? "").replace(/:\d+$/, "");
+    if (request.headers.get("origin") || !["127.0.0.1", "localhost"].includes(named))
+      return new Response("Forbidden", { status: 403 });
+    // What answers here is the person signed in to their sites: only their own account's programs get to it.
+    const peer = server.requestIP(request);
+    const account = peer === null ? null : await accountAt(peer.port, this.port);
+    if (process.platform === "linux" && account !== process.getuid?.()) {
+      this.#logger?.warn("remote_relay.refused", { account });
+      return new Response("Forbidden", { status: 403 });
+    }
     const url = new URL(request.url);
     const path = `${url.pathname}${url.search}`;
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {

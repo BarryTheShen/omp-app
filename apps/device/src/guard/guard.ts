@@ -634,7 +634,7 @@ export class Guard {
       return;
     }
     void (async () => {
-      const check = await checkFolder(event.path, folders.person);
+      const check = await checkFolder(event.path, folders.person, event.write);
       if (gone) return;
       if ("problem" in check) return answer({ answer: "refused", reason: check.problem });
       const covering = this.#shared.find(
@@ -759,7 +759,7 @@ export class Guard {
   ): Promise<string | null> {
     const folders = this.#options.folders;
     if (folders === undefined) return "this computer does not share folders";
-    const check = await checkFolder(asked, folders.person);
+    const check = await checkFolder(asked, folders.person, write);
     if ("problem" in check) return check.problem;
     const covering = this.#shared.find(
       (each) => each.path === check.path || check.path.startsWith(`${each.path}/`),
@@ -858,7 +858,7 @@ export class Guard {
   async #mount(folder: SharedFolder): Promise<string | null> {
     const folders = this.#options.folders;
     if (folders === undefined) return "this computer does not share folders";
-    const check = await checkFolder(folder.path, folders.person);
+    const check = await checkFolder(folder.path, folders.person, folder.write);
     const problem =
       "problem" in check
         ? check.problem

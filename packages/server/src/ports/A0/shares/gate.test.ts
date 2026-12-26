@@ -255,8 +255,10 @@ describe("a share's gate (#2788)", () => {
     expect(
       (await send("GET", { "sec-fetch-site": "same-site", "sec-fetch-mode": "no-cors" })).status,
     ).toBe(403);
-    // A browser without Fetch Metadata: its Origin tells.
+    // A share is neither HTTPS nor this computer's own address, so a browser sends no Fetch Metadata: its Origin tells.
     expect((await send("POST", { origin: elsewhere })).status).toBe(403);
+    expect((await send("GET", { origin: elsewhere })).status).toBe(403);
+    expect((await send("GET", { origin: "null" })).status).toBe(403);
     // A link followed from another page, or an address typed in, opens the share.
     expect(
       (await send("GET", { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" })).status,
@@ -272,9 +274,41 @@ describe("a share's gate (#2788)", () => {
     });
     expect(posted.status).toBe(200);
     expect(posted.headers.get("x-seen-origin")).toBe(`http://localhost:${upstream}`);
-    // Any other Origin goes on as it came, for the service to judge.
-    const other = await send("GET", { origin: "http://elsewhere.example" });
-    expect(other.headers.get("x-seen-origin")).toBe("http://elsewhere.example");
+    // What needs no Origin (a script, a picture, a frame) a browser refuses the other page by the answer's own words.
+    const plain = await send("GET", {});
+    expect(plain.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+    expect(plain.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
+  });
+
+  test("a device's sign-in counts at its own address only; one from before addresses were kept gets the first that uses it", async () => {
+    const hash = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("hex");
+    const kept = (value: string, address: string | null) => ({
+      hash: hash(value),
+      deviceId: value,
+      deviceName: value,
+      address,
+    });
+    const gate = await openGate({
+      shareId: "s1",
+      address: "127.0.0.1",
+      port: 0,
+      target: { kind: "service", port: service(), address: "127.0.0.1" },
+      reserved: [],
+      before: {
+        signedIn: [kept("here", "127.0.0.1"), kept("away", "100.64.0.9"), kept("old", null)],
+        openedBy: [],
+        usedAt: Date.now(),
+      },
+    });
+    stops.push(() => gate.stop());
+    const as = async (value: string) =>
+      (await fetch(gate.url, { headers: { cookie: `${SHARE_COOKIE_PREFIX}s1=${value}` } })).status;
+    expect([await as("here"), await as("away"), await as("old")]).toEqual([200, 403, 200]);
+    expect(gate.signedIn().map(({ address }) => address)).toEqual([
+      "127.0.0.1",
+      "100.64.0.9",
+      "127.0.0.1",
+    ]);
   });
 
   test("a WebSocket opens from the share's own pages only", async () => {

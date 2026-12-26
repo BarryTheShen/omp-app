@@ -52,7 +52,10 @@ const ELSEWHERE = { low: 2_000, high: 2_999 };
 function runtime(
   listed: { services: ListeningService[] },
   clock = { at: 1_000_000 },
-  extra: Pick<SharesPortContext, "stats" | "randomPorts" | "settingsFile" | "keptFile"> = {},
+  extra: Pick<
+    SharesPortContext,
+    "stats" | "randomPorts" | "settingsFile" | "keptFile" | "home"
+  > = {},
 ) {
   let removed: ((deviceId: string) => void) | null = null;
   const events: { stream: string; payload: unknown }[] = [];
@@ -395,6 +398,17 @@ describe("shares (#2788)", () => {
     await expect(fetch(share.url)).rejects.toThrow();
   });
 
+  test("a share ends at once when a program that is never shared takes its port", async () => {
+    const port = upstream();
+    const listed = { services: [service(port)] };
+    const { shares, call } = runtime(listed);
+    const share = (await call("share", { port })) as Share;
+    listed.services = [service(port, { startedAt: 2, neverShare: true })];
+    await shares.poll();
+    expect(((await call("list", {})) as SharesList).shares).toEqual([]);
+    await expect(fetch(share.url)).rejects.toThrow();
+  });
+
   test("a device removed from the paired devices loses its sessions", async () => {
     const port = upstream();
     const { call, remove } = runtime({ services: [service(port)] });
@@ -432,6 +446,16 @@ describe("shares (#2788)", () => {
     await expect(
       Promise.resolve(call("sharePage", { folder: folder as FolderPath, path: "../x.html" })),
     ).rejects.toMatchObject({ appError: { code: "invalid_args" } });
+    // A page can read what lies beside it: the whole home folder is too much.
+    await mkdir(join(outside, "Downloads"));
+    await writeFile(join(outside, "Downloads/report.html"), "<p>report</p>");
+    await writeFile(join(outside, "mine.html"), "<p>mine</p>");
+    const theirs = runtime({ services: [] }, undefined, { home: outside });
+    for (const path of ["mine.html", "Downloads/report.html"])
+      await expect(
+        Promise.resolve(theirs.call("sharePage", { folder: outside as FolderPath, path })),
+      ).rejects.toThrow("Put it in a folder of its own first");
+    await theirs.call("sharePage", { folder: outside as FolderPath, path: "site/index.html" });
     // A folder link inside the chat's folder that points elsewhere would share that other folder.
     await expect(
       Promise.resolve(

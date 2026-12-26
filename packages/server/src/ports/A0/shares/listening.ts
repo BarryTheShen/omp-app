@@ -72,6 +72,27 @@ export function parseListening(text: string, v6: boolean): ListeningSocket[] {
   return sockets;
 }
 
+/**
+ * The account of the program at the other end of a connection on this computer: `from` is that end's port, `to` this
+ * one's. Null when `/proc` does not say (it is no Linux, or the connection is gone).
+ */
+export async function accountAt(
+  from: number,
+  to: number,
+  proc: ProcReader = PROC,
+): Promise<number | null> {
+  const hex = (port: number) => `:${port.toString(16).toUpperCase().padStart(4, "0")}`;
+  for (const name of ["tcp", "tcp6"]) {
+    const text = await readText(join(proc.root, "net", name));
+    for (const line of (text ?? "").split("\n").slice(1)) {
+      const [, local, remote, state, , , , uid] = line.trim().split(/\s+/);
+      if (state === LISTEN || local === undefined || remote === undefined) continue;
+      if (local.endsWith(hex(from)) && remote.endsWith(hex(to))) return Number(uid);
+    }
+  }
+  return null;
+}
+
 /** What `/proc/<pid>/stat` holds after the program's name (which may hold spaces and parentheses). */
 function statFields(stat: string): string[] {
   return stat.slice(stat.lastIndexOf(")") + 2).split(" ");

@@ -23,8 +23,11 @@ app can do what your account can do on the computer it runs on, so the app is bu
   its host keeps the key, out of any web page's reach, and the panel sends it in its connection's WebSocket protocols,
   never in an address.
 - **Shared ports and pages** (the Ports panel) open only at this computer's address for shares (its Tailscale address,
-  or `OMP_APP_SHARE_ADDRESS`), over plain HTTP, for paired devices, through a link the app hands out. A request that
-  another page makes (another share, or another site) is refused, and a shared page serves no hidden files.
+  or `OMP_APP_SHARE_ADDRESS`), over plain HTTP, for paired devices, through a link the app hands out, which signs in that
+  device at its address. A page elsewhere (another share, or another site) can neither read a share nor show it in a
+  frame. Over plain HTTP a browser does not say where a mere address in a page comes from, so such a page can still cause
+  a read whose answer it never sees. A shared page serves no hidden files; its own program can read the others beside it,
+  so none is shared from the home folder or Downloads itself.
 - **What a chat shows** is written by a model, and by whatever it has read. Showing it asks no other address for
   anything: the app's pages take pictures, styles, fonts and frames from the app itself only. A widget, a card's program
   and an HTML file run in frames of their own, with nothing of the app's in reach. An HTML file you open is a page as in

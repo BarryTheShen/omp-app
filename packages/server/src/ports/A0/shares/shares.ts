@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
-import { networkInterfaces } from "node:os";
+import { homedir, networkInterfaces } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   AppFailure,
@@ -93,6 +93,8 @@ export interface SharesPortContext {
   readonly settingsFile?: string;
   /** Where the open shares are kept over a start of the server (`shares.json` there); absent: they end with it. */
   readonly keptFile?: string;
+  /** The person's home folder; this account's own unless given (tests). */
+  readonly home?: string;
 }
 
 /** How often a share's last use is kept, while it is used. */
@@ -104,7 +106,12 @@ const KeptShare = z.object({
   gatePort: z.number().int(),
   startedAt: z.number().nullable(),
   signedIn: z.array(
-    z.object({ hash: z.string(), deviceId: z.string().nullable(), deviceName: z.string() }),
+    z.object({
+      hash: z.string(),
+      deviceId: z.string().nullable(),
+      deviceName: z.string(),
+      address: z.string().nullable().default(null),
+    }),
   ),
 });
 type KeptShare = z.infer<typeof KeptShare>;
@@ -270,6 +277,14 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
       throw failure("invalid_args", "Only an HTML file opens as a page.");
     const found = await stat(file).catch(() => null);
     if (found === null || !found.isFile()) throw failure("not_found", "That file is not there.");
+    // The page's own program may read all that lies beside it, and send it where it likes.
+    const home = context.home ?? homedir();
+    for (const each of [home, join(home, "Downloads")])
+      if ((await realpath(each).catch(() => null)) === dirname(file))
+        throw failure(
+          "invalid_args",
+          `A page can read what lies beside it, and this one lies in ${each}. Put it in a folder of its own first.`,
+        );
     return { kind: "page", root: dirname(file), entry: basename(file) };
   };
 
@@ -447,10 +462,15 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
       if (!moved && now() < due) return;
       signature = next;
       const listed = await services();
-      const ports = new Set(listed.map((service) => service.port));
+      const byPort = new Map(listed.map((service) => [service.port, service]));
       for (const entry of [...held.values()]) {
         if (entry.share.kind !== "service" || entry.share.port === null) continue;
-        if (ports.has(entry.share.port)) {
+        const its = byPort.get(entry.share.port);
+        if (its?.neverShare) {
+          end(entry.share.id, "a program that is never shared took its port");
+          continue;
+        }
+        if (its !== undefined) {
           goneSince.delete(entry.share.id);
           continue;
         }

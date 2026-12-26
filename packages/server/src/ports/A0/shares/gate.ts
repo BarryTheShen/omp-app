@@ -54,6 +54,8 @@ export interface KeptSession {
   readonly hash: string;
   readonly deviceId: string | null;
   readonly deviceName: string;
+  /** The device's address: browsers send a cookie to every port of a host, so whoever holds another port may read it. */
+  readonly address: string | null;
 }
 
 /** One share's own address (#2788): only devices signed in through a ticket from the app get past it. */
@@ -76,6 +78,8 @@ interface Signed {
 }
 
 interface Session extends Signed {
+  /** Null for one kept before addresses were: the first that uses it. */
+  address: string | null;
   /** Ends what the device has open here, when it is removed. */
   readonly ended: AbortController;
 }
@@ -103,6 +107,15 @@ const escapeHtml = (text: string): string =>
 const carriesBody = (method: string, status: number): boolean =>
   method !== "HEAD" && status >= 200 && status !== 204 && status !== 205 && status !== 304;
 
+/**
+ * On every answer: no page of another origin shows it in a frame, nor takes it in as a script, a style or a picture.
+ * Shares differ by their port alone, which browsers count as one site, so they send each other's cookies along.
+ */
+const APART = {
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Content-Security-Policy": "frame-ancestors 'self'",
+} as const;
+
 /** A short page of the gate's own: what to do, never the service's content. */
 function page(status: number, title: string, words: string): Response {
   return new Response(
@@ -112,6 +125,7 @@ function page(status: number, title: string, words: string): Response {
     {
       status,
       headers: {
+        ...APART,
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
@@ -147,9 +161,9 @@ export async function openGate(options: GateOptions): Promise<Gate> {
   const tickets = new Map<string, Ticket>();
   /** By the hash of the cookie that names them. */
   const sessions = new Map<string, Session>(
-    options.before?.signedIn.map(({ hash, deviceId, deviceName }) => [
+    options.before?.signedIn.map(({ hash, deviceId, deviceName, address }) => [
       hash,
-      { deviceId, deviceName, ended: new AbortController() },
+      { deviceId, deviceName, address, ended: new AbortController() },
     ]),
   );
   const sockets = new Set<ServerWebSocket<SocketData>>();
@@ -168,11 +182,18 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     options.logger?.warn("share.refused", { share: shareId, reason });
   };
 
-  const sessionOf = (request: Request): Session | null => {
+  /** The session a request's cookie names, from the address it was made for; `address`: where the request comes from. */
+  const sessionOf = (request: Request, address: string | null): Session | null => {
     const value = cookiesOf(request.headers.get("cookie")).find(
       ([name]) => name === cookieName,
     )?.[1];
-    return value === undefined ? null : (sessions.get(hashOf(value)) ?? null);
+    const session = value === undefined ? undefined : sessions.get(hashOf(value));
+    if (session === undefined) return null;
+    if (session.address === null && address !== null) {
+      session.address = address;
+      options.onSigned?.();
+    }
+    return session.address === address ? session : null;
   };
 
   const isReserved = (name: string): boolean =>
@@ -188,8 +209,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     else headers.delete("cookie");
     if (target.kind === "service") {
       headers.set("host", `localhost:${target.port}`);
-      // The share's own pages are the service's own: their Origin becomes its local one, so its own checks pass. Any other
-      // Origin goes on as it came, for the service to judge.
+      // The share's own pages are the service's own: their Origin becomes its local one, so its own checks pass.
       if (headers.get("origin") === `http://${url.host}`)
         headers.set("origin", `http://localhost:${target.port}`);
     }
@@ -224,7 +244,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       return page(404, "Not found", "That address is not a file of this page.");
     }
     return new Response(Bun.file(file), {
-      headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+      headers: { ...APART, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
     });
   };
 
@@ -232,7 +252,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
    * Whether a page of another origin made the request: shares on this address differ only by port, which browsers count
    * as the same site, so one share's page would send the others' cookies along. Only a GET or HEAD navigation (a link
    * the person followed) may come from elsewhere, and a WebSocket only from this share's own pages. Fetch Metadata
-   * when the browser sends it, else the Origin header.
+   * when the browser sends it: to a share it does not, which is neither HTTPS nor this computer's own address. The Origin
+   * header then tells; without one it is a link, or an address in a page that never sees the answer (`APART`).
    */
   const fromAnotherPage = (request: Request, url: URL): boolean => {
     const own = `http://${url.host}`;
@@ -245,7 +266,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       const navigation = request.headers.get("sec-fetch-mode") === "navigate" && reading;
       return site !== "same-origin" && site !== "none" && !navigation;
     }
-    return origin !== null && origin !== own && !reading;
+    return origin !== null && origin !== own;
   };
 
   const proxy = async (
@@ -288,6 +309,9 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       }
       headers.append("set-cookie", cookie);
     }
+    headers.set("cross-origin-resource-policy", APART["Cross-Origin-Resource-Policy"]);
+    // Beside the service's own policy: a browser goes by both.
+    headers.append("content-security-policy", APART["Content-Security-Policy"]);
     // A redirect to the service's own local address goes to the same place through the share.
     const location = headers.get("location");
     if (location !== null) {
@@ -325,6 +349,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     server: Server<SocketData>,
   ): Promise<Response | undefined> => {
     const url = new URL(request.url);
+    const address = server.requestIP(request)?.address ?? null;
     if (url.pathname === SHARE_ENTER_PATH) {
       const id = url.searchParams.get("ticket") ?? "";
       const ticket = tickets.get(id);
@@ -340,7 +365,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       }
       const value = token();
       const { deviceId, deviceName } = ticket;
-      sessions.set(hashOf(value), { deviceId, deviceName, ended: new AbortController() });
+      sessions.set(hashOf(value), { deviceId, deviceName, address, ended: new AbortController() });
       const known = opened.size;
       opened.add(ticket.deviceName);
       if (opened.size > known) options.onOpened?.();
@@ -366,7 +391,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         "Another page asked for this share. Open it from the app's Ports panel, or the link in the chat.",
       );
     }
-    const session = sessionOf(request);
+    const session = sessionOf(request, address);
     if (session === null) {
       refused("not signed in");
       return page(
@@ -491,7 +516,12 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       for (const [id, ticket] of tickets) if (ticket.deviceId === deviceId) tickets.delete(id);
     },
     signedIn: () =>
-      [...sessions].map(([hash, { deviceId, deviceName }]) => ({ hash, deviceId, deviceName })),
+      [...sessions].map(([hash, { deviceId, deviceName, address }]) => ({
+        hash,
+        deviceId,
+        deviceName,
+        address,
+      })),
     lastUsedAt: () => used,
     openedBy: () => [...opened],
     stop() {

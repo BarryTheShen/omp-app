@@ -467,7 +467,8 @@ export class Agent {
 
   /** Turns a chat's request down (no password: it grants nothing); the chat hears it through the server. */
   denyChat(threadId: string): string | null {
-    if (this.#chats === null || !this.#chats.deny(threadId)) return "that chat is no longer asking";
+    if (this.#chats === null || !this.#chats.deny(threadId, new Date()))
+      return "that chat is no longer asking";
     this.#link?.sendAnswer({ type: "chat-denied", threadId });
     this.#chatsChanged();
     return null;
@@ -482,11 +483,16 @@ export class Agent {
     return null;
   }
 
-  /** A chat without a grant tried to reach this computer: the person is asked, once while it waits. */
+  /**
+   * A chat without a grant tried to reach this computer: the person is asked, once while it waits. One they denied within
+   * the hour hears so again, and they do not; they can still give it access themselves.
+   */
   #chatAsked(threadId: string, chat: string): void {
     const server = this.#machine?.serverOrigin;
     if (server === undefined || this.#chats === null) return;
-    if (!this.#chats.ask(server, threadId, chat, new Date())) return;
+    const answer = this.#chats.ask(server, threadId, chat, new Date());
+    if (answer === "denied") this.#link?.sendAnswer({ type: "chat-denied", threadId });
+    if (answer !== "new") return;
     const asked = this.#chats.requests.find((each) => each.threadId === threadId);
     this.#notice(
       `The chat "${asked?.chat ?? chat}" on ${new URL(server).host} asks to reach this computer. Allow or deny it in Agent access.`,

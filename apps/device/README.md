@@ -103,9 +103,14 @@ Include /run/user/<uid>/omp-app-access/ssh_config
 
 **Chats and folders.** Only chats the person allowed reach the computer: a chat's first `ssh` is refused, the person is
 asked (a notification that stays, and the panel), and their answer goes into that chat as an `agent-access` notice
-through the server, so the chat never waits or retries. The agent account cannot read the person's files; an agent asks
+through the server, so the chat never waits or retries. A chat they deny hears so again for an hour without their being
+asked; they can still give it access themselves. All chats of a server run as one account there, so a chat's name says
+who asked and is no wall between the chats: what one of them runs can take another's name on purpose. The agent account
+cannot read the person's files; an agent asks
 for a folder with `omp-app-device ask-folder '~/<folder>' [--write] --why '<one line>'`, which prints a folder shared
-already (exit 0) and otherwise exits 3 at once, the answer coming as a notice too. A shared folder is mounted under
+already (exit 0) and otherwise exits 3 at once, the answer coming as a notice too. Where the person's secrets lie
+(`SECRET_PLACES` in `src/guard/folders.ts`) is never shared, and what starts programs by itself (`~/.local/bin`, the
+autostart and systemd folders) only for reading. A shared folder is mounted under
 `/run/omp-app-device/shared/` while access is on. Every request, session, notification and password dialog names the
 chat it comes from (the name the server gave the session); a shared folder records the chat that asked, or that the
 person shared it. The allowed chats are in `chat-grants.json` in the agent's data folder; the shared folders in

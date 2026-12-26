@@ -10,8 +10,8 @@ import { join, relative, sep } from "node:path";
 
 /**
  * Where the person's secrets are kept, relative to their home: keys, keyrings, password stores, the app's and omp's own
- * settings (with their logins), and browser profiles (sessions, cookies). A folder that is one of them, lies inside one,
- * or holds one is never shared.
+ * settings (with their logins, this computer's identity and the list of allowed chats), and browser and mail profiles
+ * (sessions, cookies). A folder that is one of them, lies inside one, or holds one is never shared.
  */
 export const SECRET_PLACES: readonly string[] = [
   ".ssh",
@@ -22,17 +22,36 @@ export const SECRET_PLACES: readonly string[] = [
   ".omp",
   ".config/omp-app",
   ".config/omp-app-desktop",
+  ".local/share/omp-app",
+  ".local/share/omp-app-device",
+  ".local/state/omp-app",
   ".mozilla",
+  ".librewolf",
+  ".thunderbird",
   ".zen",
   ".config/google-chrome",
   ".config/chromium",
   ".config/BraveSoftware",
   ".config/microsoft-edge",
+  ".config/vivaldi",
+  ".config/opera",
+  ".config/Code",
   ".var/app",
   ".docker",
   ".kube",
   ".aws",
+  ".azure",
+  ".config/gcloud",
   ".config/gh",
+];
+
+/** Where programs start from by themselves, as the person: an agent may read these, and never change them. */
+const STARTED_FROM: readonly string[] = [
+  ".config/autostart",
+  ".config/systemd",
+  ".local/bin",
+  ".local/share/applications",
+  ".local/share/systemd",
 ];
 
 /** What the checks need of the machine: a seam for tests. */
@@ -55,11 +74,13 @@ const within = (inner: string, outer: string): boolean =>
 /**
  * Whether the folder an agent asked for may be shared: `asked` absolute; its real path (links resolved, so a link
  * inside the home cannot lead out of it or into a secret) a directory owned by the person, inside their home, not the
- * home itself, and clear of every secret place.
+ * home itself, and clear of every secret place, also where that is a link to another; with `write`, clear too of what
+ * starts programs by itself.
  */
 export async function checkFolder(
   asked: string,
   person: { readonly home: string; readonly uid: number },
+  write: boolean,
   facts: FolderFacts = SYSTEM,
 ): Promise<FolderCheck> {
   const inHome = asked === "~" || asked.startsWith("~/");
@@ -82,15 +103,27 @@ export async function checkFolder(
   if (info === null || !info.isDirectory()) return { problem: `${asked} is not a folder.` };
   if (info.uid !== person.uid) return { problem: `${asked} does not belong to the person.` };
   const place = relative(home, path);
+  /** Where a place of the home is, by its name and, when it is a link, where it leads. */
+  const at = async (name: string): Promise<readonly string[]> => {
+    const named = `${home}${sep}${name}`;
+    const real = await facts.realpath(named).catch(() => named);
+    return real === named ? [named] : [named, real];
+  };
   for (const secret of SECRET_PLACES) {
-    const secretPath = `${home}${sep}${secret}`;
-    if (within(path, secretPath))
+    const secretPaths = await at(secret);
+    if (secretPaths.some((each) => within(path, each)))
       return { problem: `${asked} is where the person keeps secrets (~/${secret}): never shared.` };
-    if (within(secretPath, path))
+    if (secretPaths.some((each) => within(each, path)))
       return {
         problem: `${asked} holds ~/${secret}, where the person keeps secrets: ask for a folder inside ~/${place} that does not hold it.`,
       };
   }
+  if (write)
+    for (const name of STARTED_FROM)
+      if ((await at(name)).some((each) => within(path, each) || within(each, path)))
+        return {
+          problem: `Programs start from ~/${name} by themselves: ${asked} is shared for reading only.`,
+        };
   return { path, place };
 }
 

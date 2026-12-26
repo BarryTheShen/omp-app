@@ -17,12 +17,19 @@ const DIRS = new Map<string, number>([
   ["/home/p/.local", 1000],
   ["/home/p/.local/share", 1000],
   ["/home/p/.local/share/keyrings", 1000],
+  ["/home/p/.local/share/omp-app-device", 1000],
+  ["/home/p/.local/state", 1000],
+  ["/home/p/.local/state/omp-app", 1000],
+  ["/home/p/.local/bin", 1000],
+  ["/home/p/dotfiles", 1000],
+  ["/home/p/dotfiles/aws", 1000],
   ["/home/p/shared-by-root", 0],
   ["/etc", 0],
 ]);
 const LINKS = new Map<string, string>([
   ["/home/p/out", "/etc"],
   ["/home/p/keys", "/home/p/.ssh"],
+  ["/home/p/.aws", "/home/p/dotfiles/aws"],
   ["/home/p/workspace/notes.txt", "/home/p/workspace/notes.txt"],
 ]);
 
@@ -42,7 +49,7 @@ const facts: FolderFacts = {
 };
 
 const person = { home: "/home/p", uid: 1000 };
-const check = (path: string) => checkFolder(path, person, facts);
+const check = (path: string, write = false) => checkFolder(path, person, write, facts);
 
 describe("folders an agent may ask for (PLAN §7d)", () => {
   test("a folder of the person's inside the home is shared, and reached under the guard's shared folder", async () => {
@@ -90,6 +97,26 @@ describe("folders an agent may ask for (PLAN §7d)", () => {
     expect(await check("/home/p/.local")).toMatchObject({
       problem: expect.stringContaining("holds ~/.local/share/keyrings"),
     });
+  });
+
+  test("this app's own folders are never shared, nor what a secret place is a link to", async () => {
+    // This computer's identity and the list of allowed chats, and the token of an app that runs here.
+    for (const path of ["/home/p/.local/share/omp-app-device", "/home/p/.local/state/omp-app"])
+      expect(await check(path)).toMatchObject({ problem: expect.stringContaining("secrets") });
+    expect(await check("/home/p/dotfiles/aws")).toMatchObject({
+      problem: expect.stringContaining("~/.aws"),
+    });
+    expect(await check("/home/p/dotfiles")).toMatchObject({
+      problem: expect.stringContaining("holds ~/.aws"),
+    });
+  });
+
+  test("what starts programs by itself is shared for reading, never to be changed", async () => {
+    expect(await check("/home/p/.local/bin")).toMatchObject({ place: ".local/bin" });
+    expect(await check("/home/p/.local/bin", true)).toMatchObject({
+      problem: expect.stringContaining("for reading only"),
+    });
+    expect(await check("/home/p/workspace/app", true)).toMatchObject({ place: "workspace/app" });
   });
 
   test("a missing path, a file, and another account's folder are refused", async () => {

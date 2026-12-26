@@ -28,6 +28,9 @@ export interface ChatRequest {
 
 const GrantsFile = z.strictObject({ version: z.literal(1), grants: z.array(ChatGrant) });
 
+/** How long a chat that was denied is answered so without the person being asked again. */
+const DENIED_MS = 60 * 60_000;
+
 /** Control and direction characters: a chat's name is shown as one plain line. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
 const UNSHOWN = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
@@ -40,6 +43,8 @@ export class ChatGrants {
   readonly #file: string;
   #grants: ChatGrant[] = [];
   readonly #requests = new Map<string, ChatRequest>();
+  /** The chats denied, and until when that holds. */
+  readonly #denied = new Map<string, number>();
 
   private constructor(file: string) {
     this.#file = file;
@@ -72,20 +77,23 @@ export class ChatGrants {
     return [...this.#requests.values()];
   }
 
-  /** A chat asked; true when the request is new (the person is told once while it waits). */
-  ask(server: string, threadId: string, chat: string, now: Date): boolean {
-    if (this.allowed(server, threadId) || this.#requests.has(threadId)) return false;
+  /** A chat asked: a new request, of which the person is told once while it waits; or one they turned down just now. */
+  ask(server: string, threadId: string, chat: string, now: Date): "new" | "known" | "denied" {
+    if (this.allowed(server, threadId) || this.#requests.has(threadId)) return "known";
+    if ((this.#denied.get(threadId) ?? 0) > now.getTime()) return "denied";
     this.#requests.set(threadId, {
       threadId,
       chat: chatName(chat),
       server,
       askedAt: now.toISOString(),
     });
-    return true;
+    return "new";
   }
 
-  deny(threadId: string): boolean {
-    return this.#requests.delete(threadId);
+  deny(threadId: string, now: Date): boolean {
+    if (!this.#requests.delete(threadId)) return false;
+    this.#denied.set(threadId, now.getTime() + DENIED_MS);
+    return true;
   }
 
   /** Allows a waiting request (after the person's password). */
@@ -108,6 +116,7 @@ export class ChatGrants {
     };
     await this.#save([...this.#grants.filter((each) => each.threadId !== threadId), grant]);
     this.#requests.delete(threadId);
+    this.#denied.delete(threadId);
     return grant;
   }
 

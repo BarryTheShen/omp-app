@@ -195,6 +195,12 @@ test("the computer keeps the chats allowed to reach it: others are refused and a
   // The server hears the denial, so the chat is told instead of waiting.
   expect(link.last("chat-denied")).toEqual({ type: "chat-denied", threadId: "t-2" });
   expect(agent.chats.requests).toEqual([]);
+  // It asks again at once: it hears the same, and the person nothing.
+  const [eventsBefore, sentBefore] = [events.length, link.sent.length];
+  link.frame({ type: "ask", threadId: "t-2", chat: "Another chat" });
+  await Bun.sleep(20);
+  expect(link.sent.slice(sentBefore)).toEqual([{ type: "chat-denied", threadId: "t-2" }]);
+  expect(events).toHaveLength(eventsBefore);
   // The person answered a folder request: the server hears it with the request's stream; allowed but not mounted counts
   // as not shared.
   // Set inside the guard's callback: TypeScript cannot see that, so it is named again here.
