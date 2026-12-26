@@ -184,6 +184,56 @@ describe("an agent's forms", () => {
     ]);
   });
 
+  test("a wake: what stands in its form, what it makes, what it lacks, a program's command", () => {
+    expect(qt.WAKE_TEXT_LABELS).toEqual(webForms.WAKE_TEXT_LABELS as never);
+    expect(qt.WAKE_HINTS).toEqual(webForms.WAKE_HINTS);
+    for (const { kind } of webWords.WAKE_KINDS)
+      expect(qt.wakeKind(kind)?.label).toBe(webForms.WAKE_TITLES[kind]);
+    expect(qt.kindsToAdd(WAKES).map(({ kind }) => kind)).toEqual(
+      webForms.kindsToAdd([...WAKES]).map(({ kind }) => kind) as never,
+    );
+    expect(qt.kindsToAdd([])).toHaveLength(4);
+    for (const wake of [undefined, ...WAKES])
+      expect(qt.wakeTyped(wake ?? null)).toEqual(webForms.wakeTyped(wake) as never);
+
+    const forms = [
+      {},
+      { text: " Look at the board. ", days: [3, 1], at: "07:15" },
+      { text: "x", days: [] },
+      { repo: "https://github.com/owner/name", by: "@one, two  three", label: " bug " },
+      { repo: "owner", by: "one" },
+      { repo: "owner/name", by: "" },
+      { repo: "owner/name", by: "o/ne" },
+      { name: "Backup" },
+      { name: "Night watch", text: "Go on." },
+      { name: " " },
+    ];
+    const plain = (made: unknown): unknown => {
+      if (typeof made === "string") return { refused: made };
+      return { wake: { ...(made as object), id: "" } };
+    };
+    for (const wake of [undefined, ...WAKES])
+      for (const form of forms) {
+        const kinds =
+          wake === undefined ? webWords.WAKE_KINDS.map(({ kind }) => kind) : [wake.kind];
+        for (const kind of kinds) {
+          const typed = { ...webForms.wakeTyped(wake), ...form };
+          const web = webForms.wakeOf(kind, typed, [...WAKES], wake);
+          const own = qt.wakeOf(kind, typed, WAKES, wake ?? null, webWords.zoneHere(), NOW);
+          if (own.wake === undefined) expect(own).toEqual(plain(web) as never);
+          else {
+            expect({ wake: { ...own.wake, id: "" } }).toEqual(plain(web) as never);
+            expect(own.wake.id).toBe(wake?.id ?? `w${NOW.toString(36)}`);
+            expect(qt.withWake(WAKES, own.wake)).toEqual(
+              webForms.withWake([...WAKES], own.wake as never) as never,
+            );
+          }
+        }
+      }
+    for (const name of ["", "  ", "Night watch"])
+      expect(qt.wakeCommand("keeper", name)).toBe(webForms.wakeCommand("keeper" as never, name));
+  });
+
   test("what it may use: tools, folders, sites", () => {
     const can = {
       tools: ["read", "grep", "glob", "bash", "odd"],

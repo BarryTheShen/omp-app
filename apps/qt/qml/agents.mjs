@@ -127,6 +127,89 @@ export function wakeKind(kind) {
   return WAKE_KINDS.find((each) => each.kind === kind);
 }
 
+/** The kinds of wake that can be added: another chat needs to be let in once only. */
+export function kindsToAdd(wakes) {
+  return WAKE_KINDS.filter(({ kind }) => kind !== "chat" || !wakes.some((wake) => wake.kind === "chat"));
+}
+
+/** What a job is told, by what gives it. */
+export const WAKE_TEXT_LABELS = {
+  time: "What it does then",
+  issue: "What it does with it (may stay empty)",
+  program: "What it does with it (may stay empty)",
+  chat: "What it is told first (may stay empty)",
+};
+
+export const WAKE_HINTS = {
+  by: "GitHub names. Anybody can open an issue in a public repository, so only these count.",
+  program: "A script on the server's computer wakes it with this command:",
+  chat: "A chat hands it a job by its name; the answers go back to that chat's thread.",
+};
+
+/** The form of one wake as it is typed: the fields of every kind, of which its own are read; null: a new one. */
+export function wakeTyped(wake) {
+  const field = (name, none) => (wake === null || wake[name] === undefined ? none : wake[name]);
+  return {
+    days: field("days", [1, 2, 3, 4, 5]),
+    at: field("at", "09:00"),
+    repo: field("repo", ""),
+    by: field("by", []).join(", "),
+    label: field("label", "") ?? "",
+    name: field("name", ""),
+    text: field("text", ""),
+  };
+}
+
+const REPOSITORY = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const PERSON = /^[\w.-]{1,100}$/;
+
+/**
+ * The wake as the form says it (`{wake}`), in place of `wake` when it changes one; or `{refused}`, what is missing. `zone`:
+ * the reader's own.
+ */
+export function wakeOf(kind, typed, wakes, wake, zone, now) {
+  const own = {
+    id: wake === null ? `w${now.toString(36)}` : wake.id,
+    on: wake === null ? true : wake.on,
+    text: typed.text.trim(),
+  };
+  const refused = (words) => ({ refused: words });
+  const made = (fields) => ({ wake: Object.assign(own, { kind }, fields) });
+  switch (kind) {
+    case "time":
+      if (typed.days.length === 0) return refused("Pick at least one day.");
+      if (own.text === "") return refused("Write what it does then.");
+      return made({ days: typed.days, at: typed.at, zone: wake === null ? zone : wake.zone });
+    case "issue": {
+      const by = typed.by.split(/[\s,]+/).map((each) => each.replace(/^@/, "")).filter((each) => each !== "");
+      if (by.length === 0) return refused("Say whose issues count: anybody can open one.");
+      const repo = typed.repo.trim().replace(/^https?:\/\/github\.com\//, "");
+      const label = typed.label.trim();
+      if (!REPOSITORY.test(repo) || by.length > 20 || !by.every((each) => PERSON.test(each)))
+        return refused("Write the repository as owner/name.");
+      return made({ repo, by, label: label === "" ? null : label });
+    }
+    case "program": {
+      if (typed.name.trim() === "") return refused("Give the program a name.");
+      const name = agentIdOf(typed.name, []);
+      const taken = wakes.some((each) => each.kind === "program" && each.name === name && each.id !== own.id);
+      return taken ? refused(`${name} wakes it already.`) : made({ name });
+    }
+    default:
+      return made({});
+  }
+}
+
+/** The command a program wakes it with, by the name typed so far. */
+export function wakeCommand(id, name) {
+  return `omp-app agent wake ${id} --from ${name.trim() === "" ? "<name>" : agentIdOf(name, [])} "what happened"`;
+}
+
+/** The wakes with this one in its place, or after them all when it is new. */
+export function withWake(wakes, next) {
+  return wakes.some(({ id }) => id === next.id) ? wakes.map((each) => (each.id === next.id ? next : each)) : wakes.concat([next]);
+}
+
 /** How long something has gone on: "less than a minute", "4 min", "2 h 10 min". */
 export function spanWords(ms) {
   const minutes = Math.floor(ms / 60000);

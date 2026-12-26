@@ -63,29 +63,11 @@ ColumnLayout {
             }
         }
     }
-    HourFace {
+    TimeOfDay {
         Layout.alignment: Qt.AlignHCenter
-        label: "Hour"
-        spacing: 8
-        value: picker.day.hour
-        onChosen: (hour) => picker.picked(D.pickerSet(picker.value, { hour }))
-    }
-    Row {
-        spacing: 8
-        Accessible.role: Accessible.Grouping
-        Accessible.name: "Minutes"
-        Repeater {
-            model: [...new Set([0, 15, 30, 45, picker.day.minute])].sort((a, b) => a - b)
-            delegate: AppButton {
-                required property int modelData
-                size: "sm"
-                leftPadding: 10
-                rightPadding: 10
-                variant: modelData === picker.day.minute ? "secondary" : "ghost"
-                text: ":" + String(modelData).padStart(2, "0")
-                onClicked: picker.picked(D.pickerSet(picker.value, { minute: modelData }))
-            }
-        }
+        hour: picker.day.hour
+        minute: picker.day.minute
+        onPicked: (hour, minute) => picker.picked(D.pickerSet(picker.value, { hour, minute }))
     }
     Label {
         Layout.fillWidth: true

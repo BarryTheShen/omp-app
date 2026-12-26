@@ -7901,6 +7901,7 @@ impl qobject::Session {
                 return;
             }
             let question = answers::question(&server, &port, &method, &args);
+            let kept_under = answers::kept_under(&server, &port, &method, &args);
             // The same, asked by another part of the page beside it: one goes, over a slow link each took its time.
             let mut going = question.as_deref().map(|question| ON_THEIR_WAY.join(question, omp_core::client::news()));
             if let Some(Joined::Another(answer)) = &mut going {
@@ -7912,7 +7913,7 @@ impl qobject::Session {
             match ask(&shared, &port, &method, args).await {
                 Ok(result) => {
                     let result: Arc<str> = result.to_string().into();
-                    if let Some(question) = question {
+                    if let Some(question) = kept_under {
                         ANSWERS.keep(&question, &result);
                     }
                     if let Some(Joined::First(first)) = going {

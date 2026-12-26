@@ -94,6 +94,15 @@ pub fn question(server: &str, port: &str, method: &str, args: &Value) -> Option<
     Some(format!("{server}\n{name}\n{args}"))
 }
 
+/// What the server's answer to a call is kept under: the call's own question; for an agent that was saved, the reading of
+/// its page, which it answers with too.
+pub fn kept_under(server: &str, port: &str, method: &str, args: &Value) -> Option<String> {
+    if (port, method) == ("A0.agents", "save") {
+        return question(server, port, "read", &json!({ "id": args["agent"]["id"] }));
+    }
+    question(server, port, method, args)
+}
+
 impl Answers {
     pub fn in_dir(dir: Option<PathBuf>, by: &str) -> Self {
         let answers = Self { dir, by: by.to_owned(), memory: Mutex::new(HashMap::new()) };
@@ -190,6 +199,16 @@ mod tests {
             question("s", "A0.chatSession", "request", &args)
         };
         assert_ne!(aside("one"), aside("two"));
+    }
+
+    #[test]
+    fn an_agent_saved_is_kept_as_its_page() {
+        let agent = json!({ "agent": { "id": "keeper", "name": "Keeper" }, "revision": 3 });
+        let read = question("s", "A0.agents", "read", &json!({ "id": "keeper" }));
+        assert!(read.is_some());
+        assert_eq!(kept_under("s", "A0.agents", "save", &agent), read);
+        // Asked itself, a save has no kept answer.
+        assert!(question("s", "A0.agents", "save", &agent).is_none());
     }
 
     #[test]
