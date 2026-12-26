@@ -185,8 +185,8 @@ export interface ChatSnapshot {
   /** When the chat's pause began (omp's pause gate holds its agents, `/pause`); null while it runs. */
   readonly pausedAt: number | null;
   /**
-   * Messages sent while the chat is paused: omp holds them before it shows them (its loop parks before a turn's input),
-   * so the paused row says they wait. Gone once the chat goes on, when omp shows them in the chat.
+   * Messages sent while the chat is paused that its queue does not show: a chat host from before they waited there held
+   * them unseen, so the paused row says they wait. Gone once the chat goes on, when omp shows them in the chat.
    */
   readonly held: readonly string[];
   /**
@@ -948,8 +948,9 @@ export class ChatStore {
     this.#publish();
   }
 
-  /** A message was sent while the chat is paused: it waits, and the paused row says so. */
+  /** A message was sent while the chat is paused: it waits, and the paused row says so unless the queue shows it. */
   holdMessage(text: string): void {
+    if (this.#queued.includes(text)) return;
     this.#held = [...this.#held, text];
     this.#publish();
   }
@@ -1078,6 +1079,8 @@ export class ChatStore {
 
   /** omp has one message with these words: one of those on their way, as the same words may be sent twice. */
   #arrived(text: string): void {
+    const held = this.#held.indexOf(text);
+    if (held !== -1) this.#held = this.#held.filter((_text, index) => index !== held);
     const sent = this.#going.find((going) => going.text === text);
     if (sent !== undefined) this.#going = this.#going.filter((going) => going !== sent);
   }
