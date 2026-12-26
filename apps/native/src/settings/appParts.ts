@@ -19,7 +19,12 @@ export const APP_PARTS: readonly (readonly AppPart[])[] = [
     part("notifications", "Notifications"),
   ],
   [part("connection", "Connection"), part("devices", "Devices"), part("sharing", "Sharing")],
-  [part("omp", "omp"), part("search", "Search by meaning"), part("debug-log", "Debug log")],
+  [
+    part("omp", "omp"),
+    part("watches", "Watches"),
+    part("search", "Search by meaning"),
+    part("debug-log", "Debug log"),
+  ],
 ];
 
 /** The sections a search finds (`phoneSections.ts`) that stand on another part's page. */

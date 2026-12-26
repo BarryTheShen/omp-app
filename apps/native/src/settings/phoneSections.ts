@@ -14,6 +14,7 @@ const PHONE_SECTIONS = new Set([
   "quick-prompts",
   "server",
   "omp",
+  "watches",
   "search",
   "devices",
   "notifications",
