@@ -51,6 +51,7 @@ export function QuestionFields({
   record,
   draft,
   mark,
+  ahead,
   onChange,
   onEnter,
   onReadAll,
@@ -59,6 +60,8 @@ export function QuestionFields({
   readonly draft: Draft;
   /** What stands after its header: what it needs of you (`TypeMark`). */
   readonly mark?: ReactNode;
+  /** What stands under the question: that it goes ahead by itself (`GoesAhead`). */
+  readonly ahead?: ReactNode;
   readonly onChange: (draft: Draft) => void;
   readonly onEnter: (event: KeyboardEvent<HTMLElement>) => void;
   readonly onReadAll?: () => void;
@@ -116,6 +119,7 @@ export function QuestionFields({
       >
         <Markdown text={record.question} />
       </Clamped>
+      {!skipped && ahead}
       {skipped ? (
         <p className="text-xs text-t3">Skipped: nothing goes to omp for it.</p>
       ) : (

@@ -48,6 +48,23 @@ const stopped = {
 } as unknown as OpenQuestionsChat;
 
 const NOW = new Date(2026, 11, 24, 15, 30).getTime();
+
+test("asks what goes ahead by itself after all that waits for the person", () => {
+  const clock = { at: NOW + 60_000, pick: "Left", undo: "Say so." };
+  const { answer } = itemsOf(
+    [],
+    ["ahead", "decide", "tell"].map((id) => asked(id)),
+    ({ question }) => (question.id === "tell" ? "tell" : "decide"),
+    NOW,
+    ({ question }) => (question === "ahead" ? clock : null),
+  );
+  expect(answer.map((item) => item.key)).toEqual([
+    "t-decide:e2:decide",
+    "t-tell:e2:tell",
+    "t-ahead:e2:ahead",
+  ]);
+  expect(answer.at(-1)).toMatchObject({ clock });
+});
 /** A server that does not sort them. */
 const unsorted = () => null;
 const items = (...ids: string[]) =>

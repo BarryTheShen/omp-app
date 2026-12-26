@@ -963,6 +963,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           throw new WorkThreadRefused(`Thread ${id} has no such question.`);
         // Answered from another device meanwhile: it needs nothing any more.
         if (!asked.answers.has(questionId)) await types.set(thread, ask, questionId, type);
+        // What takes the person's hands, or their knowledge, is no choice their chat can make for them.
+        if (type !== "decide") await context.clocks?.stop(thread, ask, questionId);
         return shown(found(id));
       }),
     stopQuestionClock: (args: unknown): Promise<WorkThreadSummary> =>

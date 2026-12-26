@@ -22,6 +22,7 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
+import type { QuestionRecord } from "@omp-app/contracts/chat-host";
 import { cn } from "cn";
 import {
   ArrowLeft,
@@ -94,6 +95,7 @@ import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { type Due, dueOf, useThreadEtas } from "./etas";
+import { GoesAhead } from "./GoesAhead";
 import { formBack, useKeptValue } from "./kept";
 import {
   type Draft,
@@ -109,6 +111,7 @@ import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture, uploadsOf } from "./pictures";
+import { useQuestionClocks, waitForMe, wentAhead } from "./questionClocks";
 import {
   answerWords,
   setQuestionType,
@@ -1935,6 +1938,84 @@ function EntryImages({
   );
 }
 
+/** The reason of a question its chat took back (`thread_resolve` with `withdraw`): no answer of the person's. */
+const withdrawnFor = (answer: WorkThreadAnswer | undefined): string | null =>
+  answer?.skipped === true && answer.note?.startsWith(WORK_THREAD_WITHDRAWN) === true
+    ? answer.note.slice(WORK_THREAD_WITHDRAWN.length).trim()
+    : null;
+
+/**
+ * Questions that have their answer: each in its own words with what went to the chat, on a quiet card (only its mark
+ * green), so a finished ask never outshouts one that still waits.
+ */
+function Answered({
+  records,
+  answers,
+  children,
+}: {
+  readonly records: readonly QuestionRecord[];
+  readonly answers: ReadonlyMap<string, WorkThreadAnswer> | undefined;
+  readonly children?: ReactNode;
+}): ReactNode {
+  const given = records.map((record) => ({ record, answer: answers?.get(record.questionId) }));
+  const how = given.every(({ answer }) => withdrawnFor(answer) !== null)
+    ? "Withdrawn"
+    : given.every(({ answer }) => wentAhead(answer))
+      ? "Went ahead"
+      : given.some(({ answer }) => answer?.note === WORK_THREAD_ANSWERED_IN_CHAT)
+        ? "Answered (in the chat)"
+        : "Answered";
+  return (
+    <section
+      aria-label="Answered questions"
+      className="flex flex-col gap-2 rounded-lg border border-l2 bg-l1 px-3 py-2.5"
+    >
+      <span className="flex items-center gap-1.5 text-xs font-medium text-t2">
+        <CircleCheck className="size-3.5 text-ok-ink" />
+        {how}
+      </span>
+      {given.map(({ record, answer }) => {
+        const reason = withdrawnFor(answer);
+        const said =
+          reason !== null
+            ? "Withdrawn"
+            : answer === undefined || answer.skipped
+              ? "Skipped"
+              : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(
+                  "; ",
+                );
+        // The note that went with the answer, as the chat got it (a withdrawn one's reason); not the mark of an answer
+        // given in the chat.
+        const note =
+          reason !== null
+            ? reason
+            : answer === undefined || answer.skipped || answer.note === WORK_THREAD_ANSWERED_IN_CHAT
+              ? undefined
+              : answer.note;
+        return (
+          <div key={record.id} className="flex flex-col gap-0.5">
+            <span className="text-xs text-t3">{record.question}</span>
+            {/* The question's label and the answer, as the chat got them: "Order: After". */}
+            <p className="text-sm break-words text-t1">
+              {record.header !== undefined && (
+                <span className="sr-only">{`${record.header}: `}</span>
+              )}
+              {said}
+            </p>
+            {note !== undefined && (
+              <p className="text-sm break-words whitespace-pre-wrap text-t2">
+                {!wentAhead(answer) && <span className="text-t3">Note: </span>}
+                {note}
+              </p>
+            )}
+          </div>
+        );
+      })}
+      {children}
+    </section>
+  );
+}
+
 /** A thread's ask: its questions to answer, with Send; once every one went to the chat, the answers folded. */
 export function AskCard({
   client,
@@ -1987,79 +2068,39 @@ export function AskCard({
       />
     );
   };
-  const open = records.filter((record) => !sent.has(record.questionId));
-  if (open.length === 0) {
-    const inChat = records.some(
-      (record) => ask?.answers.get(record.questionId)?.note === WORK_THREAD_ANSWERED_IN_CHAT,
-    );
-    // A question its chat took back (`thread_resolve` with `withdraw`): no answer of the person's, the chat's reason.
-    const reasonOf = (answer: WorkThreadAnswer | undefined): string | null =>
-      answer?.skipped === true && answer.note?.startsWith(WORK_THREAD_WITHDRAWN) === true
-        ? answer.note.slice(WORK_THREAD_WITHDRAWN.length).trim()
-        : null;
-    const allWithdrawn = records.every(
-      (record) => reasonOf(ask?.answers.get(record.questionId)) !== null,
-    );
-    // Done: each question in its own words with what went to the chat, on a quiet card (only its mark green), so a
-    // finished ask never outshouts one that still waits.
+  const clockOf = useQuestionClocks(client);
+  const aheadOf = (question: string): ReactNode => {
+    const place = { thread, ask: entry.id, question };
+    const clock = clockOf(place);
+    if (clock === null) return null;
     return (
-      <section
-        aria-label="Answered questions"
-        className="flex flex-col gap-2 rounded-lg border border-l2 bg-l1 px-3 py-2.5"
-      >
-        <span className="flex items-center gap-1.5 text-xs font-medium text-t2">
-          <CircleCheck className="size-3.5 text-ok-ink" />
-          {allWithdrawn ? "Withdrawn" : inChat ? "Answered (in the chat)" : "Answered"}
-        </span>
-        {records.map((record) => {
-          const answer = ask?.answers.get(record.questionId);
-          const reason = reasonOf(answer);
-          const said =
-            reason !== null
-              ? "Withdrawn"
-              : answer === undefined || answer.skipped
-                ? "Skipped"
-                : [...answer.picked, ...(answer.typed === undefined ? [] : [answer.typed])].join(
-                    "; ",
-                  );
-          // The note that went with the answer, as the chat got it (a withdrawn one's reason); not the mark of an answer
-          // given in the chat.
-          const note =
-            reason !== null
-              ? reason
-              : answer === undefined ||
-                  answer.skipped ||
-                  answer.note === WORK_THREAD_ANSWERED_IN_CHAT
-                ? undefined
-                : answer.note;
-          return (
-            <div key={record.id} className="flex flex-col gap-0.5">
-              <span className="text-xs text-t3">{record.question}</span>
-              {/* The question's label and the answer, as the chat got them: "Order: After". */}
-              <p className="text-sm break-words text-t1">
-                {record.header !== undefined && (
-                  <span className="sr-only">{`${record.header}: `}</span>
-                )}
-                {said}
-              </p>
-              {note !== undefined && (
-                <p className="text-sm break-words whitespace-pre-wrap text-t2">
-                  <span className="text-t3">Note: </span>
-                  {note}
-                </p>
-              )}
-            </div>
+      <GoesAhead
+        clock={clock}
+        onWait={() => {
+          setProblem(null);
+          waitForMe(client, place).catch((failure: unknown) =>
+            setProblem(`Not changed: ${failureText(failure)}`),
           );
-        })}
+        }}
+      />
+    );
+  };
+  const open = records.filter((record) => !sent.has(record.questionId));
+  if (open.length === 0)
+    return (
+      <Answered records={records} answers={ask?.answers}>
         {/* A delivery that failed after the answers were kept: said here, as the card folded. */}
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">
             {problem}
           </span>
         )}
-      </section>
+      </Answered>
     );
-  }
+  /** What the chat went on with while the others wait. */
+  const gone = records.filter(
+    (record) => sent.has(record.questionId) && wentAhead(ask?.answers.get(record.questionId)),
+  );
   const ready = open.filter((record) => decided(drafts.get(record.questionId) as Draft));
   const all = ready.length === open.length;
   const send = (): void => {
@@ -2101,58 +2142,62 @@ export function AskCard({
       .finally(() => setBusy(false));
   };
   return (
-    <section
-      id={formId}
-      aria-label={`Questions: ${open.map((record) => record.header ?? record.question).join(", ")}`}
-      className="flex flex-col gap-3 rounded-lg border border-warn/40 bg-card px-3 py-2.5"
-      onKeyDown={onCtrlEnter(send)}
-    >
-      {/* What waits on you, said where you answer it, as the list row and the chat's own stops say it. */}
-      <span className="flex items-center gap-1.5 text-xs font-medium text-warn-ink">
-        <MessageCircleQuestionMark aria-hidden className="size-3.5" />
-        Waiting on you · {open.length} question{open.length === 1 ? "" : "s"}
-      </span>
-      {open.map((record) => (
-        <QuestionFields
-          key={record.id}
-          record={record}
-          draft={drafts.get(record.questionId) as Draft}
-          mark={markOf(record.questionId)}
-          onChange={(draft) => keep({ ...kept, [record.questionId]: draft })}
-          onEnter={() => undefined}
-        />
-      ))}
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Two buttons, each its own element (the keys): one element with its classes swapped morphs from the filled
+    <div className="flex flex-col gap-2">
+      {gone.length > 0 && <Answered records={gone} answers={ask?.answers} />}
+      <section
+        id={formId}
+        aria-label={`Questions: ${open.map((record) => record.header ?? record.question).join(", ")}`}
+        className="flex flex-col gap-3 rounded-lg border border-warn/40 bg-card px-3 py-2.5"
+        onKeyDown={onCtrlEnter(send)}
+      >
+        {/* What waits on you, said where you answer it, as the list row and the chat's own stops say it. */}
+        <span className="flex items-center gap-1.5 text-xs font-medium text-warn-ink">
+          <MessageCircleQuestionMark aria-hidden className="size-3.5" />
+          Waiting on you · {open.length} question{open.length === 1 ? "" : "s"}
+        </span>
+        {open.map((record) => (
+          <QuestionFields
+            key={record.id}
+            record={record}
+            draft={drafts.get(record.questionId) as Draft}
+            mark={markOf(record.questionId)}
+            ahead={aheadOf(record.questionId)}
+            onChange={(draft) => keep({ ...kept, [record.questionId]: draft })}
+            onEnter={() => undefined}
+          />
+        ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Two buttons, each its own element (the keys): one element with its classes swapped morphs from the filled
             look to the outline (the button's transition-all), and the fill was left half drawn over the label. */}
-        {all ? (
-          <Button key="send-all" size="sm" disabled={busy} onClick={send}>
-            Send answers
-          </Button>
-        ) : (
-          // Some answered, some not: those go now and the rest wait here.
-          <Button
-            key="send-ready"
-            size="sm"
-            variant="outline"
-            disabled={busy || ready.length === 0}
-            onClick={send}
-          >
-            Send {ready.length} answer{ready.length === 1 ? "" : "s"} now
-          </Button>
-        )}
-        {open.length > 1 && (
-          <span className="text-xs text-t3 tabular-nums">
-            {ready.length} of {open.length} answered
-          </span>
-        )}
-        {problem !== null && (
-          <span role="alert" className="text-xs text-bad-ink">
-            {problem}
-          </span>
-        )}
-      </div>
-    </section>
+          {all ? (
+            <Button key="send-all" size="sm" disabled={busy} onClick={send}>
+              Send answers
+            </Button>
+          ) : (
+            // Some answered, some not: those go now and the rest wait here.
+            <Button
+              key="send-ready"
+              size="sm"
+              variant="outline"
+              disabled={busy || ready.length === 0}
+              onClick={send}
+            >
+              Send {ready.length} answer{ready.length === 1 ? "" : "s"} now
+            </Button>
+          )}
+          {open.length > 1 && (
+            <span className="text-xs text-t3 tabular-nums">
+              {ready.length} of {open.length} answered
+            </span>
+          )}
+          {problem !== null && (
+            <span role="alert" className="text-xs text-bad-ink">
+              {problem}
+            </span>
+          )}
+        </div>
+      </section>
+    </div>
   );
 }
 
