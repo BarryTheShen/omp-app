@@ -188,6 +188,20 @@ describe("a job's own copy of a repository", () => {
     expect(await copies.bring(job, true)).toContain(`on the branch \`${BRANCH}-2\` of project.`);
   });
 
+  test("brought as the server ended, is said by the next one, and is no second branch", async () => {
+    const { root, project, agent, copies, path } = await rig();
+    await copies.make(agent, job);
+    await commit(path, "a.txt", "1\n", "First");
+    const note = join(root, "agents/scout/copies/look-around-1f2e3d4c.json");
+    const before = await readFile(note, "utf8");
+    const said = await copies.bring(job, false);
+    await writeFile(note, before);
+    expect(await copies.bring(job, false)).toBe(said);
+    expect(await git(project, ["for-each-ref", "--format=%(refname:short)"])).toBe(
+      `${BRANCH}\nmain`,
+    );
+  });
+
   test("is its own also where another job of the same title has nearly the same id", async () => {
     const { project, base, agent, copies, path } = await rig();
     await copies.make(agent, { ...job, id: "1f2e0000-0000-4000-8000-000000000000" });
