@@ -121,6 +121,36 @@ for (const [way, here, make] of ways)
     });
   });
 
+describe.skipIf(process.platform === "win32")("as children of a server that was killed", () => {
+  test("what it left running ends before it runs again, or as it is stopped", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const dir = await mkdtemp(join(DATA, "watch-runs-"));
+    ends.push(() => removeTree(dir));
+    const argv = ["sh", "-c", "echo $$; while :; do sleep 0.05; done"];
+    const program = { name: "left", folder: dir, path, argv };
+    const run = async () => {
+      // Never asked to close: as a server that was killed.
+      const runs = new ChildRuns(dir, Bun.env);
+      await runs.start(program);
+      ends.push(() => runs.stop("left"));
+      while ((await runs.says("left")) === "") await Bun.sleep(20);
+      return Number(await runs.says("left"));
+    };
+    const there = (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    const first = await run();
+    const second = await run();
+    expect([there(first), there(second)]).toEqual([false, true]);
+    await new ChildRuns(dir, Bun.env).stop("left");
+    expect(there(second)).toBe(false);
+  });
+});
+
 describe.skipIf(!systemdUserScopes(Bun.env))("with systemd, beside the server", () => {
   test("a run goes on after its server; the next one finds it, and what ended it: itself or a stop from outside", async () => {
     await Bun.write(join(DATA, ".keep"), "");
