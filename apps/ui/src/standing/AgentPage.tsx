@@ -77,13 +77,14 @@ export function AgentPageBody({
 }): ReactNode {
   const state = useAgentPage(client, id);
   const { page, problem, gone } = state;
+  const [leaving, setLeaving] = useState(false);
   const late = useLate();
   const name = page?.agent.name;
   // biome-ignore lint/correctness/useExhaustiveDependencies: said when the name is another, not when who hears it is
   useEffect(() => {
     if (name !== undefined) onName?.(name);
   }, [name]);
-  if (page === null || gone)
+  if (page === null || (gone && !leaving))
     return (
       <div className="flex h-full min-h-0 flex-col bg-l0">
         {back !== undefined && (
@@ -101,8 +102,20 @@ export function AgentPageBody({
   const { agent } = page;
   return (
     <div data-tour="agent-page" className="flex h-full min-h-0 flex-col bg-l0">
-      <Head page={page} state={state} back={back} onGone={onGone} />
-      <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <Head
+        page={page}
+        state={state}
+        back={back}
+        leaving={leaving}
+        onLeaving={setLeaving}
+        onGone={onGone}
+      />
+      <div
+        className={cn(
+          "@container min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          leaving && "invisible",
+        )}
+      >
         <div className="mx-auto grid w-full max-w-[1400px] gap-4 p-3 sm:p-4 @4xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @4xl:items-start">
           <div className="flex min-w-0 flex-col gap-4">
             <GiveJob client={client} state={state} name={agent.name} />
@@ -142,7 +155,7 @@ export function AgentPageBody({
               >
                 {page.open !== null && (
                   <p className="rounded-lg border border-l2 px-3 py-2 text-xs text-warn-ink">
-                    On this computer nothing holds it to that: {page.open}
+                    On this computer its jobs reach all that your own chats do. {page.open}
                   </p>
                 )}
                 <MayUse client={client} agent={agent} change={state.change} />
@@ -167,11 +180,16 @@ function Head({
   page,
   state,
   back,
+  leaving,
+  onLeaving,
   onGone,
 }: {
   readonly page: AgentPageRead;
   readonly state: AgentPageState;
   readonly back?: ReactNode;
+  /** Its deletion was pressed, and the server has not answered. */
+  readonly leaving: boolean;
+  readonly onLeaving: (leaving: boolean) => void;
   readonly onGone: () => void;
 }): ReactNode {
   const { agent } = page;
@@ -213,9 +231,11 @@ function Head({
         <div className="flex min-w-0 flex-1 flex-col px-2 py-1 leading-tight">
           <h2 className="truncate text-base font-medium text-t1">{agent.name}</h2>
           <p className="truncate text-xs text-t3">
-            {[agent.about, rowLine({ on: agent.on, jobs: page.jobs, next: page.next }, now)]
-              .filter((part) => part !== "")
-              .join(" · ")}
+            {leaving
+              ? "Deleting…"
+              : [agent.about, rowLine({ on: agent.on, jobs: page.jobs, next: page.next }, now)]
+                  .filter((part) => part !== "")
+                  .join(" · ")}
           </p>
         </div>
         {/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
@@ -297,8 +317,10 @@ function Head({
               variant="destructive"
               onClick={() => {
                 setAsking(false);
+                onLeaving(true);
                 void act(() => state.remove()).then((done) => {
                   if (done) onGone();
+                  else onLeaving(false);
                 });
               }}
             >

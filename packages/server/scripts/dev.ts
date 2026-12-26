@@ -532,7 +532,9 @@ export async function createCompositionServer(
   // The agents at work, once they are made: chats of the server before ask for them as soon as they are taken over.
   const agentsThere = Promise.withResolvers<AgentsRuntime>();
   // Why agents' chats run without their wall here; null: they are behind one.
-  const noWall = detachedHosts ? await whyNoWall() : "This server's chats end with it.";
+  const noWall = detachedHosts
+    ? await whyNoWall()
+    : "The app keeps an agent in only where chats run beside the server (OMP_APP_DETACHED_HOSTS=1), and here they are part of it.";
   if (noWall !== null) logger.info("agents.no_wall", { reason: noWall });
   const processRegistry = new OmpProcessRegistry({
     ...(options.idleCloseMs === undefined ? {} : { idleCloseMs: options.idleCloseMs }),
