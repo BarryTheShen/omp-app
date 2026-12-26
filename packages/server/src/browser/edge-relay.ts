@@ -139,7 +139,7 @@ export class EdgeRelay implements RelayHost {
     this.#discovery = options.discovery ?? OMP_DISCOVERY;
   }
 
-  /** The app's own relay answers on its port when this returns: started now, or already there. */
+  /** A relay answers on the app's port when this returns: its own, started now or before, or another program's. */
   async ensure(): Promise<void> {
     this.#wanted = true;
     const own = this.#ownAddress();
@@ -174,6 +174,9 @@ export class EdgeRelay implements RelayHost {
         return "No browser of that computer is joined.";
       return remote.relay.join(link.id, carrier);
     }
+    // Whatever answers on the port drives the browser: only the relay the app started itself is given it.
+    if (this.#own === null)
+      return `Another program holds port ${this.#port} on the app's computer, which the browser's relay needs.`;
     const relay = new WebSocket(`ws://127.0.0.1:${this.#port}/ext`);
     relay.binaryType = "arraybuffer";
     const waiting: (string | Uint8Array)[] = [];
@@ -212,7 +215,7 @@ export class EdgeRelay implements RelayHost {
     };
   }
 
-  /** Stops the app's own relay; another app's is theirs to stop. Carried connections end either way. */
+  /** Stops the app's own relay, and with it the carried connections; another program's is theirs to stop. */
   stop(): void {
     this.#wanted = false;
     this.#withdraw();

@@ -8,6 +8,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   stat,
   symlink,
   writeFile,
@@ -16,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FileHash, FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { removeTree } from "../fs/remove-tree";
+import { held } from "./paths";
 import { TRASH_KEEP_MS, WorkspaceTrash } from "./trash";
 import { UPLOAD_IDLE_MS, WorkspaceWrites } from "./write";
 
@@ -192,6 +194,31 @@ describe("the Files panel's writes (#2782)", () => {
     ).toBe("permission");
     expect(await failureCode(trash.trash({ folder, path: path(".git") }, "d"))).toBe("permission");
   });
+
+  test.skipIf(process.platform !== "linux")(
+    "a folder exchanged for a link after it was checked leads nowhere: what was checked is what moves",
+    async () => {
+      const [box, aside, keys] = ["box", "aside", "keys"].map((name) => join(scratch, name)) as [
+        string,
+        string,
+        string,
+      ];
+      await mkdir(box);
+      await mkdir(keys);
+      await writeFile(join(box, "id"), "the agent's");
+      await writeFile(join(keys, "id"), "the key");
+      const checked = join(box, "id");
+      // Exchanged while the file moves: the folder that was checked is still the one meant.
+      const read = await held(checked, async (path) => {
+        await rename(box, aside);
+        await symlink(keys, box);
+        return await readFile(path, "utf8");
+      });
+      expect(read).toBe("the agent's");
+      // Exchanged before that: refused.
+      expect(await failureCode(held(checked, (path) => readFile(path, "utf8")))).toBe("conflict");
+    },
+  );
 
   test("a move never overwrites what is at the new place", async () => {
     await writeFile(join(folder, "notes", "b.md"), "kept");

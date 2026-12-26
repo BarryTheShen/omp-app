@@ -15,6 +15,7 @@
     "lint": "biome check .",
     "format": "biome format --write ."
   },
+  "trustedDependencies": [],
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",
     "typescript": "^7.0.2"

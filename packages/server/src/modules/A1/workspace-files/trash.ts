@@ -7,6 +7,7 @@ import {
   assertNotInGit,
   conflictFailure,
   folderRoot,
+  held,
   notFoundFailure,
   resolveInside,
 } from "./paths";
@@ -73,7 +74,7 @@ export class WorkspaceTrash {
       trashedAtMs: this.#deps.now(),
     };
     await writeFile(join(into, "manifest.json"), JSON.stringify(manifest), { mode: 0o600 });
-    await moveAcross(resolved.target, join(into, "item"));
+    await held(resolved.target, (path) => moveAcross(path, join(into, "item")));
     this.#deps.log("workspace_files.trash", { path: args.path, device });
     return { trashId };
   }
@@ -89,7 +90,7 @@ export class WorkspaceTrash {
     const resolved = await resolveInside(root, manifest.path);
     if (resolved.found !== null)
       throw conflictFailure(`${manifest.path} is taken: something new is there.`);
-    await moveAcross(join(into, "item"), resolved.target);
+    await held(resolved.target, (path) => moveAcross(join(into, "item"), path));
     await rm(into, { recursive: true, force: true });
     this.#deps.log("workspace_files.restore", { path: manifest.path, device });
     return { folder: manifest.folder, path: manifest.path };

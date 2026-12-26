@@ -117,6 +117,28 @@ test("the app's relay takes a browser from another computer only through a carri
   await until("the chats lose it", () => !discovery.published.includes(port));
 });
 
+test("a carried browser is joined to the app's own relay only, never to whatever holds its port", async () => {
+  const port = freePort();
+  let reached = 0;
+  const other = Bun.serve({
+    port,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      reached += 1;
+      return Response.json(request.url.endsWith("/list") ? [] : { Browser: "Chrome/151.0" });
+    },
+  });
+  cleanup.push(() => other.stop(true));
+  const relay = new EdgeRelay({ port, discovery: memoryDiscovery() });
+  cleanup.push(() => relay.stop());
+  await relay.ensure();
+  const asked = reached;
+  const carrier = { send: () => undefined, close: () => undefined };
+  expect(relay.carry(carrier, { kind: "extension" })).toContain(`holds port ${port}`);
+  expect(relay.state().carried).toBe(false);
+  expect(reached).toBe(asked);
+});
+
 test("with no browser carried, the state is the relay a browser on this computer published, as the chats use it", async () => {
   const own = freePort();
   const discovery = memoryDiscovery();

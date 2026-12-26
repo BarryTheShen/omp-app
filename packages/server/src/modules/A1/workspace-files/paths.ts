@@ -1,5 +1,5 @@
-import type { Stats } from "node:fs";
-import { lstat, realpath, stat } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
+import { lstat, open, readlink, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { AppFailure } from "@omp-app/contracts";
 
@@ -88,6 +88,24 @@ export async function resolveInside(root: string, path: string): Promise<Resolve
     if (!missing(error)) throw error;
   }
   return { root, target, found };
+}
+
+/**
+ * Does `work` on a checked path (`ResolvedPath.target`) by a name that goes on meaning what was checked: the folder it lies
+ * in is held open and named by that, so a program that puts a link in the place of a folder on the way meanwhile (an agent
+ * that may change the folder) leads nowhere. Linux only; elsewhere no agent runs with less than the person's rights.
+ */
+export async function held<T>(target: string, work: (path: string) => Promise<T>): Promise<T> {
+  if (process.platform !== "linux") return await work(target);
+  const folder = await open(dirname(target), constants.O_RDONLY | constants.O_DIRECTORY);
+  try {
+    const at = `/proc/self/fd/${folder.fd}`;
+    if ((await readlink(at)) !== dirname(target))
+      throw conflictFailure("The folder changed meanwhile. Try again.");
+    return await work(join(at, basename(target)));
+  } finally {
+    await folder.close();
+  }
 }
 
 /** Where a symlink points, when its target is inside the folder; null when it leads out or nowhere. */

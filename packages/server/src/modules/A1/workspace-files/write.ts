@@ -15,6 +15,7 @@ import {
   assertNotInGit,
   conflictFailure,
   folderRoot,
+  held,
   invalidFailure,
   linkTargetInside,
   notFoundFailure,
@@ -181,7 +182,7 @@ export class WorkspaceWrites {
     const resolved = await resolveInside(root, args.path);
     assertNotInGit(root, args.path, resolved);
     if (resolved.found !== null) throw conflictFailure(`${args.path} is already there.`);
-    await mkdir(resolved.target);
+    await held(resolved.target, (path) => mkdir(path));
     this.#deps.log("workspace_files.create_directory", { path: args.path, device });
     return {};
   }
@@ -198,7 +199,7 @@ export class WorkspaceWrites {
     if (from.found.isDirectory() && `${to.target}/`.startsWith(`${from.target}/`)) {
       throw invalidFailure("A folder cannot move into itself.");
     }
-    await rename(from.target, to.target);
+    await held(from.target, (source) => held(to.target, (place) => rename(source, place)));
     this.#deps.log("workspace_files.move", { from: args.from, to: args.to, device });
     return {};
   }

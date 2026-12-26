@@ -2,3 +2,8 @@
 # Vitest and Playwright (`bun run test` runs every workspace's own test command).
 [test]
 root = "packages"
+
+# A version that came out within the last 22 hours is passed over for the one before: one put out by somebody who took over
+# its author's account is mostly found within the day. Only for what is new in `bun.lock`; what is in it stays.
+[install]
+minimumReleaseAge = 79200
