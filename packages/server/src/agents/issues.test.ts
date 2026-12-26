@@ -11,6 +11,7 @@ import {
   IssueWatch,
   type KeptIssues,
   NOT_THE_PERSONS,
+  NotOnGithub,
 } from "./issues";
 
 const START = Date.parse("2026-12-25T00:00:00Z");
@@ -73,6 +74,7 @@ class Github {
     const url = new URL(path, "https://api.github.com/");
     if (url.pathname.startsWith("/users/")) {
       const login = url.pathname.slice("/users/".length);
+      if (this.people[login] === undefined) throw new NotOnGithub("GitHub has none of that name.");
       return { mark: null, body: JSON.stringify({ id: this.people[login], login }) };
     }
     const list = url.pathname.endsWith("/comments") ? this.comments : this.issues;
@@ -253,6 +255,20 @@ describe("the issues that wake an agent", () => {
     for (let number = 1; number <= 230; number += 1) github.open(number, "kim", number / 60);
     await watch.look();
     expect(new Set(opened).size).toBe(230);
+    watch.close();
+  });
+
+  test("a name GitHub does not have is said, and stops nobody else's issues", async () => {
+    const github = new Github();
+    const one = agent({ by: ["Kmi", "Kim"] });
+    const { watch, opened } = watchOf(github, [one, agent({}, "second")]);
+    await watch.start();
+    github.open(1, "kim", 1);
+    await watch.look();
+    expect(opened).toEqual(["scout #1", "second #1"]);
+    expect(watch.problemOf(one.wakes[0] as Agent["wakes"][number])).toBe(
+      "kmi: GitHub has none of that name.",
+    );
     watch.close();
   });
 

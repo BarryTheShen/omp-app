@@ -66,6 +66,9 @@ export interface GithubAnswer {
 /** Asks GitHub's API for a path; `mark`: of the answer before. Rejects with why it could not, in words. */
 export type AskGithub = (path: string, mark: string | null) => Promise<GithubAnswer>;
 
+/** GitHub knows no person or repository of that name. */
+export class NotOnGithub extends Error {}
+
 /** Asks with this computer's `gh`, as the account that is signed in there. */
 export const askWithGh =
   (options: GithubRefsOptions = {}): AskGithub =>
@@ -81,7 +84,7 @@ export const askWithGh =
     if (status === 200 && !run.truncated)
       return { mark: /^etag: *(\S.*?)\s*$/im.exec(head)?.[1] ?? null, body: rest.join("\n\n") };
     if (status === 404)
-      throw new Error("GitHub has none of that name that its account here can see.");
+      throw new NotOnGithub("GitHub has none of that name that its account here can see.");
     const said = run.stderr.trim().split("\n")[0]?.replace(/^gh: /, "") ?? "";
     if (/auth login|not logged in|GH_TOKEN|HTTP 401/i.test(run.stderr))
       throw new Error("gh, GitHub's command, is not signed in on the server's computer.");
@@ -195,12 +198,19 @@ export class IssueWatch {
   }
 
   async #lookAt(repo: string, wanted: readonly Wanted[]): Promise<void> {
+    let unknown: Error | null = null;
     for (const name of new Set(wanted.flatMap(({ wake }) => wake.by.map(plain)))) {
       if (this.#kept.people[name] !== undefined) continue;
-      const { id } = Writer.parse(
-        JSON.parse((await this.#deps.ask(`users/${name}`, null)).body ?? ""),
-      );
-      this.#kept = { ...this.#kept, people: { ...this.#kept.people, [name]: id } };
+      try {
+        const { id } = Writer.parse(
+          JSON.parse((await this.#deps.ask(`users/${name}`, null)).body ?? ""),
+        );
+        this.#kept = { ...this.#kept, people: { ...this.#kept.people, [name]: id } };
+      } catch (error) {
+        if (!(error instanceof NotOnGithub)) throw error;
+        // The others' issues still count: it is said once those are looked at.
+        unknown ??= new Error(`${name}: ${error.message}`);
+      }
     }
     if (this.#kept.repos[repo] === undefined) {
       const since = new Date(this.#deps.now()).toISOString();
@@ -243,6 +253,7 @@ export class IssueWatch {
     );
     const { last = 0, taken = [] } = this.#kept.repos[repo] ?? {};
     if (taken.length > 0) this.#keep(repo, { last: Math.max(last, ...taken), taken: [] });
+    if (unknown !== null) throw unknown;
   }
 
   /** Hands on each row of a list that changed since it was last asked for, the oldest change first. */
