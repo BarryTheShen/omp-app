@@ -714,6 +714,19 @@ async function cleared(gone: readonly string[]): Promise<string> {
     if (Date.now() > until) throw new Error(`still on the phone: ${left.join(", ")}`);
   }
 }
+/** Waits until the widget has a list to show, or has none, in the folder it shares with the app (`GlanceStore.swift`). */
+async function widgetList(there: boolean): Promise<void> {
+  const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "groups"];
+  // One group a line: its name, then its folder.
+  const folders = spawnSync("xcrun", app, { encoding: "utf8" })
+    .stdout.split("\n")
+    .flatMap((line) => (line.includes("/") ? [line.slice(line.indexOf("/")).trim()] : []));
+  for (const until = Date.now() + 20_000; ; await sleep(500)) {
+    if (folders.some((folder) => existsSync(join(folder, "glance.json"))) === there) return;
+    if (Date.now() > until)
+      throw new Error(there ? "the widget got no list" : "the widget still has the server's list");
+  }
+}
 /** What is of a server's chats, whoever ended the pairing. */
 const OF_CHATS = ["chat-cache", "thread-cache", "last-seen", "last-chat.json", "status-cache.json"];
 
@@ -2003,12 +2016,15 @@ await step("goes back to pairing when the server removes this iPhone", async () 
 
 await step("Forget takes the chats off the phone and ends its key on the server", async () => {
   const hung = await pairWith(ready.url);
+  await widgetList(true);
   const told = flow("forget");
   const { devices } = (await own("/pair/devices")) as { devices: { kind: string }[] };
   if (devices.some((each) => each.kind === "iphone-app"))
     throw new Error("the server still lists the iPhone");
   const waiting = ["drafts", "draft-attachments", "voice-recordings", "left-server.json"];
-  return `${hung}${told}${await cleared([...OF_CHATS, ...waiting])}`;
+  const left = await cleared([...OF_CHATS, ...waiting]);
+  await widgetList(false);
+  return `${hung}${told}${left}`;
 });
 
 await step(

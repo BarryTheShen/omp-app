@@ -85,6 +85,12 @@ public enum GlanceStore {
         try? data.write(to: file, options: .atomic)
     }
 
+    /// Once the app is paired with no server: the widget shows nothing of that one any more.
+    public static func clear() {
+        guard let file = file() else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
     public static func load() -> Glance? {
         guard let file = file(), let data = try? Data(contentsOf: file) else { return nil }
         return try? JSONDecoder().decode(Glance.self, from: data)

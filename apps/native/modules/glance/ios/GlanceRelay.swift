@@ -55,6 +55,8 @@ final class GlanceRelay: NSObject, WCSessionDelegate {
         let task = await MainActor.run { UIApplication.shared.beginBackgroundTask(withName: "omp watch request") }
         defer { Task { @MainActor in UIApplication.shared.endBackgroundTask(task) } }
         guard let paired = PairedServer.read() else {
+            GlanceStore.clear()
+            WidgetCenter.shared.reloadAllTimelines()
             return WatchReply(ok: false, problem: "Pair omp app on your iPhone first.")
         }
         let reply: WatchReply
