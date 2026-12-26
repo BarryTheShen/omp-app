@@ -256,6 +256,7 @@ describe("an agent's forms", () => {
       hosts: ["example.com"],
     } as unknown as contracts.Agent["can"];
     expect(qt.TOOL_GROUPS).toEqual(webWords.TOOL_GROUPS as never);
+    expect(qt.REPO).toEqual(webWords.REPO);
     expect(qt.otherTools(can.tools)).toEqual(webWords.otherTools(can.tools) as never);
     webWords.TOOL_GROUPS.forEach((group, at) => {
       for (const on of [true, false])

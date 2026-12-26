@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Item, inside, type Which } from "./desktop";
 import { type Server, serverHas, until } from "./server";
@@ -341,6 +342,59 @@ check(
     await app.gone({ text: server.folder });
   },
 );
+
+if (serverHas("host.agents") && serverHas("There is no git repository in"))
+  check(
+    "a repository it works on is chosen from the server's: one that is none is refused in the chooser",
+    async ({ app, server }) => {
+      const repo = join(server.folder, "a-repository");
+      // The test's own folder is one, so what lies in it is no answer.
+      const plain = join(server.root, "no-repository");
+      mkdirSync(repo);
+      mkdirSync(plain);
+      const git = (...args: string[]): void => {
+        const { status, stderr } = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+        if (status !== 0) throw new Error(stderr);
+      };
+      git("init", "-q");
+      git(
+        "-c",
+        "user.name=T",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "One",
+      );
+
+      await app.press(agentRow(KEEPER));
+      const add: Which = { name: "Choose a repository", kind: "AppButton" };
+      await app.press(await scrolled(app, add));
+      await app.one({ text: "A repository it works on", kind: "DialogTitle" });
+      const choose = async (folder: string): Promise<void> => {
+        await app.press({ name: "Folder path" });
+        app.key("ctrl+a");
+        app.type(folder);
+        await app.settle();
+        await app.press({ name: /^Choose (a|no)-repository$/, kind: "AppButton" });
+      };
+      await choose(plain);
+      await app.one({ text: `There is no git repository in ${plain}.` }, 20_000);
+      app.picture("agents-no-repository");
+      await choose(repo);
+      await app.gone({ name: "Folder path" }, 20_000);
+      await until("the repository on the server", () => kept(server).includes(`"repo":"${repo}"`));
+      await scrolled(app, { text: /^Each job works in a copy of its own/ });
+      await app.settle();
+      app.picture("agents-repository");
+      await app.one({ name: "Choose another" });
+      await app.press({ name: `Take away ${repo}` });
+      await app.one(add);
+      await until("no repository on the server", () => !kept(server).includes(`"repo":"`));
+    },
+  );
 
 check("one deleted is gone from the list, and back passes over it", async ({ app }) => {
   await app.press(agentRow(KEEPER));

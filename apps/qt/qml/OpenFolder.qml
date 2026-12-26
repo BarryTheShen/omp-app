@@ -14,6 +14,8 @@ AppDialog {
     /** What is done with the one chosen. */
     property string action: "Open"
     signal chosen(string folder)
+    /** Takes the chosen one itself, `(folder, done, failed)`: the dialog stays until it is `done`, and says why it `failed`. */
+    property var take: null
 
     title: "Open a folder"
     description: "Its chats show in the sidebar, and New chat starts one there."
@@ -78,15 +80,17 @@ AppDialog {
         const request = ++attempt
         checking = true
         problem = ""
-        calls.fresh("A1.hostMetadata", "read", { folder: wanted.folder }, () => {
-            if (request !== dialog.attempt) return
-            dialog.chosen(wanted.folder)
-            dialog.close()
-        }, (why) => {
+        const refused = (why) => {
             if (request !== dialog.attempt) return
             dialog.problem = why
             dialog.checking = false
-        })
+        }
+        calls.fresh("A1.hostMetadata", "read", { folder: wanted.folder }, () => {
+            if (request !== dialog.attempt) return
+            if (dialog.take !== null) return dialog.take(wanted.folder, () => { if (request === dialog.attempt) dialog.close() }, refused)
+            dialog.chosen(wanted.folder)
+            dialog.close()
+        }, refused)
     }
     /** Said once a list takes long: most are there at once. */
     Timer { id: slow; interval: 1000 }

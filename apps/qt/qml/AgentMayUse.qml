@@ -13,6 +13,7 @@ ColumnLayout {
     required property var session
     readonly property var can: agent.can
     readonly property var folders: A.foldersOf(can)
+    readonly property string repo: can.repo ?? ""
     readonly property var others: A.otherTools(can.tools)
     property string problem: ""
     property string siteProblem: ""
@@ -83,6 +84,31 @@ ColumnLayout {
                 }
             }
         }
+    }
+    // A server from before them has none (`can.repo` missing).
+    ColumnLayout {
+        visible: may.can.repo !== undefined
+        Layout.fillWidth: true
+        spacing: 4
+        Accessible.role: Accessible.Grouping
+        Accessible.name: "Repository"
+        Head { text: A.REPO.title }
+        None { visible: may.can.repo === null }
+        Thing {
+            visible: may.repo !== ""
+            label: may.repo
+            mono: true
+            onTakenAway: may.change((now) => A.withFields(now, { repo: null }))
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: may.repo !== ""
+            text: A.REPO.about
+            color: Theme.t3
+            font.pixelSize: Theme.small
+            wrapMode: Text.Wrap
+        }
+        AppButton { variant: "secondary"; size: "sm"; text: may.repo === "" ? A.REPO.add : A.REPO.other; onClicked: choosingRepo.open() }
     }
     ColumnLayout {
         Layout.fillWidth: true
@@ -175,6 +201,16 @@ ColumnLayout {
         }
     }
 
+    // The server says whether it can be one; until then, and when not, the chooser stays.
+    OpenFolder {
+        id: choosingRepo
+        start: may.session.folder
+        title: A.REPO.title
+        description: A.REPO.about
+        action: "Choose"
+        take: (folder, done, failed) => may.agents.change((as) => A.withFields(as, { can: A.withFields(as.can, { repo: folder }) }), failed, done)
+    }
+
     component Head: Label { Layout.bottomMargin: 4; color: Theme.t2; font.pixelSize: Theme.small }
     component None: Label { text: "None."; color: Theme.t3; font.pixelSize: Theme.small }
     /** One thing it may use, with what takes it away again. */
@@ -194,7 +230,9 @@ ColumnLayout {
             color: Theme.t1
             font.family: thing.mono ? Theme.mono : Theme.sans
             font.pixelSize: thing.mono ? Theme.small : Theme.px(13)
-            elide: Text.ElideRight
+            // A path says the most at its end: it takes a second line.
+            wrapMode: thing.mono ? Text.WrapAnywhere : Text.NoWrap
+            elide: thing.mono ? Text.ElideNone : Text.ElideRight
             HoverHandler { id: over }
             ToolTip.visible: over.hovered && truncated
             ToolTip.delay: Theme.tipDelay
