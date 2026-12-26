@@ -495,7 +495,9 @@ async function freeBranch(
     const name = at === 1 ? branch : `${branch}-${at}`;
     if (inUse.has(name)) continue;
     const tip = await tipOf(repo, name);
-    if (tip === null || (at === 1 && moves && tip === brought)) return { branch: name, at: tip };
+    // (There already: the server ended as it had set it, before it noted so.)
+    if (tip === null || tip === next || (at === 1 && moves && tip === brought))
+      return { branch: name, at: tip };
   }
   throw new Error(`There are ${NAMES_MAX} branches like ${branch} already.`);
 }
