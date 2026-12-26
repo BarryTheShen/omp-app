@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect, realTest } from "./real-omp";
+import { expect, realTest, screenshots } from "./real-omp";
 import { LateAnswers } from "./slow-link";
 
 /**
@@ -136,6 +137,25 @@ realTest.describe("new UI agents", () => {
         return seen;
       });
       expect(most).toBe(1);
+      // A repository each job gets a copy of: a folder without one is refused where it is chosen.
+      const project = join(realApp.otherFolder, "project");
+      mkdirSync(project);
+      await uses.getByRole("button", { name: "Choose a repository" }).click();
+      const repository = page.getByRole("dialog", { name: "A repository it works on" });
+      const path = repository.getByRole("textbox", { name: "Folder path" });
+      await path.fill(project);
+      await repository.getByRole("button", { name: /^Choose/ }).click();
+      await expect(repository.getByText(`There is no git repository in ${project}.`)).toBeVisible();
+      const git = (...args: readonly string[]) =>
+        execFileSync("git", ["-c", "user.name=Kim", "-c", "user.email=kim@work.example", ...args], {
+          cwd: project,
+        });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "One");
+      await repository.getByRole("button", { name: /^Choose/ }).click();
+      await expect(repository).toBeHidden();
+      await expect(uses.getByText(project)).toBeVisible();
+      await expect(uses.getByText(/^Each job works in a copy of its own/)).toBeVisible();
       const deep = join(
         realApp.otherFolder,
         "a-folder-with-a-rather-long-name-of-its-own",
@@ -155,6 +175,7 @@ realTest.describe("new UI agents", () => {
       };
       const away = uses.getByRole("button", { name: `Take away ${deep}` });
       expect(await endOf(away)).toBeLessThanOrEqual(await endOf(uses));
+      await uses.screenshot({ path: join(screenshots, "agent-repository.png") });
 
       await page.getByRole("button", { name: "More", exact: true }).last().click();
       await page.getByRole("menuitem", { name: "Name and purpose" }).click();
@@ -172,6 +193,8 @@ realTest.describe("new UI agents", () => {
       await expect(site).toBeVisible();
       await expect(uses.getByText(deep)).toBeVisible();
       await expect(daily.getByRole("switch")).not.toBeChecked();
+      await uses.getByRole("button", { name: `Take away ${project}` }).click();
+      await expect(uses.getByRole("button", { name: "Choose a repository" })).toBeVisible();
 
       await page.getByRole("button", { name: "More", exact: true }).last().click();
       await page.getByRole("menuitem", { name: "Delete…" }).click();
