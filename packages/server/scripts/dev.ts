@@ -1367,6 +1367,7 @@ export async function createCompositionServer(
   // Quick questions (threads of kind Question) close by themselves an hour after the last word, once nothing waits on you.
   const stopIdleCloser = startIdleQuestionCloser({
     store: workThreadStore,
+    atWork: (thread) => agents.jobs.needs(thread),
     onProblem: (problem) => logger.warn("threads.idle_close_failed", { problem }),
   });
   // A thread past the time its chat gave: the chat says where it stands before you have to ask.

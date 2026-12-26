@@ -37,6 +37,9 @@ describe("quick questions close by themselves", () => {
     clock.now = 1_000 + QUESTION_IDLE_MS / 2;
     const recent = await open("Just asked", "question");
 
+    // An agent's job is still at it: its chat has not come to answer yet.
+    expect(await closeIdleQuestions(store, 1_000 + QUESTION_IDLE_MS, () => true)).toEqual([]);
+
     // Not 15 minutes yet: nothing closes.
     expect(await closeIdleQuestions(store, 1_000 + QUESTION_IDLE_MS - 1)).toEqual([]);
 

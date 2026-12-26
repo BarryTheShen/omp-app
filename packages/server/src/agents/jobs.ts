@@ -152,6 +152,7 @@ export const NUDGE =
 export class AgentJobs {
   readonly #deps: AgentJobsDeps;
   #jobs: KeptJob[] = [];
+  #restored = false;
   #saving: Promise<void> = Promise.resolve();
   #ticker: ReturnType<typeof setInterval> | undefined;
   /** Jobs that begin now, or are looked at now: neither is done twice at once. */
@@ -174,6 +175,7 @@ export class AgentJobs {
   /** Takes up the jobs kept before the server started, and looks at them from then on. */
   async restore(): Promise<void> {
     this.#jobs = [...(await this.#deps.load())];
+    this.#restored = true;
     this.#ticker = setInterval(() => void this.tick(), JOBS_TICK_MS);
     // Not waited for: a chat that does not answer would hold up what comes after the jobs.
     void this.tick();
@@ -194,6 +196,11 @@ export class AgentJobs {
       .filter((job) => job.agent === agent && isOpen(job))
       .sort((a, b) => inOrder[a.state] - inOrder[b.state] || a.createdAt - b.createdAt)
       .map(shown);
+  }
+
+  /** Whether a thread is an open job's; any may be one until the kept jobs are read. */
+  needs(thread: WorkThreadId): boolean {
+    return !this.#restored || this.#jobs.some((job) => job.thread === thread && isOpen(job));
   }
 
   /** Whether a thread is an open job's whose chat has not started. */

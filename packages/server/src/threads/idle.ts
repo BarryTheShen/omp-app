@@ -28,11 +28,13 @@ export const IDLE_CLOSED_TEXTS: ReadonlySet<string> = new Set([
  * minutes old, with no question waiting on the person. The person's own word last (a message, an answer, a reopen)
  * keeps it open until the chat answers: a question is never closed unanswered (the person, 2026-12-01: "Questions should be
  * closed after 15 minutes of inactivity from u (after its answered) rather than from me"). The app's own entries are
- * not words. Bugs, features and tasks hold real work and are never closed on a timer. Answers the threads closed.
+ * not words. Bugs, features and tasks hold real work and are never closed on a timer, nor is a thread `atWork` says an
+ * agent's job still needs: closed, it would end the job. Answers the threads closed.
  */
 export async function closeIdleQuestions(
   store: WorkThreadStore,
   now: number,
+  atWork: (thread: WorkThreadId) => boolean = () => false,
 ): Promise<WorkThreadId[]> {
   const closed: WorkThreadId[] = [];
   for (const thread of store.list()) {
@@ -42,6 +44,7 @@ export async function closeIdleQuestions(
       ?.entries.filter((entry) => entry.by.kind !== "app")
       .at(-1);
     if (last === undefined || last.by.kind !== "chat" || now - last.at < QUESTION_IDLE_MS) continue;
+    if (atWork(thread.id)) continue;
     await store.post(thread.id, { type: "update", text: IDLE_CLOSED_TEXT }, APP);
     await store.post(thread.id, { type: "state", state: "closed" }, APP);
     closed.push(thread.id);
@@ -52,12 +55,13 @@ export async function closeIdleQuestions(
 /** Looks for idle quick questions at the start and every five minutes after; stops when the answer is called. */
 export function startIdleQuestionCloser(options: {
   readonly store: WorkThreadStore;
+  readonly atWork?: (thread: WorkThreadId) => boolean;
   readonly now?: () => number;
   readonly onProblem?: (problem: string) => void;
 }): () => void {
   const now = options.now ?? Date.now;
   const sweep = (): void => {
-    closeIdleQuestions(options.store, now()).catch((error: unknown) =>
+    closeIdleQuestions(options.store, now(), options.atWork).catch((error: unknown) =>
       options.onProblem?.(error instanceof Error ? error.message : String(error)),
     );
   };

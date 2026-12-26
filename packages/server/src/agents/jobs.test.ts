@@ -631,6 +631,20 @@ describe("a server that starts again", () => {
     expect(world.states(agent)).toBe("done asks working");
   });
 
+  test("needs the thread of every open job, and any of them until it has read which those are", async () => {
+    const agent = world.agent("issues");
+    const [open, done] = [await world.give(agent, "Open"), await world.give(agent, "Done")];
+    await settle();
+    await world.turnEnds(done.id, { closed: true });
+    await world.jobs.saved();
+    world.jobs.close();
+    world.jobs = world.server();
+    const threads = [`thread${open.id}`, `thread${done.id}`] as WorkThreadId[];
+    expect(threads.map((id) => world.jobs.needs(id))).toEqual([true, true]);
+    await world.jobs.restore();
+    expect(threads.map((id) => world.jobs.needs(id))).toEqual([true, false]);
+  });
+
   test("does not wait for a chat that answers nothing", async () => {
     const agent = world.agent("issues");
     const job = await world.give(agent);
