@@ -40,6 +40,7 @@ import { readFileBytes, readFileRange, sizeText, toBase64 } from "./transfer";
 import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
 import {
   choosePanelViewer,
+  decodeTable,
   decodeText,
   isSheets,
   isTabbed,
@@ -183,10 +184,17 @@ export function FileViewer({
               );
         const complete = read.bytes.length >= read.size;
         if (["text", "markdown", "html", "table", "notebook"].includes(choice.kind)) {
-          const text = decodeText(read.bytes, !complete);
+          const { text, foreign } =
+            choice.kind === "table"
+              ? decodeTable(read.bytes, !complete)
+              : { text: decodeText(read.bytes, !complete), foreign: null };
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
           } else {
+            if (foreign !== null) {
+              choice = { ...choice, editable: false };
+              setStatus(`This file is in ${foreign}, not UTF-8: it is shown, but not edited here.`);
+            }
             const kept = await keptEdits(keptKey);
             const restore = kept !== undefined && kept.text !== text && choice.editable && complete;
             // Saved from elsewhere: as unsaved edits they would come back once the file changes.
