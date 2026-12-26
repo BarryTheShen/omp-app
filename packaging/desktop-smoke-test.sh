@@ -382,7 +382,7 @@ free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1
 # The kept link file's mode, as octal digits; empty when there is no file.
 link_mode() { stat -c %a "$link_file" 2>/dev/null; }
 # Gives a window the keyboard as a person would: raised above the others (with no window manager they all sit in the same
-# place), focused, and clicked in an empty part of the app, the middle of its workspace.
+# place), focused, and clicked in an empty part of the app, the middle of the window.
 use_window() {
   xdotool windowraise "$1" windowfocus "$1" 2>/dev/null || true
   sleep 1
@@ -563,16 +563,10 @@ info=$(server_info 90) || fail "T8: the server never answered"
 read -r side _ <<<"$info"
 [[ $side == "$kept" ]] || fail "T8: the window's server is $side, not $kept: a second server started"
 sleep 5
-# New chat, by keys (#2791): a blank window's New chat has the caret, so Enter starts a chat in it. The sidebar's
-# top-left button is New workspace now. T8's window holds one workspace, one blank window (no test before it opened a
-# chat); T9 opens a new workspace first (Ctrl+T), one blank window whatever layout its window brought back.
-new_chat_by_keys() { # $1: the window; $2: the test's name for a failure; $3: "new-workspace" to open one first
+# New chat, by its key: whatever the window came back to, it shows New chat then, whose omp starts as it shows.
+new_chat_by_keys() { # $1: the window; $2: the test's name for a failure
   xdotool windowfocus "$1" 2>/dev/null || true
-  if [[ ${3:-} == new-workspace ]]; then
-    xdotool key ctrl+t || fail "$2: could not press Ctrl+T for a new workspace"
-    sleep 2
-  fi
-  xdotool key Return || fail "$2: could not press Enter on the blank window's New chat"
+  xdotool key ctrl+o || fail "$2: could not press Ctrl+O for a new chat"
 }
 new_chat_by_keys "$wid" T8
 wait_log 'status=running' 90 || fail "T8: New chat did not start omp (the server logged no running omp)"
@@ -585,11 +579,9 @@ sleep 4
 outcome=$(grep 'omp.process' "$state/omp-app.log" | tail -n 1 | grep -o 'status=[a-z]*')
 note "T8 omp reported $outcome for the new chat"
 shot "$wid" new-chat
-# The app's pane keys are kitty's and hold Super, and WebKitGTK never tells the page about Super: unless the window
-# hands those keys to the page (keys.rs), Super+Ctrl+Shift+Left reaches it as Ctrl+Shift+Left, the previous tab. A
-# second pane comes first: Ctrl+Shift+O splits the chat's window, the new one blank (#2791; it starts no omp). The
-# check waits until the screen stands still for a second; three presses of Super+Ctrl+Shift+Left must then move the
-# panes' edge, changing much of the screen.
+# WebKitGTK never tells the page about Super: unless the window hands such a key to the page (keys.rs), Super+K reaches
+# it as a bare k, one letter in the message box. The check waits until the screen stands still for a second; Super+K must
+# then open the palette, changing much of the screen.
 command -v compare >/dev/null || fail "T8: ImageMagick's compare is missing"
 differing() { # the number of pixels that differ between the screenshots $1 and $2
   local out
@@ -597,25 +589,23 @@ differing() { # the number of pixels that differ between the screenshots $1 and 
   python3 -c 'import re, sys; m = re.match(r"\s*([0-9.]+(?:e[+-]?[0-9]+)?)", sys.argv[1]); print(int(float(m.group(1))) if m else -1)' "$out"
 }
 xdotool windowfocus "$wid" 2>/dev/null || true
-xdotool key ctrl+shift+o || fail "T8: could not press Ctrl+Shift+O"
-sleep 1
 still=-1
 for _ in $(seq 1 30); do
-  import -window "$wid" "$work/keys-1.png" || fail "T8: could not take a screenshot of the two panes"
+  import -window "$wid" "$work/keys-1.png" || fail "T8: could not take a screenshot of the new chat"
   sleep 1
-  import -window "$wid" "$work/keys-2.png" || fail "T8: could not take a screenshot of the two panes"
+  import -window "$wid" "$work/keys-2.png" || fail "T8: could not take a screenshot of the new chat"
   still=$(differing "$work/keys-1.png" "$work/keys-2.png")
   [[ $still -ge 0 && $still -le 500 ]] && break
 done
-[[ $still -ge 0 && $still -le 500 ]] || fail "T8: the two panes never stood still for a second in 60 s ($still pixels changed)"
-xdotool key super+ctrl+shift+Left super+ctrl+shift+Left super+ctrl+shift+Left || fail "T8: could not press Super+Ctrl+Shift+Left"
+[[ $still -ge 0 && $still -le 500 ]] || fail "T8: the new chat never stood still for a second in 60 s ($still pixels changed)"
+xdotool key super+k || fail "T8: could not press Super+K"
 sleep 2
-import -window "$wid" "$work/keys-3.png" || fail "T8: could not take the screenshot after Super+Ctrl+Shift+Left"
+import -window "$wid" "$work/keys-3.png" || fail "T8: could not take the screenshot after Super+K"
 moved=$(differing "$work/keys-2.png" "$work/keys-3.png")
-shot "$wid" pane-resized-with-super
-note "T8 pixels that differ: $still in a second without a key, $moved after Super+Ctrl+Shift+Left three times"
-[[ $moved -ge 5000 ]] || fail "T8: Super+Ctrl+Shift+Left did not resize the pane ($moved pixels changed)"
-note "T8 Super+Ctrl+Shift+Left resized the pane in the window"
+shot "$wid" palette-with-super
+note "T8 pixels that differ: $still in a second without a key, $moved after Super+K"
+[[ $moved -ge 5000 ]] || fail "T8: Super+K did not open the palette ($moved pixels changed)"
+note "T8 Super+K opened the palette in the window"
 close_window "$wid"
 wait_gone "$p" 40 || fail "T8: the app did not exit after its window closed"
 wait "$p"
@@ -637,7 +627,7 @@ info=$(server_info 90) || fail "T9: the server never answered"
 read -r side _ <<<"$info"
 [[ $side == "$before_server" ]] || fail "T9: the window's server is $side, not $before_server: a second server started"
 sleep 5
-new_chat_by_keys "$wid" T9 new-workspace
+new_chat_by_keys "$wid" T9
 wait_log_count 'status=running' $((${running_before:-0} + 1)) 90 || fail "T9: New chat did not start omp (the server logged no new running omp)"
 sleep 6
 # The server's log has no line for a sent prompt, so the provider's request log marks the start of the turn.
@@ -772,7 +762,7 @@ info=$(server_info 30) || fail "T14: the server stopped answering"
 read -r _ base <<<"$info"
 quoted=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1].rstrip("/"), safe=""))' "$base")
 xdotool windowfocus "$wid" 2>/dev/null || true
-xdotool key ctrl+t || fail "T14: could not press Ctrl+T for a blank workspace"
+xdotool key ctrl+o || fail "T14: could not press Ctrl+O for a new chat"
 sleep 3
 shot "$wid" link-blank
 launch "$app" "omp-app://chat/$chat_id?server=$quoted"
@@ -783,7 +773,7 @@ sleep 4
 shot "$wid" link-opened
 [[ $(window_ids | wc -l) == 1 ]] || fail "T14: $(window_ids | wc -l) windows after the link; it must show the chat in the open window"
 changed=$(differing "$shots/link-blank.png" "$shots/link-opened.png")
-[[ $changed -gt 300 ]] || fail "T14: the link left the blank workspace as it was ($changed pixels changed): the chat did not come in front"
+[[ $changed -gt 300 ]] || fail "T14: the link left the new chat as it was ($changed pixels changed): T9's chat did not come in front"
 note "T14 the launch with the link handed it to the open window, which showed T9's chat in front ($changed pixels changed)"
 launch "$app" "omp-app://chat/$chat_id?server=https%3A%2F%2Fnever-opened.example"
 second=$LAUNCHED
