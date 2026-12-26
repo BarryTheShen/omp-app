@@ -101,7 +101,7 @@ describe("agents on real omp", () => {
       await chat.request({
         threadId: main.threadId,
         method: "prompt",
-        params: { text: "tool_has agent_notes add" },
+        params: { text: "tool_has agent_notes add", streamingBehavior: "followUp" },
       });
       await until(() => heard.some((event) => event.includes("agent_notes missing add")), 60_000);
 

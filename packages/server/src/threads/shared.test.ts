@@ -169,6 +169,18 @@ describe("a thread two chats share", () => {
     });
   });
 
+  test("one a chat gives an agent is both chats' once the agent's takes it up, and stays off a chat taken off it", async () => {
+    const { store, shared } = await setup();
+    const by = { kind: "chat", threadId: ONE.threadId, title: ONE.title } as const;
+    await store.open({ title: "Job", kind: "task", text: "Look", owner: null }, by);
+    expect(shared.with(T1)).toEqual([]);
+    await store.post(T1, { type: "owner", owner: TWO.threadId }, { kind: "app" });
+    expect(shared.with(T1)).toEqual([ONE.threadId]);
+    await shared.unshare(T1, ONE.threadId);
+    await store.post(T1, { type: "owner", owner: THREE.threadId }, { kind: "app" });
+    expect(shared.with(T1)).toEqual([]);
+  });
+
   test("those chats opened for each other before are shared at the first start only: one taken off stays off", async () => {
     const { root, store, agent, port } = await setup();
     await agent(ONE, "thread_open", {

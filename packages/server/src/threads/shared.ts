@@ -29,6 +29,16 @@ export function askerOf(first: WorkThreadEntry | undefined): ThreadId | null {
   return first.by.threadId === first.owner ? null : first.by.threadId;
 }
 
+/**
+ * The chat that opened a thread for an agent, as the job's own chat takes it up: it was nobody's until then. Null for any
+ * other thread, and once it has been taken up before.
+ */
+function giverOf(entries: readonly WorkThreadEntry[]): ThreadId | null {
+  const [first] = entries;
+  if (first?.type !== "created" || first.by.kind !== "chat" || first.owner !== null) return null;
+  return entries.filter(({ type }) => type === "owner").length === 1 ? first.by.threadId : null;
+}
+
 interface Share {
   readonly with: readonly ThreadId[];
   /** Whose a step is, by its name. */
@@ -47,7 +57,12 @@ export class SharedThreads {
     this.#stop = store.subscribe((summary, entry) => {
       // Opened by one chat for another: it stands in the Workbench of both from the start (the owner, Dec 26: "share
       // threads should show up on both of the agents workbenches rather only on one").
-      const asker = entry?.type === "created" ? askerOf(entry) : null;
+      const asker =
+        entry?.type === "created"
+          ? askerOf(entry)
+          : entry?.type === "owner"
+            ? giverOf(store.read(summary.id)?.entries ?? [])
+            : null;
       if (asker !== null) void this.share(summary.id, asker).catch(() => undefined);
       const share = this.#shares.get(summary.id);
       if (share === undefined) return;

@@ -703,7 +703,8 @@ function reply(request: Request): Reply {
   }
   // `call_tool <name> <json arguments>`: one call of any tool the session offers (a host tool, `read` of a host URI),
   // then the usual "tool said" answer above. Each call gets an id of its own, as omp gives each call one.
-  const toolProbe = /call_tool\s+(\S+)\s+(\{.*\})/.exec(prompt);
+  // One quoted in a notice (`{\"`) is what was said to another chat.
+  const toolProbe = /call_tool\s+(\S+)\s+(\{(?!\\).*\})/.exec(prompt);
   if (toolProbe?.[1] !== undefined && toolProbe[2] !== undefined) {
     return {
       tool: toolProbe[1],
