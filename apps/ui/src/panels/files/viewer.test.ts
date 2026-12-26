@@ -72,6 +72,19 @@ describe("the Files panel's viewer for each type and size (#2782)", () => {
     expect(choosePanelViewer("a.txt", file, NONE).kind).toBe("text");
   });
 
+  test("a notebook is read whole, also one too long to edit", () => {
+    const file = { mediaType: "application/x-ipynb+json", size: 100 };
+    expect(choosePanelViewer("a.ipynb", file, NONE)).toMatchObject({
+      kind: "notebook",
+      editable: true,
+    });
+    expect(choosePanelViewer("a.ipynb", { ...file, size: 5 * 1024 * 1024 }, NONE)).toMatchObject({
+      kind: "notebook",
+      editable: false,
+      partial: false,
+    });
+  });
+
   // iOS shows these itself there (`apps/native/src/previews.ts`): what is new in the panel must not reach the phone.
   test("the phone's choice goes by the type alone, and names none of the panel's own kinds", () => {
     const unknown = { kind: "text", editable: true, partial: false, sniff: true };

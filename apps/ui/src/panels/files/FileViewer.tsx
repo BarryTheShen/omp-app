@@ -27,6 +27,7 @@ import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { HtmlPreview } from "./HtmlPreview";
+import { NotebookView } from "./NotebookView";
 import { NotShown } from "./NotShown";
 import { baseName } from "./names";
 import { bytesOf, openedFiles } from "./openedFiles";
@@ -68,6 +69,7 @@ const OTHER_VIEWS: Partial<Record<PanelChoice["kind"], string>> = {
   markdown: "Rendered",
   html: "Rendered",
   table: "Table",
+  notebook: "Notebook",
 };
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
@@ -178,7 +180,7 @@ export function FileViewer({
                 choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
               );
         const complete = read.bytes.length >= read.size;
-        if (["text", "markdown", "html", "table"].includes(choice.kind)) {
+        if (["text", "markdown", "html", "table", "notebook"].includes(choice.kind)) {
           const text = decodeText(read.bytes, !complete);
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
@@ -577,13 +579,17 @@ export function FileViewer({
             </Suspense>
           </Boundary>
         )}
-        {ready !== null && kind === "markdown" && rendered && (
-          <section className="tr-root px-3 py-2" aria-label="Rendered">
-            {/* Its links start in its own folder, as on GitHub, and open within the folder it belongs to. */}
-            <LinkPlace folder={folder} from={path.split("/").slice(0, -1).join("/")}>
-              <Markdown text={mine} />
-            </LinkPlace>
-          </section>
+        {ready !== null && (kind === "markdown" || kind === "notebook") && rendered && (
+          // Its links start in its own folder, as on GitHub, and open within the folder it belongs to.
+          <LinkPlace folder={folder} from={path.split("/").slice(0, -1).join("/")}>
+            {kind === "notebook" ? (
+              <NotebookView text={mine} name={name} />
+            ) : (
+              <section className="tr-root px-3 py-2" aria-label="Rendered">
+                <Markdown text={mine} />
+              </section>
+            )}
+          </LinkPlace>
         )}
         {ready !== null && kind === "html" && rendered && (
           <HtmlPreview html={mine} title={`${name}, rendered`} />
