@@ -207,7 +207,8 @@ export class Watches {
       if (watch === undefined) throw new WatchRefused(`There is no watch "${name}".`);
       if (watch.running) await this.#halt(name);
       await this.#drop(name);
-      if (heard && watch.over === null) await this.#tell(watch, overWords(watch, "stopped"));
+      if (heard && watch.over === null)
+        await this.#tell(watch, "over", overWords(watch, "stopped"));
     });
   }
 
@@ -263,22 +264,23 @@ export class Watches {
     const next = end.at + (every ?? pauseAfter(bad));
     if (bad === WATCH_BAD_TOLD) {
       const again = everyWords(every ?? PAUSE_MAX_MS);
-      await this.#tell(watch, troubledWords(watch, end.how, again));
+      await this.#tell(watch, "troubled", troubledWords(watch, end.how, again));
     }
     await this.#put({ ...watch, running: false, next, bad });
   }
 
   /** It is over: told first, once, and then on the disk. */
   async #end(watch: KeptWatch, over: NonNullable<Watch["over"]>, how?: string): Promise<void> {
-    await this.#tell(watch, overWords(watch, over.how, how, over.at));
+    await this.#tell(watch, "over", overWords(watch, over.how, how, over.at));
     await this.#put({ ...watch, running: false, next: null, over });
   }
 
-  async #tell(watch: KeptWatch, words: string): Promise<void> {
+  /** `what`: a run that ended in trouble may be the last one too, and both are said. */
+  async #tell(watch: KeptWatch, what: "troubled" | "over", words: string): Promise<void> {
     if (watch.thread === null) return;
     const lines = (await this.#deps.runs.says(watch.name)).trimEnd();
     const said = lines === "" ? "" : `\n\nIts last lines:\n\n\`\`\`\`text\n${lines}\n\`\`\`\``;
-    const call = `watch:${watch.name}:${watch.addedAt}:${watch.startedAt ?? 0}`;
+    const call = `watch:${watch.name}:${watch.addedAt}:${watch.startedAt ?? 0}:${what}`;
     await this.#deps.tell(watch.thread, `${words}${said}`, call).catch((error: unknown) => {
       this.#deps.logger?.warn("watches.not_told", { watch: watch.name, error: String(error) });
     });
