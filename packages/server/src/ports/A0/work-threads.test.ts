@@ -141,6 +141,29 @@ test("a question whose time is over goes ahead with the chat's own pick, once, a
   expect(store.askOf(id, entry.id)?.answers.get("two")).toEqual(answer);
 });
 
+test("the person's answer and the end of a question's time at the same moment: the first is the only one", async () => {
+  const { call, store, sent, goAhead } = await setup();
+  const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+  for (const first of ["No", "Yes"]) {
+    sent.length = 0;
+    const { id } = await store.open({ title: "Plan", kind: "task", text: "", owner: CHAT }, by);
+    const options = [{ label: "Yes" }, { label: "No" }];
+    const questions = [{ id: "one", question: "Keep?", options, multi: false, recommended: 0 }];
+    const { entry } = await store.post(id, { type: "question", questions }, by);
+    const theirs = { ask: entry.id, questionId: "one", answer: { picked: ["No"], skipped: false } };
+    const clock = { thread: id, ask: entry.id, question: "one", at: 0, pick: "Yes", undo: "Say." };
+    const both =
+      first === "No"
+        ? [store.post(id, { type: "answer", ...theirs }, { kind: "person" }), goAhead(clock)]
+        : [goAhead(clock), call("answer", { id, ...theirs })];
+    const [one, other] = await Promise.allSettled(both);
+    expect([one?.status, other?.status]).toEqual(["fulfilled", "rejected"]);
+    // (The person's goes to the chat with the call that gave it, left out here.)
+    expect(sent).toHaveLength(first === "No" ? 0 : 1);
+    expect(store.askOf(id, entry.id)?.answers.get("one")?.picked).toEqual([first]);
+  }
+});
+
 test("the person moves a question to what they do themselves: the widget asks and counts the others, the app has them all", async () => {
   const { call, store, types } = await setup({ away: true, typed: true });
   const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
