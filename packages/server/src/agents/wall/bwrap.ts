@@ -118,6 +118,27 @@ export function readingWallArguments({
   );
 }
 
+/**
+ * A wall for a program of the server's own over what an agent wrote: it sees `folder`, for changing, with `over` in it
+ * for reading (from, to), and reaches no network and nothing of the person's.
+ */
+export function quietWallArguments({
+  folder,
+  over,
+  env,
+  home,
+}: {
+  readonly folder: string;
+  readonly over: readonly (readonly [from: string, to: string])[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly home: string;
+}): readonly string[] {
+  return quietWall(env, home, [
+    ...["--bind", folder, folder],
+    ...over.flatMap(([from, to]) => ["--ro-bind", from, to]),
+  ]);
+}
+
 /** Builds the wall: the agent's own folders and what the person named, in the places where the person has them. */
 export function wallArguments(wall: Wall): BuiltWall {
   const { spec, run, sessions, env } = wall;
@@ -186,6 +207,7 @@ export function wallArguments(wall: Wall): BuiltWall {
   change(spec.ownOmp, spec.agentDir);
   change(sessions);
   change(spec.folder);
+  if (spec.work !== undefined) change(spec.work);
   change(run);
   for (const [from, to] of wall.made) mount("--ro-bind", from, to);
 
