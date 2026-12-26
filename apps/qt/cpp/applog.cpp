@@ -147,9 +147,10 @@ void install_app_log(rust::Str path)
 }
 
 // ---- Probes (thread "Desktop app: probes and logs"): what the person did, as lines in the same log ----------------
-// One line each, `info [omp.probe] <kind> {json}`: every click with the control it landed on (its accessible name or
-// object name, and its kind), key chords with Ctrl, Alt or Meta (never plain typing), the window gaining or losing
-// focus, and at start the display server and scale. Nothing typed and nothing on screen is recorded, only names.
+// One line each, `info [omp.probe] <kind> {json}`: every click with the control it landed on (its accessible name, a
+// button's own words or its object name, and its kind), key chords with Ctrl, Alt or Meta (never plain typing), the
+// window gaining or losing focus, and at start the display server and scale. The server gets these lines too: what
+// stands in a field, and the text of a chat, a thread or a command, is never read for them (`nameOf`).
 
 #include <QEvent>
 #include <QGuiApplication>
@@ -220,7 +221,16 @@ QString kindOf(const QObject *object)
     return name;
 }
 
-/** What a person or a screen reader would call the item: its Accessible.name, else its text, else its objectName. */
+/** A button, a tab, an entry of a menu: its words are the app's own. */
+bool isControl(const QQuickItem *item)
+{
+    return item->inherits("QQuickAbstractButton");
+}
+
+/**
+ * What a person or a screen reader would call the item: its Accessible.name, else a control's own words, else its
+ * objectName. The words of any other item are what somebody typed (a password, hidden or not) or what a chat shows.
+ */
 QString nameOf(QQuickItem *item)
 {
     // An item on its way out (a row just taken from its list) is still in the window with a context that is no longer
@@ -229,17 +239,19 @@ QString nameOf(QQuickItem *item)
     if (context && context->isValid()) {
         const QVariant accessible = QQmlProperty(item, QStringLiteral("Accessible.name"), context).read();
         if (accessible.isValid() && !accessible.toString().isEmpty())
-            return accessible.toString();
+            return accessible.toString().left(80);
     }
-    const QVariant text = item->property("text");
-    if (text.isValid() && !text.toString().isEmpty())
-        return text.toString().left(80);
+    if (isControl(item)) {
+        const QString text = item->property("text").toString();
+        if (!text.isEmpty())
+            return text.left(80);
+    }
     return item->objectName();
 }
 
 /**
- * The first visible text inside `item` (its own children first, then theirs), a few levels deep: a row or a button
- * whose label is a child beside the mouse area a click lands on. Empty when none.
+ * The first visible text inside a control (its own children first, then theirs), a few levels deep: a button whose label
+ * is a child. Empty when none.
  */
 QString textWithin(QQuickItem *item, int depth = 4)
 {
@@ -498,14 +510,14 @@ protected:
             const auto *mouse = static_cast<QMouseEvent *>(event);
             QQuickItem *hit = deepestAt(window->contentItem(), mouse->scenePosition());
             // The control: the nearest item from the hit up that has a name, or (for the hit and its three nearest
-            // parents) a label inside it, as a row's text beside the mouse area the click lands on; its kind.
+            // parents) a button with a label inside it; its kind. The hit's kind when nothing there has a name.
             QString name;
-            QString kind;
+            QString kind = hit ? kindOf(hit) : QString();
             QString object;
             int level = 0;
             for (QQuickItem *item = hit; item && name.isEmpty(); item = item->parentItem(), ++level) {
                 name = nameOf(item);
-                if (name.isEmpty() && level < 4)
+                if (name.isEmpty() && level < 4 && isControl(item))
                     name = textWithin(item);
                 if (!name.isEmpty()) {
                     kind = kindOf(item);

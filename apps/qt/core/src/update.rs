@@ -1,6 +1,7 @@
 //! The desktop app installs a newer release of itself, as the Tauri window does (`apps/desktop/src-tauri/src/update.rs`):
-//! it downloads the release's package and checksums from the desktop app's own release list, checks the package, and
-//! installs it through `pkexec`, so Ubuntu asks the person's password: only because they chose Update, never on its own.
+//! it downloads the release's package and checksums from the desktop app's own release list, checks that the release's key
+//! signed the checksums and that the package is the one they name, and installs it through `pkexec`, so Ubuntu asks the
+//! person's password: only because they chose Update, never on its own.
 //! Only a newer release than this one installs, so nothing can move the app back. The desktop app's releases,
 //! `desktop-v<version>`, live in a repository of their own (`omp-app-desktop`, releases only), apart from the server's
 //! `v<version>` (until 0.2.97 they sat among those); one is offered only when it carries this app's package
@@ -8,6 +9,12 @@
 
 use std::path::Path;
 use std::process::Command;
+
+use base64::Engine;
+
+/// The public half of the key the desktop app's releases are signed with (Ed25519, DER in base64: its last 32 bytes are the
+/// key itself). Whoever can change the files of a release does not have the other half.
+const RELEASE_KEY: &str = "MCowBQYDK2VwAyEAj6Kgux7vPB4Hq2pEHMKUrsLHVknLCee9j/ppqmrOZGo=";
 
 /// The desktop app's releases; `OMP_DESKTOP_RELEASES` names another place laid out the same (a mirror, a test server).
 pub fn releases() -> String {
@@ -75,10 +82,21 @@ pub fn sum_for(sums: &str, name: &str) -> Option<String> {
     })
 }
 
+/// Whether the other half of `key` signed `sums`.
+fn signed_by(key: &str, sums: &[u8], signature: &[u8]) -> bool {
+    let Ok(key) = base64::engine::general_purpose::STANDARD.decode(key) else { return false };
+    let key = &key[key.len().saturating_sub(32)..];
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(sums, signature).is_ok()
+}
+
 fn run(command: &mut Command, what: &str) -> Result<String, String> {
+    bytes_of(command, what).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn bytes_of(command: &mut Command, what: &str) -> Result<Vec<u8>, String> {
     let output = command.output().map_err(|error| format!("{what} could not start: {error}"))?;
     if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        return Ok(output.stdout);
     }
     let said = String::from_utf8_lossy(&output.stderr);
     Err(match output.status.code() {
@@ -136,10 +154,18 @@ fn download_counted(url: &str, to: &Path, progress: &dyn Fn(u64, Option<u64>)) -
     Ok(())
 }
 
-/// The release's checksums, read without keeping them.
+/// The release's checksums, read without keeping them, once the signature beside them shows that the release's key made
+/// them.
 fn sums_of(version: &str) -> Result<String, String> {
+    let read = |url: &str| {
+        bytes_of(Command::new("curl").args(["-fsSL", "--max-time", "60"]).arg(url), &format!("downloading {url}"))
+    };
     let url = format!("{}/SHA256SUMS", download_folder(version));
-    run(Command::new("curl").args(["-fsSL", "--max-time", "60"]).arg(&url), &format!("downloading {url}"))
+    let sums = read(&url)?;
+    if !signed_by(RELEASE_KEY, &sums, &read(&format!("{url}.sig"))?) {
+        return Err(format!("the release {version} is not signed with this app's key: nothing was installed"));
+    }
+    String::from_utf8(sums).map_err(|error| error.to_string())
 }
 
 /// The newest desktop release, when it is newer than `running` and carries this app's package; blocks (the network).
@@ -247,6 +273,24 @@ mod tests {
             by_hand("0.2.100"),
             "wget https://github.com/BarryTheShen/omp-app-desktop/releases/download/desktop-v0.2.100/omp-desktop_0.2.100_amd64.deb && sudo apt install ./omp-desktop_0.2.100_amd64.deb"
         );
+    }
+
+    #[test]
+    fn only_the_releases_own_key_signs() {
+        use ring::signature::KeyPair;
+        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let public = [b"012345678901".as_slice(), key.public_key().as_ref()].concat();
+        let public = base64::engine::general_purpose::STANDARD.encode(public);
+        let sums = b"aaa  omp-desktop_0.2.1100_amd64.deb\n";
+        let signature = key.sign(sums);
+        assert!(signed_by(&public, sums, signature.as_ref()));
+        assert!(!signed_by(&public, b"aab  omp-desktop_0.2.1100_amd64.deb\n", signature.as_ref()));
+        assert!(!signed_by(RELEASE_KEY, sums, signature.as_ref()));
+        assert!(!signed_by(&public, sums, b""));
+        // One made with the release's key itself, over these very bytes.
+        let real = "Wpt0/2/Q+K572nXi4NGjVnajjdILXC27jo6tzqoswKkk0CHMx9n4/vI9RQYij6tbqu0aQMrZVukp5RMTYKfzBQ==";
+        let real = base64::engine::general_purpose::STANDARD.decode(real).unwrap();
+        assert!(signed_by(RELEASE_KEY, b"a release's checksums\n", &real));
     }
 
     #[test]

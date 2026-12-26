@@ -4,13 +4,22 @@
 //! (`apps/ui/src/visuals`); the layouts are close, not the same.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{LazyLock, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use base64::Engine;
-use mermaid_rs_renderer::{render_with_options, RenderOptions, Theme};
+use mermaid_rs_renderer::{parse_mermaid, render_with_options, RenderOptions, Theme};
 
 /// The longest diagram source drawn; a longer one shows its source.
 pub const DIAGRAM_MAX: usize = 100_000;
+/// The most arrows of a diagram drawn, which is Mermaid's own limit on the web. A few lines can hold thousands, and laying
+/// them out kept a core of the computer busy without end.
+const ARROWS_MAX: usize = 500;
+/// One that takes longer is given up, and shows its source: almost all take a tenth of a second, but 300 arrows between 34
+/// boxes 20 s, and 500 a minute.
+const DRAWN_WITHIN: Duration = Duration::from_secs(10);
 
 /// The theme's colours a diagram takes (`#rrggbb`; Qt's SVG reads no `rgba(…)`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -86,7 +95,14 @@ pub fn diagram(source: &str, colors: &DiagramColors) -> Option<Figure> {
     let options = RenderOptions { theme, ..RenderOptions::default() };
     // Model output is anyone's: a diagram the renderer cannot take must not end the app.
     let source = source.to_owned();
-    let svg = std::panic::catch_unwind(move || render_with_options(&source, options)).ok()?.ok()?;
+    let svg = std::panic::catch_unwind(move || {
+        let arrows = parse_mermaid(&source).ok()?.graph.edges.len();
+        if arrows > ARROWS_MAX {
+            return None;
+        }
+        render_with_options(&source, options).ok()
+    })
+    .ok()??;
     let (width, height) = svg_size(&svg)?;
     Some(Figure { url: svg_url(&svg), width, height })
 }
@@ -113,8 +129,42 @@ static KEPT: Mutex<Option<HashMap<(String, DiagramColors), Kept>>> = Mutex::new(
 /// More than the chats on a screen hold; past it the drawn ones are let go, and drawn again when asked for.
 const KEPT_MAX: usize = 100;
 
-/// A diagram as it stands, begun on a thread of its own the first time: one takes about 70 ms, the first of a run more, as
-/// the computer's fonts are read. `told` is called once it is drawn, if it is not yet.
+/// The diagram, or, when it takes longer than `within`, the thread that is still at it: nothing can end that one early.
+fn drawn_within(within: Duration, source: &str, colors: &DiagramColors) -> Result<Option<Figure>, JoinHandle<()>> {
+    let (done, drawn) = channel();
+    let (source, colors) = (source.to_owned(), colors.clone());
+    let drawing = std::thread::spawn(move || {
+        let _ = done.send(diagram(&source, &colors));
+    });
+    drawn.recv_timeout(within).map_err(|_| drawing)
+}
+
+/// The diagrams that wait to be drawn, one after the other. Of those given up no more than two go on beside the next one.
+static WAITING: LazyLock<Sender<(String, DiagramColors)>> = LazyLock::new(|| {
+    let (waiting, next) = channel::<(String, DiagramColors)>();
+    let draw = move || {
+        let mut late: Vec<JoinHandle<()>> = Vec::new();
+        for key in next {
+            late.retain(|drawing| !drawing.is_finished());
+            if late.len() == 2 {
+                let _ = late.remove(0).join();
+            }
+            let drawn = drawn_within(DRAWN_WITHIN, &key.0, &key.1).unwrap_or_else(|drawing| {
+                late.push(drawing);
+                None
+            });
+            let before = KEPT.lock().unwrap().get_or_insert_default().insert(key, Kept::Drawn(drawn));
+            if let Some(Kept::Drawing(waiting)) = before {
+                waiting.into_iter().for_each(|told| told());
+            }
+        }
+    };
+    std::thread::Builder::new().name("diagrams".into()).spawn(draw).expect("a thread for the diagrams");
+    waiting
+});
+
+/// A diagram as it stands, begun the first time: one takes about 70 ms, the first of a run more, as the computer's fonts
+/// are read. `told` is called once it is drawn, if it is not yet.
 pub fn ask(source: &str, colors: &DiagramColors, told: impl FnOnce() + Send + 'static) -> Asked {
     let key = (source.to_owned(), colors.clone());
     let mut held = KEPT.lock().unwrap();
@@ -132,13 +182,7 @@ pub fn ask(source: &str, colors: &DiagramColors, told: impl FnOnce() + Send + 's
     }
     kept.insert(key.clone(), Kept::Drawing(vec![Box::new(told)]));
     drop(held);
-    std::thread::spawn(move || {
-        let drawn = diagram(&key.0, &key.1);
-        let before = KEPT.lock().unwrap().get_or_insert_default().insert(key, Kept::Drawn(drawn));
-        if let Some(Kept::Drawing(waiting)) = before {
-            waiting.into_iter().for_each(|told| told());
-        }
-    });
+    let _ = WAITING.send(key);
     Asked::Drawing
 }
 
@@ -195,6 +239,26 @@ mod tests {
     fn a_diagram_that_does_not_parse_or_is_too_long_is_none() {
         assert!(diagram("this is not mermaid", &colors()).is_none());
         assert!(diagram(&"graph TD\n".repeat(20_000), &colors()).is_none());
+    }
+
+    /// Two rows of boxes, each joined to each of the other row.
+    fn rows(count: usize) -> String {
+        let row = |name: &str| (0..count).map(|at| format!("{name}{at}")).collect::<Vec<_>>().join(" & ");
+        format!("flowchart TD\n{} --> {}", row("a"), row("b"))
+    }
+
+    #[test]
+    fn a_diagram_with_more_arrows_than_mermaid_draws_is_none_at_once() {
+        let from = std::time::Instant::now();
+        assert!(diagram(&rows(40), &colors()).is_none());
+        assert!(from.elapsed() < Duration::from_secs(1), "{:?}", from.elapsed());
+        assert!(diagram(&rows(3), &colors()).is_some());
+    }
+
+    #[test]
+    fn a_diagram_that_takes_too_long_is_given_up() {
+        assert!(drawn_within(Duration::from_millis(100), &rows(20), &colors()).is_err());
+        assert!(drawn_within(Duration::from_secs(20), "graph TD\nin --> time", &colors()).unwrap().is_some());
     }
 
     #[test]

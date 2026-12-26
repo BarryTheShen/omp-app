@@ -18,6 +18,25 @@ pub fn state_file(name: &str) -> Option<PathBuf> {
     Some(base.join("omp-desktop").join(name))
 }
 
+/// Makes the app's two folders this account's alone, also ones that are there already: they hold chats, files and what
+/// was typed. At the app's start, before anything is kept.
+pub fn close_folders() {
+    let cache = crate::files::cache_dir().and_then(|files| files.parent().map(Path::to_owned));
+    let state = state_file("").map(|folder| folder.components().collect());
+    [state, cache].into_iter().flatten().for_each(|folder: PathBuf| close(&folder));
+}
+
+#[cfg(unix)]
+fn close(folder: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)));
+}
+
+/// On Windows a person's own folders are closed to other accounts already.
+#[cfg(not(unix))]
+fn close(_folder: &Path) {}
+
 /// What the files hold next, until it is on the disk. The window's thread writes many of them (a place gone to, a model
 /// line, a draft's place) and stood still for up to 0.7 s while other programs kept the disk busy (Dec 23).
 #[derive(Default)]

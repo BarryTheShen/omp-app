@@ -1551,9 +1551,10 @@ Item {
                             wrapMode: Text.Wrap
                         }
                         Label { text: "SiYuan's address"; color: Theme.t3; font.pixelSize: Theme.small }
-                        AppField { enters: saveMirror; Layout.fillWidth: true; text: dashboard.mirrorAddress; onTextChanged: dashboard.mirrorAddress = text }
+                        AppField { Accessible.name: "SiYuan's address"; enters: saveMirror; Layout.fillWidth: true; text: dashboard.mirrorAddress; onTextChanged: dashboard.mirrorAddress = text }
                         Label { text: "API token"; color: Theme.t3; font.pixelSize: Theme.small }
                         AppField {
+                            Accessible.name: "API token"
                             enters: saveMirror
                             Layout.fillWidth: true
                             echoMode: TextInput.Password

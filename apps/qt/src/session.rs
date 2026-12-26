@@ -4491,6 +4491,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_agents(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_watches(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            crate::applog::tell(&saved.origin);
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));

@@ -49,9 +49,28 @@ pub static TOLD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 /// When the app started, for the probes' timings (`connected`, as `shown` in `applog.cpp`).
 pub static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
+/// The server the log's lines are told to.
+static TOLD_TO: Mutex<Option<String>> = Mutex::new(None);
+
+/// The log's lines are told to `server` from here on. One the app was not linked with before hears nothing of what was
+/// done until now: it may be somebody else's.
+pub fn tell(server: &str) {
+    let mut before = TOLD_TO.lock().unwrap();
+    if before.as_deref().is_some_and(|before| before != server) {
+        ffi::settle_app_log();
+        let end = omp_core::kept::state_file(omp_core::applog::FILE)
+            .and_then(|path| std::fs::metadata(path).ok())
+            .map_or(0, |meta| meta.len());
+        READ_TO.store(end, Ordering::SeqCst);
+        SENT_TO.store(end, Ordering::SeqCst);
+    }
+    *before = Some(server.to_owned());
+}
+
 /// Keeps the app's log in its state folder; nothing when there is no home to keep it in.
 pub fn install() {
     LazyLock::force(&STARTED);
+    omp_core::kept::close_folders();
     if let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) {
         READ_TO.store(std::fs::metadata(&path).map_or(0, |meta| meta.len()), Ordering::SeqCst);
         SENT_TO.store(READ_TO.load(Ordering::SeqCst), Ordering::SeqCst);

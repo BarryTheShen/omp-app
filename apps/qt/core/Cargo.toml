@@ -17,6 +17,8 @@ keyring = { version = "3", default-features = false, features = ["async-secret-s
 secret-service = { version = "4", default-features = false, features = ["rt-tokio-crypto-rust"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 libc = "0.2"
+# Whether a release's key signed it (`update.rs`); the TLS above brings it along.
+ring = "0.17"
 # The pairing link's QR code in Settings → App → Devices (`qr.rs`), as the web's `uqr`.
 qrcode = { version = "0.14", default-features = false }
 serde = { version = "1", features = ["derive"] }

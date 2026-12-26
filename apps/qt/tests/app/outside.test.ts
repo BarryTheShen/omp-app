@@ -131,6 +131,29 @@ check("a formula that would take all the memory shows as it was written", async 
   await app.one({ text: /alignat/, in: await app.transcript() });
 });
 
+check(
+  "a click on a chat's words, or in a field, leaves none of the words in the app's log",
+  async ({ app }) => {
+    const clicks = (): string[] =>
+      app
+        .log()
+        .split("\n")
+        .filter((line) => /omp\.probe: (rage-)?click /.test(line));
+    await openChat(app, /^A widget with a link/, /Below the link\./);
+    const words = await app.still({ text: /Below the link\./, in: await app.transcript() });
+    const before = clicks().length;
+    for (let time = 0; time < 3; time += 1) await app.press(words);
+    await until("the clicks", () => clicks().length > before || undefined, 10_000);
+    await app.press({ kind: /RailButton|ToolButton/, name: /^Dashboard/, top: true });
+    const field = { kind: /TextField|AppField/, at: 0 } as const;
+    await app.press(field);
+    await app.type("typed-in-a-field");
+    await app.press(field);
+    await Bun.sleep(1_000);
+    expect(clicks().filter((line) => /Below the link|typed-in-a-field/.test(line))).toEqual([]);
+  },
+);
+
 check("a link the reader presses in a widget opens in their browser", async ({ app }) => {
   await openChat(app, /^A widget with a link/, /Below the link\./);
   const below = await app.still({ text: /Below the link\./, in: await app.transcript() });
