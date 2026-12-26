@@ -191,6 +191,12 @@ Rectangle {
             held = null
             loadedPlace = ""
         }
+        // A closed file's text goes with it: the editor has every line of it laid out, 66 MB for a long one.
+        if (shown === null) {
+            editing = false
+            baseText = ""
+            setMine("")
+        }
         if (shown !== null && shown.state === "reading") read = true
         if (shown === null || shown.state !== "shown") return
         const stale = !read && at !== loadedPlace && shown.editable === true
