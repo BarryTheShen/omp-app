@@ -5370,21 +5370,21 @@ const WATCHES_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2026-12-30-watches",
-    when: "2026-12-26T01:02:00Z",
+    when: "2026-12-26T19:02:00Z",
     summary:
       "Watches: when a chat leaves something running that looks after a page, a certificate or a download, it goes on after the chat's turn and after a restart, and tells its thread. Settings → App → Watches lists them all, each with Stop.",
     tours: [WATCHES_TOUR],
   },
   {
     id: "2026-12-30-question-clocks",
-    when: "2026-12-26T01:01:00Z",
+    when: "2026-12-26T19:01:00Z",
     summary:
       "A small question that can be taken back need not hold up the work: its chat may give it a time, and goes ahead with what it recommends if you say nothing until then. Wait for me keeps it until you answer.",
     tours: [QUESTION_CLOCKS_TOUR],
   },
   {
     id: "2026-12-30-agent-repository",
-    when: "2026-12-26T01:00:00Z",
+    when: "2026-12-26T19:00:00Z",
     summary:
       "An agent can work on a git repository: each of its jobs gets a copy of its own, and what it commits comes back into your repository as a branch.",
     tours: [AGENT_REPOSITORY_TOUR],
