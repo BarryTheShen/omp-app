@@ -4,10 +4,11 @@
  * file, nobody can.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
 import {
+  AgentsPort,
   ChatSessionPort,
   DEVICE_COOKIE,
   DevicesPort,
@@ -16,8 +17,9 @@ import {
   type ThreadId,
   type WorkThreadId,
   WorkThreadsPort,
+  YourYesPort,
 } from "@omp-app/contracts";
-import { results, tool } from "./agents-rig";
+import { results, scout, tool } from "./agents-rig";
 import { endServers, type RunningServer, setup, until } from "./whole-server";
 
 const realTest = Bun.env.OMP_APP_REAL_OMP === "1" ? test : test.skip;
@@ -63,6 +65,7 @@ function openedOn({ server }: RunningServer, key: string) {
     chats: client.port(ChatSessionPort),
     threads: client.port(WorkThreadsPort),
     devices: client.port(DevicesPort),
+    yourYes: client.port(YourYesPort),
   };
 }
 
@@ -193,6 +196,57 @@ describe("whose word it is, on real omp", () => {
           quotes: [{ thread: id, entry: "e6" }],
         }),
       ).toContain("cannot vouch");
+      phone.client.dispose();
+    },
+    240_000,
+  );
+
+  realTest(
+    "what needs the user's yes and an agent's rights change on their device alone, and a changed file is found out",
+    async () => {
+      const { start, stop, folder, appDataDir, requests } = await setup("60000");
+      let running = await start();
+      const page = running.client;
+      // No device is paired yet: the server's own page is all there is.
+      await page.port(YourYesPort).save({ lines: ["Money"] });
+      const key = await pairs(running, "Phone");
+      let phone = openedOn(running, key);
+      expect(await phone.yourYes.read({})).toMatchObject({ lines: ["Money"], lost: false });
+
+      const refused = "on one of your devices: this page is not one whose words count as yours";
+      const saveAgent = { agent: scout, revision: null };
+      await expect(page.port(YourYesPort).save({ lines: [] })).rejects.toThrow(refused);
+      await expect(page.port(AgentsPort).save(saveAgent)).rejects.toThrow(refused);
+      await phone.client.port(AgentsPort).save(saveAgent);
+      await expect(page.port(AgentsPort).remove({ id: scout.id })).rejects.toThrow(refused);
+
+      const lines = ["Money", "Mails to my professors"];
+      expect(await phone.yourYes.save({ lines })).toMatchObject({ lines, lost: false });
+      const { threadId } = await phone.chats.open({
+        folderPath: FolderPath.parse(folder),
+        start: "new",
+      });
+      await phone.chats.request({
+        threadId,
+        method: "prompt",
+        params: { text: "Good morning", streamingBehavior: "followUp" },
+      });
+      await waits("a chat told the list", async () =>
+        (await requests()).includes("- Money\\n- Mails to my professors"),
+      );
+
+      // A program takes a line out while the server is another one.
+      phone.client.dispose();
+      await stop(running);
+      const file = join(appDataDir, "seal", "your-yes.json");
+      const kept = JSON.parse(await readFile(file, "utf8"));
+      expect(kept.lines).toEqual(lines);
+      await writeFile(file, JSON.stringify({ ...kept, lines: ["Money"] }));
+      running = await start();
+      phone = openedOn(running, key);
+      const now = await phone.yourYes.read({});
+      expect(now).toMatchObject({ lost: true, lines: now.standard });
+      expect(await phone.yourYes.save({ lines })).toMatchObject({ lines, lost: false });
       phone.client.dispose();
     },
     240_000,

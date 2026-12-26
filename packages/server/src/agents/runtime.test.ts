@@ -144,6 +144,7 @@ async function rig(root?: string) {
     heldBack: async () => null,
     disk: async () => disk,
     open: noWall,
+    counts: (connection) => connection === "their phone",
     github: async (path) => {
       const answer = [...github].find(([start]) => path.startsWith(start))?.[1] ?? [];
       return { mark: null, body: JSON.stringify(answer) };
@@ -154,8 +155,14 @@ async function rig(root?: string) {
   const agents = createAgentsRuntime(context);
   ends.push(() => agents.close());
   const { handlers } = agents.registration;
-  const ask = async <T>(method: keyof typeof handlers & string, args: unknown = null) =>
-    (await (handlers[method] as (args: unknown) => unknown)(args)) as T;
+  const ask = async <T>(
+    method: keyof typeof handlers & string,
+    args: unknown = null,
+    connectionId = "their phone",
+  ) =>
+    (await (handlers[method] as (args: unknown, call: unknown) => unknown)(args, {
+      connectionId,
+    })) as T;
   const jobs = async () => (await ask<AgentPage>("read", { id: "scout" })).jobs;
   /** Waits until its jobs are as `see` says. */
   const until = async (see: (jobs: AgentPage["jobs"]) => boolean): Promise<AgentPage["jobs"]> => {
@@ -195,6 +202,19 @@ const entriesOf = (threads: WorkThreadStore, id: WorkThreadId | null | undefined
   threads.read(id as WorkThreadId)?.entries ?? [];
 
 describe("an agent at work", () => {
+  test("only the user changes or removes one: a program on the app's own page is refused", async () => {
+    const { ask, store } = await rig();
+    const change = { agent: { ...scout, jobsADay: 900 }, revision: null };
+    const refused = "on one of your devices";
+    await expect(ask("save", change, "a program")).rejects.toThrow(`Change an agent ${refused}`);
+    expect(store.get("scout" as never)).toBeUndefined();
+    await ask("save", { ...change, agent: scout });
+    await expect(ask("remove", { id: "scout" }, "a program")).rejects.toThrow(
+      `Remove an agent ${refused}`,
+    );
+    expect(store.get("scout" as never)?.jobsADay).toBe(scout.jobsADay);
+  });
+
   test("a job the person gives is a thread of theirs and a fresh chat in the agent's own folder", async () => {
     const { ask, begun, store, started, threads, names, marks, agents } = await rig();
     await ask("save", { agent: scout, revision: null });

@@ -30,6 +30,8 @@ describe("agents on real omp", () => {
       });
       // It starts in the agent's own folder, on the agent's own words.
       await until(async () => (await requests()).includes(scout.brief), 30_000);
+      // Behind its wall it is told as every chat is what needs the user's own yes.
+      expect(await requests()).toContain("- Money, accounts and passwords");
 
       const say = (text: string) =>
         threads.message({ id: first.thread, text, sendId: crypto.randomUUID() });
