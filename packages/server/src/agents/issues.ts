@@ -9,6 +9,8 @@ type IssueWake = Extract<AgentWake, { kind: "issue" }>;
 export const ISSUES_EVERY_MS = 2 * 60_000;
 /** GitHub gives this many at most at once. */
 const PAGE = 100;
+/** Room for a page of the longest issues: one that did not fit would be asked for again and again, and never come. */
+const ANSWER_MAX_BYTES = 64 * 1024 * 1024;
 /** In a comment that a program writes with a person's own account: it is not that person's. */
 export const NOT_THE_PERSONS = "<!-- omp-app -->";
 
@@ -41,11 +43,18 @@ const Asked = z.object({ since: z.string(), mark: z.string().nullable() });
 export const KeptIssues = z.object({
   repos: z.record(
     z.string(),
-    /** `last`: the newest comment that was looked at. */
-    z.object({ issues: Asked, comments: Asked, last: z.int().nonnegative() }),
+    /** `last`: the newest comment of the lists read to their end; `taken`: those looked at of one that is not yet. */
+    z.object({
+      issues: Asked,
+      comments: Asked,
+      last: z.int().nonnegative(),
+      taken: z.array(z.int()).default([]),
+    }),
   ),
   /** Since when each wake counts (`<agent>/<wake>`): what was there before it gives no job. */
   wakes: z.record(z.string(), z.number()),
+  /** The issues each wake handed on: one that changes months later is no new job, though its old one is kept no more. */
+  given: z.record(z.string(), z.array(z.int())).default({}),
   /** The account behind each name, as it was first looked up: another one that takes the name later is not that person. */
   people: z.record(z.string(), z.int()),
 });
@@ -59,6 +68,9 @@ export interface GithubAnswer {
 /** Asks GitHub's API for a path; `mark`: of the answer before. Rejects with why it could not, in words. */
 export type AskGithub = (path: string, mark: string | null) => Promise<GithubAnswer>;
 
+/** GitHub knows no person or repository of that name. */
+export class NotOnGithub extends Error {}
+
 /** Asks with this computer's `gh`, as the account that is signed in there. */
 export const askWithGh =
   (options: GithubRefsOptions = {}): AskGithub =>
@@ -66,7 +78,7 @@ export const askWithGh =
     const run = await runGh(
       tmpdir(),
       ["api", "-i", path, ...(mark === null ? [] : ["-H", `If-None-Match: ${mark}`])],
-      { timeoutMs: 30_000, ...options },
+      { timeoutMs: 30_000, maxOutputBytes: ANSWER_MAX_BYTES, ...options },
     );
     const [head = "", ...rest] = run.stdout.split(/\r?\n\r?\n/);
     const status = Number(/^HTTP\/\S+ (\d+)/.exec(head)?.[1] ?? 0);
@@ -74,7 +86,7 @@ export const askWithGh =
     if (status === 200 && !run.truncated)
       return { mark: /^etag: *(\S.*?)\s*$/im.exec(head)?.[1] ?? null, body: rest.join("\n\n") };
     if (status === 404)
-      throw new Error("GitHub has none of that name that its account here can see.");
+      throw new NotOnGithub("GitHub has none of that name that its account here can see.");
     const said = run.stderr.trim().split("\n")[0]?.replace(/^gh: /, "") ?? "";
     if (/auth login|not logged in|GH_TOKEN|HTTP 401/i.test(run.stderr))
       throw new Error("gh, GitHub's command, is not signed in on the server's computer.");
@@ -87,7 +99,7 @@ export interface IssuesDeps {
   readonly ask: AskGithub;
   readonly load: () => Promise<KeptIssues | null>;
   readonly save: (kept: KeptIssues) => Promise<void>;
-  /** One of a wake's people opened an issue; the same one may be told of again. */
+  /** One of a wake's people opened an issue; told of again only when the server ended before it kept that it was. */
   readonly opened: (agent: Agent, wake: IssueWake, issue: Issue) => Promise<void>;
   /** One of them wrote under an issue. */
   readonly commented: (
@@ -106,7 +118,7 @@ interface Wanted {
   readonly wake: IssueWake;
 }
 
-const NOTHING: KeptIssues = { repos: {}, wakes: {}, people: {} };
+const NOTHING: KeptIssues = { repos: {}, wakes: {}, given: {}, people: {} };
 
 /**
  * The issues that wake agents: each repository named is asked every two minutes for what changed, and what one of the
@@ -169,6 +181,7 @@ export class IssueWatch {
     this.#kept = {
       ...this.#kept,
       wakes: Object.fromEntries(wanted.map(({ key }) => [key, this.#kept.wakes[key] ?? now])),
+      given: Object.fromEntries(wanted.map(({ key }) => [key, this.#kept.given[key] ?? []])),
     };
     for (const repo of new Set(wanted.map(({ wake }) => wake.repo))) {
       const its = wanted.filter(({ wake }) => wake.repo === repo);
@@ -188,17 +201,24 @@ export class IssueWatch {
   }
 
   async #lookAt(repo: string, wanted: readonly Wanted[]): Promise<void> {
+    let unknown: Error | null = null;
     for (const name of new Set(wanted.flatMap(({ wake }) => wake.by.map(plain)))) {
       if (this.#kept.people[name] !== undefined) continue;
-      const { id } = Writer.parse(
-        JSON.parse((await this.#deps.ask(`users/${name}`, null)).body ?? ""),
-      );
-      this.#kept = { ...this.#kept, people: { ...this.#kept.people, [name]: id } };
+      try {
+        const { id } = Writer.parse(
+          JSON.parse((await this.#deps.ask(`users/${name}`, null)).body ?? ""),
+        );
+        this.#kept = { ...this.#kept, people: { ...this.#kept.people, [name]: id } };
+      } catch (error) {
+        if (!(error instanceof NotOnGithub)) throw error;
+        // The others' issues still count: it is said once those are looked at.
+        unknown ??= new Error(`${name}: ${error.message}`);
+      }
     }
     if (this.#kept.repos[repo] === undefined) {
       const since = new Date(this.#deps.now()).toISOString();
       const asked = { since, mark: null };
-      this.#keep(repo, { issues: asked, comments: asked, last: 0 });
+      this.#keep(repo, { issues: asked, comments: asked, last: 0, taken: [] });
     }
     const its = ({ wake, key }: Wanted, by: number | undefined, at: string): boolean =>
       by !== undefined &&
@@ -212,8 +232,14 @@ export class IssueWatch {
         const labelled =
           wake.label === null ||
           issue.labels.some(({ name }) => plain(name) === plain(wake.label ?? ""));
-        if (labelled && its(want, issue.user?.id, issue.created_at))
-          await this.#deps.opened(agent, wake, issue);
+        const given = this.#kept.given[want.key] ?? [];
+        if (!labelled || !its(want, issue.user?.id, issue.created_at)) continue;
+        if (given.includes(issue.number)) continue;
+        await this.#deps.opened(agent, wake, issue);
+        this.#kept = {
+          ...this.#kept,
+          given: { ...this.#kept.given, [want.key]: [...given, issue.number] },
+        };
       }
     });
     await this.#each(
@@ -222,16 +248,21 @@ export class IssueWatch {
       `repos/${repo}/issues/comments?`,
       Comment,
       async (comment) => {
-        // Changed since: it was handed on as it was written.
-        if (comment.id <= (this.#kept.repos[repo]?.last ?? 0)) return;
+        // Changed since: it was handed on as it was written. (They come by when they changed: an older one may still
+        // follow a newer one that was not known before either.)
+        const { last = 0, taken = [] } = this.#kept.repos[repo] ?? {};
+        if (comment.id <= last || taken.includes(comment.id)) return;
         const on = Number(comment.issue_url.split("/").at(-1));
         if (comment.body?.includes(NOT_THE_PERSONS) !== true)
           for (const want of wanted)
             if (its(want, comment.user?.id, comment.created_at))
               await this.#deps.commented(want.agent, want.wake, comment, on);
-        this.#keep(repo, { last: comment.id });
+        this.#keep(repo, { taken: [...taken, comment.id] });
       },
     );
+    const { last = 0, taken = [] } = this.#kept.repos[repo] ?? {};
+    if (taken.length > 0) this.#keep(repo, { last: Math.max(last, ...taken), taken: [] });
+    if (unknown !== null) throw unknown;
   }
 
   /** Hands on each row of a list that changed since it was last asked for, the oldest change first. */

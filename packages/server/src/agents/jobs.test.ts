@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Agent, AgentId, ThreadId, WorkThreadId } from "@omp-app/contracts";
-import { AFTER_LIMIT_MS, AgentJobs, type JobThread, type KeptJob, NUDGE } from "./jobs";
+import { AFTER_LIMIT_MS, AgentJobs, type JobThread, KeptJob, NUDGE } from "./jobs";
 
 const MINUTE = 60_000;
 
@@ -13,7 +13,10 @@ class World {
   /** Why each job at work takes too much of the disk. */
   tooMuch = new Map<string, string>();
   agents = new Map<string, Agent>();
-  threads = new Map<string, { closed: boolean; asks: boolean; said: string[] }>();
+  threads = new Map<
+    string,
+    { closed: boolean; elsewhere: boolean; asks: boolean; said: string[] }
+  >();
   chats = new Map<string, { busy: boolean; told: string[]; stopped: number; left: boolean }>();
   /** The hosts each chat asked for and may not reach. */
   refused = new Map<string, string[]>();
@@ -21,7 +24,15 @@ class World {
   spent = new Map<string, number>();
   /** Beginnings that fail before one works. */
   failing = 0;
+  failure = "omp could not start.";
   watched = false;
+  /** What opening a thread waits for, or fails with; and the pictures each thread was opened with. */
+  opening: Promise<void> | null = null;
+  pictures = new Map<string, number>();
+  /** What a chat's start waits for. */
+  starting: Promise<void> | null = null;
+  /** Chats whose omp answers nothing. */
+  silent = new Set<string>();
   jobs = this.server();
 
   /** A server that starts with what the last one kept. */
@@ -39,22 +50,30 @@ class World {
       noRoom: async () => null,
       tooMuch: async (working) =>
         new Map([...this.tooMuch].filter(([id]) => working.some((job) => job.id === id))),
-      openThread: async (_agent, job) => {
+      openThread: async (_agent, job, images) => {
         const id = `thread${job.id}`;
-        if (!this.threads.has(id)) this.threads.set(id, { closed: false, asks: false, said: [] });
+        await this.opening;
+        if (!this.threads.has(id)) {
+          this.threads.set(id, { closed: false, elsewhere: false, asks: false, said: [] });
+          this.pictures.set(id, images.length);
+        }
         return id as WorkThreadId;
       },
       startChat: async (_agent, job) => {
         if (this.failing > 0) {
           this.failing -= 1;
-          throw new Error("omp could not start.");
+          throw new Error(this.failure);
         }
+        await this.starting;
         const id = `c-${job.id}`;
         this.chats.set(id, { busy: true, told: [], stopped: 0, left: false });
         return id as ThreadId;
       },
       threadOf: (id) => (this.threads.get(id) as JobThread | undefined) ?? null,
-      settled: async (chat) => this.chats.get(chat)?.busy !== true,
+      settled: (chat) =>
+        this.silent.has(chat)
+          ? new Promise(() => undefined)
+          : Promise.resolve(this.chats.get(chat)?.busy !== true),
       refused: async (chat) => this.refused.get(chat) ?? [],
       spent: async (_agent, chat) => this.spent.get(chat) ?? 0,
       spentInWeek: () => [...this.spent.values()].reduce((sum, each) => sum + each, 0),
@@ -173,6 +192,36 @@ describe("a job", () => {
     expect(world.chats.get(`c-${job.id}`)?.left).toBe(false);
     await world.later(MINUTE);
     expect(world.chats.get(`c-${job.id}`)?.left).toBe(true);
+  });
+
+  test("does not begin before the thread with its pictures is there", async () => {
+    const agent = world.agent("issues");
+    const opening = Promise.withResolvers<void>();
+    world.opening = opening.promise;
+    const why = { kind: "person", wake: null, from: null } as const;
+    const images = [{ data: "AAAA", mimeType: "image/png" as const }];
+    const given = world.jobs.give(agent, { why, title: "Look", text: "Look", images });
+    await settle();
+    // Another job's end, a limit read anew, an agent saved.
+    await world.jobs.fill();
+    expect(world.states(agent)).toBe("waiting");
+    opening.resolve();
+    const job = await given;
+    await settle();
+    expect(world.pictures.get(`thread${job.id}`)).toBe(1);
+    expect(world.states(agent)).toBe("working");
+  });
+
+  test("whose pictures its thread refuses is not there: whoever gave it is told so", async () => {
+    const agent = world.agent("issues");
+    world.opening = Promise.reject(new Error("the images are 30 MB together"));
+    await expect(world.give(agent)).rejects.toThrow("30 MB");
+    world.opening = null;
+    await settle();
+    await world.jobs.saved();
+    expect(world.states(agent)).toBe("");
+    expect(world.kept).toEqual([]);
+    expect(world.chats.size).toBe(0);
   });
 
   test("says in its thread, once each, which hosts its agent asked for and may not reach", async () => {
@@ -316,10 +365,25 @@ describe("a job", () => {
     expect(world.states(agent)).toBe("working failed");
 
     const failed = world.jobs.lastOf(agent.id, 1)[0];
+    // Said once, where the person or the chat that gave it reads it.
+    expect(world.threads.get(failed?.thread ?? "")?.said).toEqual([
+      "This job could not begin: omp could not start.\n\nWrite here to have it tried again.",
+    ]);
     world.jobs.onThread(failed?.thread as WorkThreadId, true);
     await settle();
     expect(world.states(agent)).toBe("working working");
     expect(world.threads.size).toBe(2);
+  });
+
+  test("that cannot begin for a long reason is still listed, and found again by the next server", async () => {
+    const agent = world.agent("issues");
+    world.failing = 1;
+    world.failure = "x".repeat(5_000);
+    await world.give(agent);
+    await settle();
+    expect(world.jobs.openOf(agent.id)[0]?.problem).toBe("x".repeat(512));
+    await world.jobs.saved();
+    expect(KeptJob.safeParse(world.kept[0]).success).toBe(true);
   });
 
   test("stopped before it began never begins; stopped at work, its chat stops and its thread closes", async () => {
@@ -335,6 +399,76 @@ describe("a job", () => {
     expect(world.chats.size).toBe(1);
     expect(world.chats.get(`c-${first.id}`)?.stopped).toBe(1);
     expect(world.threads.get(`thread${first.id}`)?.closed).toBe(true);
+  });
+});
+
+describe("a job whose chat has not started", () => {
+  const close = async (job: string, closed: boolean) => {
+    const thread = world.threads.get(`thread${job}`);
+    if (thread !== undefined) thread.closed = closed;
+    world.jobs.onThread(`thread${job}` as WorkThreadId, true);
+    await settle();
+  };
+
+  test("never begins once its thread is closed, and waits for its turn again once it is opened", async () => {
+    const agent = world.agent("issues");
+    world.atWork = 1;
+    const first = await world.give(agent, "First");
+    world.now += 1;
+    const second = await world.give(agent, "Second");
+    await settle();
+    await close(second.id, true);
+    await world.turnEnds(first.id, { closed: true });
+    expect(world.states(agent)).toBe("done stopped");
+    expect(world.chats.size).toBe(1);
+
+    await close(second.id, false);
+    expect(world.states(agent)).toBe("done working");
+  });
+
+  test("stopped while its thread is opened, starts no chat and leaves no open thread", async () => {
+    const agent = world.agent("issues");
+    const opening = Promise.withResolvers<void>();
+    world.opening = opening.promise;
+    const given = world.give(agent);
+    await settle();
+    await world.jobs.stop(world.jobs.lastOf(agent.id, 1)[0]?.id ?? "");
+    opening.resolve();
+    const job = await given;
+    await world.later(MINUTE);
+    expect(world.states(agent)).toBe("stopped");
+    expect(world.threads.get(`thread${job.id}`)?.closed).toBe(true);
+    expect(world.chats.size).toBe(0);
+  });
+
+  test("tells its chat of a comment that came while that chat started", async () => {
+    const agent = world.agent("issues");
+    const starting = Promise.withResolvers<void>();
+    world.starting = starting.promise;
+    const why = { kind: "issue", wake: "w", from: "kim/boards#3" } as const;
+    const once = "issue:kim/boards#3";
+    const job = await world.jobs.give(agent, { why, title: "Empty", text: "Look into it.", once });
+    await settle();
+    await world.jobs.add(agent.id, once, "Only on the phone.");
+    starting.resolve();
+    await settle();
+    expect(world.chats.get(`c-${job.id}`)?.told).toEqual([
+      `New in thread thread${job.id}. Only on the phone.`,
+    ]);
+    expect(world.states(agent)).toBe("working");
+  });
+
+  test("closed while the chat starts, does not go on in that chat unheard", async () => {
+    const agent = world.agent("issues");
+    const starting = Promise.withResolvers<void>();
+    world.starting = starting.promise;
+    const job = await world.give(agent);
+    await settle();
+    await close(job.id, true);
+    starting.resolve();
+    await settle();
+    expect(world.chats.get(`c-${job.id}`)).toMatchObject({ busy: false, stopped: 1 });
+    expect(world.states(agent)).toBe("done");
   });
 });
 
@@ -380,9 +514,37 @@ describe("how many work at once", () => {
     world.held = null;
     await world.later(MINUTE);
     // The person's chats go on first.
-    expect(world.states(agent)).toBe("waiting");
+    expect(world.jobs.lastOf(agent.id, 1)[0]).toMatchObject({ state: "waiting", problem: null });
     await world.later(AFTER_LIMIT_MS);
     expect(world.states(agent)).toBe("working");
+  });
+
+  test("one more than work at once no longer shows a limit that is over", async () => {
+    const agent = world.agent("issues");
+    world.atWork = 1;
+    await world.give(agent);
+    await settle();
+    world.held = "The Claude limit is at 61 %.";
+    await world.give(agent, "Later");
+    await world.later(MINUTE);
+    expect(world.jobs.lastOf(agent.id, 1)[0]?.problem).toBe("The Claude limit is at 61 %.");
+    world.held = null;
+    await world.later(MINUTE);
+    expect(world.jobs.lastOf(agent.id, 1)[0]).toMatchObject({ state: "waiting", problem: null });
+  });
+
+  test("a job stopped while a limit held it does not make a later one wait for that limit", async () => {
+    const agent = world.agent("issues");
+    world.held = "The Claude limit is at 61 %.";
+    const job = await world.give(agent);
+    await settle();
+    await world.jobs.stop(job.id);
+    await settle();
+    world.held = null;
+    world.now += 60 * MINUTE;
+    await world.give(agent, "Later");
+    await settle();
+    expect(world.states(agent)).toBe("stopped working");
   });
 
   test("once a limit is over, the jobs it held begin one after another; those after them wait for nothing", async () => {
@@ -502,5 +664,32 @@ describe("a server that starts again", () => {
     expect(world.chats.size).toBe(chats);
     await world.turnEnds(working.id, { closed: true });
     expect(world.states(agent)).toBe("done asks working");
+  });
+
+  test("needs the thread of every open job, and any of them until it has read which those are", async () => {
+    const agent = world.agent("issues");
+    const [open, done] = [await world.give(agent, "Open"), await world.give(agent, "Done")];
+    await settle();
+    await world.turnEnds(done.id, { closed: true });
+    await world.jobs.saved();
+    world.jobs.close();
+    world.jobs = world.server();
+    const threads = [`thread${open.id}`, `thread${done.id}`] as WorkThreadId[];
+    expect(threads.map((id) => world.jobs.needs(id))).toEqual([true, true]);
+    await world.jobs.restore();
+    expect(threads.map((id) => world.jobs.needs(id))).toEqual([true, false]);
+  });
+
+  test("does not wait for a chat that answers nothing", async () => {
+    const agent = world.agent("issues");
+    const job = await world.give(agent);
+    await settle();
+    await world.jobs.saved();
+    world.jobs.close();
+    world.silent.add(`c-${job.id}`);
+    world.jobs = world.server();
+    const restored = world.jobs.restore().then(() => "restored");
+    expect(await Promise.race([restored, settle().then(() => "waits")])).toBe("restored");
+    expect(world.states(agent)).toBe("working");
   });
 });

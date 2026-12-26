@@ -27,10 +27,10 @@ import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contrac
 import serverPackage from "../package.json";
 import { ChatBook } from "../src/agents/chat-book";
 import { AgentsFence } from "../src/agents/fence";
-import { heldBack } from "../src/agents/held-back";
+import { heldBack, lastGood } from "../src/agents/held-back";
 import { AGENT_CPU_WEIGHT, AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
-import { createAgentsRuntime } from "../src/agents/runtime";
+import { type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
 import { whyNoWall } from "../src/agents/wall/check";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
@@ -529,8 +529,12 @@ export async function createCompositionServer(
     sessionsRoot,
   });
   neverRunGitIn(agentStore.folder);
+  // The agents at work, once they are made: chats of the server before ask for them as soon as they are taken over.
+  const agentsThere = Promise.withResolvers<AgentsRuntime>();
   // Why agents' chats run without their wall here; null: they are behind one.
-  const noWall = detachedHosts ? await whyNoWall() : "This server's chats end with it.";
+  const noWall = detachedHosts
+    ? await whyNoWall()
+    : "The app keeps an agent in only where chats run beside the server (OMP_APP_DETACHED_HOSTS=1), and here they are part of it.";
   if (noWall !== null) logger.info("agents.no_wall", { reason: noWall });
   const processRegistry = new OmpProcessRegistry({
     ...(options.idleCloseMs === undefined ? {} : { idleCloseMs: options.idleCloseMs }),
@@ -606,7 +610,7 @@ export async function createCompositionServer(
   const usageShares = await UsageShares.open(join(appDataDir, "usage-shares.json"), { logger });
   let limits: UsageLimitsResult | undefined;
   usageLimitStore.subscribe((result) => {
-    limits = result;
+    limits = lastGood(limits, result);
     usageReadings.add(result);
     usageShares.onReading(result);
   });
@@ -734,8 +738,8 @@ export async function createCompositionServer(
             shared: sharedThreads,
             types: questionTypes,
             agents: {
-              list: () => agents.taking(),
-              hand: (to, given) => agents.hand(to, given),
+              list: async () => (await agentsThere.promise).taking(),
+              hand: async (to, given) => (await agentsThere.promise).hand(to, given),
             },
             ...(agent === undefined
               ? {}
@@ -1325,6 +1329,7 @@ export async function createCompositionServer(
     chats: {
       start: (folder, text, images) =>
         a0Runtime.tasks.deliver({ kind: "new", folder }, text, { steer: true, images }),
+      isOf: (threadId, agent) => agentChats.agentOf(threadId) === agent,
       tell: (threadId, text) => taskQueue.tell(threadId, text),
       name: (threadId, name) => a0Runtime.jobChats.name(threadId, name),
       // A message on its way to it counts as work left.
@@ -1333,6 +1338,7 @@ export async function createCompositionServer(
       refused: (threadId) => processRegistry.refusedOf(threadId),
       pauseAt: (threadId, percent) => a0Runtime.jobChats.pauseAt(threadId, percent),
       stop: async (threadId) => {
+        taskQueue.withdraw(threadId);
         await a0Runtime.jobChats.stopTurn(threadId);
         await endAgentChat(threadId, true);
       },
@@ -1344,12 +1350,14 @@ export async function createCompositionServer(
       heldBack(
         limits ?? (await usageLimitStore.read()),
         agent.model?.split("/")[0] ?? (await defaultProvider()),
+        Date.now(),
       ),
     open: () => noWall,
     github: askWithGh(),
     publish,
     logger,
   });
+  agentsThere.resolve(agents);
   const stopAgentsLimits = usageLimitStore.subscribe(() => void agents.jobs.fill());
   agents
     .start()
@@ -1367,6 +1375,7 @@ export async function createCompositionServer(
   // Quick questions (threads of kind Question) close by themselves an hour after the last word, once nothing waits on you.
   const stopIdleCloser = startIdleQuestionCloser({
     store: workThreadStore,
+    atWork: (thread) => agents.jobs.needs(thread),
     onProblem: (problem) => logger.warn("threads.idle_close_failed", { problem }),
   });
   // A thread past the time its chat gave: the chat says where it stands before you have to ask.

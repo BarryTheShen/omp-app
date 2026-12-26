@@ -89,7 +89,11 @@ async function rig(root?: string) {
   const marks = new Map<ThreadId, number>();
   const published: unknown[] = [];
   let turnEnded: (chat: ThreadId) => void = () => undefined;
-  const next: { outcome?: TaskDelivery; meanwhile?: () => Promise<void> } = {};
+  const next: {
+    outcome?: TaskDelivery;
+    meanwhile?: () => Promise<void>;
+    telling?: () => Promise<void>;
+  } = {};
   /** What GitHub answers by the start of a path; nothing for any other. */
   const github = new Map<string, unknown>([["users/kim", { id: 7, login: "kim" }]]);
   const disk = { bytes: 500e9, free: 200e9 };
@@ -104,7 +108,13 @@ async function rig(root?: string) {
         await meanwhile?.();
         return { outcome: "sent", threadId: ThreadId.parse(`chat-${started.length}`) };
       },
-      tell: async (chat, text) => void told.push([chat, text]),
+      isOf: (chat) => chat.startsWith("chat-"),
+      tell: async (chat, text) => {
+        told.push([chat, text]);
+        const { telling } = next;
+        delete next.telling;
+        await telling?.();
+      },
       name: async (chat, name) => void names.set(chat, name),
       settled: async (chat) => settled.has(chat),
       refused: async () => [],
@@ -260,11 +270,14 @@ describe("an agent at work", () => {
     const picture = Buffer.from("not really a picture").toString("base64");
     next.meanwhile = async () =>
       void (await say("And in Munich.", [{ data: picture, mimeType: "image/png" }]));
+    // And one while that one is passed on.
+    next.telling = async () => void (await say("But not on a Monday."));
     await agents.jobs.tick();
     await begun();
     expect(started[0]?.text).toContain("Only in Berlin.");
     expect(started[0]?.text).not.toContain("Munich");
-    expect(told).toHaveLength(1);
+    expect(told).toHaveLength(2);
+    expect(told[1]?.[1]).toContain("But not on a Monday.");
     expect(told[0]?.[0]).toBe(ThreadId.parse("chat-1"));
     expect(told[0]?.[1]).toContain("And in Munich.");
     // Its chat reaches no folder of the threads': the picture lies among what the server makes for the agent.
@@ -303,6 +316,30 @@ describe("an agent at work", () => {
     expect(await again.jobs()).toHaveLength(1);
     expect(again.started).toEqual([]);
     expect([started, threads.list().length, store.list().length, until]).toBeDefined();
+  });
+
+  test("a kept job that cannot be made out takes neither the others nor the set times with it", async () => {
+    const before = await rig();
+    await before.ask("save", { agent: scout, revision: null });
+    await before.agents.start();
+    await before.ask("give", { id: "scout", text: "Look around", call: "c1" });
+    await before.begun();
+    await before.agents.jobs.saved();
+    before.agents.close();
+    const file = join(before.dir, "agents", "jobs.json");
+    const { jobs } = await Bun.file(file).json();
+    await Bun.write(
+      file,
+      JSON.stringify({ jobs: [{ ...jobs[0], id: "x", state: "new" }, ...jobs] }),
+    );
+
+    const after = await rig(before.dir);
+    after.clock.now = START + 2 * 60 * MINUTE;
+    await after.agents.start();
+    expect((await after.until((all) => all.length > 1)).map(({ title }) => title)).toEqual([
+      "Look at the boards.",
+      "Look around",
+    ]);
   });
 
   test("a program's word gives a job with what it said as a quote; one that does not wake it is refused with why", async () => {
@@ -367,6 +404,109 @@ describe("an agent at work", () => {
     await expect(agents.hand("scout", { ...given, call: "main:tool-2" })).rejects.toThrow(
       "Scout takes no jobs from other chats.",
     );
+  });
+
+  test("a failed job goes on when the person writes in its thread, not when they sort or close it", async () => {
+    const { ask, agents, until, begun, threads, jobs, next } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    next.outcome = { outcome: "gone", problem: "omp could not start." };
+    await ask("give", { id: "scout", text: "Look around", call: "c1" });
+    for (let tried = 1; tried < 3; tried += 1) {
+      await until((all) => all[0]?.state === "waiting" && all[0].problem != null);
+      await agents.jobs.tick();
+    }
+    const [failed] = await until((all) => all[0]?.state === "failed");
+    const thread = failed?.thread as WorkThreadId;
+    delete next.outcome;
+    const person = { kind: "person" } as const;
+    await threads.post(thread, { type: "title", title: "Around" }, person);
+    await threads.post(thread, { type: "state", state: "closed" }, person);
+    await agents.jobs.tick();
+    expect((await jobs())[0]).toMatchObject({ state: "failed", chat: null });
+    await threads.post(thread, { type: "state", state: "open" }, person);
+    await threads.post(thread, { type: "message", text: "Try again." }, person);
+    expect((await begun())[0]?.state).toBe("working");
+  });
+
+  test("a job given as the server starts waits for the kept ones, and is not lost under them", async () => {
+    const before = await rig();
+    await before.ask("save", { agent: scout, revision: null });
+    await before.agents.start();
+    await before.ask("give", { id: "scout", text: "Look around", call: "c1" });
+    await before.begun();
+    await before.agents.jobs.saved();
+    before.agents.close();
+
+    const after = await rig(before.dir);
+    const by = { kind: "chat", threadId: ThreadId.parse("main"), title: "omp-app" } as const;
+    const given = { title: "Check the docs", kind: "task", text: "Read them all.", by } as const;
+    const handed = after.agents.hand("scout", { ...given, from: "omp-app" });
+    const asked = after.ask("give", { id: "scout", text: "Look again", call: "c2" });
+    // The store takes one write after the other: a job that did not wait has its thread by the last of these.
+    for (let write = 0; write < 3; write += 1) await after.threads.setMainChat(null);
+    await after.agents.start();
+    await Promise.all([handed, asked]);
+    expect((await after.jobs()).map(({ title }) => title).sort()).toEqual([
+      "Check the docs",
+      "Look again",
+      "Look around",
+    ]);
+  });
+
+  test("a job whose thread the person gives to a chat of theirs is over: that chat is neither taken for it nor stopped", async () => {
+    const { ask, agents, until, begun, threads, started, settled, next } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    const mine = ThreadId.parse("mine");
+    const handOver = (thread: WorkThreadId | null | undefined) =>
+      threads.post(thread as WorkThreadId, { type: "owner", owner: mine }, { kind: "person" });
+
+    next.outcome = { outcome: "held" };
+    await ask("give", { id: "scout", text: "Wait", call: "c1" });
+    const [waiting] = await until((all) => all[0]?.problem != null);
+    await handOver(waiting?.thread);
+    await until((all) => all[0]?.state === "stopped");
+    delete next.outcome;
+    await agents.jobs.tick();
+    expect(started).toEqual([]);
+
+    await ask("give", { id: "scout", text: "Work", call: "c2" });
+    const [working] = await begun();
+    await handOver(working?.thread);
+    await until((all) => all[0]?.state === "stopped");
+
+    // While its chat starts: the thread stays the person's chat's.
+    next.meanwhile = async () =>
+      void (await handOver((await ask<AgentPage>("read", { id: "scout" })).jobs[0]?.thread));
+    await ask("give", { id: "scout", text: "Start", call: "c3" });
+    const [starting] = await until((all) => all[0]?.chat != null && all[0].state === "stopped");
+    expect(threads.read(starting?.thread as WorkThreadId)?.summary.owner).toBe(mine);
+    expect([...settled].sort()).toEqual([ThreadId.parse("chat-1"), ThreadId.parse("chat-2")]);
+    expect(settled.has(mine)).toBe(false);
+  });
+
+  test("what the chat that gave a job adds before the job's chat is there goes to that chat", async () => {
+    const { ask, agents, until, begun, threads, started, told, next } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    const by = { kind: "chat", threadId: ThreadId.parse("main"), title: "omp-app" } as const;
+    next.outcome = { outcome: "held" };
+    const given = { title: "Check the docs", kind: "task", text: "Read them all.", by } as const;
+    const job = await agents.hand("scout", { ...given, from: 'the chat "omp-app"' });
+    await until((all) => all[0]?.problem != null);
+    const add = async (text: string) =>
+      void (await threads.post(job.thread as WorkThreadId, { type: "update", text }, by));
+    await add("Leave out the old ones.");
+    delete next.outcome;
+    next.meanwhile = () => add("And the drafts.");
+    await agents.jobs.tick();
+    await begun();
+    expect(started[0]?.text).toContain(
+      'The chat "omp-app" added in the thread:\n\nLeave out the old ones.',
+    );
+    expect(told.map(([chat]) => chat)).toEqual([ThreadId.parse("chat-1")]);
+    expect(told[0]?.[1]).toContain("And the drafts.");
   });
 
   test("a chat found started for its job after the server ended is the job's; no second one starts", async () => {

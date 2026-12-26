@@ -22,7 +22,7 @@ import {
 import type { ChatHostImage, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
-import { readKept, writeKept } from "../modules/A1/fs";
+import { readKept, readKeptList, writeKept } from "../modules/A1/fs";
 import type { TaskDelivery } from "../ports/A0/tasks";
 import { messageNotice } from "../ports/A0/work-threads";
 import type { PortRegistration } from "../registry/ports";
@@ -36,7 +36,16 @@ import { answerNotesCall, refusal } from "./notes";
 import { AgentRefused } from "./refused";
 import { type Disk, DiskRoom } from "./room";
 import type { AgentStore } from "./store";
-import { isPersonsMessage, JOB_NOTICE_SOURCE, jobWords, quoted, timeIn, titleOf } from "./words";
+import {
+  addedTo,
+  hasItGoOn,
+  isPersonsMessage,
+  JOB_NOTICE_SOURCE,
+  jobWords,
+  quoted,
+  timeIn,
+  titleOf,
+} from "./words";
 
 const PERSON: WorkThreadAuthor = { kind: "person" };
 const APP: WorkThreadAuthor = { kind: "app" };
@@ -46,7 +55,6 @@ const NAME_MAX = 120;
 /** How much of a comment goes into a job's thread. */
 const COMMENT_MAX = 8_000;
 
-const KeptJobs = z.object({ jobs: z.array(KeptJob) });
 const KeptClock = z.object({ lookedUntil: z.number() });
 
 /** What `omp-app agent wake` sends (`AGENT_WAKE_PATH`). */
@@ -64,6 +72,8 @@ export interface AgentChats {
     text: string,
     images: readonly ChatHostImage[],
   ) => Promise<TaskDelivery>;
+  /** Whether a chat is one of this agent's. */
+  readonly isOf: (chat: ThreadId, agent: AgentId) => boolean;
   /** Says something to a chat, now or once it is free. */
   readonly tell: (chat: ThreadId, text: string) => Promise<void>;
   readonly name: (chat: ThreadId, name: string) => Promise<void>;
@@ -73,7 +83,7 @@ export interface AgentChats {
   readonly refused: (chat: ThreadId) => Promise<readonly string[]>;
   /** Pauses a chat once its provider's 5-hour window is this full. */
   readonly pauseAt: (chat: ThreadId, percent: number) => Promise<void>;
-  /** Ends a chat's turn, as Stop does, and what it left running when nobody looks at it. */
+  /** Ends a chat's turn, as Stop does, and what it left running when nobody looks at it; what waits for it goes. */
   readonly stop: (chat: ThreadId) => Promise<void>;
   /** Ends a chat's omp when nobody looks at it and it has settled (`stopped`: or not); whether it has ended. */
   readonly leave: (chat: ThreadId, stopped: boolean) => Promise<boolean>;
@@ -177,7 +187,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     if (before === null) throw new Error("Its thread is gone.");
     // The server ended between the chat's start and its note here: the thread names the chat already.
     if (before.summary.owner !== null) return before.summary.owner;
-    const added = before.entries.filter(isPersonsMessage).map(({ text }) => text);
+    const added = before.entries.flatMap(addedTo);
     const words = jobWords(agent, job, thread, added, await store.notesOf(agent.id).lines());
     const source = job.why.kind === "person" ? "thread" : JOB_NOTICE_SOURCE;
     const delivery = await chats.start(
@@ -194,17 +204,28 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           : "Its chat could not take it yet.",
       );
     const chat = delivery.threadId;
+    // Given to another chat meanwhile: it stays that one's, and this chat is stopped as it comes.
+    if ((threads.read(thread)?.summary.owner ?? null) !== null) return chat;
     await threads.post(thread, { type: "owner", owner: chat }, APP);
-    // What the person wrote there while the chat started.
-    const since = threads.read(thread);
-    for (const entry of since?.entries.slice(before.entries.length).filter(isPersonsMessage) ??
-      []) {
+    // What was written there while the chat started, up to the last of it: nobody else passes the person's words on until
+    // it has, nor another chat's from before the thread was this one's.
+    let its = false;
+    for (let at = before.entries.length; ; at += 1) {
+      const { summary, entries } = threads.read(thread) ?? before;
+      const entry = entries[at];
+      if (entry === undefined) break;
+      its ||= entry.type === "owner";
+      if (!isPersonsMessage(entry)) {
+        for (const said of its ? [] : addedTo(entry))
+          await chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, `In thread ${thread}. ${said}`));
+        continue;
+      }
       const pictures = await Promise.all(
         (entry.images ?? []).map(({ name }) =>
           store.pictureFor(agent.id, threads.imagePath(thread, name)),
         ),
       );
-      const notice = messageNotice((since ?? before).summary, entry.text, pictures);
+      const notice = messageNotice(summary, entry.text, pictures);
       await chats.tell(chat, withAppNotice("thread", notice));
     }
     void Promise.all([
@@ -231,7 +252,15 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
 
   const jobs = new AgentJobs({
     now,
-    load: () => readKept(jobsFile, [], (saved) => KeptJobs.parse(saved).jobs),
+    load: async () => {
+      const { entries, damaged } = await readKeptList(
+        jobsFile,
+        "jobs",
+        (each) => KeptJob.safeParse(each).data,
+      );
+      if (damaged) logger?.warn("agents.jobs_damaged", { path: jobsFile });
+      return entries;
+    },
     save: (kept) => writeKept(jobsFile, { jobs: kept }),
     agent: (id) => store.get(id),
     atWork: () => store.atWork,
@@ -247,11 +276,15 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       return opened.id;
     },
     startChat,
-    threadOf: (id) => {
+    threadOf: (id, agent) => {
       const summary = threads.read(id)?.summary;
       return summary === undefined
         ? null
-        : { closed: summary.state === "closed", asks: summary.unanswered > 0 };
+        : {
+            closed: summary.state === "closed",
+            elsewhere: summary.owner !== null && !chats.isOf(summary.owner, agent),
+            asks: summary.unanswered > 0,
+          };
     },
     settled: chats.settled,
     tell: (chat, text) => chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, text)),
@@ -280,6 +313,13 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     ...(logger === undefined ? {} : { logger }),
   });
 
+  /** The kept jobs are read: one given before would be lost under them. */
+  const restored = Promise.withResolvers<void>();
+  const give: AgentJobs["give"] = async (agent, job) => {
+    await restored.promise;
+    return jobs.give(agent, job);
+  };
+
   const alarms = new Alarms({
     now,
     agents: () => store.list(),
@@ -287,7 +327,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     keepLookedUntil: (at) => writeKept(clockFile, { lookedUntil: at }),
     ring: async (agent, wake, at) => {
       const when = timeIn(wake.zone, at);
-      await jobs.give(agent, {
+      await give(agent, {
         why: { kind: "time", wake: wake.id, from: when },
         title: titleOf(wake.text, `${agent.name}, ${when}`),
         text: wake.text,
@@ -308,7 +348,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       const said = `${issue.title}\n\n${issue.body ?? ""}`;
       const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
       const quote = quoted(`Issue ${name} (${issue.html_url})`, said, room);
-      await jobs.give(agent, {
+      await give(agent, {
         why: { kind: "issue", wake: wake.id, from: name },
         title: titleOf(issue.title, name),
         text: [wake.text, quote].filter((each) => each !== "").join("\n\n"),
@@ -325,7 +365,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
 
   const stops = [
     threads.subscribe((summary, entry) =>
-      jobs.onThread(summary.id, entry !== undefined && entry.by.kind === "person"),
+      jobs.onThread(summary.id, entry !== undefined && hasItGoOn(entry)),
     ),
     chats.onTurnEnd((chat) => jobs.onTurnEnd(chat)),
     store.subscribe((agent) => {
@@ -406,7 +446,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           call: string;
         };
         const agent = found(id);
-        return jobs.give(agent, {
+        return give(agent, {
           why: { kind: "person", wake: null, from: null },
           title: titleOf(text, agent.name),
           text,
@@ -433,6 +473,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     jobs,
     start: async () => {
       await jobs.restore();
+      restored.resolve();
+      // An app that asked before has the agents without their jobs.
+      tellApps(null);
       await alarms.start();
       await issues.start();
     },
@@ -458,7 +501,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           );
         const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
         const words = [wake.text, quoted(`From ${from}`, text, room)].filter((each) => each !== "");
-        const job = await jobs.give(agent, {
+        const job = await give(agent, {
           why: { kind: "program", wake: wake.id, from },
           title: titleOf(text, agent.name),
           text: words.join("\n\n"),
@@ -478,7 +521,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
           given.call,
         );
         await tag(opened, agent, given.tags);
-        return jobs.give(agent, {
+        return give(agent, {
           why: { kind: "chat", wake: wake.id, from: given.from.slice(0, 300) },
           title: opened.title,
           text: wake.text === "" ? given.text : `${wake.text}\n\n${given.text}`,

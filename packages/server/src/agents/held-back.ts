@@ -4,11 +4,35 @@ import { FIVE_HOUR_MS, fullestWindow, windowOf } from "../ports/A0/usage-rules";
 /** From this share of a provider's 5-hour window on, agents begin nothing and pause: the rest is for the person's chats. */
 export const AGENTS_UP_TO_PERCENT = 60;
 
+/** The reading that counts once `next` came: one that failed says nothing about what is used, so the last good one stays. */
+export function lastGood(
+  before: UsageLimitsResult | undefined,
+  next: UsageLimitsResult,
+): UsageLimitsResult | undefined {
+  return next.state === "ready" ? next : before;
+}
+
 /**
  * Why no job may begin by the last reading of the limits; null: it may. `provider`: the agent's model's; null when it is
- * not known, and the fullest one's window counts.
+ * not known, and the fullest one's window counts. A window that started again since the reading holds nothing back.
  */
-export function heldBack(limits: UsageLimitsResult, provider: string | null): string | null {
+export function heldBack(
+  reading: UsageLimitsResult,
+  provider: string | null,
+  now: number,
+): string | null {
+  const limits: UsageLimitsResult =
+    reading.state === "ready"
+      ? {
+          ...reading,
+          providers: reading.providers.map((each) => ({
+            ...each,
+            windows: each.windows.filter(
+              ({ resetsAt }) => resetsAt === null || Date.parse(resetsAt) > now,
+            ),
+          })),
+        }
+      : reading;
   const used =
     provider === null
       ? fullestWindow(limits, FIVE_HOUR_MS)

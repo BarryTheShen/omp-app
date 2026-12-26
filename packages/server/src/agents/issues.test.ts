@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { chmod, mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
 import type { Agent } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
+  askWithGh,
   type Comment,
   ISSUES_EVERY_MS,
   type Issue,
   IssueWatch,
   type KeptIssues,
   NOT_THE_PERSONS,
+  NotOnGithub,
 } from "./issues";
 
 const START = Date.parse("2026-12-25T00:00:00Z");
@@ -69,6 +74,7 @@ class Github {
     const url = new URL(path, "https://api.github.com/");
     if (url.pathname.startsWith("/users/")) {
       const login = url.pathname.slice("/users/".length);
+      if (this.people[login] === undefined) throw new NotOnGithub("GitHub has none of that name.");
       return { mark: null, body: JSON.stringify({ id: this.people[login], login }) };
     }
     const list = url.pathname.endsWith("/comments") ? this.comments : this.issues;
@@ -86,6 +92,7 @@ function watchOf(
   github: Github,
   agents: Agent[],
   kept: { value: KeptIssues | null } = { value: null },
+  taking: (body: string) => Promise<void> = async () => undefined,
 ) {
   const clock = { now: START };
   const opened: string[] = [];
@@ -100,12 +107,31 @@ function watchOf(
       kept.value = JSON.parse(JSON.stringify(now));
     },
     opened: async (one, _wake, issue) => void opened.push(`${one.id} #${issue.number}`),
-    commented: async (one, _wake, comment, on) =>
-      void commented.push(`${one.id} #${on}: ${comment.body}`),
+    commented: async (one, _wake, comment, on) => {
+      await taking(comment.body ?? "");
+      commented.push(`${one.id} #${on}: ${comment.body}`);
+    },
     changed: (id) => void changed.push(id),
   });
   return { clock, opened, commented, changed, watch, kept };
 }
+
+test("a page of long issues, 5 MB of them, is read whole", async () => {
+  const data = join(import.meta.dir, "../../../../.data");
+  await Bun.write(join(data, ".keep"), "");
+  const dir = await mkdtemp(join(data, "gh-"));
+  const ghBinary = join(dir, "gh");
+  await Bun.write(
+    ghBinary,
+    `#!/bin/sh\nprintf 'HTTP/2.0 200 OK\\r\\nEtag: "m"\\r\\n\\r\\n'\nhead -c 5000000 /dev/zero | tr '\\0' x\n`,
+  );
+  await chmod(ghBinary, 0o755);
+  const { mark, body } = await askWithGh({ ghBinary })("repos/kim/boards/issues", null).finally(
+    () => removeTree(dir),
+  );
+  expect(mark).toBe('"m"');
+  expect(body).toHaveLength(5_000_000);
+});
 
 describe("the issues that wake an agent", () => {
   test("only what its people open from then on counts: no older issue, no pull request, nobody else's", async () => {
@@ -157,6 +183,22 @@ describe("the issues that wake an agent", () => {
     watch.close();
   });
 
+  test("an issue that changes later is not handed on again, also after the server started again", async () => {
+    const github = new Github();
+    const { watch, opened, kept } = watchOf(github, [agent()]);
+    await watch.start();
+    const issue = github.open(1, "kim", 1);
+    await watch.look();
+    Object.assign(issue, { title: "Better said", updated_at: github.at(60) });
+    await watch.look();
+    watch.close();
+    Object.assign(issue, { updated_at: github.at(90 * 24 * 60) });
+    const again = watchOf(github, [agent()], kept);
+    await again.watch.start();
+    again.watch.close();
+    expect([...opened, ...again.opened]).toEqual(["scout #1"]);
+  });
+
   test("a comment of theirs is told once, also when it is edited; a program's with their account never", async () => {
     const github = new Github();
     const { watch, commented, kept } = watchOf(github, [agent()]);
@@ -176,6 +218,27 @@ describe("the issues that wake an agent", () => {
     await again.watch.start();
     expect(again.commented).toEqual(["scout #1: Now it is gone."]);
     again.watch.close();
+  });
+
+  test("a comment edited after a newer one was written still comes, each of them once", async () => {
+    const github = new Github();
+    let fails = true;
+    const { watch, commented } = watchOf(github, [agent()], undefined, async (body) => {
+      if (body !== "First." || !fails) return;
+      fails = false;
+      throw new Error("the disk is full");
+    });
+    await watch.start();
+    const first = github.write(10, "kim", 1, "First.");
+    github.write(11, "kim", 2, "Second.");
+    Object.assign(first, { updated_at: github.at(3) });
+    // The first of them cannot be handed on at once: the second is not handed on again for it.
+    await watch.look();
+    expect(commented).toEqual(["scout #1: Second."]);
+    await watch.look();
+    await watch.look();
+    expect(commented).toEqual(["scout #1: Second.", "scout #1: First."]);
+    watch.close();
   });
 
   test("turned off and on again it begins anew; another account with the name later is not that person", async () => {
@@ -208,6 +271,20 @@ describe("the issues that wake an agent", () => {
     for (let number = 1; number <= 230; number += 1) github.open(number, "kim", number / 60);
     await watch.look();
     expect(new Set(opened).size).toBe(230);
+    watch.close();
+  });
+
+  test("a name GitHub does not have is said, and stops nobody else's issues", async () => {
+    const github = new Github();
+    const one = agent({ by: ["Kmi", "Kim"] });
+    const { watch, opened } = watchOf(github, [one, agent({}, "second")]);
+    await watch.start();
+    github.open(1, "kim", 1);
+    await watch.look();
+    expect(opened).toEqual(["scout #1", "second #1"]);
+    expect(watch.problemOf(one.wakes[0] as Agent["wakes"][number])).toBe(
+      "kmi: GitHub has none of that name.",
+    );
     watch.close();
   });
 

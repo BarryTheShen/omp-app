@@ -6,9 +6,9 @@ const CHECK_MS = 10_000;
  * system may have `bwrap` and still not let a user's program make namespaces.
  */
 export async function whyNoWall(bwrap = "bwrap"): Promise<string | null> {
-  if (process.platform !== "linux") return "Only Linux has what the wall is built with.";
+  if (process.platform !== "linux") return "Only on Linux can the app keep an agent in.";
   if (Bun.which(bwrap) === null)
-    return "The program bubblewrap (bwrap) is not installed on the server's computer.";
+    return "The program that keeps an agent in, bubblewrap (bwrap), is not installed on the server's computer.";
   const tried = Bun.spawn(
     [bwrap, "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--proc", "/proc", "true"],
     { stdin: "ignore", stdout: "ignore", stderr: "pipe", timeout: CHECK_MS },
@@ -16,5 +16,5 @@ export async function whyNoWall(bwrap = "bwrap"): Promise<string | null> {
   const [code, said] = await Promise.all([tried.exited, tried.stderr.text()]);
   if (code === 0) return null;
   const why = said.trim().split("\n")[0]?.slice(0, 200) ?? "";
-  return `bubblewrap cannot build a wall on the server's computer${why === "" ? "." : `: ${why}`}`;
+  return `The program that keeps an agent in, bubblewrap, does not work on the server's computer${why === "" ? "." : `: ${why}`}`;
 }

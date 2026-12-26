@@ -283,6 +283,27 @@ describe("the task queue (#14)", () => {
     expect(queue.list()).toEqual([]);
   });
 
+  test("a chat that is to do nothing more gets none of the notices that waited for it; a task of the person's stays", async () => {
+    let held = true;
+    const sent: string[] = [];
+    const { timer, queue } = setup({
+      deliver: async (target, text) => {
+        if (held || target.kind !== "chat") return { outcome: "held" };
+        sent.push(`${target.threadId}: ${splitAppNotice(text)?.text ?? text}`);
+        return { outcome: "sent", threadId: target.threadId };
+      },
+    });
+    await queue.tell(A, withAppNotice("thread", "one"));
+    await queue.tell(A, withAppNotice("thread", "two"));
+    await queue.add({ text: "later for A", target: toChat(A), when: free });
+    await queue.tell(B, withAppNotice("thread", "for B"));
+    await settle();
+    queue.withdraw(A);
+    held = false;
+    await timer.advance(TASKS_TICK_MS);
+    expect(sent.sort()).toEqual(["chat-a: later for A", "chat-b: for B"]);
+  });
+
   test("hasWaitingFor says whether a task still waits to go into the chat, not once it was sent or for another chat", async () => {
     let busy = true;
     const { timer, queue } = setup({

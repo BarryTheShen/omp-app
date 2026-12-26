@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * The agents of the chat list (`apps/ui/src/standing`, the server's `A0.agents`), on real omp: one is made from the list,
@@ -77,7 +78,8 @@ realTest.describe("new UI agents", () => {
   realTest(
     "what wakes it, what it may use and its name change on its page, stay after a reload, and it can be deleted",
     async ({ realApp }) => {
-      const page = await realApp.open({ path: "/" });
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
       await make(page, "Night watch", "Reads the logs.");
       const row = agents(page).getByRole("button", { name: /^Night watch, / });
 
@@ -158,12 +160,20 @@ realTest.describe("new UI agents", () => {
 
       await page.getByRole("button", { name: "More", exact: true }).last().click();
       await page.getByRole("menuitem", { name: "Delete…" }).click();
-      await page
+      const deletion = page
         .getByRole("alertdialog", { name: "Delete Log reader?" })
-        .getByRole("button", { name: "Delete" })
-        .click();
-      await expect(kept).toHaveCount(0, { timeout: 30_000 });
+        .getByRole("button", { name: "Delete" });
+      await expect(deletion).toBeVisible();
+      // At the press, however long the server's answer takes.
+      link.stall();
+      await deletion.click();
+      await expect(kept).toHaveCount(0);
+      const leaving = page.getByText("Deleting…");
+      await expect(leaving).toBeVisible();
+      link.release();
+      await expect(leaving).toHaveCount(0, { timeout: 30_000 });
       await expect(agents(page).getByRole("button", { name: "New agent" })).toBeVisible();
+      await expect(kept).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );

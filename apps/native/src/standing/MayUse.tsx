@@ -86,7 +86,9 @@ export const MayUsePart = memo(function MayUsePart({
   return (
     <>
       {open === null ? null : (
-        <Text style={styles.open}>On this computer nothing holds it to that: {open}</Text>
+        <Text style={styles.open}>
+          On this computer its jobs reach all that your own chats do. {open}
+        </Text>
       )}
       <Under title="Tools">
         {TOOL_GROUPS.map((group) => (

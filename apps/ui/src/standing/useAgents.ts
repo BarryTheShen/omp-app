@@ -16,10 +16,11 @@ import {
   type FolderPath,
   type WorkThreadImageUpload,
 } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { follow } from "../follow";
 import { checkedBy, lastSeen, lastSeenOf } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
+import { Pressed } from "../pressed";
 import { keepSameList } from "../same";
 import { useStatusSection } from "../status/useStatus";
 import { usePresses } from "../useAtPress";
@@ -32,6 +33,9 @@ export const hasAgents = (client: Pick<AppClient, "hasCapability">): boolean =>
   client.hasCapability("host.agents");
 
 const keptList = lastSeen<AgentsResult>("agents", checkedBy(AgentsResult));
+
+/** The agents whose deletion is on its way: out of the list from the press on. */
+const going = new Pressed<AgentId, true>();
 
 /** The agents with their open jobs, the first made first; `read` once the server has said them. */
 export function useAgents(client: AppClient): {
@@ -53,7 +57,13 @@ export function useAgents(client: AppClient): {
   }, [told]);
   const read = told !== null || before !== null;
   useWaitProbe(client, "chat list: agents", !read && hasAgents(client), "chat list");
-  return { agents: shown.current, atWork: (told ?? before)?.atWork ?? null, read };
+  const all = shown.current;
+  const away = useSyncExternalStore(going.subscribe, going.getSnapshot);
+  const agents = useMemo(
+    () => (away.length === 0 ? all : all.filter(({ id }) => away.every(({ on }) => on !== id))),
+    [all, away],
+  );
+  return { agents, atWork: (told ?? before)?.atWork ?? null, read };
 }
 
 /** The pages opened last on this device, for the next opening. */
@@ -251,7 +261,7 @@ export function useAgentPage(client: AppClient, id: AgentId): AgentPageState {
 
   const remove = useCallback(async (): Promise<void> => {
     try {
-      await client.port(AgentsPort).remove({ id });
+      await going.press(id, true, () => client.port(AgentsPort).remove({ id }));
     } catch (failure) {
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
     }
