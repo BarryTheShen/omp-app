@@ -195,7 +195,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              get props() {
                  return recyclerViewManager.props;
              },
-@@ -473,6 +522,14 @@
+@@ -473,23 +522,32 @@
                  pauseOffsetCorrection.current = false;
              }, 100);
              pauseOffsetCorrection.current = true;
@@ -208,9 +208,43 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +                return;
 +            }
              const additionalOffset = (_c = initialScrollIndexParams === null || initialScrollIndexParams === void 0 ? void 0 : initialScrollIndexParams.viewOffset) !== null && _c !== void 0 ? _c : 0;
-             const offset = horizontal
-                 ? recyclerViewManager.getLayout(initialScrollIndex).x + additionalOffset
-@@ -509,6 +566,7 @@
+-            const offset = horizontal
+-                ? recyclerViewManager.getLayout(initialScrollIndex).x + additionalOffset
+-                : recyclerViewManager.getLayout(initialScrollIndex).y +
+-                    additionalOffset;
+-            handlerMethods.scrollToOffset({
+-                offset,
+-                animated: false,
+-                skipFirstItemOffset: false,
+-            });
+-            setTimeout(() => {
+-                handlerMethods.scrollToOffset({
+-                    offset,
+-                    animated: false,
+-                    skipFirstItemOffset: false,
+-                });
+-            }, 0);
++            // omp-app: where the item is by then. Its place of a layout ago, gone to after the newer one, flung the text
++            // back by what the rows above it had grown.
++            const toItem = () => {
++                var _a;
++                const at = (_a = recyclerViewManager.getInitialScrollIndex()) !== null && _a !== void 0 ? _a : -1;
++                if (at < 0 || at >= recyclerViewManager.getDataLength()) {
++                    return;
++                }
++                const layout = recyclerViewManager.getLayout(at);
++                handlerMethods.scrollToOffset({
++                    offset: (horizontal ? layout.x : layout.y) + additionalOffset,
++                    animated: false,
++                    skipFirstItemOffset: false,
++                });
++            };
++            toItem();
++            setTimeout(toItem, 0);
+         }
+     }, [handlerMethods, recyclerViewManager, setTimeout]);
+     // Expose imperative methods through the ref
+@@ -509,6 +567,7 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,

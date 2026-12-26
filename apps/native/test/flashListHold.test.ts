@@ -340,3 +340,19 @@ test("a chat opens at its end, not at the top of its last reply, however often t
     jest.useRealTimers();
   }
 });
+
+test("a chat opens where it was left: rows above that measured meanwhile do not send it back to the older place", async () => {
+  jest.useFakeTimers();
+  try {
+    const above = { key: "above", height: 300 };
+    const list = await listAt(0, 0, [above, { key: "left", height: 4_000 }]);
+    list.first({ viewOffset: 40 });
+    // The next layout of the same turn: the row above is measured.
+    above.height = 900;
+    list.first({ viewOffset: 40 });
+    jest.advanceTimersByTime(50);
+    expect(list.scrolls).toEqual([340, 940, 940, 940]);
+  } finally {
+    jest.useRealTimers();
+  }
+});

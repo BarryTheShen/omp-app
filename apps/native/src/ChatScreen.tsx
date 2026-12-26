@@ -459,6 +459,8 @@ export const ChatScreen = memo(function ChatScreen({
   const wantedPlace = useRef<KeptPlace | null | undefined>(undefined);
   if (wantedPlace.current === undefined)
     wantedPlace.current = target.kind === "existing" ? readingPlaceOf(target.threadId) : null;
+  /** That place for the list's own start, which it goes to at each layout of its first tenth of a second. */
+  const startPlace = useRef(wantedPlace.current);
   const [placing, setPlacing] = useState(wantedPlace.current !== null);
   const placeWindows = useRef(0);
   const laidOutAt = useRef(0);
@@ -1163,6 +1165,18 @@ export const ChatScreen = memo(function ChatScreen({
     snapshot.hasOlder || snapshot.entries.length === 0
       ? null
       : beginningWords(snapshot.entries[0]?.timestamp);
+  // Where the list starts: at the row the chat was left at when it is read already, else at its end. From the end the
+  // list went back there at each of its first layouts and this screen to the place in between, up to 9,411 pt to and
+  // fro, and the text showed only once they were done (Dec 26).
+  const start = useMemo(() => {
+    const place = startPlace.current;
+    const at = place === null ? -1 : rowOfPlace(rows, place);
+    return place === null || at < 0
+      ? { at: rows.length > 0 ? rows.length - 1 : undefined, params: AT_END }
+      : { at, params: { viewOffset: place.into } };
+  }, [rows]);
+  if (!laidOut && wantedPlace.current !== null && start.params !== AT_END)
+    following.current = false;
   // A tap on the clock takes the list to its top, as everywhere in iOS; not while the details lie over it, whose × is
   // right under the clock (11,152 pt, Dec 23).
   const toTop = front && details === null;
@@ -1182,8 +1196,8 @@ export const ChatScreen = memo(function ChatScreen({
         keyExtractor={keyOfRow}
         getItemType={kindOfRow}
         renderItem={drawRow}
-        initialScrollIndex={rows.length > 0 ? rows.length - 1 : undefined}
-        initialScrollIndexParams={AT_END}
+        initialScrollIndex={start.at}
+        initialScrollIndexParams={start.params}
         scrollsToTop={toTop}
         onScrollToTop={wentToTop}
         maintainVisibleContentPosition={FROM_THE_END}
@@ -1235,6 +1249,7 @@ export const ChatScreen = memo(function ChatScreen({
     [
       chat,
       rows,
+      start,
       placing,
       toTop,
       headHeight,
