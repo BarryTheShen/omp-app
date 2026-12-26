@@ -275,6 +275,8 @@ realTest.describe("new UI device pairing", () => {
       await page.reload();
       await expect(page.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
 
+      // The browser writes each refused request into its console.
+      realApp.allowProblem(/\b410\b/);
       const again = await realApp.open({
         path: "/",
         hash: `#ticket=${ticket}`,
