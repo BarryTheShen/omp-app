@@ -55,7 +55,16 @@ for (const [way, here, make] of ways)
         Array.from({ length: 12 }, (_, at) => String(at + 9)),
       );
       await start("killed", "sh", "-c", "kill -9 $$");
-      expect(await gone("killed")).toMatchObject({ well: false, how: "ended by the signal KILL" });
+      expect(await gone("killed")).toMatchObject({
+        well: false,
+        how: "ended by the signal KILL",
+        itself: false,
+      });
+      await start("mistyped", "sh", "-c", "no-such-command");
+      expect(await gone("mistyped")).toMatchObject({
+        how: "exit code 127 (a command that was not found)",
+        itself: false,
+      });
     });
 
     test("one that runs is named; stopped, all it started ends with it; a new run begins with nothing said", async () => {

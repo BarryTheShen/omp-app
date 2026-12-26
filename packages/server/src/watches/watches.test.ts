@@ -105,6 +105,7 @@ async function rig(change: Partial<Add> = {}) {
       at: clock.now,
       well,
       how: well ? "exit code 0" : "exit code 3",
+      itself: true,
       asked: false,
       ...more,
     });
@@ -204,6 +205,20 @@ describe("what becomes of a watch", () => {
     expect(its()).toMatchObject({ bad: 5, over: null });
   });
 
+  test("one that cannot look at all says so once, until it could again", async () => {
+    const { told, end, wait, its } = await rig({ every: "10m" });
+    const missing = { how: "exit code 127 (a command that was not found)", itself: false };
+    for (const more of [{}, missing, missing, {}, missing]) {
+      await end(false, more);
+      await wait(10 * MINUTE);
+    }
+    expect(told).toHaveLength(2);
+    expect(told[0]).toContain(
+      "could not look: exit code 127 (a command that was not found). It tries again every 10 min.",
+    );
+    expect(its()).toMatchObject({ bad: 1, over: null });
+  });
+
   test("a clock put back does not hold up the next run", async () => {
     const { clock, runs, end, wait } = await rig({ every: "10m" });
     clock.now += 30 * DAY;
@@ -261,7 +276,8 @@ describe("what becomes of a watch", () => {
     expect(runs.started).toHaveLength(1);
     await after.close();
     runs.up.clear();
-    runs.how.set("cert", { at: START + MINUTE, well: true, how: "exit code 0", asked: false });
+    const how = { well: true, how: "exit code 0", itself: true, asked: false };
+    runs.how.set("cert", { at: START + MINUTE, ...how });
     after = await open();
     expect(its(after).over).toEqual({ at: START + MINUTE, how: "well" });
     await end(true, {}, after);
