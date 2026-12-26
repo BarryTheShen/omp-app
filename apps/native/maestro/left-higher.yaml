@@ -1,0 +1,56 @@
+# A long chat left some screens above its end, another one opened, and back: it stands where it was left. Three times, as
+# the first opening reads the chat and the next ones find it kept. sim-check.ts reads what the app told of its text.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Long chat, .*"
+    timeout: 30000
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)Answer \\d+\\..*"
+    timeout: 90000
+- runFlow:
+    when:
+      visible: "Jump to latest"
+    commands:
+      - tapOn: "Jump to latest"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 30000
+- repeat:
+    times: 5
+    commands:
+      - swipe:
+          start: "50%,35%"
+          end: "50%,75%"
+          duration: 250
+- waitForAnimationToEnd
+- takeScreenshot: left-higher-left
+- repeat:
+    times: 3
+    commands:
+      - tapOn: "Chats"
+      - extendedWaitUntil:
+          visible: "Fix the build, .*"
+          timeout: 20000
+      - tapOn: "Fix the build, .*"
+      - extendedWaitUntil:
+          visible: "Why does the build fail?"
+          timeout: 60000
+      - tapOn: "Chats"
+      - extendedWaitUntil:
+          visible: "Long chat, .*"
+          timeout: 20000
+      - tapOn: "Long chat, .*"
+      - extendedWaitUntil:
+          visible: "Jump to latest"
+          timeout: 60000
+      - waitForAnimationToEnd
+- takeScreenshot: left-higher-back
+- pressKey: home

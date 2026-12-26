@@ -909,6 +909,23 @@ await step("opens a long chat at its end and loads its start while scrolling up"
   return flow("long");
 });
 
+await step(
+  "a chat left higher up opens there again, with nothing else pulling at its text",
+  async () =>
+    recorded("left-higher", async () => {
+      const [from, told] = [new Date().toISOString(), reportsTold(dirs.logs)];
+      const hung = flow("left-higher");
+      // The app tells what moved once a minute, and at once as it leaves the front.
+      for (const until = Date.now() + 90_000; reportsTold(dirs.logs) === told; await sleep(1_000))
+        if (Date.now() > until) throw new Error(`${hung}the app told nothing of its use`);
+      await sleep(5_000);
+      const moved = jumpsTold().filter(({ t, name }) => t >= from && /^(chat: |the )/.test(name));
+      if (moved.length > 0)
+        throw new Error(hung + moved.map(({ name, px }) => `${name} (${px} points)`).join("; "));
+      return `${hung}three openings, nothing moved`;
+    }),
+);
+
 await step("starts a new chat, sends a message and shows the answer", async () => {
   const hung = flow("send");
   await chatHolds("hello from the native app", "pong");
