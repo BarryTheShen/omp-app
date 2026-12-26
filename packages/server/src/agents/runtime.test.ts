@@ -405,6 +405,29 @@ describe("an agent at work", () => {
     );
   });
 
+  test("a failed job goes on when the person writes in its thread, not when they sort or close it", async () => {
+    const { ask, agents, until, begun, threads, jobs, next } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    next.outcome = { outcome: "gone", problem: "omp could not start." };
+    await ask("give", { id: "scout", text: "Look around", call: "c1" });
+    for (let tried = 1; tried < 3; tried += 1) {
+      await until((all) => all[0]?.state === "waiting" && all[0].problem != null);
+      await agents.jobs.tick();
+    }
+    const [failed] = await until((all) => all[0]?.state === "failed");
+    const thread = failed?.thread as WorkThreadId;
+    delete next.outcome;
+    const person = { kind: "person" } as const;
+    await threads.post(thread, { type: "title", title: "Around" }, person);
+    await threads.post(thread, { type: "state", state: "closed" }, person);
+    await agents.jobs.tick();
+    expect((await jobs())[0]).toMatchObject({ state: "failed", chat: null });
+    await threads.post(thread, { type: "state", state: "open" }, person);
+    await threads.post(thread, { type: "message", text: "Try again." }, person);
+    expect((await begun())[0]?.state).toBe("working");
+  });
+
   test("what the chat that gave a job adds before the job's chat is there goes to that chat", async () => {
     const { ask, agents, until, begun, threads, started, told, next } = await rig();
     await ask("save", { agent: scout, revision: null });

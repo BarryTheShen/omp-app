@@ -38,6 +38,7 @@ import { type Disk, DiskRoom } from "./room";
 import type { AgentStore } from "./store";
 import {
   addedTo,
+  hasItGoOn,
   isPersonsMessage,
   JOB_NOTICE_SOURCE,
   jobWords,
@@ -349,7 +350,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
 
   const stops = [
     threads.subscribe((summary, entry) =>
-      jobs.onThread(summary.id, entry !== undefined && entry.by.kind === "person"),
+      jobs.onThread(summary.id, entry !== undefined && hasItGoOn(entry)),
     ),
     chats.onTurnEnd((chat) => jobs.onTurnEnd(chat)),
     store.subscribe((agent) => {
