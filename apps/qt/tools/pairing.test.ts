@@ -35,8 +35,40 @@ describe("a request to pair in the web app's words", () => {
     for (const frame of frames) {
       const request = { name: "Pixel tablet", code: "123456", ...frame };
       const notice = web.panelWarning(request);
-      expect(qt.notifyBody(request)).toBe(`${request.name} shows ${request.code}${notice === null ? "" : `. ${notice}`}`);
+      expect(qt.notifyBody(request)).toBe(
+        `${request.name} shows ${request.code}${notice === null ? "" : `. ${notice}`}`,
+      );
     }
     expect(qt.digits("123456")).toBe("123 456");
+  });
+
+  test("the device that scanned a code: its own words as they are, its computer where its name does not say it", () => {
+    const code = { state: "asks", name: "A <b> & B", kind: "browser", machine: null };
+    const rest =
+      " scanned the code and asks to pair. Once paired, it can use the app as you: your chats, files and settings.";
+    expect(qt.scannedWords(code)).toBe(`<b>A &lt;b> &amp; B</b> (browser)${rest}`);
+    expect(qt.scannedWords({ ...code, machine: "<i>" })).toBe(
+      `<b>A &lt;b> &amp; B</b> (browser) on &lt;i>${rest}`,
+    );
+    const named = { ...code, name: "Firefox on desk", machine: "desk" };
+    expect(qt.scannedWords(named)).toBe(`<b>Firefox on desk</b> (browser)${rest}`);
+  });
+
+  test("what stands in a shown code's place, and its button", () => {
+    const says = (state: string, more: object = {}) => {
+      const said = qt.codeSays({ state, ...more });
+      return said && [said.words, said.next];
+    };
+    expect(says("shown")).toBeNull();
+    expect(says("asks")).toBeNull();
+    expect(says("making")).toEqual(["Making a code…", ""]);
+    expect(says("failed", { message: "No." })).toEqual(["No.", "New code"]);
+    expect(says("allowed", { name: "Phone" })).toEqual(["Phone is paired.", "Pair another device"]);
+    expect(says("denied", { name: "Phone" })).toEqual(["Phone was turned down.", "New code"]);
+    expect(says("twice")).toEqual([
+      "Two devices scanned this code, so neither was let in. If only one of them was yours, somebody else saw the code.",
+      "New code",
+    ]);
+    expect(says("over")).toEqual(["The code has run out.", "New code"]);
   });
 });

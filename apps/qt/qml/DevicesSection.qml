@@ -6,9 +6,9 @@ import "appwords.mjs" as Words
 import "pressed.mjs" as Pressed
 
 // Settings → App → Devices, as the web's `Devices.tsx`: the devices waiting to pair (Allow, Deny), the devices paired
-// (rename, remove; this one marked), and Pair a new device, a one-time code with its QR code (`A0.devices`). The web
-// follows the list's `changed` events; this app has no port subscriptions, so it reads the list again every 3 s while
-// the tab shows.
+// (rename, remove; this one marked), and Pair a new device, a code to scan or to type (`ShowCode`; on a server without
+// `host.shown-codes` a one-time code with its QR code). The web follows the list's `changed` events; this app has no port
+// subscriptions, so it reads the list again every 3 s while the tab shows.
 ColumnLayout {
     id: devices
     objectName: "devices"
@@ -23,13 +23,17 @@ ColumnLayout {
             return { runs: session.appVersion, newer: session.appUpdate === "" ? null : { edition: session.appUpdate, by: "update" } }
         return runs.find((one) => one.deviceId === id) ?? null
     }
+    /** A new device is being paired; put out of sight, that is over. */
+    property bool pairing: false
+    readonly property bool seen: visible && Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+    onSeenChanged: if (!seen) pairing = false
+    /** The one-time code of an older server. */
     property var code: null
     property string editing: ""
     property string editName: ""
     property string removing: ""
     property real now: Date.now()
     readonly property PortCalls calls: PortCalls {}
-    readonly property var qrRows: code === null ? [] : JSON.parse(session.qrRows(Words.pairingLink(code.address, code.code)))
 
     function read() {
         calls.call("A0.devices", "list", {}, (answer) => {
@@ -56,8 +60,13 @@ ColumnLayout {
         calls.press({ kind: "devices", on: on, makes: makes, steps: [["A0.devices", method, args]] },
                     (answer) => { devices.overview = answer }, (words) => { devices.problem = words })
     }
-    function newCode() {
+    function pairNew() {
         problem = ""
+        if (pairing || session.serverHas("host.shown-codes")) {
+            code = null
+            pairing = !pairing
+            return
+        }
         calls.call("A0.devices", "newCode", {}, (answer) => { devices.code = answer }, (words) => { devices.problem = words })
     }
     Component.onCompleted: {
@@ -301,8 +310,14 @@ ColumnLayout {
             Layout.topMargin: 12
             size: "sm"
             variant: "outline"
-            text: devices.code === null ? "Pair a new device" : "New code"
-            onClicked: devices.newCode()
+            text: devices.pairing ? "Close" : devices.code === null ? "Pair a new device" : "New code"
+            onClicked: devices.pairNew()
+        }
+        ShowCode {
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            calls: devices.calls
+            open: devices.pairing
         }
         RowLayout {
             visible: devices.code !== null
@@ -311,31 +326,9 @@ ColumnLayout {
             spacing: 20
             Accessible.role: Accessible.Grouping
             Accessible.name: "One-time code"
-            Canvas {
-                id: qr
-                readonly property int modules: devices.qrRows.length
-                readonly property int cell: modules === 0 ? 0 : Math.max(1, Math.floor(152 / (modules + 4)))
-                implicitWidth: 160
-                implicitHeight: 160
-                Accessible.role: Accessible.Graphic
+            QrPicture {
+                link: devices.code === null ? "" : Words.pairingLink(devices.code.address, devices.code.code)
                 Accessible.name: devices.code === null ? "" : "QR code that opens the app and pairs with code " + Words.formatPairingCode(devices.code.code)
-                onModulesChanged: requestPaint()
-                Connections {
-                    target: devices
-                    function onCodeChanged() { qr.requestPaint() }
-                }
-                onPaint: {
-                    const context = getContext("2d")
-                    context.reset()
-                    context.fillStyle = "#ffffff"
-                    context.fillRect(0, 0, 160, 160)
-                    context.fillStyle = "#000000"
-                    const rows = devices.qrRows
-                    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1)
-                        for (let columnIndex = 0; columnIndex < rows[rowIndex].length; columnIndex += 1)
-                            if (rows[rowIndex][columnIndex] === "1")
-                                context.fillRect(4 + (columnIndex + 2) * cell, 4 + (rowIndex + 2) * cell, cell, cell)
-                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
