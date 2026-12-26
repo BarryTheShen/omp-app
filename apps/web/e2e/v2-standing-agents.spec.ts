@@ -137,21 +137,22 @@ realTest.describe("new UI agents", () => {
         return seen;
       });
       expect(most).toBe(1);
-      // A repository each job gets a copy of: a folder without one is refused where it is chosen.
-      const project = join(realApp.otherFolder, "project");
-      mkdirSync(project);
+      // A repository each job gets a copy of: a folder that lies in none is refused where it is chosen.
       await uses.getByRole("button", { name: "Choose a repository" }).click();
       const repository = page.getByRole("dialog", { name: "A repository it works on" });
       const path = repository.getByRole("textbox", { name: "Folder path" });
-      await path.fill(project);
+      await path.fill("/");
       await repository.getByRole("button", { name: /^Choose/ }).click();
-      await expect(repository.getByText(`There is no git repository in ${project}.`)).toBeVisible();
+      await expect(repository.getByText("There is no git repository in /.")).toBeVisible();
+      const project = join(realApp.otherFolder, "project");
+      mkdirSync(project);
       const git = (...args: readonly string[]) =>
         execFileSync("git", ["-c", "user.name=Kim", "-c", "user.email=kim@work.example", ...args], {
           cwd: project,
         });
       git("init", "-q");
       git("commit", "-q", "--allow-empty", "-m", "One");
+      await path.fill(project);
       await repository.getByRole("button", { name: /^Choose/ }).click();
       await expect(repository).toBeHidden();
       await expect(uses.getByText(project)).toBeVisible();
