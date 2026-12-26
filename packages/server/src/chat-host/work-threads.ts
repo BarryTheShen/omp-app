@@ -39,6 +39,27 @@ const ETA = {
     'When the user will have the result: "+90m", "+2h", "+3d", or an ISO time with its zone; "none" takes it off. Give one to every bug, feature and task that does not wait on the user, and a new one as soon as it moves: the app shows it on the thread in their own time zone, so they need not ask, and tells you when it passed',
 } as const;
 
+/** The user's own words under the agent's: it names where they stand, and the app puts them in (`authority/quotes.ts`). */
+const quotes = (description: string) =>
+  ({
+    type: "array",
+    maxItems: 5,
+    description,
+    items: {
+      type: "object",
+      properties: {
+        thread: { type: "string" },
+        entry: { type: "string", description: "The entry's id there (e12): one the user wrote" },
+        chat: { type: "string", description: '"this", or another chat\'s id' },
+        words: { type: "string", description: "A piece of their message there, word for word" },
+      },
+    },
+  }) as const;
+const QUOTES = quotes(
+  "Where the user said what you pass on or go by: { thread, entry } or { chat, words }. The app looks there and puts their own words under yours. Your account of what they said counts as your word only, for another chat and for the user",
+);
+const QUOTES_TOO = quotes("The user's own words under yours, as in thread_open");
+
 interface ThreadToolSpec {
   readonly name: WorkThreadTool;
   readonly label: string;
@@ -84,6 +105,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
         },
         eta: ETA,
         tags: TAGS,
+        quotes: QUOTES,
         chat: {
           type: "string",
           description:
@@ -127,6 +149,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       properties: {
         id: ID,
         text: { type: "string" },
+        quotes: QUOTES_TOO,
         progress: PROGRESS,
         kind: {
           type: "string",
@@ -168,6 +191,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       type: "object",
       properties: {
         id: ID,
+        quotes: QUOTES_TOO,
         questions: {
           type: "array",
           minItems: 1,
@@ -258,6 +282,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "The user's answer as they gave it, for every question it resolves; with withdraw, why the questions no longer need one",
         },
+        quotes: QUOTES_TOO,
         withdraw: {
           type: "boolean",
           description: "Take the questions back instead of recording an answer",

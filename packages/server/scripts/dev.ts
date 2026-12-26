@@ -39,6 +39,8 @@ import { wallForGit } from "../src/agents/wall/git-reads";
 import { isChanged } from "../src/agents/wall/places";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
+import { Quotes } from "../src/authority/quotes";
+import { UsersWords } from "../src/authority/said";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import {
   browserDownloads,
@@ -636,8 +638,22 @@ export async function createCompositionServer(
   const todoStore = await TodoStore.open(appDataDir, {
     onUnreadable: (movedTo, reason) => logger.warn("todos.unreadable", { movedTo, reason }),
   });
+  // Device pairing: each device has a key of its own; the address a new device opens is known once the server listens.
+  const devices = await openDevicePairing({ appDataDir, logger });
   // Workbench's threads (one per piece of work), kept in the app's data folder.
   const workThreadStore = await WorkThreadStore.open(appDataDir);
+  // What the user wrote themselves, on their devices: one chat can quote it to another, and none can make it up.
+  const usersWords = new UsersWords({ appDataDir, seal: devices.seal, logger });
+  devices.seal.whenNew(() => {
+    for (const { id } of workThreadStore.list())
+      usersWords.asFound(id, workThreadStore.read(id)?.entries ?? []);
+  });
+  const deviceOf = (connectionId: string) => devices.connections.deviceOf(connectionId);
+  const quotes = await Quotes.open({
+    store: workThreadStore,
+    words: usersWords,
+    titleOf: (threadId) => chatTitle(threadId),
+  });
   const threadEtas = await ThreadEtas.open(workThreadStore);
   const sharedThreads = await SharedThreads.open(workThreadStore);
   const putAway = await PutAway.open(workThreadStore);
@@ -736,6 +752,10 @@ export async function createCompositionServer(
     admitChat: (folder, chat) =>
       fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
     isAgentsChat: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    said: {
+      sent: (threadId, text, connection) => usersWords.sent(threadId, text, deviceOf(connection)),
+      moved: (from, to) => void usersWords.moved(from, to),
+    },
     todos: {
       agentCall: async (chat, call, name) => {
         // Asked for by whatever runs behind an agent's wall, whether or not the chat has the tool.
@@ -764,6 +784,7 @@ export async function createCompositionServer(
             shared: sharedThreads,
             types: questionTypes,
             clocks: questionClocks,
+            quotes,
             agents: {
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),
@@ -864,6 +885,7 @@ export async function createCompositionServer(
     // Another omp holds a chat by its lease: the store refuses to delete such a chat, and lists it as held.
     leaseProbe,
     views: a0Runtime.views,
+    deleted: (id) => usersWords.forgotten(ThreadId.parse(id)),
   });
   // The questions chats asked with ask_async before Workbench, carried into threads once, in the background.
   void (async () => {
@@ -1059,8 +1081,6 @@ export async function createCompositionServer(
     openSessionFile: (threadId) => a0Runtime.sessionFileOf(threadId),
     logger,
   };
-  // Device pairing: each device has a key of its own; the address a new device opens is known once the server listens.
-  const devices = await openDevicePairing({ appDataDir, logger });
   const uiRoot = options.uiRoot ?? resolve(import.meta.dir, "../../..", "apps/ui/dist");
   const appUpdatesDir = join(appDataDir, "app-updates");
   const deviceVersions = new DeviceVersions({
@@ -1287,6 +1307,11 @@ export async function createCompositionServer(
     types: questionTypes,
     clocks: questionClocks,
     shared: sharedThreads,
+    quotes,
+    said: {
+      posted: (thread, entry, connection) => usersWords.posted(thread, entry, deviceOf(connection)),
+      holds: (thread, entry) => usersWords.holds(thread, entry),
+    },
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.

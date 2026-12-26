@@ -358,6 +358,30 @@ export const WorkThreadEntry = z.discriminatedUnion("type", [
 ]);
 export type WorkThreadEntry = z.infer<typeof WorkThreadEntry>;
 
+/**
+ * Words of the person's under what a chat posted, which the app looked up where the chat said they stand: an entry of a
+ * thread, or a message in a chat.
+ */
+export const WorkThreadQuote = z.strictObject({
+  thread: WorkThreadId.optional(),
+  entry: z.string().optional(),
+  chat: ThreadId.optional(),
+  /** The thread's or the chat's title; null when it has none, or is gone. */
+  title: z.string().nullable(),
+  at: z.number().nullable(),
+  /** The question it answered. */
+  question: z.string().optional(),
+  /** The entry with the person's later answer to the same question. */
+  later: z.string().optional(),
+  /** Null: they are not kept any more. */
+  words: z.string().nullable(),
+});
+export type WorkThreadQuote = z.infer<typeof WorkThreadQuote>;
+
+/** A thread's quotes, by the entry they stand under. */
+export const WorkThreadQuotes = z.record(z.string(), z.array(WorkThreadQuote));
+export type WorkThreadQuotes = z.infer<typeof WorkThreadQuotes>;
+
 /** A thread as the list shows it: folded from its entries. */
 export const WorkThreadSummary = z.strictObject({
   id: WorkThreadId,
@@ -749,6 +773,15 @@ export const WorkThreadsPort = definePort({
       args: z.strictObject({ ...ById, ask: z.string().min(1).max(64) }),
       result: WorkThreadSummary,
     },
+    /**
+     * The person's own words under what chats posted, in one thread or in a chat's open ones (those `readOpen` reads
+     * ahead): each thread that has any. Beside the threads and not in their entries, which an app from before reads too.
+     */
+    quotes: {
+      args: z.union([z.strictObject(ById), z.strictObject({ owner: ThreadId })]),
+      result: z.strictObject({ threads: z.record(WorkThreadId, WorkThreadQuotes) }),
+      capability: "host.quotes",
+    },
     setState: {
       args: z.strictObject({ ...ById, state: WorkThreadState }),
       result: WorkThreadSummary,
@@ -804,7 +837,8 @@ export const WorkThreadsPort = definePort({
      * A thread changed (null: the main chat did), from any device or chat. `summary` is the thread as it is now, so a
      * page updates its list without reading it again, and reads the thread only when entries were added (its count
      * moved: a `seen` adds none); absent for the main chat and from an older server. `entry`: the entry the change added,
-     * so a page that holds the thread appends it instead of reading the thread again.
+     * so a page that holds the thread appends it instead of reading the thread again; absent when quotes stand under it
+     * (`quotes`), which come with a read.
      */
     changed: {
       payload: z.strictObject({

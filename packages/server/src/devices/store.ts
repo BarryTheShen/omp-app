@@ -103,6 +103,13 @@ export class DeviceStore {
     return device === undefined ? undefined : shown(device);
   }
 
+  /** The user's devices with the hashes of their keys; a computer that only lends its browser is none of them. */
+  known(): { readonly id: string; readonly keyHash: string }[] {
+    return [...this.#devices.values()].flatMap(({ id, keyHash, kind }) =>
+      kind === "browser-relay" ? [] : [{ id, keyHash }],
+    );
+  }
+
   /** The devices, first paired first. */
   list(): PairedDevice[] {
     return [...this.#devices.values()]

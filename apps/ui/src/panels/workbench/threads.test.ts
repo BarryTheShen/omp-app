@@ -542,6 +542,48 @@ describe("a chat's open threads read ahead", () => {
     setThreadKeep(null);
   });
 
+  test("the person's words under what chats posted come with the threads, and with what is added under them later", async () => {
+    const said = (words: string) => [{ thread: "t0", entry: "e1", title: null, at: 1, words }];
+    const server = { entries: ["e1"], quotes: { e1: said("Yes.") } as Record<string, unknown> };
+    let changed: (payload: unknown) => void = () => undefined;
+    const client = {
+      ...freeLink,
+      hasCapability: (key: string) => key === "host.quotes",
+      port: () => ({
+        readOpen: () => Promise.resolve({ threads: [read("sent", server.entries)] }),
+        read: () => Promise.resolve(read("sent", server.entries)),
+        quotes: () => Promise.resolve({ threads: { sent: structuredClone(server.quotes) } }),
+      }),
+      subscribe: () =>
+        Promise.resolve({
+          onEvent: (listener: (payload: unknown) => void) => {
+            changed = listener;
+            return () => undefined;
+          },
+          unsubscribe: () => Promise.resolve(),
+        }),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    setThreadKeep({ load: async () => [], save: () => undefined });
+    await preloadOpenThreads(client, "chat-a" as never);
+    const kept = () => keptThreadRead(client, "sent" as never);
+    expect(kept()?.quotes).toEqual({ e1: said("Yes.") });
+
+    // The server leaves out an entry with words under it: the thread is read, and opens with both.
+    server.entries = ["e1", "e2"];
+    server.quotes = { e1: said("Yes."), e2: said("On Friday.") };
+    const summaryNow = summary({ id: "sent", owner: "chat-a" as never, entries: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    changed({ id: "sent", at: 2, summary: summaryNow });
+    await vi.waitFor(() => expect(freshThreadRead(client, "sent" as never)).toBe(true));
+    expect(kept()?.entries).toHaveLength(2);
+    expect(kept()?.quotes).toEqual(server.quotes);
+    // Another change leaves them where they are.
+    changed({ id: "sent", at: 3, summary: { ...summaryNow, entries: 3 }, entry: entry("e3") });
+    expect(kept()?.quotes).toEqual(server.quotes);
+    setThreadKeep(null);
+  });
+
   test("only the entries it does not hold come, in small pieces; a thread is whole before it is kept", async () => {
     const asked: Record<string, unknown>[] = [];
     const six = ["e1", "e2", "e3", "e4", "e5", "e6"];

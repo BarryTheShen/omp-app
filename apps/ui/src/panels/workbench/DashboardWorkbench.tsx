@@ -282,7 +282,9 @@ export function DashboardWorkbench({
             at={by?.entry}
             {...(onOpenChat === undefined ? {} : { openChat: onOpenChat })}
             onBack={() => setPicked(null)}
-            onOpenThread={(thread) => setPicked(thread)}
+            onOpenThread={(id, entry) =>
+              setPicked(id, entry === undefined ? null : { id, entry, at: Date.now() })
+            }
             listBeside
             glance={!shownPicked}
           />

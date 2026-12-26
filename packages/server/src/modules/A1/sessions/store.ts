@@ -812,6 +812,7 @@ export class SessionFileStore {
       throw appFailure("permission", "Unable to delete the omp session file", true, error);
     }
     this.#forget(real);
+    this.#options.deleted?.(file.id);
     let artifactsKept: string | undefined;
     if (artifacts !== undefined) {
       try {
@@ -899,6 +900,7 @@ export class SessionFileStore {
       throw appFailure("permission", "Unable to delete the omp session file", true, error);
     }
     if (real !== undefined) this.#forget(real);
+    this.#options.deleted?.(file.id);
     return { outcome: "removed" };
   }
 
