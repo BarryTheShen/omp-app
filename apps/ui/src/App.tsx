@@ -77,6 +77,7 @@ import { reloadPage, traceReloads } from "./pageReload";
 import { PairingScreen } from "./pairing/PairingScreen";
 import { takePairingCode, takeScan } from "./pairing/pairing-api";
 import { RequestPrompt } from "./pairing/RequestPrompt";
+import { WordsNotice } from "./pairing/WordsNotice";
 import { Palette } from "./palette/Palette";
 import { Shortcuts } from "./palette/Shortcuts";
 import { ChatDetails } from "./panels/ChatDetails";
@@ -849,6 +850,7 @@ function Shell({
               <DownloadsTray />
               <RequestPrompt client={client} />
               <SecretNotice client={client} />
+              <WordsNotice client={client} />
               <Sidebar
                 client={client}
                 folderMenu={<FolderMenu client={client} choice={choice} />}

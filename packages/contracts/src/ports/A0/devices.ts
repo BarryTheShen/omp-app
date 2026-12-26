@@ -246,6 +246,17 @@ export const ShownCodeState = z.discriminatedUnion("state", [
 ]);
 export type ShownCodeState = z.infer<typeof ShownCodeState>;
 
+/** Which devices' words count as the person's own: they bind a chat, and one chat can quote them to another. */
+export const DevicesVouched = z
+  .object({
+    /** What the server checks the person's words with; another one than a device remembers was put there since. */
+    mark: z.string().nullable(),
+    /** The ids of the devices that count. */
+    devices: z.array(z.string().min(1)),
+  })
+  .strict();
+export type DevicesVouched = z.infer<typeof DevicesVouched>;
+
 const ShownCodeArgs = z.object({ id: z.string().min(1) }).strict();
 
 const EmptyArgs = z.object({}).strict();
@@ -285,6 +296,9 @@ export const DevicesPort = definePort({
     },
     /** The screen closed: its code is over at once. */
     hideCode: { args: ShownCodeArgs, result: EmptyArgs },
+    vouched: { args: EmptyArgs, result: DevicesVouched, capability: "host.quotes" },
+    /** "It is mine", said on a device that counts: that one counts too. */
+    vouchFor: { args: DeviceIdArgs, result: DevicesVouched, capability: "host.quotes" },
   },
   events: {
     changed: { payload: DeviceList },

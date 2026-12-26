@@ -46,6 +46,7 @@ interface Request extends Scanner {
   readonly number: string;
   readonly expiresAt: number;
   state: "waiting" | "allowed" | "denied" | "twice" | "over";
+  allowedBy: string | null;
 }
 
 interface Shown {
@@ -128,12 +129,14 @@ export class ShownCodes {
     return { state: "asks", requestId, name, kind, number, machine };
   }
 
-  /** The answer of the screen that shows the code to the request it was told of. */
-  answer(id: string, requestId: string, allow: boolean): ShownCodeState {
+  /** The answer of the screen that shows the code, on the device `by`, to the request it was told of. */
+  answer(id: string, requestId: string, allow: boolean, by: string | null = null): ShownCodeState {
     this.#prune();
     const request = this.#shown.get(id)?.request;
-    if (request?.id === requestId && request.state === "waiting")
+    if (request?.id === requestId && request.state === "waiting") {
       request.state = allow ? "allowed" : "denied";
+      request.allowedBy = by;
+    }
     return this.state(id);
   }
 
@@ -168,6 +171,7 @@ export class ShownCodes {
         number,
         expiresAt: this.#now() + PAIRING_REQUEST_MS,
         state: "waiting",
+        allowedBy: null,
       };
       this.#requests.set(shown.request.secret, shown.request);
     }
@@ -197,8 +201,8 @@ export class ShownCodes {
       constantTimeEqual(toBase64Url(sha256(Buffer.from(bytes, "base64url"))), request.by);
     if (!holds || request.state === "over") return { status: "expired" };
     if (request.state !== "allowed") return { status: request.state };
-    const { name, kind, framing } = request;
-    return { status: "allowed", name, kind, framing };
+    const { name, kind, framing, allowedBy } = request;
+    return { status: "allowed", name, kind, framing, by: allowedBy };
   }
 
   #end(shown: Shown, why: "twice" | "over"): void {

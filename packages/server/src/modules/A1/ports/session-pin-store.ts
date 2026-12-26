@@ -1,4 +1,4 @@
-import { SessionPinChanged, SessionPinStore } from "@omp-app/contracts";
+import { type SessionPinChanged, SessionPinStore } from "@omp-app/contracts";
 import type { PortRegistration } from "../../../registry/ports";
 import type { A1PortContext } from "./context";
 import { assertNotAborted, createA1PortRegistration } from "./helper";
