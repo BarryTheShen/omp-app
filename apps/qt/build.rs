@@ -1,7 +1,20 @@
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
+use std::path::PathBuf;
+use std::process::Command;
+
+/// Where the installed Qt has its private headers of `module` (`QtQml/6.11.2`, and `QtQml` in it).
+fn private_headers(module: &str) -> [PathBuf; 2] {
+    let qmake = std::env::var("QMAKE").unwrap_or_else(|_| "qmake6".into());
+    let ask = |name: &str| {
+        let said = Command::new(&qmake).args(["-query", name]).output().expect("qmake runs");
+        String::from_utf8(said.stdout).expect("qmake writes text").trim().to_string()
+    };
+    let own = PathBuf::from(ask("QT_INSTALL_HEADERS")).join(module).join(ask("QT_VERSION"));
+    [own.clone(), own.join(module)]
+}
 
 fn main() {
-    CxxQtBuilder::new_qml_module(QmlModule::new("app.omp.desktop").qml_files([
+    let mut app = CxxQtBuilder::new_qml_module(QmlModule::new("app.omp.desktop").qml_files([
         QmlFile::from("qml/main.qml"),
         QmlFile::from("qml/ChatView.qml"),
         QmlFile::from("qml/AskCard.qml"),
@@ -430,7 +443,7 @@ fn main() {
     .qt_module("Multimedia")
     // The tests' eyes answer on a local socket (`cpp/robot.cpp`).
     .qt_module("Network")
-    .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
+    .include_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cpp"))
     .cpp_file("cpp/clipboard.cpp")
     .cpp_file("cpp/light_copy.cpp")
     .cpp_file("cpp/zone.cpp")
@@ -444,7 +457,12 @@ fn main() {
     .cpp_file("cpp/formulas.cpp")
     // What the person waits for, built in parts (`src/pace.rs`).
     .cpp_file("cpp/pace.cpp")
-    .build();
+    .cpp_file("cpp/rest.cpp");
+    // `cpp/rest.cpp` sets what Qt has no setting for.
+    for headers in ["QtCore", "QtQml"].into_iter().flat_map(private_headers) {
+        app = app.include_dir(headers);
+    }
+    app.build();
     // Qt Quick again after the generated code: the link is `--as-needed` and names Qt Quick before the archive whose
     // probes (`cpp/applog.cpp`) use it, so the linker dropped it as unused and the probes' calls had nothing to link to.
     println!("cargo:rustc-link-arg-bins=-lQt6Quick");

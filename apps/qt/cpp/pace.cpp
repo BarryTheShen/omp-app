@@ -1,6 +1,7 @@
 #include "pace.h"
 
 #include "applog.h"
+#include "rest.h"
 
 #include <QtCore/QAbstractEventDispatcher>
 #include <QtCore/QCoreApplication>
@@ -51,8 +52,9 @@ void keep_little()
 
 namespace {
 /**
- * Qt cleans its JavaScript up whole (`main.rs`) once enough was made, most often in the middle of building a chat: 25 to 80
- * ms on top of a part that has its 40. Done as soon as the building is over and the person rests, it seldom comes then.
+ * Qt cleans its JavaScript up whole (`main.rs`), and what it takes comes on top of whatever the app does then: 25 to 80 ms
+ * over a part of a chat that has its 40. It is done as soon as the building is over and the person rests, and has room for
+ * what is made until then (`make_room`).
  */
 QTimer *restOf(QQmlEngine *engine)
 {
@@ -65,6 +67,7 @@ QTimer *restOf(QQmlEngine *engine)
                 timer->start();
             else {
                 engine->collectGarbage();
+                make_room(engine);
 #if defined(__GLIBC__)
                 // The memory of what was taken down, which glibc keeps for itself otherwise: 4 ms, 27 at most.
                 malloc_trim(0);
@@ -80,8 +83,10 @@ QTimer *restOf(QQmlEngine *engine)
 void build_for(QObject *item, std::int32_t ms)
 {
     QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
-    if (engine)
+    if (engine) {
+        make_room(engine);
         restOf(engine)->start();
+    }
     if (QQmlIncubationController *controller = engine ? engine->incubationController() : nullptr)
         controller->incubateFor(ms);
 }

@@ -10,7 +10,8 @@ export DEBIAN_FRONTEND=noninteractive CARGO_HOME=/cargo CARGO_TARGET_DIR=/cargo/
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   ca-certificates build-essential pkg-config cargo rustc dpkg-dev \
-  qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+  qt6-base-dev qt6-declarative-dev qt6-base-private-dev qt6-declarative-private-dev \
+  qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
   qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript qml6-module-qt-labs-platform \
   qml6-module-qtquick-dialogs qml6-module-org-kde-syntaxhighlighting qml6-module-qtquick-pdf qml6-module-qtmultimedia qml6-module-qtquick-shapes \
   qt6-multimedia-dev qt6-webengine-dev qml6-module-qtwebengine \
