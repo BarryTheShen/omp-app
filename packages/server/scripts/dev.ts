@@ -33,6 +33,7 @@ import { askWithGh } from "../src/agents/issues";
 import { type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
 import { whyNoWall } from "../src/agents/wall/check";
+import { wallForGit } from "../src/agents/wall/git-reads";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
@@ -99,7 +100,7 @@ import { searchWorkspaceFiles } from "../src/modules/A1/file-search";
 import { FileWatchRegistry } from "../src/modules/A1/fs";
 import { type CommandSession, createOmpCommandGateway } from "../src/modules/A1/gateway";
 import { readWorkspaceState } from "../src/modules/A1/git";
-import { neverRunGitIn } from "../src/modules/A1/git/trust";
+import { neverRunGitIn, wallGitIn } from "../src/modules/A1/git/trust";
 import { createGithubRefs } from "../src/modules/A1/github-refs";
 import { readHostMetadata } from "../src/modules/A1/host";
 import { createMemoryStore } from "../src/modules/A1/memory";
@@ -536,6 +537,10 @@ export async function createCompositionServer(
     ? await whyNoWall()
     : "The app keeps an agent in only where chats run beside the server (OMP_APP_DETACHED_HOSTS=1), and here they are part of it.";
   if (noWall !== null) logger.info("agents.no_wall", { reason: noWall });
+  else {
+    const changed = () => agentStore.list().flatMap(({ can }) => can.writes);
+    wallGitIn((folder, gitEnv) => wallForGit(folder, changed(), homeDir, gitEnv));
+  }
   const processRegistry = new OmpProcessRegistry({
     ...(options.idleCloseMs === undefined ? {} : { idleCloseMs: options.idleCloseMs }),
     // A chat that never got a message has no session file yet (omp writes it after the first reply), and holds nothing

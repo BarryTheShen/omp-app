@@ -63,9 +63,8 @@ export interface BuiltWall {
   readonly meant: Meant;
 }
 
-/** Builds the wall: the agent's own folders and what the person named, in the places where the person has them. */
-export function wallArguments(wall: Wall): BuiltWall {
-  const { spec, run, sessions, env } = wall;
+/** What every wall begins with: the computer's programs and their settings, for reading, and nothing else of it. */
+function bareWall(): string[] {
   const args = [
     // Namespaces of its own: files, processes, network, users, the computer's name. It ends with the keeper.
     "--unshare-all",
@@ -75,6 +74,51 @@ export function wallArguments(wall: Wall): BuiltWall {
     "agent",
     "--clearenv",
   ];
+  const see = (path: string) => args.push("--ro-bind-try", path, path);
+  for (const folder of SYSTEM) if (existsSync(folder)) see(folder);
+  for (const folder of MERGED) {
+    if (!existsSync(folder)) continue;
+    if (lstatSync(folder).isSymbolicLink()) args.push("--symlink", readlinkSync(folder), folder);
+    else see(folder);
+  }
+  args.push("--proc", "/proc", "--dev", "/dev");
+  return args;
+}
+
+/** A wall for a program of the server's own over what an agent may have written: it reaches no network. */
+function quietWall(
+  env: Readonly<Record<string, string>>,
+  home: string,
+  inside: readonly string[],
+): readonly string[] {
+  const args = [...bareWall(), "--tmpfs", "/tmp"];
+  for (const each of programFolders(env.PATH ?? "", home)) args.push("--ro-bind-try", each, each);
+  args.push(...inside);
+  for (const [name, value] of Object.entries(env)) args.push("--setenv", name, value);
+  return args;
+}
+
+/** The program changes nothing: it sees `reads` for reading, and nothing else of the person's. */
+export function readingWallArguments({
+  reads,
+  env,
+  home,
+}: {
+  readonly reads: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly home: string;
+}): readonly string[] {
+  return quietWall(
+    env,
+    home,
+    reads.flatMap((each) => ["--ro-bind-try", each, each]),
+  );
+}
+
+/** Builds the wall: the agent's own folders and what the person named, in the places where the person has them. */
+export function wallArguments(wall: Wall): BuiltWall {
+  const { spec, run, sessions, env } = wall;
+  const args = bareWall();
   const see = (path: string) => args.push("--ro-bind-try", path, path);
   const changeable: Changeable[] = [];
   const meant = new Map<string, string>();
@@ -90,13 +134,6 @@ export function wallArguments(wall: Wall): BuiltWall {
   };
   const change = (from: string, to = from) => mount("--bind", from, to);
 
-  for (const folder of SYSTEM) if (existsSync(folder)) see(folder);
-  for (const folder of MERGED) {
-    if (!existsSync(folder)) continue;
-    if (lstatSync(folder).isSymbolicLink()) args.push("--symlink", readlinkSync(folder), folder);
-    else see(folder);
-  }
-  args.push("--proc", "/proc", "--dev", "/dev");
   // How many processors there are, for programs that ask (compilers, Node); nothing else of the machine.
   see("/sys/devices/system/cpu");
   // The temporary folder is where the server's is: omp names a folder's chats by whether it lies in there.
