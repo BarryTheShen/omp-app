@@ -8,7 +8,7 @@ import { inked } from "./v2-pdf-checks";
 /** Programs that stand in for LibreOffice and bubblewrap, which a test's computer need not have. */
 const STAND_INS = resolve(APP_ROOT, "packages/server/test/fixtures/office");
 
-/** Files the Files panel shows in a way of their own: Office files as pages. */
+/** Files the Files panel shows in a way of their own: Office files as pages, tables. */
 realTest.describe("new UI: previews in the Files panel", () => {
   realTest.setTimeout(240_000);
   realTest.use({
@@ -139,6 +139,47 @@ realTest.describe("new UI: previews in the Files panel", () => {
       const saved = page.waitForEvent("download");
       await why.getByRole("button", { name: "Download" }).click();
       expect((await saved).suggestedFilename()).toBe("broken.pptx");
+    },
+  );
+
+  realTest(
+    "a CSV file is a table that a press on a column sorts, with only the rows in view in the page; its source is kept as the choice",
+    async ({ realApp }) => {
+      const rows = Array.from({ length: 6_000 }, (_, at) => `"Row ${at}, here",${6_000 - at},x`);
+      await writeFile(join(realApp.folder, "rows.csv"), ["name,left,note", ...rows].join("\r\n"));
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      await row(page, "rows.csv").click();
+      const table = page.getByRole("region", { name: "rows.csv as a table" });
+      const line = (at: number) => table.locator(`tr[aria-rowindex="${at}"]`).getByRole("cell");
+      await expect(line(2).nth(0)).toHaveText("Row 0, here", { timeout: 30_000 });
+      await expect(viewer(page, "rows.csv")).toContainText("The first 5,000 of 6,000 rows.");
+      expect(await table.locator("tr").count()).toBeLessThan(80);
+
+      const left = table.getByRole("columnheader", { name: "left" });
+      await left.getByRole("button").click();
+      await expect(left).toHaveAttribute("aria-sort", "ascending");
+      await expect(line(2).nth(1)).toHaveText("1001");
+      // Far down, the header stays in view.
+      await table.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await expect(line(5_001).nth(1)).toHaveText("6000");
+      await expect(left).toBeInViewport();
+      await left.getByRole("button").click();
+      await expect(left).toHaveAttribute("aria-sort", "descending");
+      await expect(line(2).nth(1)).toHaveText("6000");
+      await left.getByRole("button").click();
+      await expect(left).toHaveAttribute("aria-sort", "none");
+
+      await viewer(page, "rows.csv").getByRole("button", { name: "Source" }).click();
+      await expect(page.locator(".cm-content")).toContainText('"Row 0, here",6000,x');
+      await page.reload();
+      await row(page, "rows.csv").click();
+      await expect(page.locator(".cm-content")).toContainText('"Row 0, here",6000,x', {
+        timeout: 30_000,
+      });
+      await viewer(page, "rows.csv").getByRole("button", { name: "Table" }).click();
+      await expect(line(2).nth(0)).toHaveText("Row 0, here");
+      expect(realApp.problems).toEqual([]);
     },
   );
 

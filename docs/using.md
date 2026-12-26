@@ -199,6 +199,8 @@ A PDF (up to 100 MB) is drawn by the app itself, page by page, in every window. 
 
 A Word, PowerPoint or Excel file (also the old `.doc`, `.ppt` and `.xls`, OpenDocument and RTF; up to 50 MB) opens as its pages: the app's computer makes a PDF of it with LibreOffice, and shows it as any PDF. The first time takes about a second ("Making pages of it…"), later it is there at once, until the file changes. A workbook is one page a sheet, as wide and long as the sheet is, shown one at a time in its own size, with the sheets' names in a row above; the middle button of the zoom makes a wide one fit. Where LibreOffice is not installed on the app's computer, or cannot read the file (a damaged one, or one with a password), the panel says so and offers **Download**. How to install it: [Configuration](configuration.md#environment-variables), `OMP_APP_OFFICE`.
 
+A CSV or TSV file opens as a table: its first row stays at the top, a press on a column sorts by it (smallest first, then largest first, then the file's own order), with numbers as numbers. It shows the first 5,000 rows and says how many there are. **Source** shows the text, and the app remembers that choice for the file.
+
 ### Ports
 
 The services running on the app's computer, and the pages you shared, which you can open on your paired devices. See [Other devices](devices.md#how-do-i-share-a-port-with-my-devices).
