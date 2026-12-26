@@ -22,7 +22,7 @@ import { watchHub } from "./watchHub";
  */
 export function OpenFile({
   client,
-  file: { folder, path },
+  file: { folder, path, readOnly = false },
   places,
 }: {
   readonly client: AppClient;
@@ -73,10 +73,11 @@ export function OpenFile({
         client={client}
         folder={folder}
         path={path}
+        readOnly={readOnly}
         change={change}
         onDirtyChange={setDirty}
         onClose={() => places.closeFile()}
-        pageShare={<PageShare client={client} folder={folder} path={path} />}
+        pageShare={readOnly ? undefined : <PageShare client={client} folder={folder} path={path} />}
       />
       <Dialog open={leaving !== null} onOpenChange={() => setLeaving(null)}>
         <DialogContent>

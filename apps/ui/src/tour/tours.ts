@@ -5397,11 +5397,49 @@ const WATCHES_TOUR: Tour = {
   ],
 };
 
+/** Office files, tables, notebooks and archives are shown in the Files panel (2026-12-27). */
+const FILE_PREVIEWS_TOUR: Tour = {
+  id: "file-previews",
+  title: "More files to look at",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: SIDE_PANEL_RAIL,
+      title: "Files",
+      text: "Click <b>Files</b> on this rail: the side panel opens on the chat folder's files.",
+      action: { kind: "appears", selector: FILES_PANEL },
+      notOnPhone: true,
+    },
+    {
+      target: FILES_PANEL,
+      title: "Click one to see it",
+      text: "Word, PowerPoint and Excel files show their pages, a workbook one sheet at a time (the app's computer needs LibreOffice for them). A CSV file is a table: click a column to sort by it. A notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there. <b>Download</b> gives the file itself.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: null,
+      title: "More files to look at",
+      text: "Under <b>Details</b> → <b>Files</b>, tap a file to see it: Word, PowerPoint and Excel files show their pages, a CSV file is a table, a notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there.",
+      action: next,
+      phoneOnly: true,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-27-file-previews",
+    when: "2026-12-26T19:03:00Z",
+    summary:
+      "In the browser and the desktop window, the Files panel shows more kinds of files: Word, PowerPoint and Excel files as pages, CSV files as tables you can sort, Jupyter notebooks with their results, and what is inside a ZIP or TAR.",
+    tours: [FILE_PREVIEWS_TOUR],
+  },
   {
     id: "2026-12-30-watches",
     when: "2026-12-26T19:02:00Z",

@@ -40,6 +40,8 @@ export type Place =
 export interface FileOver {
   readonly folder: FolderPath;
   readonly path: WorkspaceRelativePath;
+  /** A file of a message, as it was sent: no Edit, no Save. */
+  readonly readOnly?: boolean;
 }
 
 /** What the window shows: a place, and what lies over it. */
@@ -297,7 +299,15 @@ export function readStep(kept: unknown): Step | null {
   return {
     n: step.n as number,
     place,
-    ...(folder.success && path.success ? { file: { folder: folder.data, path: path.data } } : {}),
+    ...(folder.success && path.success
+      ? {
+          file: {
+            folder: folder.data,
+            path: path.data,
+            ...(file?.readOnly === true ? { readOnly: true } : {}),
+          },
+        }
+      : {}),
     ...(step.list === true ? { list: true } : {}),
   };
 }

@@ -1059,7 +1059,7 @@ realTest.describe("new UI on a phone", () => {
       await page.getByRole("button", { name: "Send" }).tap();
       const sent = page
         .getByRole("region", { name: "Transcript" })
-        .getByRole("button", { name: "Download report.pdf" });
+        .getByRole("button", { name: "Open report.pdf" });
       await expect(sent).toBeVisible({ timeout: 60_000 });
       await expect
         .poll(async () => (await sent.boundingBox())?.height ?? 0)

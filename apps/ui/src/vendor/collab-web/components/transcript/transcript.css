@@ -170,7 +170,7 @@
 	color: var(--fg-muted);
 }
 
-/* omp-app: a sent message's files (#2830), one chip each; a chip downloads its file. */
+/* omp-app: a sent message's files (#2830), one chip each; a chip opens its file. */
 .tr-files {
 	/* As wide as the message, not as its longest name: a long name ends in an ellipsis inside the bubble. */
 	align-self: stretch;

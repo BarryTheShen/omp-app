@@ -24,7 +24,6 @@ import {
   type ThreadId,
   type UsageBudgetsResult,
   type UsageSharesResult,
-  WorkspaceRelativePath,
   withHostContext,
 } from "@omp-app/contracts";
 import {
@@ -65,7 +64,6 @@ import { endedAgent } from "../agents/endedAgent";
 import { AgentHubState } from "../agents/hub-state";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../btw/btw";
 import { addTask } from "../dashboard/addTask";
-import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
 import { whenLinkQuiet, whenNoneWaits } from "../linkQuiet";
@@ -1466,12 +1464,6 @@ export class ChatController {
     );
     this.#localFolder = { threadId, folder };
     return folder;
-  }
-
-  /** Saves a file of the chat's folder (one a sent message names) to this device; its row shows how it goes. */
-  async downloadAttachment(name: string): Promise<void> {
-    const folder = await this.localFolder();
-    await downloads.start(this.client, folder, WorkspaceRelativePath.parse(name));
   }
 
   /**

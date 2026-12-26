@@ -31,6 +31,7 @@ import {
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { Composer, type ComposerHandle } from "./Composer";
 import type { ChatController } from "./controller";
+import { FileChips } from "./FileChips";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { userText } from "./MessageActions";
@@ -135,16 +136,7 @@ export function ChatPane({
     return {
       hasAgent: (id) => known.has(id),
       openAgent: (id) => controller.agentHub.open(id),
-      // A file a sent message names (#2830), from the chat's own folder to this device.
-      downloadAttachment: (name) =>
-        controller
-          .downloadAttachment(name)
-          .catch((failure: unknown) =>
-            controller.store.toast(
-              `Could not download ${name}: ${failure instanceof Error ? failure.message : String(failure)}`,
-              "error",
-            ),
-          ),
+      attachedFiles: (files) => <FileChips files={files} folder={() => controller.localFolder()} />,
       // An HTML file the chat wrote, as a page of its own on the paired devices (#2836).
       pageShare: (path) => {
         const relative = inFolder(controller.folder, path);

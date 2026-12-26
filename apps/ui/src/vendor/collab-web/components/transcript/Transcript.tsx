@@ -1,5 +1,5 @@
 import type { AssistantMessage, ImageContent, SessionEntry, TextContent, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import { AtSign, Check, ChevronRight, Eye, FileText, X } from "lucide-react";
+import { AtSign, Check, ChevronRight, Eye, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { silentAbort } from "../../lib/abort";
@@ -315,36 +315,6 @@ function SentContext({
 	);
 }
 
-/** omp-app: a sent message's files, one chip each; a chip downloads its file to this device where the host can. */
-export function AttachedFiles({
-	files,
-	download,
-}: {
-	files: readonly SentFile[];
-	download?: ((name: string) => void) | undefined;
-}): ReactNode {
-	return (
-		<ul className="tr-files" aria-label="Attached files">
-			{files.map(file => (
-				<li key={file.name}>
-					<button
-						type="button"
-						className="tr-file"
-						disabled={download === undefined}
-						aria-label={download === undefined ? file.name : `Download ${file.name}`}
-						title={download === undefined ? undefined : "Download"}
-						onClick={() => download?.(file.name)}
-					>
-						<FileText size={14} aria-hidden />
-						<span className="tr-file-name">{file.name}</span>
-						<span className="tr-file-size">{file.size}</span>
-					</button>
-				</li>
-			))}
-		</ul>
-	);
-}
-
 export function AssistantBody({
 	message,
 	results,
@@ -551,7 +521,7 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 							{hasText || files.length > 0 ? (
 								<>
 									<MsgContent content={text} />
-									{files.length > 0 && <AttachedFiles files={files} download={host?.downloadAttachment} />}
+									{files.length > 0 && host?.attachedFiles?.(files)}
 								</>
 							) : null}
 						</Row>

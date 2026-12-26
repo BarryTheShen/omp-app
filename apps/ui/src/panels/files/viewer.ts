@@ -1,4 +1,4 @@
-import { OFFICE_ENDINGS, SHEET_ENDINGS } from "@omp-app/contracts";
+import { ARCHIVE_ENDINGS, PAGES_ENDINGS, SHEET_ENDINGS } from "@omp-app/contracts";
 
 /**
  * Which viewer opens a file in the Files panel (#2782), from the media type the server names and the file's size. The
@@ -85,32 +85,60 @@ export function chooseViewer(mediaType: string, size: number): ViewerChoice {
 
 /** The web panel's own kinds, beside those it shares with the phone (which shows such files with iOS's viewers). */
 export interface PanelChoice extends Omit<ViewerChoice, "kind"> {
-  readonly kind: ViewerKind | "pages";
+  readonly kind: ViewerKind | "pages" | "archive" | "table" | "notebook";
 }
 
 /** The end of a file's name, in small letters: `docx`; "" for none. */
 const endingOf = (path: string): string => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
-const OFFICE: readonly string[] = OFFICE_ENDINGS;
+const PAGES: readonly string[] = PAGES_ENDINGS;
 const SHEETS: readonly string[] = SHEET_ENDINGS;
+const TABLES: readonly string[] = ["csv", "tsv"];
+/** Whether a table's fields are apart by tabs, not commas. */
+export const isTabbed = (path: string): boolean => endingOf(path) === "tsv";
 /** Whether it is a workbook, whose pages are its sheets. */
 export const isSheets = (path: string): boolean => SHEETS.includes(endingOf(path));
 
-/** Which viewer the web panel opens a file in; `pages`: its server makes pages of Office files. */
+/** Which viewer the web panel opens a file in; `can`: what its server does for it. */
 export function choosePanelViewer(
   path: string,
   { mediaType, size }: { readonly mediaType: string; readonly size: number },
-  can: { readonly pages: boolean },
+  can: { readonly pages: boolean; readonly archives: boolean },
 ): PanelChoice {
-  if (can.pages && OFFICE.includes(endingOf(path)))
-    return { kind: "pages", editable: false, partial: false, sniff: false };
-  return chooseViewer(mediaType, size);
+  if (can.pages && PAGES.includes(endingOf(path))) return { ...OTHER, kind: "pages" };
+  if (can.archives && ARCHIVE_ENDINGS.some((ending) => path.toLowerCase().endsWith(`.${ending}`)))
+    return { ...OTHER, kind: "archive" };
+  const choice = chooseViewer(mediaType, size);
+  if (choice.kind === "text" && TABLES.includes(endingOf(path)))
+    return { ...choice, kind: "table" };
+  // A part of a notebook cannot be read: one longer than can be edited is read whole too.
+  if (choice.kind === "text" && endingOf(path) === "ipynb")
+    return { ...choice, kind: "notebook", partial: false };
+  return choice;
 }
 
 /** Text from bytes when they are valid UTF-8; null when they are not (a binary file). `partial`: a letter may be cut. */
-export function decodeText(bytes: Uint8Array, partial = false): string | null {
+export function decodeText(bytes: Uint8Array, partial = false, encoding = "utf-8"): string | null {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: partial });
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes, { stream: partial });
   } catch {
     return null;
   }
+}
+
+/**
+ * A CSV's or TSV's text. Excel does not always write one in UTF-8: it is read as UTF-16 when it begins with that one's
+ * mark, and as GB18030 (a Chinese Windows's) when all of it is valid there. `foreign` names the encoding then.
+ */
+export function decodeTable(
+  bytes: Uint8Array,
+  partial = false,
+): { readonly text: string | null; readonly foreign: "UTF-16" | "GB18030" | null } {
+  const [first, second] = bytes;
+  if (first === 0xff && second === 0xfe)
+    return { text: decodeText(bytes, partial, "utf-16le"), foreign: "UTF-16" };
+  if (first === 0xfe && second === 0xff)
+    return { text: decodeText(bytes, partial, "utf-16be"), foreign: "UTF-16" };
+  const text = decodeText(bytes, partial);
+  if (text !== null) return { text, foreign: null };
+  return { text: decodeText(bytes, partial, "gb18030"), foreign: "GB18030" };
 }

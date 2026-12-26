@@ -1,5 +1,4 @@
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -11,23 +10,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { FileOver } from "../../place/places";
 import { FileViewer } from "./FileViewer";
 import { baseName } from "./names";
 
 /**
  * A file of the folder over the whole screen (#17), as a phone's Files panel shows one: a reply's link to a file opens
- * it here on a phone, read over the app's own connection. Closing with unsaved edits asks first.
+ * it here on a phone, as a press on a message's file does, read over the app's own connection. Closing with unsaved edits asks first.
  */
 export function FileDialog({
   client,
   folder,
   path,
+  readOnly,
   back,
   onClose,
-}: {
+}: FileOver & {
   readonly client: AppClient;
-  readonly folder: FolderPath;
-  readonly path: WorkspaceRelativePath;
   /** Where the back button returns to. */
   readonly back: string;
   readonly onClose: () => void;
@@ -60,6 +59,7 @@ export function FileDialog({
             client={client}
             folder={folder}
             path={path}
+            readOnly={readOnly}
             change={null}
             onDirtyChange={setDirty}
             onClose={close}

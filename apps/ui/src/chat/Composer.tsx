@@ -655,7 +655,12 @@ export const Composer = memo(function Composer({
           !phone && <WorkingRowSpace />
         )}
         {roleTrack !== null && <RoleTrack track={roleTrack} onDone={onRoleTrackDone} />}
-        <QueuedMessages queue={queue} going={going} onTakeBack={takeBack} />
+        <QueuedMessages
+          queue={queue}
+          going={going}
+          folder={() => controller.localFolder()}
+          onTakeBack={takeBack}
+        />
         {hasPills && !phone && (
           <div className="flex min-w-0 items-center gap-1.5 px-1 pb-2">
             <TodoPill phases={todos} />

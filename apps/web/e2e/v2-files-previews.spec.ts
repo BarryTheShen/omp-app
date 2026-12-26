@@ -1,6 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
+import { zipOf } from "../../../packages/server/test/fixtures/zip";
 import { openFiles, row } from "./files-panel";
 import { APP_ROOT, expect, realTest } from "./real-omp";
 import { inked } from "./v2-pdf-checks";
@@ -8,7 +11,11 @@ import { inked } from "./v2-pdf-checks";
 /** Programs that stand in for LibreOffice and bubblewrap, which a test's computer need not have. */
 const STAND_INS = resolve(APP_ROOT, "packages/server/test/fixtures/office");
 
-/** Files the Files panel shows in a way of their own: Office files as pages. */
+/** A PNG of one pixel. */
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** Files the Files panel shows in a way of their own: Office files as pages, tables, notebooks, and what is inside archives. */
 realTest.describe("new UI: previews in the Files panel", () => {
   realTest.setTimeout(240_000);
   realTest.use({
@@ -65,7 +72,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
   );
 
   realTest(
-    "a workbook shows its sheets by name: a press goes to one, and the one in view is marked",
+    "a workbook shows one sheet at a time in its own size, by the names in the row above",
     async ({ realApp }) => {
       await writeFile(join(realApp.folder, "table.xlsx"), "sheets");
       const page = await realApp.open({ path: "/" });
@@ -77,16 +84,26 @@ realTest.describe("new UI: previews in the Files panel", () => {
       });
       const chosen = sheets.getByRole("tab", { selected: true });
       await expect(chosen).toHaveText("Summary");
+      const sheet = (number: number) => page.getByRole("img", { name: `Page ${number} of 3` });
+      const widthOf = async (number: number) => (await sheet(number).boundingBox())?.width ?? 0;
+      await expect(sheet(1)).toBeVisible();
+      await expect(sheet(2)).toHaveCount(0);
       await sheets.getByRole("tab", { name: "Numbers" }).click();
-      const last = page.getByRole("img", { name: "Page 3 of 3" });
-      await expect(last).toBeInViewport({ ratio: 0.5 });
-      await expect.poll(() => inked(last)).toBe(true);
       await expect(chosen).toHaveText("Numbers");
+      await expect.poll(() => inked(sheet(3))).toBe(true);
+      await expect(sheet(1)).toHaveCount(0);
+
+      // 400 points are 533 pixels: more than the panel has, so it scrolls sideways until it is made to fit.
+      expect(Math.round(await widthOf(3))).toBe(533);
+      await page.getByRole("button", { name: "Fit to width (now 100%)" }).click();
+      const panel = (await viewer(page, "table.xlsx").boundingBox())?.width ?? 0;
+      await expect.poll(() => widthOf(3)).toBeLessThan(panel);
+      expect(await widthOf(3)).toBeGreaterThan(panel - 40);
 
       // The long sheet is drawn in pieces, each as it comes into view: its square is at its foot.
       await sheets.getByRole("tab", { name: "数据" }).click();
-      await expect(chosen).toHaveText("数据");
-      const long = page.getByRole("img", { name: "Page 2 of 3" });
+      const long = sheet(2);
+      await expect(long).toBeVisible();
       await long.evaluate((slot) => slot.scrollIntoView({ block: "end" }));
       await expect(long.locator("canvas").last()).toBeInViewport();
       await expect
@@ -99,12 +116,6 @@ realTest.describe("new UI: previews in the Files panel", () => {
           ),
         )
         .toBe(true);
-      await long.evaluate((slot) => {
-        let at = slot.parentElement;
-        while (at !== null && getComputedStyle(at).overflowY !== "auto") at = at.parentElement;
-        at?.scrollTo({ top: 0 });
-      });
-      await expect(chosen).toHaveText("Summary");
     },
   );
 
@@ -112,7 +123,17 @@ realTest.describe("new UI: previews in the Files panel", () => {
     "says in words why a file has no pages, with Download beside it, and does not try again by itself",
     async ({ realApp }) => {
       await writeFile(join(realApp.folder, "broken.pptx"), "broken");
-      const page = await realApp.open({ path: "/" });
+      let asked = 0;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (target) => {
+          target.on("websocket", (socket) =>
+            socket.on("framesent", ({ payload }) => {
+              if (String(payload).includes('"method":"pages"')) asked += 1;
+            }),
+          );
+        },
+      });
       await openFiles(page);
       await row(page, "broken.pptx").click();
       const why = viewer(page, "broken.pptx").getByRole("alert");
@@ -121,10 +142,190 @@ realTest.describe("new UI: previews in the Files panel", () => {
         { timeout: 30_000 },
       );
       await page.waitForTimeout(2_000);
-      expect(realApp.log().match(/workspace_files\.pages"/g)).toHaveLength(1);
+      expect(asked).toBe(1);
       const saved = page.waitForEvent("download");
       await why.getByRole("button", { name: "Download" }).click();
       expect((await saved).suggestedFilename()).toBe("broken.pptx");
+    },
+  );
+
+  realTest(
+    "a CSV file is a table that a press on a column sorts, with only the rows in view in the page; its source is kept as the choice",
+    async ({ realApp }) => {
+      const rows = Array.from({ length: 6_000 }, (_, at) => `"Row ${at}, here",${6_000 - at},x`);
+      await writeFile(join(realApp.folder, "rows.csv"), ["name,left,note", ...rows].join("\r\n"));
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      await row(page, "rows.csv").click();
+      const table = page.getByRole("region", { name: "rows.csv as a table" });
+      const line = (at: number) => table.locator(`tr[aria-rowindex="${at}"]`).getByRole("cell");
+      await expect(line(2).nth(0)).toHaveText("Row 0, here", { timeout: 30_000 });
+      await expect(viewer(page, "rows.csv")).toContainText("The first 5,000 of 6,000 rows.");
+      expect(await table.locator("tr").count()).toBeLessThan(80);
+
+      const left = table.getByRole("columnheader", { name: "left" });
+      await left.getByRole("button").click();
+      await expect(left).toHaveAttribute("aria-sort", "ascending");
+      await expect(line(2).nth(1)).toHaveText("1001");
+      // Far down, the header stays in view.
+      await table.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await expect(line(5_001).nth(1)).toHaveText("6000");
+      await expect(left).toBeInViewport();
+      await left.getByRole("button").click();
+      await expect(left).toHaveAttribute("aria-sort", "descending");
+      await expect(line(2).nth(1)).toHaveText("6000");
+      await left.getByRole("button").click();
+      await expect(left).toHaveAttribute("aria-sort", "none");
+
+      await viewer(page, "rows.csv").getByRole("button", { name: "Source" }).click();
+      await expect(page.locator(".cm-content")).toContainText('"Row 0, here",6000,x');
+      await page.reload();
+      await row(page, "rows.csv").click();
+      await expect(page.locator(".cm-content")).toContainText('"Row 0, here",6000,x', {
+        timeout: 30_000,
+      });
+      await viewer(page, "rows.csv").getByRole("button", { name: "Table" }).click();
+      await expect(line(2).nth(0)).toHaveText("Row 0, here");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a table from a Chinese Windows, or in UTF-16, reads right, and is shown only; one in neither is a plain file",
+    async ({ realApp }) => {
+      const cities = [
+        ...[0xb3, 0xc7, 0xca, 0xd0, 0x2c, 0x6e, 0x0a], // 城市,n
+        ...[0xc9, 0xcf, 0xba, 0xa3, 0x2c, 0x35, 0x0a], // 上海,5
+      ];
+      await writeFile(join(realApp.folder, "cities.csv"), Buffer.from(cities));
+      await writeFile(join(realApp.folder, "wide.tsv"), "\ufeffname\tleft\nПример\t7\n", "utf16le");
+      await writeFile(join(realApp.folder, "west.csv"), "caf\u00e9,3\n", "latin1");
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      for (const [name, encoding, first, source] of [
+        ["cities.csv", "GB18030", "上海", "上海,5"],
+        ["wide.tsv", "UTF-16", "Пример", "Пример"],
+      ] as const) {
+        await row(page, name).click();
+        const shown = viewer(page, name);
+        await expect(shown.getByRole("cell", { name: first, exact: true })).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(shown.getByRole("status")).toContainText(`This file is in ${encoding}`);
+        await shown.getByRole("button", { name: "Source" }).click();
+        await expect(shown.locator(".cm-content")).toContainText(source);
+        await expect(shown.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
+        await expect(shown.getByRole("button", { name: "Edit" })).toHaveCount(0);
+      }
+      const saved = page.waitForEvent("download");
+      await viewer(page, "wide.tsv").getByRole("button", { name: "Download" }).click();
+      expect(await readFile(await (await saved).path(), "utf16le")).toContain("Пример\t7");
+      await row(page, "west.csv").click();
+      await expect(viewer(page, "west.csv")).toContainText("7 B");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a notebook shows its cells with what they gave under them, and runs nothing",
+    async ({ realApp }) => {
+      let reached = 0;
+      const outside = createServer((_, answer) => {
+        reached += 1;
+        answer.end();
+      });
+      await new Promise<void>((up) => outside.listen(0, "127.0.0.1", up));
+      const address = `http://127.0.0.1:${(outside.address() as AddressInfo).port}`;
+      const ran = `fetch("${address}/ran"); document.body.append("it ran")`;
+      const cells = [
+        { cell_type: "markdown", source: ["# Weather\n", "The *data*."] },
+        {
+          cell_type: "code",
+          execution_count: 7,
+          source: "print(2)",
+          outputs: [
+            { output_type: "stream", name: "stdout", text: ["two\n"] },
+            {
+              output_type: "execute_result",
+              data: {
+                "text/html": `<table><tr><td>cell of a table</td></tr></table><img src="${address}/a.png" onerror='${ran}'><script>${ran}</script>`,
+              },
+            },
+            { output_type: "display_data", data: { "image/png": PIXEL } },
+            { output_type: "error", traceback: ["\u001b[31mValueError\u001b[0m: no"] },
+          ],
+        },
+      ];
+      await writeFile(
+        join(realApp.folder, "weather.ipynb"),
+        JSON.stringify({ nbformat: 4, metadata: { language_info: { name: "python" } }, cells }),
+      );
+      await writeFile(join(realApp.folder, "broken.ipynb"), "{");
+      // The browser says of each picture and program that it held back.
+      realApp.allowProblem(/Content Security Policy/);
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      await row(page, "weather.ipynb").click();
+      const notebook = page.getByRole("region", { name: "weather.ipynb as a notebook" });
+      await expect(notebook.getByRole("heading", { name: "Weather" })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(notebook).toContainText("[7]");
+      await expect(notebook.locator("code .hljs-built_in")).toHaveText("print");
+      await expect(notebook.getByText("two", { exact: true })).toBeVisible();
+      const frame = notebook.frameLocator("iframe[title='Output']");
+      await expect(frame.getByRole("cell", { name: "cell of a table" })).toBeVisible();
+      await expect(notebook.getByRole("img", { name: "Output" })).toHaveJSProperty(
+        "naturalWidth",
+        1,
+      );
+      await expect(notebook.getByText("ValueError: no")).toBeVisible();
+      await page.waitForTimeout(1_000);
+      await expect(frame.locator("body")).not.toContainText("it ran");
+      expect(reached).toBe(0);
+      outside.close();
+
+      await viewer(page, "weather.ipynb").getByRole("button", { name: "Source" }).click();
+      await expect(page.locator(".cm-content")).toContainText('"nbformat":4');
+      await row(page, "broken.ipynb").click();
+      await expect(viewer(page, "broken.ipynb").getByRole("alert")).toContainText(
+        "This is not a notebook the app can read.",
+      );
+    },
+  );
+
+  realTest(
+    "an archive lists what is inside, its folders closed; a damaged one says so",
+    async ({ realApp }) => {
+      const files = Array.from({ length: 2_000 }, (_, at) => [`app/many/f${at}.txt`, "x"] as const);
+      await writeFile(
+        join(realApp.folder, "app.zip"),
+        zipOf([["app/read me.md", "hello"], ["app/../../out.txt", "x"], ...files]),
+      );
+      await writeFile(join(realApp.folder, "cut.tar.gz"), "no archive");
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      await row(page, "app.zip").click();
+      const inside = page.getByRole("list", { name: "Inside app.zip" });
+      // The one folder that holds everything is open.
+      await expect(inside.getByRole("listitem")).toHaveText(
+        [/^app/, /^\.\./, /^many2\.0 KB/, /^read me\.md5 B/],
+        {
+          timeout: 30_000,
+        },
+      );
+      await expect(viewer(page, "app.zip")).toContainText("2,002 files, 2.0 KB unpacked.");
+      await inside.getByRole("button", { name: "many" }).click();
+      await expect(inside.getByText("f0.txt")).toBeVisible();
+      expect(await inside.getByRole("listitem").count()).toBeLessThan(80);
+      await inside.getByRole("button", { name: "many" }).click();
+      await expect(inside.getByText("f0.txt")).toHaveCount(0);
+
+      await row(page, "cut.tar.gz").click();
+      await expect(viewer(page, "cut.tar.gz").getByRole("alert")).toContainText(
+        "What is inside cannot be listed: this archive is damaged, or a part of it is missing.",
+      );
+      expect(realApp.problems).toEqual([]);
     },
   );
 
@@ -138,7 +339,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await row(page, "letter.odt").click();
       const why = viewer(page, "letter.odt").getByRole("alert");
       await expect(why).toContainText(
-        "Word, PowerPoint and Excel files are shown with LibreOffice, which is not installed on the app's computer.",
+        "Files of this kind are shown with LibreOffice, which is not installed on the app's computer.",
       );
       await expect(why.getByRole("button", { name: "Download" })).toBeVisible();
     });

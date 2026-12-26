@@ -2,7 +2,6 @@ import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
   type FileHash,
-  type FolderPath,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
@@ -20,24 +19,31 @@ import {
 } from "@/components/ui/dialog";
 import { Boundary } from "../../Boundary";
 import { downloads } from "../../downloads/store";
+import { lastSeenOf } from "../../lastSeen";
 import { LinkPlace } from "../../links/LinkEngine";
 import { pictureFile } from "../../links/textPictures";
 import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
+import type { FileOver } from "../../place/places";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import { ArchiveView } from "./ArchiveView";
 import { HtmlPreview } from "./HtmlPreview";
+import { NotebookView } from "./NotebookView";
 import { NotShown } from "./NotShown";
 import { baseName } from "./names";
 import { bytesOf, openedFiles } from "./openedFiles";
 import { PagesView, PdfView } from "./PagesView";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
+import { TableView } from "./TableView";
 import { readFileBytes, readFileRange, sizeText, toBase64 } from "./transfer";
 import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
 import {
   choosePanelViewer,
+  decodeTable,
   decodeText,
   isSheets,
+  isTabbed,
   type PanelChoice,
   TEXT_EDIT_BYTES,
 } from "./viewer";
@@ -54,6 +60,19 @@ const CodeEditor = codeEditor.Component;
 const { Component: MergeCompare } = loadable("merge", () =>
   import("./MergeCompare").then((module) => module.default),
 );
+
+/** Whether a table was last shown as its source, for each of the files shown last. */
+const keptAsSource = lastSeenOf<boolean>("files.table-source", 50, (stored) =>
+  typeof stored === "boolean" ? stored : undefined,
+);
+
+/** The kinds of text with another view beside their source, by that view's name. */
+const OTHER_VIEWS: Partial<Record<PanelChoice["kind"], string>> = {
+  markdown: "Rendered",
+  html: "Rendered",
+  table: "Table",
+  notebook: "Notebook",
+};
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
 export interface DiskChange {
@@ -75,10 +94,8 @@ type Shown =
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export interface FileViewerProps {
+export interface FileViewerProps extends FileOver {
   readonly client: AppClient;
-  readonly folder: FolderPath;
-  readonly path: WorkspaceRelativePath;
   readonly change: DiskChange | null;
   readonly onClose: () => void;
   /** Shows it over the chat's room instead, for wide reading and editing. */
@@ -100,6 +117,7 @@ export function FileViewer({
   client,
   folder,
   path,
+  readOnly = false,
   change,
   onClose,
   onOpenWide,
@@ -110,6 +128,7 @@ export function FileViewer({
   const name = baseName(path);
   const keptKey = unsavedKey(folder, path);
   const files = useMemo(() => client.port(WorkspaceFilesPort), [client]);
+  const asSource = useMemo(() => keptAsSource(keptKey), [keptKey]);
   const [shown, setShown] = useState<Shown>({ state: "loading" });
   useWaitProbe(client, "files: a file", shown.state === "loading", "files");
   /** The text in the editor, and the text and hash on disk it was opened from or last saved as. */
@@ -144,11 +163,13 @@ export function FileViewer({
       const show = async (stat: WorkspaceStatResult, whole: Uint8Array | null): Promise<void> => {
         let choice = choosePanelViewer(path, stat, {
           pages: client.hasCapability("host.file-pages"),
+          archives: client.hasCapability("host.file-archives"),
         });
+        if (readOnly) choice = { ...choice, editable: false };
         // A longer PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing
         // until every byte had come over the link.
         const byParts = choice.kind === "pdf" && whole === null;
-        if (choice.kind === "other" || choice.kind === "pages" || byParts) {
+        if (["other", "pages", "archive"].includes(choice.kind) || byParts) {
           setShown({ state: "ready", stat, choice, bytes: new Uint8Array(), complete: false });
           return;
         }
@@ -162,11 +183,18 @@ export function FileViewer({
                 choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
               );
         const complete = read.bytes.length >= read.size;
-        if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
-          const text = decodeText(read.bytes, !complete);
+        if (["text", "markdown", "html", "table", "notebook"].includes(choice.kind)) {
+          const { text, foreign } =
+            choice.kind === "table"
+              ? decodeTable(read.bytes, !complete)
+              : { text: decodeText(read.bytes, !complete), foreign: null };
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
           } else {
+            if (foreign !== null) {
+              choice = { ...choice, editable: false };
+              setStatus(`This file is in ${foreign}, not UTF-8: it is shown, but not edited here.`);
+            }
             const kept = await keptEdits(keptKey);
             const restore = kept !== undefined && kept.text !== text && choice.editable && complete;
             // Saved from elsewhere: as unsaved edits they would come back once the file changes.
@@ -212,11 +240,15 @@ export function FileViewer({
         }
         setShown({
           state: "failed",
-          message: missing ? `${path} is not in ${folder}.` : errorText(error),
+          message: !missing
+            ? errorText(error)
+            : readOnly
+              ? `${name} is not in the chat's folder any more.`
+              : `${path} is not in ${folder}.`,
         });
       }
     },
-    [client, files, folder, path, keptKey],
+    [client, files, folder, path, name, readOnly, keptKey],
   );
 
   useEffect(() => {
@@ -224,8 +256,9 @@ export function FileViewer({
     setEditing(false);
     setBanner(null);
     setStatus(null);
+    setRendered(asSource.get() !== true);
     void load(false, true);
-  }, [load]);
+  }, [load, asSource]);
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
@@ -409,7 +442,8 @@ export function FileViewer({
 
   const ready = shown.state === "ready" ? shown : null;
   const kind = ready?.choice.kind;
-  const textual = kind === "text" || kind === "markdown" || kind === "html";
+  const otherView = kind && OTHER_VIEWS[kind];
+  const textual = kind === "text" || otherView !== undefined;
   const editable = ready?.choice.editable === true && ready.complete;
   const showsSource = kind === "text" || (textual && !rendered);
 
@@ -423,9 +457,16 @@ export function FileViewer({
         </span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {kind === "html" && pageShare}
-          {(kind === "markdown" || kind === "html") && (
-            <Button variant="ghost" size="sm" onClick={() => setRendered((value) => !value)}>
-              {rendered ? "Source" : "Rendered"}
+          {otherView !== undefined && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (kind === "table") asSource.set(rendered);
+                setRendered(!rendered);
+              }}
+            >
+              {rendered ? "Source" : otherView}
             </Button>
           )}
           {showsSource && (
@@ -504,7 +545,7 @@ export function FileViewer({
       )}
       {banner === "deleted" && (
         <div role="alert" className="shrink-0 bg-warn/10 px-2 py-1 text-xs text-t1">
-          Deleted on disk. Saving puts it back.
+          {editable ? "Deleted on disk. Saving puts it back." : "Deleted on disk."}
         </div>
       )}
       {banner === "restored" && (
@@ -552,16 +593,27 @@ export function FileViewer({
             </Suspense>
           </Boundary>
         )}
-        {ready !== null && kind === "markdown" && rendered && (
-          <section className="tr-root px-3 py-2" aria-label="Rendered">
-            {/* Its links start in its own folder, as on GitHub, and open within the folder it belongs to. */}
-            <LinkPlace folder={folder} from={path.split("/").slice(0, -1).join("/")}>
-              <Markdown text={mine} />
-            </LinkPlace>
-          </section>
+        {ready !== null && (kind === "markdown" || kind === "notebook") && rendered && (
+          // Its links start in its own folder, as on GitHub, and open within the folder it belongs to.
+          <LinkPlace
+            folder={folder}
+            from={path.split("/").slice(0, -1).join("/")}
+            readOnly={readOnly}
+          >
+            {kind === "notebook" ? (
+              <NotebookView text={mine} name={name} />
+            ) : (
+              <section className="tr-root px-3 py-2" aria-label="Rendered">
+                <Markdown text={mine} />
+              </section>
+            )}
+          </LinkPlace>
         )}
         {ready !== null && kind === "html" && rendered && (
           <HtmlPreview html={mine} title={`${name}, rendered`} />
+        )}
+        {ready !== null && kind === "table" && rendered && (
+          <TableView text={mine} tabs={isTabbed(path)} complete={ready.complete} name={name} />
         )}
         {ready !== null && kind === "image" && url !== null && (
           <div className="grid h-full place-items-center p-2">
@@ -606,6 +658,16 @@ export function FileViewer({
             onDownload={() => void download()}
           />
         )}
+        {ready !== null && kind === "archive" && (
+          <ArchiveView
+            key={ready.stat.hash ?? ready.stat.modifiedMs}
+            client={client}
+            folder={folder}
+            path={path}
+            name={name}
+            onDownload={() => void download()}
+          />
+        )}
         {ready !== null && kind === "audio" && url !== null && (
           // biome-ignore lint/a11y/useMediaCaption: a file from the folder; it has no captions to give
           <audio controls src={url} className="m-3 w-[calc(100%-1.5rem)]" />
@@ -624,17 +686,17 @@ export function FileViewer({
             <dd className="text-t1">{new Date(ready.stat.modifiedMs).toLocaleString()}</dd>
           </dl>
         )}
-        {ready !== null && !ready.complete && kind === "text" && (
-          <div className="sticky bottom-0 flex items-center gap-2 border-t border-l2 bg-panel px-2 py-1 text-xs text-t3">
-            <span className="flex-1">
-              Showing the first 2 MB of {sizeText(ready.stat.size)}, read-only.
-            </span>
-            <Button variant="ghost" size="sm" onClick={() => void load(true)}>
-              Load all
-            </Button>
-          </div>
-        )}
       </div>
+      {ready !== null && !ready.complete && (kind === "text" || kind === "table") && (
+        <div className="flex shrink-0 items-center gap-2 border-t border-l2 bg-panel px-2 py-1 text-xs text-t3">
+          <span className="flex-1">
+            Showing the first 2 MB of {sizeText(ready.stat.size)}, read-only.
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => void load(true)}>
+            Load all
+          </Button>
+        </div>
+      )}
       <Dialog open={conflict !== null} onOpenChange={(open) => !open && setConflict(null)}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
