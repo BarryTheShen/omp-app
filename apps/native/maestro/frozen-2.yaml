@@ -1,0 +1,7 @@
+# Back in the chat, which is over by now: its last words are there.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: ".*worked through 200 steps.*"
+    timeout: 30000
+- takeScreenshot: frozen-back
