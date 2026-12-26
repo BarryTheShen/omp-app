@@ -1124,7 +1124,7 @@ export const ChatScreen = memo(function ChatScreen({
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     placeThumb(nativeEvent);
-    swing.moved(nativeEvent, dragging.current);
+    swing.moved(nativeEvent);
     metrics.current = {
       offset: contentOffset.y,
       content: contentSize.height,
