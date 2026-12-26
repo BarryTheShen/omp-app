@@ -27,6 +27,8 @@ function inPage<A extends unknown[], R>(
 /** The test page's own address, and omp app's origins as the panel passes them (another site). */
 const SHOP = "https://shop.example";
 const APP = ["https://omp.example.com"];
+/** The sites open to the chat (`Sites`): the test page's own. */
+const OPEN = ["shop.example"];
 
 /**
  * A YouTube watch page as far as its transcript goes, in the elements YouTube draws now: Show transcript opens a panel
@@ -116,22 +118,22 @@ test.describe("the Zen extension's page functions", () => {
   test("click: by its words (a hidden one never), by a selector; what it cannot find, it says", async ({
     page,
   }) => {
-    expect(await inPage(page, clickTarget, APP, null, "add to cart")).toEqual({
+    expect(await inPage(page, clickTarget, APP, null, "add to cart", OPEN)).toEqual({
       done: "Clicked button “Add to cart”.",
     });
     expect(await page.evaluate(() => (window as unknown as { bought?: number }).bought)).toBe(1);
     expect(
       await page.evaluate(() => (window as unknown as { hiddenClicked?: boolean }).hiddenClicked),
     ).toBeUndefined();
-    await inPage(page, clickTarget, APP, "#buy", null);
+    await inPage(page, clickTarget, APP, "#buy", null, OPEN);
     expect(await page.evaluate(() => (window as unknown as { bought?: number }).bought)).toBe(2);
-    expect(await inPage(page, clickTarget, APP, "#nothing", null)).toEqual({
+    expect(await inPage(page, clickTarget, APP, "#nothing", null, OPEN)).toEqual({
       error: 'Nothing on the page matches "#nothing".',
     });
-    expect(await inPage(page, clickTarget, APP, "[[", null)).toEqual({
+    expect(await inPage(page, clickTarget, APP, "[[", null, OPEN)).toEqual({
       error: '"[[" is not a CSS selector.',
     });
-    expect(await inPage(page, clickTarget, APP, null, "Checkout")).toEqual({
+    expect(await inPage(page, clickTarget, APP, null, "Checkout", OPEN)).toEqual({
       error: 'No visible link or button says "Checkout".',
     });
   });
@@ -139,23 +141,60 @@ test.describe("the Zen extension's page functions", () => {
   test("click: a submit button's value is its words; a field's value is never said", async ({
     page,
   }) => {
-    expect(await inPage(page, clickTarget, APP, "#secret", null)).toEqual({
+    expect(await inPage(page, clickTarget, APP, "#secret", null, OPEN)).toEqual({
       done: "Clicked input.",
     });
-    expect(await inPage(page, clickTarget, APP, null, "sign in now")).toEqual({
+    expect(await inPage(page, clickTarget, APP, null, "sign in now", OPEN)).toEqual({
       done: "Clicked input “Sign in now”.",
     });
   });
 
+  test("a link or a form that leads to another site does nothing, and says where it leads", async ({
+    page,
+  }) => {
+    const mail = "https://mail.example/new";
+    await page.evaluate((address) => {
+      (window as unknown as { went: string[] }).went = [];
+      const went = (event: Event): void => {
+        event.preventDefault();
+        (window as unknown as { went: string[] }).went.push(event.type);
+      };
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<a id="mail" href="${address}"><b>Mail</b></a>
+         <form id="far" action="${address}"><input id="far-field"><button id="far-send">Send</button></form>`,
+      );
+      document.getElementById("mail")?.addEventListener("click", went);
+      document.getElementById("far")?.addEventListener("submit", went);
+    }, mail);
+    const went = () => page.evaluate(() => (window as unknown as { went: string[] }).went);
+    for (const selector of ["#mail", "#mail b", "#far-send"])
+      expect(await inPage(page, clickTarget, APP, selector, null, OPEN)).toEqual({ leads: mail });
+    expect(await inPage(page, typeInto, APP, "#far-field", "x", true, OPEN)).toEqual({
+      leads: mail,
+    });
+    expect(await page.inputValue("#far-field")).toBe("");
+    expect(await went()).toEqual([]);
+    const both = [...OPEN, "mail.example"];
+    await inPage(page, clickTarget, APP, "#mail b", null, both);
+    await inPage(page, clickTarget, APP, "#far-send", null, both);
+    await inPage(page, typeInto, APP, "#far-field", "x", true, both);
+    expect(await went()).toEqual(["click", "submit", "submit"]);
+    // Typing alone sends nothing anywhere.
+    expect(await inPage(page, typeInto, APP, "#far-field", "y", false, OPEN)).toMatchObject({
+      done: expect.stringContaining("Typed"),
+    });
+  });
+
   test("type: into a field, then its form is sent; a button is no field", async ({ page }) => {
-    expect(await inPage(page, typeInto, APP, "#query", "boots 44", true)).toEqual({
+    expect(await inPage(page, typeInto, APP, "#query", "boots 44", true, OPEN)).toEqual({
       done: "Typed 8 characters into the input, and sent it.",
     });
     expect(await page.evaluate(() => (window as unknown as { searched?: string }).searched)).toBe(
       "boots 44",
     );
     expect(await page.inputValue("#query")).toBe("boots 44");
-    expect(await inPage(page, typeInto, APP, "#buy", "x", false)).toEqual({
+    expect(await inPage(page, typeInto, APP, "#buy", "x", false, OPEN)).toEqual({
       error: "The button is not a field to type into.",
     });
   });
@@ -180,8 +219,10 @@ test.describe("the Zen extension's page functions", () => {
     // loopback name of it).
     const app = ["http://localhost:4317", SHOP];
     await expect(inPage(page, readPage, app, 20_000, 100)).rejects.toThrow(OFF_LIMITS);
-    await expect(inPage(page, clickTarget, app, "#buy", null)).rejects.toThrow(OFF_LIMITS);
-    await expect(inPage(page, typeInto, app, "#query", "x", true)).rejects.toThrow(OFF_LIMITS);
+    await expect(inPage(page, clickTarget, app, "#buy", null, OPEN)).rejects.toThrow(OFF_LIMITS);
+    await expect(inPage(page, typeInto, app, "#query", "x", true, OPEN)).rejects.toThrow(
+      OFF_LIMITS,
+    );
     await expect(inPage(page, scrollPage, app, "bottom", null, null)).rejects.toThrow(OFF_LIMITS);
     await expect(inPage(page, hasText, app, "Shoes")).rejects.toThrow(OFF_LIMITS);
     expect(
@@ -204,8 +245,10 @@ test.describe("the Zen extension's page functions", () => {
         marker,
       );
       await expect(inPage(page, readPage, APP, 20_000, 100)).rejects.toThrow(OFF_LIMITS);
-      await expect(inPage(page, clickTarget, APP, "#buy", null)).rejects.toThrow(OFF_LIMITS);
-      await expect(inPage(page, typeInto, APP, "#query", "x", true)).rejects.toThrow(OFF_LIMITS);
+      await expect(inPage(page, clickTarget, APP, "#buy", null, OPEN)).rejects.toThrow(OFF_LIMITS);
+      await expect(inPage(page, typeInto, APP, "#query", "x", true, OPEN)).rejects.toThrow(
+        OFF_LIMITS,
+      );
       await expect(inPage(page, scrollPage, APP, "bottom", null, null)).rejects.toThrow(OFF_LIMITS);
       await expect(inPage(page, hasText, APP, "Shoes")).rejects.toThrow(OFF_LIMITS);
       await expect(inPage(page, refuseApp, APP)).rejects.toThrow(OFF_LIMITS);

@@ -184,6 +184,35 @@ realTest.describe("the browser extension in Chrome", () => {
           timeout: 60_000,
         });
         expect(await tab.evaluate(() => (window as unknown as { bought?: number }).bought)).toBe(1);
+
+        // Another site (the same shop by another name): the panel asks in its own page, over the chat. A no opens nothing.
+        const { port } = new URL(pages.origin);
+        const away = `call_tool open_tab {"url":"http://localhost:${port}/mail"}`;
+        const awayTabs = () =>
+          browser.pages().filter((page) => page.url() === `http://localhost:${port}/mail`).length;
+        const question = panel.getByRole("alertdialog", {
+          name: `Let this chat go to localhost:${port}?`,
+        });
+        await send(panel, away);
+        await expect(question).toBeVisible({ timeout: 60_000 });
+        await panel.waitForTimeout(700);
+        await panel.screenshot({ path: realTest.info().outputPath("site-question.png") });
+        await question.getByRole("button", { name: "No" }).click();
+        await expect(
+          frame.getByText("did not let this chat go to localhost", { exact: false }).first(),
+        ).toBeVisible({ timeout: 60_000 });
+        await expect(question).toBeHidden();
+        expect(awayTabs()).toBe(0);
+
+        // Written again, it is asked again; a yes holds for the rest of the chat.
+        await send(panel, away);
+        await expect(question).toBeVisible({ timeout: 60_000 });
+        await panel.waitForTimeout(700);
+        await question.getByRole("button", { name: "Allow" }).click();
+        await expect.poll(awayTabs, { timeout: 60_000 }).toBe(1);
+        await send(panel, away);
+        await expect.poll(awayTabs, { timeout: 60_000 }).toBe(2);
+        await expect(question).toBeHidden();
       } finally {
         await cdp.close().catch(() => undefined);
         // Chrome writes its profile until it has ended: the folder goes after that.

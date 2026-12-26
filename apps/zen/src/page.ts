@@ -27,7 +27,11 @@ export interface PageReading {
 }
 
 /** Either what was done, or why not, in a sentence. */
-export type PageOutcome = { readonly done: string } | { readonly error: string };
+export type PageOutcome =
+  | { readonly done: string }
+  | { readonly error: string }
+  /** Nothing was done: it leads to this address, on a site that is not open to the chat yet (`Sites`). */
+  | { readonly leads: string };
 
 /** The page's title, address, selection, text (the first `maxChars`) and its first `maxLinks` web links. */
 export function readPage(
@@ -73,6 +77,7 @@ export function clickTarget(
   blocked: readonly string[],
   selector: string | null,
   text: string | null,
+  open: readonly string[],
 ): PageOutcome {
   if (
     blocked.includes(location.origin) ||
@@ -128,6 +133,20 @@ export function clickTarget(
   } else {
     return { error: "Say what to click: a CSS selector, or the words on it." };
   }
+  // Where the click leads, by the link or the form it is on: another site only once the person let the chat go there.
+  const link = target.closest("a[href], area[href]");
+  const send = target.closest("button, input[type=submit], input[type=image]");
+  const address =
+    link !== null
+      ? link.getAttribute("href")
+      : (send?.getAttribute("formaction") ?? send?.closest("form")?.getAttribute("action"));
+  try {
+    const goes = new URL(address ?? "", document.baseURI);
+    if (/^https?:$/.test(goes.protocol) && !open.includes(goes.host.replace(/^www\./, "")))
+      return { leads: goes.href };
+  } catch {
+    // Not an address: the page decides what the click does.
+  }
   (target as HTMLElement).scrollIntoView({ block: "center" });
   (target as HTMLElement).click();
   return { done: `Clicked ${named(target)}.` };
@@ -139,6 +158,7 @@ export function typeInto(
   selector: string | null,
   text: string,
   submit: boolean,
+  open: readonly string[],
 ): PageOutcome {
   if (
     blocked.includes(location.origin) ||
@@ -162,6 +182,13 @@ export function typeInto(
   const rich = (field as HTMLElement).isContentEditable;
   if (!isText && !rich)
     return { error: `The ${field.tagName.toLowerCase()} is not a field to type into.` };
+  // A form that sends to another site, only once the person let the chat go there.
+  const action = submit ? field.closest("form")?.getAttribute("action") : null;
+  if (action) {
+    const goes = new URL(action, document.baseURI);
+    if (/^https?:$/.test(goes.protocol) && !open.includes(goes.host.replace(/^www\./, "")))
+      return { leads: goes.href };
+  }
   (field as HTMLElement).focus();
   if (isText) {
     // The element's own setter, not the page's: a page that tracks its fields (React) then sees the change.

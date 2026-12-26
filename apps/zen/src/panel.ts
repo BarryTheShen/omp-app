@@ -4,19 +4,22 @@ import { noAnswerText, whyNotShown } from "./check";
 import { Follower } from "./follow";
 import { watchView } from "./page";
 import { pageOf, passageOf, showPassage } from "./passage";
+import { Sites } from "./sites";
 import { appOrigins, firefoxTabs, pageTools, type TabScope } from "./tools";
 
 /**
  * The sidebar's panel: one for the window, open and loaded while you go from tab to tab, with one chat (the window's,
  * kept while the browser runs), signed in with this browser's key. The chat is pointed at the tab in front: each
  * message carries that tab, with the text it shows on screen (`watchView`) or why it has none, and the page tools act
- * on it (`Follower`: while a reply runs, on the tab in front when it began) and on the tabs the chat opened.
+ * on it (`Follower`: while a reply runs, on the tab in front when it began) and on the tabs the chat opened. Before they
+ * go to another site than the one in front, the panel asks (`Sites`).
  */
 
 const root = document.getElementById("panel") as HTMLElement;
 
 const chatKey = (windowId: number): string => `chat:window:${windowId}`;
 const ownedKey = (windowId: number): string => `owned:window:${windowId}`;
+const sitesKey = (windowId: number): string => `sites:window:${windowId}`;
 
 /**
  * Says why omp app's page has not opened (`onNoAnswer`), with Try again and Set the address, over the frame: the frame
@@ -185,10 +188,58 @@ function contextOf(
   };
 }
 
+/** A press this soon after the question came was meant for what stood there before. */
+const TOO_SOON_MS = 500;
+
+/**
+ * Asks whether the chat may go to a site, over the chat, in the panel's own page: nothing the frame below shows can press
+ * it. No answer before the reply ends is a no.
+ */
+function askSite(site: string, signal: AbortSignal): Promise<boolean> {
+  return new Promise((answer) => {
+    const since = performance.now();
+    const done = (yes: boolean): void => {
+      question.remove();
+      signal.removeEventListener("abort", ended);
+      answer(yes);
+    };
+    const ended = (): void => done(false);
+    const press = (yes: boolean) => (): void => {
+      if (performance.now() - since >= TOO_SOON_MS) done(yes);
+    };
+    const no = button("No", press(false));
+    no.className = "quiet";
+    const question = element("div", { className: "site", role: "alertdialog" }, [
+      element("p", {}, [
+        "Let this chat go to ",
+        element("b", { textContent: site }),
+        "? It works there signed in as you are.",
+      ]),
+      element("div", {}, [button("Allow", press(true)), no]),
+    ]);
+    question.setAttribute("aria-label", `Let this chat go to ${site}?`);
+    if (signal.aborted) {
+      answer(false);
+      return;
+    }
+    signal.addEventListener("abort", ended);
+    root.append(question);
+  });
+}
+
 /** The window's chat, pointed at the tab in front of the window. */
 async function showChat(app: string, windowId: number): Promise<void> {
-  const session = await browser.storage.session.get([chatKey(windowId), ownedKey(windowId)]);
-  const chat = session[chatKey(windowId)];
+  const keys = [chatKey(windowId), ownedKey(windowId), sitesKey(windowId)];
+  const session = await browser.storage.session.get(keys);
+  let chat = session[chatKey(windowId)];
+  const openSaved = session[sitesKey(windowId)];
+  const sites = new Sites(
+    askSite,
+    Array.isArray(openSaved)
+      ? openSaved.filter((site): site is string => typeof site === "string")
+      : [],
+    (open) => void browser.storage.session.set({ [sitesKey(windowId)]: open }),
+  );
   const ownedSaved = session[ownedKey(windowId)];
   const owned = new Set<number>(
     Array.isArray(ownedSaved)
@@ -201,6 +252,7 @@ async function showChat(app: string, windowId: number): Promise<void> {
       return follower.bound();
     },
     owned,
+    sites,
     own(id) {
       owned.add(id);
       void browser.storage.session.set({ [ownedKey(windowId)]: [...owned] });
@@ -254,9 +306,13 @@ async function showChat(app: string, windowId: number): Promise<void> {
     },
     onReady: (ready) => {
       note.answered();
+      if (ready.chat !== chat) sites.forget();
+      chat = ready.chat;
       void browser.storage.session.set({ [chatKey(windowId)]: ready.chat });
     },
     onTurn: (working, sent) => {
+      if (!working) sites.ended();
+      else if (sent) sites.wrote(front?.url);
       follower.turn(working, sent);
       // A message went with the screen's words: the next carries them again only once they change.
       if (!sent || carried === null) return;

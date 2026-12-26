@@ -1,5 +1,6 @@
 import { appAddressOf, type EmbedToolResult, type HostTool } from "@omp-app/embed";
 import { describe, expect, test } from "vitest";
+import { Sites } from "./sites";
 import {
   appOrigins,
   OFF_LIMITS,
@@ -17,9 +18,16 @@ const BOUND = 7;
 /** omp app's own origin, as the panel passes it. */
 const APP = "https://omp.example.com";
 
-function scopeOf(owned: number[] = []): TabScope {
+/** The panel's tabs, with example.com in front; `answer` is what the person says to a question, which `asked` counts. */
+function scopeOf(owned: number[] = [], answer = true) {
   const set = new Set(owned);
-  return { bound: BOUND, owned: set, own: (id) => set.add(id) };
+  const asked: string[] = [];
+  const sites = new Sites(async (site) => {
+    asked.push(site);
+    return answer;
+  });
+  sites.wrote("https://example.com/docs");
+  return { bound: BOUND, owned: set, own: (id: number) => void set.add(id), sites, asked };
 }
 
 interface Call {
@@ -89,6 +97,120 @@ const toolOf = (tools: HostTool[], name: string): HostTool => {
 };
 const never = new AbortController().signal;
 
+describe("another site than the one in front", () => {
+  test("is asked about once, by its name; the page in front and its site never are", async () => {
+    const scope = scopeOf();
+    const { api, opened } = standIn();
+    const tools = pageTools(scope, api, APP);
+    await toolOf(tools, "scroll").run({ to: "top" }, never);
+    await toolOf(tools, "open_tab").run({ url: "https://www.example.com/next" }, never);
+    expect(scope.asked).toEqual([]);
+    await toolOf(tools, "open_tab").run({ url: "https://mail.example.com/inbox" }, never);
+    await toolOf(tools, "navigate").run({ url: "https://mail.example.com/new" }, never);
+    expect(scope.asked).toEqual(["mail.example.com"]);
+    expect(opened).toHaveLength(2);
+  });
+
+  test("a no opens nothing, and the site is not asked about again until the person writes", async () => {
+    const scope = scopeOf([], false);
+    const { api, opened, tabs } = standIn();
+    const tools = pageTools(scope, api, APP);
+    const go = () => toolOf(tools, "open_tab").run({ url: "https://mail.example.com" }, never);
+    await expect(go()).rejects.toThrow("did not let this chat go to mail.example.com");
+    await expect(go()).rejects.toThrow("mail.example.com");
+    await expect(
+      toolOf(tools, "navigate").run({ url: "https://mail.example.com" }, never),
+    ).rejects.toThrow("mail.example.com");
+    expect(scope.asked).toEqual(["mail.example.com"]);
+    expect(opened).toEqual([]);
+    expect(tabs.get(BOUND)?.url).toBe("https://example.com/docs");
+    scope.sites.wrote("https://example.com/docs");
+    await expect(go()).rejects.toThrow("mail.example.com");
+    expect(scope.asked).toHaveLength(2);
+  });
+
+  test("a tab that went on to another site by itself is not read, pictured or typed into without a yes", async () => {
+    const scope = scopeOf([], false);
+    const { api, calls, tabs, captured } = standIn();
+    const tools = pageTools(scope, api, APP);
+    tabs.set(BOUND, { ...tabs.get(BOUND), url: "https://bank.example/home" } as browser.tabs.Tab);
+    for (const [name, args] of [
+      ["read_page", {}],
+      ["video_transcript", {}],
+      ["screenshot", {}],
+      ["click", { text: "Pay" }],
+      ["type", { text: "x" }],
+      ["scroll", { to: "top" }],
+      ["wait_for_text", { text: "Paid" }],
+    ] as const)
+      await expect(toolOf(tools, name).run(args, never)).rejects.toThrow("bank.example");
+    expect(calls).toEqual([]);
+    expect(captured).toEqual([]);
+    expect(scope.asked).toEqual(["bank.example"]);
+  });
+
+  test("a link or a form that leads there is pressed only after the yes", async () => {
+    const leads = ({ args }: Call) =>
+      (args.at(-1) as string[]).includes("mail.example.com")
+        ? { done: "Clicked." }
+        : { leads: "https://mail.example.com/inbox" };
+    for (const [name, args] of [
+      ["click", { text: "Mail" }],
+      ["type", { text: "x", submit: true }],
+    ] as const) {
+      const yes = scopeOf();
+      const first = standIn(leads);
+      expect(await toolOf(pageTools(yes, first.api, APP), name).run(args, never)).toBe("Clicked.");
+      expect(yes.asked).toEqual(["mail.example.com"]);
+      const no = scopeOf([], false);
+      const second = standIn(leads);
+      await expect(toolOf(pageTools(no, second.api, APP), name).run(args, never)).rejects.toThrow(
+        "mail.example.com",
+      );
+      expect(second.calls).toHaveLength(1);
+    }
+  });
+
+  test("two calls to one site at once wait for one answer; a yes ends with the chat it was given", async () => {
+    let answer = (_yes: boolean): void => undefined;
+    const asked: string[] = [];
+    const kept: (readonly string[])[] = [];
+    const sites = new Sites(
+      (site) => {
+        asked.push(site);
+        return new Promise((done) => {
+          answer = done;
+        });
+      },
+      ["example.com"],
+      (open) => kept.push(open),
+    );
+    const both = [
+      sites.visit("https://a.example", never),
+      sites.visit("https://a.example/2", never),
+    ];
+    answer(true);
+    await Promise.all(both);
+    expect(asked).toEqual(["a.example"]);
+    expect(kept).toEqual([["example.com", "a.example"]]);
+    sites.forget();
+    expect(sites.open()).toEqual([]);
+    // A new chat has its name only once its first message went: the page that message is about stays open to it.
+    sites.wrote("https://example.com/docs");
+    sites.forget();
+    expect(sites.open()).toEqual(["example.com"]);
+    sites.ended();
+    sites.forget();
+    expect(sites.open()).toEqual([]);
+    // A page without a host is its own kind of site, and a port another one.
+    sites.wrote("file:///home/me/a.html");
+    await sites.visit("file:///home/me/b.html", never);
+    sites.wrote("http://localhost:3000/");
+    void sites.visit("http://localhost:4000/", never).catch(() => undefined);
+    expect(asked).toEqual(["a.example", "localhost:4000"]);
+  });
+});
+
 describe("the tab a call acts on", () => {
   test("the tab the chat is pointed at, or one it opened; any other is refused", () => {
     const scope = scopeOf([42]);
@@ -110,7 +232,7 @@ describe("the tab a call acts on", () => {
     expect(calls.at(-1)).toMatchObject({
       tabId: 42,
       name: "clickTarget",
-      args: [[APP], null, "Next"],
+      args: [[APP], null, "Next", ["example.com"]],
     });
     await expect(toolOf(tools, "click").run({ tab: 43, text: "Next" }, never)).rejects.toThrow();
   });
@@ -123,6 +245,7 @@ describe("the tab a call acts on", () => {
       },
       owned: new Set([42]),
       own: () => undefined,
+      sites: scopeOf().sites,
     };
     const { api, calls, opened } = standIn();
     const tools = pageTools(scope, api, APP);

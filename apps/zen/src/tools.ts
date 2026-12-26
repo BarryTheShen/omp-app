@@ -11,6 +11,7 @@ import {
   typeInto,
   videoTranscript,
 } from "./page";
+import type { Sites } from "./sites";
 
 /**
  * The tabs one panel may act on, only while a reply the person began from it runs: the tab in front when they sent its
@@ -21,6 +22,8 @@ export interface TabScope {
   readonly owned: ReadonlySet<number>;
   /** A tab this panel opened: from now on it may act on it. */
   own(tabId: number): void;
+  /** The sites the chat may go to: every tool asks here before it acts on a page or opens an address. */
+  readonly sites: Pick<Sites, "open" | "visit">;
 }
 
 /** What the tools need from the browser: Firefox's `browser`, or a stand-in in tests. */
@@ -139,6 +142,8 @@ export function awayFromApp(address: string, app: string): string {
 
 function outcome(result: PageOutcome): string {
   if ("error" in result) throw new Error(result.error);
+  if ("leads" in result)
+    throw new Error("The page changed while the person was asked: look at it again.");
   return result.done;
 }
 
@@ -212,6 +217,27 @@ async function loaded(api: TabsApi, tabId: number): Promise<browser.tabs.Tab> {
  */
 export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[] {
   const blocked = appOrigins(app);
+  /** The tab a tool acts on, once the chat may go to the site that tab shows. */
+  const at = async (args: Record<string, unknown>, signal: AbortSignal): Promise<number> => {
+    const tabId = tabOf(scope, args);
+    await scope.sites.visit((await api.get(tabId)).url, signal);
+    return tabId;
+  };
+  /**
+   * Does something in the page that may lead to another site (a link, a form). There the page does nothing and says where
+   * it leads: the person is asked, and only then it is done.
+   */
+  const leading = async (
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+    act: (tabId: number, open: readonly string[]) => Promise<PageOutcome>,
+  ): Promise<string> => {
+    const tabId = await at(args, signal);
+    const first = await act(tabId, scope.sites.open());
+    if (!("leads" in first)) return outcome(first);
+    await scope.sites.visit(first.leads, signal);
+    return outcome(await act(tabId, scope.sites.open()));
+  };
   return [
     {
       name: "read_page",
@@ -225,11 +251,11 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
           description: `How much of the page's text to read; ${READ_DEFAULT_CHARS} if left out.`,
         },
       }),
-      run: async (args) => {
+      run: async (args, signal) => {
         const asked = numberArg(args, "max_chars") ?? READ_DEFAULT_CHARS;
         const chars = Math.min(READ_MAX_CHARS, Math.max(1_000, Math.round(asked)));
         return readingText(
-          await api.run(tabOf(scope, args), readPage, [blocked, chars, READ_LINKS]),
+          await api.run(await at(args, signal), readPage, [blocked, chars, READ_LINKS]),
         );
       },
     },
@@ -255,11 +281,11 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
           description: `How much of it to read; ${TRANSCRIPT_DEFAULT_CHARS} if left out.`,
         },
       }),
-      run: async (args) => {
+      run: async (args, signal) => {
         const asked = numberArg(args, "max_chars") ?? TRANSCRIPT_DEFAULT_CHARS;
         const chars = Math.min(TRANSCRIPT_MAX_CHARS, Math.max(1_000, Math.round(asked)));
         return transcriptText(
-          await api.run(tabOf(scope, args), videoTranscript, [
+          await api.run(await at(args, signal), videoTranscript, [
             blocked,
             numberArg(args, "from_seconds"),
             numberArg(args, "to_seconds"),
@@ -272,8 +298,8 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
       name: "screenshot",
       description: "A picture of what the person's tab shows now (its visible part).",
       parameters: objectOf({}),
-      run: async (args): Promise<EmbedToolResult> => {
-        const tabId = tabOf(scope, args);
+      run: async (args, signal): Promise<EmbedToolResult> => {
+        const tabId = await at(args, signal);
         const tab = await api.get(tabId);
         if (!tab.active) throw new Error("That tab is not in front, so it cannot be photographed.");
         if (blocked.includes(originOf(tab.url) ?? "")) throw new Error(OFF_LIMITS);
@@ -304,12 +330,13 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
         selector: { type: "string", description: "A CSS selector." },
         text: { type: "string", description: "The words on the link or button." },
       }),
-      run: async (args) =>
-        outcome(
-          await api.run(tabOf(scope, args), clickTarget, [
+      run: async (args, signal) =>
+        leading(args, signal, (tabId, open) =>
+          api.run(tabId, clickTarget, [
             blocked,
             textArg(args, "selector"),
             textArg(args, "text"),
+            open,
           ]),
         ),
     },
@@ -325,15 +352,16 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
         },
         ["text"],
       ),
-      run: async (args) => {
+      run: async (args, signal) => {
         const text = textArg(args, "text");
         if (text === null) throw new Error('Say "text".');
-        return outcome(
-          await api.run(tabOf(scope, args), typeInto, [
+        return leading(args, signal, (tabId, open) =>
+          api.run(tabId, typeInto, [
             blocked,
             textArg(args, "selector"),
             text,
             args.submit === true,
+            open,
           ]),
         );
       },
@@ -346,12 +374,12 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
         by: { type: "integer", description: "Pixels down; negative goes up." },
         selector: { type: "string", description: "A CSS selector to bring into view." },
       }),
-      run: async (args) => {
+      run: async (args, signal) => {
         const to = textArg(args, "to");
         if (to !== null && to !== "top" && to !== "bottom")
           throw new Error('"to" is top or bottom.');
         return outcome(
-          await api.run(tabOf(scope, args), scrollPage, [
+          await api.run(await at(args, signal), scrollPage, [
             blocked,
             to as "top" | "bottom" | null,
             numberArg(args, "by"),
@@ -365,10 +393,14 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
       description:
         "Opens a web address in the tab, in place of the page it shows, and waits for it to load.",
       parameters: objectOf({ url: { type: "string" } }, ["url"]),
-      run: async (args) => {
-        const tabId = tabOf(scope, args);
-        await api.navigate(tabId, awayFromApp(webAddress(requiredText(args, "url")), app));
+      run: async (args, signal) => {
+        const tabId = await at(args, signal);
+        const address = awayFromApp(webAddress(requiredText(args, "url")), app);
+        await scope.sites.visit(address, signal);
+        await api.navigate(tabId, address);
         const tab = await loaded(api, tabId);
+        // The address may have sent the browser on, to a site of its own choice.
+        await scope.sites.visit(tab.url, signal);
         return `Loaded “${tab.title ?? ""}” at ${tab.url ?? ""}.`;
       },
     },
@@ -382,11 +414,11 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
         required: ["url"],
         additionalProperties: false,
       },
-      run: async (args) => {
-        const tab = await api.open(
-          awayFromApp(webAddress(requiredText(args, "url")), app),
-          scope.bound,
-        );
+      run: async (args, signal) => {
+        const beside = scope.bound;
+        const address = awayFromApp(webAddress(requiredText(args, "url")), app);
+        await scope.sites.visit(address, signal);
+        const tab = await api.open(address, beside);
         if (tab.id === undefined) throw new Error("The tab could not be opened.");
         scope.own(tab.id);
         return `Opened tab ${tab.id} in the background at ${tab.url ?? ""}. Pass "tab": ${tab.id} to act on it.`;
@@ -403,7 +435,7 @@ export function pageTools(scope: TabScope, api: TabsApi, app: string): HostTool[
         ["text"],
       ),
       run: async (args, signal) => {
-        const tabId = tabOf(scope, args);
+        const tabId = await at(args, signal);
         const text = requiredText(args, "text");
         const limit = Math.min(WAIT_MAX_MS, Math.max(100, numberArg(args, "timeout_ms") ?? 10_000));
         for (let waited = 0; ; waited += 500) {
