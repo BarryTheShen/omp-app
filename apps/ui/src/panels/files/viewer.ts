@@ -85,25 +85,30 @@ export function chooseViewer(mediaType: string, size: number): ViewerChoice {
 
 /** The web panel's own kinds, beside those it shares with the phone (which shows such files with iOS's viewers). */
 export interface PanelChoice extends Omit<ViewerChoice, "kind"> {
-  readonly kind: ViewerKind | "pages";
+  readonly kind: ViewerKind | "pages" | "table";
 }
 
 /** The end of a file's name, in small letters: `docx`; "" for none. */
 const endingOf = (path: string): string => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
 const OFFICE: readonly string[] = OFFICE_ENDINGS;
 const SHEETS: readonly string[] = SHEET_ENDINGS;
+const TABLES: readonly string[] = ["csv", "tsv"];
+/** Whether a table's fields are apart by tabs, not commas. */
+export const isTabbed = (path: string): boolean => endingOf(path) === "tsv";
 /** Whether it is a workbook, whose pages are its sheets. */
 export const isSheets = (path: string): boolean => SHEETS.includes(endingOf(path));
 
-/** Which viewer the web panel opens a file in; `pages`: its server makes pages of Office files. */
+/** Which viewer the web panel opens a file in; `can`: what its server does for it. */
 export function choosePanelViewer(
   path: string,
   { mediaType, size }: { readonly mediaType: string; readonly size: number },
   can: { readonly pages: boolean },
 ): PanelChoice {
-  if (can.pages && OFFICE.includes(endingOf(path)))
-    return { kind: "pages", editable: false, partial: false, sniff: false };
-  return chooseViewer(mediaType, size);
+  if (can.pages && OFFICE.includes(endingOf(path))) return { ...OTHER, kind: "pages" };
+  const choice = chooseViewer(mediaType, size);
+  if (choice.kind === "text" && TABLES.includes(endingOf(path)))
+    return { ...choice, kind: "table" };
+  return choice;
 }
 
 /** Text from bytes when they are valid UTF-8; null when they are not (a binary file). `partial`: a letter may be cut. */
