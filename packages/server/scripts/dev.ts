@@ -1353,7 +1353,7 @@ export async function createCompositionServer(
         agent.model?.split("/")[0] ?? (await defaultProvider()),
         Date.now(),
       ),
-    open: () => noWall,
+    open: noWall,
     github: askWithGh(),
     publish,
     logger,

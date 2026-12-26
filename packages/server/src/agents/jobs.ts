@@ -45,6 +45,8 @@ export const KeptJob = AgentJob.extend({
   nudged: z.boolean(),
   /** Its chat was ended after the job. */
   left: z.boolean(),
+  /** What it committed was brought over, once its chat had nothing left to do after the job. */
+  brought: z.boolean().default(false),
   /** The hosts it asked for and may not reach that its thread told of. */
   refused: z.array(z.string()).default([]),
 });
@@ -116,6 +118,10 @@ export interface AgentJobsDeps {
    * on for now.
    */
   readonly leave: (chat: ThreadId, stopped: boolean) => Promise<boolean>;
+  /** Gives a job that goes on its work copy anew, where it had one and that is gone; its chat hears of it. */
+  readonly haveCopy: (agent: Agent, job: AgentJob) => Promise<void>;
+  /** Brings what a job committed in its work copy over, and says so in its thread; `over`: the copy goes with its chat. */
+  readonly bringWork: (job: AgentJob, over: boolean) => Promise<void>;
   /** An agent's jobs changed. */
   readonly changed: (agent: AgentId) => void;
   /** A job is in another state than before. */
@@ -142,6 +148,7 @@ const GOES_ON = {
   problem: null,
   nudged: false,
   left: false,
+  brought: false,
 } as const;
 
 /** What a chat is told whose turn ended with its job's thread open and nothing asked there. */
@@ -267,6 +274,7 @@ export class AgentJobs {
       tries: 0,
       nudged: false,
       left: false,
+      brought: false,
       refused: [],
       spent: 0,
     };
@@ -321,9 +329,11 @@ export class AgentJobs {
     void this.fill();
   }
 
-  /** Stops all of an agent's open jobs (it is taken away). */
+  /** Stops all of an agent's open jobs, and brings over what its jobs committed (it is taken away). */
   async stopAll(agent: AgentId): Promise<void> {
     for (const job of this.openOf(agent)) await this.stop(job.id);
+    for (const job of this.#jobs.filter((each) => each.agent === agent && !each.left))
+      if (job.chat !== null) await this.#deps.bringWork(job, true);
   }
 
   /** A thread changed, `person`: by the person's own word. The job it belongs to is looked at; a failed one goes on. */
@@ -576,20 +586,27 @@ export class AgentJobs {
     // To the cent: what an answer costs beyond that is no news.
     const spent = Math.round((await this.#deps.spent(job.agent, chat)) * 100) / 100;
     if (!job.left && spent > job.spent) this.#set(id, { spent });
-    if (isOpen(job)) await this.#tellRefused(job, threadId, chat);
     if (!isOpen(job)) {
       // Its thread was opened again, by the person or its chat: the job goes on, before any that waits.
-      if (!this.#unwanted(threadId, job.agent) && job.state !== "failed" && !this.#stopping.has(id))
+      if (
+        !this.#unwanted(threadId, job.agent) &&
+        job.state !== "failed" &&
+        !this.#stopping.has(id)
+      ) {
         this.#set(id, GOES_ON);
-      else if (!job.left && this.#deps.now() - (job.endedAt ?? 0) >= JOB_LINGERS_MS) {
-        if (await this.#deps.leave(chat, job.state === "stopped")) this.#set(id, { left: true });
-      }
+        this.#looking.set(id, true);
+      } else if (!job.left) await this.#endWith(job, chat);
       return;
     }
+    await this.#tellRefused(job, threadId, chat);
     if (thread.closed) {
       this.#set(id, { state: "done", endedAt: this.#deps.now(), problem: null });
+      // Once more at once: its chat may have nothing left to do already.
+      this.#looking.set(id, true);
       return void this.fill();
     }
+    const its = this.#deps.agent(job.agent);
+    if (its !== undefined) await this.#deps.haveCopy(its, job);
     if (!(await this.#deps.settled(chat))) {
       this.#quietSince.delete(id);
       if (this.#job(id)?.state === "asks") this.#set(id, { state: "working" });
@@ -630,6 +647,18 @@ export class AgentJobs {
       threadId,
       "This job's chat ended twice without closing this thread or asking you anything. Write here to have it go on.",
     );
+  }
+
+  /** What follows a job's end: its commits are brought over once its chat is through, and its chat ends a while later. */
+  async #endWith(job: KeptJob, chat: ThreadId): Promise<void> {
+    const over = this.#deps.now() - (job.endedAt ?? 0) >= JOB_LINGERS_MS;
+    if (!over && (job.brought || !(await this.#deps.settled(chat)))) return;
+    if (over && !(await this.#deps.leave(chat, job.state === "stopped"))) return;
+    await this.#deps.bringWork(job, over);
+    const now = this.#job(job.id);
+    // Opened again meanwhile, it goes on.
+    if (now === undefined || isOpen(now)) return;
+    this.#set(job.id, over ? { brought: true, left: true } : { brought: true });
   }
 
   /** Says in the thread, once each, which hosts the job's programs asked for and may not reach. */
