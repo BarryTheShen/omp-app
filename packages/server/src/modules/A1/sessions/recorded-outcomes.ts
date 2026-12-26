@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { type FileHandle, open } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
+import { openChatFile } from "./chat-file";
 import { isJsonObject } from "./parser";
 import type { RecordedWorkerStatus } from "./types";
 
@@ -61,7 +62,7 @@ export async function scanRecordedOutcomes(
 ): Promise<RecordedOutcomeState | undefined> {
   let handle: FileHandle;
   try {
-    handle = await open(file, "r");
+    handle = await openChatFile(file);
   } catch {
     return undefined;
   }

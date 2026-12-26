@@ -1,5 +1,5 @@
-import * as fs from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
+import { openChatFile } from "./chat-file";
 import { isJsonObject, normalizeHeader, parseTitleSlotLine } from "./parser";
 import { tailHashAt } from "./summary-resume";
 import type { ParseWarning, SessionHeader } from "./types";
@@ -154,7 +154,7 @@ export async function readTranscriptFacts(
     endedNormally: false,
     warnings: [],
   };
-  const handle = await fs.open(file, "r");
+  const handle = await openChatFile(file);
   const decoder = new StringDecoder("utf8");
   let carry = "";
   let offset = 0;

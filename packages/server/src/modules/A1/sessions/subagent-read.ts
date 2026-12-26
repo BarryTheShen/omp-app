@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { AppFailure } from "@omp-app/contracts";
+import { openChatFile } from "./chat-file";
 import { isJsonObject } from "./parser";
 import { isCollectedTranscriptName } from "./subagents";
 
@@ -169,7 +170,7 @@ async function lastNewlineBefore(
  * with `reset`. A last line with no newline yet is left for the next page. The file is only ever read.
  */
 export async function readSubagentPage(file: string, fromByte: number): Promise<SubagentPage> {
-  const handle = await fs.open(file, "r");
+  const handle = await openChatFile(file);
   try {
     const { size } = await handle.stat();
     const reset = fromByte > size;
@@ -210,7 +211,7 @@ export async function readSubagentBefore(
   before: number | undefined,
   maxBytes: number,
 ): Promise<SubagentPage> {
-  const handle = await fs.open(file, "r");
+  const handle = await openChatFile(file);
   try {
     const { size } = await handle.stat();
     const end =

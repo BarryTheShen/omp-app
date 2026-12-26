@@ -20,7 +20,10 @@ const isThere = (path: string): Promise<boolean> =>
     () => false,
   );
 
-/** What stands before git's command in this folder; nothing where no agent may change anything (`changed`). */
+/**
+ * What stands before git's command in this folder; nothing where no agent may change anything (`changed`), in it, over it
+ * or below it: git looks into a submodule too.
+ */
 export async function wallForGit(
   folder: string,
   changed: readonly string[],
@@ -29,8 +32,11 @@ export async function wallForGit(
 ): Promise<readonly string[]> {
   const at = await real(folder);
   const folders = await Promise.all(changed.map(real));
-  const over = folders.find((each) => at !== null && each !== null && under(at, each));
-  if (at === null || over == null) return [];
+  if (at === null) return [];
+  const over =
+    folders.find((each) => each !== null && under(at, each)) ??
+    (folders.some((each) => each !== null && under(each, at)) ? at : null);
+  if (over === null) return [];
   const reads = [
     ...(await repositoryAround(at, over)),
     ...SETTINGS.map((each) => join(home, each)),

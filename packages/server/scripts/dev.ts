@@ -34,6 +34,7 @@ import { type AgentsRuntime, createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
 import { whyNoWall } from "../src/agents/wall/check";
 import { wallForGit } from "../src/agents/wall/git-reads";
+import { isChanged } from "../src/agents/wall/places";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
 import { chatAnswersInOrder } from "../src/answer-order";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
@@ -530,6 +531,8 @@ export async function createCompositionServer(
     sessionsRoot,
   });
   neverRunGitIn(agentStore.folder);
+  /** The person's folders that agents may change. */
+  const changedByAgents = () => agentStore.list().flatMap(({ can }) => can.writes);
   // The agents at work, once they are made: chats of the server before ask for them as soon as they are taken over.
   const agentsThere = Promise.withResolvers<AgentsRuntime>();
   // Why agents' chats run without their wall here; null: they are behind one.
@@ -537,10 +540,7 @@ export async function createCompositionServer(
     ? await whyNoWall()
     : "The app keeps an agent in only where chats run beside the server (OMP_APP_DETACHED_HOSTS=1), and here they are part of it.";
   if (noWall !== null) logger.info("agents.no_wall", { reason: noWall });
-  else {
-    const changed = () => agentStore.list().flatMap(({ can }) => can.writes);
-    wallGitIn((folder, gitEnv) => wallForGit(folder, changed(), homeDir, gitEnv));
-  }
+  else wallGitIn((folder, gitEnv) => wallForGit(folder, changedByAgents(), homeDir, gitEnv));
   const processRegistry = new OmpProcessRegistry({
     ...(options.idleCloseMs === undefined ? {} : { idleCloseMs: options.idleCloseMs }),
     // A chat that never got a message has no session file yet (omp writes it after the first reply), and holds nothing
@@ -683,7 +683,9 @@ export async function createCompositionServer(
   const a0Context: A0PortContext = {
     processRegistry,
     newChatsReady,
-    noChatAhead: (folder) => agentStore.ofFolder(folder) !== undefined,
+    // A chat kept ready starts the programs its folder names, with nobody there to have asked for it.
+    noChatAhead: (folder) =>
+      agentStore.ofFolder(folder) !== undefined || isChanged(folder, changedByAgents()),
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),

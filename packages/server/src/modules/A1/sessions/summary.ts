@@ -1,7 +1,7 @@
-import * as fs from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { firstPromptTextOf, MESSAGE_PART_SEPARATOR } from "@omp-app/contracts";
 import { withSecretPlaceholders } from "../../../omp-host/user-text";
+import { openChatFile } from "./chat-file";
 import { isJsonObject, normalizeHeader, parseTitleSlotLine } from "./parser";
 import type {
   ParseWarning,
@@ -321,7 +321,7 @@ export async function foldSessionFile(
   from = 0,
   until = Number.POSITIVE_INFINITY,
 ): Promise<FoldRead> {
-  const handle = await fs.open(sessionFile, "r");
+  const handle = await openChatFile(sessionFile);
   try {
     let position = from;
     let lineStart = from;
@@ -373,7 +373,7 @@ export async function summarizeSessionFile(sessionFile: string): Promise<Session
  * without summarizing any session.
  */
 export async function readSessionHeader(sessionFile: string): Promise<SessionHeader | undefined> {
-  const handle = await fs.open(sessionFile, "r");
+  const handle = await openChatFile(sessionFile);
   try {
     const buffer = Buffer.allocUnsafe(HEADER_SCAN_BYTES);
     const { bytesRead } = await handle.read(buffer, 0, HEADER_SCAN_BYTES, 0);

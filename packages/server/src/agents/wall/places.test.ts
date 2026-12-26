@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
-import { notAsMeant, pinned, placesIn, repositoriesIn, waysPast } from "./places";
+import { isChanged, keptIn, notAsMeant, pinned, placesIn, waysPast } from "./places";
 
 const DATA = join(import.meta.dir, "../../../../../.data");
 const roots: string[] = [];
@@ -19,6 +19,27 @@ async function folder(files: readonly string[], links: Readonly<Record<string, s
   for (const [at, to] of Object.entries(links)) await symlink(to, join(root, at));
   return root;
 }
+
+test("what omp starts programs from is for reading, in the folder and below it", async () => {
+  const root = await folder([
+    ".omp/extensions/a.ts",
+    "one/.mcp.json",
+    "one/two/three/.claude/settings.json",
+    "one/two/three/four/.omp/mcp.json",
+    "omp/a.txt",
+  ]);
+  const found = keptIn(root).map((path) => path.slice(root.length + 1));
+  expect(found.sort()).toEqual([".omp", "one/.mcp.json", "one/two/three/.claude"]);
+});
+
+test("a folder is changed when an agent may change it, one around it or one in it", async () => {
+  const root = await folder(["work/app/a.txt", "other/b.txt"]);
+  const changed = [join(root, "work/app")];
+  for (const at of ["work", "work/app", "work/app/deeper", ""])
+    expect([at, isChanged(join(root, at), changed)]).toEqual([at, true]);
+  for (const at of ["other", "work/application"])
+    expect([at, isChanged(join(root, at), changed)]).toEqual([at, false]);
+});
 
 // A link needs rights of its own on Windows, and there is no wall there.
 describe.skipIf(process.platform === "win32")("the ways to what a person named", () => {
@@ -55,7 +76,7 @@ describe.skipIf(process.platform === "win32")("the ways to what a person named",
       ],
       { "notes/.git": "../app/.git" },
     );
-    const found = repositoriesIn(root).map((path) => path.slice(root.length + 1));
+    const found = keptIn(root).map((path) => path.slice(root.length + 1));
     expect(found.sort()).toEqual(["a/b/c/.git", "app/.git", "app/part/.git", "notes", "store"]);
     const kept = ["app/.git", "app", "a/b/.git"].map((path) => join(root, path));
     expect(pinned(root, kept).map(([path, only]) => [path.slice(root.length + 1), only])).toEqual([
@@ -93,6 +114,6 @@ test("what stands behind a wall is told apart by its disk and its folder there",
 test("a folder that is closed, or is a file, holds no repository", async () => {
   const root = await folder(["a.txt"]);
   await mkdir(join(root, "empty"));
-  expect(repositoriesIn(join(root, "a.txt"))).toEqual([]);
-  expect(repositoriesIn(join(root, "gone"))).toEqual([]);
+  expect(keptIn(join(root, "a.txt"))).toEqual([]);
+  expect(keptIn(join(root, "gone"))).toEqual([]);
 });

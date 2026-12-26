@@ -1070,6 +1070,7 @@ export class SessionFileStore {
       if (isMissing(error)) throw appFailure("not_found", "Session file was not found", false);
       throw appFailure("permission", "Unable to read omp session file", true, error);
     }
+    if (!stat.isFile()) throw appFailure("not_found", "Session file was not found", false);
     const real = await this.#realPathOf(sessionFile);
     if (real === undefined) throw appFailure("not_found", "Session file was not found", false);
     const outcome = await this.#listingEntry(await this.#candidateOf(sessionFile, real, stat));

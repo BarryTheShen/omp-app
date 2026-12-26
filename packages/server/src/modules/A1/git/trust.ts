@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
 /**
@@ -11,11 +12,23 @@ export function neverRunGitIn(folder: string): void {
   foreign.add(resolve(folder));
 }
 
-export function mayRunGitIn(folder: string): boolean {
-  for (const each of foreign) {
-    const inside = relative(each, resolve(folder));
-    if (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))) return false;
+const realOf = (folder: string): string => {
+  try {
+    return realpathSync(folder);
+  } catch {
+    return resolve(folder);
   }
+};
+
+export function mayRunGitIn(folder: string): boolean {
+  // Where it lies, too: in a folder of the person's an agent can lay a link to a repository in its own.
+  const places = [resolve(folder), realOf(folder)];
+  for (const each of foreign)
+    for (const from of [each, realOf(each)])
+      for (const place of places) {
+        const inside = relative(from, place);
+        if (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))) return false;
+      }
   return true;
 }
 

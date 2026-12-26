@@ -1,4 +1,4 @@
-import { open } from "node:fs/promises";
+import { openChatFile } from "./chat-file";
 
 /*
  * When a chat was last active. A listing orders chats by the time of their newest conversation message, and a chat's
@@ -37,7 +37,7 @@ function messageTimestamp(line: string | undefined): string | undefined {
  * no message within that reach has a timestamp.
  */
 export async function lastMessageTimestamp(file: string): Promise<string | undefined> {
-  const handle = await open(file, "r");
+  const handle = await openChatFile(file);
   try {
     const { size } = await handle.stat();
     let window = TAIL_FIRST_BYTES;
@@ -60,7 +60,7 @@ export async function lastMessageTimestamp(file: string): Promise<string | undef
 
 /** The session header's timestamp, read from the first lines of a file. Undefined when there is no header to read. */
 export async function headerTimestamp(file: string): Promise<string | undefined> {
-  const handle = await open(file, "r");
+  const handle = await openChatFile(file);
   try {
     const buffer = Buffer.alloc(HEAD_BYTES);
     const { bytesRead } = await handle.read(buffer, 0, HEAD_BYTES, 0);

@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmod, mkdtemp, realpath, rm } from "node:fs/promises";
+import { chmod, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { readWorkspaceState } from "../../modules/A1/git/git";
-import { wallGitIn } from "../../modules/A1/git/trust";
+import { mayRunGitIn, neverRunGitIn, wallGitIn } from "../../modules/A1/git/trust";
 import { whyNoWall } from "./check";
 import { wallForGit } from "./git-reads";
 
@@ -23,6 +23,30 @@ const git = (folder: string, ...args: readonly string[]): string => {
   if (ran.exitCode !== 0) throw new Error(ran.stderr.toString());
   return ran.stdout.toString().trim();
 };
+
+walled("a repository with a submodule an agent may change is read behind the wall", async () => {
+  const { home, project } = await rig();
+  const inside = join(project, "parts/tool");
+  await Bun.write(join(inside, "b.txt"), "one\n");
+  const wall = (folder: string) => wallForGit(folder, [inside], home, process.env);
+  expect((await wall(project))[0]).toBe("bwrap");
+  expect((await wall(join(project, "parts")))[0]).toBe("bwrap");
+  expect(await wall(join(home, "elsewhere"))).toEqual([]);
+  wallGitIn(wall);
+  const state = await readWorkspaceState(project);
+  expect(JSON.stringify(state)).toContain("parts/tool/b.txt");
+});
+
+test("no git runs by a link into a folder where none may", async () => {
+  const { home, project } = await rig();
+  const own = join(home, "agents/one/files");
+  await Bun.write(join(own, "c.txt"), "one\n");
+  await symlink(own, join(project, "look"));
+  expect(mayRunGitIn(join(project, "look"))).toBe(true);
+  neverRunGitIn(join(home, "agents"));
+  expect(mayRunGitIn(join(project, "look"))).toBe(false);
+  expect(mayRunGitIn(project)).toBe(true);
+});
 
 /** A person's home with a repository in a folder an agent may change, and git behind its wall there. */
 async function rig() {

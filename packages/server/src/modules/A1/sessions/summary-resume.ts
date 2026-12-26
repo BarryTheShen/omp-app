@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import * as fs from "node:fs/promises";
+import type * as fs from "node:fs/promises";
+import { openChatFile } from "./chat-file";
 import {
   createSummaryFold,
   type FoldRead,
@@ -136,7 +137,7 @@ export async function readSummary(
   size: number,
   prior?: ResumeState,
 ): Promise<SummaryRead> {
-  const handle = await fs.open(sessionFile, "r");
+  const handle = await openChatFile(sessionFile);
   try {
     const head = await rangeOf(handle, 0, Math.min(PREFIX_HASH_BYTES, size));
     if (prior !== undefined && prior.offset > 0 && prior.offset <= size) {
@@ -162,7 +163,7 @@ export async function resumeSummary(
   prior: ResumeState,
 ): Promise<SummaryRead | undefined> {
   if (prior.offset <= 0 || prior.offset > size) return undefined;
-  const handle = await fs.open(sessionFile, "r");
+  const handle = await openChatFile(sessionFile);
   try {
     const head = await rangeOf(handle, 0, Math.min(PREFIX_HASH_BYTES, size));
     return await resumeFrom(handle, sessionFile, size, prior, head);

@@ -2,11 +2,11 @@ import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   type Changeable,
+  keptIn,
   linkBefore,
   type Meant,
   pinned,
   placesIn,
-  repositoriesIn,
   under,
   waysPast,
 } from "./places";
@@ -166,11 +166,11 @@ export function wallArguments(wall: Wall): BuiltWall {
     if (from === null) continue;
     put(from, path, writes.has(path));
     if (!writes.has(path)) continue;
-    // Git runs programs a repository names (hooks, `core.fsmonitor`), at the person's own `git status` there too: what it
-    // keeps is for reading.
+    // Git runs programs a repository names (hooks, `core.fsmonitor`), at the person's own `git status` there too, and omp
+    // those a folder's `.omp` names, as a chat opens in it: what they go by is for reading.
     const kept = named.flatMap((each) => {
       const at = under(each, path) ? way(each) : null;
-      return at === null ? [] : writes.has(each) ? repositoriesIn(at) : [at];
+      return at === null ? [] : writes.has(each) ? keptIn(at) : [at];
     });
     for (const [each, isKept] of pinned(from, kept))
       put(each, join(path, each.slice(from.length)), !isKept);

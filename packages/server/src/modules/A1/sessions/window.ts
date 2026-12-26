@@ -1,8 +1,9 @@
 import type { FileHandle } from "node:fs/promises";
-import { open, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { AppFailure, EntryId, lightEntry, undrawnEntry } from "@omp-app/contracts";
 import { withSecretPlaceholders } from "../../../omp-host/user-text";
+import { openChatFile } from "./chat-file";
 import { isJsonObject } from "./parser";
 
 /** A tool output or bash output longer than this is shortened to its head and tail. */
@@ -395,7 +396,7 @@ export function indexSessionFile(file: string, fresh = false): Promise<FileIndex
 
 /** One index build; only the size at its start is read. */
 async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
-  const handle = await open(file, "r");
+  const handle = await openChatFile(file);
   try {
     const { size, mtimeMs } = await handle.stat();
     const previous = fresh ? undefined : cache.get(file);
@@ -896,7 +897,7 @@ async function readEntryWindowFromEnd(
   let hasOlder = false;
   let sinceFound = false;
 
-  const handle = await open(file, "r");
+  const handle = await openChatFile(file);
   try {
     const { size } = await handle.stat();
     let end = size;
@@ -1065,7 +1066,7 @@ async function readFileEnd(
 }
 
 async function readFileLeaf(file: string): Promise<EntryId | null> {
-  const handle = await open(file, "r");
+  const handle = await openChatFile(file);
   try {
     return (await readFileEnd(handle, (await handle.stat()).size)).leafId;
   } finally {
@@ -1105,7 +1106,7 @@ export async function readResultOutput(
   toolCallId: string,
   blobsDir?: string,
 ): Promise<Record<string, unknown>> {
-  const handle = await open(file, "r");
+  const handle = await openChatFile(file);
   try {
     const { size } = await handle.stat();
     for await (const { line, offset, length } of readLinesBackwards(handle, size)) {

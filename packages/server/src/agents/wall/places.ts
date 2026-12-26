@@ -77,14 +77,43 @@ export function linkBefore(place: string, changeable: readonly Changeable[]): st
   return null;
 }
 
-/** How many folders down from one an agent may change its repositories are looked for: one deeper is as any file there. */
-const REPOSITORY_DEPTH = 3;
+/** Whether an agent may change something at this place, in it or around it, by where each lies. */
+export function isChanged(folder: string, changed: readonly string[]): boolean {
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
+    }
+  };
+  const at = real(folder);
+  return changed.map(real).some((each) => under(at, each) || under(each, at));
+}
 
 /**
- * What git keeps in a folder and those below it: of a repository, a work copy (`.git` is a file there) and a submodule. A
- * folder that is nothing else, or whose `.git` is a link, counts whole.
+ * What omp starts programs from as a chat opens in a folder (its `discovery/`): extensions, hooks, tools and servers of
+ * its own, and those of the other agents whose settings it reads.
  */
-export function repositoriesIn(folder: string, further = REPOSITORY_DEPTH): readonly string[] {
+const STARTED_FROM: ReadonlySet<string> = new Set([
+  ".omp",
+  ".claude",
+  ".codex",
+  ".opencode",
+  ".agent",
+  ".agents",
+  ".mcp.json",
+  "mcp.json",
+]);
+
+/** How many folders down from one an agent may change these are looked for: one deeper is as any file there. */
+const KEPT_DEPTH = 3;
+
+/**
+ * What runs programs by itself in a folder and those below it, for reading only behind a wall: what git keeps, of a
+ * repository, a work copy (`.git` is a file there) and a submodule, and what omp starts programs from. A folder that is
+ * nothing but a repository, or whose `.git` is a link, counts whole.
+ */
+export function keptIn(folder: string, further = KEPT_DEPTH): readonly string[] {
   let found: readonly Dirent[];
   try {
     found = readdirSync(folder, { withFileTypes: true });
@@ -95,14 +124,16 @@ export function repositoriesIn(folder: string, further = REPOSITORY_DEPTH): read
   const named = (name: string) => found.find((each) => each.name === name);
   const git = named(".git");
   if (git?.isSymbolicLink() || ["HEAD", "objects", "refs"].every(named)) return [folder];
+  // One that is a link has no place of its own to hold on to.
+  const started = found.filter((each) => STARTED_FROM.has(each.name) && !each.isSymbolicLink());
   const below = found.filter(
-    (each) => each.isDirectory() && each !== git && each.name !== "node_modules",
+    (each) =>
+      each.isDirectory() && each !== git && !started.includes(each) && each.name !== "node_modules",
   );
   return [
     ...(git === undefined ? [] : [join(folder, ".git")]),
-    ...(further === 0
-      ? []
-      : below.flatMap(({ name }) => repositoriesIn(join(folder, name), further - 1))),
+    ...started.map(({ name }) => join(folder, name)),
+    ...(further === 0 ? [] : below.flatMap(({ name }) => keptIn(join(folder, name), further - 1))),
   ];
 }
 
