@@ -38,6 +38,15 @@ appId: app.ompapp.native
     visible: "Pair a new device"
     timeout: 20000
 - tapOn: "Pair a new device"
+# A code to scan, and behind it the one to type.
+- extendedWaitUntil:
+    visible: "In the omp app on the new device, press Scan a code .*"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Type a code instead"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Type a code instead"
 - extendedWaitUntil:
     visible: "On the new device, open .*"
     timeout: 20000

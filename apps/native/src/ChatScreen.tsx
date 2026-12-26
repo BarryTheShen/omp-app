@@ -1113,6 +1113,10 @@ export const ChatScreen = memo(function ChatScreen({
   const contentSized = useLatest((contentWidth: number, height: number) => {
     widths.current.content = contentWidth;
     contentHeight.current = height;
+    // Opened where it was left, at its very first row, the list stands there and never scrolls: nothing told how far the
+    // end is, and "Jump to latest" was missing (the simulator's run of 2026-12-26).
+    const view = list.current?.getWindowSize().height ?? 0;
+    if (view > 0 && metrics.current.view === 0 && !following.current) setAway(height > 2 * view);
     resized({ content: height });
     checkWidths("content");
     held.laidOut();
