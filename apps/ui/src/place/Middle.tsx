@@ -1,10 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  ChatSessionPort,
-  type FolderPath,
-  type ThreadId,
-  type WorkspaceRelativePath,
-} from "@omp-app/contracts";
+import { ChatSessionPort, type FolderPath, type ThreadId } from "@omp-app/contracts";
 import {
   Activity,
   type ReactNode,
@@ -32,7 +27,7 @@ import { Caret } from "./caret";
 import { chatCache } from "./chatCache";
 import { firstWritten } from "./leftOver";
 import type { PlaceStore } from "./placeStore";
-import { chatUnder, isFresh, now, type Place, type Places } from "./places";
+import { chatUnder, type FileOver, isFresh, now, type Place, type Places } from "./places";
 import { type ChatHost, ChatName, type OpenChat, ShownChat } from "./ShownChat";
 
 /** The chat in the middle and its message box, for the palette. */
@@ -183,8 +178,7 @@ export function Middle({
 
   /** A file of a folder, over what is in the middle. */
   const openFile = useCallback(
-    (from: FolderPath, path: WorkspaceRelativePath) =>
-      places.go({ place: now(places.getSnapshot()).place, file: { folder: from, path } }),
+    (file: FileOver) => places.go({ place: now(places.getSnapshot()).place, file }),
     [places],
   );
 
@@ -236,7 +230,7 @@ export function Middle({
                 chat: controller,
                 openGoal: onGoal,
                 openChat: onOpenChat,
-                openFileWide: (path) => openFile(folder, path),
+                openFileWide: (path) => openFile({ folder, path }),
               }}
             />
           )}

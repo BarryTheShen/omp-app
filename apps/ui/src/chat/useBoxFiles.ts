@@ -32,6 +32,8 @@ export interface BoxFiles extends KeptBox {
   readonly removePicture: (place: number) => void;
   /** Takes a file out: an upload stops, and a file this box uploaded leaves the chat's folder too. */
   readonly removeFile: (file: AttachedFile) => void;
+  /** The folder its files go to (`BoxFilesOptions.folder`). */
+  readonly folder: BoxFolder | null;
   /** Sends a file that did not get there once more; null when this page does not have it any more. */
   readonly again: (file: AttachedFile) => (() => void) | null;
 }
@@ -186,6 +188,7 @@ export function useBoxFiles({
 
   return {
     ...shown,
+    folder,
     busy:
       reading > 0 ||
       shown.files.some((file) => file.progress !== null && file.failed === undefined),

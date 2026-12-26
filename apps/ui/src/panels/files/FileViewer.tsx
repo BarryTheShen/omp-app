@@ -2,7 +2,6 @@ import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
   type FileHash,
-  type FolderPath,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
@@ -25,6 +24,7 @@ import { LinkPlace } from "../../links/LinkEngine";
 import { pictureFile } from "../../links/textPictures";
 import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
+import type { FileOver } from "../../place/places";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { ArchiveView } from "./ArchiveView";
 import { HtmlPreview } from "./HtmlPreview";
@@ -93,10 +93,8 @@ type Shown =
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export interface FileViewerProps {
+export interface FileViewerProps extends FileOver {
   readonly client: AppClient;
-  readonly folder: FolderPath;
-  readonly path: WorkspaceRelativePath;
   readonly change: DiskChange | null;
   readonly onClose: () => void;
   /** Shows it over the chat's room instead, for wide reading and editing. */
@@ -118,6 +116,7 @@ export function FileViewer({
   client,
   folder,
   path,
+  readOnly = false,
   change,
   onClose,
   onOpenWide,
@@ -165,6 +164,7 @@ export function FileViewer({
           pages: client.hasCapability("host.file-pages"),
           archives: client.hasCapability("host.file-archives"),
         });
+        if (readOnly) choice = { ...choice, editable: false };
         // A longer PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing
         // until every byte had come over the link.
         const byParts = choice.kind === "pdf" && whole === null;
@@ -232,11 +232,15 @@ export function FileViewer({
         }
         setShown({
           state: "failed",
-          message: missing ? `${path} is not in ${folder}.` : errorText(error),
+          message: !missing
+            ? errorText(error)
+            : readOnly
+              ? `${name} is not in the chat's folder any more.`
+              : `${path} is not in ${folder}.`,
         });
       }
     },
-    [client, files, folder, path, keptKey],
+    [client, files, folder, path, name, readOnly, keptKey],
   );
 
   useEffect(() => {
@@ -533,7 +537,7 @@ export function FileViewer({
       )}
       {banner === "deleted" && (
         <div role="alert" className="shrink-0 bg-warn/10 px-2 py-1 text-xs text-t1">
-          Deleted on disk. Saving puts it back.
+          {editable ? "Deleted on disk. Saving puts it back." : "Deleted on disk."}
         </div>
       )}
       {banner === "restored" && (
@@ -583,7 +587,11 @@ export function FileViewer({
         )}
         {ready !== null && (kind === "markdown" || kind === "notebook") && rendered && (
           // Its links start in its own folder, as on GitHub, and open within the folder it belongs to.
-          <LinkPlace folder={folder} from={path.split("/").slice(0, -1).join("/")}>
+          <LinkPlace
+            folder={folder}
+            from={path.split("/").slice(0, -1).join("/")}
+            readOnly={readOnly}
+          >
             {kind === "notebook" ? (
               <NotebookView text={mine} name={name} />
             ) : (

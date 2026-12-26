@@ -1,8 +1,16 @@
-import { attachedSummary, splitAppNotice } from "@omp-app/contracts";
-import { Pencil } from "lucide-react";
+import {
+  type FolderPath,
+  splitAppNotice,
+  splitAttached,
+  splitHostContext,
+} from "@omp-app/contracts";
+import { cn } from "cn";
+import { FileText, Pencil } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useLate } from "../late";
+import { useMessageFiles } from "../links/LinkEngine";
+import { Opening } from "./AttachedFiles";
 import type { ChatQueue, GoingMessage } from "./store";
 
 function Sending(): ReactNode {
@@ -12,19 +20,24 @@ function Sending(): ReactNode {
 /**
  * Messages waiting in omp's queues, one pill each: a steer goes in after the running step, a follow-up after the turn.
  * One still on its way there (`going`) shows from Send on, and says so once that takes longer than on a good line.
- * A message's pictures show beside its words, small, named as in the transcript ("Image 1"). Edit takes one back into
- * the message box, pictures included, one on its way as soon as omp has it (`useTakeBack`). A notice (`splitAppNotice`: something other than you sent it, a thread's answers
- * among them) shows as one and has no Edit: it is not yours to take into the box.
+ * A message's pictures show beside its words, small, named as in the transcript ("Image 1"), and its files by their
+ * names: a press on one opens it in the app's viewer. Edit takes one back into the message box, pictures included, one on
+ * its way as soon as omp has it (`useTakeBack`). A notice (`splitAppNotice`: something other than you sent it, a
+ * thread's answers among them) shows as one and has no Edit: it is not yours to take into the box.
  */
 export function QueuedMessages({
   queue,
   going,
+  folder,
   onTakeBack,
 }: {
   readonly queue: ChatQueue;
   readonly going: readonly GoingMessage[];
+  /** Asks for the folder their files are in: the chat's own. */
+  readonly folder: () => Promise<FolderPath>;
   readonly onTakeBack: (message: string, queue: "steering" | "followUp") => void;
 }): ReactNode {
+  const { open, opening } = useMessageFiles(folder);
   const items = [
     ...queue.steering.map((message, index) => ({
       message,
@@ -45,6 +58,10 @@ export function QueuedMessages({
     <ul className="flex flex-col gap-1 pb-2" aria-label="Queued messages">
       {items.map((item, index) => {
         const notice = splitAppNotice(item.message);
+        const { text, files } =
+          notice === null
+            ? splitAttached(splitHostContext(item.message).text)
+            : { ...notice, files: [] };
         return (
           <li
             // Two queued messages can have the same text; their order tells them apart.
@@ -56,9 +73,33 @@ export function QueuedMessages({
             <span className="shrink-0 text-t3">
               {notice !== null ? "Notice" : item.queue === "steering" ? "Steer" : "Follow-up"}
             </span>
-            <span className="min-w-0 flex-1 truncate text-t1">
-              {notice !== null ? notice.text : attachedSummary(item.message)}
-            </span>
+            {(text !== "" || files.length === 0) && (
+              <span className="min-w-0 flex-1 truncate text-t1">{text}</span>
+            )}
+            {files.length > 0 && (
+              <span
+                className={cn(
+                  "flex min-w-0 gap-2 overflow-x-auto",
+                  text === "" ? "flex-1" : "max-w-1/2 shrink-0",
+                )}
+              >
+                {files.map(({ name }) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-label={`Open ${name}`}
+                    title={name}
+                    className="flex h-8 min-w-16 max-w-40 shrink cursor-pointer items-center gap-1 rounded-sm text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-sm:h-11"
+                    onClick={() => open?.(name)}
+                  >
+                    <FileText aria-hidden className="size-3.5 shrink-0" />
+                    <span className="truncate">
+                      {opening === name ? <Opening>{name}</Opening> : name}
+                    </span>
+                  </button>
+                ))}
+              </span>
+            )}
             {item.images.length > 0 && (
               <span className="flex shrink-0 gap-1">
                 {item.images.map((image, at) => (

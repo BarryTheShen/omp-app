@@ -7,7 +7,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
 /**
  * Files attached to a message (#2830), in the new UI on real omp with the fake model. Any file is uploaded to the chat's
  * own folder on the server (omp's `local://`) as it is attached, the message names it, and omp reads it there; the sent
- * message shows it as a chip that downloads it, and Edit brings it back to the box as a file, not as text.
+ * message shows it as a chip that opens it, and Edit brings it back to the box as a file, not as text.
  */
 
 const box = (page: Page) => page.getByRole("textbox", { name: "Message" }).first();
@@ -45,7 +45,7 @@ async function openApp(
 }
 
 realTest(
-  "a file attached with the paperclip is uploaded, omp reads it as local://, and the sent message shows it as a chip that downloads it",
+  "a file attached with the paperclip is uploaded, omp reads it as local://, and the sent message shows it as a chip that opens it",
   async ({ realApp }, testInfo) => {
     testInfo.setTimeout(240_000);
     const page = await openApp(realApp, { uploads: false });
@@ -78,13 +78,16 @@ realTest(
 
     // The sent message shows the file as a chip, not the paragraph that names it.
     const sentFiles = transcript.getByRole("list", { name: "Attached files" });
-    const chip = sentFiles.getByRole("button", { name: "Download notes 1.txt" });
+    const chip = sentFiles.getByRole("button", { name: "Open notes 1.txt" });
     await expect(chip).toBeVisible();
     await expect(
       transcript.getByText("Attached files (in this chat's local:// folder):"),
     ).toHaveCount(0);
-    const download = page.waitForEvent("download");
     await chip.click();
+    const opened = page.getByRole("region", { name: "File notes 1.txt" });
+    await expect(opened).toContainText(MARKER.trim());
+    const download = page.waitForEvent("download");
+    await opened.getByRole("button", { name: "Download" }).click();
     const saved = await download;
     expect(saved.suggestedFilename()).toBe("notes 1.txt");
     expect(await readFile(await saved.path())).toEqual(Buffer.from(MARKER));
@@ -119,7 +122,7 @@ realTest(
     await expect(transcript.getByText("pong")).toBeVisible({ timeout: 60_000 });
     slow.uploads = false;
     const sentFiles = transcript.getByRole("list", { name: "Attached files" });
-    await expect(sentFiles.getByRole("button", { name: "Download data.bin" })).toBeVisible();
+    await expect(sentFiles.getByRole("button", { name: "Open data.bin" })).toBeVisible();
     await expect(attached).toHaveCount(0);
 
     // Edit: the text comes back as text, the file as a file in the box, as it is in the chat's folder.
@@ -193,8 +196,12 @@ realTest(
     const transcript = page.getByRole("region", { name: "Transcript" });
     await expect(transcript.getByText("pong")).toBeVisible({ timeout: 60_000 });
     for (const { name, buffer } of files) {
+      await transcript.getByRole("button", { name: `Open ${name}` }).click();
       const download = page.waitForEvent("download");
-      await transcript.getByRole("button", { name: `Download ${name}` }).click();
+      await page
+        .getByRole("region", { name: `File ${name}` })
+        .getByRole("button", { name: "Download" })
+        .click();
       expect((await readFile(await (await download).path())).equals(buffer)).toBe(true);
     }
     expect(realApp.problems).toEqual([]);
