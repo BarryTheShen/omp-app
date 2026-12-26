@@ -8,7 +8,13 @@
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
-import { type AppClient, type AppClientSubscription, notePlace, noteStep } from "@omp-app/client";
+import {
+  type AppClient,
+  type AppClientSubscription,
+  notePlace,
+  noteStep,
+  oneAtATime,
+} from "@omp-app/client";
 import {
   AppFailure,
   type ChatSessionClient,
@@ -305,18 +311,21 @@ export class NativeChat {
   }
 
   /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
-  #readAgain(): void {
+  readonly #readAgain = oneAtATime(async () => {
     const threadId = this.#threadId;
     if (!this.#live || this.#disposed || threadId === null) return;
-    this.#catchUpLive();
+    const live = this.#catchUpLive();
     // The link just came back, and taking the chat's view back reads all of it in a moment: read here too, its newest
     // messages came twice (31 KB each over the owner's phone link, Dec 22).
-    if (this.#retaking !== null) return;
-    this.#refreshWindow("resync");
-    this.#readState().catch(() => undefined);
-    this.#readAsked(threadId).catch(() => undefined);
-    this.#followAgents(threadId).catch(() => undefined);
-  }
+    if (this.#retaking !== null) return live;
+    await Promise.allSettled([
+      live,
+      this.#readWindow("resync"),
+      this.#readState(),
+      this.#readAsked(threadId),
+      this.#followAgents(threadId),
+    ]);
+  });
 
   /** What the view drew last, and what this chat says of it to the server (`shownReport.ts`). */
   #drawn: ChatSnapshot | null = null;
@@ -509,7 +518,7 @@ export class NativeChat {
     // What came neither in the window nor in the replay (a turn that ended between them, or a history the server no
     // longer holds) is read from the file once more; a reply still running whose start the server let go comes as
     // omp has it so far.
-    if (this.#subscription.historyLost) this.#catchUpLive();
+    if (this.#subscription.historyLost) void this.#catchUpLive();
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
       this.#refreshWindow("history-lost");
     await setup;
@@ -1683,14 +1692,10 @@ export class NativeChat {
    * its link came back, during it): its next updates add to it. Without it the reply showed nothing until it ended. A
    * host from before it has nothing to give.
    */
-  #catchUpLive(): void {
-    this.#request("live_events", {}).then(
-      (answer) => {
-        if (this.#disposed) return;
-        for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
-      },
-      () => undefined,
-    );
+  async #catchUpLive(): Promise<void> {
+    const answer = await this.#request("live_events", {}).catch(() => undefined);
+    if (this.#disposed) return;
+    for (const event of answer?.events ?? []) this.store.apply({ kind: "event", event });
   }
 
   /** Shows the chat from where omp continues: the file's last entry, or the entry an Edit moved back to. */

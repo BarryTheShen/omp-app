@@ -239,27 +239,36 @@ describe("a chat too far behind on its link", () => {
       frame.type === "event" && frame.stream === stream ? [frame.seq] : [],
     );
 
-  test("half an hour frozen behind other apps: a few frames tell the app that it missed some, not a thousand", () => {
-    const on = line(250, 300);
-    on.link.send(text(CHAT, 1, 1_000));
-    on.run(1_000);
-    // iOS froze the app: nothing gets through, and the chat goes on, one event a second and a half.
-    const from = on.arrived.length;
-    for (let seq = 2; seq <= 1_201; seq += 1) {
-      on.link.send(text(CHAT, seq, 3_000));
-      on.stall(1_500);
-    }
-    on.link.send(answer("ends-the-turn"), CHAT);
-    on.run(10_000);
-    const seqs = seqsOf(on, CHAT);
-    // What was on its way as it froze, in order; then at most a few, the newest among them.
-    expect(on.arrived.length - from).toBeLessThan(100);
-    expect(seqs.at(-1)).toBe(1_201);
-    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
-    expect(seqs.some((seq, at) => at > 0 && seq !== (seqs[at - 1] ?? 0) + 1)).toBe(true);
-    expect(tookOf(on, "ends-the-turn", 0)).toBeLessThan(Number.POSITIVE_INFINITY);
-    expect(on.link.state.waiting).toBe(0);
-  });
+  /** How often an event came that did not follow the one before it: for each the app reads the chat again. */
+  const gapsIn = (seqs: readonly number[]): number =>
+    seqs.filter((seq, at) => at > 0 && seq !== (seqs[at - 1] ?? 0) + 1).length;
+
+  for (const [link, bytesPerMs] of [
+    ["phone's", 250],
+    ["home", 10_000],
+  ] as const)
+    test(`half an hour frozen behind other apps on a ${link} link: a few frames, and one gap that tells of the rest`, () => {
+      const on = line(bytesPerMs, 300);
+      // The chat has filled the link before: the server knows what it carries.
+      on.link.send(text(CHAT, 1, 20_000_000));
+      on.run(120_000);
+      // iOS froze the app: nothing gets through, and the chat goes on, one event a second and a half.
+      const from = on.arrived.length;
+      for (let seq = 2; seq <= 1_201; seq += 1) {
+        on.link.send(text(CHAT, seq, 500));
+        on.stall(1_500);
+      }
+      on.link.send(answer("ends-the-turn"), CHAT);
+      on.run(10_000);
+      const seqs = seqsOf(on, CHAT);
+      // What was on its way as it froze, in order; then at most a few, the newest among them.
+      expect(on.arrived.length - from).toBeLessThan(100);
+      expect(seqs.at(-1)).toBe(1_201);
+      expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+      expect(gapsIn(seqs)).toBe(1);
+      expect(tookOf(on, "ends-the-turn", 0)).toBeLessThan(Number.POSITIVE_INFINITY);
+      expect(on.link.state.waiting).toBe(0);
+    });
 
   test("a page that opens a chat gets all of its replay, however long the line is held up", () => {
     const on = line(250, 300);

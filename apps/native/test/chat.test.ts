@@ -600,6 +600,25 @@ describe("NativeChat", () => {
     ]);
   });
 
+  test("many gaps heard at once, as when iOS froze the app over a busy chat, are read again together", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    const reads = () => ["readEntryWindow", "get_state", "live_events"].map(link.count);
+    const before = reads();
+    for (let gap = 0; gap < 56; gap += 1)
+      link.resync({ reason: "gap", stream: "A0.chatSession/event/t-1" } as never);
+    await settle();
+    await settle();
+    // Once at the first, once more for all that came while that was on its way.
+    expect(reads()).toEqual(before.map((count) => count + 2));
+    await chat.dispose();
+  });
+
   describe("questions omp asks while the phone is away", () => {
     const listed = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
     const shown = (chat: NativeChat) => chat.store.getSnapshot().requests.map(({ id }) => id);

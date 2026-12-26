@@ -1,6 +1,6 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
-import { notePlace, noteStep } from "@omp-app/client";
+import { notePlace, noteStep, oneAtATime } from "@omp-app/client";
 import {
   AppFailure,
   type ChatSessionClient,
@@ -347,7 +347,7 @@ export class ChatController {
   #openAnswered = false;
   /** The page keeps this chat while no pane shows it, holding no view (see `park`). */
   #parked = false;
-  /** Events were missed while no pane showed it: it is read again in its turn, or once a pane shows it. */
+  /** Events were missed and not read again yet: at once, or, while no pane shows it, in its turn. */
   #missed: { readonly instanceChanged: boolean } | null = null;
   /** The state asked for as the link `link` came (`STATE_AT_ONCE_MS`): events found missing then need no second one. */
   #stateOfLink: { readonly link: number; readonly read: Promise<void> } | null = null;
@@ -481,15 +481,14 @@ export class ChatController {
    * question asked meanwhile showed nowhere while omp waited for it, and one answered on another device stayed.
    */
   #readAgain(instanceChanged: boolean): void {
-    if (!this.#parked) {
-      void this.#readNow(instanceChanged);
-      return;
-    }
     this.#missed = {
       instanceChanged: instanceChanged || this.#missed?.instanceChanged === true,
     };
-    inTurn(this.client, () => this.#readMissed());
+    if (this.#parked) inTurn(this.client, () => this.#readMissed());
+    else this.#readMissedSoon();
   }
+
+  readonly #readMissedSoon = oneAtATime(() => this.#readMissed());
 
   async #readMissed(): Promise<void> {
     const missed = this.#missed;
