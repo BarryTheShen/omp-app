@@ -10414,6 +10414,12 @@ fn updates_folder(version: &str) -> std::path::PathBuf {
     cache.join("omp-desktop").join("updates").join(format!("v{version}"))
 }
 
+/// Rests for `long`; false as soon as `connection` has ended. What runs beside a link rests so: one that slept on kept the
+/// lost link with it, 0.12 MB each time the line was away.
+async fn rested(connection: &Connection, long: Duration) -> bool {
+    tokio::time::timeout(long, connection.wait_ended()).await.is_err()
+}
+
 /// How often the server's updates are read again while the app stays connected (it looks on GitHub at most hourly).
 const LOOK_EVERY: Duration = Duration::from_secs(60 * 60);
 
@@ -10429,8 +10435,7 @@ async fn look_for_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
         if matches!(updates["job"]["step"].as_str(), Some("downloading" | "installing")) {
             follow_server_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)).await;
         }
-        tokio::time::sleep(LOOK_EVERY).await;
-        if generation.load(Ordering::SeqCst) != mine {
+        if !rested(&connection, LOOK_EVERY).await || generation.load(Ordering::SeqCst) != mine {
             return;
         }
     }
@@ -10455,7 +10460,9 @@ async fn tell_probes(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Conn
     let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) else { return };
     let mut wait = PROBES_FIRST;
     loop {
-        tokio::time::sleep(wait).await;
+        if !rested(&connection, wait).await {
+            return;
+        }
         wait = PROBES_EVERY;
         if generation.load(Ordering::SeqCst) != mine {
             return;
@@ -10518,7 +10525,9 @@ async fn tell_moments(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Con
         }
         // While the app is used, often enough that a ping goes beside a call as soon as it waits.
         let used = recorder::in_use();
-        tokio::time::sleep(Duration::from_millis(if used { 200 } else { 1_000 })).await;
+        if !rested(&connection, Duration::from_millis(if used { 200 } else { 1_000 })).await {
+            return;
+        }
         if used {
             pings.tick(&origin);
         }
@@ -10550,11 +10559,11 @@ fn moments_report(report: &recorder::Report, takes: bool) -> Option<Value> {
 async fn tell_errors(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     let Some(path) = omp_core::kept::state_file(omp_core::applog::FILE) else { return };
     loop {
-        tokio::time::sleep(ERRORS_EVERY).await;
-        if generation.load(Ordering::SeqCst) != mine {
+        if !rested(&connection, ERRORS_EVERY).await || generation.load(Ordering::SeqCst) != mine {
             return;
         }
-        let (lines, next) = omp_core::applog::read_from(&path, crate::applog::READ_TO.load(Ordering::SeqCst));
+        let from = crate::applog::READ_TO.load(Ordering::SeqCst);
+        let (lines, next) = omp_core::applog::read_from(&path, from);
         crate::applog::READ_TO.store(next, Ordering::SeqCst);
         for error in omp_core::applog::errors(&lines) {
             let fresh = {
@@ -10566,8 +10575,15 @@ async fn tell_errors(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Conn
             }
             let message: String = error.chars().take(2000).collect();
             let report = json!({ "kind": "console", "message": message, "page": format!("omp-desktop {VERSION}") });
-            if connection.call("A0.app", "reportClientError", report).await.is_err() {
-                return;
+            match connection.call("A0.app", "reportClientError", report).await {
+                Ok(_) => {}
+                // The next link tells it.
+                Err(CallError::Ended(_)) => {
+                    crate::applog::TOLD.lock().unwrap().remove(&error);
+                    crate::applog::READ_TO.store(from, Ordering::SeqCst);
+                    return;
+                }
+                Err(CallError::App(_)) => return,
             }
         }
     }
