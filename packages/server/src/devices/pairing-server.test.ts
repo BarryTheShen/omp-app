@@ -279,6 +279,53 @@ describe("device pairing on a running server", () => {
     expect(pairing.store.list().map((device) => device.name)).toEqual(["iPhone"]);
   });
 
+  test("the key of a computer that only lends its browser opens no app", async () => {
+    const { app, pairing } = await serve();
+    const paired = async (kind: string) => {
+      const { code } = pairing.desk.newCode();
+      return keyOf(await post(app, PAIRING_PATHS.code, { code, name: kind, kind }));
+    };
+    const relay = await paired("browser-relay");
+    expect(await connect(app, { key: relay })).toMatchObject({ welcome: false, code: 4403 });
+    // A page that holds another device's key too is that device.
+    const { socket, welcome } = await connect(app, { key: await paired("browser") });
+    expect(welcome).toBe(true);
+    socket.close();
+  });
+
+  test("a stranger's requests and wrong codes keep no other device from pairing", async () => {
+    const { app, pairing } = await serve();
+    const { code } = pairing.desk.newCode();
+    const stranger = { "x-forwarded-for": "2.2.2.2, 1.1.1.1" };
+    const owner = { "x-forwarded-for": "3.3.3.3" };
+    const ask = (more: Record<string, string>) =>
+      post(app, PAIRING_PATHS.ask, { name: "Phone", kind: "browser" }, "https", more);
+    for (let n = 0; n < 9; n += 1) {
+      // What stands before the address the proxy added is the client's own word: no way round the count.
+      await ask({ "x-forwarded-for": `9.9.9.${n}, 1.1.1.1` });
+      await post(
+        app,
+        PAIRING_PATHS.code,
+        { code: "AAAA-AAAA", name: "x", kind: "browser" },
+        "https",
+        {
+          ...stranger,
+        },
+      );
+    }
+    expect(pairing.desk.waiting()).toHaveLength(3);
+    expect((await ask(stranger)).status).toBe(429);
+    expect((await ask(owner)).status).toBe(200);
+    const entered = await post(
+      app,
+      PAIRING_PATHS.code,
+      { code, name: "Phone", kind: "browser" },
+      "https",
+      owner,
+    );
+    expect(await entered.json()).toMatchObject({ status: "paired" });
+  });
+
   test("a removed device is disconnected at once and refused afterwards", async () => {
     const { app, pairing } = await serve();
     const { code } = pairing.desk.newCode();

@@ -21,7 +21,7 @@ import type { Logger } from "../logging";
 import { deviceCookie } from "./cookie";
 import { type Framing, framingOf } from "./framing";
 import type { DevicePairing } from "./index";
-import type { MachineNamer } from "./machine";
+import { callerOf, type MachineNamer } from "./machine";
 import type { CodeResult } from "./pairing";
 
 /** A pairing request's body is small: more is refused. */
@@ -122,9 +122,14 @@ export async function pairingRoute(
       if (url.pathname === PAIRING_PATHS.ask) {
         const ask = await bodyOf(request, PairingAsk);
         if (ask instanceof Response) return ask;
-        const asked = desk.ask(ask.name, ask.kind, framingOf(ask));
+        const asked = desk.ask(ask.name, ask.kind, framingOf(ask), callerOf(request));
         if (asked === "busy")
           return refused(429, "Too many devices are asking to pair. Try again in a few minutes.");
+        if (asked === "denied")
+          return refused(
+            429,
+            "Requests from this device were turned down. Try again in 5 minutes.",
+          );
         options.logger?.info("device.pairing_asked", { kind: ask.kind });
         return json(200, asked satisfies PairingAsked);
       }
@@ -147,7 +152,9 @@ export async function pairingRoute(
       const entry = await bodyOf(request, PairingCodeEntry);
       if (entry instanceof Response) return entry;
       const given = `${entry.entryId ?? crypto.randomUUID()} ${normalizePairingCode(entry.code)}`;
-      const result: CodeResult = desk.has(given) ? { status: "ok" } : desk.enterCode(entry.code);
+      const result: CodeResult = desk.has(given)
+        ? { status: "ok" }
+        : desk.enterCode(entry.code, true, callerOf(request));
       if (result.status === "wrong") {
         options.logger?.warn("device.pairing_code_wrong", { tries_left: result.triesLeft });
         return json(200, result satisfies PairingCodeEntered);

@@ -102,7 +102,7 @@ Open the address on the new device. It shows **Pair this device** and a field, "
 **A one-time code.** On a paired device, open **Settings → App → Devices** and press **Pair a new device**, or run `omp-app pair` on this computer. Either shows a code of 8 letters and digits, and its QR code. On the new device, scan the QR code with the camera, which opens the app and pairs at once. Or open the address, press **Enter a code instead**, type the code in "One-time code", and press **Pair**.
 
 - A code works once, for 10 minutes.
-- Five wrong entries end it. The new device says "That code is not right" with the tries left, and then "That code no longer works".
+- Five wrong entries end it for the device they come from. That one says "That code is not right" with the tries left, and then "That code no longer works".
 - **New code** (or running `omp-app pair` again) makes a new code, and the old one stops working.
 - The address shown with the code is the one `OMP_APP_REMOTE_ORIGIN` names. Without that variable it is this computer's own address, `http://127.0.0.1:<port>`, which no other device can open.
 - A code in an address (`#pair=`, what the QR code opens) is used only by a page of its own: a page inside another app's frame ignores it, so no frame can use up a code with wrong tries.

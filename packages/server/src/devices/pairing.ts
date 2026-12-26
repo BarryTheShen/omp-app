@@ -4,7 +4,8 @@
  *
  * A request has a secret only the asking device knows (it collects the key with it) and 6 digits both devices show, so
  * the person allowing it can tell it is theirs. A one-time code is 8 letters and digits; one works at a time, once,
- * for 10 minutes and 5 wrong entries.
+ * for 10 minutes and 5 wrong entries from an address. What a device may do is counted by the address it comes from, so a
+ * stranger who asks without end keeps nobody else from pairing.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -18,8 +19,14 @@ import {
 } from "@omp-app/contracts";
 import type { Framing } from "./framing";
 
-/** At most this many requests wait at once; more are refused until one ends. */
-export const WAITING_REQUESTS_MAX = 5;
+/** At most this many requests wait at once, from one address and from all; more are refused until one ends. */
+export const WAITING_REQUESTS_MAX = 3;
+export const WAITING_REQUESTS_ALL_MAX = 20;
+/** An address turned down this often within the time asks again once that is over: a person's own slip costs one. */
+export const DENIED_MAX = 2;
+export const DENIED_MS = 5 * 60_000;
+/** Wrong entries from every address together that end a code: far too few to find one of 32^8. */
+const CODE_TRIES_ALL = 50;
 /** The one-time code's letters: no I, O, 0 or 1, which read alike. 32 of them, so each takes 5 random bits. */
 const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -31,6 +38,8 @@ interface Ask {
   /** Whether the asking page runs in a panel inside another app, and which. */
   readonly framing: Framing;
   readonly code: string;
+  /** The address it came from, as `addressOf` gives it. */
+  readonly from: string;
   readonly requestedAt: number;
   readonly expiresAt: number;
   state: "waiting" | "allowed" | "denied";
@@ -40,7 +49,9 @@ interface Ask {
 interface OneTimeCode {
   readonly code: string;
   readonly expiresAt: number;
-  triesLeft: number;
+  /** The wrong entries so far, by address. */
+  readonly wrong: Map<string, number>;
+  wrongInAll: number;
 }
 
 export type ClaimResult =
@@ -72,11 +83,19 @@ function constantTimeEqual(a: string, b: string): boolean {
   return left.byteLength === right.byteLength && crypto.timingSafeEqual(left, right);
 }
 
+/** Control characters and those that turn text round: a device's name is shown to whoever allows it, as one plain line. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
+const UNSHOWN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]+/g;
+const plainName = (name: string): string =>
+  name.replace(UNSHOWN, " ").replace(/\s+/g, " ").trim() || "A device";
+
 export class PairingDesk {
   readonly #asks = new Map<string, Ask>();
   readonly #bySecret = new Map<string, Ask>();
   readonly #listeners = new Set<() => void>();
   readonly #given = new Map<string, Promise<unknown>>();
+  /** When the last requests of an address were turned down. */
+  readonly #denied = new Map<string, readonly number[]>();
   readonly #now: () => number;
   readonly #randomBytes: (count: number) => Uint8Array;
   readonly #framedBefore: (framedBy: string) => string | null;
@@ -89,19 +108,34 @@ export class PairingDesk {
       options.randomBytes ?? ((count) => crypto.getRandomValues(new Uint8Array(count)));
   }
 
-  /** A device asks to pair, from a panel inside another app when `framing` says so; "busy" while as many requests wait as are allowed. */
-  ask(name: string, kind: DeviceKind, framing: Framing = {}): PairingAsked | "busy" {
+  /**
+   * A device asks to pair, from a panel inside another app when `framing` says so; "busy" while as many requests wait as
+   * are allowed, "denied" for a while once requests from there were turned down (`DENIED_MAX`).
+   */
+  ask(
+    name: string,
+    kind: DeviceKind,
+    framing: Framing = {},
+    from = "",
+  ): PairingAsked | "busy" | "denied" {
     this.#prune();
-    if (this.waiting().length >= WAITING_REQUESTS_MAX) return "busy";
     const now = this.#now();
+    if ((this.#denied.get(from)?.length ?? 0) >= DENIED_MAX) return "denied";
+    const waiting = [...this.#asks.values()].filter((ask) => ask.state === "waiting");
+    if (
+      waiting.length >= WAITING_REQUESTS_ALL_MAX ||
+      waiting.filter((ask) => ask.from === from).length >= WAITING_REQUESTS_MAX
+    )
+      return "busy";
     const digits = Buffer.from(this.#randomBytes(4)).readUInt32BE(0) % 1_000_000;
     const ask: Ask = {
       id: randomUUID(),
       secret: Buffer.from(this.#randomBytes(32)).toString("base64url"),
-      name,
+      name: plainName(name),
       kind,
       framing,
       code: String(digits).padStart(6, "0"),
+      from,
       requestedAt: now,
       expiresAt: now + PAIRING_REQUEST_MS,
       state: "waiting",
@@ -192,7 +226,8 @@ export class PairingDesk {
     this.#code = {
       code,
       expiresAt: this.#now() + PAIRING_CODE_MS,
-      triesLeft: PAIRING_CODE_TRIES,
+      wrong: new Map(),
+      wrongInAll: 0,
     };
     return { code, expiresAt: this.#code.expiresAt };
   }
@@ -206,20 +241,26 @@ export class PairingDesk {
     for (const ask of [...this.#asks.values()]) if (ask.state === "allowed") this.#end(ask);
   }
 
-  /** A code typed on a new device: right once (`spend` false only asks whether it is right); wrong ones use up its tries. */
-  enterCode(typed: string, spend = true): CodeResult {
+  /**
+   * A code typed on a new device: right once (`spend` false only asks whether it is right); wrong ones use up the tries of
+   * the address they come from, and that one's alone.
+   */
+  enterCode(typed: string, spend = true, from = ""): CodeResult {
     const current = this.#code;
-    if (current === undefined || current.expiresAt <= this.#now() || current.triesLeft <= 0) {
+    if (current === undefined || current.expiresAt <= this.#now()) {
       this.#code = undefined;
       return { status: "expired" };
     }
+    const wrong = current.wrong.get(from) ?? 0;
+    if (wrong >= PAIRING_CODE_TRIES) return { status: "expired" };
     if (constantTimeEqual(normalizePairingCode(typed), current.code)) {
       if (spend) this.#code = undefined;
       return { status: "ok" };
     }
-    current.triesLeft -= 1;
-    if (current.triesLeft <= 0) this.#code = undefined;
-    return { status: "wrong", triesLeft: current.triesLeft };
+    current.wrong.set(from, wrong + 1);
+    current.wrongInAll += 1;
+    if (current.wrongInAll >= CODE_TRIES_ALL) this.#code = undefined;
+    return { status: "wrong", triesLeft: PAIRING_CODE_TRIES - wrong - 1 };
   }
 
   /** Hears every change to the waiting requests; the returned function stops it. */
@@ -238,6 +279,12 @@ export class PairingDesk {
     const ask = this.#asks.get(id);
     if (ask === undefined || ask.state !== "waiting") return false;
     ask.state = state;
+    if (state === "denied") {
+      this.#denied.set(ask.from, [...(this.#denied.get(ask.from) ?? []), this.#now()]);
+      // What else it asked meanwhile is turned down with it.
+      for (const other of this.#asks.values())
+        if (other.from === ask.from && other.state === "waiting") other.state = "denied";
+    }
     this.#changed();
     return true;
   }
@@ -245,6 +292,11 @@ export class PairingDesk {
   #prune(): void {
     const now = this.#now();
     for (const ask of [...this.#asks.values()]) if (ask.expiresAt <= now) this.#end(ask);
+    for (const [from, times] of this.#denied) {
+      const lately = times.filter((at) => at > now - DENIED_MS);
+      if (lately.length === 0) this.#denied.delete(from);
+      else this.#denied.set(from, lately);
+    }
   }
 
   #end(ask: Ask, tell = true): void {

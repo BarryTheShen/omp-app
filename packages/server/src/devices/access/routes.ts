@@ -13,6 +13,7 @@ import {
   DEVICE_ACCESS_PATHS,
 } from "@omp-app/contracts";
 import type { Logger } from "../../logging";
+import { callerOf } from "../machine";
 import type { PairingDesk } from "../pairing";
 import { ActivityLog } from "./activity";
 import { AccessHub } from "./hub";
@@ -23,7 +24,8 @@ import { AccessStore } from "./store";
 
 export interface DeviceAccessServer {
   readonly hub: AccessHub;
-  readonly enroll: (body: unknown) => Promise<AccessEnrolled>;
+  /** `from`: where the request comes from (`callerOf`), by which wrong codes are counted. */
+  readonly enroll: (body: unknown, from?: string) => Promise<AccessEnrolled>;
 }
 
 export interface DeviceAccess extends DeviceAccessServer {
@@ -86,17 +88,17 @@ export async function openDeviceAccess(options: {
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
   const stopProxy = await listenAccessProxy(accessProxySocket(runtime), hub, options.logger);
-  const enroll = async (body: unknown): Promise<AccessEnrolled> => {
+  const enroll = async (body: unknown, from = ""): Promise<AccessEnrolled> => {
     const parsed = AccessEnroll.safeParse(body);
     if (!parsed.success) return { status: "refused", reason: "code" };
     // Whoever has no code learns nothing of the names below.
-    if (options.desk.enterCode(parsed.data.code, false).status !== "ok")
+    if (options.desk.enterCode(parsed.data.code, false, from).status !== "ok")
       return { status: "refused", reason: "code" };
     // An alias the server account's ssh already names would take `ssh <alias>` from the host it means. Checked before
     // the code is used, so a refused alias does not spend it.
     const known = await (options.knownHosts ?? (() => hostsInSshConfig(options.env.HOME)))();
     if (known.has(parsed.data.alias)) return { status: "refused", reason: "alias-taken" };
-    if (options.desk.enterCode(parsed.data.code).status !== "ok")
+    if (options.desk.enterCode(parsed.data.code, true, from).status !== "ok")
       return { status: "refused", reason: "code" };
     const made = await store.enroll({
       alias: parsed.data.alias,
@@ -159,5 +161,5 @@ export async function deviceAccessRoute(
       status: 400,
     });
   }
-  return Response.json(await access.enroll(body));
+  return Response.json(await access.enroll(body, callerOf(request)));
 }

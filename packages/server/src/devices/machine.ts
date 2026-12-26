@@ -51,6 +51,13 @@ export function forwardedTailnetAddress(request: Request): string | undefined {
     : tailnetAddress((forwarded.split(",").at(-1) ?? "").trim());
 }
 
+/**
+ * Where a request comes from, to count by: the address the proxy in front of the app named last (what comes before it a
+ * client can write itself), or nothing for a page of this computer's own.
+ */
+export const callerOf = (request: Request): string =>
+  (request.headers.get("x-forwarded-for")?.split(",").at(-1) ?? "").trim().slice(0, 64);
+
 const checked = (name: string | undefined): string | null =>
   name !== undefined && NAME_SHAPE.test(name) ? name : null;
 

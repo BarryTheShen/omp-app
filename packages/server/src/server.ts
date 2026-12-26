@@ -172,7 +172,12 @@ export interface AppServer {
 
 export interface UpgradeClose {
   readonly closeCode: 4401 | 4403;
-  readonly reason: "invalid token" | "expired token" | "origin not allowed" | "not paired";
+  readonly reason:
+    | "invalid token"
+    | "expired token"
+    | "origin not allowed"
+    | "not paired"
+    | "this key only lends a browser";
 }
 
 /** A connection let in: with the launch link (no device), or as a paired device. */
@@ -205,6 +210,8 @@ export interface UpgradePolicy {
   readonly remote?: RemoteOrigin;
   /** The paired device a key belongs to; absent when the server pairs no devices. */
   readonly deviceForKey?: (key: string) => string | undefined;
+  /** A paired computer that only lends its browser (`omp-app relay`): its key, in a file there, opens nothing else. */
+  readonly lendsBrowser?: (deviceId: string) => boolean;
 }
 
 /** What a carrier's `/browser-relay` socket brings, by its query; the device it signed in as is added at its open. */
@@ -297,7 +304,10 @@ export function authorizeWebSocketUpgrade(
   ];
   for (const key of keys) {
     const deviceId = key === undefined ? undefined : policy.deviceForKey?.(key);
-    if (deviceId !== undefined) return { deviceId };
+    if (deviceId === undefined) continue;
+    if (url.pathname !== "/browser-relay" && policy.lendsBrowser?.(deviceId) === true)
+      return { closeCode: 4403, reason: "this key only lends a browser" };
+    return { deviceId };
   }
   const remotePage =
     policy.remote !== undefined && request.headers.get("origin") === policy.remote.origin;
@@ -528,7 +538,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     ...(options.remote === undefined ? {} : { remote: options.remote }),
     ...(devices === undefined
       ? {}
-      : { deviceForKey: (key: string) => devices.store.deviceForKey(key)?.id }),
+      : {
+          deviceForKey: (key: string) => devices.store.deviceForKey(key)?.id,
+          lendsBrowser: (id: string) =>
+            devices.store.list().find((device) => device.id === id)?.kind === "browser-relay",
+        }),
   });
   /** Whether a request came over HTTPS: at the remote address, or marked so by what serves it there. */
   const overHttps = (request: Request): boolean =>
@@ -617,7 +631,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           return new Response(null, { status: 403 });
         const answer = await appUpdatesRoute(request, url, {
           dir: options.appUpdates.dir,
-          deviceForKey: (key) => devices.store.deviceForKey(key)?.id,
+          deviceForKey: (key) => {
+            const device = devices.store.deviceForKey(key);
+            return device?.kind === "browser-relay" ? undefined : device?.id;
+          },
           ...(options.logger === undefined
             ? {}
             : {
