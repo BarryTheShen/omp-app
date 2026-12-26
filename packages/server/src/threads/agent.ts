@@ -108,6 +108,7 @@ export interface ThreadAgents {
       readonly tags?: readonly string[];
       readonly by: WorkThreadAuthor;
       readonly from: string;
+      readonly quotes: Found | null;
       readonly call?: string;
     },
   ) => Promise<AgentJob>;
@@ -651,12 +652,14 @@ export async function answerThreadCall(
           if (forChat !== undefined || sharing !== undefined || opening.parent !== undefined)
             return refused("With `agent`, leave `chat`, `share_with` and `parent` out.");
           const at = etaIn(eta);
+          const theirs = await quoted();
           const asked = part("open");
           const job = await agents
             .hand(agent, {
               ...opening,
               by,
               from: namedChat(chat.threadId, chat.title),
+              quotes: theirs,
               ...(tags === undefined ? {} : { tags }),
               ...(asked === undefined ? {} : { call: asked }),
             })

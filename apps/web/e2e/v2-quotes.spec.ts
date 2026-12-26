@@ -46,7 +46,11 @@ realTest.describe("your own words, quoted", () => {
       const answer = /tool said: Opened thread ([a-z0-9]+)/;
       const landlord = answer.exec(await call("thread_open", first, answer))?.[1] ?? "";
 
-      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      const openWorkbench = () =>
+        rail(page)
+          .getByRole("button", { name: /^Workbench/ })
+          .click();
+      await openWorkbench();
       const panel = workbench(page);
       await panel.getByRole("button", { name: /^The landlord, Open/ }).click();
       const there = panel.getByRole("region", { name: "Thread: The landlord" });
@@ -92,7 +96,7 @@ realTest.describe("your own words, quoted", () => {
       await expect(there.getByText("Step 40 of the letter.")).not.toBeInViewport();
 
       await page.reload();
-      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      await openWorkbench();
       await panel.getByRole("button", { name: /^Send the letter, Open/ }).click();
       await expect(quoted("e1")).toContainText(words, { timeout: 30_000 });
     },
