@@ -7,6 +7,7 @@ import { madeFiles } from "./home";
 import { isZone } from "./next-wake";
 import { NotesPage } from "./notes";
 import { AgentRefused } from "./refused";
+import { waysPast } from "./wall/places";
 import { SpentBook } from "./wall/purse";
 import { SEARCH_HOSTS, type WallSpec } from "./wall/spec";
 
@@ -152,12 +153,15 @@ export class AgentStore {
     return to;
   }
 
-  /** What stands inside the wall around its chats. */
+  /** What stands inside the wall around its chats; refuses a folder that is reached by a link an agent may have laid. */
   wallOf(
     { id, can }: Agent,
     person: { readonly home: string; readonly agentDir: string },
   ): WallSpec {
     const own = this.folderOf(id);
+    const changed = this.list().flatMap((agent) => agent.can.writes);
+    const way = waysPast(changed);
+    for (const path of [...can.reads, ...can.writes]) way(path);
     return {
       ...person,
       definition: join(own, DEFINITION),
@@ -169,6 +173,7 @@ export class AgentStore {
       reads: can.reads,
       writes: can.writes,
       hosts: can.tools.includes("web_search") ? [...can.hosts, ...SEARCH_HOSTS] : can.hosts,
+      changed: [...new Set(changed)],
     };
   }
 

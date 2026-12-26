@@ -9,7 +9,7 @@
  * It ends with the chat, and the chat with it.
  */
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { createAuthGatewayRouter } from "@oh-my-pi/pi-ai/auth-gateway";
@@ -27,6 +27,7 @@ import { Purse } from "./purse";
 import { lead } from "./relay";
 import {
   LOGIN_SOCKET,
+  MEANT_FILE,
   NET_SOCKET,
   ownPorts,
   refusedBeside,
@@ -165,31 +166,28 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   const overlays = (process.env.PI_CONFIG_FILES ?? "").split(":").filter((path) => path !== "");
   const bwrap = Bun.which("bwrap");
   if (bwrap === null) throw new Error("bubblewrap (bwrap) is gone from the server's computer.");
-  const wall = Bun.spawn(
-    [
-      bwrap,
-      ...wallArguments({
-        spec,
-        run,
-        sessions,
-        program: ownProgram(),
-        made: [
-          [made, made],
-          [models, join(spec.agentDir, "models.yml")],
-          ...overlays.filter((path) => existsSync(path)).map((path) => [path, path] as const),
-        ],
-        env: {
-          ...process.env,
-          // The agent's own settings stand over the person's.
-          PI_CONFIG_FILES: [shared, ...overlays].join(":"),
-          // Told, omp does not ask the internet for it at each start.
-          PI_AI_CODEX_CLIENT_VERSION: getCodexClientVersion(),
-          GIT_CONFIG_SYSTEM: git,
-        },
-      }),
-      "--",
-      ...command,
+  const { args, meant } = wallArguments({
+    spec,
+    run,
+    sessions,
+    program: ownProgram(),
+    made: [
+      [made, made],
+      [models, join(spec.agentDir, "models.yml")],
+      ...overlays.filter((path) => existsSync(path)).map((path) => [path, path] as const),
     ],
+    env: {
+      ...process.env,
+      // The agent's own settings stand over the person's.
+      PI_CONFIG_FILES: [shared, ...overlays].join(":"),
+      // Told, omp does not ask the internet for it at each start.
+      PI_AI_CODEX_CLIENT_VERSION: getCodexClientVersion(),
+      GIT_CONFIG_SYSTEM: git,
+    },
+  });
+  await writeFile(join(run, MEANT_FILE), JSON.stringify(meant));
+  const wall = Bun.spawn(
+    [bwrap, ...args, "--", ...command],
     // Its own environment is nothing: it is the first process behind the wall, where every other can read it.
     { cwd: made, env: {}, stdin: "ignore", stdout: "inherit", stderr: "inherit" },
   );

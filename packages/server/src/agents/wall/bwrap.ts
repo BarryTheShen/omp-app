@@ -1,5 +1,15 @@
-import { existsSync, lstatSync, readlinkSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import {
+  type Changeable,
+  linkBefore,
+  type Meant,
+  pinned,
+  placesIn,
+  repositoriesIn,
+  under,
+  waysPast,
+} from "./places";
 import { AGENT_NOTE_VARIABLE, LOGIN_PORT, NET_PORT, WALL_VARIABLE, type WallSpec } from "./spec";
 
 /** The system's programs and their settings: what an agent sees of the computer beside its own folders. */
@@ -13,9 +23,6 @@ const EMPTY: readonly string[] = ["/run", "/tmp", "/var/tmp"];
 const KEPT_VARIABLES = new RegExp(
   `^(?:LANG|LANGUAGE|LC_\\w+|TZ|USER|LOGNAME|SHELL|TERM|COLORTERM|AWS_EC2_METADATA_DISABLED|GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)|GIT_CONFIG_SYSTEM|OMP_APP_HANDBACK_MS|PI_AI_CODEX_CLIENT_VERSION|PI_CONFIG_FILES|PI_NO_TITLE|${AGENT_NOTE_VARIABLE})$`,
 );
-
-const under = (path: string, folder: string): boolean =>
-  path === folder || path.startsWith(`${folder}/`);
 
 /**
  * What the programs on `PATH` need beside the system's folders, for reading: each folder there, and beside a `bin` the
@@ -36,22 +43,6 @@ export function programFolders(path: string, home: string): readonly string[] {
   return [...found];
 }
 
-/**
- * The parts of a repository that name programs git runs. In a folder an agent may change they stay as they are: the
- * person's own `git status` there would run what it wrote into them. A work copy's `.git` is a file that names the real
- * one; the folder may be that one itself.
- */
-function keptOfGit(folder: string): readonly string[] {
-  const git = join(folder, ".git");
-  const isFolder = lstatSync(git, { throwIfNoEntry: false })?.isDirectory();
-  const own = isFolder === true ? git : existsSync(join(folder, "objects")) ? folder : null;
-  const kept =
-    own === null
-      ? [git]
-      : ["config", "config.worktree", "hooks", "modules"].map((name) => join(own, name));
-  return kept.filter((path) => existsSync(path));
-}
-
 export interface Wall {
   readonly spec: WallSpec;
   /** The host's own folder among the hosts' sockets. */
@@ -65,8 +56,15 @@ export interface Wall {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
-/** The arguments of `bwrap` that build the wall, before the command that runs behind it. */
-export function wallArguments(wall: Wall): readonly string[] {
+export interface BuiltWall {
+  /** The arguments of `bwrap`, before the command that runs behind the wall. */
+  readonly args: readonly string[];
+  /** What is to stand at the person's places behind it: the chat's program compares before it does anything else. */
+  readonly meant: Meant;
+}
+
+/** Builds the wall: the agent's own folders and what the person named, in the places where the person has them. */
+export function wallArguments(wall: Wall): BuiltWall {
   const { spec, run, sessions, env } = wall;
   const args = [
     // Namespaces of its own: files, processes, network, users, the computer's name. It ends with the keeper.
@@ -78,7 +76,19 @@ export function wallArguments(wall: Wall): readonly string[] {
     "--clearenv",
   ];
   const see = (path: string) => args.push("--ro-bind-try", path, path);
-  const change = (from: string, to = from) => args.push("--bind", from, to);
+  const changeable: Changeable[] = [];
+  const meant = new Map<string, string>();
+  /** Mounts something in what the agent may have changed: never by a link of its own. */
+  const mount = (how: "--bind" | "--ro-bind", from: string, to: string) => {
+    const link = linkBefore(to, changeable);
+    if (link !== null)
+      throw new Error(`A link at ${link} stands where the wall needs a place of its own.`);
+    args.push(how, from, to);
+    if (how === "--bind") changeable.push([to, from]);
+    // It covers what was there.
+    for (const place of meant.keys()) if (under(place, to)) meant.delete(place);
+  };
+  const change = (from: string, to = from) => mount("--bind", from, to);
 
   for (const folder of SYSTEM) if (existsSync(folder)) see(folder);
   for (const folder of MERGED) {
@@ -96,20 +106,44 @@ export function wallArguments(wall: Wall): readonly string[] {
 
   // The person's home folder is the agent's own; into it, for reading, the programs and what the person named.
   change(spec.ownHome, spec.home);
-  for (const folder of wall.program) see(folder);
-  for (const folder of programFolders(env.PATH ?? "", spec.home)) see(folder);
-  if (aside) args.push("--tmpfs", temporary);
-  for (const path of spec.reads) see(path);
-  for (const path of spec.writes) {
-    args.push("--bind-try", path, path);
-    for (const kept of keptOfGit(path)) see(kept);
+  for (const folder of [...wall.program, ...programFolders(env.PATH ?? "", spec.home)])
+    if (linkBefore(folder, changeable) === null) see(folder);
+  if (aside) {
+    if (linkBefore(temporary, changeable) !== null)
+      throw new Error(`A link stands where the wall needs its temporary folder, ${temporary}.`);
+    args.push("--tmpfs", temporary);
+    changeable.push([temporary, null]);
+  }
+  const placeOf = placesIn(readFileSync("/proc/self/mountinfo", "utf8"));
+  const put = (from: string, to: string, mayChange: boolean) => {
+    mount(mayChange ? "--bind" : "--ro-bind", from, to);
+    meant.set(to, placeOf(from));
+  };
+  const writes = new Set(spec.writes.map((path) => resolve(path)));
+  const named = [...new Set([...spec.reads.map((path) => resolve(path)), ...writes])].sort();
+  const way = waysPast([...writes, ...spec.changed]);
+  for (const path of named) {
+    // In a folder it may change: that one brought it, and what it may only read there.
+    const over = named.findLast((each) => each !== path && under(path, each));
+    const from = over !== undefined && writes.has(over) ? null : way(path);
+    if (from === null) continue;
+    put(from, path, writes.has(path));
+    if (!writes.has(path)) continue;
+    // Git runs programs a repository names (hooks, `core.fsmonitor`), at the person's own `git status` there too: what it
+    // keeps is for reading.
+    const kept = named.flatMap((each) => {
+      const at = under(each, path) ? way(each) : null;
+      return at === null ? [] : writes.has(each) ? repositoriesIn(at) : [at];
+    });
+    for (const [each, isKept] of pinned(from, kept))
+      put(each, join(path, each.slice(from.length)), !isKept);
   }
   // omp's folder last, over whatever was named: the login, the other chats and the app's data are in the real one.
   change(spec.ownOmp, spec.agentDir);
   change(sessions);
   change(spec.folder);
   change(run);
-  for (const [from, to] of wall.made) args.push("--ro-bind", from, to);
+  for (const [from, to] of wall.made) mount("--ro-bind", from, to);
 
   const proxy = `http://127.0.0.1:${NET_PORT}`;
   const variables: Record<string, string | undefined> = {
@@ -132,7 +166,7 @@ export function wallArguments(wall: Wall): readonly string[] {
   for (const [name, value] of Object.entries(variables))
     if (value !== undefined) args.push("--setenv", name, value);
   args.push("--chdir", spec.folder);
-  return args;
+  return { args, meant: Object.fromEntries(meant) };
 }
 
 /** omp's `models.yml` behind the wall: every provider the person is signed in to, through the wall's own way out. */

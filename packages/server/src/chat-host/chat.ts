@@ -69,7 +69,12 @@ interface Transport {
 }
 
 export async function runChat(args: readonly string[]): Promise<never> {
-  openWaysOut(process.env);
+  try {
+    openWaysOut(process.env);
+  } catch (error) {
+    process.stderr.write(`${String(error)}\n`);
+    return exit(1);
+  }
   const { socketPath, rest } = socketOf(args);
   const transport = socketPath === undefined ? stdio() : await socket(socketPath);
   if (transport === null) return exit(1);

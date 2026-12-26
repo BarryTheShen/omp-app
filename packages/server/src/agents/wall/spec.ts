@@ -20,6 +20,8 @@ export const WallSpec = z.object({
   reads: AgentCan.shape.reads,
   writes: AgentCan.shape.writes,
   hosts: z.array(z.string()),
+  /** The folders any agent may change: a link in one of them may be an agent's. */
+  changed: z.array(z.string()),
   /** What the agent is, as its page says it now, and the book of what its chats used of the models. */
   definition: z.string(),
   spent: z.string(),
@@ -37,7 +39,12 @@ export const WallFile = WallSpec.extend({
 });
 export type WallFile = z.infer<typeof WallFile>;
 
-/** Beside the host's socket in its own folder, which no other chat sees: its model's way out, with the login beyond it … */
+/**
+ * In the host's own folder, which no other chat sees, beside its socket: what is to stand where behind the wall, for the
+ * chat's program to compare (`places.ts`) …
+ */
+export const MEANT_FILE = "meant.json";
+/** … its model's way out, with the login beyond it … */
 export const LOGIN_SOCKET = "login.sock";
 /** … the network's, to the hosts it may reach … */
 export const NET_SOCKET = "net.sock";

@@ -36,6 +36,11 @@ async function rig(can: (home: string, page: string) => Partial<Agent["can"]>) {
     [join(agentDir, "sessions/-work/2026-12-26T08-00-00-000Z_another.jsonl")]: "my chat",
   };
   for (const [path, text] of Object.entries(files)) await Bun.write(path, text);
+  // A repository of theirs, with a commit.
+  await Bun.write(join(home, "app/a.ts"), "one\n");
+  const theirs = "git init -q . && git add . && git commit -q -m First";
+  const git = Bun.spawnSync(["sh", "-c", theirs], { cwd: join(home, "app"), env });
+  expect(git.stderr.toString()).toBe("");
   const running = await made.start();
   const app = on(running);
   const agent = { ...scout, can: { ...scout.can, ...can(home, `127.0.0.1:${page.port}`) } };
@@ -107,7 +112,7 @@ describe("an agent behind its wall", () => {
       const { home, page, run, job, entries } = await rig((mine, host) => ({
         tools: ["bash", "read"],
         reads: [join(mine, "notes")],
-        writes: [join(mine, "copy")],
+        writes: [join(mine, "copy"), join(mine, "app")],
         hosts: [host],
       }));
       const said = await run([
@@ -122,6 +127,8 @@ describe("an agent behind its wall", () => {
         "echo two >> a.ts",
         "sh test.sh",
         `echo x >> ${home}/notes/a.txt`,
+        `cd ${home}/app && echo two >> a.ts && git log --format='theirs: %s' && git status --short`,
+        "git commit -q -a -m Second",
       ]);
       expect(said).toContain("a note\nmy notes\n");
       expect(said).toContain("Kim, kim@example.org: One");
@@ -132,6 +139,9 @@ describe("an agent behind its wall", () => {
       expect(said).toContain("Read-only file system");
       expect(await readFile(join(home, "copy/a.ts"), "utf8")).toBe("one\ntwo\n");
       expect(await readFile(join(home, "notes/a.txt"), "utf8")).toBe("a note");
+      // In a repository of theirs it changes files, and commits nothing.
+      expect(said).toContain("theirs: First\n M a.ts\n");
+      expect(said).toContain("app/.git/index.lock': Read-only file system");
       expect(JSON.stringify(await entries((job as BegunJob).thread))).not.toContain(
         "tried to reach",
       );

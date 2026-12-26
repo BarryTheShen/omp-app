@@ -59,6 +59,7 @@ describe("a chat's purse", () => {
       reads: [],
       writes: [],
       hosts: [],
+      changed: [],
       definition: "/d",
       spent,
       run: "/r",

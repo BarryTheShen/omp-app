@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { programFolders, wallArguments } from "./bwrap";
 import { whyNoWall } from "./check";
+import { notAsMeant } from "./places";
 
 const DATA = join(import.meta.dir, "../../../../../.data");
 const roots: string[] = [];
@@ -17,6 +18,8 @@ const walled = noWall === null ? test : test.skip;
 interface Can {
   readonly reads?: readonly string[];
   readonly writes?: readonly string[];
+  /** Folders of the person's programs. */
+  readonly path?: readonly string[];
 }
 
 /** An agent's folders in a person's home, and what a shell command prints behind the wall around it. */
@@ -35,21 +38,30 @@ async function walledIn(home: string, can: Can) {
     reads: (can.reads ?? []).map((path) => join(home, path)),
     writes: (can.writes ?? []).map((path) => join(home, path)),
     hosts: [],
+    changed: [],
   };
   const sessions = join(agentDir, "sessions/-scout");
   const run = join(home, "../run/host.d");
   for (const folder of [spec.folder, spec.ownHome, spec.ownOmp, spec.made, sessions, run])
     await mkdir(folder, { recursive: true });
-  /** Both its streams together. */
-  const say = async (command: string): Promise<string> => {
-    const args = wallArguments({
+  const build = () =>
+    wallArguments({
       spec,
       run,
       sessions,
       program: [],
       made: [[spec.made, spec.made]],
-      env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8", SECRET_TOKEN: "s3cret" },
+      env: {
+        PATH: [
+          "/usr/local/bin:/usr/bin:/bin",
+          ...(can.path ?? []).map((path) => join(home, path)),
+        ].join(":"),
+        LANG: "C.UTF-8",
+        SECRET_TOKEN: "s3cret",
+      },
     });
+  /** Both its streams together. */
+  const say = async (command: string, { args } = build()): Promise<string> => {
     const ran = Bun.spawn(["bwrap", ...args, "--", "sh", "-c", `exec 2>&1; ${command}`], {
       stdin: "ignore",
       stdout: "pipe",
@@ -57,7 +69,10 @@ async function walledIn(home: string, can: Can) {
     });
     return (await ran.stdout.text()).trim();
   };
-  return { spec, sessions, say };
+  /** The first place behind the wall where something else stands than was meant. */
+  const wrong = async (built = build()): Promise<string | null> =>
+    notAsMeant(built.meant, await say("cat /proc/self/mountinfo", built));
+  return { spec, sessions, build, say, wrong };
 }
 
 /** A person's home with a login, a project and another chat in it, and an agent's wall. */
@@ -100,24 +115,83 @@ describe("the wall", () => {
     expect(await say("ls -A /run /tmp")).toBe("/run:\n\n/tmp:");
   });
 
-  walled(
-    "what it may change it changes, but not what git would run for the person there",
-    async () => {
-      const { home, say } = await rig({ writes: ["project"] });
-      expect(await say(`echo two > ${home}/project/a.ts && cat ${home}/project/a.ts`)).toBe("two");
-      expect(await readFile(join(home, "project/a.ts"), "utf8")).toBe("two\n");
-      expect(await say(`echo x >> ${home}/project/.git/config`)).toContain("Read-only");
-      expect(await say(`echo x > ${home}/project/.git/hooks/pre-commit`)).toContain("Read-only");
-      expect(await say(`mv ${home}/project/.git/hooks ${home}/project/.git/old`)).toContain("busy");
-      // A work copy, and the repository it belongs to given by itself.
-      await Bun.write(join(home, "copy/.git"), "gitdir: ../project/.git/worktrees/copy\n");
-      await mkdir(join(home, "project/.git/objects"));
-      const copy = (await walledIn(home, { writes: ["copy", "project/.git"] })).say;
-      expect(await copy(`echo x > ${home}/copy/.git`)).toContain("Read-only");
-      expect(await copy(`echo x >> ${home}/project/.git/config`)).toContain("Read-only");
-      expect(await copy(`echo x > ${home}/project/.git/index && echo ok`)).toBe("ok");
-    },
-  );
+  walled("what it may change it changes, but not what git keeps there", async () => {
+    const { home, say, wrong } = await rig({ writes: ["project"] });
+    expect(await wrong()).toBeNull();
+    expect(await say(`echo two > ${home}/project/a.ts && cat ${home}/project/a.ts`)).toBe("two");
+    expect(await readFile(join(home, "project/a.ts"), "utf8")).toBe("two\n");
+    expect(await say(`echo x >> ${home}/project/.git/config`)).toContain("Read-only");
+    expect(await say(`mkdir ${home}/project/.git/modules`)).toContain("Read-only");
+    expect(await say(`mv ${home}/project/.git ${home}/project/old`)).toContain("busy");
+  });
+
+  walled("nor in the repositories further down, which stay where they are", async () => {
+    const { home } = await rig();
+    const files = {
+      "all my work/app/.git/config": "[core]\n",
+      "all my work/app/a.ts": "one",
+      "all my work/copies/one/.git": "gitdir: ../../app/.git/worktrees/one\n",
+      "all my work/plain/b.ts": "one",
+      "store.git/HEAD": "ref: refs/heads/main\n",
+      "store.git/objects/x": "",
+      "store.git/refs/x": "",
+    };
+    for (const [name, text] of Object.entries(files)) await Bun.write(join(home, name), text);
+    const writes = ["all my work", "store.git"];
+    const { say, wrong } = await walledIn(home, { writes });
+    expect(await wrong()).toBeNull();
+    const work = `cd '${home}/all my work'`;
+    expect(await say(`${work}; echo two > app/a.ts; mv plain other; cat app/a.ts other/b.ts`)).toBe(
+      "two\none",
+    );
+    expect(await say(`${work}; echo x >> app/.git/config`)).toContain("Read-only");
+    expect(await say(`${work}; echo x > copies/one/.git`)).toContain("Read-only");
+    for (const folder of ["app", "copies", "copies/one"])
+      expect(await say(`${work}; mv ${folder} away`)).toContain("busy");
+    expect(await say(`echo x > ${home}/store.git/config`)).toContain("Read-only");
+  });
+
+  walled("a folder it may only read stays so in one it may change", async () => {
+    const { home } = await rig();
+    await Bun.write(join(home, "project/data/of/mine/c.txt"), "mine");
+    await Bun.write(join(home, "project/data/of/its/d.txt"), "one");
+    const can = { writes: ["project", "project/data/of/its"], reads: ["project/data"] };
+    const { say, wrong } = await walledIn(home, can);
+    expect(await wrong()).toBeNull();
+    expect(await say(`cd ${home}/project/data/of; echo x > mine/c.txt`)).toContain("Read-only");
+    expect(await say(`mv ${home}/project/data ${home}/project/old`)).toContain("busy");
+    expect(await say(`cd ${home}/project/data/of; echo two > its/d.txt; cat its/d.txt`)).toBe(
+      "two",
+    );
+  });
+
+  walled("by a link it left nothing comes in, and nothing is made outside", async () => {
+    const { home, say } = await rig({ writes: ["project"], path: ["tool/bin"] });
+    await Bun.write(join(home, "tool/bin/tool"), "");
+    await mkdir(join(home, "photos"));
+    await say(`ln -s ../.ssh ${home}/project/data`);
+    const named = await walledIn(home, { writes: ["project"], reads: ["project/data"] });
+    expect(named.build).toThrow(`A link at ${join(home, "project/data")}`);
+    // In its own home, where the person's programs stand: they are left out.
+    await say(`mv ${home}/tool ${home}/old; ln -s /oldroot${home}/photos ${home}/tool`);
+    expect(await say("echo it starts")).toBe("it starts");
+    expect(await readdir(join(home, "photos"))).toEqual([]);
+    // Nor a folder that is named later.
+    await say(`ln -s /oldroot${home}/photos ${home}/notes`);
+    expect((await walledIn(home, { reads: ["notes"] })).build).toThrow("A link at");
+  });
+
+  walled("a folder that became a link as the wall was built is noticed", async () => {
+    const { home, say } = await rig();
+    await Bun.write(join(home, "project/data/a.txt"), "one");
+    const can = { writes: ["project"], reads: ["project/data"] };
+    const { build, wrong } = await walledIn(home, can);
+    await say(`mkdir ${home}/.ssh`);
+    const built = build();
+    await rename(join(home, "project/data"), join(home, "project/old"));
+    await symlink("../.ssh", join(home, "project/data"));
+    expect(await wrong(built)).toBe(join(home, "project/data"));
+  });
 
   walled(
     "its home, its work and its chats stay from job to job; its instructions it only reads",

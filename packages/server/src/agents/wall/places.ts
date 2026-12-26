@@ -1,0 +1,165 @@
+/**
+ * Where the folders of a wall lie. `bwrap` follows links at both ends of a mount, and an agent can lay one where the wall
+ * of its next chat mounts something: the person's own files would come in by it. So every way is gone here part by part,
+ * and before anything of the agent's runs behind a wall, what stands there is compared with what was meant.
+ */
+import { type Dirent, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { AppFailure } from "@omp-app/contracts";
+
+export const under = (path: string, folder: string): boolean =>
+  path === folder || path.startsWith(folder === "/" ? folder : `${folder}/`);
+
+/** The parts of a path, or of what is left of one. */
+const partsOf = (path: string): string[] => path.split("/").filter((part) => part !== "");
+
+const isLink = (path: string): boolean | null =>
+  lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? null;
+
+/** How many links one way may have, as Linux counts them. */
+const LINKS_MAX = 40;
+
+/**
+ * Finds where a path the person named is without its links; null when it is nowhere. Their own links it follows. One that
+ * lies in a folder an agent may change (`changed`) may be the agent's, and leads nowhere: it is refused.
+ */
+export function waysPast(changed: readonly string[]): (path: string) => string | null {
+  const folders = changed.flatMap((folder) => {
+    try {
+      return [realpathSync(folder)];
+    } catch {
+      return [];
+    }
+  });
+  return (path) => {
+    let at = "/";
+    let links = 0;
+    const parts = partsOf(path);
+    for (let part = parts.shift(); part !== undefined; part = parts.shift()) {
+      if (part === ".") continue;
+      const next = part === ".." ? dirname(at) : join(at, part);
+      const link = isLink(next);
+      if (link === null) return null;
+      if (!link) {
+        at = next;
+        continue;
+      }
+      if (folders.some((folder) => under(next, folder)))
+        throw new AppFailure({
+          code: "conflict",
+          message: `A link at ${next} stands on the way to ${path}, in a folder an agent may change. Look where it leads, and name that place on the agent's page.`,
+          retryable: false,
+        });
+      links += 1;
+      if (links > LINKS_MAX) return null;
+      const to = readlinkSync(next);
+      if (to.startsWith("/")) at = "/";
+      parts.unshift(...partsOf(to));
+    }
+    return at;
+  };
+}
+
+/** What an agent may change behind its wall: its place there, and where it lies; null: in no file of the computer's. */
+export type Changeable = readonly [at: string, from: string | null];
+
+/** The first link on the way to a place behind the wall, where what was mounted so far leaves it to the agent. */
+export function linkBefore(place: string, changeable: readonly Changeable[]): string | null {
+  const [over, from] = changeable.findLast(([at]) => under(place, at)) ?? [];
+  if (over === undefined || from === undefined || from === null) return null;
+  let at = from;
+  for (const part of partsOf(place.slice(over.length))) {
+    at = join(at, part);
+    const link = isLink(at);
+    if (link === null) return null;
+    if (link) return at;
+  }
+  return null;
+}
+
+/** How many folders down from one an agent may change its repositories are looked for: one deeper is as any file there. */
+const REPOSITORY_DEPTH = 3;
+
+/**
+ * What git keeps in a folder and those below it: of a repository, a work copy (`.git` is a file there) and a submodule. A
+ * folder that is nothing else, or whose `.git` is a link, counts whole.
+ */
+export function repositoriesIn(folder: string, further = REPOSITORY_DEPTH): readonly string[] {
+  let found: readonly Dirent[];
+  try {
+    found = readdirSync(folder, { withFileTypes: true });
+  } catch {
+    // A file, or a folder that is closed to the person and so to the agent.
+    return [];
+  }
+  const named = (name: string) => found.find((each) => each.name === name);
+  const git = named(".git");
+  if (git?.isSymbolicLink() || ["HEAD", "objects", "refs"].every(named)) return [folder];
+  const below = found.filter(
+    (each) => each.isDirectory() && each !== git && each.name !== "node_modules",
+  );
+  return [
+    ...(git === undefined ? [] : [join(folder, ".git")]),
+    ...(further === 0
+      ? []
+      : below.flatMap(({ name }) => repositoriesIn(join(folder, name), further - 1))),
+  ];
+}
+
+/**
+ * `kept`, which an agent may only read, in a folder it may change, each after the folders on the way to it. Those become
+ * mounts of their own: a folder that is none could be moved away, and another laid in its place.
+ */
+export function pinned(
+  folder: string,
+  kept: readonly string[],
+): readonly (readonly [path: string, kept: boolean])[] {
+  const found = new Map<string, boolean>();
+  for (const each of kept) {
+    if (kept.some((other) => other !== each && under(each, other))) continue;
+    found.set(each, true);
+    for (let at = dirname(each); at !== folder && under(at, folder); at = dirname(at))
+      found.set(at, false);
+  }
+  return [...found].sort(([one], [other]) => (one < other ? -1 : 1));
+}
+
+/** A folder on the disk: the disk's number, and the folder's path in it. */
+type Place = string;
+/** What is to stand at each place of the person's behind a wall. */
+export type Meant = Readonly<Record<string, Place>>;
+
+/** What stands at each mount point (`/proc/<pid>/mountinfo`): the last one mounted there. */
+function mountsIn(info: string): ReadonlyMap<string, readonly [disk: string, folder: string]> {
+  const read = (field: string) =>
+    field.replace(/\\([0-7]{3})/g, (_, code: string) =>
+      String.fromCharCode(Number.parseInt(code, 8)),
+    );
+  return new Map(
+    info.split("\n").flatMap((line) => {
+      const [, , disk, folder, point] = line.split(" ");
+      return disk === undefined || folder === undefined || point === undefined
+        ? []
+        : [[read(point), [disk, read(folder)]] as const];
+    }),
+  );
+}
+
+/** Tells a path without links as a mount of it will be told behind a wall. */
+export function placesIn(info: string): (path: string) => Place {
+  const mounts = mountsIn(info);
+  return (path) => {
+    for (let at = path; ; at = dirname(at)) {
+      const mount = mounts.get(at);
+      if (mount !== undefined) return `${mount[0]} ${join(mount[1], path.slice(at.length))}`;
+      if (at === dirname(at)) throw new Error(`Nothing is mounted at ${path}.`);
+    }
+  };
+}
+
+/** The first place where something else stands than what was meant; null when all is right. */
+export function notAsMeant(meant: Meant, info: string): string | null {
+  const mounts = mountsIn(info);
+  const wrong = Object.entries(meant).find(([at, place]) => mounts.get(at)?.join(" ") !== place);
+  return wrong?.[0] ?? null;
+}
