@@ -1,0 +1,8 @@
+# A tap in the middle of the paper, all of which is a link: sim-check.ts sees Safari ask for its page.
+appId: app.ompapp.native
+---
+- tapOn:
+    point: "50%,45%"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: f11-paper-link

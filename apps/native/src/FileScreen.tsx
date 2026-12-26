@@ -3,9 +3,10 @@
  * FileViewer.tsx`, same limits: `viewer.ts`). Text and code in a fixed-width face (Wrap), Markdown rendered (its links
  * open from its own folder) or as source, pictures to fit or at full size; text up to 2 MB is editable and saved over
  * the version read only, so a file an agent changed meanwhile is never overwritten without asking; a longer text shows
- * its first 2 MB (Load all). Anything else shows its name, size and time, and Share hands it to iOS (Save to Files,
- * another app). An HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at
- * once, or waits while you edit.
+ * its first 2 MB (Load all). What iOS shows by itself (PDF, Word, PowerPoint, Excel, sound, video; `previews.ts`), it
+ * shows here. Anything else shows its name, size and time, and Share hands it to iOS (Save to Files, another app). An
+ * HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at once, or waits
+ * while you edit.
  */
 
 import type { AppClient } from "@omp-app/client";
@@ -47,9 +48,11 @@ import { type FileHere, failureText, readFile, writeBytes } from "./fileTransfer
 import { keepFile, keptFile } from "./keptFiles";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
+import { Preview, type Previewed, usePreview } from "./Preview";
 import { pageOffer, sharePage, stopShare, useShares } from "./pageShares";
 import { sayFailure } from "./panelReads";
 import { pictureFile } from "./pictures";
+import { bringPreview, isPreviewed, previewHere, previewKept } from "./previews";
 import { Md } from "./Rows";
 import { SharedRow } from "./SharedRow";
 import { Sheet, SheetHead } from "./Sheet";
@@ -67,6 +70,8 @@ const GONE: WorkspaceStatResult = {
   mediaType: "text/plain",
 };
 const TEXT: ViewerChoice = chooseViewer("text/plain", 0);
+/** None of the app's own viewers. */
+const NONE: ViewerChoice = { kind: "other", editable: false, partial: false, sniff: false };
 
 type Shown =
   | { readonly kind: "loading" }
@@ -79,6 +84,8 @@ type Shown =
       readonly text: string | null;
       /** A picture as a data address. */
       readonly image: string | null;
+      /** A file iOS shows by itself. */
+      readonly preview: Previewed | null;
       readonly partial: boolean;
     };
 
@@ -159,6 +166,7 @@ export function FileContent({
   const [fit, setFit] = useState(true);
   const [busy, setBusy] = useState(false);
   const download = useDownloadToShare(client, folder);
+  const preview = usePreview(client, folder, path, shown.kind === "open" ? shown.preview : null);
   const kind = shown.kind === "open" ? shown.choice.kind : "other";
   const [shares, readShares] = useShares(client, kind === "html");
   const page = pageOffer(shares, kind, folder, path);
@@ -206,8 +214,18 @@ export function FileContent({
         let choice = viewerFor(stat.mediaType, stat.size);
         let read: string | null = file.text ?? null;
         let image: string | null = null;
+        let previewed: Previewed | null = null;
         let partial = false;
-        if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
+        if (isPreviewed(path, file)) {
+          choice = NONE;
+          read = null;
+          // One that came whole is put where iOS shows it from now; a longer one comes while its name stands here.
+          const origin = serverOrigin();
+          const here = isWhole(file)
+            ? await bringPreview(client, origin, folder, path, file)
+            : (file.uri ?? previewHere(origin, folder, path, stat));
+          previewed = { stat, uri: here };
+        } else if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
           if (!isWhole(file)) {
             const parts = await readFile(
               client,
@@ -218,8 +236,7 @@ export function FileContent({
             partial = parts.read < parts.size;
             read = decodeText(parts.pieces, partial);
           }
-          if (read === null)
-            choice = { kind: "other", editable: false, partial: false, sniff: false };
+          if (read === null) choice = NONE;
         } else {
           read = null;
           if (choice.kind === "image") {
@@ -229,7 +246,7 @@ export function FileContent({
           }
         }
         const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
-        setShown({ kind: "open", stat, choice, text: read, image, partial });
+        setShown({ kind: "open", stat, choice, text: read, image, preview: previewed, partial });
         setDeleted(false);
         if (kept === null || kept.text === read) {
           setBase(stat.hash);
@@ -239,6 +256,7 @@ export function FileContent({
       // As the phone last had it (a picture as the text shows it), until its folder says whether it still is that.
       const before = first
         ? (pictureFile(serverOrigin(), folder, path) ??
+          previewKept(serverOrigin(), folder, path) ??
           opened.kept(folder, path) ??
           keptFile(folder, path))
         : null;
@@ -272,6 +290,7 @@ export function FileContent({
             choice: TEXT,
             text: "",
             image: null,
+            preview: null,
             partial: false,
           });
           setDeleted(true);
@@ -460,10 +479,12 @@ export function FileContent({
   function share(): void {
     if (shown.kind !== "open") return;
     const { stat, image } = shown;
-    // A picture on the screen is on the phone whole.
+    // A picture or a preview on the screen is on the phone whole.
     const here: FileHere | null =
       image === null
-        ? openedFiles(client).kept(folder, path)
+        ? preview.uri === null
+          ? openedFiles(client).kept(folder, path)
+          : { stat, uri: preview.uri }
         : image.startsWith("data:")
           ? { stat, bytes: image.slice(image.indexOf(",") + 1) }
           : { stat, uri: image };
@@ -558,6 +579,7 @@ export function FileContent({
         </View>
       ) : null}
       <DownloadLine downloading={download.downloading} onCancel={download.cancel} />
+      <DownloadLine downloading={preview.coming} onCancel={preview.cancel} />
       {status === null ? null : (
         <Text style={styles.status} accessibilityLiveRegion="polite">
           {status}
@@ -593,16 +615,28 @@ export function FileContent({
         <CodeView text={text} wrap={wrap} name={name} />
       ) : shown.image !== null ? (
         <ImageView uri={shown.image} fit={fit} name={name} />
+      ) : preview.uri !== null ? (
+        <Preview uri={preview.uri} />
       ) : (
         <View style={styles.page}>
           <Fact label="Name" value={name} />
           <Fact label="Size" value={sizeText(stat.size)} />
           <Fact label="Changed" value={new Date(stat.modifiedMs).toLocaleString()} />
-          <Text style={styles.muted}>
-            {choice.kind === "other"
-              ? "This file is not shown in the app. Share opens it in another app or saves it to Files."
-              : "Share shows it with iOS (Quick Look), or opens it in another app."}
-          </Text>
+          {shown.preview === null ? (
+            <Text style={styles.muted}>
+              This file is not shown in the app. Share opens it in another app or saves it to Files.
+            </Text>
+          ) : preview.waiting ? null : (
+            <View style={styles.offer}>
+              {preview.problem === null ? null : (
+                <Text style={styles.problem}>{preview.problem}</Text>
+              )}
+              <Button
+                label={preview.problem === null ? "Show" : "Try again"}
+                onPress={preview.bring}
+              />
+            </View>
+          )}
         </View>
       )}
       <Sheet visible={merging !== null} onClose={() => setMerging(null)}>
@@ -711,6 +745,7 @@ function Button({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
+  offer: { alignItems: "flex-start", gap: 12, paddingTop: 12 },
   bar: {
     flexDirection: "row",
     alignItems: "center",

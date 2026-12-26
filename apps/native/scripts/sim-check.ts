@@ -22,7 +22,7 @@ import {
   waitsTold,
   waitTable,
 } from "./over-line";
-import { pictureOf, plainPng, type Rgb, shareOf } from "./picture";
+import { pictureOf, plainPdf, plainPng, type Rgb, shareOf } from "./picture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -1256,6 +1256,78 @@ await step(
     if (!saved.includes("edited from the phone"))
       throw new Error(`other.txt holds "${saved}" after the save`);
     return output;
+  },
+);
+
+await step(
+  "F11: a PDF, a Word, a PowerPoint and an Excel file show their pages; a link in one opens in Safari, and the page is back",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const papers = join(info.launchFolder, "papers");
+    // Who asked for what: the letter names a picture here (`documents/letter.docx`), the paper is a link.
+    const asked: { path: string; safari: boolean }[] = [];
+    const elsewhere = Bun.serve({
+      port: 47_921,
+      fetch(request) {
+        const safari = / Safari\//.test(request.headers.get("user-agent") ?? "");
+        asked.push({ path: new URL(request.url).pathname, safari });
+        return new Response("<h1>Elsewhere</h1>", { headers: { "content-type": "text/html" } });
+      },
+    });
+    const colours: readonly [file: string, colour: Rgb][] = [
+      ["letter.docx", [25, 165, 91]],
+      ["slides.pptx", [40, 88, 200]],
+      ["table.xlsx", [200, 100, 40]],
+      ["paper.pdf", [150, 40, 150]],
+    ];
+    await mkdir(papers, { recursive: true });
+    for (const [file, colour] of colours)
+      await writeFile(
+        join(papers, file),
+        file.endsWith(".pdf")
+          ? plainPdf(colour, `http://127.0.0.1:${elsewhere.port}/from-the-paper`)
+          : await readFile(join(import.meta.dirname, "documents", file)),
+      );
+    const seen = async (file: string, colour: Rgb): Promise<number> => {
+      const shot = join(OUT, `f11-shown-${file}.png`);
+      spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", shot]);
+      return shareOf(await pictureOf(shot), colour);
+    };
+    try {
+      let said = flow("f11-papers");
+      const drawn: string[] = [];
+      for (const [file, colour] of colours) {
+        said += flow("f11-paper", { FILE: file });
+        // Drawn by another program of iOS's, a moment after its room is there.
+        let share = 0;
+        for (const until = Date.now() + 20_000; share < 0.08 && Date.now() < until; ) {
+          await sleep(1_000);
+          share = await seen(file, colour);
+        }
+        if (share < 0.08)
+          throw new Error(
+            `${said}${file} is not drawn: ${Math.round(share * 100)} % of its colour`,
+          );
+        drawn.push(`${file} ${Math.round(share * 100)} %`);
+      }
+      if (asked.length > 0) throw new Error(`asked before a tap: ${JSON.stringify(asked)}`);
+      said += flow("f11-paper-link");
+      for (const until = Date.now() + 20_000; Date.now() < until; await sleep(500))
+        if (asked.some(({ safari }) => safari)) break;
+      if (!asked.some(({ path, safari }) => safari && path === "/from-the-paper"))
+        throw new Error(`${said}the link did not open in Safari: ${JSON.stringify(asked)}`);
+      said += flow("f11-paper-back");
+      const [file, colour] = colours.at(-1) as [string, Rgb];
+      let share = 0;
+      for (const until = Date.now() + 20_000; share < 0.08 && Date.now() < until; ) {
+        await sleep(1_000);
+        share = await seen(file, colour);
+      }
+      if (share < 0.08) throw new Error(`${said}after the link the paper is not back`);
+      return `${said}${drawn.join(", ")}`;
+    } finally {
+      await elsewhere.stop(true);
+    }
   },
 );
 

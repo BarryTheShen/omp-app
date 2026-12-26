@@ -1,4 +1,4 @@
-/** The colours of a simulator's screenshot (`simctl io … screenshot`), and pictures to show in one, for a check that has to see them. */
+/** The colours of a simulator's screenshot (`simctl io … screenshot`), and pictures and a PDF to show in one, for a check that has to see them. */
 import { readFile } from "node:fs/promises";
 import { deflateSync, inflateSync } from "node:zlib";
 
@@ -51,6 +51,27 @@ export function shareOf(at: (x: number, y: number) => Rgb, colour: Rgb, off = 32
         near++;
     }
   return near / seen;
+}
+
+/** A PDF of one page in one colour, with a few words on it; all of the page is a link to `link`. */
+export function plainPdf(colour: Rgb, link: string): string {
+  const page = `${colour.map((channel) => (channel / 255).toFixed(3)).join(" ")} rg 0 0 612 792 re f\nBT /F1 36 Tf 1 1 1 rg 72 700 Td (A page of the paper) Tj ET\n`;
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>/Annots[6 0 R]>>",
+    `<</Length ${page.length}>>\nstream\n${page}endstream`,
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    `<</Type/Annot/Subtype/Link/Rect[0 0 612 792]/Border[0 0 0]/A<</S/URI/URI(${link})>>>>`,
+  ];
+  let file = "%PDF-1.4\n";
+  const places = objects.map((object, at) => {
+    const place = file.length;
+    file += `${at + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(place).padStart(10, "0")} 00000 n \n`;
+  });
+  const table = file.length;
+  return `${file}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${places.join("")}trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF\n`;
 }
 
 /** A PNG of one colour; `packed` false keeps every byte of it, for a file as long as a photo's. */

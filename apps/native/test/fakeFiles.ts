@@ -5,6 +5,9 @@
 import { mock } from "bun:test";
 
 export const files = new Map<string, string>();
+/** When each was written: a count, as a file's time here. */
+const written = new Map<string, number>();
+let writes = 0;
 /** `writesLater`: a write is done a moment after its call, as iOS does it. */
 export const phone = {
   writesLater: false,
@@ -81,6 +84,9 @@ export class FakeFile {
   get exists(): boolean {
     return files.has(this.key);
   }
+  get lastModified(): number | null {
+    return written.get(this.key) ?? null;
+  }
   get uri(): string {
     return `file:///${this.key}`;
   }
@@ -105,6 +111,7 @@ export class FakeFile {
     return this.bytesSync();
   }
   writeSync(content: string | Uint8Array): void {
+    written.set(this.key, ++writes);
     files.set(
       this.key,
       typeof content === "string" ? content : Buffer.from(content).toString("latin1"),
@@ -130,6 +137,7 @@ export class FakeFile {
   }
   async move(to: FakeFile): Promise<void> {
     files.set(to.key, this.textSync());
+    written.set(to.key, this.lastModified ?? 0);
     files.delete(this.key);
   }
   delete(): void {
