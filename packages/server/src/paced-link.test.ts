@@ -222,6 +222,68 @@ test("a moving page in the Browser panel holds up nothing: only its newest pictu
   expect(on.link.state.waiting).toBe(0);
 });
 
+describe("a chat too far behind on its link", () => {
+  const seqsOf = (on: ReturnType<typeof line>, stream: StreamKey): number[] =>
+    on.arrived.flatMap(({ frame }) =>
+      frame.type === "event" && frame.stream === stream ? [frame.seq] : [],
+    );
+
+  test("half an hour frozen behind other apps: a few frames tell the app that it missed some, not a thousand", () => {
+    const on = line(250, 300);
+    on.link.send(text(CHAT, 1, 1_000));
+    on.run(1_000);
+    // iOS froze the app: nothing gets through, and the chat goes on, one event a second and a half.
+    const from = on.arrived.length;
+    for (let seq = 2; seq <= 1_201; seq += 1) {
+      on.link.send(text(CHAT, seq, 3_000));
+      on.stall(1_500);
+    }
+    on.link.send(answer("ends-the-turn"), CHAT);
+    on.run(10_000);
+    const seqs = seqsOf(on, CHAT);
+    // What was on its way as it froze, in order; then at most a few, the newest among them.
+    expect(on.arrived.length - from).toBeLessThan(100);
+    expect(seqs.at(-1)).toBe(1_201);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(seqs.some((seq, at) => at > 0 && seq !== (seqs[at - 1] ?? 0) + 1)).toBe(true);
+    expect(tookOf(on, "ends-the-turn", 0)).toBeLessThan(Number.POSITIVE_INFINITY);
+    expect(on.link.state.waiting).toBe(0);
+  });
+
+  test("a page that opens a chat gets all of its replay, however long the line is held up", () => {
+    const on = line(250, 300);
+    // Something else is on its way, and nothing gets through for half a minute.
+    on.link.send(answer("window", 200_000));
+    on.stall(30_000);
+    for (let seq = 1; seq <= 256; seq += 1) on.link.send(text(CHAT, seq, 500));
+    on.run(20_000);
+    expect(seqsOf(on, CHAT)).toEqual(Array.from({ length: 256 }, (_, at) => at + 1));
+  });
+
+  test("a line that drops out for ten seconds loses nothing", () => {
+    const on = line(250, 300);
+    for (let seq = 1; seq <= 200; seq += 1) {
+      on.link.send(text(CHAT, seq, 3_000));
+      if (seq % 60 === 0) on.stall(10_000);
+      else on.run(100);
+    }
+    on.run(20_000);
+    expect(seqsOf(on, CHAT)).toEqual(Array.from({ length: 200 }, (_, at) => at + 1));
+  });
+
+  test("a line that carries less than its chat says lets go of what the hub would not keep either", () => {
+    const on = line(5, 300);
+    for (let seq = 1; seq <= 600; seq += 1) {
+      on.link.send(text(CHAT, seq, 2_000));
+      on.run(100);
+    }
+    on.run(200_000);
+    const seqs = seqsOf(on, CHAT);
+    expect(seqs.length).toBeLessThan(500);
+    expect(seqs.at(-1)).toBe(600);
+  });
+});
+
 describe("what waits goes as one", () => {
   const events = (on: ReturnType<typeof line>) =>
     on.arrived.flatMap(({ frame }) => (frame.type === "event" ? [frame] : []));
