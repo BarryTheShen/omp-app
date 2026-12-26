@@ -35,7 +35,8 @@ export function OpenFolder({
   readonly title?: string;
   readonly about?: string;
   readonly action?: string;
-  readonly onOpen: (folder: FolderPath) => void;
+  /** Takes it; what it rejects with is said here, and another can be chosen. */
+  readonly onOpen: (folder: FolderPath) => void | Promise<void>;
   readonly onClose: () => void;
 }): ReactNode {
   const browser = useFolderBrowser(client, start, home);
