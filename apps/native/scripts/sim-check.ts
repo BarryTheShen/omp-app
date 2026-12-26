@@ -852,6 +852,33 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
 }
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/**
+ * How much of a page nobody touches changes by itself: the largest share of it that is not as in the first of eight
+ * pictures (`<name>-<n>.png`), taken one right after another; iOS's clock and the home bar aside.
+ */
+async function movesAtRest(name: string): Promise<number> {
+  const pages: ((x: number, y: number) => Rgb)[] = [];
+  for (let n = 1; n <= 8; n++) {
+    const file = join(OUT, `${name}-${n}.png`);
+    spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+    pages.push(await pictureOf(file));
+  }
+  const [first, ...later] = pages;
+  if (first === undefined) return 0;
+  const [across, down] = [120, 240];
+  const shares = later.map((page) => {
+    let changed = 0;
+    for (let i = 0; i < across * down; i++) {
+      const x = ((i % across) + 0.5) / across;
+      const y = 0.08 + (0.88 * (Math.floor(i / across) + 0.5)) / down;
+      const [was, now] = [first(x, y), page(x, y)];
+      if (was.some((value, channel) => Math.abs(value - (now[channel] ?? 0)) > 24)) changed++;
+    }
+    return changed / (across * down);
+  });
+  return Math.max(...shares);
+}
+
 /** Pairs, each try with a code of its own: a code works once, and a swamped app can use it and not get to its chats. */
 async function pairWith(server: string): Promise<string> {
   for (let attempt = 1; ; attempt++) {
@@ -1080,6 +1107,40 @@ await step(
     if (away === undefined || others.join() !== "ring" || !((away.until ?? 0) > Date.now()))
       throw new Error(`${hung}waiting: ${JSON.stringify(waiting)}`);
     return `${hung}put away until ${new Date(away.until ?? 0).toISOString()}`;
+  },
+);
+
+await step(
+  "Workbench: a question with a long reason stands still, cut to its first lines; More opens the rest",
+  async () => {
+    const id = await threadThatAsks("A long reason", [
+      {
+        id: "disk",
+        type: "decide",
+        question: "Which disk goes first?",
+        context: [
+          "The two disks hold the same files, and one of them has to leave the computer this week, so that the new one fits.",
+          "- **The old one** has run for six years. It is slower, and it says itself that it will not last much longer.",
+          "- **The small one** is quick, but nearly full: what stands on it has to be copied somewhere before it can go.",
+          "My pick is the old one. Nothing has to be copied for it, and the computer stands still for ten minutes at most.",
+          "Either way the backup of tonight is waited for. This is where the reason ends.",
+        ].join("\n\n"),
+        options: [{ label: "The old one" }, { label: "The small one" }],
+        multi: false,
+        recommended: 0,
+      },
+    ]);
+    const opened = flow("wb-reason");
+    const moved = await movesAtRest("reason-rest");
+    if (moved > 0.002)
+      throw new Error(`${opened}${(moved * 100).toFixed(1)} % of the page changes by itself`);
+    const answered = flow("wb-reason-more");
+    const read = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: { answer?: { picked: string[] } }[];
+    };
+    const picked = read.entries.flatMap(({ answer }) => answer?.picked ?? []).join();
+    if (picked !== "The old one") throw new Error(`${answered}the answer is "${picked}"`);
+    return `${opened}${answered}${(moved * 100).toFixed(2)} % of the page changed at rest`;
   },
 );
 

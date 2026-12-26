@@ -241,7 +241,10 @@ function Reason({ text }: { text: string }) {
   const cut = !whole && height > most + 24;
   return (
     <View>
-      <View style={cut || height === 0 ? { maxHeight: most, overflow: "hidden" } : null}>
+      {/* "scroll", which nothing here does, has its words measured in full. Under "hidden" they were measured at this
+          height: the cut reason was short enough to be shown whole, the whole one long enough to be cut, and the two
+          took turns as fast as the screen draws. */}
+      <View style={cut || height === 0 ? { maxHeight: most, overflow: "scroll" } : null}>
         <View
           style={styles.reason}
           onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
