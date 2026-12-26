@@ -54,6 +54,15 @@ export function linkKind(href) {
 }
 
 /**
+ * An address a chat, a thread or a tool names, as far as the system may open it (a web page, a mail, a SiYuan block); ""
+ * for every other: another program's address starts that program, with words of the writer's choice.
+ */
+export function outside(href) {
+    const link = linkKind(String(href ?? ""))
+    return link.kind === "system" ? link.value : ""
+}
+
+/**
  * The characters a heading's anchor drops, as GitHub's (github-slugger keeps letters, marks, numbers and `_` of any
  * script, spaces and `-`): ASCII punctuation and symbols, Latin-1's, and the Unicode blocks of punctuation, symbols,
  * arrows, shapes, dingbats and emoji. Qt's engine has no `\p{…}`, so these are named by range.

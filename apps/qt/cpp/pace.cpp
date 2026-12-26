@@ -20,9 +20,12 @@
 #include <QtGui/QTextCursor>
 #include <QtGui/QTextDocument>
 #include <QtGui/QTextLayout>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkRequest>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlFileSelector>
 #include <QtQml/QQmlIncubationController>
+#include <QtQml/QQmlNetworkAccessManagerFactory>
 #include <QtQml/qqml.h>
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
@@ -425,8 +428,37 @@ private:
 };
 }
 
+namespace {
+// The window's engine asks the network for nothing: what the app reads, its core reads. A text names pictures by address,
+// and drawing it fetched them, with whatever words the address held.
+class NoNetwork final : public QNetworkAccessManager
+{
+public:
+    using QNetworkAccessManager::QNetworkAccessManager;
+
+protected:
+    QNetworkReply *createRequest(Operation operation, const QNetworkRequest &request, QIODevice *outgoing) override
+    {
+        const QString scheme = request.url().scheme();
+        if (scheme == u"qrc" || scheme == u"file" || scheme == u"data")
+            return QNetworkAccessManager::createRequest(operation, request, outgoing);
+        QNetworkRequest nothing(request);
+        nothing.setUrl(QUrl(QStringLiteral("data:,")));
+        return QNetworkAccessManager::createRequest(GetOperation, nothing);
+    }
+};
+
+class NoNetworks final : public QQmlNetworkAccessManagerFactory
+{
+public:
+    QNetworkAccessManager *create(QObject *parent) override { return new NoNetwork(parent); }
+};
+} // namespace
+
 void prepare_engine(QQmlApplicationEngine &engine)
 {
+    static NoNetworks none;
+    engine.setNetworkAccessManagerFactory(&none);
     new TakeDown(&engine);
     // It looked on the disk for another version of every icon and every text's base, for this system: 6 % of the time in
     // the app's halts (Dec 23). The app has none.
