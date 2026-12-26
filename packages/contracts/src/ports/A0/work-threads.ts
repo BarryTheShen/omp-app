@@ -206,6 +206,13 @@ export const WORK_THREAD_ANSWERED_IN_CHAT = "Answered in the chat";
  */
 export const WORK_THREAD_WITHDRAWN = "Withdrawn by the chat:";
 
+/**
+ * How the note of an answer starts that the app gave for a question whose time was over (`WorkThreadQuestionClock`): how
+ * it is taken back follows.
+ */
+export const WORK_THREAD_WENT_AHEAD =
+  "Nobody had answered in time, so it went ahead. To take it back:";
+
 /** Where a job on the server's computer ticks a thread's step, posts to it or closes it (`omp-app thread`). */
 export const WORK_THREAD_HOOK_PATH = "/threads/hook";
 
@@ -524,6 +531,24 @@ export type WorkThreadQuestionTypes = z.infer<typeof WorkThreadQuestionTypes>;
 export const questionTypeKey = (ask: string, question: string): string => `${ask}/${question}`;
 
 /**
+ * A question that goes ahead by itself: not answered by `at`, its chat goes on with `pick`, the option it recommended, and
+ * `undo` says how that is taken back.
+ */
+export const WorkThreadQuestionClock = z.object({
+  at: z.number(),
+  pick: z.string(),
+  undo: z.string(),
+});
+export type WorkThreadQuestionClock = z.infer<typeof WorkThreadQuestionClock>;
+/** The clocks that run, by thread, then by `questionTypeKey`: a section as the types' (`host.question-clocks`). */
+export const WORK_THREAD_QUESTION_CLOCKS_SECTION = "question-clocks";
+export const WorkThreadQuestionClocks = z.record(
+  z.string(),
+  z.record(z.string(), WorkThreadQuestionClock),
+);
+export type WorkThreadQuestionClocks = z.infer<typeof WorkThreadQuestionClocks>;
+
+/**
  * When the person will have each open thread's work, by thread id: a section of the status hub's scopes `threads` and
  * `app` (for the apps from before the other), as a field of its own on a thread would make every app from before refuse
  * it. `was`: the time first promised, once it moved.
@@ -708,6 +733,16 @@ export const WorkThreadsPort = definePort({
       }),
       result: WorkThreadSummary,
       capability: "host.question-types",
+    },
+    /** The person wants to answer a question themselves: it does not go ahead by itself (`WorkThreadQuestionClock`). */
+    stopQuestionClock: {
+      args: z.strictObject({
+        ...ById,
+        ask: z.string().min(1).max(64),
+        questionId: z.string().min(1).max(64),
+      }),
+      result: WorkThreadSummary,
+      capability: "host.question-clocks",
     },
     /** Sends the ask's answers ready so far, without waiting for the rest. */
     sendAnswers: {

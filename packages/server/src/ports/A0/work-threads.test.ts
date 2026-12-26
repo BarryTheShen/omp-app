@@ -100,9 +100,46 @@ async function setup(
     Promise.resolve().then(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
-  const { hook, refreshed, setAside, cameBack } = runtime;
-  return { root, store, types, sent, events, call, hook, refreshed, setAside, cameBack };
+  const { hook, refreshed, setAside, cameBack, goAhead } = runtime;
+  return { root, store, types, sent, events, call, hook, refreshed, setAside, cameBack, goAhead };
 }
+
+test("a question whose time is over goes ahead with the chat's own pick, once, and takes the person's other answers along", async () => {
+  const { call, store, sent, goAhead } = await setup();
+  const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+  const { id } = await store.open({ title: "Plan", kind: "task", text: "", owner: CHAT }, by);
+  const questions = ["one", "two"].map((one) => ({
+    id: one,
+    question: `Keep ${one}?`,
+    options: [{ label: "Yes" }, { label: "No" }],
+    multi: false,
+    recommended: 1,
+  }));
+  const { entry } = await store.post(id, { type: "question", questions }, by);
+  const answer = { picked: ["Yes"], skipped: false };
+  await call("answer", { id, ask: entry.id, questionId: "two", answer });
+  expect(sent).toEqual([]);
+
+  const undo = "say so here, and it is put back.";
+  const clock = { thread: id, ask: entry.id, question: "one", at: 0, pick: "No", undo };
+  await goAhead(clock);
+  const [ahead, answers] = sent.map(({ text }) => text);
+  expect(ahead).toContain('nobody answered "Keep one?" (one)');
+  expect(ahead).toContain(`the option you recommended: No. How you said it is taken back: ${undo}`);
+  expect(answers).toContain('the person\'s answer to your question:\n\n"Keep two?" (two):\nYes');
+  expect(store.askOf(id, entry.id)?.answers.get("one")).toEqual({
+    picked: ["No"],
+    note: `Nobody had answered in time, so it went ahead. To take it back: ${undo}`,
+    skipped: false,
+  });
+  expect(store.read(id)?.summary.unanswered).toBe(0);
+
+  // Again, as after a server that ended before it had forgotten the clock; and over the person's own answer.
+  await goAhead(clock);
+  await goAhead({ ...clock, question: "two" });
+  expect(sent).toHaveLength(2);
+  expect(store.askOf(id, entry.id)?.answers.get("two")).toEqual(answer);
+});
 
 test("the person moves a question to what they do themselves: the widget asks and counts the others, the app has them all", async () => {
   const { call, store, types } = await setup({ away: true, typed: true });

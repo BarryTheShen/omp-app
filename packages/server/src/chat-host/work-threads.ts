@@ -200,6 +200,16 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
                 type: "number",
                 description: "0-based index of the option you recommend",
               },
+              after: {
+                type: "string",
+                description:
+                  'For a choice that can be taken back and that the work should not stand still for: when it goes ahead with your recommended option if the user has not answered ("24h", "2d"; "1h" at least). The user sees the time and may have it wait for them; you are told when it goes ahead. Never for what cannot be undone, or touches money, accounts, their data or other people',
+              },
+              undo: {
+                type: "string",
+                description:
+                  "With after, always: how the option is taken back once done, in a line",
+              },
             },
             required: ["id", "type", "question"],
           },
