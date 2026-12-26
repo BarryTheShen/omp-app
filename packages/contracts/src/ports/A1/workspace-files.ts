@@ -196,6 +196,41 @@ export const WorkspaceDownloadLink = z.strictObject({
 });
 export type WorkspaceDownloadLink = z.infer<typeof WorkspaceDownloadLink>;
 
+/** The Office files that open as pages, by the end of their names; of a workbook each sheet is one page. */
+export const SHEET_ENDINGS = ["xls", "xlsx", "xlsm", "ods"] as const;
+export const OFFICE_ENDINGS = [
+  ...["doc", "docx", "odt", "rtf", "ppt", "pptx", "odp"],
+  ...SHEET_ENDINGS,
+] as const;
+
+/** An Office file's pages as the server keeps them: made of these bytes by that maker, so a changed file has others. */
+export const WorkspacePagesId = z.string().regex(/^[0-9a-f]{64}-[0-9a-f]{8}$/);
+export type WorkspacePagesId = z.infer<typeof WorkspacePagesId>;
+
+export const WorkspacePagesResult = z.discriminatedUnion("state", [
+  /** A PDF, read by its parts (`readPages`). */
+  z.strictObject({
+    state: z.literal("ready"),
+    pages: WorkspacePagesId,
+    size: z.int().positive(),
+  }),
+  z.strictObject({
+    state: z.literal("failed"),
+    /** LibreOffice could not read it; it took longer than a minute; the file is over 50 MB. */
+    reason: z.enum(["unreadable", "too_long", "too_large"]),
+  }),
+  /** The server's computer has no LibreOffice, or not what shuts it in (bubblewrap, on Linux). */
+  z.strictObject({ state: z.literal("missing"), program: z.enum(["office", "wall"]) }),
+]);
+export type WorkspacePagesResult = z.infer<typeof WorkspacePagesResult>;
+
+export const WorkspacePagesReadArgs = z.strictObject({
+  pages: WorkspacePagesId,
+  offset: z.int().nonnegative(),
+  length: z.int().min(1).max(MAX_FILE_CHUNK_BYTES),
+});
+export type WorkspacePagesReadArgs = z.infer<typeof WorkspacePagesReadArgs>;
+
 const EMPTY = z.strictObject({});
 const CAPABILITY = "host.workspace-files";
 
@@ -210,6 +245,13 @@ export const WorkspaceFilesPort = definePort({
      */
     open: { args: WorkspaceFileOpenArgs, result: WorkspaceFileOpenResult, capability: CAPABILITY },
     read: { args: WorkspaceFileReadArgs, result: WorkspaceFileReadResult, capability: CAPABILITY },
+    /** An Office file as the pages of a PDF (`host.file-pages`): made with LibreOffice, or kept from the last time. */
+    pages: { args: PathArgs, result: WorkspacePagesResult, capability: CAPABILITY },
+    readPages: {
+      args: WorkspacePagesReadArgs,
+      result: z.strictObject({ bytes: FileChunkBytes }),
+      capability: CAPABILITY,
+    },
     downloadLink: { args: PathArgs, result: WorkspaceDownloadLink, capability: CAPABILITY },
     beginWrite: {
       args: WorkspaceBeginWriteArgs,

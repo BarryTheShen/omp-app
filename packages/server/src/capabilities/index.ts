@@ -63,6 +63,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.chat-folder",
   /** `A1.workspaceFiles.open`: a small file's stat and content in one answer. */
   "host.file-open",
+  /** `A1.workspaceFiles.pages` and `readPages`: an Office file as the pages of a PDF. */
+  "host.file-pages",
   "host.file-search",
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */

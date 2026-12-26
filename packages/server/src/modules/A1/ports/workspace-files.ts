@@ -18,6 +18,8 @@ export function createWorkspaceFilesRegistration(context: A1PortContext): PortRe
       stat: (args) => statPath(args),
       open: (args) => openSmall(args),
       read: (args) => readChunk(args),
+      pages: (args) => files.pages.of(args),
+      readPages: (args) => files.pages.read(args),
       downloadLink: (args, call) => files.downloads.link(args, device(call)),
       beginWrite: (args, call) => files.writes.beginWrite(args, device(call)),
       writeChunk: (args) => files.writes.writeChunk(args),
