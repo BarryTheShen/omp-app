@@ -223,7 +223,7 @@ export class WorkCopies {
     for (const folder of [places.aside, places.work])
       await mkdir(folder, { recursive: true, mode: 0o700 });
     await removeTree(places.fresh);
-    const branch = kept?.branch ?? `agents/${job.agent}/${nameOf(job)}`;
+    const branch = await placeFor(repo, kept?.branch ?? `agents/${job.agent}/${nameOf(job)}`);
     // One made anew holds what the job did before, if that is there still.
     const before = kept === null ? null : await tipOf(repo, branch);
     await git([
@@ -408,6 +408,14 @@ async function tipOf(repo: string, branch: string): Promise<string | null> {
   return code === 0 ? out : null;
 }
 
+/** A branch's name, in one word where the person has a branch called as one of its folders (`agents`): git takes no both. */
+async function placeFor(repo: string, branch: string): Promise<string> {
+  const parts = branch.split("/");
+  const folders = parts.slice(1).map((_, at) => parts.slice(0, at + 1).join("/"));
+  const tips = await Promise.all(folders.map((folder) => tipOf(repo, folder)));
+  return tips.some((tip) => tip !== null) ? parts.join("-") : branch;
+}
+
 /**
  * The branch a job's commits go to, and the commit it stands at (null: not there): its own, where that is not there or
  * stands as the job left it. Where the person committed on it, or has it checked out, it stays as it is, and the commits
@@ -415,8 +423,9 @@ async function tipOf(repo: string, branch: string): Promise<string | null> {
  */
 async function freeBranch(
   repo: string,
-  { branch, brought }: Kept,
+  { branch: wanted, brought }: Kept,
 ): Promise<{ readonly branch: string; readonly at: string | null }> {
+  const branch = await placeFor(repo, wanted);
   const worktrees = await git(["-C", repo, "worktree", "list", "--porcelain"]);
   const inUse = new Set(
     worktrees.split("\n").map((line) => line.replace("branch refs/heads/", "")),

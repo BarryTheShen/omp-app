@@ -155,6 +155,23 @@ describe("a job's own copy of a repository", () => {
     expect(await git(project, ["rev-parse", `${BRANCH}-2`])).toBe(mine);
   });
 
+  test("comes back in one word where a branch of the person's is called agents, checked out or made later", async () => {
+    for (const later of [false, true]) {
+      const { project, agent, copies, path } = await rig();
+      if (!later) await git(project, ["checkout", "-q", "-b", "agents"]);
+      await copies.make(agent, job);
+      if (later) await git(project, ["branch", "agents"]);
+      await commit(path, "a.txt", "1\n", "First");
+      const branch = BRANCH.replaceAll("/", "-");
+      expect(await copies.bring(job, true)).toBe(
+        `1 commit is on the branch \`${branch}\` of project.`,
+      );
+      expect(await copies.again(agent, job)).toContain(`from its branch \`${branch}\``);
+      await commit(path, "a.txt", "2\n", "Second");
+      expect(await copies.bring(job, true)).toContain(`2 commits are on the branch \`${branch}\``);
+    }
+  });
+
   test("is made anew for a job that goes on, from its branch, or from the repository once that is gone", async () => {
     const { project, agent, copies, path } = await rig();
     await copies.make(agent, job);
