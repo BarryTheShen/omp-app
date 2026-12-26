@@ -88,6 +88,11 @@ export const AgentCan = z.object({
   writes: z.array(z.string().startsWith("/").max(1_024)).max(50),
   /** Hosts on the network, beside the model's own; `*.example.com` takes all under it. */
   hosts: z.array(z.string().min(1).max(253)).max(100),
+  /**
+   * A git repository of the person's: each job works in a copy of its own, and its commits come back as a branch. Missing
+   * in a save (an app from before this): as it was.
+   */
+  repo: z.string().startsWith("/").max(1_024).nullable().optional(),
 });
 export type AgentCan = z.infer<typeof AgentCan>;
 
