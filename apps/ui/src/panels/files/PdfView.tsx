@@ -111,8 +111,9 @@ export default function PdfView({
   const sheetWidthNow = useRef<number | null>(null);
 
   /**
-   * Sets the PDF's zoom (the pages' width against the panel's, a sheet's against its own), keeping the point `at` (a screen point; the middle of
-   * the view without one) where it is. The pages are drawn again, sharp, once the new width holds.
+   * Sets the PDF's zoom (the pages' width against the panel's, a sheet's against its own), keeping the point `at` (a
+   * screen point; the middle of the view without one) where it is. The pages are drawn again, sharp, once the new width
+   * holds.
    */
   const zoomTo = useCallback((next: number, at?: { readonly x: number; readonly y: number }) => {
     const element = host.current;
@@ -120,11 +121,11 @@ export default function PdfView({
     const before = zoomNow.current;
     const sheet = sheetWidthNow.current;
     // A sheet wider than the panel can be made smaller, until it fits.
-    const room = scrollParentOf(element)?.clientWidth ?? window.innerWidth;
+    const scroller = scrollParentOf(element);
+    const room = scroller?.clientWidth ?? window.innerWidth;
     const least = sheet === null ? MIN_ZOOM : Math.min(MIN_ZOOM, (room - 2 * EDGE_PX) / sheet);
     const after = Math.min(MAX_ZOOM, Math.max(least, next));
     if (after === before) return;
-    const scroller = scrollParentOf(element);
     const box = scroller?.getBoundingClientRect();
     const anchor =
       box === undefined
