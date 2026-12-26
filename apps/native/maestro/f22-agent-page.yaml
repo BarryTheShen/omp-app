@@ -1,6 +1,7 @@
 # An agent's page, "Night watch" of the check's own making: every form of it (a set time, an issue, a program, a site, a
 # folder, a number, its name), each picture for whoever looks at the run; it is deleted at the end. Then the tour of the
-# agents, from What's new.
+# agents, from What's new. (The message box stands over the page's foot, where a row counts as seen: each is brought to
+# the middle before it is tapped.)
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -19,6 +20,7 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Add what wakes it"
     direction: DOWN
+    centerElement: true
 - tapOn: "Add what wakes it"
 - tapOn: "At a set time"
 - extendedWaitUntil:
@@ -43,6 +45,7 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Add what wakes it"
     direction: DOWN
+    centerElement: true
 - tapOn: "Add what wakes it"
 - tapOn: "A new GitHub issue"
 - extendedWaitUntil:
@@ -66,6 +69,7 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Add a folder"
     direction: DOWN
+    centerElement: true
 - takeScreenshot: f22-tools
 - tapOn: "Add a folder"
 - extendedWaitUntil:
@@ -82,6 +86,7 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Add a site"
     direction: DOWN
+    centerElement: true
 - tapOn: "Add a site"
 - extendedWaitUntil:
     visible:
@@ -104,6 +109,7 @@ appId: app.ompapp.native
 - scrollUntilVisible:
     element: "Jobs a day, at most: 8"
     direction: DOWN
+    centerElement: true
 - takeScreenshot: f22-limits
 - tapOn: "Jobs a day, at most: 8"
 - extendedWaitUntil:
