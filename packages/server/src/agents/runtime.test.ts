@@ -89,7 +89,11 @@ async function rig(root?: string) {
   const marks = new Map<ThreadId, number>();
   const published: unknown[] = [];
   let turnEnded: (chat: ThreadId) => void = () => undefined;
-  const next: { outcome?: TaskDelivery; meanwhile?: () => Promise<void> } = {};
+  const next: {
+    outcome?: TaskDelivery;
+    meanwhile?: () => Promise<void>;
+    telling?: () => Promise<void>;
+  } = {};
   /** What GitHub answers by the start of a path; nothing for any other. */
   const github = new Map<string, unknown>([["users/kim", { id: 7, login: "kim" }]]);
   const disk = { bytes: 500e9, free: 200e9 };
@@ -104,7 +108,12 @@ async function rig(root?: string) {
         await meanwhile?.();
         return { outcome: "sent", threadId: ThreadId.parse(`chat-${started.length}`) };
       },
-      tell: async (chat, text) => void told.push([chat, text]),
+      tell: async (chat, text) => {
+        told.push([chat, text]);
+        const { telling } = next;
+        delete next.telling;
+        await telling?.();
+      },
       name: async (chat, name) => void names.set(chat, name),
       settled: async (chat) => settled.has(chat),
       refused: async () => [],
@@ -260,11 +269,14 @@ describe("an agent at work", () => {
     const picture = Buffer.from("not really a picture").toString("base64");
     next.meanwhile = async () =>
       void (await say("And in Munich.", [{ data: picture, mimeType: "image/png" }]));
+    // And one while that one is passed on.
+    next.telling = async () => void (await say("But not on a Monday."));
     await agents.jobs.tick();
     await begun();
     expect(started[0]?.text).toContain("Only in Berlin.");
     expect(started[0]?.text).not.toContain("Munich");
-    expect(told).toHaveLength(1);
+    expect(told).toHaveLength(2);
+    expect(told[1]?.[1]).toContain("But not on a Monday.");
     expect(told[0]?.[0]).toBe(ThreadId.parse("chat-1"));
     expect(told[0]?.[1]).toContain("And in Munich.");
     // Its chat reaches no folder of the threads': the picture lies among what the server makes for the agent.

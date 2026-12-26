@@ -194,16 +194,18 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
       );
     const chat = delivery.threadId;
     await threads.post(thread, { type: "owner", owner: chat }, APP);
-    // What the person wrote there while the chat started.
-    const since = threads.read(thread);
-    for (const entry of since?.entries.slice(before.entries.length).filter(isPersonsMessage) ??
-      []) {
+    // What the person wrote there while the chat started, up to the last of it: nobody else passes it on until it has.
+    for (let at = before.entries.length; ; at += 1) {
+      const { summary, entries } = threads.read(thread) ?? before;
+      const entry = entries[at];
+      if (entry === undefined) break;
+      if (!isPersonsMessage(entry)) continue;
       const pictures = await Promise.all(
         (entry.images ?? []).map(({ name }) =>
           store.pictureFor(agent.id, threads.imagePath(thread, name)),
         ),
       );
-      const notice = messageNotice((since ?? before).summary, entry.text, pictures);
+      const notice = messageNotice(summary, entry.text, pictures);
       await chats.tell(chat, withAppNotice("thread", notice));
     }
     void Promise.all([
