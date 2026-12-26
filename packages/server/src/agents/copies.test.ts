@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Agent } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
@@ -341,6 +341,18 @@ describe("a job's own copy of a repository", () => {
       await writeFile(join(path, ".git/HEAD"), `${secret}\n`);
       expect(await copies.bring(job, false)).toContain("could not be brought into project");
       expect(git(project, ["cat-file", "-e", secret])).rejects.toThrow();
+
+      // A link where the settings were, that leads out of the wall while bwrap still builds it.
+      await writeFile(join(path, ".git/objects/info/alternates"), "");
+      await writeFile(join(path, ".git/HEAD"), `ref: refs/heads/${BRANCH}\n`);
+      await rm(join(path, ".git/config"));
+      const outside = join(root, "outside");
+      const up = "../".repeat(path.split("/").length + 1);
+      await symlink(`${up}oldroot${outside}`, join(path, ".git/config"));
+      await writeFile(join(path, "a.txt"), "again\n");
+      const said = await copies.bring(job, false);
+      expect(existsSync(outside)).toBe(false);
+      expect(said).toContain("is on the branch");
 
       // A link in the copy's place leads nowhere.
       await removeTree(path);
