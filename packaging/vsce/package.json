@@ -1,0 +1,10 @@
+{
+  "name": "omp-app-vsce",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Microsoft's vsce, which packs the VS Code extension for a release, pinned with every dependency's version and checksum in this folder's bun.lock (installed with --frozen-lockfile; no dependency's install script runs).",
+  "trustedDependencies": [],
+  "dependencies": {
+    "@vscode/vsce": "4.1.0"
+  }
+}

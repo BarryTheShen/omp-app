@@ -14,9 +14,10 @@
 # starts anew, with fewer commits than the last 0.2 release had).
 # Each package is smoke-tested before anything is published: when a test fails, the release fails and
 # nothing is published.
-# The workflow only ever builds main and writes only releases and tags (contents: write).
-# It runs on GitHub's hosted Ubuntu 24.04 runner, and installs the libraries the window needs below; desktop-other runs
-# on GitHub's macOS and Windows runners.
+# The workflow only ever builds main. What it builds with comes from many hands, so the jobs that build have a token that
+# only reads, and hand their files to `release` and `add`, which run nothing but `gh` and may write releases and tags.
+# `build` runs on GitHub's hosted Ubuntu 24.04 runner, and installs the libraries the window needs below; desktop-other
+# runs on GitHub's macOS and Windows runners.
 # This workflow only starts from the schedule or by hand, never from a pull request, so it never runs untrusted code.
 name: release
 
@@ -31,28 +32,29 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # For the macOS and Windows windows' job below, which adds their bundles to the release this job published.
     outputs:
       version: ${{ steps.changes.outputs.version }}
       changed: ${{ steps.changes.outputs.changed }}
+      # The commit that is built: main when this job checked it out, which may be newer than the one the run was started
+      # on ($GITHUB_SHA).
+      commit: ${{ steps.changes.outputs.commit }}
     steps:
       - name: Check out main with its history and tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
-          # Nothing below pushes with git (the release is made through `gh` with its own token): keep no credentials
-          # in the checkout, where the build's scripts could read them.
+          # Nothing below pushes with git: keep no credentials in the checkout, where the build's scripts could read them.
           persist-credentials: false
 
       - name: Decide whether anything changed since the last release
@@ -64,6 +66,7 @@ jobs:
           set -euo pipefail
           version="0.3.$(git rev-list --count HEAD)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
           # Pre-releases (the iPhone app's "latest" build) are not releases of the app.
           last=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
           echo "last=$last" >>"$GITHUB_OUTPUT"
@@ -79,20 +82,17 @@ jobs:
             echo "changed=true" >>"$GITHUB_OUTPUT"
           fi
 
-      # Only GitHub-owned actions are allowed in this repository, so Bun comes straight from its
-      # official release, pinned to a version and checked against the release's checksum file.
+      # Only GitHub-owned actions are allowed in this repository, so Bun comes straight from its official release, pinned
+      # to a version and checked against the checksum this repository holds.
       - name: Install Bun 1.3.14
         if: steps.changes.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP"
-          gh release download bun-v1.3.14 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
-          grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -
-          unzip -q bun-linux-x64.zip
+          bash packaging/get-bun.sh 1.3.14 bun-linux-x64 "$RUNNER_TEMP"
           mkdir -p "$HOME/.bun/bin"
-          install -m 0755 bun-linux-x64/bun "$HOME/.bun/bin/bun"
+          install -m 0755 "$RUNNER_TEMP/bun-linux-x64/bun" "$HOME/.bun/bin/bun"
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
           "$HOME/.bun/bin/bun" --version
 
@@ -104,11 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/chat-host-bun"
-          cd "$RUNNER_TEMP/chat-host-bun"
-          gh release download bun-v1.5.0 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
-          grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -
-          unzip -q bun-linux-x64.zip
+          bash packaging/get-bun.sh 1.5.0 bun-linux-x64 "$RUNNER_TEMP/chat-host-bun"
           echo "CHAT_HOST_BUN=$RUNNER_TEMP/chat-host-bun/bun-linux-x64/bun" >>"$GITHUB_ENV"
           "$RUNNER_TEMP/chat-host-bun/bun-linux-x64/bun" --version
 
@@ -125,7 +121,8 @@ jobs:
         run: bash packaging/smoke-test.sh "dist/release/omp-app_${{ steps.changes.outputs.version }}_amd64.deb"
 
       # The server's package is ready and checked: a server waiting for this release takes it from here, about nine
-      # minutes before the window and the extensions are built and the release is published.
+      # minutes before the window and the extensions are built and the release is published. So does the release: what
+      # runs after this step cannot change it any more.
       - name: Keep the server's package with the run
         if: steps.changes.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -294,8 +291,10 @@ jobs:
           set -euo pipefail
           bun run --cwd apps/vscode build "$VERSION"
           cp LICENSE apps/vscode/LICENSE
+          # Microsoft's vsce at the versions and checksums packaging/vsce/bun.lock holds; Bun runs no install script.
+          bun install --frozen-lockfile --cwd packaging/vsce
           # Installed with VS Code's Extensions → ⋯ → Install from VSIX, or `code --install-extension`.
-          (cd apps/vscode && npx --yes @vscode/vsce@4.1.0 package --no-dependencies \
+          (cd apps/vscode && ../../packaging/vsce/node_modules/.bin/vsce package --no-dependencies \
             --out "$GITHUB_WORKSPACE/dist/release/omp-app-vscode_${VERSION}.vsix")
           (cd dist/release && sha256sum "omp-app-vscode_${VERSION}.vsix" >>SHA256SUMS)
 
@@ -306,36 +305,63 @@ jobs:
           LAST: ${{ steps.changes.outputs.last }}
         run: bash packaging/release-notes.sh "$VERSION" "$LAST" dist/release/notes.md
 
-      - name: Publish the release
+      - name: Hand the other files over to the job that publishes them
         if: steps.changes.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            dist/release/omp-app-*
+            dist/release/notes.md
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Take the server's package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: omp-app-deb
+          path: server
+
+      - name: Take the other files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: files
+
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.changes.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
         run: |
-          # The tag names the commit that was built: main when this job checked it out, which may be newer than the
-          # commit the run was started on ($GITHUB_SHA).
-          assets=(
-            "dist/release/omp-app_${VERSION}_amd64.deb"
-            "dist/release/omp-app-desktop_${VERSION}_amd64.deb"
-            "dist/release/omp-app-zen_${VERSION}_unsigned.zip"
-            "dist/release/omp-app-chrome_${VERSION}.zip"
-            "dist/release/omp-app-vscode_${VERSION}.vsix"
-          )
-          # This version's signed extension, or the earlier one it equals (the extension step above).
-          for xpi in dist/release/omp-app-zen_*.xpi; do
-            if [ -f "$xpi" ]; then
-              assets+=("$xpi")
-            fi
+          set -euo pipefail
+          (cd server && sha256sum -c SHA256SUMS)
+          mv files/notes.md notes.md
+          mv "server/omp-app_${VERSION}_amd64.deb" files/
+          cd files
+          # Beside these there is this version's signed extension, or the earlier one it equals (`build`).
+          for each in "omp-app_${VERSION}_amd64.deb" "omp-app-desktop_${VERSION}_amd64.deb" \
+            "omp-app-zen_${VERSION}_unsigned.zip" "omp-app-chrome_${VERSION}.zip" "omp-app-vscode_${VERSION}.vsix"; do
+            test -f "$each"
           done
-          gh release create "v$VERSION" "${assets[@]}" dist/release/SHA256SUMS \
-            --target "$(git rev-parse HEAD)" --title "omp app $VERSION" --notes-file dist/release/notes.md
+          sha256sum -- * >../SHA256SUMS
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+            --title "omp app $VERSION" --notes-file ../notes.md -- * ../SHA256SUMS
 
   # The window for macOS (.dmg) and Windows (an installer), built on those systems from the released tag, started (it
   # must start its server, whose page then loads; packaging/smoke-desktop.ts) and added to the release with a checksum
   # file of its own. They follow the release: a failure here leaves the Linux packages published, and the run red.
   desktop-other:
-    needs: release
-    if: needs.release.outputs.changed == 'true'
+    needs: [build, release]
+    if: needs.build.outputs.changed == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -355,7 +381,7 @@ jobs:
       - name: Check out the released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v${{ needs.release.outputs.version }}
+          ref: v${{ needs.build.outputs.version }}
           persist-credentials: false
 
       - name: Install Bun 1.3.14, and 1.5.0 for the chat host
@@ -365,11 +391,7 @@ jobs:
         run: |
           set -euo pipefail
           for version in 1.3.14 1.5.0; do
-            mkdir -p "$RUNNER_TEMP/bun-$version"
-            cd "$RUNNER_TEMP/bun-$version"
-            gh release download "bun-v$version" --repo oven-sh/bun --pattern "$ASSET.zip" --pattern SHASUMS256.txt
-            grep " $ASSET.zip\$" SHASUMS256.txt | (command -v sha256sum >/dev/null && sha256sum -c - || shasum -a 256 -c -)
-            { unzip -q "$ASSET.zip" 2>/dev/null || 7z x -y -bd "$ASSET.zip" >/dev/null; }  # windows-latest dropped unzip (2026-12-11)
+            bash packaging/get-bun.sh "$version" "$ASSET" "$RUNNER_TEMP/bun-$version"
           done
           echo "$RUNNER_TEMP/bun-1.3.14/$ASSET" >>"$GITHUB_PATH"
           echo "CHAT_HOST_BUN=$RUNNER_TEMP/bun-1.5.0/$ASSET/bun" >>"$GITHUB_ENV"
@@ -398,21 +420,27 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Build the window's bundle
-        run: bash packaging/build-desktop-bundle.sh "${{ needs.release.outputs.version }}"
+        run: bash packaging/build-desktop-bundle.sh "${{ needs.build.outputs.version }}"
 
       - name: Check that the window starts its server
         run: bun packaging/smoke-desktop.ts "apps/desktop/src-tauri/target/release/${{ matrix.window }}"
 
-      - name: Add the bundle and its checksum to the release
+      - name: Put the bundle's checksum beside it
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
           cd dist/desktop
           bundle=$(ls omp-app-desktop_"$VERSION"_*)
           cp SHA256SUMS "$bundle.sha256"
-          gh release upload "v$VERSION" "$bundle" "$bundle.sha256" --repo "$GITHUB_REPOSITORY"
+
+      - name: Hand both over to the job that adds them to the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: add-${{ matrix.os }}
+          path: dist/desktop/omp-app-desktop_*
+          if-no-files-found: error
+          retention-days: 3
 
   # The iPhone app (apps/native, the React Native "omp app"): unsigned .ipa files of the released commit, built on a
   # macOS runner with no Apple account, as native.yml builds them; the person's SideStore or iloader signs one when it
@@ -420,15 +448,15 @@ jobs:
   # widget reads from. omp-app_<version>.ipa holds the app and its widget; omp-app-watch_<version>.ipa the Apple Watch
   # app as well.
   iphone-app:
-    needs: release
-    if: needs.release.outputs.changed == 'true'
+    needs: [build, release]
+    if: needs.build.outputs.changed == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Check out the released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v${{ needs.release.outputs.version }}
+          ref: v${{ needs.build.outputs.version }}
           persist-credentials: false
 
       - name: Install Bun 1.3.14
@@ -436,12 +464,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP"
-          gh release download bun-v1.3.14 --repo oven-sh/bun --pattern bun-darwin-aarch64.zip --pattern SHASUMS256.txt
-          grep ' bun-darwin-aarch64.zip$' SHASUMS256.txt | shasum -a 256 -c -
-          unzip -q bun-darwin-aarch64.zip
+          bash packaging/get-bun.sh 1.3.14 bun-darwin-aarch64 "$RUNNER_TEMP"
           mkdir -p "$HOME/.bun/bin"
-          install -m 0755 bun-darwin-aarch64/bun "$HOME/.bun/bin/bun"
+          install -m 0755 "$RUNNER_TEMP/bun-darwin-aarch64/bun" "$HOME/.bun/bin/bun"
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
       - name: Install and make the Xcode project
@@ -457,13 +482,13 @@ jobs:
         working-directory: apps/native
         run: |
           set -euo pipefail
-          ruby -e 'require "xcodeproj"' 2>/dev/null || sudo gem install xcodeproj --no-document >/dev/null
+          ruby -e 'require "xcodeproj"' 2>/dev/null || sudo gem install xcodeproj -v 1.28.1 --no-document >/dev/null
           ruby scripts/glance-targets.rb "$XC_NAME"
 
       - name: Build the device app, version it as the release, sign it ad hoc and package the .ipa files
         working-directory: apps/native/ios
         env:
-          VERSION: ${{ needs.release.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
           xcodebuild -workspace "$XC_NAME.xcworkspace" -scheme "$XC_NAME" -configuration Release \
@@ -495,11 +520,39 @@ jobs:
           shasum -a 256 "omp-app_${VERSION}.ipa" >"omp-app_${VERSION}.ipa.sha256"
           shasum -a 256 "omp-app-watch_${VERSION}.ipa" >"omp-app-watch_${VERSION}.ipa.sha256"
 
-      - name: Add the .ipa files and their checksums to the release
-        working-directory: apps/native/ios
+      - name: Hand the .ipa files and their checksums over to the job that adds them to the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: add-iphone
+          path: |
+            apps/native/ios/omp-app_*.ipa*
+            apps/native/ios/omp-app-watch_*.ipa*
+          if-no-files-found: error
+          retention-days: 3
+
+  # Adds to the release what the macOS, Windows and iPhone jobs made, each with its checksum. One that failed keeps none of
+  # the others back.
+  add:
+    needs: [build, release, desktop-other, iphone-app]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Take what they made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: add-*
+          path: files
+          merge-multiple: true
+
+      - name: Add it to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release upload "v$VERSION" "omp-app_${VERSION}.ipa" "omp-app_${VERSION}.ipa.sha256" \
-            "omp-app-watch_${VERSION}.ipa" "omp-app-watch_${VERSION}.ipa.sha256" --repo "$GITHUB_REPOSITORY"
+          set -euo pipefail
+          cd files
+          for each in *.sha256; do sha256sum -c "$each"; done
+          gh release upload "v$VERSION" --repo "$GITHUB_REPOSITORY" -- *

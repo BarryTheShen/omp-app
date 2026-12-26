@@ -27,7 +27,9 @@ gh workflow run release.yml                  # the same checks as the schedule: 
 gh workflow run release.yml -f force=true    # builds even if nothing changed since the last release
 ```
 
-It only ever builds `main`, never starts from a pull request, and has no credentials beyond a token that can write releases and tags (`contents: write`). Only one run goes at a time. It runs on GitHub's hosted Ubuntu 24.04 runner and gives up after 60 minutes. Only GitHub-owned actions are allowed in the repository, so Bun and Rust are installed by steps that download a pinned version and check it against a published checksum.
+It only ever builds `main` and never starts from a pull request. Only one run goes at a time. The job that builds runs on GitHub's hosted Ubuntu 24.04 runner and gives up after 60 minutes. Only GitHub-owned actions are allowed in the repository, so Bun and Rust are installed by steps that download a pinned version and check it against a checksum kept in the repository (Bun's in `packaging/get-bun.sh`).
+
+**Who may write.** A build runs code of many hands: packages, compilers, the tools that pack the extensions. So the jobs that build (`build`, `desktop-other`, `iphone-app`) have a token that only reads, and pass their files on as the run's artifacts. Two small jobs run nothing but `gh` and may write releases and tags: `release` publishes what `build` made, and `add` puts the macOS, Windows and iPhone files beside it.
 
 **Whether it builds.** The first step reads the version (below) and decides:
 
@@ -37,17 +39,17 @@ It only ever builds `main`, never starts from a pull request, and has no credent
 
 **What it builds and checks**, in order:
 
-1. Installs Bun 1.3.14 and, for the chat host, Bun 1.4.5, and runs `bun install --frozen-lockfile`.
+1. Installs Bun 1.3.14 and, for the chat host, Bun 1.5.0, and runs `bun install --frozen-lockfile`.
 2. Builds the terminal-command package with `packaging/build-deb.sh`, and smoke-tests it with `packaging/smoke-test.sh`.
 3. Installs the libraries the window needs, Rust (stable) and a cache of Cargo's registry and build.
 4. Builds the desktop package with `packaging/build-desktop-deb.sh`, and smoke-tests it under a virtual display with `packaging/desktop-smoke-test.sh`.
 5. Copies the desktop package next to the other and adds its line to `SHA256SUMS`.
-6. Builds the extensions: the Chrome and Edge panel (`bun run --cwd apps/zen build <version> --chrome`, zipped), the Firefox and Zen sidebar with Mozilla's checks (and Mozilla's signature when the repository has its key), and the VS Code panel (`vsce package`), each added to `SHA256SUMS`.
-7. Writes the release notes, then publishes.
+6. Builds the extensions: the Chrome and Edge panel (`bun run --cwd apps/zen build <version> --chrome`, zipped), the Firefox and Zen sidebar with Mozilla's checks (and Mozilla's signature when the repository has its key), and the VS Code panel (`vsce package`, at the versions `packaging/vsce/bun.lock` holds), each added to `SHA256SUMS`.
+7. Writes the release notes, and hands everything over to `release`, which publishes it with checksums of exactly what goes out. The server's package it takes as it was right after its own check (step 2), before anything else was built.
 
-Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. The publish step creates the GitHub release `v<version>`, titled `omp app <version>`, with the files above attached, tagged on the commit that was built.
+Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. `release` creates the GitHub release `v<version>`, titled `omp app <version>`, with the files above attached, tagged on the commit that was built.
 
-**macOS and Windows.** Once the release is published, a second job (`desktop-other`) builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`), checks that each window starts its server (`packaging/smoke-desktop.ts`), and adds the bundle and its `.sha256` file to the release. A failure there leaves the release with its Linux files only.
+**macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come.
 
 ### The version scheme
 
@@ -69,12 +71,12 @@ The version is `0.3.<number of commits on main>` (`git rev-list --count HEAD`). 
 
 ## Building packages locally
 
-You need a checkout with `bun install --frozen-lockfile` done, `dpkg-deb`, and Bun 1.4.5 for the chat host: set `CHAT_HOST_BUN` to its path (without it, the script uses the `bun` on the path, and refuses it unless it is 1.4.5).
+You need a checkout with `bun install --frozen-lockfile` done, `dpkg-deb`, and Bun 1.5.0 for the chat host: set `CHAT_HOST_BUN` to its path (without it, the script uses the `bun` on the path, and refuses it unless it is 1.5.0).
 
 **The terminal command:**
 
 ```bash
-CHAT_HOST_BUN=/path/to/bun-1.4.5/bun bash packaging/build-deb.sh 0.3.1
+CHAT_HOST_BUN=/path/to/bun-1.5.0/bun bash packaging/build-deb.sh 0.3.1
 ```
 
 It builds the UI (`bun run build`), compiles `packages/server/scripts/omp-app.ts` into one program with Bun's runtime, and the version (`packages/server/scripts/build-server.ts`), with omp's native addon beside it (one file per CPU variant, `packages/server/scripts/native-addon.ts`; omp's browser relay, which the command runs, loads the addon), compiles the chat host (`packages/server/scripts/build-chat-host.ts`), and stages the package: `/usr/lib/omp-app/omp-app` (run as `/usr/bin/omp-app`, a link), `/usr/lib/omp-app/chat-host`, the native addon files beside them, `/usr/share/omp-app/ui`, an applications-menu entry (`packaging/omp-app.desktop`), the icon, and the user service (`packaging/omp-app.service`, installed at `/usr/lib/systemd/user/omp-app.service`). Its post-install script enables the service for every user (`systemctl --global enable omp-app.service`) and its pre-removal script turns that off again on removal. The result is `dist/release/omp-app_<version>_amd64.deb` and `dist/release/SHA256SUMS`.
@@ -82,7 +84,7 @@ It builds the UI (`bun run build`), compiles `packages/server/scripts/omp-app.ts
 **The window:**
 
 ```bash
-CHAT_HOST_BUN=/path/to/bun-1.4.5/bun bash packaging/build-desktop-deb.sh 0.3.1
+CHAT_HOST_BUN=/path/to/bun-1.5.0/bun bash packaging/build-desktop-deb.sh 0.3.1
 ```
 
 It needs Rust and the Linux libraries listed in [apps/desktop/README.md](../apps/desktop/README.md). It builds the UI, puts the UI, the compiled server (`omp-app-desktop-server`), the chat host and omp's native addon files into `apps/desktop/src-tauri/resources/` (git-ignored), and has Tauri build the package (`bun run tauri build --bundles deb`), which it recompresses with xz. It then checks the package's name, version and contents, that it shares no file with the terminal command's package (so both can be installed), and that its menu entry is named "omp app" with a New Window action. The result is `dist/desktop/omp-app-desktop_<version>_amd64.deb` and `dist/desktop/SHA256SUMS`. If you set `CARGO_TARGET_DIR`, it must be an absolute path.
