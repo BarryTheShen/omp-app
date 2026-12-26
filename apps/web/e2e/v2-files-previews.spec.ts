@@ -65,7 +65,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
   );
 
   realTest(
-    "a workbook shows its sheets by name: a press goes to one, and the one in view is marked",
+    "a workbook shows one sheet at a time in its own size, by the names in the row above",
     async ({ realApp }) => {
       await writeFile(join(realApp.folder, "table.xlsx"), "sheets");
       const page = await realApp.open({ path: "/" });
@@ -77,16 +77,26 @@ realTest.describe("new UI: previews in the Files panel", () => {
       });
       const chosen = sheets.getByRole("tab", { selected: true });
       await expect(chosen).toHaveText("Summary");
+      const sheet = (number: number) => page.getByRole("img", { name: `Page ${number} of 3` });
+      const widthOf = async (number: number) => (await sheet(number).boundingBox())?.width ?? 0;
+      await expect(sheet(1)).toBeVisible();
+      await expect(sheet(2)).toHaveCount(0);
       await sheets.getByRole("tab", { name: "Numbers" }).click();
-      const last = page.getByRole("img", { name: "Page 3 of 3" });
-      await expect(last).toBeInViewport({ ratio: 0.5 });
-      await expect.poll(() => inked(last)).toBe(true);
       await expect(chosen).toHaveText("Numbers");
+      await expect.poll(() => inked(sheet(3))).toBe(true);
+      await expect(sheet(1)).toHaveCount(0);
+
+      // 400 points are 533 pixels: more than the panel has, so it scrolls sideways until it is made to fit.
+      expect(Math.round(await widthOf(3))).toBe(533);
+      await page.getByRole("button", { name: "Fit to width (now 100%)" }).click();
+      const panel = (await viewer(page, "table.xlsx").boundingBox())?.width ?? 0;
+      await expect.poll(() => widthOf(3)).toBeLessThan(panel);
+      expect(await widthOf(3)).toBeGreaterThan(panel - 40);
 
       // The long sheet is drawn in pieces, each as it comes into view: its square is at its foot.
       await sheets.getByRole("tab", { name: "数据" }).click();
-      await expect(chosen).toHaveText("数据");
-      const long = page.getByRole("img", { name: "Page 2 of 3" });
+      const long = sheet(2);
+      await expect(long).toBeVisible();
       await long.evaluate((slot) => slot.scrollIntoView({ block: "end" }));
       await expect(long.locator("canvas").last()).toBeInViewport();
       await expect
@@ -99,12 +109,6 @@ realTest.describe("new UI: previews in the Files panel", () => {
           ),
         )
         .toBe(true);
-      await long.evaluate((slot) => {
-        let at = slot.parentElement;
-        while (at !== null && getComputedStyle(at).overflowY !== "auto") at = at.parentElement;
-        at?.scrollTo({ top: 0 });
-      });
-      await expect(chosen).toHaveText("Summary");
     },
   );
 
@@ -112,7 +116,17 @@ realTest.describe("new UI: previews in the Files panel", () => {
     "says in words why a file has no pages, with Download beside it, and does not try again by itself",
     async ({ realApp }) => {
       await writeFile(join(realApp.folder, "broken.pptx"), "broken");
-      const page = await realApp.open({ path: "/" });
+      let asked = 0;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (target) => {
+          target.on("websocket", (socket) =>
+            socket.on("framesent", ({ payload }) => {
+              if (String(payload).includes('"method":"pages"')) asked += 1;
+            }),
+          );
+        },
+      });
       await openFiles(page);
       await row(page, "broken.pptx").click();
       const why = viewer(page, "broken.pptx").getByRole("alert");
@@ -121,7 +135,7 @@ realTest.describe("new UI: previews in the Files panel", () => {
         { timeout: 30_000 },
       );
       await page.waitForTimeout(2_000);
-      expect(realApp.log().match(/workspace_files\.pages"/g)).toHaveLength(1);
+      expect(asked).toBe(1);
       const saved = page.waitForEvent("download");
       await why.getByRole("button", { name: "Download" }).click();
       expect((await saved).suggestedFilename()).toBe("broken.pptx");
