@@ -2,6 +2,6 @@
 appId: app.ompapp.native
 ---
 - extendedWaitUntil:
-    visible: ".*worked through 200 steps.*"
-    timeout: 30000
+    visible: ".*worked through 1200 steps.*"
+    timeout: 60000
 - takeScreenshot: frozen-back

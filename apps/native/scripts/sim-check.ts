@@ -881,7 +881,7 @@ await step("lists the chats newest first, opens one and swipes back", async () =
 await step("Frozen: back after iOS froze the app over a busy chat", async () =>
   recorded("frozen", async () => {
     const hung = flow("frozen-1");
-    await sleep(8_000);
+    await sleep(3_000);
     const list = spawnSync("xcrun", ["simctl", "spawn", udid as string, "launchctl", "list"], {
       encoding: "utf8",
     }).stdout;
@@ -889,7 +889,7 @@ await step("Frozen: back after iOS froze the app over a busy chat", async () =>
     if (pid === undefined) throw new Error("no process of the app");
     process.kill(Number(pid), "SIGSTOP");
     const over = () =>
-      spawnSync("grep", ["-rlq", "worked through 200 steps", join(dirs.agent, "sessions")]).status === 0;
+      spawnSync("grep", ["-rlq", "worked through 1200 steps", join(dirs.agent, "sessions")]).status === 0;
     const from = Date.now();
     while (!over() && Date.now() - from < 240_000) await sleep(1_000);
     // As long as an app is frozen that is left for a while.
