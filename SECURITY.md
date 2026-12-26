@@ -34,7 +34,8 @@ app can do what your account can do on the computer it runs on, so the app is bu
   any browser, so what it names on the network it loads.
 - **The desktop window** gives its commands (clipboard, servers, windows, notifications) only to the pages of the
   server it opened, by exact address, and the four that choose its server (the servers it opened, another address,
-  this computer's server) to its own page for a server that did not open; any other page opens in your browser.
+  this computer's server) to its own page for a server that did not open; any other page opens in your browser. A
+  server gets the browser of that computer only once you allow it in a question the system shows, not the page.
 
 ## What it assumes
 

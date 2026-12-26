@@ -69,6 +69,7 @@ fn main() {
     // A link to a chat that started the app opens with the first window (see `chat_link.rs`).
     let link = chat_link::find(&args);
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             // The second launch's own arguments, its program's name left out.
             server::second_launch(app, args.get(1..).unwrap_or_default());

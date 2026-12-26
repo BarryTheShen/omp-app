@@ -9,12 +9,14 @@ use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Url};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::remote;
 
@@ -127,8 +129,39 @@ fn start(app: &AppHandle, server: &str, code: Option<&str>) -> Result<(), String
     Ok(())
 }
 
+/// The server this computer's browser was given to, until it is taken back.
+fn kept_server() -> Option<String> {
+    server_origin(&std::fs::read_to_string(choice_file()?).ok()?)
+}
+
+/// The person's yes to giving `server` this computer's browser, asked by the system and not by the page: the button in
+/// the Browser panel is drawn by whichever server the window shows, which could press it itself. One question at a time.
+fn person_allows(app: &AppHandle, window: &tauri::WebviewWindow, server: &str) -> bool {
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let host = server.strip_prefix("https://").unwrap_or(server);
+    let yes = app
+        .dialog()
+        .message(format!(
+            "{host} asks for the browser on this computer. Its chats could then read and use its tabs, and every site it \
+             is signed in to, as you.\n\nAllow it only if this is your own server."
+        ))
+        .title("Use this computer's browser")
+        .kind(MessageDialogKind::Warning)
+        .parent(window)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Allow".to_owned(),
+            "Don't allow".to_owned(),
+        ))
+        .blocking_show();
+    ASKING.store(false, Ordering::SeqCst);
+    yes
+}
+
 /// The page asks to carry this computer's browser to its server (another computer's), pairing with `code` the first
-/// time; chosen here, it starts again with the app.
+/// time. The person is asked, once for each server until its browser is taken back; it starts again with the app.
 #[tauri::command]
 pub async fn relay_carry(
     app: AppHandle,
@@ -153,6 +186,11 @@ pub async fn relay_carry(
         }
     }
     tauri::async_runtime::spawn_blocking(move || {
+        if kept_server().as_deref() != Some(server.as_str())
+            && !person_allows(&app, &window, &server)
+        {
+            return Err("It was not allowed on this computer.".to_owned());
+        }
         start(&app, &server, code.as_deref())?;
         if let Some(file) = choice_file() {
             if let Some(folder) = file.parent() {
@@ -197,10 +235,7 @@ pub fn relay_stop() {
 
 /// At the app's start: carries again for the server chosen before.
 pub fn start_kept(app: AppHandle) {
-    let Some(server) = choice_file()
-        .and_then(|file| std::fs::read_to_string(file).ok())
-        .and_then(|text| server_origin(&text))
-    else {
+    let Some(server) = kept_server() else {
         return;
     };
     thread::spawn(move || {
