@@ -1126,7 +1126,8 @@ export const ChatScreen = memo(function ChatScreen({
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     placeThumb(nativeEvent);
-    swing.moved(nativeEvent, dragging.current);
+    // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
+    if (!placing) swing.moved(nativeEvent, dragging.current);
     metrics.current = {
       offset: contentOffset.y,
       content: contentSize.height,

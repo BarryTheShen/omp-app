@@ -12,7 +12,7 @@ import type { AppClient } from "@omp-app/client";
 import { AppFailure, type TaskWhen } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { memo, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
