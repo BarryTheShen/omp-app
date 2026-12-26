@@ -1,6 +1,6 @@
 # Settings → App, a short list: the server's omp-app and its updates, quick prompts kept on the phone, the omp the chats
-# run on, the paired devices with a one-time code for a new one, notifications through Bark, and the debug log, each on
-# a page of its own.
+# run on, the paired devices with a one-time code for a new one (one of them, let in by a command, is said to be the
+# person's), what chats ask about first, notifications through Bark, and the debug log, each on a page of its own.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -47,6 +47,14 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Pair a new device"
     timeout: 20000
+- extendedWaitUntil:
+    visible: "What is written on it does not count as your word yet: it was let in by .*"
+    timeout: 20000
+- takeScreenshot: f14-not-counted
+- tapOn: "It is mine"
+- extendedWaitUntil:
+    notVisible: "What is written on it does not count .*"
+    timeout: 20000
 - tapOn: "Pair a new device"
 # A code to scan, and behind it the one to type.
 - extendedWaitUntil:
@@ -61,6 +69,27 @@ appId: app.ompapp.native
     visible: "On the new device, open .*"
     timeout: 20000
 - takeScreenshot: f14-devices
+- tapOn: "App"
+- tapOn: "What needs your yes"
+- extendedWaitUntil:
+    visible:
+      id: "your-yes"
+    timeout: 20000
+- takeScreenshot: f14-your-yes
+- tapOn:
+    id: "your-yes"
+- inputText: "My piano "
+- swipe:
+    start: 97%, 40%
+    end: 97%, 32%
+    duration: 500
+- tapOn: "Save what needs your yes"
+# It is saved: there is nothing more to save.
+- extendedWaitUntil:
+    visible:
+      text: "Save what needs your yes"
+      enabled: false
+    timeout: 20000
 - tapOn: "App"
 # Notifications through Bark: set (the key goes to the server, never shown again), then removed.
 - tapOn: "Notifications"
@@ -82,6 +111,9 @@ appId: app.ompapp.native
     visible: "Notifications no longer go to Bark."
     timeout: 20000
 - tapOn: "App"
+- scrollUntilVisible:
+    element: "Debug log"
+    direction: DOWN
 - tapOn: "Debug log"
 - extendedWaitUntil:
     visible: "Share debug log"

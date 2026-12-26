@@ -2,15 +2,11 @@ import type { AppClient } from "@omp-app/client";
 import { X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useOtherMark } from "./vouched";
+import { useOtherMark, WORDS_MARK_CHANGED } from "./vouched";
 
 /** Under the connection banner's place and a saved secret's, so all can show at once. */
 const PLACE =
   "fixed top-[calc(var(--safe-top)+6.75rem)] max-sm:top-[calc(var(--safe-top)+2.75rem+6.5rem)] left-[calc(50%+(var(--safe-left)-var(--safe-right))/2)] z-50 flex w-max max-w-[min(calc(90vw-var(--safe-left)-var(--safe-right)),560px)] -translate-x-1/2 items-center gap-3 rounded-lg border border-l3 bg-popover py-2 pr-1.5 pl-3.5 text-[0.8125rem] text-t1 shadow-lg max-sm:flex-wrap";
-
-/** The same words on the phone. */
-export const WORDS_MARK_CHANGED =
-  "What tells your own words from others' was replaced on the app's computer. If you did not set the app up anew there, a program did: quotes of you may be false.";
 
 /** Says once that the server checks the person's words with something else than before, until they say they know. */
 export function WordsNotice({ client }: { readonly client: AppClient }): ReactNode {

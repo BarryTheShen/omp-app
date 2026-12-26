@@ -7,7 +7,12 @@
  * showed at once), as the web app's are; its own figures are browser-only.
  */
 import type { AppClient } from "@omp-app/client";
-import { type WorkThreadEntry, type WorkThreadSummary, WorkThreadsPort } from "@omp-app/contracts";
+import {
+  type WorkThreadEntry,
+  type WorkThreadQuotes,
+  type WorkThreadSummary,
+  WorkThreadsPort,
+} from "@omp-app/contracts";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
@@ -30,6 +35,8 @@ import { WhenLooked } from "./whenLooked";
 interface Shown {
   readonly summary: WorkThreadSummary | null;
   readonly entries: readonly WorkThreadEntry[];
+  /** The person's words that stand under its entries, by the entries' ids. */
+  readonly quotes: WorkThreadQuotes | undefined;
   /** Why the thread could not be read, until a read works. */
   readonly problem: string | null;
   /** It is as the server has it: read since it was opened here, or kept current before that. */
@@ -40,6 +47,7 @@ const whole = (shown: Shown): Shown => shown;
 const shownOf = (kept: ReturnType<typeof keptThreadRead>): Shown => ({
   summary: kept?.summary ?? null,
   entries: kept?.entries ?? NONE,
+  quotes: kept?.quotes,
   problem: null,
   current: false,
 });
@@ -52,7 +60,7 @@ export function useThread(
   const id = useRealThreadId(client, opened);
   const [held] = useState(() => new Held<Shown>(shownOf(keptThreadRead(client, id))));
   // Under another screen it goes on hearing of its thread, and is drawn as it comes back.
-  const { summary, entries, problem, current } = usePart(held, whole);
+  const { summary, entries, quotes, problem, current } = usePart(held, whole);
   /** The opening's first read, until it is timed: when it started, and whether the thread showed at once. */
   const timing = useRef<{ readonly started: number; readonly cached: number } | null>(null);
   /**
@@ -91,7 +99,8 @@ export function useThread(
       throw error;
     });
     keepThreadRead(client, id, read);
-    held.change({ problem: null, summary: read.summary, entries: read.entries, current: true });
+    const { summary, entries, quotes } = read;
+    held.change({ problem: null, summary, entries, quotes, current: true });
     const timed = timing.current;
     if (timed !== null) {
       timing.current = null;
@@ -113,7 +122,11 @@ export function useThread(
   }, [client, id, seen, held]);
   useEffect(() => {
     const kept = keptThreadRead(client, id);
-    held.change({ summary: kept?.summary ?? null, entries: kept?.entries ?? NONE });
+    held.change({
+      summary: kept?.summary ?? null,
+      entries: kept?.entries ?? NONE,
+      quotes: kept?.quotes,
+    });
     let shown = kept;
     keepOpenedThread(client, id);
     // Read ahead with its chat and kept current since (`preloadOpenThreads`): it shows as it is, with no read.
@@ -146,7 +159,7 @@ export function useThread(
         shown = next;
         keepThreadRead(client, id, next);
         keepOpenedThread(client, id);
-        held.change({ summary: next.summary, entries: next.entries });
+        held.change({ summary: next.summary, entries: next.entries, quotes: next.quotes });
         if (next.entries.length > (kept?.entries.length ?? 0)) seen.note();
       }),
     ];
@@ -163,6 +176,8 @@ export function useThread(
   return {
     summary: shown?.summary ?? null,
     entries: shown?.entries ?? entries,
+    // What is on its way to the server names no place of theirs: the thread's own.
+    quotes,
     reread,
     problem,
     current,
