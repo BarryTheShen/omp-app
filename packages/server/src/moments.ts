@@ -15,6 +15,7 @@
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type DeviceEvent, type EventsReport, pastLine } from "@omp-app/contracts";
+import { scrubText } from "./logging/scrub";
 import { type Blame, type CallOf, noticed, type Verdict, verdictOf } from "./verdict";
 
 const KEEP_DAYS = 60;
@@ -66,13 +67,13 @@ export class Moments {
     this.#dir = options.dir;
     this.#server = options.server;
     this.#now = options.now ?? Date.now;
-    this.#write = options.write ?? ((file, text) => appendFile(file, text));
+    this.#write = options.write ?? ((file, text) => appendFile(file, text, { mode: 0o600 }));
     this.#writing =
       options.write === undefined ? this.#prepare().catch(() => undefined) : Promise.resolve();
   }
 
   async #prepare(): Promise<void> {
-    await mkdir(this.#dir, { recursive: true });
+    await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     const oldest = new Date(this.#now() - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
     for (const name of await readdir(this.#dir))
       if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name) && name.slice(0, 10) < oldest)
@@ -131,7 +132,8 @@ export class Moments {
     }
     if (lines.length === 0) return;
     const file = join(this.#dir, `${new Date(this.#now()).toISOString().slice(0, 10)}.jsonl`);
-    const text = `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`;
+    // A step names what was pressed by its label, which can hold words of the person's.
+    const text = `${lines.map((line) => scrubText(JSON.stringify(line))).join("\n")}\n`;
     this.#writing = this.#writing.then(() => this.#write(file, text)).catch(() => undefined);
   }
 

@@ -1062,10 +1062,13 @@ function LinkLine({
   switch (link.kind) {
     case "issue":
     case "url":
-      return (
+      // Only a page opens from here; one kept from before may name another program's address.
+      return /^https?:/i.test(link.url) ? (
         <a href={link.url} target="_blank" rel="noreferrer" className="text-accent-ink underline">
           {link.title ?? link.url}
         </a>
+      ) : (
+        <span>{link.url}</span>
       );
     case "commit":
       return <span className="font-mono">{link.sha.slice(0, 9)}</span>;

@@ -38,6 +38,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { asksTooMuch } from "../vendor/collab-web/components/transcript/formula";
 import { CodeCopyContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { rememberHeight } from "./Figure";
 import { buildElapsed } from "./live";
@@ -567,6 +568,7 @@ function Node({ tree, call, order }: { tree: UiTree; call: Call; order: Order })
     case "Equation": {
       const tex =
         text(p.tex) || tree.children.filter((c): c is string => typeof c === "string").join("");
+      if (asksTooMuch(tex)) return <code style={style}>{tex}</code>;
       let html: string;
       try {
         html = katex.renderToString(tex, {

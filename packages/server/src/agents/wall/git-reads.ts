@@ -1,7 +1,8 @@
 /**
  * Git as the server reads a folder of the person's that an agent may change too. The repository there can be one the agent
  * made, and name programs that git runs as it reads it (filters, a signature's check). Behind this wall they find that
- * repository and git's own settings, for reading, and reach nothing.
+ * repository and git's own settings, for reading, and reach nothing. A repository whose own settings name filters is read
+ * so wherever it lies: one that came with its `.git` (an archive, a copied disk) ran them as its Files panel opened.
  */
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -22,7 +23,7 @@ const isThere = (path: string): Promise<boolean> =>
 
 /**
  * What stands before git's command in this folder; nothing where no agent may change anything (`changed`), in it, over it
- * or below it: git looks into a submodule too.
+ * or below it (git looks into a submodule too), and the repository names no filters of its own.
  */
 export async function wallForGit(
   folder: string,
@@ -35,7 +36,9 @@ export async function wallForGit(
   if (at === null) return [];
   const over =
     folders.find((each) => each !== null && under(at, each)) ??
-    (folders.some((each) => each !== null && under(each, at)) ? at : null);
+    (folders.some((each) => each !== null && under(each, at)) || (await namesFilters(at))
+      ? at
+      : null);
   if (over === null) return [];
   const reads = [
     ...(await repositoryAround(at, over)),
@@ -45,6 +48,24 @@ export async function wallForGit(
   for (const [name, value] of Object.entries(env))
     if (value !== undefined && GIVEN.test(name)) given[name] = value;
   return ["bwrap", ...readingWallArguments({ reads, env: given, home }), "--"];
+}
+
+/** Settings that name filters, or another file that may. */
+const FILTERS = /^\s*\[\s*(?:filter|include|includeif)\b/im;
+
+/** Whether the repository around this folder names filters in the settings that came with it. */
+async function namesFilters(folder: string): Promise<boolean> {
+  for (let at = folder; ; at = dirname(at)) {
+    const git = join(at, ".git");
+    const found = await lstat(git).catch(() => null);
+    if (found !== null) {
+      const own = found.isFile() ? await sharedBy(git) : [git];
+      const said = own.flatMap((each) => [join(each, "config"), join(each, "config.worktree")]);
+      const texts = await Promise.all(said.map((file) => readFile(file, "utf8").catch(() => "")));
+      return texts.some((text) => FILTERS.test(text));
+    }
+    if (at === dirname(at)) return false;
+  }
 }
 
 /** The folders git looks at: from the repository's own or the one the agent may change (`over`), whichever holds the other. */

@@ -19,9 +19,15 @@ const LEFT_ALONE_MS = 120_000;
 const HAND_MS = 2_500;
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
 
-/** A control's name as its person sees it: its label, else what kind of control it is. Never a message's own text. */
+/**
+ * A control's name as its person sees it: its label, else what kind of control it is. Never a message's own text: a
+ * control whose words are a chat's says what it is (`data-control`).
+ */
 export function controlName(element: Element): string {
-  const label = element.getAttribute("aria-label") ?? element.getAttribute("title");
+  const label =
+    element.getAttribute("data-control") ??
+    element.getAttribute("aria-label") ??
+    element.getAttribute("title");
   if (label !== null && label.trim() !== "") return label.trim().slice(0, 80);
   const role = element.getAttribute("role") ?? element.tagName.toLowerCase();
   // A button's or tab's own words are the app's; a link's are often a message's, so it is only "a".

@@ -26,6 +26,16 @@ afterEach(async () => {
   for (const end of ends.splice(0).reverse()) await end();
 });
 
+test("no agent's page may name a port of the app's own", async () => {
+  const dir = await mkdtemp(join(DATA, "agents-"));
+  ends.push(() => removeTree(dir));
+  const store = await AgentStore.open(dir, { appPorts: [9224] });
+  const naming = (host: string) =>
+    store.save({ ...scout, can: { ...scout.can, hosts: [host] } }, null);
+  await expect(naming("127.0.0.1:9224")).rejects.toThrow("omp app's own");
+  expect((await naming("127.0.0.1:5173")).can.hosts).toEqual(["127.0.0.1:5173"]);
+});
+
 const scout: Agent = {
   id: "scout",
   name: "Scout",

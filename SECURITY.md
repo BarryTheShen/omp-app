@@ -45,3 +45,6 @@ app can do what your account can do on the computer it runs on, so the app is bu
   port.
 - **omp's own rules apply in chats.** What a chat may do (its tools, approvals and modes) is omp's, with your
   account's permissions.
+- **A chat trusts the folder it starts in.** omp loads what the project brings (its settings, extensions, tool servers
+  and `.env`), and that can run programs, or name another address for a model's provider. Start a chat in a project from
+  elsewhere only where you would run its code. The app's own command reads nothing of the folder it is started in.

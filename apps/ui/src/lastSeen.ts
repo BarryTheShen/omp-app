@@ -28,6 +28,17 @@ export function keepLastSeenIn(place: LastSeenStorage): void {
   memory.clear();
 }
 
+/** Lets go of everything kept so far. */
+export function forgetLastSeen(): void {
+  memory.clear();
+  try {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith(STORAGE_PREFIX)) localStorage.removeItem(key);
+  } catch {
+    // Blocked storage holds nothing.
+  }
+}
+
 export interface LastSeen<T> {
   readonly get: () => T | undefined;
   readonly set: (value: T) => void;

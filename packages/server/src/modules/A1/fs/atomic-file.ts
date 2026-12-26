@@ -6,11 +6,16 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
+  closeSync,
+  constants,
   type Dirent,
   existsSync,
   promises as fs,
+  fstatSync,
+  openSync,
   readdirSync,
   readFileSync,
+  type Stats,
   statSync,
   unlinkSync,
 } from "node:fs";
@@ -316,10 +321,45 @@ export async function readFileHash(filePath: string): Promise<string | null> {
   }
 }
 
+/** The most a file read whole here may hold: these are settings, rules and drafts. */
+const WHOLE_MAX_BYTES = 256 * 1024 * 1024;
+/** A pipe in a file's place is not waited for: it held one of the few threads that read. Windows knows no such flag. */
+const READING = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
+
+/** Refuses what has no end: a cloned project's settings file that is a link to `/dev/zero` took the server's memory. */
+function checkWhole(path: string, file: Stats): void {
+  if (!file.isFile())
+    throw Object.assign(new Error(`${path} is not a file.`), {
+      code: file.isDirectory() ? "EISDIR" : "EINVAL",
+    });
+  if (file.size > WHOLE_MAX_BYTES)
+    throw Object.assign(new Error(`${path} is too large to read here.`), { code: "EFBIG" });
+}
+
+async function readWhole(path: string): Promise<Buffer> {
+  const handle = await fs.open(path, READING);
+  try {
+    checkWhole(path, await handle.stat());
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
+}
+
+function readWholeSync(path: string): Buffer {
+  const file = openSync(path, READING);
+  try {
+    checkWhole(path, fstatSync(file));
+    return readFileSync(file);
+  } finally {
+    closeSync(file);
+  }
+}
+
 export async function readFileSnapshot(filePath: string): Promise<FileSnapshot> {
   const path = resolve(filePath);
   try {
-    const bytes = await fs.readFile(path);
+    const bytes = await readWhole(path);
     return {
       path,
       exists: true,
@@ -338,7 +378,7 @@ export async function readFileSnapshot(filePath: string): Promise<FileSnapshot> 
 export function readFileSnapshotSync(filePath: string): FileSnapshot {
   const path = resolve(filePath);
   try {
-    const bytes = readFileSync(path);
+    const bytes = readWholeSync(path);
     return {
       path,
       exists: true,

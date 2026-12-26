@@ -439,7 +439,8 @@ function Block({
         </div>
       );
     case "image":
-      return block.src === null ? (
+      // The chat's program loads a form's pictures: an address in its place would be asked for by this browser.
+      return !block.src?.startsWith("data:image/") ? (
         <p className="text-xs text-t3">Picture not shown{block.alt ? `: ${block.alt}` : ""}</p>
       ) : (
         <img

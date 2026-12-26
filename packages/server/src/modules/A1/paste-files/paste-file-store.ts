@@ -1,5 +1,5 @@
 import { promises as fs } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import {
   AppFailure,
   FolderPath,
@@ -101,6 +101,19 @@ function saveFailure(error: unknown, what: string): AppFailure {
   });
 }
 
+/**
+ * The chat's `local` folder, made when it is missing, private to the user as omp's own sessions are. One that is a link
+ * to a place elsewhere is refused: an agent writes in its own chat's folder, and what the person attached to its chat
+ * went where its link led.
+ */
+export async function localFolderOf(sessionFile: SessionFilePath): Promise<FolderPath> {
+  const root = localRootOf(sessionFile);
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  const [real, chats] = await Promise.all([fs.realpath(root), fs.realpath(dirname(sessionFile))]);
+  if (!real.startsWith(`${chats}${sep}`)) throw new Error(`${root} is a link to another folder.`);
+  return FolderPath.parse(root);
+}
+
 const PASTED_TEXT = "The pasted text";
 const ATTACHED_FILE = "The attached file";
 
@@ -114,12 +127,9 @@ export function createPasteFileStore(): PasteFileStoreService {
   const counters = new Map<string, number>();
   return {
     async save({ sessionFile, text }) {
-      const root = localRootOf(sessionFile);
-      try {
-        await fs.mkdir(root, { recursive: true });
-      } catch (error) {
+      const root = await localFolderOf(sessionFile).catch((error: unknown) => {
         throw saveFailure(error, PASTED_TEXT);
-      }
+      });
       let counter = counters.get(root) ?? 0;
       for (;;) {
         counter += 1;
@@ -135,12 +145,9 @@ export function createPasteFileStore(): PasteFileStoreService {
       }
     },
     async saveFile({ sessionFile, name, text }) {
-      const root = localRootOf(sessionFile);
-      try {
-        await fs.mkdir(root, { recursive: true });
-      } catch (error) {
+      const root = await localFolderOf(sessionFile).catch((error: unknown) => {
         throw saveFailure(error, ATTACHED_FILE);
-      }
+      });
       const safe = safeLocalFileName(name);
       // A file already in the folder is never overwritten: the next free numbered name is taken instead.
       for (let attempt = 1; ; attempt += 1) {
@@ -154,15 +161,9 @@ export function createPasteFileStore(): PasteFileStoreService {
         }
       }
     },
-    async folder(sessionFile) {
-      const root = localRootOf(sessionFile);
-      try {
-        // Private to the user, as omp's own sessions are.
-        await fs.mkdir(root, { recursive: true, mode: 0o700 });
-      } catch (error) {
+    folder: (sessionFile) =>
+      localFolderOf(sessionFile).catch((error: unknown) => {
         throw saveFailure(error, ATTACHED_FILE);
-      }
-      return FolderPath.parse(root);
-    },
+      }),
   };
 }

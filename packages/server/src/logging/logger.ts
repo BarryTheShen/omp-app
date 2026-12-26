@@ -32,12 +32,22 @@ export interface LoggerOptions {
 /** Most values are cut at this; a stack trace is worth more room. */
 const FIELD_VALUE_MAX = 300;
 const STACK_VALUE_MAX = 2_000;
+/** How far past the cut a value is looked through for secrets: one the cut goes through is whole there. */
+const PAST_THE_CUT = 4_000;
 
-function formatValue(key: string, value: FieldValue): string | undefined {
+function formatValue(
+  key: string,
+  value: FieldValue,
+  secrets: readonly string[],
+): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   const text = Array.isArray(value) ? value.join(",") : String(value);
-  const short = truncate(text, key === "stack" ? STACK_VALUE_MAX : FIELD_VALUE_MAX);
+  const most = key === "stack" ? STACK_VALUE_MAX : FIELD_VALUE_MAX;
+  // Scrubbed before it is cut and quoted: a key the cut went through was too short for the rules, and stayed.
+  const looked = most + PAST_THE_CUT;
+  const clean = scrubText(text.slice(0, looked), secrets);
+  const short = truncate(clean, most, Math.max(text.length - looked, 0));
   // A value with spaces, quotes or line breaks is JSON-quoted (which escapes the line breaks), so
   // one event is always one line.
   return /^[\w./:@+,-]+$/.test(short) ? short : JSON.stringify(short);
@@ -119,7 +129,7 @@ class FileLogger implements Logger {
   #write(level: Level, event: string, fields: LogFields | undefined): void {
     const parts = [this.#now().toISOString(), level.padEnd(5), event];
     for (const [key, value] of Object.entries(fields ?? {})) {
-      const formatted = formatValue(key, value);
+      const formatted = formatValue(key, value, this.#secrets);
       if (formatted !== undefined) parts.push(`${key}=${formatted}`);
     }
     this.#waiting += `${scrubText(parts.join(" "), this.#secrets)}\n`;

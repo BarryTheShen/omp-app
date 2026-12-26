@@ -1,5 +1,5 @@
 import type { ThreadId } from "@omp-app/contracts";
-import { createStore, del, get, set } from "idb-keyval";
+import { clear, createStore, del, get, set } from "idb-keyval";
 import type { ThreadKeep, ThreadRead } from "./threads";
 
 /**
@@ -13,6 +13,11 @@ const KEPT_CHATS = 12;
 const ORDER = "order";
 
 let writing = Promise.resolve();
+
+/** Lets go of every chat's threads. */
+export function forgetKeptThreads(): void {
+  writing = writing.then(() => clear(store)).catch(() => undefined);
+}
 
 export const browserThreadKeep: ThreadKeep = {
   load: async (owner: ThreadId) => {

@@ -135,15 +135,21 @@ export type ChatHostError = z.infer<typeof ChatHostError>;
 
 // Host → server
 
+/** A list of names, looked at as one: with each entry checked for itself, a million wrong ones took 420 MB. */
+const Names = z.custom<string[]>(
+  (value) => Array.isArray(value) && value.every((each) => typeof each === "string"),
+  "expected a list of names",
+);
+
 export const ChatHostHello = z.object({
   kind: z.literal("hello"),
   protocol: z.int(),
   /** The omp release the host was built from. */
   ompVersion: z.string(),
   /** The methods this host answers; a method not listed gets `unknown_method`. */
-  methods: z.array(z.string()),
+  methods: Names,
   /** What the host can do beyond its methods (`CHAT_HOST_FEATURES`); none from a host built before the list. */
-  features: z.array(z.string()).optional(),
+  features: Names.optional(),
   session: z.object({ id: z.string(), file: z.string().nullable(), cwd: z.string() }),
   /** The host's process id: a server that attached to a running host (D2) can end it when it does not hand back. */
   pid: z.int().optional(),

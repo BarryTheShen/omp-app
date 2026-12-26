@@ -178,13 +178,13 @@ export class NetLog {
     this.#dir = options.dir;
     this.now = options.now ?? Date.now;
     this.#readPaths = options.paths;
-    this.#write = options.write ?? ((file, text) => appendFile(file, text));
+    this.#write = options.write ?? ((file, text) => appendFile(file, text, { mode: 0o600 }));
     this.#ready =
       options.write === undefined ? this.#prepare().catch(() => undefined) : Promise.resolve();
   }
 
   async #prepare(): Promise<void> {
-    await mkdir(this.#dir, { recursive: true });
+    await mkdir(this.#dir, { recursive: true, mode: 0o700 });
     const oldest = new Date(this.now() - KEEP_DAYS * 86_400_000).toISOString().slice(0, 10);
     for (const name of await readdir(this.#dir))
       if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name) && name.slice(0, 10) < oldest)

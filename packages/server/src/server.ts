@@ -65,7 +65,7 @@ const STOP_WAIT_MS = 1_000;
 const SWEEP_MS = 60_000;
 /** How much of a client's user agent the log keeps, to tell the desktop app, a browser and a phone apart. */
 const CLIENT_CHARACTERS = 160;
-/** A frame over this many bytes (before compression) is logged as `frame.large`, with its first characters. */
+/** A frame over this many bytes (before compression) is logged as `frame.large`: whose it is, never what it holds. */
 const LARGE_FRAME_BYTES = 512 * 1024;
 
 /**
@@ -900,7 +900,12 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
               id: socket.data.id,
               kb: Math.round(text.length / 1024),
               kb_sent: Math.round(sent / 1024),
-              head: text.slice(0, 160),
+              of:
+                frame.type === "event"
+                  ? frame.stream
+                  : frame.type === "result"
+                    ? frame.id
+                    : frame.type,
             });
           traffic.lastOut = Date.now();
           if (status === -1) traffic.backpressured += 1;

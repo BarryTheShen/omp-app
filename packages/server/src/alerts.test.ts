@@ -153,6 +153,7 @@ describe("smoothness: lag spikes, freezes, scrolls, typing, clicks, crashes", ()
       { type: "dead-click", name: "Send" },
       { type: "crash", name: "The app ended unexpectedly while in front" },
     ]);
+    alarm.clientError("/", "Refused: api_key=hunter2hunter2 at https://example.com");
     alarm.clientError("/", "TypeError: x is undefined\n  at foo");
     alarm.clientError(
       "ios-app",
@@ -165,6 +166,7 @@ describe("smoothness: lag spikes, freezes, scrolls, typing, clicks, crashes", ()
       "Rage click on iphone on Workbench.",
       "Dead click on iphone on Send: nothing changed.",
       "Crash on iphone: The app ended unexpectedly while in front",
+      "Page error on /: Refused: api_key=[redacted] at https://example.com",
       "Page error on /: TypeError: x is undefined",
       "Crash on ios-app: The app ended unexpectedly while in front (a crash in native code)",
     ]);

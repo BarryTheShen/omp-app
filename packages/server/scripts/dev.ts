@@ -517,7 +517,9 @@ export async function createCompositionServer(
   // holding something, so no chat is stopped early on a guess.
   let holdsBesidesFile: (threadId: ThreadId) => boolean = () => true;
   // The agents, each with the folder its chats start in: only the server starts chats there.
+  const browserPort = Number(env.OMP_APP_BROWSER_PORT ?? SERVER_BROWSER_PORT);
   const agentStore = await AgentStore.open(join(appDataDir, "agents"), {
+    appPorts: [EDGE_RELAY_PORT, browserPort, ...(options.port ? [options.port] : [])],
     onUnreadable: (folder, reason) => logger.warn("agents.unreadable", { folder, reason }),
   });
   const agentChats = await ChatBook.open(join(agentStore.folder, "chats.txt"), (problem) =>
@@ -1412,7 +1414,7 @@ export async function createCompositionServer(
         : new ServerBrowser({
             chrome,
             profileDir: join(appDataDir, "server-browser", "profile"),
-            port: Number(env.OMP_APP_BROWSER_PORT ?? SERVER_BROWSER_PORT),
+            port: browserPort,
             noSandbox: env.OMP_APP_BROWSER_NO_SANDBOX === "1",
             logger,
           }),

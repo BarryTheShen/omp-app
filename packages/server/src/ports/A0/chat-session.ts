@@ -102,6 +102,7 @@ import {
   type CommandSessionEvent,
   withAdmission,
 } from "../../modules/A1/gateway/command-session";
+import { localFolderOf } from "../../modules/A1/paste-files/paste-file-store";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
@@ -1628,7 +1629,13 @@ export class ChatSessionPortRuntime {
       const text = firstPromptTextOf(sent).replace(/\s+/g, " ").trim();
       if (text !== "") entry.firstPrompt = text.slice(0, FIRST_PROMPT_CHARS);
     }
+    const isAgents = this.#context.isAgentsChat?.(args.threadId) === true;
+    // Where a file attached to the chat goes is not asked of a host behind a wall, which may name any folder.
+    if (method === "local_folder" && isAgents)
+      return { folder: await localFolderOf(entry.bootstrap.sessionFile) };
     if (method === "set_host_tools" || method === "set_host_uri_schemes") {
+      // The tools of the side panel that shows the chat (files, commands, the page) work outside an agent's wall.
+      if (isAgents) return method === "set_host_tools" ? { toolNames: [] } : { schemes: [] };
       const owner = args.registrationOwner;
       if (owner === undefined) {
         throw new AppFailure({
@@ -2985,12 +2992,19 @@ export class ChatSessionPortRuntime {
     }
     if (this.#pausedOrWished(threadId)) return "paused";
     await this.#ensureRunning(entry);
-    const state = await entry.client.request("get_state", {});
+    // One host that never answers kept every chat after it from going on.
+    const state = await within(entry.client.request("get_state", {}), HOST_ANSWER_MS, this.#timer);
+    if (state === undefined) throw new Error("The chat did not say how it stands.");
     if (state.isStreaming || state.isCompacting) return "busy";
     // Looked at again with nothing awaited before the send: a hold or a pause that came while the chat restarted.
     if (this.#updateHold?.held() === true) return "held";
     if (this.#pausedOrWished(threadId)) return "paused";
-    await entry.client.send("prompt", { text: "/retry" }).answer;
+    const answer = await within(
+      entry.client.send("prompt", { text: "/retry" }).answer,
+      HOST_ANSWER_MS,
+      this.#timer,
+    );
+    if (answer === undefined) throw new Error("The chat did not take the retry.");
     return "sent";
   }
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { AppFailure, SessionFilePath } from "@omp-app/contracts";
 import { removeTree } from "../fs/remove-tree";
 import { createPasteFileStore, localRootOf, safeLocalFileName } from "./paste-file-store";
@@ -31,6 +31,25 @@ describe("a chat's own folder", () => {
     expect(await readdir(folder)).toEqual(["report.pdf"]);
   });
 });
+
+test.skipIf(process.platform === "win32")(
+  "a chat's folder that is a link to a place elsewhere takes nothing",
+  async () => {
+    const sessionFile = sessionFileIn(root);
+    const elsewhere = join(root, "autostart");
+    await mkdir(elsewhere);
+    await mkdir(dirname(localRootOf(sessionFile)), { recursive: true });
+    await symlink(elsewhere, localRootOf(sessionFile));
+    const store = createPasteFileStore();
+    for (const ask of [
+      () => store.folder(sessionFile),
+      () => store.save({ sessionFile, text: "pasted" }),
+      () => store.saveFile({ sessionFile, name: "start.desktop", text: "[Desktop Entry]" }),
+    ])
+      await expect(ask()).rejects.toThrow(AppFailure);
+    expect(await readdir(elsewhere)).toEqual([]);
+  },
+);
 
 describe("paste file store", () => {
   test("saves the full text as paste-1.md in the chat's local folder, beside its session file", async () => {

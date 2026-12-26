@@ -7,6 +7,7 @@ import {
 } from "@oh-my-pi/pi-utils/math-delimiters";
 import { renderToString } from "katex";
 import { escapeHtml } from "../../lib/format";
+import { asksTooMuch } from "./formula";
 
 /**
  * A backtick between the delimiters means the run is prose that merely looks
@@ -74,6 +75,8 @@ function paragraphAboveMath(context: TokenizerThis, source: string): Tokens.Gene
 
 function renderMath(token: Tokens.Generic): string | false {
 	if (token.type !== "math" || typeof token.text !== "string" || typeof token.display !== "boolean") return false;
+	// omp app: one that would take all the memory shows as its source.
+	if (asksTooMuch(token.text)) return `<code>${escapeHtml(token.text)}</code>`;
 	try {
 		const math = renderToString(token.text, {
 			displayMode: token.display,

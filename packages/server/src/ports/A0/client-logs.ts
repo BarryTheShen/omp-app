@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ClientLogReport, ClientLogSaved } from "@omp-app/contracts";
+import { scrubText } from "../../logging/scrub";
 
 /** The logs apps hand in, beside the server's own log. */
 export const CLIENT_LOGS_DIR = "client-logs";
@@ -20,7 +21,7 @@ export async function saveClientLog(
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const fileName = `${report.client}-${stampOf(now)}.log`;
   const head = `${report.client} ${report.version}, handed in ${now.toISOString()}\n\n`;
-  await writeFile(join(dir, fileName), head + report.text, { mode: 0o600 });
+  await writeFile(join(dir, fileName), head + (await scrubbed(report.text)), { mode: 0o600 });
   // The oldest go first, whichever app handed them in: each name ends with its time.
   const all = (await readdir(dir))
     .filter((name) => name.endsWith(".log"))
@@ -29,6 +30,22 @@ export async function saveClientLog(
     await rm(join(dir, name), { force: true });
   }
   return { fileName };
+}
+
+/** How much of a log is scrubbed in one go: a whole one held the server's thread. */
+const AT_ONCE = 64 * 1024;
+
+/** The log without what may be a secret in it, a piece at a time, each ending with a line. */
+async function scrubbed(text: string): Promise<string> {
+  const pieces: string[] = [];
+  for (let from = 0; from < text.length; ) {
+    const line = text.indexOf("\n", from + AT_ONCE);
+    const to = line === -1 ? text.length : line + 1;
+    pieces.push(scrubText(text.slice(from, to)));
+    from = to;
+    await new Promise<void>((done) => setImmediate(done));
+  }
+  return pieces.join("");
 }
 
 /** A time as a file name may hold it: `2026-12-05T01-23-45-678Z`. */

@@ -82,6 +82,30 @@ describe("the chat host client", () => {
     await expect(client.request("get_state", {})).rejects.toMatchObject({ code: "closed" });
   });
 
+  test("a line without an end is let go, and the next one is read", async () => {
+    const host = new FakeHost();
+    const invalid: string[] = [];
+    const client = new ChatHostClient(host, {
+      onInvalidLine: (reason) => invalid.push(reason),
+      longestLine: 1_000,
+    });
+    for (let sent = 0; sent < 5_000; sent += 100) host.send("a".repeat(100));
+    host.send("\n");
+    expect(invalid).toEqual(["a line of more than 1000 characters"]);
+    host.line(hello);
+    expect((await client.hello).methods).toEqual(hello.methods);
+  });
+
+  test("a hello with a list of anything but names is no hello", () => {
+    const host = new FakeHost();
+    const invalid: string[] = [];
+    new ChatHostClient(host, { onInvalidLine: (reason) => invalid.push(reason) });
+    host.line({ ...hello, methods: Array.from({ length: 100_000 }, () => 0) });
+    expect(invalid).toHaveLength(1);
+    // Said once, not for each entry.
+    expect(invalid[0]?.length).toBeLessThan(1_000);
+  });
+
   test("a line that is not the host's message is reported and skipped", async () => {
     const host = new FakeHost();
     const invalid: string[] = [];

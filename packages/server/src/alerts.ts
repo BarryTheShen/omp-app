@@ -7,6 +7,7 @@
  */
 
 import type { DeviceEvent } from "@omp-app/contracts";
+import { scrubText } from "./logging/scrub";
 
 /** Calls of one kind, as one device or the server timed them over a stretch: how many, their total and the worst. */
 export interface CallTimes {
@@ -349,7 +350,8 @@ export class AlertWatch {
 
   /** A page's or app's error report (`reportClientError`): a crash when the app says it ended unexpectedly. */
   clientError(device: string, message: string): void {
-    const first = message.split("\n")[0]?.slice(0, 160) ?? "";
+    // Scrubbed before it is cut: the report goes into a chat, and so to its model's provider.
+    const first = scrubText(message.split("\n")[0]?.slice(0, 4_000) ?? "").slice(0, 160);
     this.#alert({
       type: /ended unexpectedly/i.test(first) ? "crash" : "page_error",
       kind: first,
@@ -444,7 +446,8 @@ export class AlertWatch {
   }
 
   #alert(alert: Alert): void {
-    this.#logged(alert);
+    // What was pressed is named by its label, which can hold words of the person's.
+    this.#logged({ ...alert, kind: scrubText(alert.kind) } as Alert);
   }
 }
 

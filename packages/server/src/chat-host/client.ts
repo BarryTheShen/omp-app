@@ -43,6 +43,9 @@ export class ChatHostRequestError extends Error {
 
 export type ChatEventListener = (event: ChatEvent, seq: number) => void;
 
+/** Pictures make lines long; one without an end, which an agent's host may send, was held whole. */
+const LONGEST_LINE = 128 * 1024 * 1024;
+
 interface Pending {
   readonly resolve: (result: unknown) => void;
   readonly reject: (error: ChatHostRequestError) => void;
@@ -63,6 +66,10 @@ export class ChatHostClient {
   /** The pieces of a line whose end has not come yet. */
   #parts: string[] = [];
   readonly #ids: string;
+  /** The line that comes: how long its parts are together, and whether it was let go as too long. */
+  #length = 0;
+  #tooLong = false;
+  readonly #longestLine: number;
   #nextId = 0;
   #closed: ChatHostRequestError | undefined;
   #requestHandler: HostRequestHandler | undefined;
@@ -76,9 +83,12 @@ export class ChatHostClient {
        * counted from 1 by each, a late answer to the server before could be taken for one of this server's.
        */
       readonly ids?: string;
+      /** The most characters of one line; a longer one is let go. */
+      readonly longestLine?: number;
     } = {},
   ) {
     this.#duplex = duplex;
+    this.#longestLine = options.longestLine ?? LONGEST_LINE;
     this.#ids = options.ids ?? "";
     this.#onInvalidLine = options.onInvalidLine ?? (() => undefined);
     const hello = Promise.withResolvers<ChatHostHello>();
@@ -149,13 +159,27 @@ export class ChatHostClient {
     const text = this.#decoder.decode(chunk, { stream: true });
     let from = 0;
     for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", from)) {
-      this.#parts.push(text.slice(from, end));
+      this.#keep(text.slice(from, end));
       from = end + 1;
       const line = this.#parts.join("");
       this.#parts = [];
+      this.#length = 0;
+      this.#tooLong = false;
       if (line.trim() !== "") this.#handle(line);
     }
-    if (from < text.length) this.#parts.push(text.slice(from));
+    if (from < text.length) this.#keep(text.slice(from));
+  }
+
+  #keep(part: string): void {
+    if (this.#tooLong) return;
+    this.#length += part.length;
+    if (this.#length <= this.#longestLine) {
+      this.#parts.push(part);
+      return;
+    }
+    this.#tooLong = true;
+    this.#parts = [];
+    this.#onInvalidLine(`a line of more than ${this.#longestLine} characters`);
   }
 
   #handle(line: string): void {

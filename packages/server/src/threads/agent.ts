@@ -155,7 +155,8 @@ const LinkParams = z.object({
   kind: z.enum(["commit", "issue", "release", "url", "chat", "thread"]),
   sha: z.string().optional(),
   repo: z.string().optional(),
-  url: z.string().optional(),
+  /** A page: another program's address (`sms:`, an app's own) would open that program behind a label the chat chose. */
+  url: z.url({ protocol: /^https?$/, error: "expected an http or https address" }).optional(),
   title: z.string().optional(),
   version: z.string().optional(),
   chat: z.string().optional(),

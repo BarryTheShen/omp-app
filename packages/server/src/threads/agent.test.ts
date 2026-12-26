@@ -173,6 +173,11 @@ describe("Workbench's tools, as the server answers them", () => {
     const badState = await call(OWNER, "thread_state", { id, state: "finished" });
     expect(badState.isError).toBe(true);
     expect(words(badState)).toContain("state");
+    // A link opens a page, never another program.
+    for (const url of ["sms:+15550100&body=hi", "javascript:alert(1)", "omp://somewhere"])
+      expect(
+        JSON.stringify(await call(OWNER, "thread_link", { id, kind: "url", url, title: "Result" })),
+      ).toContain("http or https");
     const badLink = await call(OWNER, "thread_link", { id, kind: "commit", sha: "not a sha" });
     expect(badLink.isError).toBe(true);
     const missing = await call(OWNER, "thread_update", { id: "nothread9", text: "x" });

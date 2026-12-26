@@ -28,6 +28,8 @@ export interface SessionSummary {
 
 /** Bytes per read of a session file: the scanner reads a file in pieces of this size. */
 export const CHUNK_BYTES = 256 * 1024;
+/** A line past this many characters is passed over: an agent's file can be one hole without a line's end. */
+const LONGEST_LINE = 128 * 1024 * 1024;
 const FIRST_PROMPT_MAX = 120;
 /** The header sits in the first lines; this is far more than they need (the title slot is 256 bytes). */
 const HEADER_SCAN_BYTES = 256 * 1024;
@@ -331,6 +333,15 @@ export async function foldSessionFile(
     // decoder is ended at its newline and the next line starts clean.
     const decoder = new StringDecoder("utf8");
     let text = "";
+    let tooLong = false;
+    const take = (piece: Buffer) => {
+      if (tooLong) return;
+      text += decoder.write(piece);
+      if (text.length <= LONGEST_LINE) return;
+      tooLong = true;
+      text = "";
+      decoder.end();
+    };
     while (position < until) {
       const want = Math.min(CHUNK_BYTES, until - position);
       const buffer = Buffer.allocUnsafe(want);
@@ -342,15 +353,15 @@ export async function foldSessionFile(
       let start = 0;
       let newline = chunk.indexOf(0x0a);
       while (newline !== -1) {
-        text += decoder.write(chunk.subarray(start, newline));
-        text += decoder.end();
-        fold.push(text);
+        take(chunk.subarray(start, newline));
+        if (!tooLong) fold.push(text + decoder.end());
         text = "";
+        tooLong = false;
         start = newline + 1;
         lineStart = chunkStart + start;
         newline = chunk.indexOf(0x0a, start);
       }
-      if (start < chunk.length) text += decoder.write(chunk.subarray(start));
+      if (start < chunk.length) take(chunk.subarray(start));
     }
     return { offset: lineStart, rest: text + decoder.end() };
   } finally {

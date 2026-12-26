@@ -55,6 +55,7 @@ import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
 import { KEYS, keycap } from "./keys/table";
+import { forgetLastSeen } from "./lastSeen";
 import { watchLink } from "./linkCheck";
 import { whenLinkQuiet } from "./linkQuiet";
 import { watchStuckLink } from "./linkRescue";
@@ -77,7 +78,7 @@ import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel
 import { SidePaneContext } from "./panels/SidePane";
 import { useToAnswer } from "./panels/workbench/questionTypes";
 import { useShowThread } from "./panels/workbench/showThread";
-import { browserThreadKeep } from "./panels/workbench/threadKeep";
+import { browserThreadKeep, forgetKeptThreads } from "./panels/workbench/threadKeep";
 import {
   newIn,
   setThreadKeep,
@@ -212,9 +213,12 @@ export function App(): ReactNode {
       const stopWatching = client.onConnectionState(({ state, refusal }) => {
         if (state === "open") welcomed = true;
         if (!active || refusal === undefined) return;
-        // The chats kept in this browser belonged to a pairing the server no longer has.
+        // What this browser kept of the server belonged to a pairing it no longer has. What was typed here and not sent
+        // stays: it is this person's, and a device paired anew has it back.
         if (refusal === "unpaired") {
           forgetAllWindows();
+          forgetKeptThreads();
+          forgetLastSeen();
           forgetLaunchFolder();
         }
         setConnection((now) => {

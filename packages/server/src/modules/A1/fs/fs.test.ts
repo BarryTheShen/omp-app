@@ -9,6 +9,7 @@ import {
   readFile,
   rename,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -24,6 +25,7 @@ import {
   mayConcernFile,
   NO_FILE,
   readFileSnapshot,
+  readFileSnapshotSync,
   resolveAppDataDir,
   watchFile,
   writeFileAtomic,
@@ -143,6 +145,18 @@ describe("atomic files", () => {
     expect(snapshot.content).toBe("second");
     expect(snapshot.hash).toBe(second.hash);
   });
+
+  test.skipIf(process.platform === "win32")(
+    "a settings file that is a link to what has no end is refused at once",
+    async () => {
+      const directory = await makeTemporaryDirectory();
+      const path = join(directory, "config.yml");
+      await symlink("/dev/zero", path);
+      await expect(readFileSnapshot(path)).rejects.toThrow("is not a file");
+      expect(() => readFileSnapshotSync(path)).toThrow("is not a file");
+      await expect(readFileSnapshot(directory)).rejects.toMatchObject({ code: "EISDIR" });
+    },
+  );
 
   test("allows one of two concurrent writers with the same expected hash", async () => {
     const directory = await makeTemporaryDirectory();

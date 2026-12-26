@@ -188,6 +188,8 @@ export function ToolView(props: ToolViewProps): ReactNode {
 				<button
 					type="button"
 					className="tv-head"
+					// omp app: its words are the call's, a command among them (`perf/smoothness.ts`).
+					data-control="tool card"
 					aria-expanded={open}
 					onClick={toggle}
 					title={label}

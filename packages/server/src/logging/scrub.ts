@@ -7,9 +7,15 @@
 
 const REDACTED = "[redacted]";
 
-/** Keys whose value is secret by their name, in `key=value`, `key: value` and JSON forms. */
+/**
+ * Keys whose value is secret by their name, in `key=value`, `key: value` and JSON forms, JSON inside JSON too. The name
+ * may end a longer one (`OPENAI_API_KEY=`, `refresh_token=`).
+ */
 const SECRET_KEY_VALUE =
-  /\b(token|access[_-]?token|api[_-]?key|apikey|secret|password|passwd|authorization|cookie)(["']?\s*[=:]\s*["']?)([^\s"',;&}]{6,})/gi;
+  /(?<![A-Za-z0-9])(token|access[_-]?token|api[_-]?key|private[_-]?key|secret|password|passwd|authorization|cookie)(\\?["']?\s*[=:]\s*\\?["']?)([^\s"',;&}\\]{6,})/gi;
+/** The same at the end of a name written as `clientSecret` or `refreshToken`. */
+const SECRET_CAMEL_VALUE =
+  /(?<=[a-z0-9])(Token|Secret|Password|ApiKey|PrivateKey)(\\?["']?\s*[=:]\s*\\?["']?)([^\s"',;&}\\]{6,})/g;
 
 /** A bearer token, `Bearer <token>`, after an `Authorization:` header or alone. It runs before the key-value
  * rule, which would take the word `Bearer` after `Authorization:` as the secret and leave the token behind. */
@@ -53,12 +59,13 @@ export function scrubText(text: string, known: readonly string[] = []): string {
   result = result.replace(BASIC_CREDENTIALS, `$1${REDACTED}`);
   result = result.replace(URL_PASSWORD, `$1${REDACTED}`);
   result = result.replace(SECRET_KEY_VALUE, `$1$2${REDACTED}`);
+  result = result.replace(SECRET_CAMEL_VALUE, `$1$2${REDACTED}`);
   for (const pattern of SECRET_PATTERNS) result = result.replace(pattern, REDACTED);
   return result;
 }
 
-/** Cuts `text` to `max` characters and says how much was cut. */
-export function truncate(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, max)}…(+${text.length - max} chars)`;
+/** Cuts `text` to `max` characters and says how much was cut, `left` characters after it included. */
+export function truncate(text: string, max: number, left = 0): string {
+  if (text.length <= max && left === 0) return text;
+  return `${text.slice(0, max)}…(+${Math.max(text.length - max, 0) + left} chars)`;
 }

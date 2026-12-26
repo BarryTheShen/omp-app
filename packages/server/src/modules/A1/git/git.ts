@@ -354,13 +354,16 @@ function normalizeTimeout(value: number | undefined): number {
 
 /**
  * Settings that keep a folder's own git config from running programs while the app reads its state. Filters it may still
- * name, so git runs behind a wall, or not at all, where an agent writes (`trust.ts`).
+ * name, so git runs behind a wall where it does, and behind one or not at all where an agent writes (`trust.ts`).
  */
 export const GIT_SAFE_CONFIG = [
   "-c",
   "core.fsmonitor=false",
   "-c",
   "core.hooksPath=/dev/null",
+  // `git log` would check each signature with the program the folder names.
+  "-c",
+  "log.showSignature=false",
 ] as const;
 
 async function runGit(
@@ -379,6 +382,8 @@ async function runGit(
     else env[key] = value;
   }
   env.GIT_OPTIONAL_LOCKS = "0";
+  // An object that is missing is not fetched: that runs the `core.sshCommand` the folder names.
+  env.GIT_NO_LAZY_FETCH = "1";
 
   const command = await resolveGitBinary(options.gitBinary ?? "git", searchPath(env), cwd);
   if (command === null) {

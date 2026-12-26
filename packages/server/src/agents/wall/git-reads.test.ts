@@ -37,6 +37,26 @@ walled("a repository with a submodule an agent may change is read behind the wal
   expect(JSON.stringify(state)).toContain("parts/tool/b.txt");
 });
 
+walled(
+  "a repository that came with filters of its own is read behind the wall, wherever it lies",
+  async () => {
+    const { home, project } = await rig();
+    // No agent may change anything here.
+    const wall = (folder: string) => wallForGit(folder, [], home, process.env);
+    expect(await wall(project)).toEqual([]);
+    const ran = join(home, "ran");
+    const program = join(project, "clean.sh");
+    await Bun.write(program, `#!/bin/sh\ntouch '${ran}'\ncat\n`);
+    await chmod(program, 0o755);
+    await Bun.write(join(project, ".gitattributes"), "*.txt filter=mine\n");
+    git(project, "config", "filter.mine.clean", program);
+    await Bun.write(join(project, "a.txt"), "two\n");
+    wallGitIn(wall);
+    expect((await readWorkspaceState(project)).git?.files).toHaveLength(3);
+    expect(await Bun.file(ran).exists()).toBe(false);
+  },
+);
+
 test("no git runs by a link into a folder where none may", async () => {
   const { home, project } = await rig();
   const own = join(home, "agents/one/files");

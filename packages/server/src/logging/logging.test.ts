@@ -80,6 +80,21 @@ describe("scrubText", () => {
     for (const text of kept) expect(scrubText(text)).toBe(text);
   });
 
+  test("knows a key by a name that ends a longer one, as a variable, a field, and JSON inside JSON", () => {
+    for (const line of [
+      "OPENAI_API_KEY=hunter2hunter2",
+      "GITHUB_TOKEN: hunter2hunter2",
+      "DB_PASSWORD='hunter2hunter2'",
+      "refresh_token=hunter2hunter2",
+      '{"clientSecret":"hunter2hunter2","private_key":"hunter2hunter2"}',
+      JSON.stringify(JSON.stringify({ api_key: "hunter2hunter2" })),
+    ])
+      expect(scrubText(line)).not.toContain("hunter2");
+    // Counts and names that only begin so are no keys.
+    for (const line of ["tokens=123456789", "tokenizer: cl100k_base", "secretary=Jane Doe"])
+      expect(scrubText(line)).toBe(line);
+  });
+
   test("replaces an exact secret wherever it appears", () => {
     expect(scrubText("token is abc123xyz and again abc123xyz", ["abc123xyz"])).toBe(
       "token is [redacted] and again [redacted]",
@@ -148,6 +163,16 @@ describe("createLogger", () => {
     expect(text).toContain("Authorization: Basic [redacted] was refused");
     expect(text).not.toContain(token);
     expect(text).not.toContain("alice");
+  });
+
+  test("a key that the cut goes through is taken out before it", async () => {
+    const logger = createLogger({ dir: await tempDir() });
+    const key = `sk-${"a1B2".repeat(12)}`;
+    logger.info("cut", { said: `${"x".repeat(280)} ${key} ${"y".repeat(9_000)}` });
+    await logger.flush();
+    const line = await Bun.file(logger.path).text();
+    expect(line).not.toContain(key.slice(0, 12));
+    expect(line).toMatch(/…\(\+8\d{3} chars\)/);
   });
 
   test("cuts long values (300 characters, a stack 2,000) and keeps a multi-line message on one line", async () => {

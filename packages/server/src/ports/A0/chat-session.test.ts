@@ -4,7 +4,8 @@
  * them end to end in `test/e2e/sdk-chat-session-*.test.ts`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AppFailure,
@@ -551,6 +552,32 @@ function registration(
 ) {
   return { ...request(authorityThread, method, params), registrationOwner: owner };
 }
+
+test("an agent's chat gets no tools of the side panel that shows it, and its program is not asked where files go", async () => {
+  const created: FakeChatHost[] = [];
+  const root = await mkdtemp(join(tmpdir(), "agents-chat-"));
+  const file = SessionFilePath.parse(join(root, "2026-12-26T03-00-00-000Z_chat.jsonl"));
+  const identity = { threadId: authorityThread, sessionFile: file };
+  const runtime = createA0Runtime({ ...context(created, identity), isAgentsChat: () => true });
+  const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+  await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("panel"));
+  const ask = getHandler(handlers, "request");
+  const asked = () => created[0]?.requests.map(({ method }) => method) ?? [];
+  expect(
+    await ask(registration("set_host_tools", "page", { tools: [toolOne] }), call("panel")),
+  ).toEqual({
+    toolNames: [],
+  });
+  expect(
+    await ask(registration("set_host_uri_schemes", "page", { schemes: [] }), call("panel")),
+  ).toEqual({ schemes: [] });
+  expect(await ask(request(authorityThread, "local_folder", {}), call("panel"))).toEqual({
+    folder: join(root, "2026-12-26T03-00-00-000Z_chat", "local"),
+  });
+  expect(asked()).not.toContain("set_host_tools");
+  expect(asked()).not.toContain("local_folder");
+  await removeTree(root);
+});
 
 /** A process registry whose fake hosts are kept in `created`; `configure` sets each one before it starts. */
 function registryKeeping(

@@ -30,7 +30,17 @@ const output = await Bun.build({
   // With the functions' own names: the log's stacks and `held` lines are read by them (`logging/holds.ts`).
   minify: { whitespace: true, syntax: true, identifiers: false },
   define: { OMP_APP_VERSION: JSON.stringify(version) },
-  compile: { target: COMPILE_TARGET, outfile: resolve(outfile) },
+  // The command runs wherever the person stands, a project from elsewhere too: it never reads that folder's
+  // `bunfig.toml`, whose `preload` ran the project's code before the app's own, or its `.env`. A compiled program does
+  // both unless told not to.
+  compile: {
+    target: COMPILE_TARGET,
+    outfile: resolve(outfile),
+    autoloadBunfig: false,
+    autoloadDotenv: false,
+    autoloadTsconfig: false,
+    autoloadPackageJson: false,
+  },
 });
 if (!output.success) {
   for (const log of output.logs) console.error(log);

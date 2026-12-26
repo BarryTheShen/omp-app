@@ -325,8 +325,8 @@ class DetachedOmpProcess implements OmpProcess {
   async stderrSettled(): Promise<void> {
     if (this.#files === undefined) return;
     try {
-      const text = await readFile(this.#files.log, "utf8");
-      this.#logTail = text.slice(Math.max(0, text.length - MAX_LOG_TAIL));
+      const log = Bun.file(this.#files.log);
+      this.#logTail = await log.slice(Math.max(0, log.size - MAX_LOG_TAIL)).text();
     } catch {
       // No log yet: nothing to show.
     }
