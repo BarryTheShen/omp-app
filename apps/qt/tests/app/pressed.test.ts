@@ -47,12 +47,16 @@ const server = (): Server => {
   if (world === undefined) throw new Error("the app did not open");
   return world.server;
 };
-/** Asks the server as a device that is not paired yet does. */
-async function post(path: string, body: object): Promise<Record<string, string>> {
+/** Asks the server as a device that is not paired yet does, from this computer unless another address is given. */
+async function post(path: string, body: object, from?: string): Promise<Record<string, string>> {
   const { origin } = server();
   const answer = await fetch(`${origin}${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", origin },
+    headers: {
+      "content-type": "application/json",
+      origin,
+      ...(from === undefined ? {} : { "x-forwarded-for": from }),
+    },
     body: JSON.stringify(body),
   });
   expect(answer.ok).toBe(true);
@@ -315,7 +319,7 @@ check(
     for (const name of ["First laptop", "Second laptop"])
       asked[name] = (await post("/pair/ask", { name, kind: "desktop-window" })).requestId ?? "";
     const asks = async (name: string): Promise<boolean> =>
-      (await app.all({ text: new RegExp(`^<b>${name}</b>`), top: true })).length > 0;
+      (await app.all({ text: new RegExp(`^${name} `), top: true })).length > 0;
     const buttons = async (says: string): Promise<Item[]> =>
       app.all({ says, kind: "AnswerButton" });
     // Both stand in it side by side.
@@ -384,8 +388,11 @@ check(
 check(
   "a request denied in Settings goes, and the next one's buttons wait for its answer",
   async (app) => {
-    for (const name of ["Third laptop", "Fourth laptop"])
-      expect((await post("/pair/ask", { name, kind: "desktop-window" })).requestId).toBeDefined();
+    // From another address than the one turned down before: at the second time all that wait from there are.
+    for (const name of ["Third laptop", "Fourth laptop"]) {
+      const asked = await post("/pair/ask", { name, kind: "desktop-window" }, "100.64.0.9");
+      expect(asked.requestId).toBeDefined();
+    }
     const answers: Which = { kind: "AnswerButton" };
     // Put away, both wait in Settings.
     await until("both to be asked for", async () => (await app.all(answers)).length === 4, 20_000);

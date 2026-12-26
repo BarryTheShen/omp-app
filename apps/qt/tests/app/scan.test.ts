@@ -110,7 +110,7 @@ check(
     expect(link).toMatch(/^https?:\/\/[^/]+\/#scan=[A-Za-z0-9_-]{22}$/);
     const phone = new Scanner(server, link);
     expect(await phone.scan("Kitchen tablet")).toBe("waiting");
-    await app.one({ text: /^<b>Kitchen tablet<\/b> \(browser\)/ });
+    await app.one({ text: /^Kitchen tablet \(browser\) scanned the code/ });
     expect(await app.all(PICTURE)).toEqual([]);
     await reach(app, { text: phone.digits });
     // The digits stand here alone, not in the prompt over the page too.
