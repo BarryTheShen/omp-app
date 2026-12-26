@@ -2,7 +2,7 @@ import { FileText, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useMessageFiles } from "../links/LinkEngine";
-import { Opening } from "./AttachedFiles";
+import { Opening } from "./FileChips";
 import type { BoxFiles } from "./useBoxFiles";
 
 /**
