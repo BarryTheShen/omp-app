@@ -1491,7 +1491,12 @@ export async function createCompositionServer(
   // profile, shown in the Browser panel; none when no Chrome is found) or the user's Edge through omp's relay, run here
   // while chosen. Chosen in the panel: omp's `browser.cdpUrl` or `browser.relay`, every folder.
   const chrome = findChrome(env);
-  const edgeRelay = new EdgeRelay({ port: EDGE_RELAY_PORT, logger });
+  const edgeRelay = new EdgeRelay({
+    port: EDGE_RELAY_PORT,
+    logger,
+    // The person's browser is signed in to the app as them: a chat that drove its page would write as them.
+    isOwnPage: (url) => URL.canParse(url) && new URL(url).origin === remote?.origin,
+  });
   const browserRuntime = createBrowserRuntime({
     browser:
       chrome === null

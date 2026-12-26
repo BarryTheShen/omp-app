@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import type { Logger } from "../logging";
 import { accountAt } from "../ports/A0/shares/listening";
 import type { CarriedLink, CarrierEnd } from "./edge-relay";
+import { OwnPages } from "./own-pages";
 
 /** The app's messages to the carrier on the control link. */
 export type ToCarrier =
@@ -46,6 +47,8 @@ interface ProxySocket {
   /** The carrier's channel, once it opened. */
   channel: CarrierEnd | null;
   readonly waiting: (string | Uint8Array)[];
+  /** Keeps the chat off the app's own pages; there once the socket is open. */
+  pages: OwnPages | null;
 }
 
 function isHttpAnswer(value: unknown): value is HttpAnswer {
@@ -62,6 +65,7 @@ function isHttpAnswer(value: unknown): value is HttpAnswer {
 
 export class RemoteRelay {
   readonly #control: CarrierEnd;
+  readonly #isOwn: (url: string) => boolean;
   readonly #logger: Logger | undefined;
   readonly #server: Bun.Server<ProxySocket>;
   readonly #answers = new Map<string, (answer: HttpAnswer | null) => void>();
@@ -70,8 +74,10 @@ export class RemoteRelay {
   readonly #sockets = new Set<Bun.ServerWebSocket<ProxySocket>>();
   #closed = false;
 
-  constructor(control: CarrierEnd, logger?: Logger) {
+  /** `isOwn`: whether an address is one of the app's own pages, which no chat gets to in the person's browser. */
+  constructor(control: CarrierEnd, isOwn: (url: string) => boolean, logger?: Logger) {
     this.#control = control;
+    this.#isOwn = isOwn;
     this.#logger = logger;
     this.#server = Bun.serve<ProxySocket>({
       hostname: "127.0.0.1",
@@ -83,9 +89,9 @@ export class RemoteRelay {
         idleTimeout: 0,
         open: (socket) => this.#opened(socket),
         message: (socket, message) => {
-          const data = typeof message === "string" ? message : new Uint8Array(message);
-          if (socket.data.channel !== null) socket.data.channel.send(data);
-          else socket.data.waiting.push(data);
+          socket.data.pages?.fromChat(
+            typeof message === "string" ? message : new Uint8Array(message),
+          );
         },
         close: (socket) => {
           this.#sockets.delete(socket);
@@ -127,9 +133,7 @@ export class RemoteRelay {
     socket.data.channel = channel;
     for (const data of socket.data.waiting.splice(0)) channel.send(data);
     return {
-      receive: (data) => {
-        socket.send(data);
-      },
+      receive: (data) => socket.data.pages?.fromRelay(data),
       close: () => socket.close(1000, "the browser's computer closed it"),
     };
   }
@@ -168,7 +172,7 @@ export class RemoteRelay {
     const url = new URL(request.url);
     const path = `${url.pathname}${url.search}`;
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-      const data: ProxySocket = { id: newId(), path, channel: null, waiting: [] };
+      const data: ProxySocket = { id: newId(), path, channel: null, waiting: [], pages: null };
       return server.upgrade(request, { data })
         ? undefined
         : new Response("websocket upgrade required", { status: 426 });
@@ -184,14 +188,34 @@ export class RemoteRelay {
     const answer = await answered;
     if (answer === null)
       return new Response("The browser's computer did not answer.", { status: 504 });
-    return new Response(answer.body, {
+    const listsTabs = url.pathname === "/json" || url.pathname === "/json/list";
+    return new Response(listsTabs ? this.#others(answer.body) : answer.body, {
       status: answer.status,
       headers: { "content-type": answer.contentType },
     });
   }
 
+  /** The relay's list of tabs, without the app's own pages. */
+  #others(body: string): string {
+    try {
+      const tabs = JSON.parse(body) as { readonly url: string }[];
+      return JSON.stringify(tabs.filter(({ url }) => !this.#isOwn(url)));
+    } catch {
+      return body;
+    }
+  }
+
   #opened(socket: Bun.ServerWebSocket<ProxySocket>): void {
     this.#sockets.add(socket);
+    const { data } = socket;
+    data.pages = new OwnPages({
+      isOwn: this.#isOwn,
+      toChat: (message) => void socket.send(message),
+      toRelay: (message) => {
+        if (data.channel !== null) data.channel.send(message);
+        else data.waiting.push(message);
+      },
+    });
     this.#opening.set(socket.data.id, socket);
     this.#send({ t: "open", id: socket.data.id, path: socket.data.path, host: this.#host() });
     setTimeout(() => {

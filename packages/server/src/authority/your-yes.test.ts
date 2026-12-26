@@ -65,5 +65,5 @@ test("a chat is told the list as it starts; without a line, only whose word coun
   const told = authorityNote({ [YOUR_YES_VARIABLE]: JSON.stringify(["Money", "Mails"]) });
   expect(told).toEndWith("needs no second yes.\n- Money\n- Mails");
   for (const env of [{}, { [YOUR_YES_VARIABLE]: "[]" }, { [YOUR_YES_VARIABLE]: "{" }])
-    expect(authorityNote(env)).toEndWith("do not write it yourself.");
+    expect(authorityNote(env)).toEndWith("they are signed in as the user.");
 });

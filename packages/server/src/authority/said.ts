@@ -115,9 +115,8 @@ export class UsersWords {
   /** A message sent in a chat over a device: what was typed, without what the app put in beside it. */
   sent(chat: ThreadId, message: string, deviceId: string | null): void {
     const words = splitHostContext(message).text.trim();
-    if (words === "" || !this.#seals(deviceId)) return;
-    const said = { at: this.#now(), words };
-    this.#seal.whenOpen(() => this.#keep(chat, [said]));
+    if (words === "" || !this.#seal.counts(deviceId)) return;
+    this.#keepOnceOpen(chat, [{ at: this.#now(), words }]);
   }
 
   /** Whether the entry carries the seal, as it stands there now. */
@@ -132,11 +131,12 @@ export class UsersWords {
     return sealed.some(({ id, seal }) => id === entry.id && this.#seal.holds(text, seal));
   }
 
-  /** What the user said in a chat and carries the seal, newest first. */
+  /** What the user said in a chat and carries the seal, newest first; without a paired device, all that was kept. */
   async inChat(chat: ThreadId): Promise<Said[]> {
     await this.#writing;
+    const unsealed = this.#seal.counts(null);
     return (await linesOf(this.#saidPath(chat), SaidLine))
-      .filter(({ seal, ...said }) => this.#seal.holds(saidText(chat, said), seal))
+      .filter(({ seal, ...said }) => unsealed || this.#seal.holds(saidText(chat, said), seal))
       .map(({ at, words }) => ({ at, words }))
       .reverse();
   }
@@ -144,7 +144,7 @@ export class UsersWords {
   /** A chat got its lasting id. */
   async moved(from: ThreadId, to: ThreadId): Promise<void> {
     const said = await this.inChat(from);
-    if (said.length > 0) this.#seal.whenOpen(() => this.#keep(to, said.reverse()));
+    if (said.length > 0) this.#keepOnceOpen(to, said.reverse());
     this.forgotten(from);
   }
 
@@ -171,9 +171,15 @@ export class UsersWords {
     this.#write(() => append(this.#sealedPath(thread), lines));
   }
 
-  #keep(chat: ThreadId, said: readonly Said[]): void {
+  /** Without a paired device there is no seal: such lines count until there is one. */
+  #keepOnceOpen(chat: ThreadId, said: readonly Said[]): void {
+    if (this.#seal.counts(null)) this.#keep(chat, said, () => "");
+    else this.#seal.whenOpen(() => this.#keep(chat, said, (text) => this.#seal.sign(text)));
+  }
+
+  #keep(chat: ThreadId, said: readonly Said[], sealOn: (text: string) => string): void {
     const path = this.#saidPath(chat);
-    const lines = said.map((each) => ({ ...each, seal: this.#seal.sign(saidText(chat, each)) }));
+    const lines = said.map((each) => ({ ...each, seal: sealOn(saidText(chat, each)) }));
     this.#write(async () => {
       await append(path, lines);
       if ((await stat(path)).size <= MOST_BYTES) return;
