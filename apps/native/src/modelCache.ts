@@ -140,7 +140,7 @@ export function keepModelsOf(
   };
 }
 
-/** Forgets what was read this launch, for tests. */
+/** Forgets what was read this launch: the server it is of was left (or a test's relaunch). */
 export function forgetLoadedModelCache(): void {
   kept = null;
 }

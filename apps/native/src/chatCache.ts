@@ -206,7 +206,7 @@ export function chatCache(origin: string) {
 
 export type ChatCache = ReturnType<typeof chatCache>;
 
-/** Forgets what was read this launch, for tests. */
+/** Forgets what was read this launch: the server it is of was left (or a test's relaunch). */
 export function forgetLoadedChatCache(): void {
   index = null;
 }

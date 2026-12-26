@@ -172,7 +172,7 @@ export function chatHistory(name: string) {
 
 export type ChatHistory = ReturnType<typeof chatHistory>;
 
-/** Forgets what was read this launch, for tests. */
+/** Forgets what was read this launch: the server it is of was left (or a test's relaunch). */
 export function forgetLoadedHistory(): void {
   known.clear();
 }

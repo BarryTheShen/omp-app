@@ -66,6 +66,13 @@ export function crumb(what: string): void {
   saveSoon();
 }
 
+/** Forgets what happened and what is not sent yet: it is of a server the person forgot. */
+export function forgetReports(): void {
+  recorder.crumbs = [];
+  recorder.pending = [];
+  save();
+}
+
 function flush(): void {
   const link = client;
   if (link === null || recorder.pending.length === 0) return;

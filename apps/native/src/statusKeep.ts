@@ -24,6 +24,11 @@ function all(): Record<string, Record<string, unknown>> {
   return kept;
 }
 
+/** Forgets what was read this launch: the server it is of was left. */
+export function forgetLoadedStatus(): void {
+  kept = null;
+}
+
 export const statusKeep: StatusKeep = {
   load: (scope: StatusScope) => all()[scope] ?? null,
   save: (scope: StatusScope, sections: Record<string, unknown>) => {

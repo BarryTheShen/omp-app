@@ -41,7 +41,7 @@ export function keepUsage(threadId: string, usage: unknown): void {
   }
 }
 
-/** Forgets what was loaded, so the next read takes the file again (tests: a relaunch). */
+/** Forgets what was loaded: the server it is of was left (or a test's relaunch). */
 export function forgetLoadedUsage(): void {
   kept = null;
 }

@@ -34,10 +34,14 @@ export class FakeDirectory {
   delete(): void {
     for (const key of [...files.keys()]) if (key.startsWith(`${this.key}/`)) files.delete(key);
   }
-  list(): FakeFile[] {
-    return [...files.keys()]
+  /** What lies in it: files, and folders with what lies in them. */
+  list(): (FakeFile | FakeDirectory)[] {
+    const names = [...files.keys()]
       .filter((key) => key.startsWith(`${this.key}/`))
-      .map((key) => new FakeFile(this, key.slice(this.key.length + 1)));
+      .map((key) => key.slice(this.key.length + 1).split("/")[0] ?? "");
+    return [...new Set(names)].map((name) =>
+      files.has(`${this.key}/${name}`) ? new FakeFile(this, name) : new FakeDirectory(this, name),
+    );
   }
 }
 

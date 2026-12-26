@@ -11,6 +11,17 @@ test("LaTeX's bracket delimiters become the dollar ones the phone's Markdown rea
   expect(bracketMath("\\[\n  a = b\n\\]")).toBe("$$a = b$$");
 });
 
+test("a text with a formula no typesetter gets done with shows as its source", () => {
+  const endless = "\\begin{alignat}{99999999} x \\end{alignat}";
+  expect(bracketMath(`So \\[${endless}\\] and $x$.`)).toBe(
+    `So \\$\\$${endless}\\$\\$ and \\$x\\$.`,
+  );
+  // Dollar signs that were plain stay so, and a backslash before one does not bring it back.
+  expect(bracketMath(`\\$5, \\\\$${endless}$`)).toBe(`\\$5, \\\\\\$${endless}\\$`);
+  const fine = "$\\begin{alignat}{2} x &= 1 \\end{alignat}$";
+  expect(bracketMath(fine)).toBe(fine);
+});
+
 test("code blocks and code spans keep their delimiters, and an unclosed one waits for its end", () => {
   const fenced = "```tex\n\\[x\\]\n```\n";
   expect(bracketMath(fenced)).toBe(fenced);

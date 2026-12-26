@@ -1,6 +1,7 @@
 import type { AppClient, ConnectionState } from "@omp-app/client";
+import { DevicesPort } from "@omp-app/contracts";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Appearance, AppState, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -10,6 +11,7 @@ import { lookForBundleUpdate } from "./src/bundleUpdates";
 import { NativeChat } from "./src/chat";
 import { connect } from "./src/connection";
 import { crumb, reportWith } from "./src/diagnostics";
+import { enterServer, leaveServer } from "./src/leaving";
 import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
@@ -18,6 +20,17 @@ import { smoothTap } from "./src/smoothness";
 import { clockStyle, colors, themeMode } from "./src/theme";
 import { touchedElement } from "./src/touched";
 import { useThemeSync } from "./src/useThemeSync";
+
+/** Leaving a server: who ended it, and what the pairing screen says of it. */
+interface Left {
+  readonly origin: string;
+  /** The person did, on this phone: what waits to be sent goes too. */
+  readonly forgotten: boolean;
+  readonly notice: string | null;
+}
+
+/** How long a Forget waits for the server to end this phone's key. */
+const LEAVE_MS = 4_000;
 
 export default function App() {
   // undefined while the Keychain is read; null when the app is paired with no server.
@@ -38,16 +51,29 @@ export default function App() {
 
   const paired = useCallback((next: SavedServer) => {
     setNotice(null);
+    enterServer(next.origin);
     saveServer(next).then(
       () => setServer(next),
       () => setServer(next),
     );
   }, []);
 
-  const forget = useCallback((why: string | null = null) => {
-    setNotice(why);
-    forgetServer().finally(() => setServer(null));
+  const [left, setLeft] = useState<Left | null>(null);
+  const leave = useCallback((from: Left) => {
+    setNotice(from.notice);
+    forgetServer().finally(() => {
+      setServer(null);
+      setLeft(from);
+    });
   }, []);
+  // Once its screens are gone, which write as they go; again a moment later, for what was being written then.
+  useEffect(() => {
+    if (left === null) return;
+    const clear = () => leaveServer(left.origin, left.forgotten);
+    clear();
+    const again = setTimeout(clear, 1_500);
+    return () => clearTimeout(again);
+  }, [left]);
 
   // What iOS draws itself (the keyboard, alerts, menus) goes with the theme: the app is built dark (`userInterfaceStyle`).
   useEffect(() => Appearance.setColorScheme(themeMode()), []);
@@ -73,7 +99,7 @@ export default function App() {
             )}
           </SafeAreaView>
         ) : (
-          <Connected server={server} onForget={forget} />
+          <Connected server={server} onLeave={leave} />
         )}
         {/* Under a sheet and before the pages; each stack of pages has its own (`Pages.tsx`). */}
         <StatusBar style={clockStyle()} />
@@ -83,14 +109,10 @@ export default function App() {
 }
 
 /** The link to a paired server, for as long as the app is paired with it. */
-function Connected({
-  server,
-  onForget,
-}: {
-  server: SavedServer;
-  onForget: (why?: string | null) => void;
-}) {
+function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: Left) => void }) {
   const [client, setClient] = useState<AppClient | null>(null);
+  /** The person pressed Forget: the server ending this phone's key is no news then. */
+  const leaving = useRef(false);
   const [state, setState] = useState<ConnectionState>("connecting");
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -102,7 +124,12 @@ function Connected({
     setState(next.connectionState);
     const stop = next.onConnectionState((event) => {
       if (event.refusal === "unpaired") {
-        onForget("This iPhone is no longer paired with the server. Pair it again.");
+        if (!leaving.current)
+          onLeave({
+            origin: server.origin,
+            forgotten: false,
+            notice: "This iPhone is no longer paired with the server. Pair it again.",
+          });
         return;
       }
       if (event.state === "open") stepDone("connected");
@@ -127,18 +154,37 @@ function Connected({
       stop();
       next.dispose();
     };
-  }, [server, onForget]);
+  }, [server, onLeave]);
+
+  const forget = useCallback(async () => {
+    leaving.current = true;
+    // Its key ends on the server too: the one kept here may be in a backup of this phone.
+    const ended = await Promise.race([
+      client?.port(DevicesPort).remove({ deviceId: server.deviceId }),
+      new Promise<undefined>((done) => setTimeout(done, LEAVE_MS)),
+    ]).then(
+      (answer) => answer !== undefined,
+      () => false,
+    );
+    onLeave({
+      origin: server.origin,
+      forgotten: true,
+      notice: ended
+        ? null
+        : "The server could not be reached, so it still lists this iPhone. Remove it there, in Settings → App → Devices.",
+    });
+  }, [client, server, onLeave]);
 
   const askToForget = useCallback(() => {
     Alert.alert(
       new URL(server.origin).host,
-      "Forget this server? The app pairs again before it can reach it.",
+      "Forget this server? Its chats go from this iPhone, and what you typed and did not send. The app pairs again before it can reach it.",
       [
         { text: "Cancel", style: "cancel" },
-        { text: "Forget", style: "destructive", onPress: () => onForget() },
+        { text: "Forget", style: "destructive", onPress: () => void forget() },
       ],
     );
-  }, [server, onForget]);
+  }, [server, forget]);
 
   // The link checked when the app comes back to the front and every 30 s while it is there (`linkWatch.ts`).
   useEffect(() => (client === null ? undefined : watchLink(client)), [client]);

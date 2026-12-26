@@ -1,3 +1,5 @@
+import { enclosesTooMuch } from "../../ui/src/vendor/collab-web/components/transcript/formula";
+
 /**
  * LaTeX's bracket delimiters as the phone's Markdown reads math: `\[ … \]` as `$$ … $$` and `\( … \)` as `$ … $`. The
  * web app's Markdown takes both kinds (`transcript/math.ts`); the phone's (md4c in react-native-enriched-markdown) only
@@ -26,7 +28,20 @@ function convert(text: string): string {
   );
 }
 
+/** A dollar sign and the backslashes before it: an odd number of them makes it a plain one already. */
+const DOLLAR = /(\\*)\$/g;
+
+/** `dollarMath`, but a text with a formula no typesetter gets done with has no formulas: it shows as its source. */
 export function bracketMath(text: string): string {
+  const math = dollarMath(text);
+  return enclosesTooMuch(math)
+    ? math.replace(DOLLAR, (all: string, before: string) =>
+        before.length % 2 === 0 ? `${before}\\$` : all,
+      )
+    : math;
+}
+
+function dollarMath(text: string): string {
   if (!text.includes("\\[") && !text.includes("\\(")) return text;
   let out = "";
   let at = 0;
