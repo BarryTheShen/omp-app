@@ -1001,19 +1001,26 @@ function Shell({
               {settingsLoaded && (
                 <Boundary page="settings" onClose={() => setSettings(false)}>
                   <Suspense fallback={null}>
-                    <SettingsPage
-                      client={client}
-                      folder={folder}
-                      controller={settingsChat}
-                      phone={phone}
-                      place={settingsPlace}
-                      open={settings}
-                      onOpenChange={setSettings}
-                      onWhatsNew={() => {
+                    <ThreadLinkContext
+                      value={(thread) => {
                         setSettings(false);
-                        showWhatsNew();
+                        threads.show(thread);
                       }}
-                    />
+                    >
+                      <SettingsPage
+                        client={client}
+                        folder={folder}
+                        controller={settingsChat}
+                        phone={phone}
+                        place={settingsPlace}
+                        open={settings}
+                        onOpenChange={setSettings}
+                        onWhatsNew={() => {
+                          setSettings(false);
+                          showWhatsNew();
+                        }}
+                      />
+                    </ThreadLinkContext>
                   </Suspense>
                 </Boundary>
               )}
