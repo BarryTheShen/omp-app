@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, Appearance, AppState, StyleSheet, View } from
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { deliverUnsent } from "../ui/src/chat/deliverUnsent";
+import { Glance } from "./modules/glance";
 import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { lookForBundleUpdate } from "./src/bundleUpdates";
 import { NativeChat } from "./src/chat";
@@ -67,6 +68,8 @@ export default function App() {
     forgetServer().finally(() => {
       setServer(null);
       setLeft(from);
+      // Paired with none now: the widget goes empty.
+      Glance.refresh();
     });
   }, []);
   // Once its screens are gone, which write as they go; again a moment later, for what was being written then.

@@ -51,8 +51,9 @@ The app keeps the address and its key in the iPhone's Keychain: it reopens witho
 refresh or an update. Once you remove it in Settings → App → Devices on the server, it has to pair again.
 
 **Another server:** the app opens one server. **Forget server** in Settings → App ends the pairing, on the phone and on
-the server, and the app asks for an address again. What the phone keeps of the server's chats goes from it, and so does
-what you typed and did not send. When the server cannot be reached, remove the iPhone in its Devices too; the app says so.
+the server, and the app asks for an address again. What the phone keeps of the server's chats goes from it, the widget's
+list too, and so does what you typed and did not send. When the server cannot be reached, remove the iPhone in its
+Devices too; the app says so.
 
 ## What works differently in the app?
 
