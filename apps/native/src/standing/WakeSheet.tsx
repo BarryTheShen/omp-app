@@ -16,6 +16,7 @@ import {
   wakeCommand,
   wakeOf,
 } from "../../../ui/src/standing/forms";
+import { useTyped } from "../../../ui/src/standing/typed";
 import { clockWords, WEEK, zoneHere } from "../../../ui/src/standing/words";
 import { Button, kit } from "../dashboard/kit";
 import { Command, Field } from "../settings/app/kit";
@@ -54,19 +55,26 @@ export function WakeSheet({
   onRemove: (id: string) => void;
   onClose: () => void;
 }) {
-  const [typed, setTyped] = useState(first);
+  // Kept when the sheet is pulled down: a slip of the finger is not a Cancel.
+  const [changed, setChanged] = useTyped<WakeTyped>(`wake:${agent}:${wake?.id ?? kind}`);
+  const typed = changed ?? first;
   const [copied, setCopied] = useState(false);
-  const type = (part: Partial<WakeTyped>) => setTyped((was) => ({ ...was, ...part }));
+  const type = (part: Partial<WakeTyped>) => setChanged({ ...typed, ...part });
   const zone = wake?.kind === "time" ? wake.zone : zoneHere();
   const command = wakeCommand(agent, typed.name);
   return (
     <FormSheet
       title={WAKE_TITLES[kind]}
       deed={wake === undefined ? "Add" : "Save"}
-      onCancel={onClose}
+      onCancel={() => {
+        setChanged(null);
+        onClose();
+      }}
+      onPulled={onClose}
       onDeed={() => {
         const next = wakeOf(kind, typed, wakes, wake);
         if (typeof next === "string") return next;
+        setChanged(null);
         onSave(next, typed);
         return null;
       }}
@@ -161,7 +169,13 @@ export function WakeSheet({
       />
       {wake === undefined ? null : (
         <View style={kit.row}>
-          <Button label="Remove" onPress={() => onRemove(wake.id)} />
+          <Button
+            label="Remove"
+            onPress={() => {
+              setChanged(null);
+              onRemove(wake.id);
+            }}
+          />
         </View>
       )}
     </FormSheet>
