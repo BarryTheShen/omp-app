@@ -76,11 +76,6 @@ FocusScope {
                    (read) => shown(read === null ? null : "data:" + read.mimeType + ";base64," + read.data),
                    () => shown(null))
     }
-    FileSaver {
-        id: saver
-        session: view.bench.session
-        onSaid: (text) => view.bench.said(text)
-    }
     // Another thread in its place: it is placed afresh, its steps folded.
     onThreadIdChanged: {
         leave()
@@ -852,7 +847,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     files: entryItem.sent.files
                                     // They went into the folder of the chat that got the message.
-                                    onWanted: (name) => saver.save(view.summary.owner ?? view.bench.mainChat, name)
+                                    onOpened: (name) => view.bench.session.openSent(view.summary.owner ?? view.bench.mainChat, name)
                                 }
                                 // The entry's pictures, drawn as the web draws them (at most 160 px high).
                                 Flow {

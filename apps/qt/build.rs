@@ -102,7 +102,6 @@ fn main() {
         QmlFile::from("qml/FactButton.qml"),
         QmlFile::from("qml/MessageBox.qml"),
         QmlFile::from("qml/SentFiles.qml"),
-        QmlFile::from("qml/FileSaver.qml"),
         QmlFile::from("qml/RemoveButton.qml"),
         QmlFile::from("qml/ThreadRow.qml"),
         QmlFile::from("qml/KindMenu.qml"),

@@ -85,12 +85,6 @@ Rectangle {
         linkSaidFor.restart()
     }
 
-    // A sent message's file (its chip) is in the chat's own folder, which its omp names.
-    FileSaver {
-        id: saver
-        session: view.session
-        onSaid: (text) => view.say(text)
-    }
     Timer { id: linkSaidFor; interval: 5000; onTriggered: view.linkSaid = "" }
     // Text put into the box at its caret (Files' Mention in chat).
     function insertText(text) { messageBox.insert(text) }
@@ -1985,7 +1979,7 @@ Rectangle {
                         SentFiles {
                             Layout.fillWidth: true
                             files: r.sent.files
-                            onWanted: (name) => saver.save("", name)
+                            onOpened: (name) => view.session.openSent("", name)
                         }
                     }
                 }

@@ -616,12 +616,18 @@ check(
     // The thread it opens is on the screen, with both in it.
     await app.one(REPLY);
     await app.gone(HELD);
-    await app.one({ name: "Download README.md", in: await panel() });
+    await app.one({ name: "Open README.md", in: await panel() });
     await app.one({ name: "Open image 1 of 1 full size", in: await panel() }, 20_000);
     const kept = spawnSync("find", [server.root, "-path", "*local*", "-name", "README*.md"], {
       encoding: "utf8",
     }).stdout;
     expect(kept.trim().split("\n")).toHaveLength(1);
+    // A press on its chip opens it over the chat, with Download in the viewer's head.
+    await app.press({ name: "Open README.md", in: await panel() });
+    await app.one({ text: /^Read me$/ });
+    await app.one({ name: "Download" });
+    app.key("Escape");
+    await app.gone({ name: "Close the file" });
     // The thread's own box: a file alone, taken out once and put in again.
     await app.press(REPLY);
     app.copyFile(`${server.folder}/README.md`);
@@ -644,7 +650,7 @@ check(
     await app.gone(HELD);
     await until(
       "the reply's file",
-      async () => (await app.all({ name: /^Download README/, in: await panel() })).length === 2,
+      async () => (await app.all({ name: /^Open README/, in: await panel() })).length === 2,
     );
     app.picture("thread-files");
     await app.press(BACK);

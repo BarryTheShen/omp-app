@@ -216,16 +216,19 @@ ApplicationWindow {
     /** The dashboard or an agent's page lies over the chat. */
     readonly property bool overChat: onDashboard || onAgent
     // A file a link opened lies over what is shown, until it is closed; elsewhere it does not show, and back there it is
-    // there again. While Files shows, the file opens in its preview instead, under the tree.
+    // there again. While Files shows, a file of the folder it shows opens in its preview instead, under the tree; one that a
+    // message was sent with is in the chat's own folder.
     readonly property string here: onDashboard ? "dashboard" : onAgent ? "agent:" + place.id : session.fresh ? "new" : session.chatId
     property string fileIn: ""
-    readonly property bool fileShown: fileIn !== "" && fileIn === here && panel !== "files"
+    readonly property var viewed: Files.viewedFile(session.viewedFile)
+    readonly property bool fileInPanel: panel === "files" && (viewed === null || viewed.folder === chatFolder)
+    readonly property bool fileShown: fileIn !== "" && fileIn === here && !fileInPanel
     Connections {
         target: session
         function onViewedFileChanged() {
             const file = Files.viewedFile(session.viewedFile)
             if (file === null) root.fileIn = ""
-            else if (file.state === "reading") root.fileIn = root.panel === "files" ? "" : root.here
+            else if (file.state === "reading") root.fileIn = root.panel === "files" && file.folder === root.chatFolder ? "" : root.here
         }
     }
     onFileShownChanged: {
@@ -737,7 +740,7 @@ ApplicationWindow {
     onPanelChanged: {
         if (panel !== "") panelLast = panel
         // The file goes into the Files panel's preview.
-        if (panel === "files") fileIn = ""
+        if (fileInPanel) fileIn = ""
         if (panel !== place.panel) session.keepPanel(panel)
     }
     function togglePanel(name) {
@@ -1672,7 +1675,7 @@ ApplicationWindow {
                     // while Files shows, else over what is shown.
                     FileViewer {
                         id: fileViewer
-                        parent: root.panel === "files" ? filesPanel.preview : overPlace
+                        parent: root.fileInPanel ? filesPanel.preview : overPlace
                         anchors.fill: parent
                         session: root.appSession
                         knownIds: workbench.knownIds

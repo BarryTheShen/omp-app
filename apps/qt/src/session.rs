@@ -35,8 +35,8 @@ pub mod qobject {
         /// The chat list's folded sections, by name (JSON list), kept on this computer.
         #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
         /// The file a link opened in the viewer (`omp_core::files`), as JSON: `{state: "reading"|"shown"|"failed",
-        /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"other", size, text?,
-        /// from?, image?, pdf?, cut?, making?, sheets?, why?, error?}`; empty when none is open.
+        /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"audio"|"video"|"other", size, text?,
+        /// from?, image?, pdf?, media?, cut?, making?, sheets?, why?, error?}`; empty when none is open.
         #[qproperty(QString, viewed_file, cxx_name = "viewedFile")]
         /// The colours of the source it shows (`omp_core::files::colouring`), as JSON; empty for none, and until they are
         /// there: a long source's come after its words.
@@ -1117,12 +1117,11 @@ pub mod qobject {
         #[cxx_name = "downloadFile"]
         fn download_file(self: Pin<&mut Session>, folder: &QString, path: &QString, dest: &QString) -> i32;
 
-        /// Saves a file a sent message names (its chip) to `dest`: it is in the own folder (`local://`) of `chat`, which
-        /// need not be open here, or ("") of the chat open here, whose omp names it; then as `downloadFile`, ending with
-        /// `filesActed("download")` for `name`.
+        /// Opens a file a sent message names (its chip) in the viewer: it is in the own folder (`local://`) of `chat`, which
+        /// need not be open here, or ("") of the chat open here, whose omp names it.
         #[qinvokable]
-        #[cxx_name = "downloadSent"]
-        fn download_sent(self: Pin<&mut Session>, chat: &QString, name: &QString, dest: &QString);
+        #[cxx_name = "openSent"]
+        fn open_sent(self: Pin<&mut Session>, chat: &QString, name: &QString);
 
         /// A search of the chat list starts (`on`: the chats past its first page are read, page by page, and the ones
         /// whose title matches show) or ends (they are let go).
@@ -8245,10 +8244,16 @@ impl qobject::Session {
         id
     }
 
-    pub fn download_sent(self: Pin<&mut Self>, chat: &QString, name: &QString, dest: &QString) {
+    pub fn open_sent(mut self: Pin<&mut Self>, chat: &QString, name: &QString) {
         let link = self.chat_link();
         let shared = Arc::clone(&self.rust().shared);
-        let (chat, name, dest) = (chat.to_string(), name.to_string(), dest.to_string());
+        let (chat, name) = (chat.to_string(), name.to_string());
+        let opened = Arc::clone(&self.rust().file_generation);
+        let mine = opened.fetch_add(1, Ordering::SeqCst) + 1;
+        // The viewer is there at once; which folder it is comes from the server.
+        let mut viewed = json!({ "folder": "", "path": name, "name": name, "state": "reading" });
+        self.as_mut().set_viewed_file(QString::from(viewed.to_string().as_str()));
+        self.as_mut().set_viewed_colours(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let folder = match link {
@@ -8256,13 +8261,17 @@ impl qobject::Session {
                 Some((thread_id, connection)) => upload::local_folder(&connection, &thread_id).await,
                 None => Err(NO_LINK.to_owned()),
             };
-            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
-                let text = |value: &str| QString::from(value);
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+                if opened.load(Ordering::SeqCst) != mine {
+                    return;
+                }
                 match folder {
-                    Ok(folder) => {
-                        session.as_mut().download_file(&text(&folder), &text(&name), &text(&dest));
+                    Ok(folder) => session.show_file(folder, name, false, false),
+                    Err(why) => {
+                        viewed["state"] = json!("failed");
+                        viewed["error"] = json!(why);
+                        session.set_viewed_file(QString::from(viewed.to_string().as_str()));
                     }
-                    Err(message) => session.files_acted(text("download"), text(""), text(&name), text(""), text(""), text(&message)),
                 }
             });
         });
