@@ -16,6 +16,7 @@ import {
   FRAMES_DEFLATE,
   FRAMES_PARAM,
   FrameContext,
+  LAUNCH_TICKET_PATH,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
   PREVIEW_PATH,
@@ -43,6 +44,7 @@ import { type DeviceAccessServer, deviceAccessRoute } from "./devices/access/rou
 import { Dispatcher, type DispatcherSession } from "./dispatcher";
 import { liteFrameAncestors } from "./frame-ancestors";
 import { launchTokenDigest } from "./launch-history";
+import { LaunchTickets, launchTicketRoute } from "./launch-tickets";
 import { newLaunchToken } from "./launch-token";
 import { LINK_BEAT_LOOK_MS, LinkBeat } from "./link-beat";
 import type { Logger } from "./logging";
@@ -335,6 +337,12 @@ function fromThisComputer(request: Request, port: number): boolean {
   );
 }
 
+/** Whether a request came from a page this app serves at the loopback address, through no proxy. */
+function fromPageHere(request: Request, port: number): boolean {
+  const local = { token: "", port };
+  return fromAppPage(request, local) && !throughProxy(request, local);
+}
+
 /**
  * The file a static request names under `root`, or undefined for a path that could leave it. A `..` between either
  * separator is refused: Windows takes a backslash for one too. The path is joined as the system writes paths, which a
@@ -491,6 +499,7 @@ function randomId(): string {
 export function createAppServer(options: AppServerOptions = {}): AppServer {
   const token = options.token ?? newLaunchToken();
   if (token.length === 0) throw new Error("WebSocket token cannot be empty");
+  const tickets = new LaunchTickets();
   const instanceId = options.instanceId ?? randomId();
   const replay = options.replay ?? new EventReplayHub(options.replayLimit ?? DEFAULT_REPLAY_LIMIT);
   const capabilities = CapabilityMap.parse(options.capabilities ?? {});
@@ -613,6 +622,15 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       // A device times this beside its link (`Pings`): it says nothing, to anyone who can reach the app.
       if (url.pathname === PING_PATH)
         return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+      if (url.pathname === LAUNCH_TICKET_PATH) {
+        const here = bunServer.port ?? port;
+        const from = fromThisComputer(request, here)
+          ? "program"
+          : fromPageHere(request, here)
+            ? "page"
+            : "elsewhere";
+        return launchTicketRoute(request, { tickets, token, from });
+      }
       if (devices !== undefined) {
         const answer = await pairingRoute(request, url, {
           pairing: devices,

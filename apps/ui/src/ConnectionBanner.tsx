@@ -7,13 +7,15 @@ import { reloadKeepingChat } from "./reloadKeepsChat";
 import { useAppUpdated } from "./update";
 
 /** What a refused link means, in the words a person acts on. */
-export const REFUSED_WORDS: Record<NonNullable<ConnectionStateEvent["refusal"]>, string> = {
-  expired:
-    "This link has expired. Open the app with the link omp-app printed when it last started.",
-  invalid: "This link is not valid. Open the app with the link omp-app printed.",
-  unpaired: "This device is not paired with the app. Reload the page to pair it.",
-  origin: "The app does not accept connections from this page's address.",
-};
+export const REFUSED_WORDS: Record<NonNullable<ConnectionStateEvent["refusal"]> | "used", string> =
+  {
+    used: "This link opens the app once, within a minute: it was used, or it is older. Run omp-app again on this computer. If nobody here opened it, someone else with an account on this computer may have: delete the launch-token file in the app's state folder and start the app again, and the old link no longer works.",
+    expired:
+      "This link has expired. Open the app with the link omp-app printed when it last started.",
+    invalid: "This link is not valid. Open the app with the link omp-app printed.",
+    unpaired: "This device is not paired with the app. Reload the page to pair it.",
+    origin: "The app does not accept connections from this page's address.",
+  };
 
 /**
  * The banner's place: under the status bar, over the page; on a phone under its top bar instead, so ‹ Chats, Details and

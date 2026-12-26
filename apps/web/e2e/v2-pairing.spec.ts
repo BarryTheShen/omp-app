@@ -261,6 +261,34 @@ realTest.describe("new UI device pairing", () => {
   );
 
   realTest(
+    "the link omp-app starts the browser with opens the app once, and says so when it was used",
+    async ({ realApp }) => {
+      const owner = await realApp.open({ path: "/" });
+      // As the command asks for it, with the token that only this account's programs can read.
+      const made = await fetch(new URL("/launch-ticket", owner.url()), {
+        method: "POST",
+        headers: { authorization: `Bearer ${realApp.token}` },
+      });
+      const { ticket } = (await made.json()) as { ticket: string };
+      const page = await realApp.open({ path: "/", hash: `#ticket=${ticket}` });
+      expect(new URL(page.url()).hash).toBe("");
+      await page.reload();
+      await expect(page.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
+
+      const again = await realApp.open({
+        path: "/",
+        hash: `#ticket=${ticket}`,
+        expectApp: false,
+      });
+      await expect(
+        again.getByText("This link opens the app once, within a minute: it was used"),
+      ).toBeVisible({ timeout: 30_000 });
+      await again.getByRole("button", { name: "Pair this device instead" }).click();
+      await expect(pairingHeading(again)).toBeVisible();
+    },
+  );
+
+  realTest(
     "the suggested name says the browser and the computer the page is on",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/", hash: "", expectApp: false });

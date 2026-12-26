@@ -32,7 +32,7 @@ import { deliverUnsentChats } from "./chat/deliverUnsentChats";
 import { PhoneDetailsButton } from "./chat/PhoneDetailsButton";
 import { prefetchWindow } from "./chat/prefetch";
 import { forgetAllWindows } from "./chat/windowCache";
-import { connect, readToken } from "./connection";
+import { connect, readToken, tokenForTicket } from "./connection";
 import { dashboardBody } from "./dashboard/DashboardPane";
 import { useDashboardWaiting } from "./dashboard/waiting";
 import { desktopBridge, openDesktopWindow, refusalText } from "./desktop/bridge";
@@ -179,7 +179,11 @@ type Connection =
   | { readonly kind: "no-link" }
   | { readonly kind: "pairing"; readonly linkRefused: boolean }
   | { readonly kind: "failed"; readonly message: string }
-  | { readonly kind: "refused"; readonly refusal: NonNullable<ConnectionStateEvent["refusal"]> }
+  | {
+      readonly kind: "refused";
+      /** `used`: the link's ticket was used before, or is too old. */
+      readonly refusal: NonNullable<ConnectionStateEvent["refusal"]> | "used";
+    }
   | { readonly kind: "ready"; readonly client: AppClient; readonly folder: FolderPath };
 
 const NOTHING_OPEN: WorkspaceView = {
@@ -196,6 +200,7 @@ export function App(): ReactNode {
   // A QR code's one-time code, out of the address at once: a paired device that scans one keeps a clean address.
   const scannedCode = useRef<string | null>(null);
   const scan = useRef<ScanLink | null>(null);
+  const ticket = useRef<ReturnType<typeof tokenForTicket>>(undefined);
 
   // Before the first paint: a browser that kept the app shows it in its first frame.
   useLayoutEffect(() => {
@@ -203,7 +208,9 @@ export function App(): ReactNode {
     setThreadKeep(browserThreadKeep);
     scannedCode.current ??= takePairingCode();
     scan.current ??= takeScan();
-    const token = readToken();
+    ticket.current ??= tokenForTicket();
+    let token = readToken();
+    let ticketUsed = false;
     let active = true;
     let stop = (): void => undefined;
     const start = (device: string | null): void => {
@@ -226,6 +233,7 @@ export function App(): ReactNode {
         }
         setConnection((now) => {
           if (now.kind === "ready" && welcomed) return now;
+          if (ticketUsed) return { kind: "refused", refusal: "used" };
           if (refusal === "unpaired") return { kind: "pairing", linkRefused: false };
           // A server from before pairing refuses a page with no link as an invalid one.
           if (refusal === "invalid" && token === null) return { kind: "no-link" };
@@ -273,8 +281,22 @@ export function App(): ReactNode {
         client.dispose();
       };
     };
-    // A panel whose host keeps its key (`/lite?embed=1`, `lite/embed.ts`) signs in with the key the host's hello brings.
-    if (token === null && embed?.keepsCredential === true) {
+    if (ticket.current !== undefined) {
+      ticket.current.then(
+        (found) => {
+          if (!active) return;
+          // A used one leaves what this browser has of its own: the token of a tab it brought back, or a paired key.
+          ticketUsed = found === null;
+          token = found ?? token;
+          start(null);
+        },
+        (error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          if (active) setConnection({ kind: "failed", message });
+        },
+      );
+      // A panel whose host keeps its key (`/lite?embed=1`, `lite/embed.ts`) signs in with the key the host's hello brings.
+    } else if (token === null && embed?.keepsCredential === true) {
       void embed.credential().then((device) => {
         if (active) start(device);
       });
@@ -288,8 +310,8 @@ export function App(): ReactNode {
   // A link pasted into this tab changes only the address's `#token=…`, which loads nothing: reload to read the token.
   useEffect(() => {
     const onHashChange = (): void => {
-      const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
-      if (token !== null && token.length > 0) reloadPage("launch-link");
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      if (params.get("token") || params.get("ticket")) reloadPage("launch-link");
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
@@ -315,11 +337,11 @@ export function App(): ReactNode {
     return <Note>Could not reach the app: {connection.message}</Note>;
   }
   if (connection.kind === "refused") {
-    if (connection.refusal === "expired" || connection.refusal === "invalid") {
+    if (connection.refusal !== "unpaired" && connection.refusal !== "origin") {
       return (
         <div data-omp-app="true" className="grid h-full place-items-center px-6 text-center">
           <div className="flex flex-col items-center gap-3">
-            <p className="text-t3">{REFUSED_WORDS[connection.refusal]}</p>
+            <p className="max-w-prose text-t3">{REFUSED_WORDS[connection.refusal]}</p>
             <Button
               size="sm"
               variant="outline"

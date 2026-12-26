@@ -33,6 +33,7 @@ import {
   installUnhandledRejectionLogger,
   instanceFile,
   launchAddress,
+  linkForBrowser,
   ompSearchPath,
   PortTakenError,
   parseLauncherArgs,
@@ -154,8 +155,10 @@ function standardOut(): { readonly dev: number; readonly ino: number } | null {
   }
 }
 
-function openBrowser(address: string): void {
+async function openBrowser(link: string): Promise<void> {
   try {
+    const address = await linkForBrowser(link);
+    if (address === null) throw new Error("the app does not answer");
     Bun.spawn(["xdg-open", address], {
       stdin: "ignore",
       stdout: "ignore",
@@ -476,24 +479,24 @@ const record = instanceFile(Bun.env, home);
 const readRunning = () => readRunningInstance(record, { alive: isAlive, responds });
 
 /** What a launch does when the app already runs: shows its link, opens it, and ends the command. */
-function attachToRunning(running: RunningInstance): never {
+async function attachToRunning(running: RunningInstance): Promise<never> {
   // A folder on the command line opens the running app on that folder: the page reads it from the address.
   const address = launchAddress(
     running.url,
     args.folder === undefined ? undefined : existingFolder(args.folder),
   );
   console.log(`omp app ${running.version} is already running.\n\n  ${address}\n`);
-  if (args.open) openBrowser(address);
+  if (args.open) await openBrowser(address);
   process.exit(0);
 }
 
 /** How long a start waits for the answer of a server that has the data folder: it starts too, or stands still. */
 const OTHER_SERVER_MS = 30_000;
 const running = await readRunning();
-if (running) attachToRunning(running);
+if (running) await attachToRunning(running);
 for (const until = Date.now() + OTHER_SERVER_MS; !holdServerLock(appDataFolder(Bun.env, home)); ) {
   const other = await readRunning();
-  if (other) attachToRunning(other);
+  if (other) await attachToRunning(other);
   if (Date.now() > until)
     fail(
       "omp app runs already, but it does not answer. Restart it with: systemctl --user restart omp-app.service",
@@ -553,7 +556,7 @@ try {
   throw error;
 }
 // Another start took the port first, while this one was starting: this command is that one's "already running".
-if ("running" in started) attachToRunning(started.running);
+if ("running" in started) process.exit(await attachToRunning(started.running));
 const { server } = started;
 const address = `${server.url}/#token=${encodeURIComponent(server.token)}`;
 // On a full disk it goes on without: an app that ends here cannot be opened to make room.
@@ -577,7 +580,7 @@ if (server.health.status !== "ok") {
     `\nWarning: ${server.health.detail ?? "omp is not working."} The app opens, but chats cannot start. Run \`omp-app debug-report\` and attach the file to an issue.`,
   );
 }
-if (args.open) openBrowser(address);
+if (args.open) await openBrowser(address);
 // The file this process runs from, also once an update has put another in its place.
 if (COMPILED && process.platform === "linux") keepProgramInMemory("/proc/self/exe");
 

@@ -294,6 +294,17 @@ export type DevicesPort = typeof DevicesPort;
 export type DevicesClient = PortClient<DevicesPort>;
 export type DevicesHandlers<Context> = PortHandlers<DevicesPort, Context>;
 
+/**
+ * The launch link's ticket (`#ticket=…`), for the program that opens the browser: every account of the computer can read
+ * its arguments. A POST with the launch token as its bearer gives a `LaunchTicket`; one from the page it opened, with that
+ * ticket, gives the token (`LaunchTicketUsed`), once and within a minute.
+ */
+export const LAUNCH_TICKET_PATH = "/launch-ticket";
+export const LaunchTicket = z.object({ ticket: z.string().min(1).max(100) });
+export type LaunchTicket = z.infer<typeof LaunchTicket>;
+export const LaunchTicketUsed = z.object({ token: z.string().min(1) });
+export type LaunchTicketUsed = z.infer<typeof LaunchTicketUsed>;
+
 /** The pairing routes, for a device with no key yet (and `omp-app pair` on the server). */
 export const PAIRING_PATHS = {
   /** POST `PairingAsk` → `PairingAsked`: ask the paired devices to allow this one. */
