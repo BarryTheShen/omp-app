@@ -6,7 +6,14 @@ import {
   type PDFDocumentProxy,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { scrollParentOf } from "../../scrollParent";
 
@@ -20,14 +27,18 @@ const MAX_ZOOM = 4;
 /** Each press of Zoom in or Zoom out. */
 const ZOOM_STEP = 1.25;
 
-/** A zoom kept within its bounds. */
-function clampZoom(zoom: number): number {
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-}
 /** Pixels per CSS pixel a page is drawn with at least: sharp on a 1x screen too, and when pinch-zoomed. */
 const MIN_PIXEL_RATIO = 2;
-/** The most pixels one page's canvas gets: WebKit (iOS) draws nothing on a canvas above about 16.7 million. */
+/** The most pixels one canvas gets: WebKit (iOS) draws nothing on a canvas above about 16.7 million. */
 const MAX_CANVAS_PIXELS = 16_000_000;
+/**
+ * A page longer than this, by its own width and in pixels of the screen, is drawn in bands, each as it comes near: on
+ * one canvas a sheet of 900 rows was blurred.
+ */
+const BAND_SHAPE = 1.5;
+const BAND_HEIGHT = 1000;
+/** A workbook's sheet is shown no larger than this at first, in pixels of the screen for each of its points: Excel's 100%. */
+const SHEET_SIZE = 4 / 3;
 /** How long the panel's width and the screen's density must hold before drawn pages are drawn again. */
 const REDRAW_AFTER_MS = 200;
 /** A drawn page is drawn again when its canvas has less than this share of the pixels its place needs now. */
@@ -44,6 +55,24 @@ export interface PdfSource {
   readonly read: (begin: number, end: number) => Promise<Uint8Array>;
 }
 
+/** A workbook's sheet: its name, and the page it begins on. */
+export interface PdfSheet {
+  readonly name: string;
+  readonly page: number;
+}
+
+/** The sheets of a workbook's PDF, from its outline; none when it has no outline that PDF.js can follow. */
+async function sheetsOf(pdf: PDFDocumentProxy): Promise<readonly PdfSheet[]> {
+  const outline = (await pdf.getOutline()) ?? [];
+  const sheets = await Promise.all(
+    outline.map(async ({ title, dest }) => {
+      const [page] = (typeof dest === "string" ? await pdf.getDestination(dest) : dest) ?? [];
+      return page == null ? [] : [{ name: title, page: (await pdf.getPageIndex(page)) + 1 }];
+    }),
+  );
+  return sheets.flat();
+}
+
 /**
  * A PDF drawn by the app with PDF.js (#2785), the same in every window: the desktop window showed a frame with the
  * file blank, and iOS shows no PDF inside a page. Each page is a canvas as wide as the panel, drawn when it comes
@@ -55,10 +84,13 @@ export interface PdfSource {
 export default function PdfView({
   source,
   name,
+  onSheets,
   onFailed,
 }: {
   readonly source: PdfSource;
   readonly name: string;
+  /** For a workbook's PDF, whose pages are sheets of any size: hears their names once they are on the screen. */
+  readonly onSheets?: (sheets: readonly PdfSheet[]) => void;
   /** PDF.js could not read or draw it: the viewer offers Open and Download instead. */
   readonly onFailed: (reason: string) => void;
 }): ReactNode {
@@ -67,6 +99,10 @@ export default function PdfView({
   const [pages, setPages] = useState<number | null>(null);
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const zoomNow = useRef(MIN_ZOOM);
+  /** A wide sheet can be zoomed until it has its own size. */
+  const [maxZoom, setMaxZoom] = useState(MAX_ZOOM);
+  const maxZoomNow = useRef(MAX_ZOOM);
+  maxZoomNow.current = maxZoom;
 
   /**
    * Sets the PDF's zoom (the pages' width against the panel's), keeping the point `at` (a screen point; the middle of
@@ -76,7 +112,7 @@ export default function PdfView({
     const element = host.current;
     if (element === null) return;
     const before = zoomNow.current;
-    const after = clampZoom(next);
+    const after = Math.min(maxZoomNow.current, Math.max(MIN_ZOOM, next));
     if (after === before) return;
     const scroller = scrollParentOf(element);
     const box = scroller?.getBoundingClientRect();
@@ -90,6 +126,7 @@ export default function PdfView({
     const top = (scroller?.scrollTop ?? 0) + anchor.y;
     zoomNow.current = after;
     element.style.width = `${after * 100}%`;
+    element.style.setProperty("--zoom", String(after));
     if (scroller !== null) {
       scroller.scrollLeft = (left * after) / before - anchor.x;
       scroller.scrollTop = (top * after) / before - anchor.y;
@@ -143,7 +180,27 @@ export default function PdfView({
     const element = host.current;
     if (element === null) return;
     let stopped = false;
-    let observer: IntersectionObserver | null = null;
+    const failed = (failure: unknown): void => {
+      if (!stopped) onFailed(failure instanceof Error ? failure.message : String(failure));
+    };
+    /** What is drawn once its place comes near the view. */
+    const waiting = new Map<Element, () => Promise<void>>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          const work = isIntersecting ? waiting.get(target) : undefined;
+          if (work === undefined) continue;
+          waiting.delete(target);
+          observer.unobserve(target);
+          work().catch(failed);
+        }
+      },
+      { root: scrollParentOf(element), rootMargin: DRAW_AHEAD },
+    );
+    const whenNear = (place: Element, work: () => Promise<void>): void => {
+      waiting.set(place, work);
+      observer.observe(place);
+    };
     let resized: ResizeObserver | null = null;
     let redrawTimer: ReturnType<typeof setTimeout> | null = null;
     /** Each drawn page's latest draw: an older one that ends later does not replace it. */
@@ -160,29 +217,49 @@ export default function PdfView({
       if (stopped || draws.get(number) !== turn) return;
       const width = Math.max(1, slot.clientWidth);
       const natural = page.getViewport({ scale: 1 });
+      const height = (width * natural.height) / natural.width;
+      const bands = Math.ceil(height / Math.max(width * BAND_SHAPE, BAND_HEIGHT));
       let scale = (width / natural.width) * ratio();
-      const pixels = natural.width * natural.height * scale * scale;
+      const pixels = (natural.width * natural.height * scale * scale) / bands;
       if (pixels > MAX_CANVAS_PIXELS) scale *= Math.sqrt(MAX_CANVAS_PIXELS / pixels);
-      const viewport = page.getViewport({ scale });
-      const canvas = window.document.createElement("canvas");
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-      canvas.className = "block h-auto w-full";
-      await page.render({ canvas, viewport }).promise;
+      const whole = page.getViewport({ scale });
+      const tall = Math.ceil(whole.height / bands);
+      const drawBand = async (band: number): Promise<HTMLCanvasElement> => {
+        const canvas = window.document.createElement("canvas");
+        canvas.width = Math.floor(whole.width);
+        canvas.height = Math.floor(Math.min(tall, whole.height - band * tall));
+        canvas.className = "block h-auto w-full";
+        const viewport = page.getViewport({ scale, offsetY: -band * tall });
+        await page.render({ canvas, viewport }).promise;
+        return canvas;
+      };
+      const drawn: HTMLElement[] = bands === 1 ? [await drawBand(0)] : [];
       if (stopped || draws.get(number) !== turn) return;
-      slot.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
-      slot.replaceChildren(canvas);
+      for (const old of slot.children) {
+        waiting.delete(old);
+        observer.unobserve(old);
+      }
+      slot.style.aspectRatio = `${whole.width} / ${whole.height}`;
+      slot.dataset.drawn = String(Math.floor(whole.width));
+      if (bands > 1)
+        for (let band = 0; band < bands; band += 1) {
+          const place = window.document.createElement("div");
+          place.style.aspectRatio = `${whole.width} / ${Math.min(tall, whole.height - band * tall)}`;
+          drawn.push(place);
+          whenNear(place, async () => {
+            const canvas = await drawBand(band);
+            if (!stopped) place.replaceChildren(canvas);
+          });
+        }
+      slot.replaceChildren(...drawn);
     };
     /** Draws again each drawn page whose canvas has too few pixels for its place now. */
     const redrawSharp = (pdf: PDFDocumentProxy): void => {
       for (const slot of element.querySelectorAll<HTMLElement>("[data-page]")) {
-        const canvas = slot.querySelector("canvas");
-        if (canvas === null) continue;
+        if (slot.dataset.drawn === undefined) continue;
         const needed = Math.min(slot.clientWidth * ratio(), Math.sqrt(MAX_CANVAS_PIXELS));
-        if (canvas.width >= needed * REDRAW_BELOW) continue;
-        draw(pdf, Number(slot.dataset.page), slot).catch((failure: unknown) => {
-          if (!stopped) onFailed(failure instanceof Error ? failure.message : String(failure));
-        });
+        if (Number(slot.dataset.drawn) >= needed * REDRAW_BELOW) continue;
+        draw(pdf, Number(slot.dataset.page), slot).catch(failed);
       }
     };
     const watchDensity = (pdf: PDFDocumentProxy): void => {
@@ -201,14 +278,9 @@ export default function PdfView({
     // no fetching of the rest ahead, which on a phone would hold the whole file in memory for pages never looked at.
     const transport = new PDFDataRangeTransport(source.size, null);
     transport.requestDataRange = (begin: number, end: number): void => {
-      source.read(begin, end).then(
-        (chunk) => {
-          if (!stopped) transport.onDataRange(begin, chunk);
-        },
-        (failure: unknown) => {
-          if (!stopped) onFailed(failure instanceof Error ? failure.message : String(failure));
-        },
-      );
+      source.read(begin, end).then((chunk) => {
+        if (!stopped) transport.onDataRange(begin, chunk);
+      }, failed);
     };
     const loading = getDocument({
       range: transport,
@@ -220,34 +292,35 @@ export default function PdfView({
       .then(async (pdf) => {
         if (stopped) return;
         const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
+        // Sheets differ in size, and a press goes to one far down: each has its own place from the start.
+        const sheets = onSheets === undefined ? [] : await sheetsOf(pdf);
+        const sizes =
+          onSheets === undefined
+            ? []
+            : await Promise.all(
+                Array.from({ length: pdf.numPages }, async (_, index) =>
+                  (await pdf.getPage(index + 1)).getViewport({ scale: 1 }),
+                ),
+              );
         if (stopped) return;
         setPages(pdf.numPages);
-        const drawn = new Set<number>();
-        observer = new IntersectionObserver(
-          (entries) => {
-            for (const entry of entries) {
-              const number = Number((entry.target as HTMLElement).dataset.page);
-              if (!entry.isIntersecting || drawn.has(number)) continue;
-              drawn.add(number);
-              draw(pdf, number, entry.target as HTMLElement).catch((failure: unknown) => {
-                if (!stopped)
-                  onFailed(failure instanceof Error ? failure.message : String(failure));
-              });
-            }
-          },
-          { root: scrollParentOf(element), rootMargin: DRAW_AHEAD },
-        );
         const slots = Array.from({ length: pdf.numPages }, (_, index) => {
           const slot = window.document.createElement("div");
           slot.dataset.page = String(index + 1);
           slot.setAttribute("role", "img");
           slot.setAttribute("aria-label", `Page ${index + 1} of ${pdf.numPages}`);
           slot.className = "w-full bg-white shadow-sm";
-          slot.style.aspectRatio = `${first.width} / ${first.height}`;
+          const size = sizes[index];
+          slot.style.aspectRatio = `${(size ?? first).width} / ${(size ?? first).height}`;
+          if (size !== undefined)
+            slot.style.maxWidth = `calc(var(--zoom) * ${size.width * SHEET_SIZE}px)`;
+          whenNear(slot, () => draw(pdf, index + 1, slot));
           return slot;
         });
         element.replaceChildren(...slots);
-        for (const slot of slots) observer.observe(slot);
+        const widest = Math.max(...sizes.map(({ width }) => width * SHEET_SIZE), 0);
+        setMaxZoom(Math.max(MAX_ZOOM, widest / element.clientWidth));
+        onSheets?.(sheets);
         // The panel grew (or the window, or the app's zoom changed its width): drawn pages are drawn again once it holds.
         let width = element.clientWidth;
         resized = new ResizeObserver(() => {
@@ -262,18 +335,16 @@ export default function PdfView({
         resized.observe(element);
         watchDensity(pdf);
       })
-      .catch((failure: unknown) => {
-        if (!stopped) onFailed(failure instanceof Error ? failure.message : String(failure));
-      });
+      .catch(failed);
     return () => {
       stopped = true;
-      observer?.disconnect();
+      observer.disconnect();
       resized?.disconnect();
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       void loading.destroy();
       // Destroying the loading task closes the document and its worker.
     };
-  }, [source, onFailed]);
+  }, [source, onSheets, onFailed]);
 
   return (
     <div
@@ -314,14 +385,18 @@ export default function PdfView({
             size="sm"
             variant="ghost"
             aria-label="Zoom in"
-            disabled={zoom >= MAX_ZOOM}
+            disabled={zoom >= maxZoom}
             onClick={() => zoomTo(zoom * ZOOM_STEP)}
           >
             <Plus />
           </Button>
         </div>
       )}
-      <div ref={host} className="flex flex-col gap-2" style={{ width: `${zoom * 100}%` }} />
+      <div
+        ref={host}
+        className="flex flex-col gap-2"
+        style={{ width: `${zoom * 100}%`, "--zoom": zoom } as CSSProperties}
+      />
     </div>
   );
 }

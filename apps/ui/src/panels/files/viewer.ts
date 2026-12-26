@@ -1,3 +1,5 @@
+import { OFFICE_ENDINGS, SHEET_ENDINGS } from "@omp-app/contracts";
+
 /**
  * Which viewer opens a file in the Files panel (#2782), from the media type the server names and the file's size. The
  * limits are the issue's: text editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all), past that
@@ -81,10 +83,33 @@ export function chooseViewer(mediaType: string, size: number): ViewerChoice {
   return asText("text", size, true);
 }
 
-/** Text from bytes when they are valid UTF-8; null when they are not (a binary file). */
-export function decodeText(bytes: Uint8Array): string | null {
+/** The web panel's own kinds, beside those it shares with the phone (which shows such files with iOS's viewers). */
+export interface PanelChoice extends Omit<ViewerChoice, "kind"> {
+  readonly kind: ViewerKind | "pages";
+}
+
+/** The end of a file's name, in small letters: `docx`; "" for none. */
+const endingOf = (path: string): string => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
+const OFFICE: readonly string[] = OFFICE_ENDINGS;
+const SHEETS: readonly string[] = SHEET_ENDINGS;
+/** Whether it is a workbook, whose pages are its sheets. */
+export const isSheets = (path: string): boolean => SHEETS.includes(endingOf(path));
+
+/** Which viewer the web panel opens a file in; `pages`: its server makes pages of Office files. */
+export function choosePanelViewer(
+  path: string,
+  { mediaType, size }: { readonly mediaType: string; readonly size: number },
+  can: { readonly pages: boolean },
+): PanelChoice {
+  if (can.pages && OFFICE.includes(endingOf(path)))
+    return { kind: "pages", editable: false, partial: false, sniff: false };
+  return chooseViewer(mediaType, size);
+}
+
+/** Text from bytes when they are valid UTF-8; null when they are not (a binary file). `partial`: a letter may be cut. */
+export function decodeText(bytes: Uint8Array, partial = false): string | null {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: partial });
   } catch {
     return null;
   }
