@@ -362,6 +362,10 @@ describe("a job", () => {
     expect(world.states(agent)).toBe("working failed");
 
     const failed = world.jobs.lastOf(agent.id, 1)[0];
+    // Said once, where the person or the chat that gave it reads it.
+    expect(world.threads.get(failed?.thread ?? "")?.said).toEqual([
+      "This job could not begin: omp could not start.\n\nWrite here to have it tried again.",
+    ]);
     world.jobs.onThread(failed?.thread as WorkThreadId, true);
     await settle();
     expect(world.states(agent)).toBe("working working");

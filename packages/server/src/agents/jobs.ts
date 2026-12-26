@@ -465,15 +465,26 @@ export class AgentJobs {
         );
     };
     void begin()
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         const problem = error instanceof Error ? error.message : String(error);
         if (!(error instanceof JobMustWait))
           this.#deps.logger?.warn("agents.job_not_begun", { agent: agent.id, job: id, problem });
         const job = this.#job(id);
         if (job?.state !== "working" || job.chat !== null) return;
         const tries = job.tries + (error instanceof JobMustWait ? 0 : 1);
-        if (tries >= TRIES) this.#fail(id, `It could not begin: ${problem}`);
-        else this.#set(id, { state: "waiting", startedAt: null, tries, problem });
+        if (tries < TRIES) {
+          this.#set(id, { state: "waiting", startedAt: null, tries, problem });
+          return;
+        }
+        this.#fail(id, `It could not begin: ${problem}`);
+        if (job.thread !== null)
+          await this.#deps.post(
+            job.thread,
+            `This job could not begin: ${problem}\n\nWrite here to have it tried again.`,
+          );
+      })
+      .catch((error: unknown) => {
+        this.#deps.logger?.warn("agents.not_said", { job: id, error: String(error) });
       })
       .finally(() => {
         this.#beginning.delete(id);
