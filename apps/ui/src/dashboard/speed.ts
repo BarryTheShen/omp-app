@@ -297,6 +297,7 @@ const ASKED: readonly (readonly [RegExp, string])[] = [
   [/readEntryOutput$/, "an opened step"],
   [/subagent/i, "the chat's subagents"],
   [/^A0\.agents/, "your agents"],
+  [/^A0\.watches/, "the watches"],
   [/usage/i, "your usage"],
   [/^A1\.session/, "the chat list"],
   [/^A0\.chatSession\.open$/, "the chat to open"],

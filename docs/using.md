@@ -147,6 +147,12 @@ The first button. **This chat** shows how full its context is (its tokens out of
 
 The commands and subagents omp sends to the background, while they run and for a few minutes after. A click on a command shows its output (its last 64 KiB) and **Cancel job** stops one of this chat's own; a subagent opens in the Agent Hub. An omp extension's own background jobs are in the list too, by their names. At the top are **Pause all chats** and **Resume all**.
 
+### Watches
+
+What a chat starts in the background ends with the computer's next restart at the latest, and nobody hears of it. A **watch** is for what has to go on: waiting for something to come (a certificate, a file, a page that answers), or keeping a program running. A chat starts one with [`omp-app watch add`](configuration.md#subcommands), and the app's server runs it: it goes on after the chat's turn, while the app updates, and again after the computer was restarted.
+
+How a watch ended, with the last lines its program wrote, is posted in its Workbench thread, and the thread's chat hears of it and goes on from there. Settings → App → **Watches** lists them, each with what it is for and what it does now ("Runs since Friday 2:00 PM", "Looks every 10 min, last 2:20 PM"): **Thread** opens its thread, and **Stop** ends its program and takes it off the list. One that is over stays there for three days.
+
 ### Workbench
 
 Each chat has its own Workbench: its **threads**, one per plan, feature, bug or question, like the issues of a repository, kept on the server (in the app's data folder, `threads/`), never on GitHub. The panel shows the threads of the chat you are in; another chat focused shows its own, and coming back to a chat finds its Workbench where you left it (a thread open stays open). A thread's timeline holds who opened it and why, the agent's updates with its steps, its questions and your answers, messages both ways, links (commits, issues, releases, chats). A thread is **open** while there is work on it and **closed** once it is done or dropped; nothing else. A closed thread's steps read complete ("6/6"), also the ones its chat did not tick. **Waiting on you** shows by itself on an open thread while a question in it has no answer, and goes once it is answered. The rail button counts what in the chat waits on you; on a phone the **Details** button at the top carries the same count and opens the Workbench.

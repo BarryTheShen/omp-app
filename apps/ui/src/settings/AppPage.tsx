@@ -23,6 +23,7 @@ import { SearchSection } from "./SearchSection";
 import { SetupSection } from "./SetupSection";
 import { SharingSection } from "./SharingSection";
 import { VoiceSection } from "./VoiceSection";
+import { WatchesSection } from "./WatchesSection";
 
 /**
  * The app's own settings, before omp's tabs: how it looks, a phone's quick prompts, the server it is connected to, the
@@ -103,6 +104,8 @@ export function AppPage({
       </Line>
       <Anchor id="agents" />
       <AgentsSection client={client} />
+      <Anchor id="watches" />
+      <WatchesSection client={client} />
       <Anchor id="voice" />
       <VoiceSection client={client} />
       <Anchor id="notifications" />

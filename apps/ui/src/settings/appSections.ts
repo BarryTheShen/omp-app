@@ -26,6 +26,11 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
   { id: "agents", title: "Agents", words: "jobs at work at once at the same time limit" },
   {
+    id: "watches",
+    title: "Watches",
+    words: "watch programs that go on keep running background stop looks after",
+  },
+  {
     id: "voice",
     title: "Voice input",
     words: "microphone mic speech transcription recordings dictation language",
