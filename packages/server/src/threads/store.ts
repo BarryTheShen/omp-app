@@ -5,6 +5,7 @@ import {
   type OpenWorkThreadArgs,
   ThreadId,
   WORK_THREAD_IMAGE_BYTES_MAX,
+  WORK_THREAD_WENT_AHEAD,
   WorkBriefing,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
@@ -631,6 +632,7 @@ export class WorkThreadStore {
       if (known?.thread === id && before !== undefined)
         return { summary: kept.summary, entry: before };
       check(kept, post);
+      if (post.type === "answer") checkFirst(kept, post, by);
       if (post.type === "parent") this.#checkParent(id, post.parent);
       if (uploads.length > 0 && post.type !== "message")
         throw new WorkThreadRefused("only a message carries images");
@@ -877,6 +879,24 @@ export class WorkThreadStore {
     }
     return kept;
   }
+}
+
+/**
+ * The person's answer and the app's, for a question whose time is over, can come at the same moment: the first one is the
+ * answer, as the chat goes on with it at once.
+ */
+function checkFirst(
+  kept: Kept,
+  { ask, questionId }: Extract<WorkThreadPost, { type: "answer" }>,
+  by: WorkThreadAuthor,
+): void {
+  const given = kept.asks.get(ask)?.answers.get(questionId);
+  if (given === undefined) return;
+  if (by.kind === "app") throw new WorkThreadRefused(`question "${questionId}" has its answer`);
+  if (given.note?.startsWith(WORK_THREAD_WENT_AHEAD) === true)
+    throw new WorkThreadRefused(
+      `nobody had answered in time, so it just went ahead with "${given.picked.join(", ")}": write in the thread what you want instead`,
+    );
 }
 
 /** Refuses a post the thread cannot take: an answer to no question, or one already handed over, and the like. */
