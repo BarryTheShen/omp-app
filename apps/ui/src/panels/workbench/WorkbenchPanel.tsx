@@ -69,8 +69,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { AttachedFiles } from "../../chat/AttachedFiles";
 import type { ChatController, ChatTarget } from "../../chat/controller";
+import { FileChips } from "../../chat/FileChips";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import type { Outgoing } from "../../chat/useMessageBox";
 import { useOnScreen } from "../../dashboard/useSeen";
@@ -1805,7 +1805,7 @@ function EntryBody({
           {(entry.images?.length ?? 0) > 0 && (
             <EntryImages client={client} thread={thread} entry={entry} />
           )}
-          {files.length > 0 && <AttachedFiles files={files} folder={chatFolder(client, filesIn)} />}
+          {files.length > 0 && <FileChips files={files} folder={chatFolder(client, filesIn)} />}
         </div>
       );
     }

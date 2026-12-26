@@ -29,9 +29,9 @@ import {
   WholeStepContext,
 } from "../vendor/collab-web/lib/whole";
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
-import { AttachedFiles } from "./AttachedFiles";
 import { Composer, type ComposerHandle } from "./Composer";
 import type { ChatController } from "./controller";
+import { FileChips } from "./FileChips";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { userText } from "./MessageActions";
@@ -136,9 +136,7 @@ export function ChatPane({
     return {
       hasAgent: (id) => known.has(id),
       openAgent: (id) => controller.agentHub.open(id),
-      attachedFiles: (files) => (
-        <AttachedFiles files={files} folder={() => controller.localFolder()} />
-      ),
+      attachedFiles: (files) => <FileChips files={files} folder={() => controller.localFolder()} />,
       // An HTML file the chat wrote, as a page of its own on the paired devices (#2836).
       pageShare: (path) => {
         const relative = inFolder(controller.folder, path);
