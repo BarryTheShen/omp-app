@@ -99,6 +99,10 @@ describe("the pages of an Office file", () => {
       const { pages } = standIn();
       const sheets = await textOf(pages, await pages.of({ folder, path: at("small.xlsx") }));
       expect(sheets).toContain("/Outlines");
+      // The same bytes under another ending are another file to LibreOffice.
+      await writeFile(join(folder, "small.docx"), "sheets");
+      const words = await textOf(pages, await pages.of({ folder, path: at("small.docx") }));
+      expect(words).not.toContain("/Outlines");
       const long = await textOf(pages, await pages.of({ folder, path: at("long.ods") }));
       expect(long).toBe(sheets);
     },
