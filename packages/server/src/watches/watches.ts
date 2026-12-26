@@ -229,7 +229,10 @@ export class Watches {
       return this.#end(watch, { at: now, how: "time" });
     }
     if (!watch.running) {
-      if (watch.next === null || now >= watch.next) await this.#run(watch);
+      // Further off than it was ever set: the clock was put back since.
+      const far = watch.every ?? PAUSE_MAX_MS;
+      if (watch.next === null || now >= watch.next || watch.next - now > far)
+        await this.#run(watch);
       return;
     }
     if (runs) return this.#deps.runs.trim(watch.name);

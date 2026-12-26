@@ -199,6 +199,18 @@ describe("what becomes of a watch", () => {
     expect(its()).toMatchObject({ bad: 5, over: null });
   });
 
+  test("a clock put back does not hold up the next run", async () => {
+    const { clock, runs, end, wait } = await rig({ every: "10m" });
+    clock.now += 30 * DAY;
+    await end(false);
+    clock.now = START + MINUTE;
+    await wait(0);
+    expect(runs.started).toHaveLength(2);
+    await end(false);
+    await wait(9 * MINUTE);
+    expect(runs.started).toHaveLength(2);
+  });
+
   test("its time up, it is stopped and told", async () => {
     const { runs, told, wait, its } = await rig({ keep: true, until: "+2h" });
     expect(its().until).toBe(START + 120 * MINUTE);
