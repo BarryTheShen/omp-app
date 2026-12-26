@@ -10,6 +10,9 @@ import {
   TEXT_VIEW_BYTES,
 } from "./viewer";
 
+/** An older server. */
+const NONE = { pages: false };
+
 describe("the Files panel's viewer for each type and size (#2782)", () => {
   test("text is editable up to 2 MiB, read-only in part up to 20 MiB, then download only", () => {
     expect(chooseViewer("text/x-python", TEXT_EDIT_BYTES)).toMatchObject({
@@ -50,9 +53,23 @@ describe("the Files panel's viewer for each type and size (#2782)", () => {
     const pages = { pages: true };
     for (const name of ["a.doc", "a.b.DOCX", "docs/a.odt", "a.rtf", "a.ppt", "a.xlsm", "a.ods"])
       expect(choosePanelViewer(name, file, pages).kind).toBe("pages");
-    expect(choosePanelViewer("a.docx", file, { pages: false }).kind).toBe("other");
+    expect(choosePanelViewer("a.docx", file, NONE).kind).toBe("other");
     for (const name of ["docx", "docx/a", "a.docx.txt"])
       expect(choosePanelViewer(name, file, pages).kind).toBe("other");
+  });
+
+  test("a CSV or TSV file is a table, edited and shown in part as any text is", () => {
+    const file = { mediaType: "text/csv", size: 100 };
+    expect(choosePanelViewer("a.csv", file, NONE)).toMatchObject({ kind: "table", editable: true });
+    expect(choosePanelViewer("a.TSV", { ...file, size: 5 * 1024 * 1024 }, NONE)).toMatchObject({
+      kind: "table",
+      editable: false,
+      partial: true,
+    });
+    expect(choosePanelViewer("a.csv", { ...file, size: 50 * 1024 * 1024 }, NONE).kind).toBe(
+      "other",
+    );
+    expect(choosePanelViewer("a.txt", file, NONE).kind).toBe("text");
   });
 
   // iOS shows these itself there (`apps/native/src/previews.ts`): what is new in the panel must not reach the phone.

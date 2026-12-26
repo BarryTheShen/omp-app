@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Boundary } from "../../Boundary";
 import { downloads } from "../../downloads/store";
+import { lastSeenOf } from "../../lastSeen";
 import { LinkPlace } from "../../links/LinkEngine";
 import { pictureFile } from "../../links/textPictures";
 import { loadable } from "../../loadable";
@@ -32,12 +33,14 @@ import { bytesOf, openedFiles } from "./openedFiles";
 import { PagesView, PdfView } from "./PagesView";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
+import { TableView } from "./TableView";
 import { readFileBytes, readFileRange, sizeText, toBase64 } from "./transfer";
 import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
 import {
   choosePanelViewer,
   decodeText,
   isSheets,
+  isTabbed,
   type PanelChoice,
   TEXT_EDIT_BYTES,
 } from "./viewer";
@@ -54,6 +57,18 @@ const CodeEditor = codeEditor.Component;
 const { Component: MergeCompare } = loadable("merge", () =>
   import("./MergeCompare").then((module) => module.default),
 );
+
+/** Whether a table was last shown as its source, for each of the files shown last. */
+const keptAsSource = lastSeenOf<boolean>("files.table-source", 50, (stored) =>
+  typeof stored === "boolean" ? stored : undefined,
+);
+
+/** The kinds of text with another view beside their source, by that view's name. */
+const OTHER_VIEWS: Partial<Record<PanelChoice["kind"], string>> = {
+  markdown: "Rendered",
+  html: "Rendered",
+  table: "Table",
+};
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
 export interface DiskChange {
@@ -115,6 +130,7 @@ export function FileViewer({
   const name = baseName(path);
   const keptKey = unsavedKey(folder, path);
   const files = useMemo(() => client.port(WorkspaceFilesPort), [client]);
+  const asSource = useMemo(() => keptAsSource(keptKey), [keptKey]);
   const [shown, setShown] = useState<Shown>({ state: "loading" });
   useWaitProbe(client, "files: a file", shown.state === "loading", "files");
   /** The text in the editor, and the text and hash on disk it was opened from or last saved as. */
@@ -167,7 +183,7 @@ export function FileViewer({
                 choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
               );
         const complete = read.bytes.length >= read.size;
-        if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
+        if (["text", "markdown", "html", "table"].includes(choice.kind)) {
           const text = decodeText(read.bytes, !complete);
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
@@ -227,8 +243,9 @@ export function FileViewer({
     setEditing(false);
     setBanner(null);
     setStatus(null);
+    setRendered(asSource.get() !== true);
     void load(false, true);
-  }, [load]);
+  }, [load, asSource]);
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
@@ -412,7 +429,8 @@ export function FileViewer({
 
   const ready = shown.state === "ready" ? shown : null;
   const kind = ready?.choice.kind;
-  const textual = kind === "text" || kind === "markdown" || kind === "html";
+  const otherView = kind && OTHER_VIEWS[kind];
+  const textual = kind === "text" || otherView !== undefined;
   const editable = ready?.choice.editable === true && ready.complete;
   const showsSource = kind === "text" || (textual && !rendered);
 
@@ -428,9 +446,16 @@ export function FileViewer({
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {kind === "html" && pageShare}
-          {(kind === "markdown" || kind === "html") && (
-            <Button variant="ghost" size="sm" onClick={() => setRendered((value) => !value)}>
-              {rendered ? "Source" : "Rendered"}
+          {otherView !== undefined && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (kind === "table") asSource.set(rendered);
+                setRendered(!rendered);
+              }}
+            >
+              {rendered ? "Source" : otherView}
             </Button>
           )}
           {showsSource && (
@@ -564,6 +589,9 @@ export function FileViewer({
         {ready !== null && kind === "html" && rendered && (
           <HtmlPreview html={mine} title={`${name}, rendered`} />
         )}
+        {ready !== null && kind === "table" && rendered && (
+          <TableView text={mine} tabs={isTabbed(path)} complete={ready.complete} name={name} />
+        )}
         {ready !== null && kind === "image" && url !== null && (
           <div className="grid h-full place-items-center p-2">
             <img
@@ -625,17 +653,17 @@ export function FileViewer({
             <dd className="text-t1">{new Date(ready.stat.modifiedMs).toLocaleString()}</dd>
           </dl>
         )}
-        {ready !== null && !ready.complete && kind === "text" && (
-          <div className="sticky bottom-0 flex items-center gap-2 border-t border-l2 bg-panel px-2 py-1 text-xs text-t3">
-            <span className="flex-1">
-              Showing the first 2 MB of {sizeText(ready.stat.size)}, read-only.
-            </span>
-            <Button variant="ghost" size="sm" onClick={() => void load(true)}>
-              Load all
-            </Button>
-          </div>
-        )}
       </div>
+      {ready !== null && !ready.complete && (kind === "text" || kind === "table") && (
+        <div className="flex shrink-0 items-center gap-2 border-t border-l2 bg-panel px-2 py-1 text-xs text-t3">
+          <span className="flex-1">
+            Showing the first 2 MB of {sizeText(ready.stat.size)}, read-only.
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => void load(true)}>
+            Load all
+          </Button>
+        </div>
+      )}
       <Dialog open={conflict !== null} onOpenChange={(open) => !open && setConflict(null)}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
