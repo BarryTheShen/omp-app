@@ -99,19 +99,8 @@ export const ICONS = [
 /** Icons the web also draws filled (`fill-current`): a starred model's star, Stop's square. Written as `<name>-filled.svg`. */
 export const FILLED = ["star", "pin", "square"] as const;
 
-/** The side panel's ×, this app's own: it fills its box where lucide's fills half of it. */
-const PANEL_CLOSE = "panel-close";
-const PANEL_CLOSE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 28 28" fill="#000000">
-  <path d="M2.1 27.3L0 25.2L11.55 13.65L0 2.1L2.1 0L13.65 11.55L25.2 0L27.3 2.1L15.75 13.65L27.3 25.2L25.2 27.3L13.65 15.75L2.1 27.3Z"/>
-</svg>
-`;
-
-/** Every file this writes, by name: each icon, the filled ones, and the side panel's ×. */
-export const FILES: readonly string[] = [
-  ...ICONS,
-  ...FILLED.map((name) => `${name}-filled`),
-  PANEL_CLOSE,
-];
+/** Every file this writes, by name: each icon, and the filled ones. */
+export const FILES: readonly string[] = [...ICONS, ...FILLED.map((name) => `${name}-filled`)];
 
 type IconNode = readonly (readonly [string, Readonly<Record<string, string | number>>])[];
 
@@ -142,9 +131,8 @@ export async function nodeOf(name: string): Promise<IconNode> {
   return icon.__iconData.node;
 }
 
-/** What `<file>.svg` holds: lucide's icon, its filled variant for a `-filled` name, or the side panel's ×. */
+/** What `<file>.svg` holds: lucide's icon, or its filled variant for a `-filled` name. */
 export async function svgFor(file: string): Promise<string> {
-  if (file === PANEL_CLOSE) return PANEL_CLOSE_SVG;
   const filled = file.endsWith("-filled");
   return svgOf(await nodeOf(filled ? file.slice(0, -"-filled".length) : file), filled);
 }

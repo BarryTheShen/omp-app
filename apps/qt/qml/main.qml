@@ -736,7 +736,6 @@ ApplicationWindow {
     property string panelLast: "workbench"
     onPanelChanged: {
         if (panel !== "") panelLast = panel
-        else panelFocus = false
         // The file goes into the Files panel's preview.
         if (panel === "files") fileIn = ""
         if (panel !== place.panel) session.keepPanel(panel)
@@ -772,11 +771,9 @@ ApplicationWindow {
             listAsked = false
         } else showList()
     }
-    /** The side panel's names in its header (the rail's titles). */
+    /** What the side panel is called (the rail's titles). */
     readonly property var panelTitles: ({ usage: "Usage", agents: "Subagents", progress: "Progress", jobs: "Jobs",
         workbench: "Workbench", questions: "Questions", files: "Files", ports: "Ports", browser: "Browser", access: "Agent access" })
-    /** The side panel has the focus (a press in it): its header's title is the bright one. */
-    property bool panelFocus: false
     /** Saves what the app did as one file (the palette's Save debug log, as Settings → App's). */
     readonly property PortCalls debugCalls: PortCalls {}
     function saveDebugLog() {
@@ -1568,11 +1565,6 @@ ApplicationWindow {
                         anchors.fill: parent
                         visible: root.fileShown
                     }
-                    PressWatch {
-                        anchors.fill: parent
-                        visible: root.panel !== ""
-                        onPressed: root.panelFocus = false
-                    }
                 }
                 Rectangle { visible: root.panel !== ""; Layout.fillHeight: true; implicitWidth: 1; color: Theme.l2 }
                 // The side panel, beside what is shown.
@@ -1583,22 +1575,9 @@ ApplicationWindow {
                     Layout.preferredWidth: root.panelWidth
                     visible: root.panel !== ""
                     color: Theme.panel
-                    // Its header: the panel's name, × puts it away.
-                    PanelHeader {
-                        id: sideHeader
-                        z: 5
-                        width: parent.width
-                        title: root.panelTitles[root.panel] || ""
-                        active: root.panelFocus
-                        onPressed: root.panelFocus = true
-                        onCloseWanted: root.panel = ""
-                    }
-                    // A press in the panel gives it the focus, and goes on to what was pressed.
-                    PressWatch {
-                        anchors.fill: parent
-                        z: 6
-                        onPressed: root.panelFocus = true
-                    }
+                    // No title over it, as on the web: the rail beside it shows which one it is, and puts it away.
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: root.panelTitles[root.panel] || ""
                     Edge {
                         anchors.left: parent.left
                         anchors.leftMargin: -6
@@ -1619,7 +1598,6 @@ ApplicationWindow {
                     }
                     StackLayout {
                         anchors.fill: parent
-                        anchors.topMargin: sideHeader.height
                         currentIndex: root.panel === "access" ? 1 : root.panel === "agents" ? 2 : root.panel === "progress" ? 3
                                     : root.panel === "jobs" ? 4 : root.panel === "usage" ? 5 : root.panel === "questions" ? 6
                                     : root.panel === "ports" ? 7 : root.panel === "files" ? 8 : root.panel === "browser" ? 9 : 0

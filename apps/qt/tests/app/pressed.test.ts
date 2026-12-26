@@ -478,7 +478,7 @@ check("the Usage panel says nothing is wrong while a chat opens", async (app) =>
 });
 
 check("a switch stays as pressed", async (app) => {
-  if ((await app.all({ name: "Close Usage" })).length === 0)
+  if ((await app.all({ id: "side-panel", name: "Usage" })).length === 0)
     await app.press({ kind: /RailButton|ToolButton/, name: "Usage" });
   const turn: Which = { kind: "AppSwitch", name: "Pause this chat at its usage limit" };
   const on = async (): Promise<unknown> => (await app.one(turn)).checked;

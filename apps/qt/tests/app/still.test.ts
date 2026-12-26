@@ -3,7 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Desktop, Item } from "./desktop";
-import { closePanel, DOINGS, longChat, openWorkbench, PANELS, shows } from "./doings";
+import { closePanel, DOINGS, longChat, openWorkbench, PANELS, panelShown, shows } from "./doings";
 import { railButton } from "./line";
 import { HAS_OWN, type Own, openOwn } from "./own";
 import { until } from "./server";
@@ -65,8 +65,7 @@ const STEPS: readonly Step[] = [
     {
       name: `another chat beside ${panel}`,
       ready: async (app: Desktop) => {
-        if ((await app.all({ name: `Close ${panel}` })).length === 0)
-          await app.press(railButton(panel));
+        if ((await app.all(panelShown(panel))).length === 0) await app.press(railButton(panel));
         if (panel === "Workbench") await openWorkbench(app);
       },
       run: otherChat,
@@ -75,8 +74,7 @@ const STEPS: readonly Step[] = [
       name: `the long chat beside ${panel}`,
       ready: async (app: Desktop, time: number) => {
         await otherChat(app, time);
-        if ((await app.all({ name: `Close ${panel}` })).length === 0)
-          await app.press(railButton(panel));
+        if ((await app.all(panelShown(panel))).length === 0) await app.press(railButton(panel));
       },
       run: longChat,
     },

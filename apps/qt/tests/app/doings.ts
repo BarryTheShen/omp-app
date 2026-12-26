@@ -18,6 +18,8 @@ const upTo = (most: number): number => Math.floor(chance() * most);
 const one = <T>(all: readonly T[]): T | undefined => all[upTo(all.length)];
 
 const PANEL: Which = { id: "side-panel" };
+/** The side panel with this one in it. */
+export const panelShown = (name: string): Which => ({ ...PANEL, name });
 const BOX: Which = { name: "Message", kind: "TextArea", at: -1 };
 export const PANELS = [
   "Usage",
@@ -47,15 +49,15 @@ export async function shows(app: Desktop, place: Which, what: string, least = 0)
 export async function closePanel(app: Desktop): Promise<void> {
   const panel = (await app.all(PANEL))[0];
   if (panel === undefined) return;
-  await app.press({ name: new RegExp(`^Close (?:${PANELS.join("|")})$`), in: panel });
+  await app.press(railButton(panel.name ?? ""));
   await app.gone(PANEL);
 }
 /** The Workbench with its list of threads; undefined in a chat that has none. */
 export async function openWorkbench(app: Desktop): Promise<Item | undefined> {
   // Another panel may be the one that is open.
-  const shut = { name: "Close Workbench" };
-  if ((await app.all(shut)).length === 0) await app.press(railButton("Workbench"));
-  await app.one(shut);
+  const shown = panelShown("Workbench");
+  if ((await app.all(shown)).length === 0) await app.press(railButton("Workbench"));
+  await app.one(shown);
   // Twice in 9,915 turns the thread it was left on stood there and was not left: what the looks saw tells why, next time.
   let looks = 0;
   let pressed = 0;
@@ -201,9 +203,8 @@ export const DOINGS: readonly Doing[] = [
     name: "a file",
     often: 4,
     run: async ({ app }) => {
-      if ((await app.all({ name: "Close Files" })).length === 0)
-        await app.press(railButton("Files"));
-      await app.one({ name: "Close Files" });
+      if ((await app.all(panelShown("Files"))).length === 0) await app.press(railButton("Files"));
+      await app.one(panelShown("Files"));
       const panel = await shows(app, PANEL, "Files");
       // Off its button, whose hint lies over the files.
       app.move(panel.x + panel.w / 2, panel.y + panel.h - 10);
