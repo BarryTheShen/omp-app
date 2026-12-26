@@ -19,7 +19,6 @@ import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store
 import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
-import { holdReason } from "../../ui/src/chat/usagePause";
 import { TakenBack } from "../../ui/src/perf/sends";
 import { showSheet } from "./actionSheet";
 import { boxAttachments } from "./boxAttachments";
@@ -37,7 +36,7 @@ import {
   type SentBy,
 } from "./MessageBox";
 import { ModelChip } from "./ModelChip";
-import { PausedRow, QueueRows } from "./QueueRows";
+import { QueueRows } from "./QueueRows";
 import { colors } from "./theme";
 
 /** omp's `/pause`: the box pauses the chat itself rather than sending it. */
@@ -86,7 +85,6 @@ export const Composer = memo(function Composer({
   mention,
   sheetAsked,
   pausedAt,
-  held,
   sent,
   onBtw,
   onRoles,
@@ -114,16 +112,15 @@ export const Composer = memo(function Composer({
   mention: Mention | null;
   /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
   sheetAsked: number;
-  /** When omp's pause began (epoch ms), or null; what was sent while paused waits (`held`). */
+  /** When omp's pause began (epoch ms), or null; the row above the box says so. */
   pausedAt: number | null;
-  held: readonly string[];
   /** What was sent in this chat, oldest first: the quick panel's Sent. */
   sent: readonly string[];
   /** `/btw` was typed: the chat's side questions show (Details, Questions). */
   onBtw: () => void;
   /** omp's roles and models, from the ＋ sheet's model menu. */
   onRoles: () => void;
-  /** The row above the box (`ChatPills`): the to-do list's progress and the agents running. */
+  /** The row above the box (`ChatPills`): omp's pause, the to-do list's progress and the agents running. */
   pills: ReactNode;
   /** The empty room at each side of the box in a wide chat: a panel in the keyboard's place fills it too. */
   gutter: number;
@@ -234,12 +231,6 @@ export const Composer = memo(function Composer({
       ),
     );
   }
-
-  // Paused by its usage pause: the paused row says at which limit and when the chat goes on, as the web's does.
-  const pauseReason = useSyncExternalStore(chat.store.subscribe, () => {
-    const usagePause = chat.store.getSnapshot().usagePause;
-    return usagePause?.hold == null ? undefined : holdReason(usagePause.percent, usagePause.hold);
-  });
 
   const keep = useRef(onDraft);
   keep.current = onDraft;
@@ -411,20 +402,8 @@ export const Composer = memo(function Composer({
           <View style={boxKey.key} />
         )
       }
-      top={
-        <>
-          {/* While omp works, the box's Pause and Stop say so; no line above it (the owner, 2026-12-04: too crowded). */}
-          {pausedAt === null ? null : (
-            <PausedRow
-              pausedAt={pausedAt}
-              held={held}
-              reason={pauseReason}
-              onResume={pauseOrResume}
-            />
-          )}
-          {pills}
-        </>
-      }
+      // While omp works, the box's Pause and Stop say so; no line above it (the owner, 2026-12-04: too crowded).
+      top={pills}
       waiting={<QueueRows queue={queue} going={going} onEdit={takeBack} />}
     >
       <ChatSheet

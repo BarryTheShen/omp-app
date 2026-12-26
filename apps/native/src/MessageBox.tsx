@@ -73,7 +73,7 @@ import { chooseRow, type MenuRow } from "./boxMenu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { SightContext } from "./inView";
-import { useKeyboardRoom } from "./keyboard";
+import { boxHome, useKeyboardRoom } from "./keyboard";
 import { useLatest } from "./latest";
 import { QuickPanel } from "./QuickPanel";
 import { SidewaysScroll } from "./sideSwipeScroll";
@@ -357,7 +357,8 @@ export function MessageBox({
   const insets = useSafeAreaInsets();
   // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
   // plus `UNDER`, with no step when the keyboard is announced (`keyboard.ts`).
-  const room = useKeyboardRoom(insets.bottom, UNDER, below);
+  const bottomInset = boxHome(insets.bottom);
+  const room = useKeyboardRoom(bottomInset, UNDER, below);
   const jumps = useBoxJumps(client, kind, room.under, panelHeight);
   const menuOpen = menu.trigger !== null;
   useEffect(() => {
@@ -461,7 +462,6 @@ export function MessageBox({
       clearTimeout(later);
     };
   }, [closing, panelOpen]);
-  const bottomInset = insets.bottom;
   // The panel takes the room the keyboard leaves, so the box stays where it is.
   useAnimatedReaction(
     () =>

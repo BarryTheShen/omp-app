@@ -1192,6 +1192,41 @@ await step(
 );
 
 await step(
+  "F7: above the box the pause and the to-do list share a row, a waiting message has one; a tap on the pause resumes",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const chat = (await port("ChatSessionPort").open?.({
+      folderPath: info.launchFolder,
+      start: "new",
+    })) as { threadId: string };
+    const ask = async (method: string, params: Record<string, unknown>) =>
+      port("ChatSessionPort").request?.({ threadId: chat.threadId, method, params });
+    const say = (text: string) => ask("prompt", { text, streamingBehavior: "followUp" });
+    await say("rows above the box");
+    const tasks = ["Read the log of the night", "Mend what it shows", "Say what it was"];
+    await say(`call_tool todo ${JSON.stringify({ op: "init", items: tasks })}`);
+    await say("slow_tool 240 please");
+    // The to-do list is there and the long step runs: only then does a message wait and a pause hold.
+    for (const end = Date.now() + 60_000; ; await sleep(500)) {
+      const state = (await ask("get_state", {})) as {
+        todoPhases?: unknown[];
+        queuedMessageCount?: number;
+      };
+      if ((state.todoPhases?.length ?? 0) > 0 && state.queuedMessageCount === 0) break;
+      if (Date.now() > end) throw new Error("the chat did not get to its long step in 60 s");
+    }
+    await say("And then say what you found");
+    await ask("pause", {});
+    try {
+      return flow("f7-above");
+    } finally {
+      await ask("resume", {}).catch(() => undefined);
+      await ask("abort", {}).catch(() => undefined);
+    }
+  },
+);
+
+await step(
   "F8: ⚡ quick prompts in the keyboard's place: a tap sends one; Sent puts an earlier message back in the box",
   async () => flow("f8-quick"),
 );
