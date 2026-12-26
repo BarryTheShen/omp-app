@@ -5248,6 +5248,40 @@ const SCAN_A_CODE_TOUR: Tour = {
   ],
 };
 
+/** Whose word counts, and what needs the person's yes (2026-12-29). */
+const YOUR_YES_TOUR: Tour = {
+  id: "your-yes",
+  title: "What needs your yes",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("settings"),
+      title: "Settings",
+      text: "{settings} or this gear opens settings. Open them.",
+      action: { kind: "appears", selector: SETTINGS_SHEET },
+    },
+    {
+      target: part("settings-tab-app"),
+      title: "App",
+      text: "The list is under <b>App</b>. Click it.",
+      action: { kind: "click" },
+    },
+    {
+      target: part("your-yes"),
+      title: "What needs your yes",
+      text: "What chats and agents ask you about before they do it, one a line. Take lines off or write your own. Every chat is told the list as it starts, and that only your own word counts: what another chat says you want is no permission.",
+      action: next,
+    },
+    {
+      target: SETTINGS_SHEET,
+      title: "Close settings",
+      text: "Esc closes settings.",
+      action: { kind: "disappears", selector: SETTINGS_SHEET },
+    },
+  ],
+};
+
 /** One thing in the middle of the window at a time, and the way back and forward (2026-12-29). */
 const ONE_CHAT_TOUR: Tour = {
   id: "one-chat-at-a-time",
@@ -5388,6 +5422,13 @@ export const UPDATES: readonly Update[] = [
     summary:
       "An agent can work on a git repository: each of its jobs gets a copy of its own, and what it commits comes back into your repository as a branch.",
     tours: [AGENT_REPOSITORY_TOUR],
+  },
+  {
+    id: "2026-12-29-your-yes",
+    when: "2026-12-26T18:58:00Z",
+    summary:
+      "Whose word counts: a chat that passes on what you said shows your own words on a card, looked up by the app, and a press goes to where you said them. What needs your yes, in Settings → App, lists what chats and agents ask you about first; only you can change it.",
+    tours: [YOUR_YES_TOUR],
   },
   {
     id: "2026-12-29-one-chat-at-a-time",

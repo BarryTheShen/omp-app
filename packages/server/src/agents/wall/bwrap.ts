@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { YOUR_YES_VARIABLE } from "../../authority/note";
 import {
   type Changeable,
   keptIn,
@@ -21,7 +22,7 @@ const EMPTY: readonly string[] = ["/run", "/tmp", "/var/tmp"];
 
 /** Variables an agent's programs get from the server's environment; everything else there may be a secret. */
 const KEPT_VARIABLES = new RegExp(
-  `^(?:LANG|LANGUAGE|LC_\\w+|TZ|USER|LOGNAME|SHELL|TERM|COLORTERM|AWS_EC2_METADATA_DISABLED|GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)|GIT_CONFIG_SYSTEM|OMP_APP_HANDBACK_MS|PI_AI_CODEX_CLIENT_VERSION|PI_CONFIG_FILES|PI_NO_TITLE|${AGENT_NOTE_VARIABLE})$`,
+  `^(?:LANG|LANGUAGE|LC_\\w+|TZ|USER|LOGNAME|SHELL|TERM|COLORTERM|AWS_EC2_METADATA_DISABLED|GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)|GIT_CONFIG_SYSTEM|OMP_APP_HANDBACK_MS|PI_AI_CODEX_CLIENT_VERSION|PI_CONFIG_FILES|PI_NO_TITLE|${AGENT_NOTE_VARIABLE}|${YOUR_YES_VARIABLE})$`,
 );
 
 /**

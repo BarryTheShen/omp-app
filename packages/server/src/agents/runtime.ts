@@ -22,12 +22,13 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
+import { refuseOthers } from "../authority/your-yes";
 import type { Logger } from "../logging/logger";
 import { readKept, readKeptList, writeKept } from "../modules/A1/fs";
 import type { TaskDelivery } from "../ports/A0/tasks";
 import { messageNotice } from "../ports/A0/work-threads";
 import type { JobNews } from "../push/triggers";
-import type { PortRegistration } from "../registry/ports";
+import type { PortHandlerContext, PortRegistration } from "../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { titled } from "../threads/words";
 import { Alarms } from "./alarms";
@@ -108,6 +109,8 @@ export interface AgentsContext {
   readonly heldBack: (agent: Agent) => Promise<string | null>;
   /** Why agents' chats are not walled in on this computer; null when they are. */
   readonly open: string | null;
+  /** Whether what comes over this connection is the user's own word (`authority/seal.ts`): only they change an agent. */
+  readonly counts: (connectionId: string) => boolean;
   /** The disk a folder is on; the computer's own when not given (tests). */
   readonly disk?: (folder: string) => Promise<Disk>;
   readonly github: AskGithub;
@@ -529,12 +532,14 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
   const handlers = {
     list,
     read: (args: unknown): Promise<AgentPage> => page(found((args as { id: string }).id)),
-    save: (args: unknown): Promise<AgentPage> =>
+    save: (args: unknown, call: PortHandlerContext): Promise<AgentPage> =>
       refusedAsArgs(async () => {
+        refuseOthers(context.counts(call.connectionId), "Change an agent");
         const { agent, revision } = args as { agent: Agent; revision: number | null };
         return page(await store.save(agent, revision));
       }),
-    remove: async (args: unknown): Promise<null> => {
+    remove: async (args: unknown, call: PortHandlerContext): Promise<null> => {
+      refuseOthers(context.counts(call.connectionId), "Remove an agent");
       const { id } = args as { id: AgentId };
       await jobs.stopAll(id);
       await store.remove(id);
