@@ -12,7 +12,7 @@ import {
 import { folderRoot, followInside, invalidFailure } from "./paths";
 import { openFile } from "./read";
 
-/** How long the server reads one archive: a TAR.GZ is unpacked as it is read, however large it grows. */
+/** How long the server reads one TAR, which has its names all over it; a TAR.GZ is unpacked as it is read. */
 export const ARCHIVE_MS = 10_000;
 /** All names of one answer together, in letters: an archive may hold ten thousand long ones. */
 const MOST_LETTERS = 1_000_000;
@@ -165,6 +165,7 @@ export async function listArchive(
   const at = await followInside(await folderRoot(args.folder), args.path);
   if (!at.info.isFile()) throw invalidFailure(`${args.path} is not a file.`);
   const { handle, info } = await openFile(at.real, args.path);
+  const until = performance.now() + within;
   const listing = new Listing();
   const listed = (more: boolean): WorkspaceArchiveResult => ({
     state: "listed",
@@ -174,8 +175,8 @@ export async function listArchive(
   try {
     if (name.endsWith(".zip")) return listed(await listZip(handle, info.size, listing));
     if (name.endsWith(".tar"))
-      return listed(await listTar(new FileSource(handle, 0, info.size), listing));
-    return listed(await listTarGz(handle, listing, performance.now() + within));
+      return listed(await listTar(new FileSource(handle, 0, info.size), listing, until));
+    return listed(await listTarGz(handle, listing, until));
   } catch (error) {
     if (error instanceof Stopped) return listed(true);
     if (error instanceof Damaged) return { state: "damaged" };
@@ -291,7 +292,7 @@ async function listTarGz(handle: FileHandle, listing: Listing, until: number): P
     () => undefined,
   );
   try {
-    return await listTar(new StreamSource(unpacked, until), listing);
+    return await listTar(new StreamSource(unpacked, until), listing, until);
   } catch (error) {
     // zlib's own words for what is no GZIP, or is cut.
     if (/^Z_|^ERR_STREAM_PREMATURE_CLOSE$/.test((error as { code?: string }).code ?? ""))
@@ -306,10 +307,11 @@ async function listTarGz(handle: FileHandle, listing: Listing, until: number): P
 const TAR_BLOCK = 512;
 
 /** A TAR is one file after another, each after a block that tells of it; blocks that say more come before that one. */
-async function listTar(source: Source, listing: Listing): Promise<boolean> {
+async function listTar(source: Source, listing: Listing, until: number): Promise<boolean> {
   /** What the blocks before said of the next file. */
   let about: { path?: string; size?: number; modifiedMs?: number } = {};
   for (;;) {
+    if (performance.now() > until) throw new Stopped();
     const head = await source.take(TAR_BLOCK);
     // It ends with empty blocks, or just ends.
     if (head.length === 0 || (head.length === TAR_BLOCK && head.every((byte) => byte === 0)))
@@ -367,7 +369,9 @@ function paxOf(bytes: Buffer): { path?: string; size?: number; modifiedMs?: numb
   const about: { path?: string; size?: number; modifiedMs?: number } = {};
   for (let at = 0; at < bytes.length; ) {
     const space = bytes.indexOf(0x20, at);
-    const length = Number(bytes.toString("latin1", at, Math.max(at, space)));
+    if (space === -1) throw new Damaged();
+    const length = Number(bytes.toString("latin1", at, space));
+    // Shorter than its own number, it would be read again for ever.
     if (!Number.isSafeInteger(length) || length <= space - at) throw new Damaged();
     const line = bytes.toString("utf8", space + 1, at + length - 1);
     const equals = line.indexOf("=");

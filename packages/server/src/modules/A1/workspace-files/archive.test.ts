@@ -133,6 +133,10 @@ describe("what is inside an archive", () => {
     expect(await list("entry.zip", broken)).toEqual(damaged);
     expect(await list("text.tar", Buffer.from("no archive".repeat(100)))).toEqual(damaged);
     expect(await list("cut.tar", tar.subarray(0, 2_000))).toEqual(damaged);
+    // A long name stands before its file as `30 path=…`: here without the space that ends its length.
+    const long = await tarOf({ [LONG]: "long" }, "--format=pax");
+    for (let place = 512; place < 1_024; place += 1) if (long[place] === 0x20) long[place] = 0x78;
+    expect(await list("long.tar", long)).toEqual(damaged);
     expect(await list("text.tgz", Buffer.from("no archive"))).toEqual(damaged);
     const packed = gzipSync(tar);
     expect(await list("cut.tgz", packed.subarray(0, packed.length >> 1))).toEqual(damaged);
