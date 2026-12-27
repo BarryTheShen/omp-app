@@ -1,7 +1,7 @@
 /**
  * The messages to all agents and chats (`<app data>/broadcasts.json`): what was sent, how long it counts, and who has it.
- * One of the user's stands under the server's seal (`authority/seal.ts`): what a program wrote into the file never reaches
- * a chat as their word.
+ * One of the user's, and one of an agent's that quotes them, stands under the server's seal (`authority/seal.ts`): what a
+ * program wrote into the file never reaches a chat as their word.
  */
 import { join } from "node:path";
 import {
@@ -12,8 +12,10 @@ import {
   BroadcastTo,
   isBroadcastOver,
   ThreadId,
+  WorkThreadQuote,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import type { Said } from "../authority/said";
 import type { Seal } from "../authority/seal";
 import type { Logger } from "../logging";
 import { readKeptList, writeKept } from "../modules/A1/fs";
@@ -29,6 +31,8 @@ const KeptBroadcast = z.object({
   /** The chat that sent it, which does not get its own; null: the user. */
   from: ThreadId.nullable(),
   text: z.string(),
+  /** The user's own words under an agent's, as they were found when it was sent. */
+  quotes: z.array(WorkThreadQuote),
   to: BroadcastTo,
   at: z.number(),
   until: z.number().nullable(),
@@ -37,7 +41,7 @@ const KeptBroadcast = z.object({
   zone: z.string(),
   /** What sent it, by an id of its own: sent again, it is this one. */
   call: z.string(),
-  /** On one of the user's; null for an agent's, and for one sent while no device was paired. */
+  /** On one with words of the user's (`theirs`); null on the others, and on one sent while no device was paired. */
   seal: z.string().nullable(),
   /** Who has it: the agents, their jobs' chats among them, and the user's own chats. */
   agents: z.array(AgentId),
@@ -46,14 +50,18 @@ const KeptBroadcast = z.object({
 });
 export type KeptBroadcast = z.infer<typeof KeptBroadcast>;
 
+/** Whether words of the user's stand in it: it is theirs, or an agent's that quotes them. */
+const theirs = ({ by, quotes }: Pick<KeptBroadcast, "by" | "quotes">): boolean =>
+  by.kind === "person" || quotes.length > 0;
+
 /** What is sealed of one: all that a chat is told of it. */
-const textOf = ({ id, text, to, at, until, zone }: KeptBroadcast): string =>
-  JSON.stringify(["broadcast", id, text, to.agents, to.chats, at, until, zone]);
+const textOf = ({ id, by, text, quotes, to, at, until, zone }: KeptBroadcast): string =>
+  JSON.stringify(["broadcast", id, by, text, quotes, to.agents, to.chats, at, until, zone]);
 
 /** What a send says; the book adds the rest. */
 export type NewBroadcast = Pick<
   KeptBroadcast,
-  "by" | "from" | "text" | "to" | "until" | "zone" | "call"
+  "by" | "from" | "text" | "quotes" | "to" | "until" | "zone" | "call"
 >;
 
 export interface BroadcastBookOptions {
@@ -99,12 +107,12 @@ export class BroadcastBook {
       book.#save();
     });
     if (isNew || seal.counts(null)) return book;
-    const theirs = book.#all.filter(
-      (kept) => kept.by.kind === "agent" || seal.holds(textOf(kept), kept.seal ?? ""),
+    const vouched = book.#all.filter(
+      (kept) => !theirs(kept) || seal.holds(textOf(kept), kept.seal ?? ""),
     );
-    if (theirs.length < book.#all.length) {
-      logger?.warn("broadcasts.not_the_users", { left_out: book.#all.length - theirs.length });
-      book.#all = theirs;
+    if (vouched.length < book.#all.length) {
+      logger?.warn("broadcasts.not_the_users", { left_out: book.#all.length - vouched.length });
+      book.#all = vouched;
       book.#save();
     }
     return book;
@@ -119,6 +127,27 @@ export class BroadcastBook {
   counting(): readonly KeptBroadcast[] {
     const now = this.#now();
     return this.#all.filter((kept) => !isBroadcastOver(kept, now));
+  }
+
+  has(call: string): boolean {
+    return this.#all.some((kept) => kept.call === call);
+  }
+
+  /** What this agent sent since then. */
+  sentBy(agent: AgentId, since: number): readonly KeptBroadcast[] {
+    return this.#all.filter(
+      ({ by, at }) => by.kind === "agent" && by.agent === agent && at > since,
+    );
+  }
+
+  /** The user's own that this chat has, as words they said in it: it may quote them. */
+  saidIn(chat: ThreadId): Said[] {
+    return this.#all
+      .filter(
+        ({ by, chats, jobs }) =>
+          by.kind === "person" && (chats.includes(chat) || jobs.includes(chat)),
+      )
+      .map(({ at, text }) => ({ at, words: text }));
   }
 
   /** Keeps a new one; one sent again under its `call` is the first. */
@@ -190,8 +219,7 @@ export class BroadcastBook {
   }
 
   #sealed(kept: KeptBroadcast): KeptBroadcast {
-    const seal =
-      kept.by.kind === "agent" || this.#seal.counts(null) ? null : this.#seal.sign(textOf(kept));
+    const seal = !theirs(kept) || this.#seal.counts(null) ? null : this.#seal.sign(textOf(kept));
     return { ...kept, seal };
   }
 
@@ -223,6 +251,7 @@ function shown({
   id,
   by,
   text,
+  quotes,
   to,
   at,
   until,
@@ -230,5 +259,16 @@ function shown({
   agents,
   chats,
 }: KeptBroadcast): Broadcast {
-  return { id, by, text, to, at, until, takenBackAt, agents: [...agents], chats: chats.length };
+  return {
+    id,
+    by,
+    text,
+    quotes,
+    to,
+    at,
+    until,
+    takenBackAt,
+    agents: [...agents],
+    chats: chats.length,
+  };
 }

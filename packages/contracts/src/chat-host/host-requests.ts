@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import type { AgentNotesRequest } from "./agent-notes";
+import type { BroadcastRequest } from "./broadcast";
 import {
   ApproveAnswer,
   type ApproveDialog,
@@ -54,6 +55,8 @@ export interface ChatHostHostMethodMap {
     readonly params: AgentNotesRequest;
     readonly result: ToolCallAnswer;
   };
+  /** The `broadcast` tool's call in the chat of an agent that may send to all: the server sends it; no page sees it. */
+  readonly "app.broadcast": { readonly params: BroadcastRequest; readonly result: ToolCallAnswer };
 }
 export type ChatHostHostMethod = keyof ChatHostHostMethodMap;
 
@@ -141,6 +144,7 @@ export const HOST_METHOD_ANSWERS: {
   "app.todos": ToolCallAnswer,
   "app.threads": ToolCallAnswer,
   "app.agent_notes": ToolCallAnswer,
+  "app.broadcast": ToolCallAnswer,
 };
 
 /** Whether a host's request names one of the host's methods; never an object's inherited names. */

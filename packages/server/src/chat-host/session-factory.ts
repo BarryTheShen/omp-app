@@ -129,9 +129,11 @@ import {
 } from "@oh-my-pi/pi-utils/dirs";
 import { $env, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
+import { BROADCAST_TOOL } from "@omp-app/contracts/chat-host";
 import { authorityNote } from "../authority/note";
 import { MESSAGES_NOTE, readAccessNote, readAgentNote, withNote } from "./access-note";
 import { AgentNotesTool } from "./agent-notes";
+import { BroadcastTool } from "./broadcast";
 import { LiveSecrets } from "./live-secrets";
 import { NO_MODEL_HINT } from "./no-model";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
@@ -151,6 +153,8 @@ export interface ChatSession {
   readonly workThreads: WorkThreadTools;
   /** An agent's notes from job to job; undefined in every other chat, which has no such tool. */
   readonly agentNotes: AgentNotesTool | undefined;
+  /** An agent's messages to all; undefined in every chat but those of an agent the user allows them. */
+  readonly broadcast: BroadcastTool | undefined;
   /** The providers the chat's usage pause holds, which its new subagents may not use (#108). */
   readonly providerHolds: ProviderHolds;
   /** What to tell its person as it opens; undefined for a chat that can go on. */
@@ -414,6 +418,10 @@ export async function createChatSession(
   const sharedTodos = new SharedTodosTool();
   const workThreads = new WorkThreadTools();
   const agentNotes = agentNote === null ? undefined : new AgentNotesTool();
+  const broadcast =
+    agentNote !== null && initialArgs.tools?.includes(BROADCAST_TOOL) === true
+      ? new BroadcastTool()
+      : undefined;
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();
   let hint: string | undefined;
@@ -435,6 +443,7 @@ export async function createChatSession(
       sharedTodos.definition,
       ...workThreads.definitions,
       ...(agentNotes === undefined ? [] : [agentNotes.definition]),
+      ...(broadcast === undefined ? [] : [broadcast.definition]),
     ],
     extensions: [
       ...(sessionOptions.extensions ?? []),
@@ -507,6 +516,7 @@ export async function createChatSession(
     sharedTodos,
     workThreads,
     agentNotes,
+    broadcast,
     providerHolds,
     hint,
   };
