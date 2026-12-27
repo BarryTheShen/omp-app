@@ -6,11 +6,14 @@ import { FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { checkedBy, FOLDERS_KEPT, type LastSeen, lastSeenOf, ownLastSeenOf } from "../lastSeen";
 
-/** omp's commands in a folder (its skills and prompts are the folder's). */
-export const keptCommands: (folder: string) => LastSeen<readonly ChatHostCommand[]> = ownLastSeenOf(
-  "commands",
-  FOLDERS_KEPT,
-);
+const commands = ownLastSeenOf<readonly ChatHostCommand[]>("commands", FOLDERS_KEPT);
+
+/** The commands of omp, or of `harness`, in a folder (its skills and prompts are the folder's). */
+export const keptCommands = (
+  folder: string,
+  harness?: string,
+): LastSeen<readonly ChatHostCommand[]> =>
+  commands(harness === undefined ? folder : `${harness}:${folder}`);
 
 const files = lastSeenOf(
   "mention-files",
