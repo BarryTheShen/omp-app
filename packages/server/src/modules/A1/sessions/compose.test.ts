@@ -2,12 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { FolderPath, OmpProcessId, ThreadId } from "@omp-app/contracts";
-import {
-  type OmpProcess,
-  type OmpProcessEvent,
-  type OmpProcessOptions,
-  OmpProcessRegistry,
-} from "../../../process";
+import type { ChatStart } from "../../../harness/harness";
+import { type OmpProcess, type OmpProcessEvent, OmpProcessRegistry } from "../../../process";
 import { removeTree } from "../fs/remove-tree";
 import type { A1PortContext } from "../ports/context";
 import { createSessionFileStoreRegistration } from "../ports/session-file-store";
@@ -28,7 +24,7 @@ class StubProcess implements OmpProcess {
   #chunkListeners = new Set<(chunk: Uint8Array) => void>();
   #closeListeners = new Set<(cause?: unknown) => void>();
 
-  constructor(options: OmpProcessOptions) {
+  constructor(options: ChatStart) {
     this.threadId = options.threadId;
     this.folder = options.folder;
   }
