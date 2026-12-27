@@ -169,9 +169,16 @@ export interface ReadSessionArgs {
   readonly sessionFile: string;
 }
 
+export interface ListSubagentsArgs extends ReadSessionArgs {
+  /** Only so many, those written last, the newest first. */
+  readonly newest?: number | undefined;
+}
+
 export interface SubagentListResult {
   readonly sessionFile: string;
   readonly transcripts: readonly SubagentTranscript[];
+  /** How many there are in all, when only the newest were asked for. */
+  readonly total?: number;
 }
 
 export type LeaseProbeResult = "active" | "inactive" | "unknown" | boolean | null | (() => void);

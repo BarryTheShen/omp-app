@@ -112,6 +112,10 @@ export interface A1PortContext {
       readonly hold: UsagePauseHold | null;
     }[];
   };
+  /** What the server knows of the helpers of a chat that ended in the last day (`ChatHelpersBook`), by their ids. */
+  readonly helperEnds?: (
+    sessionFile: string,
+  ) => ReadonlyMap<string, { readonly at: number; readonly name?: string | undefined }>;
   /** The session file of a chat that is open now. A new chat's file is named before omp writes it to disk. */
   readonly openSessionFile: (threadId: ThreadId) => SessionFilePath | undefined;
   /** The app's debug log; absent in tests and embeddings. */

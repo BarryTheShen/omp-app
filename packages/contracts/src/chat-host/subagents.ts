@@ -41,7 +41,7 @@ export const SteerSubagentParams = z.object({
   subagentId: z.string().min(1),
   message: z
     .string()
-    .refine((message) => message.trim().length > 0, "`message` is required for steer_subagent."),
+    .refine((message) => message.trim().length > 0, "A message to a subagent needs words."),
 });
 export type SteerSubagentParams = z.infer<typeof SteerSubagentParams>;
 
@@ -111,8 +111,32 @@ export interface SubagentSpendEvent {
   readonly tokens: number;
 }
 
+/**
+ * Which of the chat's subagents work, sent at each start and end whatever the subscription level: the server counts them
+ * for the chat list (`ChatHelpers`) and takes the event out of the chat's stream, so no app gets it.
+ */
+export const HelpersEvent = z.object({
+  type: z.literal("helpers"),
+  /** All that work now, by their ids. */
+  working: z.array(z.string().min(1).max(500)).max(5_000),
+  /** Those that have ended since the last event; to a server that has just attached, all of the last day. */
+  ended: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(500),
+        /** Epoch ms. */
+        at: z.number(),
+        /** Its description, which its transcript does not keep. */
+        name: z.string().optional(),
+      }),
+    )
+    .max(5_000),
+});
+export type HelpersEvent = z.infer<typeof HelpersEvent>;
+
 export type SubagentEvent =
   | SubagentLifecycleEvent
   | SubagentProgressEvent
   | SubagentSessionEvent
-  | SubagentSpendEvent;
+  | SubagentSpendEvent
+  | HelpersEvent;

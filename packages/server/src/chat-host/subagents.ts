@@ -6,12 +6,17 @@
  * - Events go out at the subscription level the app chose: none, lifecycle and progress, or also each subagent's own
  *   session events.
  * - Only a running subagent of this session can be killed or steered.
+ * - Which of them work goes to the server at each start and end, whatever the level (`HelpersEvent`).
  * - Progress goes out light and paced (`lightProgress`, `PROGRESS_EVERY_MS`): omp reports each running subagent every
  *   150 ms with its whole brief and its recent calls' whole arguments, which sent a phone 84 MB in five minutes.
  */
 import * as fs from "node:fs/promises";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { type AgentRef, AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import {
+  ensurePersistedRoster,
+  isSessionTreeRef,
+} from "@oh-my-pi/pi-coding-agent/registry/persisted-agents";
 import type { AgentSessionHandle } from "@oh-my-pi/pi-coding-agent/session/agent-session-handle";
 import { USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
 import type {
@@ -29,7 +34,9 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import type { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { isEnoent } from "@oh-my-pi/pi-utils";
+import { HELPERS_RECENT_MS } from "@omp-app/contracts";
 import type {
+  HelpersEvent,
   SubagentEvent,
   SubagentMessagesParams,
   SubagentSnapshot,
@@ -179,6 +186,8 @@ export class SubagentRoster {
   /** When each subagent's progress last went out, and with which status. */
   readonly #sent = new Map<string, { readonly at: number; readonly status: string }>();
   readonly #held = new Map<string, HeldProgress>();
+  /** Those that ended in the last day and have not started again, the latest last. */
+  readonly #ended = new Map<string, HelpersEvent["ended"][number]>();
 
   constructor(
     bus: EventBus,
@@ -223,14 +232,36 @@ export class SubagentRoster {
     );
   }
 
+  /** Tells the server which work: `ended` have since the last time, or all of the last day for one that attached. */
+  #tellHelpers(ended: HelpersEvent["ended"]): void {
+    this.#emit({ type: "helpers", working: [...this.#running.keys()], ended });
+  }
+
+  /** What a server that takes the chat over has to know of its subagents; nothing for a chat that had none. */
+  replayHelpers(): void {
+    this.#forgetOldEnds();
+    if (this.#running.size + this.#ended.size > 0) this.#tellHelpers([...this.#ended.values()]);
+  }
+
+  #forgetOldEnds(): void {
+    const since = Date.now() - HELPERS_RECENT_MS;
+    for (const { id, at } of this.#ended.values()) {
+      if (at > since) return;
+      this.#ended.delete(id);
+    }
+  }
+
   /** Forgets the session's subagents after a session change; their late reports are dropped. */
   clear(): void {
+    const working = this.#running.size > 0;
     for (const id of [...this.#running.keys(), ...this.#transcripts.keys()]) {
       rememberNewest(this.#stale, id, REMEMBERED_TRANSCRIPTS);
     }
     this.#running.clear();
     this.#transcripts.clear();
+    this.#ended.clear();
     this.#dropHeld();
+    if (working) this.#tellHelpers([]);
   }
 
   dispose(): void {
@@ -325,7 +356,9 @@ export class SubagentRoster {
     const sessionFile = payload.sessionFile ?? existing?.sessionFile;
     this.#rememberTranscript(payload.id, sessionFile);
     if (payload.status === "started") {
-      const description = payload.description ?? existing?.description;
+      // One that is woken comes without its description.
+      const description =
+        payload.description ?? existing?.description ?? this.#ended.get(payload.id)?.name;
       const parentToolCallId = payload.parentToolCallId ?? existing?.parentToolCallId;
       this.#running.set(payload.id, {
         id: payload.id,
@@ -341,8 +374,16 @@ export class SubagentRoster {
         lastUpdate: Date.now(),
         ...(existing?.progress !== undefined ? { progress: existing.progress } : {}),
       });
+      this.#ended.delete(payload.id);
+      if (existing === undefined) this.#tellHelpers([]);
     } else {
       this.#running.delete(payload.id);
+      const name = payload.description ?? existing?.description;
+      const end = { id: payload.id, at: Date.now(), ...(name === undefined ? {} : { name }) };
+      this.#ended.delete(payload.id);
+      this.#ended.set(payload.id, end);
+      this.#forgetOldEnds();
+      this.#tellHelpers([end]);
       // Its last numbers go out before its end.
       this.#flushProgress(payload.id);
       this.#sent.delete(payload.id);
@@ -472,6 +513,37 @@ export async function steerSubagent(
   // The wait above lets the subagent finish, or another of the same name take the id.
   const current = ownedRunning(roster, id);
   if (current?.ref !== owned.ref || current.session !== session) throw notRunning;
+  await give(session, id, message, log);
+}
+
+/**
+ * The app's message to a subagent of this session that has ended: omp finds it by its transcript if this process has not
+ * run it, restores it, as its Agent Hub does for a message typed there, and it goes on. One that still runs is steered.
+ */
+export async function wakeSubagent(
+  roster: SubagentRoster,
+  chatFile: string | undefined,
+  id: string,
+  message: string,
+  log: (line: string) => void,
+): Promise<void> {
+  if (ownedRunning(roster, id) !== undefined) return steerSubagent(roster, id, message, log);
+  const registry = AgentRegistry.global();
+  await ensurePersistedRoster(registry, chatFile);
+  const ref = registry.get(id);
+  // The registry is the process's: it also has the main agent, and those of a session this chat has left.
+  if (chatFile === undefined || ref?.kind !== "sub" || !isSessionTreeRef(ref, chatFile))
+    throw new Error(`Unknown subagent: ${id}`);
+  await give(await AgentLifecycleManager.global().ensureLive(id), id, message, log);
+}
+
+/** Prompts a subagent's own session with the app's message; resolves once it is taken. */
+async function give(
+  session: AgentSessionHandle,
+  id: string,
+  message: string,
+  log: (line: string) => void,
+): Promise<void> {
   const accepted = Promise.withResolvers<void>();
   const unsubscribe = session.subscribe((event) => {
     if (event.type === "agent_start") accepted.resolve();
