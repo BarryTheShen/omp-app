@@ -24,6 +24,7 @@ import {
 import { agentsInOrder, byStart } from "../agents/agentOrder";
 import type { KnownAgent } from "../agents/endedAgent";
 import { SAID_AFTER_MS } from "../late";
+import { keepSameSet } from "../same";
 import { type ChatService, servicesWords } from "../shares/chatServices";
 import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types";
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
@@ -37,6 +38,7 @@ import {
   saidLength,
   type WaitedBefore,
 } from "./asLeft";
+import { LACKS_NOTHING, type Lacks } from "./harness";
 import { entryKey, FIRST, keyOfEntry, keyOfMessage } from "./rows";
 
 /**
@@ -236,6 +238,8 @@ export interface ChatSnapshot {
    * and `hold` is set while that rule holds it paused. null when the chat is not marked.
    */
   readonly usagePause: ChatUsagePause | null;
+  /** What the chat's program cannot do of what the app offers (`harness.ts`): nothing, for omp's. */
+  readonly lacks: Lacks;
   readonly phase: ConnectionPhase;
   readonly process: ProcessStatus | null;
   /** How many messages the file held beyond those shown as the chat was opened; null until its newest ones are read. */
@@ -340,6 +344,7 @@ const EMPTY: ChatSnapshot = {
   held: [],
   continuesAt: null,
   usagePause: null,
+  lacks: LACKS_NOTHING,
   phase: "connecting",
   process: null,
   landed: null,
@@ -674,6 +679,7 @@ export class ChatStore {
   #held: readonly string[] = [];
   #continuesAt: number | null = null;
   #usagePause: ChatUsagePause | null = null;
+  #lacks: Lacks = LACKS_NOTHING;
   #retry: { readonly attempt: number; readonly maxAttempts: number } | null = null;
   #continuing = false;
   #requests: readonly HostDialogRequest[] = [];
@@ -1112,6 +1118,13 @@ export class ChatStore {
   setContinuesAt(continuesAt: number | null): void {
     if (this.#continuesAt === continuesAt) return;
     this.#continuesAt = continuesAt;
+    this.#publish();
+  }
+
+  /** What the chat's program cannot do of what the app offers (`harness.ts`). */
+  setLacks(lacks: Lacks): void {
+    if (keepSameSet(this.#lacks, lacks) === this.#lacks) return;
+    this.#lacks = lacks;
     this.#publish();
   }
 
@@ -2216,6 +2229,7 @@ export class ChatStore {
       held: this.#held,
       continuesAt: this.#continuesAt,
       usagePause: this.#usagePause,
+      lacks: this.#lacks,
       phase: this.#phase,
       process: this.#process,
       landed: this.#landed,

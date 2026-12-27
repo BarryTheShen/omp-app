@@ -5,9 +5,10 @@ import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController, ChatTarget } from "../chat/controller";
+import { useLacks } from "../chat/useLacks";
 import { useSidewaysRow } from "../sidewaysRow";
 import { showPanel, usePanelState } from "./panel-state";
-import { PANELS } from "./registry";
+import { panelOf, panelsOf } from "./registry";
 
 /**
  * A phone's details of the chat it shows, as a screen of their own in the chat's place: the side panel's panels (usage,
@@ -33,7 +34,8 @@ export function ChatDetails({
 }): ReactNode {
   const { panel } = usePanelState();
   const tabRow = useSidewaysRow(panel);
-  const chosen = PANELS.find((item) => item.id === panel) ?? PANELS[0];
+  const lacks = useLacks(chat);
+  const chosen = panelOf(panel, lacks);
   if (chosen === undefined) return null;
   return (
     <section
@@ -60,7 +62,7 @@ export function ChatDetails({
         // them back.
         className="row-scroll flex shrink-0 gap-1 border-b border-l2 px-2 pb-2 group-has-[[data-wb-thread]]/details:hidden"
       >
-        {PANELS.map((item) => (
+        {panelsOf(lacks).map((item) => (
           <button
             key={item.id}
             type="button"

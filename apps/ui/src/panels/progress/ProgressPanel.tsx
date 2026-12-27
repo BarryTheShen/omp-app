@@ -60,18 +60,20 @@ function ChatProgress({
   const showGoal = goal !== null && goal.status !== "dropped";
   return (
     <div className="flex flex-col divide-y divide-l2">
-      <Section title="Goal">
-        {showGoal ? (
-          <GoalDetails controller={chat} goal={goal} />
-        ) : (
-          <div className="flex flex-col items-start gap-2">
-            <p className="text-[0.8125rem] text-t3">No goal in this chat.</p>
-            <Button type="button" size="sm" variant="outline" onClick={() => openGoal(chat)}>
-              Set a goal…
-            </Button>
-          </div>
-        )}
-      </Section>
+      {chat.can("goal") && (
+        <Section title="Goal">
+          {showGoal ? (
+            <GoalDetails controller={chat} goal={goal} />
+          ) : (
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-[0.8125rem] text-t3">No goal in this chat.</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => openGoal(chat)}>
+                Set a goal…
+              </Button>
+            </div>
+          )}
+        </Section>
+      )}
       <Section
         title="Todos"
         aside={
