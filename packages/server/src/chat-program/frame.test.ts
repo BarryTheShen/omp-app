@@ -1,74 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
-import { ChatFrame, type ChatMethods } from "./frame";
+import { held, servedProgram as program, WHO } from "../test-fixtures/served-program";
 import { HostMethodError } from "./method-error";
-
-const WHO = {
-  ompVersion: "1.0.0",
-  features: ["send_once"],
-  session: { id: "s1", file: null, cwd: "/work" },
-};
-
-type Written = { kind: string; id?: string; ok?: boolean; [field: string]: unknown };
-
-/** A program served over lines the test sends; `written` is all it wrote to the server. */
-function program(
-  methods: (frame: ChatFrame) => ChatMethods,
-  outsideTheOrder: readonly ChatHostMethod[] = [],
-  close: (answered: Promise<void>) => Promise<void> = (answered) => answered,
-) {
-  const written: Written[] = [];
-  const log: string[] = [];
-  const waiting: string[] = [];
-  let wake: () => void = () => undefined;
-  let ended = false;
-  let attach: () => void = () => undefined;
-  const lines = async function* (): AsyncGenerator<string> {
-    for (;;) {
-      const line = waiting.shift();
-      if (line !== undefined) yield line;
-      else if (ended) return;
-      else
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
-    }
-  };
-  const end = (): void => {
-    ended = true;
-    wake();
-  };
-  const frame = new ChatFrame({
-    lines: lines(),
-    writer: { write: (line) => void written.push(JSON.parse(line)), flush: async () => undefined },
-    log: (message) => void log.push(message),
-    stopInput: end,
-    onServerAttached: (listener) => {
-      attach = listener;
-      return () => {
-        attach = () => undefined;
-      };
-    },
-  });
-  frame.introduce(methods(frame), () => WHO);
-  const served = frame.serve({ outsideTheOrder: new Set(outsideTheOrder), close });
-  const say = async (...said: readonly object[]): Promise<void> => {
-    waiting.push(...said.map((each) => JSON.stringify(each)));
-    wake();
-    await Bun.sleep(1);
-  };
-  const ask = (id: string, method: string, params: object = {}): Promise<void> =>
-    say({ kind: "request", id, method, params });
-  const answers = (): (string | undefined)[] =>
-    written.filter(({ kind }) => kind === "response").map(({ id }) => id);
-  return { frame, written, log, say, ask, answers, end, served, attach: () => attach() };
-}
-
-/** Work the test lets finish. */
-function held() {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  return { wait: promise, finish: resolve };
-}
 
 describe("a chat's program", () => {
   test("says what it answers, and each server that attaches hears it again; the rest is unknown to it", async () => {
@@ -258,4 +190,20 @@ describe("a chat's program", () => {
     works = false;
     await chat.served;
   });
+});
+
+test("a method that answers before it is through is answered once, and what fails after is for the log", async () => {
+  const at = program(() => ({
+    prompt: async ({ text }, { answer }) => {
+      answer({ resultFollows: true });
+      if (text === "breaks") throw new Error("late");
+      return { resultFollows: false };
+    },
+  }));
+  await at.ask("1", "prompt", { text: "goes on" });
+  await at.ask("2", "prompt", { text: "breaks" });
+  expect(at.written.filter(({ kind }) => kind === "response")).toEqual(
+    ["1", "2"].map((id) => ({ kind: "response", id, ok: true, result: { resultFollows: true } })),
+  );
+  expect(at.log).toEqual(["chat host: failed after its answer: Error: late"]);
 });
