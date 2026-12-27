@@ -43,8 +43,8 @@ dpkg-deb -I "$package" prerm | grep -q 'systemctl --global disable omp-app.servi
 # commands as omp does. This run has no model and no key: a chat still starts (sign-in runs inside a chat), sends its
 # `hello`, prints how to set a model up in the app (packages/server/src/chat-program/no-model.ts), and ends when its
 # input does. No key includes AWS's: omp counts a machine that looks like an EC2 server as having an instance role
-# (pi-ai `hasAwsCredentialSource`, `isEc2Host`), and some of
-# GitHub's runners do (2026-11-16: it picked Bedrock's Claude with no key), so AWS's own switch turns that lookup off.
+# (pi-ai `hasAwsCredentialSource`, `isEc2Host`), and some of GitHub's runners do (2026-11-16: it picked Bedrock's Claude
+# with no key), so AWS's own switch turns that lookup off.
 chat_host="$work/root/usr/lib/omp-app/chat-host"
 [[ -x $chat_host ]] || { echo "FAIL: the package has no chat host at /usr/lib/omp-app/chat-host" >&2; exit 1; }
 version_line=$("$chat_host" --version 2>&1 | head -n 1)

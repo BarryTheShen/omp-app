@@ -5,7 +5,7 @@
  */
 import { appendFileSync, closeSync, openSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { CHAT_HOST_FEATURES, CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
-import { SessionEventStream } from "./server";
+import { appEvent, SessionEventStream } from "./server";
 
 export type Json = Record<string, unknown>;
 export interface Entry extends Json {
@@ -326,7 +326,7 @@ export class Omp {
     // What it said before is in the file by now; what it says now comes there a moment after.
     this.file.write();
     this.#filesSoon();
-    this.#events.forward(event as never);
+    this.#events.forward(appEvent(event));
   }
 
   #filesSoon(): void {

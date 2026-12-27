@@ -65,6 +65,8 @@ const load = async <Parts>(path: string): Promise<Parts> =>
 export const { SessionEventStream } = await load<{
   SessionEventStream: new (emit: (event: unknown) => void) => SessionEventStream;
 }>("chat-program/events");
+/** omp's own event as the chat's stream carries it. */
+export const { appEvent } = await load<{ appEvent(event: unknown): Json }>("chat-host/omp-events");
 export const { createA0Runtime } = await load<{ createA0Runtime(context: unknown): A0Runtime }>(
   "ports/A0",
 );

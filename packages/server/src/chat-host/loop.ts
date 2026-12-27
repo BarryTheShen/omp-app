@@ -1,13 +1,8 @@
 /**
- * The chat host's loop (SDK plan H5.1, H5.2a): reads the server's requests, answers each with exactly one response, and
- * writes the session's events, all in order through the stdout writer. It starts with `hello`.
- *
- * Ordering follows omp's own protocol loop (18.12.6 `modes/rpc/rpc-mode.ts:416-566`):
- * - a prompt runs in the background, so a later abort or state read is answered while it is still being admitted;
- * - prompts are admitted in the order they were read, and an abort invalidates every prompt read before it that has
- *   not started;
- * - `bash` and `python` run in the background too, so the reply can be stopped while a command runs;
- * - other requests are answered one at a time, in the order they were read.
+ * The chat host's loop (SDK plan H5.1, H5.2a): what omp does for each of the server's requests, and what of its session
+ * the server hears. Reading them, their order and their answers are the frame's (`chat-program/frame.ts`), whose order is
+ * omp's own (18.12.6 `modes/rpc/rpc-mode.ts:416-566`); `bash` and `python` are answered outside it, so the reply can be
+ * stopped while a command runs.
  *
  * A prompt is, in omp's order (`rpc-mode.ts:1764-1878`): an extension's `input` hook, then `/skill:<name>`, then a
  * built-in slash command (omp's own executor, shared with its ACP host), then `session.prompt`.
@@ -66,22 +61,13 @@ import { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-
 import { withAppNotice } from "@omp-app/contracts/app-notice";
 import {
   CHAT_HOST_FEATURES,
-  CHAT_HOST_METHODS,
-  CHAT_HOST_PROTOCOL_VERSION,
-  type ChatEvent,
   type ChatHostCommand,
-  type ChatHostErrorCode,
-  type ChatHostHello,
   type ChatHostMethod,
-  type ChatHostMethodMap,
   type ChatHostState,
   type ConfigUpdateEvent,
-  isChatHostMethod,
-  type PromptAnswer,
+  type EmptyParams,
   type PromptParams,
   type ProviderAccounts,
-  parseChatHostParams,
-  parseServerLine,
   type QueuedImages,
   type QueuedInputParams,
   type QueuedMessage,
@@ -90,16 +76,13 @@ import {
   type ShellRunResult,
   SIGN_IN_ADDRESS_PROMPT,
 } from "@omp-app/contracts/chat-host";
-import { InputGate } from "../chat-program/input";
+import { SessionEventStream } from "../chat-program/events";
+import { ChatFrame, type ChatLink, type ChatMethods } from "../chat-program/frame";
 import { HostMethodError } from "../chat-program/method-error";
 import { NO_MODEL_HINT } from "../chat-program/no-model";
-import type { LineWriter } from "../chat-program/output";
-import { HostRequests } from "../chat-program/requests";
-import { type HostAnswer, SendOnce, sendIdOf } from "../chat-program/send-once";
 import { withSecretPlaceholders } from "../omp-host/user-text";
 import { BtwController } from "./btw";
 import { extensionCompletions, stackProviders } from "./completions";
-import { SessionEventStream } from "./events";
 import { GoalController } from "./goal";
 import { pageMessages, selectEntries } from "./history";
 import { checkHostTools, HostTools, HostUriSchemes } from "./host-tools";
@@ -120,6 +103,7 @@ import {
   setRoleFallbacks,
 } from "./model-hub";
 import { readModelMenu } from "./model-menu";
+import { appEvent } from "./omp-events";
 import { PlanMode } from "./plan";
 import {
   ExtensionMessageTracker,
@@ -145,30 +129,13 @@ import { LastingName, nameUntitledChat } from "./title";
 import { HostUIContext } from "./ui-context";
 import { Waiting } from "./waiting";
 
-export interface ChatLoopOptions {
+export interface ChatLoopOptions extends ChatLink {
   readonly chat: ChatSession;
-  /** The server's lines, in order; the loop ends when they end. */
-  readonly lines: AsyncIterable<string>;
-  readonly writer: LineWriter;
   readonly ompVersion: string;
-  /** Diagnostics for the server's stderr tail. */
-  readonly log: (message: string) => void;
-  /** Ends the server's lines: an extension asked the chat to shut down. */
-  readonly stopInput: () => void;
   /** Takes the way to ask whether messages wait in the paused chat (`waiting.ts`): they are in this process only. */
   readonly askWaiting?: (waits: () => boolean) => void;
-  /**
-   * Tells the loop each time another server attaches to the running chat (D2, a host on a socket): the loop sends its
-   * hello again, then what is live. Returns the function that stops telling.
-   */
-  readonly onServerAttached?: (listener: () => void) => () => void;
 }
 
-/**
- * Methods answered as soon as they finish, outside the one-at-a-time order: a long run must not hold up an abort, a
- * sign-in that waits for the browser must not hold up the chat, and a host tool's progress must reach its call while
- * other work runs.
- */
 /** The text-mode features omp's builtins may need that this host runs (`buildAvailableSlashCommands`). */
 const HOST_COMMAND_FEATURES: Readonly<Record<SlashCommandHostFeature, boolean>> = {
   plan: true,
@@ -176,6 +143,11 @@ const HOST_COMMAND_FEATURES: Readonly<Record<SlashCommandHostFeature, boolean>> 
   loop: false,
 };
 
+/**
+ * Methods answered as soon as they finish, outside the one-at-a-time order: a long run must not hold up an abort, a
+ * sign-in that waits for the browser must not hold up the chat, and a host tool's progress must reach its call while
+ * other work runs.
+ */
 const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "bash",
   "python",
@@ -212,9 +184,6 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "summarise_when_quiet",
 ]);
 
-/** How often a host asked to hand its chat back checks that the turn it runs has finished. */
-const HAND_BACK_CHECK_MS = 500;
-
 /**
  * A provider's stored accounts as omp's `/logout` lists them (`slash-commands/helpers/logout.ts`: the store read again,
  * the one this session uses first), and where its sign-in comes from when no stored account gives it.
@@ -250,38 +219,11 @@ async function readProviderAccounts(
 
 /** Runs the chat until the server's lines end (or an extension shuts the chat down). */
 export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
-  const { chat, writer, log } = options;
+  const { chat, log } = options;
   const { session } = chat;
-  let seq = 0;
-  let shutdownRequested = false;
-
-  const writeMessage = (message: object): boolean => {
-    let text: string;
-    try {
-      text = JSON.stringify(message);
-    } catch (error) {
-      log(`chat host: a message could not be written: ${errorMessage(error)}`);
-      return false;
-    }
-    writer.write(text);
-    return true;
-  };
-  const emit = (event: ChatEvent): void => {
-    if (writeMessage({ kind: "event", seq: seq + 1, event })) seq++;
-    if (event.type === "prompt_result") sends.over(event.requestId);
-  };
-  const write = (id: string, answer: HostAnswer): void => {
-    writeMessage({ kind: "response", id, ...answer });
-  };
-  const sends = new SendOnce(write);
-  const respond = (id: string, result: unknown): void => {
-    write(id, { ok: true, result });
-    sends.answered(id, { ok: true, result });
-  };
-  const respondError = (id: string, code: ChatHostErrorCode, message: string): void => {
-    write(id, { ok: false, error: { code, message } });
-    sends.answered(id, { ok: false, error: { code, message } });
-  };
+  const frame = new ChatFrame(options);
+  /** Dialogs, host tool calls and host URI reads wait in `requests` for the server's answers. */
+  const { emit, requests } = frame;
 
   const events = new SessionEventStream(emit);
   // A decided goal continuation keeps the session unsettled, and its stretch ends with `session_settled` even if it is
@@ -334,16 +276,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   // session's BTW history, where omp's terminal reads them too; its answers and records go out as chat events, and a
   // history that cannot be saved as omp's `notice`.
   const btw = new BtwController(session, emit, log);
-  /** Prompts being admitted and answers outside the command order: drained before the chat ends. */
-  const background = new Set<Promise<unknown>>();
-  const track = (task: Promise<unknown>): void => {
-    background.add(task);
-    void task.finally(() => background.delete(task));
-  };
   const tracker = new ExtensionMessageTracker();
-  const gate = new InputGate();
-  /** Dialogs, host tool calls and host URI reads wait here for the server's answers. */
-  const requests = new HostRequests(writeMessage);
   // The app's own tools ask the server through the same line.
   chat.sharedTodos.attach(requests);
   chat.workThreads.attach(requests);
@@ -404,141 +337,6 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     await emitAvailableCommands();
   };
 
-  /** The hello, as the session is now: a later server must learn the chat's current id and file. */
-  const helloNow = (): ChatHostHello => ({
-    kind: "hello",
-    protocol: CHAT_HOST_PROTOCOL_VERSION,
-    ompVersion: options.ompVersion,
-    methods: [...CHAT_HOST_METHODS],
-    features: [...CHAT_HOST_FEATURES],
-    session: {
-      id: session.sessionId,
-      file: session.sessionFile ?? null,
-      cwd: session.sessionManager.getCwd(),
-    },
-    pid: process.pid,
-  });
-  writeMessage(helloNow());
-  if (chat.hint !== undefined) ui.notify(chat.hint, "warning");
-  // A server that attaches later learns the chat from a new hello. What is live it asks for when its chat is opened
-  // (`replay_live`): until then it reads nothing, so what is sent before would reach nobody.
-  const stopAttached =
-    options.onServerAttached?.(() => writeMessage(helloNow())) ?? (() => undefined);
-
-  // omp's persistence surface (`registerRpcPersistenceSurface`): a store failure and a session move, mirrored on
-  // stderr. Kept through the session's dispose, when a failure latched in its close still needs reporting.
-  session.sessionManager.onPersistenceError((error) => {
-    const message = formatPersistenceFailure(error.message);
-    emit({ type: "notice", level: "error", message, source: "session-persistence" });
-    log(message);
-  });
-  session.sessionManager.onPersistenceNotice((notice) => {
-    const message = formatPersistenceNotice(notice);
-    emit({ type: "notice", level: "warning", message, source: "session-persistence" });
-    log(message);
-  });
-
-  chat.setToolUIContext(ui, true);
-  await initializeExtensions(session, {
-    mode: "rpc",
-    reportSendError: (action, error) =>
-      emit({
-        type: "notice",
-        level: "error",
-        message: `${action}: ${error.message}`,
-        source: "extension",
-      }),
-    // As omp's RPC reports it, so the app names the extension that failed.
-    reportRuntimeError: (error) =>
-      emit({
-        type: "extension_error",
-        extensionPath: error.extensionPath,
-        event: error.event,
-        error: error.error,
-      }),
-    onShutdown: () => {
-      shutdownRequested = true;
-      options.stopInput();
-    },
-    trackAgentInvokingMessage: (task) => tracker.track(task),
-    wrapSessionChange: async (change, { detachesRun }) => {
-      // A running side question is cancelled and saved before the session goes, as omp's RPC mode does.
-      await btw.close();
-      // An extension's session change gets the same goal hold and reattach as the host's.
-      await goal.beginSessionChange();
-      // Unknown until the change returns: one that throws counts as detached, as in omp.
-      let cancelled: boolean | undefined;
-      try {
-        const result = await change();
-        cancelled = result.cancelled;
-        return result;
-      } finally {
-        await goal.endSessionChange({ detachedRun: detachesRun && cancelled !== true });
-        if (cancelled === false) {
-          if (detachesRun) results.abortOpen();
-          // A detached run sends no terminal `agent_end` to settle on.
-          void settle.check();
-        }
-      }
-    },
-    uiContext: ui,
-  });
-  // Extensions' widgets belong to one conversation (omp 19.4.10): `/new` and a switch take them off, as on omp's
-  // terminal, and the incoming conversation's `session_switch` hooks set their own.
-  session.onBeforeSessionSwitchHooks(() => ui.stageSessionSwitchTeardown());
-  session.subscribe((event) => {
-    // omp's queue report names its messages by text only: the pictures they carry go with it (`QueuedImages`).
-    if (event.type === "queue_update") {
-      const images = queuedImages(session);
-      events.forward(
-        waiting.with(images === undefined ? event : Object.assign({}, event, { images })),
-      );
-    } else events.forward(event);
-    waiting.observe(event);
-    // Before the prompt results and the settle report, so a continuation decided at this `agent_end` counts as pending.
-    goal.observe(event);
-    results.observe(event);
-    settle.observe(event);
-    plan.observe(event);
-    // omp writes a new chat's file only once its first reply ends: the person's message makes it a chat, so it goes to
-    // disk now and the chat, with that message, survives a restart in the middle of the reply. A failed write is
-    // omp's to report (its persistence notices), as for any other entry.
-    if (event.type === "message_end" && event.message.role === "user")
-      void session.sessionManager.ensureOnDisk().catch(() => undefined);
-  });
-  // A pause, whoever engaged it, reaches every viewer. The gate is the process's, and this process serves one chat.
-  const stopPauseEvents = agentPauseGate.onChange(() => {
-    emit({ type: "pause_changed", pausedAt: agentPauseGate.pausedAt ?? null });
-    if (!agentPauseGate.paused && waiting.size > 0) track(gate.enqueue(() => waiting.goOn()));
-  });
-  // Every name omp gives the chat (from its first message, a replan's refresh, an old chat named below, a /rename)
-  // reaches the chat list as it is given (#2798): the list read it from the chat's file only when something else changed.
-  const stopTitleEvents = session.sessionManager.onSessionNameChanged(() =>
-    emit({
-      type: "session_info_update",
-      sessionId: session.sessionId,
-      title: session.sessionName ?? null,
-    }),
-  );
-  // A goal journaled in the session comes back (paused if it was active, as omp's terminal does at start).
-  await goal.reconcile();
-  await goal.settled();
-  // Plan mode as in omp's terminal: the session reconciles it after a new chat, a switch and a branch; at start a chat
-  // left in plan mode comes back in it, and omp's "Start in Plan Mode" opens a fresh chat in it.
-  session.setSessionSwitchReconciler(() => plan.reconcile());
-  await plan.reconcile();
-  await plan.applyStartupDefault();
-  session.subscribeCommandMetadataChanged(() => {
-    void emitAvailableCommands().catch((error: unknown) =>
-      log(`chat host: the command list could not be read: ${errorMessage(error)}`),
-    );
-  });
-  await emitAvailableCommands();
-  // An old chat, from before omp named the app's chats, gets a title from its conversation (#2798).
-  void nameUntitledChat(session).catch((error: unknown) =>
-    log(`chat host: the chat could not be named: ${errorMessage(error)}`),
-  );
-
   /**
    * A session change (`new_session`, `branch`, `fork`), in omp's order (`rpc-mode.ts:1994-2032`). Once made, input read
    * before it does not reach the new session, and a new chat ends the open prompts (a branch or fork keeps a live run,
@@ -567,7 +365,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       await goal.settled();
     }
     if (!result.cancelled) {
-      gate.commitSessionChange(sequence);
+      frame.sessionChanged(sequence);
       if (options.endsOpenPrompts) results.abortOpen();
       // The old session's subagents are not this one's (omp clears its registry the same way).
       subagents.clear();
@@ -596,12 +394,40 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     if (signingIn === ended) signingIn = null;
   };
 
-  const handlers: {
-    readonly [M in Exclude<ChatHostMethod, "prompt" | "steer" | "follow_up">]: (
-      params: ChatHostMethodMap[M]["params"],
-      sequence: number,
-    ) => Promise<ChatHostMethodMap[M]["result"]>;
-  } = {
+  const handlers: Required<ChatMethods> = {
+    prompt: async (params, { id, sequence }) => {
+      const ticket = results.begin(id);
+      const isCurrent = stillCurrent(sequence);
+      let outcome: PromptOutcome;
+      try {
+        outcome = await frame.inOrder(() => admitPrompt(params, ticket, isCurrent));
+      } catch (error) {
+        results.discard(ticket);
+        throw error;
+      }
+      switch (outcome.kind) {
+        case "local":
+          results.discard(ticket);
+          return { resultFollows: false };
+        case "cancelled":
+          // Reported as aborted: nothing ran for it.
+          results.settle(ticket);
+          return { resultFollows: true };
+        case "admitted":
+          // A new chat has no file before its first message is shown. omp prepares that turn first, for seconds at times, or
+          // the message waits in a paused chat: with no file, the chat and the message were gone if the computer went down.
+          await session.sessionManager.ensureOnDisk().catch(() => undefined);
+          return { resultFollows: true };
+        case "failed":
+          results.discard(ticket);
+          // omp refuses a prompt that came while a turn runs and named no delivery; the app tells it apart.
+          throw outcome.error instanceof AgentBusyError
+            ? new HostMethodError("agent_busy", outcome.error.message)
+            : outcome.error;
+      }
+    },
+    steer: (params, { sequence }) => queueMessage("steer", params, sequence),
+    follow_up: (params, { sequence }) => queueMessage("follow_up", params, sequence),
     abort: async () => {
       await interrupt();
       return {};
@@ -790,7 +616,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       return { ...page, messages: page.messages.map((message) => known(message)) };
     },
     get_branch_messages: async () => ({ messages: session.getUserMessagesForBranching() }),
-    new_session: async ({ parentSession }, sequence) => {
+    new_session: async ({ parentSession }, { sequence }) => {
       const result = await changeSession(
         sequence,
         async () => ({
@@ -802,7 +628,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       if (!result.cancelled) await plan.applyStartupDefault();
       return result;
     },
-    branch: async ({ entryId }, sequence) =>
+    branch: async ({ entryId }, { sequence }) =>
       changeSession(
         sequence,
         async () => {
@@ -811,7 +637,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         },
         { endsOpenPrompts: false },
       ),
-    fork: async ({ entryId }, sequence) => {
+    fork: async ({ entryId }, { sequence }) => {
       refuseWhileBusy("fork the session");
       return changeSession(
         sequence,
@@ -1023,18 +849,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       return { level: subagents.level };
     },
     get_subagents: async () => ({ subagents: subagents.list() }),
-    hand_back: async () => {
-      // The answer goes first. A turn that runs is finished first, as when the host hands back on its own
-      // (`handback.ts`); then the link closes and the chat ends as when the server's input ends.
-      setImmediate(() => {
-        void (async () => {
-          while (!isSessionSettled(session)) await Bun.sleep(HAND_BACK_CHECK_MS);
-          await writer.flush().catch(() => undefined);
-          options.stopInput();
-        })();
-      });
-      return { handedBack: true as const };
-    },
+    hand_back: async () => frame.handBack(() => isSessionSettled(session)),
     replay_live: async () => {
       // Busy as the server before saw it: from a turn's start until the session settles, so also between turns while
       // background work that will wake it runs (async subagents, jobs). Its `session_settled` still comes when that ends.
@@ -1118,7 +933,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   /** Whether input read as `sequence` still counts: no abort or session change since, and the chat is not closing. */
   const stillCurrent = (sequence: number): (() => boolean) => {
     const sessionId = session.sessionId;
-    return () => gate.isCurrent(sequence) && !shutdownRequested && session.sessionId === sessionId;
+    return () => frame.isCurrent(sequence) && session.sessionId === sessionId;
   };
 
   /**
@@ -1160,68 +975,27 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   };
 
   /**
-   * `steer` and `follow_up`, as omp's (`rpc-mode.ts:1768-1792`): in order with prompts through the input gate, past the
-   * extensions' input hooks, then into omp's queue. The answer is `{}` whatever became of the message, and no prompt
-   * result follows.
+   * `steer` and `follow_up`, as omp's (`rpc-mode.ts:1768-1792`): in order with prompts, past the extensions' input hooks,
+   * then into omp's queue. The answer is `{}` whatever became of the message, and no prompt result follows.
    */
-  const runQueuedInput = async (
-    id: string,
+  const queueMessage = (
     queue: "steer" | "follow_up",
     params: QueuedInputParams,
     sequence: number,
-  ): Promise<void> => {
+  ): Promise<EmptyParams> => {
     const isCurrent = stillCurrent(sequence);
-    await answer(id, () =>
-      gate.enqueue(async () => {
-        const message = await readMessage(params, isCurrent);
-        if (message.kind !== "message") return {};
-        // A `/pause` sent while omp works (a steer or a follow-up) pauses, as when it starts a prompt.
-        if (PAUSE_TEXT.test(message.text.trim()) && (message.images?.length ?? 0) === 0) {
-          agentPauseGate.pause();
-          return {};
-        }
-        if (queue === "steer") await session.steer(message.text, message.images);
-        else await session.followUp(message.text, message.images);
+    return frame.inOrder(async () => {
+      const message = await readMessage(params, isCurrent);
+      if (message.kind !== "message") return {};
+      // A `/pause` sent while omp works (a steer or a follow-up) pauses, as when it starts a prompt.
+      if (PAUSE_TEXT.test(message.text.trim()) && (message.images?.length ?? 0) === 0) {
+        agentPauseGate.pause();
         return {};
-      }),
-    );
-  };
-
-  const runPrompt = async (id: string, params: PromptParams, sequence: number): Promise<void> => {
-    const ticket = results.begin(id);
-    const isCurrent = stillCurrent(sequence);
-    try {
-      const outcome = await gate.enqueue(() => admitPrompt(params, ticket, isCurrent));
-      switch (outcome.kind) {
-        case "local":
-          results.discard(ticket);
-          respond(id, { resultFollows: false } satisfies PromptAnswer);
-          return;
-        case "cancelled":
-          // Reported as aborted: nothing ran for it.
-          results.settle(ticket);
-          respond(id, { resultFollows: true } satisfies PromptAnswer);
-          return;
-        case "admitted":
-          // A new chat has no file before its first message is shown. omp prepares that turn first, for seconds at times, or
-          // the message waits in a paused chat: with no file, the chat and the message were gone if the computer went down.
-          await session.sessionManager.ensureOnDisk().catch(() => undefined);
-          respond(id, { resultFollows: true } satisfies PromptAnswer);
-          return;
-        case "failed":
-          results.discard(ticket);
-          // omp refuses a prompt that came while a turn runs and named no delivery; the app tells it apart.
-          respondError(
-            id,
-            outcome.error instanceof AgentBusyError ? "agent_busy" : "failed",
-            outcome.error.message,
-          );
-          return;
       }
-    } catch (error) {
-      results.discard(ticket);
-      respondError(id, "failed", errorMessage(error));
-    }
+      if (queue === "steer") await session.steer(message.text, message.images);
+      else await session.followUp(message.text, message.images);
+      return {};
+    });
   };
 
   /**
@@ -1428,102 +1202,154 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     );
   };
 
-  const answer = async (id: string, run: () => Promise<unknown>): Promise<void> => {
-    try {
-      respond(id, await run());
-    } catch (error) {
-      respondError(
-        id,
-        error instanceof HostMethodError ? error.code : "failed",
-        errorMessage(error),
-      );
-    }
-  };
+  frame.introduce(handlers, () => ({
+    ompVersion: options.ompVersion,
+    features: [...CHAT_HOST_FEATURES],
+    session: {
+      id: session.sessionId,
+      file: session.sessionFile ?? null,
+      cwd: session.sessionManager.getCwd(),
+    },
+  }));
+  if (chat.hint !== undefined) ui.notify(chat.hint, "warning");
 
-  let serial: Promise<void> = Promise.resolve();
-  for await (const line of options.lines) {
-    if (shutdownRequested) break;
-    if (line.trim() === "") continue;
-    const parsed = parseServerLine(line);
-    if (!parsed.ok) {
-      log(`chat host: skipped a line from the server: ${parsed.error.message}`);
-      continue;
-    }
-    if (parsed.value.kind === "response") {
-      if (!requests.settle(parsed.value)) {
-        log(`chat host: an answer to no waiting dialog: ${parsed.value.id}`);
+  // omp's persistence surface (`registerRpcPersistenceSurface`): a store failure and a session move, mirrored on
+  // stderr. Kept through the session's dispose, when a failure latched in its close still needs reporting.
+  session.sessionManager.onPersistenceError((error) => {
+    const message = formatPersistenceFailure(error.message);
+    emit({ type: "notice", level: "error", message, source: "session-persistence" });
+    log(message);
+  });
+  session.sessionManager.onPersistenceNotice((notice) => {
+    const message = formatPersistenceNotice(notice);
+    emit({ type: "notice", level: "warning", message, source: "session-persistence" });
+    log(message);
+  });
+
+  chat.setToolUIContext(ui, true);
+  await initializeExtensions(session, {
+    mode: "rpc",
+    reportSendError: (action, error) =>
+      emit({
+        type: "notice",
+        level: "error",
+        message: `${action}: ${error.message}`,
+        source: "extension",
+      }),
+    // As omp's RPC reports it, so the app names the extension that failed.
+    reportRuntimeError: (error) =>
+      emit({
+        type: "extension_error",
+        extensionPath: error.extensionPath,
+        event: error.event,
+        error: error.error,
+      }),
+    onShutdown: () => frame.stop(),
+    trackAgentInvokingMessage: (task) => tracker.track(task),
+    wrapSessionChange: async (change, { detachesRun }) => {
+      // A running side question is cancelled and saved before the session goes, as omp's RPC mode does.
+      await btw.close();
+      // An extension's session change gets the same goal hold and reattach as the host's.
+      await goal.beginSessionChange();
+      // Unknown until the change returns: one that throws counts as detached, as in omp.
+      let cancelled: boolean | undefined;
+      try {
+        const result = await change();
+        cancelled = result.cancelled;
+        return result;
+      } finally {
+        await goal.endSessionChange({ detachedRun: detachesRun && cancelled !== true });
+        if (cancelled === false) {
+          if (detachesRun) results.abortOpen();
+          // A detached run sends no terminal `agent_end` to settle on.
+          void settle.check();
+        }
       }
-      continue;
-    }
-    const { id, method } = parsed.value;
-    if (!isChatHostMethod(method)) {
-      respondError(id, "unknown_method", `Unknown method: ${method}`);
-      continue;
-    }
-    const sendId = sendIdOf(parsed.value.params);
-    // Numbered as read: an abort invalidates the prompts read before it, and so does a session change once made. A Stop
-    // asked again ended what there was at its first time: what was sent since stays.
-    const stops = method === "abort" || method === "abort_and_restore_queue";
-    const sequence = gate.accept(stops && !sends.isRepeat(sendId) ? "abort" : "input");
-    if (method === "prompt") {
-      const params = parseChatHostParams("prompt", parsed.value.params);
-      if (!params.ok) {
-        respondError(id, "invalid_params", params.error.message);
-        continue;
-      }
-      track(sends.take(id, params.value.sendId, () => runPrompt(id, params.value, sequence)));
-      continue;
-    }
-    if (method === "steer" || method === "follow_up") {
-      const params = parseChatHostParams(method, parsed.value.params);
-      if (!params.ok) {
-        respondError(id, "invalid_params", params.error.message);
-        continue;
-      }
-      track(
-        sends.take(id, params.value.sendId, () =>
-          runQueuedInput(id, method, params.value, sequence),
-        ),
+    },
+    uiContext: ui,
+  });
+  // Extensions' widgets belong to one conversation (omp 19.4.10): `/new` and a switch take them off, as on omp's
+  // terminal, and the incoming conversation's `session_switch` hooks set their own.
+  session.onBeforeSessionSwitchHooks(() => ui.stageSessionSwitchTeardown());
+  session.subscribe((event) => {
+    // omp's queue report names its messages by text only: the pictures they carry go with it (`QueuedImages`).
+    if (event.type === "queue_update") {
+      const images = queuedImages(session);
+      events.forward(
+        known(waiting.with(images === undefined ? event : Object.assign({}, event, { images }))),
       );
-      continue;
-    }
-    const params = parseChatHostParams(method, parsed.value.params);
-    if (!params.ok) {
-      respondError(id, "invalid_params", params.error.message);
-      continue;
-    }
-    // The handler table is typed per method; the request's method and its checked params belong together.
-    const handler = handlers[method] as (params: unknown, sequence: number) => Promise<unknown>;
-    if (BACKGROUND_METHODS.has(method)) {
-      track(answer(id, () => handler(params.value, sequence)));
-      continue;
-    }
-    const run = () => answer(id, () => handler(params.value, sequence));
-    const once = method === "abort_and_restore_queue" || method === "remove_queued_message";
-    serial = serial.then(() => (once ? sends.take(id, sendId, run) : run()));
-  }
-  // omp's order when its client goes (`rpc-mode.ts:2727-2745`). Nobody is left to answer: waiting dialogs and tool
-  // calls fail instead of holding omp, and the app's schemes leave omp's process-wide router. Then accepted work drains,
-  // built-in work that outlives its prompt stops, and the answers outside the command order drain; the session itself
-  // is disposed by the entry.
-  stopAttached();
-  stopPauseEvents();
-  stopTitleEvents();
-  requests.closeAll("The app closed the chat");
-  hostUris.clear();
-  // The live call (microphone, socket) ends before the session it hands work to, as in omp.
-  await live.stop();
-  // A running side question ends as cancelled and every answer is saved before the session goes.
-  await btw
-    .close()
-    .catch((error: unknown) =>
-      log(`chat host: a side question was not saved: ${errorMessage(error)}`),
+    } else events.forward(appEvent(event));
+    waiting.observe(event);
+    // Before the prompt results and the settle report, so a continuation decided at this `agent_end` counts as pending.
+    goal.observe(event);
+    results.observe(event);
+    settle.observe(event);
+    plan.observe(event);
+    // omp writes a new chat's file only once its first reply ends: the person's message makes it a chat, so it goes to
+    // disk now and the chat, with that message, survives a restart in the middle of the reply. A failed write is
+    // omp's to report (its persistence notices), as for any other entry.
+    if (event.type === "message_end" && event.message.role === "user")
+      void session.sessionManager.ensureOnDisk().catch(() => undefined);
+  });
+  // A pause, whoever engaged it, reaches every viewer. The gate is the process's, and this process serves one chat.
+  const stopPauseEvents = agentPauseGate.onChange(() => {
+    emit({ type: "pause_changed", pausedAt: agentPauseGate.pausedAt ?? null });
+    if (agentPauseGate.paused || waiting.size === 0) return;
+    frame
+      .inOrder(() => waiting.goOn())
+      .catch((error: unknown) => log(`chat host: what waited could not go on: ${String(error)}`));
+  });
+  // Every name omp gives the chat (from its first message, a replan's refresh, an old chat named below, a /rename)
+  // reaches the chat list as it is given (#2798): the list read it from the chat's file only when something else changed.
+  const stopTitleEvents = session.sessionManager.onSessionNameChanged(() =>
+    emit({
+      type: "session_info_update",
+      sessionId: session.sessionId,
+      title: session.sessionName ?? null,
+    }),
+  );
+  // A goal journaled in the session comes back (paused if it was active, as omp's terminal does at start).
+  await goal.reconcile();
+  await goal.settled();
+  // Plan mode as in omp's terminal: the session reconciles it after a new chat, a switch and a branch; at start a chat
+  // left in plan mode comes back in it, and omp's "Start in Plan Mode" opens a fresh chat in it.
+  session.setSessionSwitchReconciler(() => plan.reconcile());
+  await plan.reconcile();
+  await plan.applyStartupDefault();
+  session.subscribeCommandMetadataChanged(() => {
+    void emitAvailableCommands().catch((error: unknown) =>
+      log(`chat host: the command list could not be read: ${errorMessage(error)}`),
     );
-  await serial;
-  abortBuiltinCommands();
-  leftNotices.end();
-  quietSummary.end();
-  while (background.size > 0) await Promise.allSettled([...background]);
+  });
+  await emitAvailableCommands();
+  // An old chat, from before omp named the app's chats, gets a title from its conversation (#2798).
+  void nameUntitledChat(session).catch((error: unknown) =>
+    log(`chat host: the chat could not be named: ${errorMessage(error)}`),
+  );
+
+  await frame.serve({
+    outsideTheOrder: BACKGROUND_METHODS,
+    // omp's order when its client goes (`rpc-mode.ts:2727-2745`): the app's schemes leave omp's process-wide router, then
+    // accepted work drains, built-in work that outlives its prompt stops, and the answers outside the command order
+    // drain; the session itself is disposed by the entry.
+    close: async (answered) => {
+      stopPauseEvents();
+      stopTitleEvents();
+      hostUris.clear();
+      // The live call (microphone, socket) ends before the session it hands work to, as in omp.
+      await live.stop();
+      // A running side question ends as cancelled and every answer is saved before the session goes.
+      await btw
+        .close()
+        .catch((error: unknown) =>
+          log(`chat host: a side question was not saved: ${errorMessage(error)}`),
+        );
+      await answered;
+      abortBuiltinCommands();
+      leftNotices.end();
+      quietSummary.end();
+    },
+  });
   subagents.dispose();
 }
 

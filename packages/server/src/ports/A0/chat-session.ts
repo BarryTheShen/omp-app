@@ -823,7 +823,7 @@ const deltaForms = new WeakMap<object, ChatSessionEvent>();
 
 /**
  * A `message_update` in the whole form (the message so far, and omp's `partial` beside the increment) cut to the delta
- * form, as the chat host itself sends it when every viewer asked for deltas (`chat-host/events.ts`); undefined for any
+ * form, as the chat host itself sends it when every viewer asked for deltas (`chat-program/events.ts`); undefined for any
  * other payload.
  */
 function deltaForm(payload: ChatSessionEvent): ChatSessionEvent | undefined {

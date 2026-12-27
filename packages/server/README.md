@@ -16,7 +16,7 @@ The package is private and has no build step: scripts and sources run on Bun. Ho
 | `src/dispatcher.ts`, `src/replay.ts` | Turns frames into port calls and streams; numbers events and keeps what a reconnecting page missed |
 | `src/registry/ports.ts` | The port registry |
 | `src/chat-host/` | The chat host program on omp's SDK (`main.ts` is its entry; `loop.ts` answers the server's requests) |
-| `src/chat-program/` | What a chat's program is built on, without omp: its link to the server (`socket.ts`, `input.ts`, `output.ts`), what it asks the server (`requests.ts`), taking a message once, handing the chat back, and the server's end of the link (`client.ts`) |
+| `src/chat-program/` | What a chat's program is built on, without omp: the frame that answers the server (`frame.ts`), the chat's events (`events.ts`), its link to the server (`socket.ts`, `input.ts`, `output.ts`), what it asks the server (`requests.ts`), handing the chat back, and the server's end of the link (`client.ts`) |
 | `src/process/` | Starting chat hosts, one per chat (`registry.ts`), and hosts that outlive the server (`detached-process.ts`) |
 | `src/ports/A0/` | The handlers of the server's live ports: chats, running chats, devices, shares, the app's browser, app info |
 | `src/modules/A1/` | The stores and gateways behind the `A1` ports: session files, config, drafts, checkpoints, rules, and more |
