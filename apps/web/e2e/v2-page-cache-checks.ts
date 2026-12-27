@@ -85,37 +85,34 @@ export function definePageCacheChecks(engine: "chromium" | "webkit"): void {
           await expect.poll(() => keptWhole(page), { timeout: 40_000 }).toBe(true);
 
           // Kept and current: a load comes from the worker, its page and its script, and stays (no reload of its own).
-          await page.evaluate(
-            async ([pages, files]) => {
-              const cache = await caches.open(pages);
-              const key = new URL("/", location.origin).href;
-              const kept = await cache.match(key);
-              if (kept === undefined) throw new Error("no kept page");
-              const type = { "content-type": "text/html;charset=utf-8" };
-              const html = await kept.text();
-              await cache.put(
-                key,
-                new Response(html.replace("<head>", "<head><!-- KEPT HERE -->"), { headers: type }),
-              );
-              const name = /\/assets\/index-[\w-]+\.js/.exec(html)?.[0];
-              if (name === undefined) throw new Error("the page names no script");
-              const scripts = await caches.open(files);
-              const url = new URL(name, location.origin).href;
-              const script = await scripts.match(url);
-              if (script === undefined) throw new Error("its script is not kept");
-              const words = await script.text();
-              await scripts.put(
-                url,
-                new Response(`${words}\nwindow.keptHere = true;`, { headers: script.headers }),
-              );
-            },
-            [PAGES, FILES] as const,
-          );
+          await page.evaluate(async (pages) => {
+            const cache = await caches.open(pages);
+            const key = new URL("/", location.origin).href;
+            const kept = await cache.match(key);
+            if (kept === undefined) throw new Error("no kept page");
+            const type = { "content-type": "text/html;charset=utf-8" };
+            const html = await kept.text();
+            await cache.put(
+              key,
+              new Response(html.replace("<head>", "<head><!-- KEPT HERE -->"), { headers: type }),
+            );
+          }, PAGES);
           const loads = countLoads(page);
           await page.reload();
           await expect(ready).toBeVisible({ timeout: 120_000 });
           expect(await page.content()).toContain("KEPT HERE");
-          expect(await page.evaluate(() => (window as { keptHere?: boolean }).keptHere)).toBe(true);
+          // The page asked the worker for each of its files, and none of them came over the network. (Marking the kept
+          // script told nothing here: WebKit may still hold it in its memory from a moment before.)
+          const asked = await page.evaluate(() =>
+            (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
+              .filter(({ name }) => /\/assets\/[\w.-]+\.(?:js|css)$/.test(name))
+              .map(({ name, workerStart, transferSize }) => ({
+                name: new URL(name).pathname,
+                fromHere: workerStart > 0 || transferSize === 0,
+              })),
+          );
+          expect(asked.length).toBeGreaterThan(5);
+          expect(asked.filter(({ fromHere }) => !fromHere)).toEqual([]);
           await page.waitForTimeout(3_000);
           expect(loads()).toBe(1);
 

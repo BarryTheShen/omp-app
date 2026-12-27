@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -815,9 +816,11 @@ describe("an agent at work", () => {
     expect(git(project, "show", `agents/scout/${name}:a.txt`)).toBe("two");
 
     clock.now += 11 * MINUTE;
+    // (A look at the job may be going on still: this one is then made after it.)
     await agents.jobs.tick();
+    await until(() => left.length > 0);
     expect(left).toEqual([chat]);
-    expect(await Bun.file(join(copy, "a.txt")).exists()).toBe(false);
+    await until(() => !existsSync(join(copy, "a.txt")));
     await threads.post(thread, { type: "state", state: "open" }, { kind: "person" });
     await until(() => told.length > 0);
     expect(told[0]?.[1]).toContain(`It was made anew at \`${copy}\``);
