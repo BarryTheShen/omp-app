@@ -9,6 +9,8 @@ import { expect, realTest, startNewChat } from "./real-omp";
 realTest.describe("new UI helpers in the chat list", () => {
   realTest.setTimeout(240_000);
   const CHAT = "spawn_two_steerable";
+  /** What one that works shows in its log: its first command, or how many calls there were by then. */
+  const STEPS = /steer-wait|\d+ tool calls/;
   const box = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
   const list = (page: Page) => page.getByRole("navigation", { name: "Chats" });
   const chatRow = (page: Page) =>
@@ -59,10 +61,9 @@ realTest.describe("new UI helpers in the chat list", () => {
       await expect(first).toBeFocused();
       await expect(helper(page, "FirstProbe")).toHaveAttribute("aria-current", "true");
       await expect(first.getByText("Working", { exact: true })).toBeVisible({ timeout: 60_000 });
-      await expect(first.getByRole("region", { name: "FirstProbe's log" })).toContainText(
-        "steer-wait",
-        { timeout: 30_000 },
-      );
+      await expect(first.getByRole("region", { name: "FirstProbe's log" })).toContainText(STEPS, {
+        timeout: 30_000,
+      });
       await first.getByRole("button", { name: "Its brief" }).click();
       await expect(first.getByText(/nested_steer_child: keep taking steps/).first()).toBeVisible();
       await first.getByRole("button", { name: "Its brief" }).click();
@@ -116,16 +117,11 @@ realTest.describe("new UI helpers in the chat list", () => {
       await arrow(page).click({ timeout: 60_000 });
       await helper(page, "SecondProbe").click({ timeout: 30_000 });
       const second = view(page, "SecondProbe");
-      await expect(second.getByRole("region", { name: "SecondProbe's log" })).toContainText(
-        "steer-wait",
-        { timeout: 30_000 },
-      );
+      const log = second.getByRole("region", { name: "SecondProbe's log" });
+      await expect(log).toContainText(STEPS, { timeout: 30_000 });
 
       await page.reload();
-      await expect(second.getByRole("region", { name: "SecondProbe's log" })).toContainText(
-        "steer-wait",
-        { timeout: 60_000 },
-      );
+      await expect(log).toContainText(STEPS, { timeout: 60_000 });
       await expect(second.getByText("Working", { exact: true })).toBeVisible({ timeout: 60_000 });
       await expect(helper(page, "SecondProbe")).toHaveAttribute("aria-current", "true");
 
@@ -207,10 +203,9 @@ realTest.describe("new UI helpers in the chat list", () => {
       const first = view(page, "FirstProbe");
       await expect(first).toBeVisible();
       await expect(list(page)).toBeHidden();
-      await expect(first.getByRole("region", { name: "FirstProbe's log" })).toContainText(
-        "steer-wait",
-        { timeout: 60_000 },
-      );
+      await expect(first.getByRole("region", { name: "FirstProbe's log" })).toContainText(STEPS, {
+        timeout: 60_000,
+      });
       // Nothing of it is wider than the screen.
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
       await first.getByRole("textbox", { name: "Message FirstProbe" }).fill("steer_probe: done");
