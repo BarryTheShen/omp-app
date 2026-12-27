@@ -18,6 +18,23 @@ export async function startFilm(page: Page): Promise<void> {
     const start = performance.now();
     const film = { changes: [] as unknown[], stop: false };
     (window as unknown as { film: typeof film }).film = film;
+    // Every write to the position, with where it ended up: a write the page cut short lands elsewhere.
+    const wrote = (asked: number, write: () => void): void => {
+      const from = root.scrollTop;
+      const room = root.scrollHeight - root.clientHeight;
+      write();
+      const to = root.scrollTop;
+      film.changes.push({
+        at: Math.round(performance.now() - start),
+        by: 0,
+        why: [
+          `write ${Math.round(from)}→${Math.round(to)} asked ${Math.round(asked)} most ${room}`,
+        ],
+      });
+    };
+    const scrollTo = root.scrollTo.bind(root);
+    root.scrollTo = ((options: ScrollToOptions) =>
+      wrote(options.top ?? 0, () => scrollTo(options))) as typeof root.scrollTo;
     const known = new WeakMap<Element, number>();
     let made = 0;
     type Place = {
@@ -28,6 +45,7 @@ export async function startFilm(page: Page): Promise<void> {
       words: string;
     };
     let before = new Map<string, Place>();
+    let tall = 0;
     const look = (): void => {
       const edge = root.getBoundingClientRect();
       const now = new Map<string, Place>();
@@ -48,6 +66,9 @@ export async function startFilm(page: Page): Promise<void> {
         });
       }
       const why: string[] = [];
+      if (tall !== 0 && tall !== edge.height)
+        why.push(`view ${Math.round(tall)}→${Math.round(edge.height)}`);
+      tall = edge.height;
       let by = 0;
       let highest = Number.POSITIVE_INFINITY;
       for (const [key, row] of now) {
@@ -113,7 +134,15 @@ export function defineStillChecks(engine: string): void {
         });
         await page.waitForTimeout(1_500);
         await startFilm(page);
-        await box.fill("like_real_work");
+        await box.click();
+        for (const line of [
+          "Compare the two files",
+          "and run the checks again,",
+          "like_real_work",
+        ]) {
+          await page.keyboard.type(line);
+          if (line !== "like_real_work") await page.keyboard.press("Shift+Enter");
+        }
         await box.press("Enter");
         await expect(transcript.getByText("Both files are the same now.")).toBeVisible({
           timeout: 90_000,

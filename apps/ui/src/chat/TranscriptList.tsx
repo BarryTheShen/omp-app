@@ -14,6 +14,7 @@ import {
   type ReactNode,
   type RefObject,
   use,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -37,6 +38,7 @@ import {
 } from "../vendor/collab-web/components/transcript/Transcript";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
+import { EndRoom } from "./endRoom";
 import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import { MessageActions, userText } from "./MessageActions";
@@ -282,6 +284,81 @@ function useStayAtEndWhenShorter(
     observer.observe(element);
     return () => observer.disconnect();
   }, [scrollRef, instance]);
+}
+
+/** The list's own count of its whole length, which its following, its writes and the page's scroll range go by. */
+interface LengthInternals {
+  _getLayoutTotalSize?: () => number;
+}
+
+/**
+ * Keeps what a chat's end loses as room for the next rows (`EndRoom`): the list counts it as part of its length, so
+ * whatever follows the end stays where it is. Returns what notes a draw, for a reader who follows or not. The count is
+ * TanStack's own; should a new version drop it, the page says so in the console (which fails every end-to-end spec) and
+ * the lines go up and down again.
+ */
+function useEndRoom(instance: Virtualizer<HTMLDivElement, Element>): (follows: boolean) => void {
+  const [note] = useState(() => {
+    const internals = instance as unknown as LengthInternals;
+    const bare = internals._getLayoutTotalSize;
+    if (typeof bare !== "function") {
+      console.error("TanStack Virtual has no _getLayoutTotalSize: a working chat's lines jump.");
+      return () => undefined;
+    }
+    const kept = new EndRoom();
+    // From the end: the rows gone by are the last ones on the screen.
+    const startOf = (key: VirtualItem["key"]): number | undefined => {
+      const rows = instance.measurementsCache;
+      for (let index = rows.length - 1; index >= 0; index -= 1)
+        if (rows[index]?.key === key) return rows[index]?.start;
+      return undefined;
+    };
+    internals._getLayoutTotalSize = () => {
+      const end = bare();
+      return end + kept.roomFor(end, startOf);
+    };
+    return (follows: boolean): void => {
+      const element = instance.scrollElement;
+      if (element === null || element.clientHeight === 0) return;
+      const end = bare();
+      const room = kept.roomFor(end, startOf);
+      const bottom = follows ? end + room : (instance.scrollOffset ?? 0) + element.clientHeight;
+      kept.drawn({
+        follows,
+        room,
+        end,
+        bottom,
+        top: bottom - element.clientHeight,
+        rows: instance.getVirtualItems(),
+      });
+    };
+  });
+  return note;
+}
+
+/**
+ * What measures a row as it is drawn. TanStack does so at once only while the list does not scroll, and takes the list's
+ * own move to the end for a scroll for 150 ms more: a row that came within them stood at its guessed height for a frame,
+ * the lines above it 30 to 60 px too high, and fell back in the next (on film, Dec 27: with most steps omp took). Only
+ * the reader's own scroll has rows measured after it.
+ */
+function useMeasureRow(
+  instance: Virtualizer<HTMLDivElement, Element>,
+  lastReader: RefObject<number>,
+): (row: HTMLDivElement | null) => void {
+  return useCallback(
+    (row) => {
+      const scrolling = instance.isScrolling;
+      if (row !== null && performance.now() - lastReader.current > READER_SCROLL_MS)
+        instance.isScrolling = false;
+      try {
+        instance.measureElement(row);
+      } finally {
+        instance.isScrolling = scrolling;
+      }
+    },
+    [instance, lastReader],
+  );
 }
 
 /**
@@ -769,6 +846,7 @@ export function TranscriptList({
     return false;
   };
   measured.current = virtualizer.itemSizeCache;
+  const endRoom = useEndRoom(virtualizer);
   const keepPlace = useRef<() => void>(() => undefined);
   /** The rests so far, for the top's recorder (`useTopTrace`). */
   const rests = useRef(0);
@@ -814,6 +892,8 @@ export function TranscriptList({
     kept === undefined,
   );
   useEffect(() => onFollows?.(follows), [onFollows, follows]);
+  useLayoutEffect(() => endRoom(following.current));
+  const measureRow = useMeasureRow(virtualizer, lastReader);
   const atEnd = virtualizer.isAtEnd();
   useFollowTrace(scrollRef, virtualizer, {
     atEnd,
@@ -1095,7 +1175,7 @@ export function TranscriptList({
             return (
               <div
                 key={item.key}
-                ref={virtualizer.measureElement}
+                ref={measureRow}
                 data-index={item.index}
                 // The row's own key, which a prepend does not shift: the scroll trace follows a row by it.
                 data-key={String(item.key)}
