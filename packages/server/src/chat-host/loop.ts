@@ -90,6 +90,12 @@ import {
   type ShellRunResult,
   SIGN_IN_ADDRESS_PROMPT,
 } from "@omp-app/contracts/chat-host";
+import { InputGate } from "../chat-program/input";
+import { HostMethodError } from "../chat-program/method-error";
+import { NO_MODEL_HINT } from "../chat-program/no-model";
+import type { LineWriter } from "../chat-program/output";
+import { HostRequests } from "../chat-program/requests";
+import { type HostAnswer, SendOnce } from "../chat-program/send-once";
 import { withSecretPlaceholders } from "../omp-host/user-text";
 import { BtwController } from "./btw";
 import { extensionCompletions, stackProviders } from "./completions";
@@ -97,12 +103,10 @@ import { SessionEventStream } from "./events";
 import { GoalController } from "./goal";
 import { pageMessages, selectEntries } from "./history";
 import { checkHostTools, HostTools, HostUriSchemes } from "./host-tools";
-import { InputGate } from "./input";
 import { cancelJob, inspectJob, listJobs } from "./jobs";
 import { LeftNotices } from "./left-notices";
 import { LiveVoice } from "./live";
 import { localFolder } from "./local-folder";
-import { HostMethodError } from "./method-error";
 import {
   applyModelPreset,
   assignModelRole,
@@ -116,8 +120,6 @@ import {
   setRoleFallbacks,
 } from "./model-hub";
 import { readModelMenu } from "./model-menu";
-import { NO_MODEL_HINT } from "./no-model";
-import type { LineWriter } from "./output";
 import { PlanMode } from "./plan";
 import {
   ExtensionMessageTracker,
@@ -128,7 +130,6 @@ import {
 import { QuietSummary } from "./quiet-summary";
 import { known } from "./same-as-omp";
 import { readSearchEngines, removeSearchKey, setSearchKey, testSearch } from "./search-engines";
-import { type HostAnswer, SendOnce } from "./send-once";
 import type { ChatSession } from "./session-factory";
 import { SettleWatcher } from "./settle";
 import { SignIn } from "./sign-in";
@@ -141,7 +142,7 @@ import {
   wakeSubagent,
 } from "./subagents";
 import { LastingName, nameUntitledChat } from "./title";
-import { HostRequests, HostUIContext } from "./ui-context";
+import { HostUIContext } from "./ui-context";
 import { Waiting } from "./waiting";
 
 export interface ChatLoopOptions {

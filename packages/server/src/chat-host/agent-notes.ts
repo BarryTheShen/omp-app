@@ -10,8 +10,8 @@ import {
   AgentNotesAction,
   type AgentNotesRequest,
 } from "@omp-app/contracts/chat-host";
+import type { HostRequests } from "../chat-program/requests";
 import { appToolDefinition, askServer } from "./tool-definition";
-import type { HostRequests } from "./ui-context";
 
 const AGENT_NOTES_DESCRIPTION = [
   "Your notes for your next jobs, a line each: what this job learned that the next one should know. Every job begins with them.",
