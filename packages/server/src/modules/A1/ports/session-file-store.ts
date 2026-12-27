@@ -13,6 +13,7 @@ import {
   SessionUsagePauseChanged,
   ThreadId,
 } from "@omp-app/contracts";
+import type { HelpersEvent } from "@omp-app/contracts/chat-host";
 import type { PortRegistration } from "../../../registry/ports";
 import type {
   SessionFile as InternalSessionFile,
@@ -45,19 +46,20 @@ function mapSubagent(transcript: InternalSubagentTranscript): ContractSubagentTr
 }
 
 /**
- * One of the newest: with when it started, its description, and when it ended as its chat's host said it. A transcript
- * does not keep the description, and is written once more minutes after the end, as omp puts the subagent away.
+ * One of the newest: with when it started, its description, and its end as its chat's host said it. A transcript does not
+ * keep the description, says what the subagent came to only a moment after the end, and is written once more minutes
+ * later, as omp puts the subagent away. An end nobody told of, with none in the transcript: its omp's end cut it off.
  */
 function mapNewest(
   transcript: InternalSubagentTranscript,
-  end: { readonly at: number; readonly name?: string | undefined } | undefined,
+  end: HelpersEvent["ended"][number] | undefined,
 ): ContractSubagentTranscript {
   const startedAt = Date.parse(transcript.header?.timestamp ?? "");
+  const cameTo = end?.status ?? (transcript.status === "unknown" ? "aborted" : undefined);
   return {
     ...mapSubagent(transcript),
-    ...(end === undefined || transcript.endedAt === null
-      ? {}
-      : { endedAt: new Date(end.at).toISOString() }),
+    ...(end === undefined ? {} : { endedAt: new Date(end.at).toISOString() }),
+    ...(end === undefined || cameTo === undefined ? {} : { recordedStatus: cameTo }),
     ...(Number.isFinite(startedAt) ? { startedAt: new Date(startedAt).toISOString() } : {}),
     ...(end?.name === undefined ? {} : { description: end.name }),
   };

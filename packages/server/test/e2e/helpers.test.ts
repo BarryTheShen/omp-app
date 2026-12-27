@@ -11,6 +11,7 @@ import {
   SessionFileStore,
   StatusPort,
 } from "@omp-app/contracts";
+import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
 import { crash, endServers, type RunningServer, setup, until } from "./whole-server";
 
 const realTest = Bun.env.OMP_APP_REAL_OMP === "1" ? test : test.skip;
@@ -26,7 +27,7 @@ realTest(
     const { threadId, sessionFile } = await first.client
       .port(ChatSessionPort)
       .open({ folderPath: FolderPath.parse(rig.folder), start: "new" });
-    const ask = ({ client }: RunningServer, method: "prompt" | "wake_subagent", params: object) =>
+    const ask = ({ client }: RunningServer, method: ChatHostMethod, params: object) =>
       client.port(ChatSessionPort).request({ threadId, method, params } as never);
     const counts = async ({ client }: RunningServer) => {
       const { sections } = await client.port(StatusPort).read({ scope: "app" });
@@ -53,9 +54,10 @@ realTest(
     await become(second, [2, 2]);
     await ask(second, "wake_subagent", { subagentId: "FirstProbe", message: STEER });
     await become(second, [1, 2]);
+    // What it came to is there with its end, before its transcript has it.
     const { transcripts, total } = await newest(second);
     expect(total).toBe(2);
-    expect(transcripts).toHaveLength(1);
+    expect(transcripts).toMatchObject([{ agentId: "FirstProbe", recordedStatus: "completed" }]);
 
     // One that finished goes on with a message, and is counted once.
     await ask(second, "wake_subagent", { subagentId: "FirstProbe", message: "slow_tool 3" });
@@ -72,6 +74,15 @@ realTest(
     await become(second, [1, 2]);
     await become(second, [0, 2]);
     expect(await written("FirstProbe")).toContain("slow_tool 4");
+    // So does one that its omp's end cut off, and one that was stopped.
+    await ask(second, "wake_subagent", { subagentId: "SecondProbe", message: "go on" });
+    await become(second, [1, 2]);
+    await ask(second, "cancel_subagent", { subagentId: "SecondProbe" });
+    await become(second, [0, 2]);
+    await ask(second, "wake_subagent", { subagentId: "SecondProbe", message: "go on" });
+    await become(second, [1, 2]);
+    await ask(second, "steer_subagent", { subagentId: "SecondProbe", message: STEER });
+    await become(second, [0, 2]);
     await expect(
       ask(second, "wake_subagent", { subagentId: "Nobody", message: "hello" }),
     ).rejects.toThrow("Unknown subagent");
