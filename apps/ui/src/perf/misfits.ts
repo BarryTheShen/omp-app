@@ -366,6 +366,9 @@ export function* misfits(root: Element = document.body): Generator<undefined, Mi
     if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")
       continue;
     if (element.hasAttribute("inert") || element.getAttribute("aria-hidden") === "true") continue;
+    // What a closed fold holds has its place in the page all the same.
+    const fold = element.parentElement;
+    if (fold instanceof HTMLDetailsElement && !fold.open && element.tagName !== "SUMMARY") continue;
     const rect = element.getBoundingClientRect();
     const sized = rect.width >= 2 && rect.height >= 2;
     const clips = style.overflowX !== "visible" || style.overflowY !== "visible";

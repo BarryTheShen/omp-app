@@ -121,6 +121,10 @@ const FINE: readonly (readonly [name: string, html: string])[] = [
     `<button style="${BOX}left:20px;top:20px">Chats</button><div role="menu" style="${BOX}left:10px;top:10px;background:Canvas"><button role="menuitem">Rename</button></div><input style="${BOX}left:20px;top:120px;width:160px" value="words"><button aria-label="Clear" style="${BOX}left:150px;top:121px;width:20px;height:16px">×</button>`,
   ],
   [
+    "what a closed fold holds",
+    `<details style="${BOX}left:20px;top:20px;width:200px;height:24px;overflow:hidden"><summary>Sent</summary><p style="width:30px">12 of 368</p><button>Open chat</button></details>`,
+  ],
+  [
     "what is put away, and what only a screen reader reads",
     `<button inert style="${BOX}right:-60px;top:20px">Close</button><div aria-hidden="true" style="${BOX}left:20px;top:20px;width:20px">12 of 368</div><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">${LONG}</span>`,
   ],
