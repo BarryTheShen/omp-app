@@ -117,6 +117,21 @@ export type ClientFrame = z.infer<typeof ClientFrame>;
 
 // Server → client
 
+/** Names a harness, the program whose agent runs a chat: `omp`, or another one. */
+export const HarnessId = z.string().min(1);
+
+/** A harness the server runs chats with. */
+export const HarnessInfo = z.object({
+  id: HarnessId,
+  /** As shown where the program itself is meant. */
+  name: z.string().min(1),
+  /** Its own release; null when none is known. */
+  version: z.string().nullable(),
+  /** The methods its chats answer, for what a chat can do before its open has said it. Left out for omp. */
+  methods: z.array(z.string()).optional(),
+});
+export type HarnessInfo = z.infer<typeof HarnessInfo>;
+
 export const WelcomeFrame = z.object({
   type: z.literal("welcome"),
   /** The app protocol chosen from `hello.protocols`. */
@@ -127,6 +142,8 @@ export const WelcomeFrame = z.object({
   /** The omp release the server runs; null without omp. */
   omp: z.object({ version: z.string() }).nullable(),
   capabilities: CapabilityMap,
+  /** The harnesses it runs chats with, omp first (`host.harnesses`). A server from before it leaves them out: omp alone. */
+  harnesses: z.array(HarnessInfo).optional(),
 });
 
 export const ResultFrame = z.discriminatedUnion("ok", [
