@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { ompStandIn } from "../test-fixtures/harnesses";
+import { FolderPath, ThreadId } from "@omp-app/contracts";
+import { harnessStandIn } from "../test-fixtures/harnesses";
 import { Harnesses } from "./harness";
 
 test("a chat's harness goes by its name, or by where its file lies; one left unnamed is omp's", () => {
-  const { omp } = ompStandIn({ root: "/home/me/.omp/agent/sessions" });
-  const echo = { ...omp, id: "echo", root: "/home/me/app/chats/echo/sessions" };
+  const omp = harnessStandIn("omp", { root: "/home/me/.omp/agent/sessions" });
+  const echo = harnessStandIn("echo", { root: "/home/me/app/chats/echo/sessions" });
   const harnesses = new Harnesses(omp, [echo]);
 
   expect(harnesses.named(undefined)).toBe(omp);
@@ -16,4 +17,32 @@ test("a chat's harness goes by its name, or by where its file lies; one left unn
   // A folder beside it whose name goes on where its own ends is not its root.
   for (const file of [`${omp.root}/-work/a.jsonl`, `${echo.root}-old/-work/a.jsonl`])
     expect([harnesses.of(file), harnesses.idOf(file)]).toEqual([omp, undefined]);
+});
+
+test("omp's own variables in the server's environment reach omp's programs alone", async () => {
+  const start = async () => ({ command: ["run"], args: [], env: { OWN: "1" }, file: null });
+  const harnesses = new Harnesses(harnessStandIn("omp", { start }), [
+    harnessStandIn("echo", { start }),
+  ]);
+  const chat = { threadId: ThreadId.parse("chat"), folder: FolderPath.parse("/work") };
+  const omps = { PI_CODING_AGENT_DIR: "/home/me/.omp/agent", OMP_PROFILE: "work" };
+  const before = Object.keys(omps).map((name) => [name, Bun.env[name]] as const);
+  Object.assign(Bun.env, omps, { OMP_APP_TEST_MARK: "the app's" });
+  try {
+    const echo = await harnesses.start({ ...chat, harness: "echo" });
+    expect(echo.env).toMatchObject({
+      OWN: "1",
+      PI_CODING_AGENT_DIR: undefined,
+      OMP_PROFILE: undefined,
+    });
+    expect(Object.keys(echo.env)).toContain("PI_CODING_AGENT_DIR");
+    expect(Object.keys(echo.env)).not.toContain("OMP_APP_TEST_MARK");
+    expect((await harnesses.start(chat)).env).toEqual({ OWN: "1" });
+    await expect(harnesses.start({ ...chat, harness: "gone" })).rejects.toThrow('no "gone"');
+  } finally {
+    delete Bun.env.OMP_APP_TEST_MARK;
+    for (const [name, value] of before)
+      if (value === undefined) delete Bun.env[name];
+      else Bun.env[name] = value;
+  }
 });
