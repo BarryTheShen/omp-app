@@ -2,48 +2,14 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "cn";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
-import { type CsvTable, numbersOf, readCsv, sortRows } from "./csv";
+import { CELL_LETTERS, columnsOf, MIN_COLUMN_PX, readCsv, sortRows } from "./csv";
 
 const ROW_PX = 28;
-/** As much of a field as its cell holds: one field may be megabytes long. */
-const CELL_LETTERS = 300;
 const TIP_LETTERS = 2_000;
-/** A column is as wide as the longest of its first fields, within these. */
-const MEASURED_ROWS = 100;
-const LETTER_PX = 7.5;
-const MIN_COLUMN_PX = 64;
-const MAX_COLUMN_PX = 320;
-
 /** The line under a row; the cells have it, as the header stays where it is. */
 const LINE = "border-b border-l1";
 
 type Sort = { readonly column: number; readonly down: boolean } | null;
-
-interface Column {
-  readonly width: number;
-  /** All its fields are numbers: they stand at the right, digit under digit. */
-  readonly numbers: boolean;
-}
-
-function columnsOf(table: CsvTable): readonly Column[] {
-  const sample = table.rows.slice(0, MEASURED_ROWS);
-  return Array.from({ length: table.columns }, (_, column) => {
-    // A letter of Chinese is as wide as two others.
-    const widthOf = (field = "") =>
-      field.slice(0, CELL_LETTERS).replace(/[\u2e80-\uffff]/g, "xx").length;
-    const longest = Math.max(
-      // Room for the arrow of a sorted column.
-      widthOf(table.head[column]) + 2,
-      ...sample.map((row) => widthOf(row[column])),
-    );
-    const numberIn = numbersOf(table, sample, column);
-    const filled = sample.filter((row) => (row[column] ?? "").trim() !== "");
-    return {
-      width: Math.min(MAX_COLUMN_PX, Math.max(MIN_COLUMN_PX, longest * LETTER_PX + 24)),
-      numbers: filled.length > 0 && filled.every((row) => numberIn(row) !== null),
-    };
-  });
-}
 
 /** A CSV or TSV file as a table: only the rows and columns in view are in the page. */
 export function TableView({

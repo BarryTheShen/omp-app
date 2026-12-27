@@ -13,21 +13,13 @@ import { useSidewaysRow } from "../../sidewaysRow";
 import { useAnswer } from "./answer";
 import { NotShown, SaidLate } from "./NotShown";
 import type { PdfSheet, PdfSource } from "./PdfView";
+import { whyNoPages } from "./pages";
 import { fromBase64, readRange } from "./transfer";
 
 /** PDF.js loads only when a PDF is shown (#2785). */
 export const { Component: PdfView } = loadable("pdf", () =>
   import("./PdfView").then((module) => module.default),
 );
-
-const WHY_NOT = {
-  office:
-    "Files of this kind are shown with LibreOffice, which is not installed on the app's computer.",
-  wall: "Files of this kind are shown only when the app's computer runs Linux and has bubblewrap installed.",
-  unreadable: "LibreOffice could not read this file: it may be damaged, or have a password.",
-  too_long: "LibreOffice took longer than a minute over this file, so it was stopped.",
-  too_large: "This file is larger than 50 MB, too large to make pages of.",
-} as const;
 
 /** An Office file or a TIFF as pages: the server makes a PDF of it, which is drawn as any PDF is. */
 export function PagesView({
@@ -69,13 +61,7 @@ export function PagesView({
   if (failure !== null)
     return <NotShown why={`Could not show its pages: ${failure}`} onDownload={onDownload} />;
   if (made === null) return <SaidLate>Making pages of it…</SaidLate>;
-  if (made.state !== "ready")
-    return (
-      <NotShown
-        why={WHY_NOT[made.state === "missing" ? made.program : made.reason]}
-        onDownload={onDownload}
-      />
-    );
+  if (made.state !== "ready") return <NotShown why={whyNoPages(made)} onDownload={onDownload} />;
   return (
     <div className="flex h-full flex-col">
       {sheets.length > 0 && <SheetRow sheets={sheets} shown={shown} onShow={setShown} />}

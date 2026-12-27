@@ -180,3 +180,15 @@ export function fenced(code: string, language: string): string {
   const fence = "`".repeat(longest + 1);
   return `${fence}${/^[\w+#-]*$/.test(language) ? language : ""}\n${code}\n${fence}`;
 }
+
+/** As much of one output's text as is shown. */
+export const OUTPUT_LETTERS = 100_000;
+/** Goes before an output's HTML in its frame: none of its programs run, and tables look as they do in the app. */
+const FRAME_HEAD = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'"><style>
+:where(body){font-size:13px}
+:where(table){border-collapse:collapse;border:0}
+:where(th,td){padding:4px 10px;border:0;border-bottom:1px solid var(--omp-border);text-align:right}
+</style>`;
+
+/** An output's HTML as the page its frame gets. */
+export const outputPage = (html: string): string => FRAME_HEAD + html;
