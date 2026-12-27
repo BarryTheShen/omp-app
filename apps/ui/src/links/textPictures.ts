@@ -13,6 +13,7 @@ import {
   type WorkspaceStatResult,
 } from "@omp-app/contracts";
 import { lastSeen } from "../lastSeen";
+import { drawable, isHeic } from "../panels/files/heic";
 import { bytesOf, openedFiles } from "../panels/files/openedFiles";
 
 /** The pictures' own store, beside those of the service worker, which leaves it alone (`public/sw.js`). */
@@ -50,7 +51,7 @@ const placeOf = (key: string): string | undefined => {
 
 /** The pictures ready to draw, as addresses in this page, by where the store has them. */
 const ready = new Map<string, string>();
-/** Those this browser cannot draw (HEIC, a file that is no picture), by the same: loaded once, not at each look. */
+/** Those this browser cannot draw (a file that is no picture), by the same: loaded once, not at each look. */
 const undrawable = new Set<string>();
 /** When each was last known to be the folder's own version. */
 const known = new Map<string, number>();
@@ -117,14 +118,14 @@ export async function pictureKept(
   return ready.get(address) ?? (picture === undefined ? null : makeReady(address, picture));
 }
 
-/** The picture's file as it was shown last, for the viewer a click on it opens. */
+/** The picture's file as it was shown last, for the viewer a click on it opens; null where only what was made of it is. */
 export async function pictureFile(
   folder: FolderPath,
   path: WorkspaceRelativePath,
 ): Promise<{ readonly stat: WorkspaceStatResult; readonly whole: Uint8Array } | null> {
   const stat = keptOf(keyOf(folder, path))?.stat;
   const src = await pictureKept(folder, path);
-  if (stat === undefined || src === null) return null;
+  if (stat === undefined || src === null || isHeic(stat.mediaType)) return null;
   return { stat, whole: new Uint8Array(await (await fetch(src)).arrayBuffer()) };
 }
 
@@ -175,15 +176,16 @@ async function load(
     line = turn.catch(() => undefined);
     picture = await turn;
   }
-  const src = makeReady(address, picture);
   try {
+    const shown = await drawable(picture);
+    const src = makeReady(address, shown);
     const { naturalWidth: width, naturalHeight: height } = await drawn(src);
-    void keep(key, { stat: file.stat, width, height }, picture);
+    void keep(key, { stat: file.stat, width, height }, shown);
+    return src;
   } catch (failure) {
     undrawable.add(address);
     throw failure;
   }
-  return src;
 }
 
 /** `src` as an image, once the browser has read it; rejects for one it cannot draw. */

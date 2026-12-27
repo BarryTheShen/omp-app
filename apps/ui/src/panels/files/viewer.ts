@@ -49,6 +49,8 @@ const IMAGE_TYPES: ReadonlySet<string> = new Set([
   "image/bmp",
   "image/x-icon",
   "image/svg+xml",
+  "image/heic",
+  "image/heif",
 ]);
 
 const choice = (

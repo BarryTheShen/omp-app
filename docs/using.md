@@ -238,6 +238,8 @@ A Jupyter notebook (`.ipynb`) opens as its cells: text as in a chat, code in col
 
 A ZIP, TAR or TAR.GZ file (`.tgz` too) lists what is inside, with sizes and dates and its folders closed; nothing is unpacked. It names the first 10,000.
 
+A picture is shown as it is, HEIC and HEIF too, as a phone's camera takes them: where the browser draws none (all but Safari), the app reads it by itself, which takes a second or two for a photo.
+
 In a JSON file, a web page and code, the arrows beside the line numbers fold an object, a list or a block, and open it again; so do Ctrl+Shift+[ and Ctrl+Shift+].
 
 **In the iPhone app** a file opens as what it is, too. iOS itself shows PDF, Word, PowerPoint, Excel, Pages, Numbers and Keynote, HEIC and TIFF pictures, sound and video; an OpenDocument file shows its pages as above. A CSV or TSV file is a table (a tap on a column's name sorts by it, a tap on a row shows all it holds), a notebook shows its cells, a ZIP or TAR what is inside, a web page and an SVG are drawn, and JSON is lines whose objects and lists fold with a tap; **Source** shows the text. A file that a message brought opens from its name under the message.

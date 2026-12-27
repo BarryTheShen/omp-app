@@ -82,6 +82,8 @@ const BY_EXTENSION: ReadonlyMap<string, string> = new Map(
     bmp: "image/bmp",
     ico: "image/x-icon",
     svg: "image/svg+xml",
+    heic: "image/heic",
+    heif: "image/heif",
     pdf: "application/pdf",
     // Audio and video.
     mp3: "audio/mpeg",
