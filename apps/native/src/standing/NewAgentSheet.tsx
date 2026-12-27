@@ -55,6 +55,7 @@ export function NewAgentSheet({
       deed="Make it"
       busy={making}
       problem={problem}
+      typed={`${name}\n${brief}`}
       onDeed={() => {
         const lacks = newAgentLacks(name, brief);
         if (lacks === null) make();

@@ -105,6 +105,7 @@ function Form({
       title={TO_ALL.title}
       deed={TO_ALL.send}
       problem={problem}
+      typed={typed}
       onDeed={() => {
         const lacks = toAllLacks(typed);
         if (lacks !== null) return lacks;

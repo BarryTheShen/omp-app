@@ -62,6 +62,7 @@ export function TitleMenu({
     <FormSheet
       title="Name and purpose"
       deed="Save"
+      typed={form}
       onCancel={() => setForm(null)}
       onDeed={() => {
         const next = { name: form.name.trim(), about: form.about.trim() };
@@ -121,6 +122,7 @@ export const Brief = memo(function Brief({ text, onChange }: { text: string; onC
         <FormSheet
           title="What it does"
           deed="Save"
+          typed={typed}
           onCancel={() => {
             setOpen(false);
             setTyped(null);
