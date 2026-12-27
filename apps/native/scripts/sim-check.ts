@@ -2328,6 +2328,17 @@ await step(
 );
 
 await step(
+  "iPad: Settings has its sections at the left and the chosen one at the right: App, a tab, the roles and back, a search, turned upright and back",
+  async () => flow("ipad-settings"),
+);
+
+await step("iPad: an agent's page stands beside the chat list, at the reading width", async () => {
+  await agentMade("board-keeper", "Board keeper");
+  return flow("ipad-agent");
+});
+
+// Last: its chat takes the window in front, and the steps before want the two they left there.
+await step(
   "iPad: a chat's own questions are asked one at a time over every column, from the row above its box",
   async () => {
     const options = [{ label: "This one" }, { label: "That one" }];
@@ -2338,16 +2349,6 @@ await step(
     return flow("ipad-asks");
   },
 );
-
-await step(
-  "iPad: Settings has its sections at the left and the chosen one at the right: App, a tab, the roles and back, a search, turned upright and back",
-  async () => flow("ipad-settings"),
-);
-
-await step("iPad: an agent's page stands beside the chat list, at the reading width", async () => {
-  await agentMade("board-keeper", "Board keeper");
-  return flow("ipad-agent");
-});
 
 // ---- Over a bad line: every place opened twice, and what is sent (SIM_PART=line, screenshots line-*) --------------
 
