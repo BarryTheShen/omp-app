@@ -107,6 +107,8 @@ export const Agent = z.object({
   on: z.boolean(),
   wakes: z.array(AgentWake).max(AGENT_WAKES_MAX),
   can: AgentCan,
+  /** May send a message to all agents and chats (`A0.broadcasts`). Missing in a save (an app from before this): as it was. */
+  sends: z.boolean().optional(),
   /** Past it a job waits until the next day. */
   jobsADay: z.int().min(1).max(200),
   /** Dollars by the models' prices, of any seven days; past them no job begins and one at work gets no answer. Null: no end. */

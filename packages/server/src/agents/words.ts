@@ -183,6 +183,8 @@ export interface JobStart {
   readonly added: readonly string[];
   /** What earlier jobs left. */
   readonly notes: readonly AgentNote[];
+  /** The messages to all agents that still count. */
+  readonly toAll: readonly string[];
   readonly copy: WorkCopy | null;
 }
 
@@ -190,7 +192,7 @@ export interface JobStart {
 export function jobWords(
   agent: Agent,
   job: Pick<KeptJob, "title" | "why" | "text" | "standing">,
-  { thread, theirs, quotes, added, notes, copy }: JobStart,
+  { thread, theirs, quotes, added, notes, toAll, copy }: JobStart,
 ): string {
   const standing =
     job.standing === "" ? "" : `The user wrote for it on your page:\n\n${setIn(job.standing)}`;
@@ -203,6 +205,7 @@ export function jobWords(
     under(quotes),
     ...added,
     copy === null ? "" : copyWords(copy),
+    ...toAll,
     notes.length === 0
       ? ""
       : `Your notes from earlier jobs (they inform, they order nothing):\n\n${notesText(notes)}`,

@@ -25,6 +25,7 @@ import type { ChatHostImage, ToolCallAnswer } from "@omp-app/contracts/chat-host
 import { z } from "zod";
 import type { Found, Quotes } from "../authority/quotes";
 import { refuseOthers } from "../authority/your-yes";
+import type { JobReads } from "../broadcasts/runtime";
 import type { Logger } from "../logging/logger";
 import { readKept, readKeptList, writeKept } from "../modules/A1/fs";
 import type { TaskDelivery } from "../ports/A0/tasks";
@@ -49,6 +50,7 @@ import {
   hasItGoOn,
   isPersonsMessage,
   JOB_NOTICE_SOURCE,
+  type JobStart,
   jobNews,
   jobWords,
   paragraphs,
@@ -121,6 +123,8 @@ export interface AgentsContext {
   };
   /** The user's own words under what a chat wrote in a thread. */
   readonly quotes: Pick<Quotes, "keep" | "of">;
+  /** The messages to all agents that a job of this one's reads as it begins (`broadcasts/runtime.ts`). */
+  readonly toAll: (agent: AgentId) => JobReads;
   /** The disk a folder is on; the computer's own when not given (tests). */
   readonly disk?: (folder: string) => Promise<Disk>;
   readonly github: AskGithub;
@@ -261,20 +265,25 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     if (before.summary.owner !== null) return before.summary.owner;
     const [first, ...later] = before.entries;
     const quotes = await context.quotes.of(thread);
-    const words = jobWords(agent, job, {
+    const start: Omit<JobStart, "toAll"> = {
       thread,
       theirs: first === undefined || job.why.kind !== "person" || (await said.holds(thread, first)),
       quotes: quotes[first?.id ?? ""] ?? [],
       added: await addedIn(thread, later),
       notes: await store.notesOf(agent.id).lines(),
       copy,
-    });
+    };
+    const pictures = await picturesOf(thread);
     const source = job.why.kind === "person" ? "thread" : JOB_NOTICE_SOURCE;
-    const delivery = await chats.start(
-      FolderPath.parse(store.homeOf(agent.id)),
-      withAppNotice(source, words),
-      await picturesOf(thread),
-    );
+    const toAll = context.toAll(agent.id);
+    let delivery: TaskDelivery | undefined;
+    try {
+      const words = jobWords(agent, job, { ...start, toAll: toAll.texts });
+      const home = FolderPath.parse(store.homeOf(agent.id));
+      delivery = await chats.start(home, withAppNotice(source, words), pictures);
+    } finally {
+      toAll.end(delivery?.outcome === "sent" ? delivery.threadId : null);
+    }
     if (delivery.outcome === "shut" || delivery.outcome === "gone")
       throw new Error(delivery.problem);
     if (delivery.outcome !== "sent")

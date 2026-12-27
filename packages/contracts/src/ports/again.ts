@@ -19,6 +19,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "appUpdates",
     "appUpdateProgress",
   ],
+  "A0.broadcasts": ["list", "send", "takeBack"],
   "A0.browser": ["status", "setTarget", "show"],
   "A0.chatSearch": ["state", "setSettings", "test", "search"],
   "A0.chatSession": [

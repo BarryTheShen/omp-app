@@ -43,6 +43,8 @@ import { YOUR_YES_VARIABLE } from "../src/authority/note";
 import { Quotes } from "../src/authority/quotes";
 import { UsersWords } from "../src/authority/said";
 import { YourYesList } from "../src/authority/your-yes";
+import { BroadcastBook } from "../src/broadcasts/book";
+import { createBroadcasts } from "../src/broadcasts/runtime";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import {
   browserDownloads,
@@ -666,6 +668,14 @@ export async function createCompositionServer(
     words: usersWords,
     titleOf: (threadId) => chatTitle(threadId),
   });
+  // One message to all agents and chats: the chats are told here what they have not read yet.
+  const broadcasts = createBroadcasts({
+    book: await BroadcastBook.open({ appDataDir, seal: devices.seal, logger }),
+    agentOf: (threadId) => agentChats.agentOf(threadId),
+    tellAtWork: () => a0Runtime.tellAtWork(),
+    counts: fromUser,
+    publish: (stream, payload) => replay.publish(stream, payload),
+  });
   const threadEtas = await ThreadEtas.open(workThreadStore);
   const sharedThreads = await SharedThreads.open(workThreadStore);
   const putAway = await PutAway.open(workThreadStore);
@@ -765,6 +775,7 @@ export async function createCompositionServer(
     admitChat: (folder, chat) =>
       fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
     isAgentsChat: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    toTell: broadcasts.toTell,
     said: {
       sent: (threadId, text, connection) => usersWords.sent(threadId, text, deviceOf(connection)),
       moved: (from, to) => void usersWords.moved(from, to),
@@ -1384,6 +1395,7 @@ export async function createCompositionServer(
     counts: fromUser,
     said,
     quotes,
+    toAll: broadcasts.atStart,
     store: agentStore,
     threads: workThreadStore,
     chats: {
@@ -1702,6 +1714,7 @@ export async function createCompositionServer(
     tasks.registration,
     workThreads.registration,
     agents.registration,
+    broadcasts.registration,
     watches.registration,
     createYourYesRegistration({ list: yourYes, counts: fromUser, publish }),
     questions.registration,
