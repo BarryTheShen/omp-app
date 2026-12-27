@@ -353,27 +353,27 @@ function useEndRoom(
     note.current = () => {
       if (element === null || element.clientHeight === 0) return;
       const end = length();
-      const view = element.clientHeight;
-      const follows = following.current;
-      const now = room.roomFor(end, startOf);
       room.drawn({
-        follows,
-        room: now,
+        follows: following.current,
+        room: room.roomFor(end, startOf),
         end,
-        view,
-        top: follows ? end + now - view : (instance.scrollOffset ?? 0),
+        top: element.scrollTop,
+        view: element.clientHeight,
         rows: instance.getVirtualItems(),
       });
     };
     // A view that gets shorter (the message box grows a line) takes the room before it moves the lines.
-    let view = element?.clientHeight ?? 0;
+    let [width, view] = [element?.clientWidth ?? 0, element?.clientHeight ?? 0];
     const resized = new ResizeObserver(() => {
-      const before = view;
-      view = element?.clientHeight ?? 0;
-      if (view > 0 && view < before && following.current && room.give(before - view)) {
-        flushSync(redraw);
-        instance.scrollToEnd();
-      }
+      const before = { width, view };
+      [width, view] = [element?.clientWidth ?? 0, element?.clientHeight ?? 0];
+      if (view === 0) return;
+      const wrapped = width !== before.width;
+      if (wrapped) room.clear();
+      if (!following.current) return;
+      if (!wrapped && (view >= before.view || !room.give(before.view - view))) return;
+      flushSync(redraw);
+      instance.scrollToEnd();
     });
     if (element !== null) resized.observe(element);
     return () => {

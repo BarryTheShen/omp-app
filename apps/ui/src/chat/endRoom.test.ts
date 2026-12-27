@@ -85,6 +85,27 @@ describe("the room under a chat's end", () => {
     expect(chat.room.give(10)).toBe(false);
   });
 
+  test("is none for a view on its way to the end, whatever grows or shrinks there meanwhile", () => {
+    const room = new EndRoom();
+    // Jump to latest was pressed far up: the rows drawn are still those of there.
+    const rows = [
+      { key: "old", start: 1_000 },
+      { key: "older", start: 1_500 },
+    ];
+    room.drawn({ follows: true, room: 0, end: 9_000, top: 900, view: VIEW, rows });
+    expect(room.roomFor(8_600, (key) => rows.find((row) => row.key === key)?.start)).toBe(0);
+  });
+
+  test("starts anew at another width, which wraps every row again", () => {
+    const chat = new Chat();
+    chat.draw({ reply: 900, working: 60 }, "reply");
+    chat.draw({ reply: 900 }, "reply");
+    expect(chat.left).toBe(60);
+    chat.room.clear();
+    chat.draw({ reply: 700 }, "reply");
+    expect(chat.left).toBe(0);
+  });
+
   test("goes once a reader further up no longer sees it", () => {
     const room = new EndRoom();
     const rows = [{ key: "reply", start: 0 }];
