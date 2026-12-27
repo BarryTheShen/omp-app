@@ -97,6 +97,7 @@ Words that start subagents (the `task` tool). The child's own task text carries 
 | `spawn_long_subagent` | Starts a child that runs one 60-second step |
 | `spawn_held_subagent` | Starts a child whose command runs until the file `release-long-probe` appears in the agent folder (at most four minutes) |
 | `spawn_steerable_subagent` | Starts a child that keeps taking one-second steps until a message beginning `steer_probe:` reaches it |
+| `spawn_two_steerable` | Starts two such children in one message, `FirstProbe` and `SecondProbe` |
 | `spawn_nested_probe` | Starts a worker that starts a nested worker and then waits about 30 seconds |
 | `spawn_intent_subagent [n]`, `spawn_foreground_intent [n]` | Starts a child that runs one bash step with an intent for `n` seconds (6 by default); the second child blocks its parent |
 | `spawn_slow_with_sleep` | Starts a slow worker and a 10-second bash call in one message |
