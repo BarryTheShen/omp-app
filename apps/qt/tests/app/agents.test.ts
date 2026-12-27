@@ -107,6 +107,24 @@ check(
   120_000,
 );
 
+check("a job given while the line is away goes on when the app is started again", async ({ app, server }) => {
+  await app.press(agentRow(KEEPER));
+  await server.halt("SIGKILL");
+  await app.one({ name: /Connection: (?:Reconnecting|Disconnected)/ }, 20_000);
+  await app.press({ kind: "TextArea", name: `Give ${KEEPER} a job` });
+  app.type("slow_tool 26");
+  app.key("Return");
+  await app.one(jobRow(/^slow_tool 26, /), 5_000);
+  await app.quit();
+  await server.run();
+  await app.start();
+  await app.press(agentRow(KEEPER));
+  await app.one(jobRow(/^slow_tool 26, Working for/), 30_000);
+  await until("one line of it", async () => (await app.all(jobRow(/^slow_tool 26, /))).length === 1, 1_000);
+  await app.press({ name: "Stop slow_tool 26" });
+  await app.one(jobRow(/^slow_tool 26, Stopped/), 30_000);
+});
+
 check(
   "what a job noted stands on the page and opens its thread, and the row says what it used",
   async ({ app, server }) => {

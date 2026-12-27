@@ -8264,9 +8264,39 @@ impl qobject::Session {
     }
 
     pub fn give_job(mut self: Pin<&mut Self>, tag: &QString, agent: &QString, text: &QString, images: &QString) {
+        self.as_mut().give_jobs_again();
         let [tag, agent, text, images] = [tag, agent, text, images].map(ToString::to_string);
         let images: Vec<Value> = serde_json::from_str(&images).unwrap_or_default();
-        let (shared, server, call) = (Arc::clone(&self.rust().shared), self.server().to_string(), follow::new_send_id());
+        let (server, call) = (self.server().to_string(), follow::new_send_id());
+        let job = json!({ "server": one_name(&server), "call": call, "at": now(), "agent": agent, "text": text, "images": images });
+        jobs_given(|jobs| jobs.push(job));
+        self.send_job(tag, call, agent, text, images);
+    }
+
+    /// The jobs that an earlier run of the app had given go on: the server takes each of them once.
+    pub(crate) fn give_jobs_again(mut self: Pin<&mut Self>) {
+        static AGAIN: AtomicBool = AtomicBool::new(false);
+        if AGAIN.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let server = self.server().to_string();
+        for job in jobs_given(|jobs| jobs.clone()).unwrap_or_default() {
+            if job["server"] != one_name(&server) {
+                continue;
+            }
+            let [call, agent, text] = ["call", "agent", "text"].map(|key| job[key].as_str().unwrap_or_default().to_owned());
+            let images = job["images"].as_array().cloned().unwrap_or_default();
+            if now() - job["at"].as_i64().unwrap_or(0) > outbox::KEPT_FOR_MS as i64 {
+                jobs_given(|jobs| jobs.retain(|each| *each != job));
+                for_box_again(&self.qt_thread(), format!("new:agent:{agent}"), &text, "it waited for a day", &images);
+            } else {
+                self.as_mut().send_job("given before".to_owned(), call, agent, text, images);
+            }
+        }
+    }
+
+    fn send_job(mut self: Pin<&mut Self>, tag: String, call: String, agent: String, text: String, images: Vec<Value>) {
+        let (shared, server) = (Arc::clone(&self.rust().shared), self.server().to_string());
         let ahead = pictures_ahead(&server);
         ahead.claim(&images);
         let shows = json!({ "kind": "jobs given", "on": call, "makes": { "agent": agent, "text": text } });
@@ -8293,6 +8323,10 @@ impl qobject::Session {
                 }
             };
             let said = |answer: Result<Value, CallError>| async {
+                // A window that closed gave it up, not the server: it goes on as the app starts again.
+                if answer.is_ok() || !asked.closed.load(Ordering::SeqCst) {
+                    jobs_given(|jobs| jobs.retain(|job| job["call"] != *sent));
+                }
                 let (failed, answer) = match answer {
                     Ok(job) => {
                         ahead.forget(&images);
@@ -11638,6 +11672,17 @@ fn again_in_box(shared: &Arc<Shared>, images: &[Value]) {
 /// A post that did not go is for its box again, with its pictures.
 fn post_back(qt: &Qt, post: &Outgoing, why: &str) {
     for_box_again(qt, post.from_box(), post.words(), why, post.images());
+}
+
+/// The jobs given that the server has not taken yet, kept on this computer as Workbench's posts are (`outbox.rs`).
+fn jobs_given<T>(change: impl FnOnce(&mut Vec<Value>) -> T) -> Option<T> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap();
+    let file = kept::state_file("agent-jobs.json")?;
+    let mut jobs = kept::read(&file).as_array().cloned().unwrap_or_default();
+    let said = change(&mut jobs);
+    kept::write(&file, &Value::Array(jobs));
+    Some(said)
 }
 
 fn for_box_again(qt: &Qt, from: String, words: &str, why: &str, images: &[Value]) {

@@ -214,6 +214,7 @@ impl qobject::Session {
     /// The agents there are now, as the server says them (`AgentsResult`).
     pub(super) fn agents_are(mut self: Pin<&mut Self>, listed: &Value) {
         let Some(agents) = listed["agents"].as_array() else { return };
+        self.as_mut().give_jobs_again();
         if self.as_mut().rust_mut().stand.places.agents_are(|id| agents.iter().any(|agent| agent["id"] == id)) {
             self.publish_place();
         }

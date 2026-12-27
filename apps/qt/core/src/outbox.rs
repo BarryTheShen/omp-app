@@ -14,7 +14,7 @@ use crate::kept;
 /// Where the posts on their way are kept (`kept::state_file`).
 pub const FILE: &str = "workbench-outbox.json";
 /// A post older than this is not sent any more after a restart: its words go back to its box.
-const KEPT_FOR_MS: u64 = 24 * 60 * 60_000;
+pub const KEPT_FOR_MS: u64 = 24 * 60 * 60_000;
 /// This computer's clock and the server's may be this far apart when a post is looked for among what the server has.
 const CLOCKS_APART_MS: u64 = 60_000;
 /// Before the ids that stand in for a thread or an entry the server has not answered for; no server gives one out.

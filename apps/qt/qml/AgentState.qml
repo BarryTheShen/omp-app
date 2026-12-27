@@ -85,6 +85,8 @@ Item {
     Connections {
         target: state.session
         function onAgentChanged(id) { if (id === "" || id === state.agent) state.look() }
+        // A job that an earlier run of the app had given has gone.
+        function onPortAnswered(tag, failed, answer) { if (tag === "given before" && !failed) state.given(JSON.parse(answer)) }
         function onServerChanged() {
             state.newest = {}
             state.changes = []
@@ -125,14 +127,16 @@ Item {
         next()
     }
 
+    /** The server has a job that was given here. */
+    function given(answer) {
+        const own = {}
+        own[answer.call] = answer.job
+        made = Object.assign({}, made, own)
+        if (answer.page !== null) take(answer.page)
+    }
     /** Gives the agent a job; one refused is back in its box (`Boxes`). */
     function give(text, images) {
-        const tag = calls.ask((answer) => {
-            const own = {}
-            own[answer.call] = answer.job
-            state.made = Object.assign({}, state.made, own)
-            if (answer.page !== null) state.take(answer.page)
-        }, () => {})
+        const tag = calls.ask(given, () => {})
         if (tag !== "") session.giveJob(tag, agent, text, JSON.stringify(images))
     }
     function stop(job, failed) {
