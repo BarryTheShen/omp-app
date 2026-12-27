@@ -299,7 +299,7 @@ export class CallTimes {
 /** An event as a server from before the recordings takes it: none for a kind it does not know. */
 function plainEvent(event: DeviceEvent): DeviceEvent[] {
   const { at: _at, chat: _chat, px: _px, steps: _steps, ...plain } = event;
-  return plain.type === "jump" ? [] : [plain];
+  return plain.type === "jump" || plain.type === "misfit" ? [] : [plain];
 }
 
 interface Failed {
