@@ -1920,10 +1920,12 @@ async function devicePort(name: string): Promise<Port> {
   return checks.device.port(contracts[name]);
 }
 
-/** An agent that is there before the app looks. */
+/** An agent that is there before the app looks; while no device is paired the server's own page may still make it. */
 async function agentMade(id: string, name: string): Promise<void> {
   const now = Date.now();
-  await (await devicePort("AgentsPort")).save?.({
+  const { devices } = (await own("/pair/devices")) as { devices: unknown[] };
+  const agents = devices.length === 0 ? port("AgentsPort") : await devicePort("AgentsPort");
+  await agents.save?.({
     revision: null,
     agent: {
       id,
