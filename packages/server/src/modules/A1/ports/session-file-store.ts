@@ -314,7 +314,10 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
         return {
           sessions,
           nextCursor: result.nextCursor,
-          running: result.running.map((id) => ({ id: ThreadId.parse(id), folder: args.folder })),
+          running: result.running.map(({ id }) => ({
+            id: ThreadId.parse(id),
+            folder: args.folder,
+          })),
           ...(withPinned === true ? { pinned } : {}),
         };
       },

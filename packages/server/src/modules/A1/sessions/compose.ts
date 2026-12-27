@@ -1,6 +1,6 @@
 import { ThreadId } from "@omp-app/contracts";
 import { SessionFileStore } from "./store";
-import type { SessionFileStoreOptions, SessionLeaseProbe } from "./types";
+import type { RunningChat, SessionFileStoreOptions, SessionLeaseProbe } from "./types";
 
 /**
  * What the server knows about the chats it runs: whether it holds a chat open, whether a viewer holds it open, whether
@@ -11,7 +11,7 @@ export interface ServerChats {
   has(threadId: ThreadId): boolean;
   watched(threadId: ThreadId): boolean;
   busyOf(threadId: ThreadId): boolean | undefined;
-  busyIn(folder: string): readonly ThreadId[];
+  busyIn(folder: string): readonly RunningChat[];
   isStopping(threadId: ThreadId): boolean;
   stopIfUnwatched(threadId: ThreadId, purpose: "deleted", ownWatchers: number): Promise<void>;
 }
@@ -40,6 +40,7 @@ export interface ServerViews {
  */
 export function createServerSessionFileStore(options: {
   readonly sessionsRoot: string;
+  readonly others?: SessionFileStoreOptions["others"];
   readonly home: string;
   readonly appDataDir?: string;
   readonly chats: ServerChats;
@@ -50,6 +51,7 @@ export function createServerSessionFileStore(options: {
 }): SessionFileStore {
   return new SessionFileStore({
     sessionsRoot: options.sessionsRoot,
+    ...(options.others === undefined ? {} : { others: options.others }),
     home: options.home,
     ...(options.appDataDir === undefined ? {} : { appDataDir: options.appDataDir }),
     ...(options.fenced === undefined ? {} : { fenced: options.fenced }),

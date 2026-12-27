@@ -107,6 +107,8 @@ export interface SubagentTranscript {
 export interface SessionFile {
   readonly id: string;
   readonly sessionFile: string;
+  /** Whose chat it is, by the root its file lies under (`Harness.id`); absent: omp's. */
+  readonly harness?: string;
   readonly version: number;
   readonly title?: string;
   /** The first user message, trimmed to one line of at most 120 characters, for untitled sessions. */
@@ -143,6 +145,14 @@ export interface ListSessionsArgs {
   readonly limit?: number;
   /** Ids of chats to list with the first page however old they are (`also` of the result). */
   readonly also?: ReadonlySet<string>;
+  /** The chats of every harness, for who can tell them apart; without it omp's alone. */
+  readonly harnesses?: boolean;
+}
+
+/** A chat this server runs a turn for, and whose it is (as `SessionFile.harness`). */
+export interface RunningChat {
+  readonly id: string;
+  readonly harness?: string | undefined;
 }
 
 export interface SessionListResult {
@@ -151,8 +161,8 @@ export interface SessionListResult {
   readonly also: readonly SessionFile[];
   readonly nextCursor: string | null;
   readonly parseWarnings: readonly ParseWarning[];
-  /** On a folder's first page: the chats this server runs a turn for that have no session file yet (their ids). */
-  readonly running: readonly string[];
+  /** On a folder's first page: the chats this server runs a turn for that have no session file yet. */
+  readonly running: readonly RunningChat[];
 }
 
 export interface ListFoldersArgs {
@@ -206,8 +216,10 @@ export interface FencedChat {
 export interface SessionFileStoreOptions {
   /** Defaults to omp's resolved `~/.omp/agent/sessions` equivalent. */
   readonly sessionsRoot?: string;
+  /** The other harnesses, each with the root of its chats' files, laid out inside as omp's is, its pictures beside it. */
+  readonly others?: readonly { readonly id: string; readonly root: string }[];
   /**
-   * The chat of a file in this folder of the sessions root, by the id its name says, when agents' programs write there:
+   * The chat of a file in this folder of omp's root, by the id its name says, when agents' programs write there:
    * null for a file that is no chat the server started. Undefined: a folder as any other.
    */
   readonly fenced?: (
@@ -244,7 +256,7 @@ export interface SessionFileStoreOptions {
    */
   readonly views?: SessionViews;
   /** The chats this server runs a turn for in a folder. A chat with no session file yet is listed from these. */
-  readonly runningIn?: (folder: string) => readonly string[];
+  readonly runningIn?: (folder: string) => readonly RunningChat[];
   /**
    * The app data folder. The listing keeps its summary cache in it (`session-summaries.json`, mode 0600), so a restart
    * reads a chat again only when the chat changed. Without it the cache lives in memory and a restart reads every chat.

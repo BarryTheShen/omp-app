@@ -58,6 +58,7 @@ import type {
   ListSubagentsArgs,
   ParseWarning,
   ReadSessionArgs,
+  RunningChat,
   SessionFile,
   SessionFileStoreOptions,
   SessionFolder,
@@ -334,15 +335,22 @@ async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R
   return results;
 }
 
+/** Where the chats of one harness lie; none is named for omp's. */
+interface ChatRoot {
+  readonly root: string;
+  readonly harness?: string;
+}
+
 /**
- * Read-only access to omp's native session JSONL files. This class never
+ * Read-only access to the chats' files: omp's native session JSONL files, and those of the other harnesses, which the app
+ * writes in the same form under roots of their own. This class never
  * creates buckets, migrates legacy names, writes transcripts or mutates any
  * artifact beside a session file.
  */
 export class SessionFileStore {
   readonly sessionsRoot: string;
-  /** omp's blob store, where the pictures it saves beside a session are kept. */
-  readonly blobsDir: string;
+  /** omp's root, then the others'. */
+  readonly #roots: readonly [ChatRoot, ...ChatRoot[]];
   readonly #options: SessionFileStoreOptions;
   /** The names of all session files being read now (`#namedAfter`). */
   #filesRead: Promise<FoundFile[]> | undefined;
@@ -402,8 +410,10 @@ export class SessionFileStore {
     this.sessionsRoot = path.resolve(
       options.sessionsRoot ?? defaultSessionsRoot({ home: options.home }),
     );
-    // omp keeps its blob store beside its sessions folder: `<agent>/blobs` next to `<agent>/sessions`.
-    this.blobsDir = path.join(path.dirname(this.sessionsRoot), "blobs");
+    this.#roots = [
+      { root: this.sessionsRoot },
+      ...(options.others ?? []).map(({ id, root }) => ({ root: path.resolve(root), harness: id })),
+    ];
     this.#cache = new SummaryCache({
       ...(options.appDataDir === undefined
         ? {}
@@ -427,8 +437,18 @@ export class SessionFileStore {
     void this.#subagentScans.ready();
   }
 
+  /** The root a file lies under; omp's for one that lies under none, which every check of a path then refuses. */
+  #rootOf(file: string): ChatRoot {
+    const other = this.#roots.find(
+      ({ root, harness }) => harness !== undefined && isInside(root, file),
+    );
+    return other ?? this.#roots[0];
+  }
+
   /** What the server knows of an agent's chat by where its file lies; null: a file no chat of the server's; undefined: no agent's. */
   #fence(file: string): FencedChat | null | undefined {
+    // Only omp runs agents.
+    if (this.#rootOf(file).harness !== undefined) return undefined;
     return this.#options.fenced?.(path.basename(path.dirname(file)), generatedFileName(file)?.id);
   }
 
@@ -447,7 +467,7 @@ export class SessionFileStore {
     return sessionBucketName(folder, this.#options);
   }
 
-  /** Return the bucket path for a cwd, whether or not it exists yet. */
+  /** Return omp's bucket path for a cwd, whether or not it exists yet. */
   bucketPath(folder: string): string {
     return sessionBucketPath(folder, this.sessionsRoot, this.#options);
   }
@@ -517,7 +537,8 @@ export class SessionFileStore {
     const limit = parseLimit(args.limit);
     const after = args.cursor ? decodeListingCursor(args.cursor) : undefined;
     const parseWarnings: ParseWarning[] = [];
-    const candidates = await this.#candidates(args.folder, parseWarnings);
+    const roots = args.harnesses === true ? this.#roots : [this.#roots[0]];
+    const candidates = await this.#candidates(args.folder, parseWarnings, { roots });
     const listed = await this.#withoutContinued(candidates);
     const found =
       after === undefined ? 0 : listed.findIndex((candidate) => newestFirst(candidate, after) > 0);
@@ -552,7 +573,7 @@ export class SessionFileStore {
       parseWarnings,
       running:
         after === undefined && args.folder !== undefined
-          ? this.#runningWithoutFile(args.folder, candidates)
+          ? this.#runningWithoutFile(args.folder, candidates, roots)
           : [],
     };
   }
@@ -654,12 +675,18 @@ export class SessionFileStore {
   }
 
   /**
-   * The chats this server runs a turn for in the folder that have no session file yet. omp names a file after its
-   * session id, so a chat has a file when some file's name holds its id.
+   * The chats of the listed roots' harnesses that this server runs a turn for in the folder and that have no session file
+   * yet. omp names a file after its session id, so a chat has a file when some file's name holds its id.
    */
-  #runningWithoutFile(folder: string, candidates: readonly SessionCandidate[]): string[] {
+  #runningWithoutFile(
+    folder: string,
+    candidates: readonly SessionCandidate[],
+    roots: readonly ChatRoot[],
+  ): RunningChat[] {
     return (this.#options.runningIn?.(folder) ?? []).filter(
-      (id) => !candidates.some((candidate) => path.basename(candidate.file).includes(id)),
+      ({ id, harness }) =>
+        roots.some((root) => root.harness === harness) &&
+        !candidates.some((candidate) => path.basename(candidate.file).includes(id)),
     );
   }
 
@@ -718,7 +745,8 @@ export class SessionFileStore {
       const match = await readHeader(candidate);
       if (match !== undefined) return match;
     }
-    const headers = await inBatches(await this.#candidates(undefined, [], false), readHeader);
+    const candidates = await this.#candidates(undefined, [], { withActivity: false });
+    const headers = await inBatches(candidates, readHeader);
     const found = headers.find((candidate) => candidate !== undefined);
     if (found === undefined && unreadable !== undefined) {
       throw appFailure(
@@ -756,7 +784,7 @@ export class SessionFileStore {
   /** One entry as omp wrote it, its saved pictures loaded, from a session file this store lists or a subagent's. */
   async readEntryOutput(args: SessionEntryOutputArgs): Promise<SessionEntryOutputResult> {
     const sessionFile = await this.#listedSessionFile(args.sessionFile).catch((failure: unknown) =>
-      subagentTranscriptPath(this.sessionsRoot, args.sessionFile).catch(() => {
+      subagentTranscriptPath(this.#rootOf(args.sessionFile).root, args.sessionFile).catch(() => {
         throw failure;
       }),
     );
@@ -769,9 +797,15 @@ export class SessionFileStore {
     };
   }
 
-  /** Where a chat's pictures are kept: an agent's omp has a folder of its own for them. */
+  /**
+   * Where a chat's pictures are kept: beside its root, as omp has its blob store beside its sessions
+   * (`<agent>/{sessions,blobs}`). An agent's omp has a folder of its own for them.
+   */
   #blobsOf(sessionFile: string): string {
-    return this.#fence(sessionFile)?.blobsDir ?? this.blobsDir;
+    return (
+      this.#fence(sessionFile)?.blobsDir ??
+      path.join(path.dirname(this.#rootOf(sessionFile).root), "blobs")
+    );
   }
 
   /**
@@ -987,7 +1021,7 @@ export class SessionFileStore {
    */
   async #isListed(sessionFile: string): Promise<boolean> {
     const sessionDir = path.dirname(sessionFile);
-    if (path.dirname(sessionDir) !== this.sessionsRoot) return false;
+    if (path.dirname(sessionDir) !== this.#rootOf(sessionFile).root) return false;
     if (!isSessionName(path.basename(sessionFile)) || this.#fence(sessionFile) === null)
       return false;
     try {
@@ -999,15 +1033,16 @@ export class SessionFileStore {
   }
 
   /**
-   * The file to delete: resolved, inside the sessions root, a regular file (not a symlink), and listed for `folder`.
-   * Its real path must stay inside the real sessions root, so a symlinked folder cannot lead out of it.
+   * The file to delete: resolved, inside a root of chats, a regular file (not a symlink), and listed for `folder`.
+   * Its real path must stay inside that real root, so a symlinked folder cannot lead out of it.
    */
   async #deletableSessionFile(
     folder: string,
     value: string,
   ): Promise<{ readonly sessionFile: string; readonly real: string }> {
     const sessionFile = normalizeSessionFile(value);
-    if (!isInside(this.sessionsRoot, sessionFile)) throw notListed();
+    const { root } = this.#rootOf(sessionFile);
+    if (!isInside(root, sessionFile)) throw notListed();
     const listed = await this.#candidates(folder, []);
     if (!listed.some((candidate) => candidate.file === sessionFile)) throw notListed();
     let stat: Stats;
@@ -1016,7 +1051,7 @@ export class SessionFileStore {
     try {
       stat = await fs.lstat(sessionFile);
       real = await fs.realpath(sessionFile);
-      realRoot = await fs.realpath(this.sessionsRoot);
+      realRoot = await fs.realpath(root);
     } catch (error) {
       if (isMissing(error)) throw notListed();
       throw appFailure("permission", "Unable to read omp session file", true, error);
@@ -1027,7 +1062,7 @@ export class SessionFileStore {
 
   /**
    * The artifacts directory omp keeps beside a chat: its file name without `.jsonl`. It must be a real directory inside
-   * the sessions root (not a symlink, not a file) before anything is removed. Undefined when the chat has none.
+   * the chat's root (not a symlink, not a file) before anything is removed. Undefined when the chat has none.
    */
   async #artifactsDirectory(sessionFile: string): Promise<string | undefined> {
     const artifacts = path.resolve(sessionFile.slice(0, -".jsonl".length));
@@ -1044,7 +1079,7 @@ export class SessionFileStore {
     if (!stat.isDirectory()) throw notListed();
     try {
       real = await fs.realpath(artifacts);
-      realRoot = await fs.realpath(this.sessionsRoot);
+      realRoot = await fs.realpath(this.#rootOf(artifacts).root);
     } catch (error) {
       throw appFailure("permission", "Unable to read the chat's artifacts", true, error);
     }
@@ -1130,7 +1165,8 @@ export class SessionFileStore {
       | { readonly before?: number; readonly maxBytes: number }
     ),
   ): Promise<SubagentPage> {
-    const file = await subagentTranscriptPath(this.sessionsRoot, args.sessionFile);
+    const { root } = this.#rootOf(args.sessionFile);
+    const file = await subagentTranscriptPath(root, args.sessionFile);
     const page = await ("maxBytes" in args
       ? readSubagentBefore(file, args.before, args.maxBytes)
       : readSubagentPage(file, args.fromByte ?? 0));
@@ -1148,25 +1184,30 @@ export class SessionFileStore {
   async #sessionDirectories(
     folder: string | undefined,
     parseWarnings: ParseWarning[],
+    roots: readonly ChatRoot[],
   ): Promise<readonly string[]> {
-    if (folder !== undefined) return [this.bucketPath(folder)];
-    let entries: Dirent[];
-    try {
-      entries = await fs.readdir(this.sessionsRoot, { withFileTypes: true });
-    } catch (error) {
-      if (isMissing(error)) return [];
-      parseWarnings.push(warningForReadFailure(this.sessionsRoot, error));
-      return [];
+    if (folder !== undefined)
+      return roots.map(({ root }) => sessionBucketPath(folder, root, this.#options));
+    const directories: string[] = [];
+    for (const { root } of roots) {
+      try {
+        for (const entry of await fs.readdir(root, { withFileTypes: true }))
+          if (entry.isDirectory()) directories.push(path.join(root, entry.name));
+      } catch (error) {
+        if (!isMissing(error)) parseWarnings.push(warningForReadFailure(root, error));
+      }
     }
-    return entries
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => path.join(this.sessionsRoot, entry.name));
+    return directories;
   }
 
   /** The session files of a listing, by name alone. */
-  async #files(folder: string | undefined, warnings: ParseWarning[]): Promise<FoundFile[]> {
+  async #files(
+    folder: string | undefined,
+    warnings: ParseWarning[],
+    roots: readonly ChatRoot[] = this.#roots,
+  ): Promise<FoundFile[]> {
     const names: FoundFile[] = [];
-    for (const sessionDir of await this.#sessionDirectories(folder, warnings)) {
+    for (const sessionDir of await this.#sessionDirectories(folder, warnings, roots)) {
       let entries: Dirent[];
       let realDir: string;
       try {
@@ -1188,14 +1229,15 @@ export class SessionFileStore {
 
   /**
    * Every session file a listing may show: found by its name and size, and ordered by its update time (see `#updatedAt`),
-   * then by base name and tag.
+   * then by base name and tag. The chats of every harness, unless only some `roots` are asked for.
    */
   async #candidates(
     folder: string | undefined,
     warnings: ParseWarning[],
-    withActivity = true,
+    only: { readonly withActivity?: boolean; readonly roots?: readonly ChatRoot[] } = {},
   ): Promise<SessionCandidate[]> {
-    return this.#candidatesOf(await this.#files(folder, warnings), warnings, withActivity);
+    const files = await this.#files(folder, warnings, only.roots);
+    return this.#candidatesOf(files, warnings, only.withActivity ?? true);
   }
 
   async #candidatesOf(
@@ -1575,6 +1617,12 @@ export class SessionFileStore {
     return cwd;
   }
 
+  /** Whose chat a file is, for its row: nothing for omp's. */
+  #whose(file: string): Pick<SessionFile, "harness"> {
+    const { harness } = this.#rootOf(file);
+    return harness === undefined ? {} : { harness };
+  }
+
   /** A listing item built from a summary; `readSession` is the whole-file read. */
   async #listingEntry(
     candidate: SessionCandidate,
@@ -1597,6 +1645,7 @@ export class SessionFileStore {
     const file: SessionFile = {
       id: header.id,
       sessionFile: candidate.file,
+      ...this.#whose(candidate.file),
       version: header.version ?? 1,
       title: header.title,
       cwd: header.cwd,
@@ -1642,6 +1691,7 @@ export class SessionFileStore {
     const file: SessionFile = {
       id: header.id,
       sessionFile,
+      ...this.#whose(sessionFile),
       version: header.version ?? 1,
       title: header.title,
       cwd: header.cwd,
