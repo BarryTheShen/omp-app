@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Desktop, type Item, keep, type Rect, type Which } from "./desktop";
 import { first } from "./features";
-import { chatRow, close, menuOf, type OverLine, overLine, saidOnServer } from "./line";
+import { chatRow, close, menuOf, type OverLine, overLine, railButton, saidOnServer } from "./line";
 import { PATIENCE, type Server, until } from "./server";
 
 /**
@@ -506,3 +506,35 @@ check("a switch stays as pressed", async (app) => {
     seen.add(await on());
   expect([...seen]).toEqual([true]);
 });
+
+check(
+  "another file opened as a save is on its way: what was saved does not come back over a newer one",
+  async (app) => {
+    const path = join(server().folder, "README.md");
+    await app.press(railButton("Files"));
+    const panel = await app.still({ id: "side-panel" });
+    const row = (name: string): Promise<Item> =>
+      app.still({ name, kind: "Rectangle", at: 0, in: panel });
+    await app.press(await row("src"));
+    await row("main.ts");
+    await app.press(await row("README.md"));
+    await app.press(await app.still({ says: "Edit", kind: /Button/, in: panel }));
+    const editor: Which = { name: /^Edit README\.md/ };
+    await until("the editor", async () => (await app.all(editor))[0]?.focus === true);
+    app.key("ctrl+End");
+    app.type("Saved late.");
+    await until("the words", async () => /late/.test((await app.all(editor))[0]?.text ?? ""));
+    const other = await row("main.ts");
+    far();
+    app.key("ctrl+s");
+    await app.press(other);
+    await until("the file", () => readFileSync(path, "utf8").includes("Saved late."), 10_000);
+    await Bun.sleep(3 * TRIP);
+    writeFileSync(path, "# Read me\n\nNewer words.\n");
+    await app.press(await row("README.md"));
+    await app.one({ text: /Newer words\./, in: panel }, 10_000);
+    expect(await app.all({ text: "Restored unsaved edits." })).toEqual([]);
+    await app.press({ name: "Close the file" });
+    await app.press(railButton("Files"));
+  },
+);

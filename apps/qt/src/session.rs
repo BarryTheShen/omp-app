@@ -8749,7 +8749,14 @@ impl qobject::Session {
                     let call = |method: &'static str, args: Value| files_step(&shared, &server, method, args, || false);
                     let expected = (!absent).then_some(hash.as_str());
                     match save::save_text(&call, &folder, &path, &text, expected).await {
-                        Ok(Saved::Saved(hash)) => ("saved", hash, String::new()),
+                        Ok(Saved::Saved(hash)) => {
+                            // The window forgets what it kept of the file it shows, which may be another one by now.
+                            let kept = kept::unsaved_file(&folder, &path);
+                            if let Some(kept) = kept.filter(|kept| kept::unsaved(kept, &folder, &path).is_some_and(|(words, _)| words == text)) {
+                                kept::forget_unsaved(&kept);
+                            }
+                            ("saved", hash, String::new())
+                        }
                         Ok(Saved::Conflict) => ("conflict", String::new(), String::new()),
                         Err(failure) => ("failed", String::new(), failure.message),
                     }
