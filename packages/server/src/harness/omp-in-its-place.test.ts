@@ -25,9 +25,13 @@ const OMPS_SCRIPTS = [
 const TESTS = /\.(test|spec)\.tsx?$|\/(test|tests|e2e|bad-lines|fixtures|test-fixtures)\//;
 const NOT_OURS = /(^|\/)(node_modules|dist|build|\.expo)\//;
 
+/** A path as it stands in this file: on Windows both the search and `relative` give `\\`. */
+const slashed = (path: string): string => path.replaceAll("\\", "/");
+
 /** The code under `folder` of the tree at `root`, tests left out. */
 const codeIn = (root: string, folder: string): string[] =>
   [...new Bun.Glob(`${folder}/**/*.{ts,tsx,mts,js,mjs,cjs}`).scanSync({ cwd: root })]
+    .map(slashed)
     .filter((path) => !NOT_OURS.test(path) && !TESTS.test(path))
     .sort();
 
@@ -46,7 +50,8 @@ async function strays(root: string): Promise<string[]> {
     const text = await read(root, path);
     if (!text.includes("@oh-my-pi/")) continue;
     const parts = text.match(COMMENT_OR_STRING) ?? [];
-    if (parts.some((part) => /^["'`]@oh-my-pi\//.test(part))) found.push(path);
+    // Also by the way to its folder (`../../node_modules/@oh-my-pi/…`), as omp's own places do.
+    if (parts.some((part) => /^["'`]/.test(part) && part.includes("@oh-my-pi/"))) found.push(path);
   }
   return found;
 }
@@ -62,7 +67,7 @@ async function importsOf(root: string, path: string): Promise<string[]> {
   return loader
     .scanImports(await read(root, path))
     .filter((each) => each.path.startsWith("."))
-    .map((each) => relative(root, Bun.resolveSync(each.path, dirname(join(root, path)))));
+    .map((each) => slashed(relative(root, Bun.resolveSync(each.path, dirname(join(root, path))))));
 }
 
 /** How what every harness runs on reaches omp's folders: each way, from its file to omp's. */
@@ -108,6 +113,10 @@ test("one that does is found, however it asks for them; comments, tests and type
   );
   await plant("packages/client/src/found.ts", "Bun.resolveSync(`@oh-my-pi/pi-ai`, here);");
   await plant(
+    "packages/client/src/by-path.ts",
+    'import { plan } from "../../../node_modules/@oh-my-pi/pi-coding-agent/src/plan";\nplan;',
+  );
+  await plant(
     "packages/client/src/words.ts",
     '// as "@oh-my-pi/pi-ai" does, `@oh-my-pi/pi-tui` too',
   );
@@ -118,6 +127,7 @@ test("one that does is found, however it asks for them; comments, tests and type
   expect(await strays(planted)).toEqual([
     "apps/ui/src/glob.ts",
     "apps/ui/src/types.ts",
+    "packages/client/src/by-path.ts",
     "packages/client/src/found.ts",
     `${SERVER}/scripts/dev.ts`,
   ]);
