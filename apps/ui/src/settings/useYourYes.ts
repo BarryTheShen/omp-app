@@ -92,7 +92,8 @@ export function useYourYes(client: AppClient): {
       .then(
         (now) => {
           setList(now);
-          setTyped(null);
+          // Typed on since: that is not saved yet.
+          setTyped((since) => (since === typed ? null : since));
         },
         (failure: unknown) => setProblem(`Not saved: ${failureText(failure)}`),
       )
