@@ -101,6 +101,7 @@ import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-host/work-thr
 import { ChatHostClient, ChatHostRequestError } from "../../chat-program/client";
 import { lightEvent } from "../../chat-program/light-event";
 import type { ChatStart, Harness } from "../../harness/harness";
+import { chatLog, type Logger } from "../../logging";
 import {
   type CommandPromptFuture,
   type CommandPromptOutcome,
@@ -1230,6 +1231,12 @@ export class ChatSessionPortRuntime {
     return null;
   }
 
+  /** The log for a chat's lines (`chatLog`). */
+  #log({ bootstrap }: ChatEntry): Logger | undefined {
+    const { logger } = this.#context;
+    return logger === undefined ? undefined : chatLog(logger, bootstrap.harness);
+  }
+
   /** Whose a chat is (`ChatStart.harness`), open here or not. */
   async #harnessIdOf(threadId: ThreadId): Promise<string | undefined> {
     const { harnesses, resolveThread } = this.#context;
@@ -1947,7 +1954,7 @@ export class ChatSessionPortRuntime {
     } catch (error) {
       // This server ends: its chats run on for the next one (`dispose`).
       if (this.#closed) return;
-      this.#context.logger?.warn("chat_session.adopt_failed", {
+      this.#log(entry)?.warn("chat_session.adopt_failed", {
         threadId,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -2073,7 +2080,7 @@ export class ChatSessionPortRuntime {
       const held = this.#entryOrUndefined(args.threadId);
       if (held === undefined) return { pausedAt: null };
       // Who asked: a hold that stops a chat for no visible reason can be traced to its page (`pause_changed` says when).
-      this.#context.logger?.info("chat_session.pause_asked", {
+      this.#log(held)?.info("chat_session.pause_asked", {
         threadId: args.threadId,
         method: args.method,
         connection: call.connectionId,
@@ -2589,9 +2596,9 @@ export class ChatSessionPortRuntime {
 
   /**
    * Pauses or resumes every chat this server holds, or only the chats listed (an omp update resumes the ones it paused,
-   * never one paused before it). A chat whose omp is down or restarting keeps the wish, and its next process follows it;
-   * a host that does not answer within `HOST_ANSWER_MS` is not counted (its answer may still come). A chat whose omp
-   * started before pause existed stays as it is.
+   * never one paused before it) or those of the harness named. A chat whose omp is down or restarting keeps the wish, and
+   * its next process follows it; a host that does not answer within `HOST_ANSWER_MS` is not counted (its answer may still
+   * come). A chat whose omp started before pause existed stays as it is.
    */
   async pauseAll(args: PauseAllArgs): Promise<PauseAllResult> {
     const method = args.paused ? "pause" : "resume";
@@ -2604,14 +2611,21 @@ export class ChatSessionPortRuntime {
               (threadId) => this.#entryOrUndefined(threadId)?.bootstrap.threadId ?? threadId,
             ),
           );
+    const { harness: whose } = args;
     this.#context.logger?.info("chat_session.pause_all_asked", {
       method,
       ...(only === undefined ? {} : { listed: only.size }),
+      ...(whose === undefined ? {} : { whose }),
     });
+    const omp = this.#context.harnesses.omp.id;
     const timer = this.#timer;
     const taken = await Promise.all(
       [...new Set(this.#entries.values())]
-        .filter((entry) => only === undefined || only.has(entry.bootstrap.threadId))
+        .filter(
+          ({ bootstrap: { threadId, harness = omp } }) =>
+            (only === undefined || only.has(threadId)) &&
+            (whose === undefined || harness === whose),
+        )
         .map(async (entry) => {
           const asked = this.#setPause(entry, method).then(
             () => true,
@@ -2653,7 +2667,10 @@ export class ChatSessionPortRuntime {
     const timer = this.#timer;
     // A chat still opening does not know its own id yet; one being taken over does, and is listed while that goes on.
     const running = [...new Set(this.#entries.values())].filter(
-      (entry) => (entry.rekeyed || entry.takeover !== undefined) && this.#isRunning(entry),
+      (entry) =>
+        entry.bootstrap.harness === undefined &&
+        (entry.rekeyed || entry.takeover !== undefined) &&
+        this.#isRunning(entry),
     );
     const states = await Promise.all(
       running.map((entry) =>
@@ -2772,7 +2789,7 @@ export class ChatSessionPortRuntime {
   /** Keeps a pause or resume asked while the chat's omp is down or restarting; its next process follows it. */
   #wishPause(entry: ChatEntry, method: "pause" | "resume"): number | null {
     entry.pausedAt = method === "pause" ? Date.now() : null;
-    this.#context.logger?.info("chat_session.pause_wished", {
+    this.#log(entry)?.info("chat_session.pause_wished", {
       threadId: entry.bootstrap.threadId,
       paused: entry.pausedAt !== null,
     });
@@ -2820,7 +2837,7 @@ export class ChatSessionPortRuntime {
     if ((entry.pausedAt ?? null) === null || !entry.methods.includes("pause")) return;
     if ((this.#context.processRegistry.pausedOf(entry.bootstrap.threadId) ?? null) !== null) return;
     await this.#send(entry, "pause", {});
-    this.#context.logger?.info("chat_session.pause_kept", { threadId: entry.bootstrap.threadId });
+    this.#log(entry)?.info("chat_session.pause_kept", { threadId: entry.bootstrap.threadId });
   }
 
   async close(args: { threadId: ThreadId }, call: PortHandlerContext): Promise<null> {
@@ -3001,7 +3018,7 @@ export class ChatSessionPortRuntime {
       await entry.client
         .request("set_thread_tools", { tools: WORK_THREAD_TOOL_SPECS.map(threadToolWire) })
         .catch((error: unknown) =>
-          this.#context.logger?.warn("chat_session.thread_tools_failed", {
+          this.#log(entry)?.warn("chat_session.thread_tools_failed", {
             threadId: entry.bootstrap.threadId,
             message: error instanceof Error ? error.message : String(error),
           }),
@@ -3085,13 +3102,13 @@ export class ChatSessionPortRuntime {
         entry.restartWhenSettled = true;
         return;
       }
-      this.#context.logger?.info("chat_session.unsaved_host_stopped", { threadId });
+      this.#log(entry)?.info("chat_session.unsaved_host_stopped", { threadId });
       this.#forget(entry);
       await registry.stopIfUnwatched(threadId, "opened").catch(() => undefined);
       return;
     }
     await this.#startRespawn(entry).catch((error: unknown) =>
-      this.#context.logger?.warn("chat_session.restart_failed", {
+      this.#log(entry)?.warn("chat_session.restart_failed", {
         threadId,
         error: error instanceof Error ? error.message : String(error),
       }),
@@ -3364,7 +3381,7 @@ export class ChatSessionPortRuntime {
       this.#usagePause?.onPauseChanged(threadId, event.pausedAt);
       // Every hold of a chat's agents and its end, whatever asked for it (a page, a typed `/pause`, omp itself): a turn
       // that stops for no visible reason can be checked against these (Nov 1, a 2 h 27 min hold nothing logged).
-      this.#context.logger?.info("chat_session.pause_changed", {
+      this.#log(entry)?.info("chat_session.pause_changed", {
         threadId,
         paused: event.pausedAt !== null,
       });
@@ -3563,7 +3580,7 @@ export class ChatSessionPortRuntime {
       return;
     }
     await this.#keepPause(entry).catch((error: unknown) => {
-      this.#context.logger?.warn("chat_session.pause_keep_failed", {
+      this.#log(entry)?.warn("chat_session.pause_keep_failed", {
         threadId: entry.bootstrap.threadId,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -3727,7 +3744,7 @@ export class ChatSessionPortRuntime {
     entry.left = [...words, ...entry.left];
     if (entry.left.length === 0) return;
     const { threadId } = entry.bootstrap;
-    this.#context.logger?.info("chat_session.taken_up", {
+    this.#log(entry)?.info("chat_session.taken_up", {
       threadId,
       waiting: entry.left.length,
       cutOff: cutOff ?? null,
@@ -3748,7 +3765,7 @@ export class ChatSessionPortRuntime {
           entry.cutOff ??= cutOff;
           entry.left = entry.left.slice(1);
         }
-        this.#context.logger?.warn("chat_session.take_up_failed", {
+        this.#log(entry)?.warn("chat_session.take_up_failed", {
           threadId,
           error: error instanceof Error ? error.message : String(error),
         });
@@ -4024,7 +4041,7 @@ export class ChatSessionPortRuntime {
       if (this.#closed || this.#entries.get(entry.bootstrap.threadId) !== entry) return;
       if (entry.respawning !== undefined || (status !== "exited" && status !== "error")) return;
       this.#startRespawn(entry, false).catch((error: unknown) => {
-        this.#context.logger?.warn("chat_session.start_again_failed", {
+        this.#log(entry)?.warn("chat_session.start_again_failed", {
           threadId,
           tries: tries + 1,
           error: error instanceof Error ? error.message : String(error),
@@ -4116,7 +4133,7 @@ export class ChatSessionPortRuntime {
           .then(() => toTell.told(threadId, id))
           .catch((error: unknown) => {
             // Its omp ended first: the next turn tells it.
-            this.#context.logger?.warn("chat_session.notice_not_left", {
+            this.#log(entry)?.warn("chat_session.notice_not_left", {
               threadId,
               error: error instanceof Error ? error.message : String(error),
             });
@@ -4227,7 +4244,7 @@ export class ChatSessionPortRuntime {
         if (code === "closed") return { outcome: "shut", problem: (failure as Error).message };
         throw failure;
       }
-      this.#context.logger?.info("chat_session.task_sent", { threadId });
+      this.#log(entry)?.info("chat_session.task_sent", { threadId });
       return { outcome: "sent", threadId };
     } finally {
       if (opened && entry !== undefined) this.#releaseView(entry, TASK_CONNECTION);
@@ -4680,7 +4697,7 @@ export class ChatSessionPortRuntime {
   /** An arbitration a viewer leaving starts: its failure is logged, not the leaving connection's. */
   async #arbitrateQuietly(entry: ChatEntry): Promise<void> {
     await this.#arbitrate(entry).catch((error: unknown) =>
-      this.#context.logger?.warn("chat_session.arbitration_failed", {
+      this.#log(entry)?.warn("chat_session.arbitration_failed", {
         message: error instanceof Error ? error.message : String(error),
       }),
     );

@@ -22,6 +22,22 @@ export interface Logger {
   flush(): Promise<void>;
 }
 
+/**
+ * The log for what is said of one chat: of a harness other than omp, each line names it (`harness=`), so an update of
+ * omp can leave those out. omp's lines stay as they are.
+ */
+export function chatLog(logger: Logger, harness: string | undefined): Logger {
+  if (harness === undefined) return logger;
+  return {
+    path: logger.path,
+    info: (event, fields) => logger.info(event, { ...fields, harness }),
+    warn: (event, fields) => logger.warn(event, { ...fields, harness }),
+    error: (event, fields) => logger.error(event, { ...fields, harness }),
+    addSecret: (value) => logger.addSecret(value),
+    flush: () => logger.flush(),
+  };
+}
+
 export interface LoggerOptions {
   readonly dir: string;
   /** Total size of the two files; default 15 MiB. */
