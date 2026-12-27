@@ -2092,6 +2092,10 @@ await step("ten messages queued fast while omp answers all reach omp", () =>
   }),
 );
 
+await step("a working chat's lines go up as omp works (video-still)", () =>
+  recorded("still", async () => flow("break-still")),
+);
+
 await step("a 1,700-character message sends whole", () =>
   recorded("huge", async () => {
     const hung = flow("break-huge");
