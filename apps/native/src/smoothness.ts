@@ -29,6 +29,11 @@ let framing = false;
 let screen = "";
 /** Where the finger went down, and whether it moved away from there; null once something took it (a scroll, a swipe). */
 let down: { readonly x: number; readonly y: number; away: boolean } | null = null;
+/** When a finger or a key was last on the app. */
+let touched = Number.NEGATIVE_INFINITY;
+
+/** When the person last touched the app or typed (`performance.now()`): what looks at the screen waits until they rest. */
+export const lastTouch = (): number => touched;
 
 /** Starts counting (once), telling the client the app connected with last: a server switch makes a new one. */
 export function watchSmoothness(client: AppClient): void {
@@ -74,6 +79,7 @@ function frame(): void {
 
 /** The box's text changed: a key, timed to the frame that shows it. */
 export function smoothKey(): void {
+  touched = performance.now();
   if (smooth === undefined) return;
   noteStep("types");
   smooth.key(performance.now());
@@ -91,6 +97,7 @@ export function smoothScreen(name: string): void {
 
 /** A finger went down at `x`, `y` on `on` (the root view's capture, which takes nothing from the touch). */
 export function smoothTap(x: number, y: number, on?: TouchedElement | null): void {
+  touched = performance.now();
   if (smooth === undefined) return;
   down = { x, y, away: false };
   const named = touchedName(on);
@@ -114,6 +121,7 @@ function noTap(): void {
 
 /** The finger is at `x`, `y` now (the root view's, so on every screen): away from where it went down, it was no tap. */
 export function smoothMoves(x: number, y: number): void {
+  touched = performance.now();
   if (down !== null && Math.hypot(x - down.x, y - down.y) > TAP_PT) noTap();
 }
 

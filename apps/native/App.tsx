@@ -14,6 +14,7 @@ import { connect } from "./src/connection";
 import { crumb, reportWith } from "./src/diagnostics";
 import { enterServer, leaveServer } from "./src/leaving";
 import { watchLink } from "./src/linkWatch";
+import { MisfitWatch } from "./src/MisfitWatch";
 import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { useReloading } from "./src/reload";
@@ -234,13 +235,16 @@ function Connected({ server, onLeave }: { server: SavedServer; onLeave: (left: L
 
   if (client === null) return <ActivityIndicator style={styles.app} color={colors.muted} />;
   return (
-    <Navigator
-      client={client}
-      state={state}
-      problem={problem}
-      origin={server.origin}
-      onForget={askToForget}
-    />
+    <>
+      <MisfitWatch client={client} />
+      <Navigator
+        client={client}
+        state={state}
+        problem={problem}
+        origin={server.origin}
+        onForget={askToForget}
+      />
+    </>
   );
 }
 
