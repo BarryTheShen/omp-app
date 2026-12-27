@@ -9,7 +9,7 @@ import type {
   ThreadId,
 } from "@omp-app/contracts";
 import { AppFailure, checkScrubbed, OmpProcessId as OmpProcessIdSchema } from "@omp-app/contracts";
-import type { LineDuplex } from "../chat-host/client";
+import type { LineDuplex } from "../chat-program/client";
 import { ensureAppDataDir } from "../modules/A1/fs/app-data";
 import { writeFileAtomic } from "../modules/A1/fs/atomic-file";
 
