@@ -1,7 +1,8 @@
 /**
  * A whole server on real omp and the fake model, its chats' hosts outliving it (`OMP_APP_DETACHED_HOSTS=1`), so a test can
  * stop it and start the next one on the same data. The test's own runtime folder has no systemd bus, so hosts start in a
- * session of their own, as on a machine without a user service manager.
+ * session of their own, as on a machine without a user service manager. Or one with other harnesses beside omp, or in its
+ * place.
  */
 import { mkdir, mkdtemp, readdir, readlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,9 +20,10 @@ const roots: string[] = [];
 const servers: CompositionServer[] = [];
 const providers: Bun.Subprocess[] = [];
 
-/** Ends what the tests of this file started: call it after each. */
+/** Ends what the tests of this file started, the chats that would wait for their next server too: call it after each. */
 export async function endServers(): Promise<void> {
   for (const server of servers.splice(0)) await server.stop().catch(() => undefined);
+  for (const root of roots) await crash(root);
   for (const provider of providers.splice(0)) {
     provider.kill();
     await provider.exited;
@@ -60,7 +62,7 @@ export async function until(check: () => boolean | Promise<boolean>, ms: number)
   }
 }
 
-/** Ends the omp of each chat in this folder, as a crash or a restart of the computer does. */
+/** Ends the program of each chat in this folder or below it, as a crash or a restart of the computer does. */
 export async function crash(folder: string): Promise<void> {
   for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
     const [at, line] = await Promise.all([
@@ -69,14 +71,22 @@ export async function crash(folder: string): Promise<void> {
         .text()
         .catch(() => ""),
     ]);
-    if (at === folder && line.includes("app-host-socket")) process.kill(Number(pid), "SIGKILL");
+    if (`${at}/`.startsWith(`${folder}/`) && line.includes("app-host-socket"))
+      process.kill(Number(pid), "SIGKILL");
   }
 }
 
 export type RunningServer = Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["start"]>>;
 
-/** A test's folders and the fake model (`given`: its own settings), and how to start a server on them with detached hosts. */
-export async function setup(handbackMs: string, given: Record<string, string> = {}) {
+/**
+ * A test's folders and the fake model (`given`: its own settings), and how to start a server on them with detached hosts.
+ * `harnesses`: the ones beside omp; `omp: false`: on a computer where omp cannot run.
+ */
+export async function setup(
+  handbackMs: string,
+  given: Record<string, string> = {},
+  { harnesses, omp = true }: Pick<CompositionServerOptions, "harnesses"> & { omp?: boolean } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "omp-d2-"));
   roots.push(root);
   const [home, agentDir, appDataDir, folder, runtime] = [
@@ -113,7 +123,7 @@ export async function setup(handbackMs: string, given: Record<string, string> = 
     OMP_APP_HANDBACK_MS: handbackMs,
     ...given,
   } as Record<string, string>;
-  await startFakeProvider(agentDir, env);
+  if (omp) await startFakeProvider(agentDir, env);
   const start = async (options: Pick<CompositionServerOptions, "quietSummary"> = {}) => {
     const server = await createCompositionServer({
       ...options,
@@ -123,6 +133,8 @@ export async function setup(handbackMs: string, given: Record<string, string> = 
       agentDir,
       appDataDir,
       ompArgs: ["--model", "fake/fake-model"],
+      ...(omp ? {} : { ompBin: join(root, "no-omp") }),
+      ...(harnesses === undefined ? {} : { harnesses }),
     });
     servers.push(server);
     const client = createAppClient({
