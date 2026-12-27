@@ -178,6 +178,21 @@ function steerChildReply(messages: readonly Message[], offers: boolean): Reply |
   };
 }
 
+/**
+ * Whether a worker that waits for a steer got its last step back undone: a command refused (an agent's, with no wall and
+ * nobody to ask) comes back at once, and 300 such steps were over in 19 seconds. The second it asked for passes here.
+ */
+function steerStepUndone(messages: readonly Message[] | undefined): boolean {
+  const last = messages?.at(-1);
+  return (
+    last?.role === "tool" &&
+    messages?.some(
+      (message) => message.role === "user" && text(message.content).includes("nested_steer_child"),
+    ) === true &&
+    !text(last.content).includes("steer-wait-")
+  );
+}
+
 /** `spawn_nested_probe` starts a worker whose task says `nested_parent_probe`. That worker starts one nested worker
  * (`nested_steer_child`, which keeps stepping until a steer arrives), then waits about 30 seconds in bash, so the
  * nested worker is still running while the probe steers or cancels it. */
@@ -1427,6 +1442,7 @@ const server = Bun.serve({
     const body = (await request.json()) as Request;
     await requestLog.write(`${JSON.stringify(body)}\n`);
     await requestLog.flush();
+    if (steerStepUndone(body.messages)) await Bun.sleep(1_000);
     const value = reply(body);
     if ("unauthorized" in value)
       return Response.json(
