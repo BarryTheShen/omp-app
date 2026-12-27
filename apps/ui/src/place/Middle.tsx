@@ -12,14 +12,16 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { HelperName, HelperView } from "../agents/HelperView";
 import { Boundary } from "../Boundary";
 import type { ComposerHandle } from "../chat/Composer";
 import type { ChatController, ChatTarget } from "../chat/controller";
 import { newChatHome, unsentMessages } from "../chat/unsent";
 import { DashboardPlace } from "../dashboard/DashboardPlace";
 import { attend } from "../inbox/feed";
-import { FileOpenerScope } from "../links/LinkEngine";
+import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
 import { OpenFile } from "../panels/files/OpenFile";
+import { showPanel } from "../panels/panel-state";
 import { SidePanel } from "../panels/SidePanel";
 import { AgentPlace } from "../standing/AgentPlace";
 import { agentNamed } from "../standing/useAgents";
@@ -47,7 +49,7 @@ export interface MiddleHandle {
 /**
  * The middle of the window: one place at a time (`places.ts`), with the side panel beside it. A chat, the dashboard or an
  * agent's page takes the whole room; a file opened from a chat or a panel lies over it, and gives it back as it was. The
- * dashboard and an agent's page lie over the chat too, which stays open under them and is the side panel's.
+ * dashboard, an agent's page and a chat's helper lie over the chat too, which stays open under them and is the side panel's.
  */
 export function Middle({
   client,
@@ -130,6 +132,18 @@ export function Middle({
       begun.set(made.id, chat);
       places.became(chat.box, { id: made.id, file: made.file, folder: chat.folder });
     },
+    onHelper: (chat, folder, { id, file }) => {
+      const { threadId, sessionFile } = chat;
+      if (threadId !== null)
+        places.go({
+          place: {
+            kind: "helper",
+            id,
+            file,
+            chat: { kind: "chat", id: threadId, file: sessionFile, folder },
+          },
+        });
+    },
     onNewChat: () => places.go({ place: { kind: "new" } }),
   }));
 
@@ -206,6 +220,20 @@ export function Middle({
               shown={here.place.kind === "dashboard" && here.file === undefined}
               onOpenChat={onOpenChat}
             />
+            {here.place.kind === "helper" && here.file === undefined && (
+              <Boundary key={`${here.place.chat.id} ${here.place.id}`}>
+                <LinkPlace folder={here.place.chat.folder} back="Helper">
+                  <HelperView
+                    client={client}
+                    controller={controller}
+                    id={here.place.id}
+                    file={here.place.file}
+                    onChat={() => places.toChat()}
+                    onAll={() => showPanel("agents")}
+                  />
+                </LinkPlace>
+              </Boundary>
+            )}
             {here.place.kind === "agent" && here.file === undefined && (
               <Boundary key={here.place.id}>
                 <AgentPlace
@@ -308,6 +336,7 @@ export function PlaceName({
 }): ReactNode {
   if (place.kind === "dashboard") return "Dashboard";
   if (place.kind === "agent") return agentNamed(place.id);
+  if (place.kind === "helper") return <HelperName controller={controller} id={place.id} />;
   return controller === null ? null : <ChatName controller={controller} />;
 }
 

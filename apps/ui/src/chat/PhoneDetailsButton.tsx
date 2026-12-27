@@ -38,6 +38,7 @@ export function PhoneDetailsButton({
   const phases = snapshot?.todos ?? [];
   const tasks = phases.flatMap((phase) => phase.tasks);
   const agents = snapshot?.agents ?? [];
+  const agentsTotal = agents.length + (snapshot?.agentsUnread ?? 0);
   const running = agents.filter(agentRuns).length;
   // Something waits on you: the button lights up amber and carries its count, as the side panel's Workbench button does,
   // and opens there; a thread with news only, it lights up in the accent.
@@ -75,7 +76,7 @@ export function PhoneDetailsButton({
     tasks.length > 0
       ? `Todos: ${done} of ${tasks.length} done${now === null ? "" : `, now: ${now.content}`}`
       : null,
-    agents.length > 0 ? agentsSaid(running, agents.length) : null,
+    agents.length > 0 ? agentsSaid(running, agentsTotal) : null,
   ]
     .filter((part) => part !== null)
     .join("; ");
@@ -100,7 +101,7 @@ export function PhoneDetailsButton({
             className={`size-1.5 rounded-full ${running > 0 ? "bg-live" : "bg-t3"}`}
             aria-hidden
           />
-          {running > 0 ? running : agents.length}
+          {running > 0 ? running : agentsTotal}
         </span>
       )}
       {badge}
