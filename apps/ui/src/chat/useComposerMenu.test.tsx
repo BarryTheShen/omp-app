@@ -7,6 +7,7 @@ import { act } from "react";
 import { expect, it } from "vitest";
 import { testPage } from "../testPage";
 import type { ChatController } from "./controller";
+import { ChatStore } from "./store";
 import { useComposerMenu } from "./useComposerMenu";
 
 const LINKS = new Map<string, string>();
@@ -36,6 +37,7 @@ it("lists the commands omp has now each time it opens, also after they could not
   const controller = {
     client: { hasCapability: () => false } as unknown as AppClient,
     folder: "/tmp/of-this-test",
+    store: new ChatStore(),
     commands: () => commands(),
   } as unknown as ChatController;
   const { page, draw } = await testPage(<Menu controller={controller} text="/" />);
@@ -63,6 +65,7 @@ it("does not say that nothing matches while the chats are still searched", async
   const controller = {
     client,
     folder: "/tmp/of-this-test",
+    store: new ChatStore(),
     searchFiles: async () => [],
     extensionCompletions: async () => [],
   } as unknown as ChatController;
