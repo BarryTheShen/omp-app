@@ -2029,18 +2029,18 @@ await step(
   async () => {
     await agentMade("town-crier", "Town crier");
     const hung = flow("f22-message-to-all");
-    const { broadcasts } = (await port("BroadcastsPort").list?.({})) as {
+    const list = (await port("BroadcastsPort").list?.({})) as {
       broadcasts: { text: string; takenBackAt: number | null }[];
     };
-    const [sent] = broadcasts;
+    const [sent] = list.broadcasts;
     if (sent?.text !== "The office is **closed** on Friday." || sent.takenBackAt === null)
-      throw new Error(`${hung}the server has ${JSON.stringify(broadcasts)}`);
+      throw new Error(`${hung}the server has ${JSON.stringify(list.broadcasts)}`);
     // The switch shows it at the tap, the server a moment later.
     const allowed = async (): Promise<boolean> => {
-      const { agent } = (await port("AgentsPort").read?.({ id: "town-crier" })) as {
+      const read = (await port("AgentsPort").read?.({ id: "town-crier" })) as {
         agent: { sends?: boolean };
       };
-      return agent.sends === true;
+      return read.agent.sends === true;
     };
     for (const until = Date.now() + 10_000; !(await allowed()); await sleep(500))
       if (Date.now() > until) throw new Error(`${hung}the agent may not send one`);
