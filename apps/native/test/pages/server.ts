@@ -70,6 +70,9 @@ export const { appEvent } = await load<{ appEvent(event: unknown): Json }>("chat
 export const { createA0Runtime } = await load<{ createA0Runtime(context: unknown): A0Runtime }>(
   "ports/A0",
 );
+export const { ompStandIn } = await load<{ ompStandIn(own?: Json): unknown }>(
+  "test-fixtures/harnesses",
+);
 export const { OmpProcessRegistry } = await load<{
   OmpProcessRegistry: new (options: { createProcess(): unknown }) => unknown;
 }>("process");

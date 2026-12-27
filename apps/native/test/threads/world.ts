@@ -31,6 +31,7 @@ import {
   Dispatcher,
   EventReplayHub,
   OmpProcessRegistry,
+  ompStandIn,
   saidSince,
   statusAtEnd,
 } from "../pages/server";
@@ -347,7 +348,7 @@ export class Server {
             threadId: id,
             folderPath: chat.folder,
             sessionFile: chat.file.path,
-            args: ["--resume", chat.file.path],
+            goesOn: chat.file.path,
           };
     };
     return {
@@ -363,7 +364,7 @@ export class Server {
       capabilities: {},
       resolveThread: async (id: string) => rowOf(id),
       newestCopy: async () => undefined,
-      externalOmp: async () => "none",
+      harnesses: ompStandIn(),
       latestThread: async () => undefined,
       sessionFileExists: async () => true,
       serverInfo: {

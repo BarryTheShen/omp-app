@@ -12,6 +12,7 @@ import { OmpProcessRegistry } from "../../process";
 import type { PortHandlerContext } from "../../registry/ports";
 import { EventReplayHub } from "../../replay";
 import { RestingLinks } from "../../resting-links";
+import { ompStandIn } from "../../test-fixtures/harnesses";
 import { createAppPortRegistration } from "./app";
 import type { A0PortContext } from "./context";
 
@@ -29,7 +30,7 @@ function appHandlers(overrides: Partial<A0PortContext> = {}): HandlerSet {
     capabilities: {},
     resolveThread: async () => undefined,
     newestCopy: async () => undefined,
-    externalOmp: async () => "none",
+    harnesses: ompStandIn(),
     latestThread: async () => undefined,
     serverInfo: {
       instanceId: "instance-a0-7",
