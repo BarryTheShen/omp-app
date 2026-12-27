@@ -84,6 +84,7 @@ import { ChatDetails } from "./panels/ChatDetails";
 import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
 import { useToAnswer } from "./panels/workbench/questionTypes";
+import { questionRound } from "./panels/workbench/RoundDialog";
 import { useShowThread } from "./panels/workbench/showThread";
 import { browserThreadKeep, forgetKeptThreads } from "./panels/workbench/threadKeep";
 import {
@@ -166,6 +167,7 @@ function preloadPages(client: AppClient): () => void {
     void dashboardPlace.preload().catch(() => undefined);
     void agentPage.preload().catch(() => undefined);
     void agentPlace.preload().catch(() => undefined);
+    void questionRound.preload().catch(() => undefined);
   };
   let idle: number | undefined;
   const stop = whenLinkQuiet(client, () => {

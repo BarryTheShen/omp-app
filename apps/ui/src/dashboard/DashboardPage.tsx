@@ -37,6 +37,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import type { ChatTarget } from "../chat/controller";
 import { AccountsSection } from "../panels/usage/UsagePanel";
+import { AnswerEveryChat } from "../panels/workbench/AnswerQuestions";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
 import {
   DashboardWorkbench,
@@ -860,6 +861,12 @@ export function DashboardBody({
       <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-l2 px-2 py-1">
         {back}
         {heading ?? <h2 className="px-2 text-base font-medium text-t1">Dashboard</h2>}
+        {/* At the bar's end, on a phone beside the title: in sight wherever the page is scrolled to. */}
+        <AnswerEveryChat
+          client={client}
+          onOpenChat={onOpenChat}
+          className="ml-auto sm:order-last"
+        />
         <nav
           aria-label="Dashboard parts"
           className="flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none]"

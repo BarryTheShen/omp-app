@@ -111,6 +111,12 @@ export const typeOf = (
 /** How many questions there are of each type. */
 export type QuestionCounts = Readonly<Record<WorkThreadQuestionType, number>>;
 
+/** `now`, or `was` while the numbers are the same, so that what shows them is drawn again only for others. */
+export const sameCounts = (was: QuestionCounts | null, now: QuestionCounts): QuestionCounts =>
+  was !== null && was.decide === now.decide && was.tell === now.tell && was.do === now.do
+    ? was
+    : now;
+
 /** How many of a thread's questions wait, of each type; one without a type yet is to decide. */
 export function asksOf(
   { id, unanswered }: Pick<WorkThreadSummary, "id" | "unanswered">,

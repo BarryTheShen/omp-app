@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, realTest, screenshots, startNewChat } from "./real-omp";
+import { toolsOf } from "./chat-tools";
+import { expect, realTest, screenshots } from "./real-omp";
 
 /**
  * Each question a chat asks says what it needs of the person, on real omp: something to decide, something only they know,
@@ -10,38 +11,9 @@ import { expect, realTest, screenshots, startNewChat } from "./real-omp";
  * person has to do themselves is in no counter. They can say that a question needs something else, and it stays. A
  * choice its chat gave a time goes ahead by itself then, unless the person has it wait.
  */
-const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
-const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 const board = (page: Page, name: string) =>
   page.locator('[data-tour="dashboard"]').getByRole("region", { name, exact: true });
 const dashboard = (page: Page) => page.getByRole("button", { name: /^Dashboard(,|$)/ });
-
-/** A new chat that calls the tools it is told to. */
-async function toolsOf(page: Page) {
-  await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-  let said = "";
-  /** Has the chat call a tool, and gives back what the tool said (each answer differs from the one before). */
-  const call = async (tool: string, args: unknown, answer: RegExp): Promise<string> => {
-    await box(page).fill(`call_tool ${tool} ${JSON.stringify(args)}`);
-    await box(page).press("Enter");
-    const answers = transcript(page).getByText(/^tool said: /);
-    await expect
-      .poll(async () => (await answers.allTextContents()).at(-1), { timeout: 90_000 })
-      .toEqual(expect.stringMatching(answer));
-    await expect
-      .poll(async () => (await answers.allTextContents()).at(-1), { timeout: 90_000 })
-      .not.toBe(said);
-    said = (await answers.allTextContents()).at(-1) ?? "";
-    return said;
-  };
-  const opened = async (title: string): Promise<string> => {
-    const answer = /Opened thread ([a-z0-9]+)/;
-    const words = await call("thread_open", { title, kind: "task", text: "To do" }, answer);
-    return answer.exec(words)?.[1] ?? "";
-  };
-  return { call, opened };
-}
 
 realTest.describe("new UI: what each question needs of the person", () => {
   realTest.setTimeout(300_000);

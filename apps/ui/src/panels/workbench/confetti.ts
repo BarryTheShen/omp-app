@@ -1,6 +1,7 @@
 /**
- * The end of a round of questions (`RoundEnd.tsx`): two bursts of paper from the screen's lower corners, that rise, slow
- * down in the air, and come down turning. Where each piece is at a time, for Reanimated's UI thread.
+ * The end of a round of questions (`RoundEnd.tsx`, here and on the phone): two bursts of paper from the lower corners,
+ * that rise, slow down in the air, and come down turning. Where each piece is at a time; on the phone Reanimated's UI
+ * thread asks.
  */
 export const PIECES = 90;
 /** From the burst until the last piece is gone. */

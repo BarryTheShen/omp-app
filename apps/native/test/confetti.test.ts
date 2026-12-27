@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CONFETTI_S, confetti, PIECES, pieceAt } from "../src/confetti";
+import { CONFETTI_S, confetti, PIECES, pieceAt } from "../../ui/src/panels/workbench/confetti";
 
 const SCREENS = [
   { width: 375, height: 667 },

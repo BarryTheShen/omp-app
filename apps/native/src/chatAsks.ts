@@ -7,6 +7,7 @@ import type { ThreadId, WorkThreadShares } from "@omp-app/contracts";
 import { useMemo, useRef } from "react";
 import {
   type QuestionCounts,
+  sameCounts,
   sortsQuestions,
   useQuestionTypes,
 } from "../../ui/src/panels/workbench/questionTypes";
@@ -28,11 +29,8 @@ export function useChatAsks(client: AppClient, chat: () => ThreadId | null): Que
     const here = chat();
     // A server from before the round cannot say which they are.
     if (here === null || reading || !client.hasCapability("host.threads-waiting")) return null;
-    const now = asksIn(here, threads, types);
-    const was = last.current;
-    if (was?.decide === now.decide && was.tell === now.tell && was.do === now.do) return was;
-    last.current = now;
-    return now;
+    last.current = sameCounts(last.current, asksIn(here, threads, types));
+    return last.current;
   });
 }
 

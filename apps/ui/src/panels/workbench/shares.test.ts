@@ -57,6 +57,8 @@ describe("a thread two chats work in", () => {
       { decide: 0, tell: 1, do: 1 },
       { decide: 0, tell: 0, do: 0 },
     ]);
+    // Every chat's: a thread two of them work in counts once.
+    expect(asksIn(null, state, types)).toEqual({ decide: 1, tell: 1, do: 1 });
   });
 
   test("names the other chats wherever it is listed, the one that owns it first", () => {

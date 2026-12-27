@@ -73,15 +73,15 @@ export const waitsIn = (
     : (list?.threads ?? []).filter((thread) => isOf(thread, here, shares) && toAnswer(thread))
         .length;
 
-/** How many questions of a chat's open threads wait, of each type. */
+/** How many questions of a chat's open threads wait, of each type; with null, of every chat's. */
 export function asksIn(
-  here: string,
+  here: string | null,
   { list, shares }: ListState,
   types: WorkThreadQuestionTypes | null,
 ): QuestionCounts {
   const counts = { decide: 0, tell: 0, do: 0 };
   for (const thread of list?.threads ?? []) {
-    if (!isOpen(thread) || !isOf(thread, here, shares)) continue;
+    if (!isOpen(thread) || (here !== null && !isOf(thread, here, shares))) continue;
     const asks = asksOf(thread, types);
     counts.decide += asks.decide;
     counts.tell += asks.tell;

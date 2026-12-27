@@ -5428,11 +5428,54 @@ const FILE_PREVIEWS_TOUR: Tour = {
   ],
 };
 
+/** The questions that wait, one at a time, in a browser and from each chat (2026-12-29). */
+const QUESTION_ROUND_TOUR: Tour = {
+  id: "question-round",
+  title: "Questions one at a time",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "What a chat asks you",
+      text: "When a chat has questions for you, their number stands in amber above its box. Click it, and they come one at a time.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "A click is the answer",
+      text: "Click an answer, or press <b>1</b> to <b>9</b>, and the next question comes. For five seconds <b>Take back</b> undoes it. <b>At the end</b> leaves a question for later in the round, <b>Remind me</b> for another day. The thread's name over the question opens its thread.",
+      action: next,
+    },
+    {
+      target: part("dashboard-button"),
+      title: "Every chat's at once",
+      text: "At the top of the dashboard ({dashboard}) the same number asks what all your chats want to know.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: null,
+      title: "Every chat's at once",
+      text: "Open <b>Dashboard</b> from the chat list: at its top the same number asks what all your chats want to know.",
+      action: next,
+      phoneOnly: true,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-29-question-round",
+    when: "2026-12-26T19:04:00Z",
+    summary:
+      "Go through a chat's questions one at a time, from the chat: the amber number above its message box, or the button on top of its Workbench. A click answers and brings the next. The dashboard does it for every chat, in the browser now too, not only on the iPhone.",
+    tours: [QUESTION_ROUND_TOUR],
+  },
   {
     id: "2026-12-27-file-previews",
     when: "2026-12-26T19:03:00Z",

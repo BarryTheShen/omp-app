@@ -91,6 +91,7 @@ import {
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
+import { AnswerChat } from "./AnswerQuestions";
 import { EntryQuotes } from "./EntryQuotes";
 import { type Due, dueOf, useThreadEtas } from "./etas";
 import { GoesAhead } from "./GoesAhead";
@@ -526,6 +527,7 @@ export function WorkbenchPanel({
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         {stopsShown && <ChatStops controller={chat} />}
+        {stopsShown && <AnswerChat key={here} client={client} chat={here} onOpenChat={openChat} />}
         {rowProblem !== null && (
           <p role="alert" className="px-3 py-1 text-xs text-bad-ink">
             {rowProblem}
@@ -1139,6 +1141,7 @@ export function ThreadView({
   glance = false,
   focusReply = false,
   at: asked,
+  backTo = "Threads",
 }: {
   readonly client: AppClient;
   readonly id: WorkThreadId;
@@ -1156,6 +1159,8 @@ export function ThreadView({
   readonly focusReply?: boolean;
   /** The entry it was opened for (a question picked elsewhere, a quote pressed): it opens there. */
   readonly at?: string | undefined;
+  /** What Back goes to. */
+  readonly backTo?: string;
 }): ReactNode {
   // Opened while on its way to the server, it goes on under the id it got there.
   const id = useRealThreadId(client, opened);
@@ -1291,12 +1296,12 @@ export function ThreadView({
     <Button
       size="sm"
       variant="ghost"
-      aria-label="Threads"
+      aria-label={backTo}
       className={`-ml-1 max-sm:min-h-11 max-sm:min-w-11 ${listBeside ? "@4xl:hidden" : ""}`}
       onClick={onBack}
     >
       <ArrowLeft />
-      <span className="max-sm:hidden">Threads</span>
+      <span className="max-sm:hidden">{backTo}</span>
     </Button>
   );
   if (thread === null)
@@ -1686,7 +1691,7 @@ export function ThreadView({
  * A thread's file links start in the folder of the chat that owns it (the list names each chat's folder), wherever the
  * thread is shown: the side panel, the dashboard. Where the folder is not known, the place around it holds.
  */
-function OwnerLinks({
+export function OwnerLinks({
   client,
   owner,
   children,

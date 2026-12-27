@@ -15,9 +15,9 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
+import { CONFETTI_S, confetti, type Piece, pieceAt } from "../../ui/src/panels/workbench/confetti";
 import { endWords, type Round, thingsToDo } from "../../ui/src/panels/workbench/round";
 import { Icon } from "./chrome";
-import { CONFETTI_S, confetti, type Piece, pieceAt } from "./confetti";
 import { colors } from "./theme";
 
 const WARM = ["#ffb35c", "#ff8a65", "#ffd76a"];

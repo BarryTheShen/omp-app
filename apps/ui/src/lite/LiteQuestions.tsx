@@ -2,6 +2,8 @@ import { Maximize2, Minimize2, Minus } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
+import { useQuestionTypes, waitsFor } from "../panels/workbench/questionTypes";
+import { type Asks, RoundDialog } from "../panels/workbench/RoundDialog";
 import { isOf } from "../panels/workbench/shares";
 import { ThreadOpenAsks } from "../panels/workbench/ThreadOpenAsks";
 import { useChatThreadList } from "../panels/workbench/threads";
@@ -28,6 +30,17 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
     (thread) => threadId !== null && isOf(thread, threadId, shares) && thread.unanswered > 0,
   );
   const open = mine.reduce((count, thread) => count + thread.unanswered, 0);
+  const types = useQuestionTypes(controller.client);
+  const answerable = mine.some((thread) => waitsFor(thread, types).answer > 0);
+  const [asks, setAsks] = useState<Asks | null>(null);
+  const round = (
+    <RoundDialog
+      client={controller.client}
+      chat={threadId}
+      asks={asks}
+      onClose={() => setAsks(null)}
+    />
+  );
   const [size, setSize] = useState<Size>("docked");
   const before = useRef(open);
   useEffect(() => {
@@ -35,7 +48,7 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
     before.current = open;
   }, [open]);
 
-  if (open === 0) return null;
+  if (open === 0) return round;
   const counted = open === 1 ? "1 question waits for you" : `${open} questions wait for you`;
 
   if (size === "folded")
@@ -50,6 +63,7 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
             Show
           </Button>
         </section>
+        {round}
       </div>
     );
 
@@ -71,6 +85,11 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
             <span className="text-t1">{counted}</span>
             <span className="text-t3"> · omp keeps working</span>
           </p>
+          {answerable && controller.client.hasCapability("host.threads-waiting") && (
+            <Button size="sm" variant="ghost" onClick={() => setAsks("answer")}>
+              One at a time
+            </Button>
+          )}
           <Button
             size="icon-sm"
             variant="ghost"
@@ -105,6 +124,7 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
           ))}
         </div>
       </section>
+      {round}
     </div>
   );
 }

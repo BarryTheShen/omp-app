@@ -25,6 +25,9 @@ import { GoalChip } from "../goal/GoalChip";
 import { EmbedContextChip } from "../lite/EmbedContextChip";
 import { LiteContext } from "../lite/LiteContext";
 import { showPanel } from "../panels/panel-state";
+import { AsksPill } from "../panels/workbench/AnswerQuestions";
+import { toAnswerOf, useAsksIn } from "../panels/workbench/chatAsks";
+import { type Asks, RoundDialog } from "../panels/workbench/RoundDialog";
 import { TakenBack } from "../perf/sends";
 import { usePhone } from "../phone";
 import { PlanChip } from "../plan/PlanChip";
@@ -228,6 +231,11 @@ export const Composer = memo(function Composer({
   const phone = usePhone();
   /** The lite view's choices (#2845): the framing app's placeholder; null in the full app. */
   const lite = use(LiteContext);
+  /** What the chat's Workbench asks. The lite view has a card of its own for that (`LiteQuestions`). */
+  const asked = toAnswerOf(
+    useAsksIn(controller.client, lite === null ? () => controller.threadId : "none"),
+  );
+  const [asks, setAsks] = useState<Asks | null>(null);
   const pane = useId();
   // On a phone the model chip is in the ＋ sheet: what opens the model menu (a failed request's "Switch model") opens
   // the sheet too, so the menu has its chip.
@@ -639,7 +647,7 @@ export const Composer = memo(function Composer({
   return (
     <div className="composer-foot px-4 pt-2 pb-4 max-sm:px-2">
       <div className="relative mx-auto max-w-[720px]">
-        {/* On a phone the pills live in the top bar (`PhoneDetailsButton`): no row of their own above the box. */}
+        {/* On a phone the to-do list and the agents live in the top bar (`PhoneDetailsButton`); what waits for you is above the box on every screen. */}
         {pausedAt !== null ? (
           <PausedRow
             pausedAt={pausedAt}
@@ -661,12 +669,23 @@ export const Composer = memo(function Composer({
           folder={() => controller.localFolder()}
           onTakeBack={takeBack}
         />
-        {hasPills && !phone && (
+        {(asked > 0 || (hasPills && !phone)) && (
           <div className="flex min-w-0 items-center gap-1.5 px-1 pb-2">
-            <TodoPill phases={todos} />
-            <AgentsPill running={agentsRunning} total={agentsTotal} onOpen={onOpenAgents} />
+            <AsksPill count={asked} onOpen={() => setAsks("answer")} />
+            {!phone && (
+              <>
+                <TodoPill phases={todos} />
+                <AgentsPill running={agentsRunning} total={agentsTotal} onOpen={onOpenAgents} />
+              </>
+            )}
           </div>
         )}
+        <RoundDialog
+          client={controller.client}
+          chat={controller.threadId}
+          asks={asks}
+          onClose={() => setAsks(null)}
+        />
         <MessageBox
           box={box}
           place={{ kind: "chat", threadId: controller.threadId, pane }}
