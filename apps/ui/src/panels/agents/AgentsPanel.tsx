@@ -1,19 +1,20 @@
+import { type KnownWord, lookUp } from "@omp-app/contracts/chat";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { agentRuns } from "../../agents/agentOrder";
 import { agentsSaid, noAgentsSaid } from "../../agents/agentsSaid";
-import { doingNow, helperName, STATE_WORDS } from "../../agents/helpers";
+import { doingNow, helperName, stateSaid } from "../../agents/helpers";
 import type { ChatController } from "../../chat/controller";
 import { openInChat } from "../panel-state";
 
-/** The colour of the dot of each of omp's subagent states. */
-const DOT = {
+/** The colour of each state's dot. */
+const DOT: Record<KnownWord<SubagentSnapshot["status"]>, string> = {
   pending: "bg-accent-ink",
   running: "bg-accent-ink",
   completed: "bg-ok",
   failed: "bg-bad",
   aborted: "bg-warn",
-} as const satisfies Record<SubagentSnapshot["status"], string>;
+};
 
 /**
  * The focused chat's subagents, compact, those that run on top (`agentsInOrder`): each one's name, kind and state, and
@@ -56,7 +57,7 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
       </p>
       <ul className="flex flex-col gap-0.5">
         {agents.map((agent) => {
-          const said = STATE_WORDS[agent.status];
+          const said = stateSaid(agent);
           const now = agentRuns(agent) ? doingNow(agent) : undefined;
           const name = helperName(agent.id, agents);
           return (
@@ -70,7 +71,7 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
                 <span className="flex min-w-0 items-center gap-2">
                   <span
                     aria-hidden
-                    className={`size-1.5 shrink-0 rounded-full ${DOT[agent.status]}`}
+                    className={`size-1.5 shrink-0 rounded-full ${lookUp(DOT, agent.status, "bg-t4")}`}
                   />
                   <span className="min-w-0 truncate text-[0.8125rem] text-t1">{name}</span>
                 </span>

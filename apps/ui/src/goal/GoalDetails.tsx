@@ -1,8 +1,9 @@
+import type { Goal } from "@omp-app/contracts/chat";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
 import { fmtDuration, fmtTokens } from "../vendor/collab-web/lib/format";
-import { GOAL_SAID, type Goal } from "./goalSaid";
+import { goalSaid } from "./goalSaid";
 
 /**
  * A goal's objective, its state, tokens and time, and Pause, Resume and Drop: the goal chip's popover and the side
@@ -35,7 +36,7 @@ export function GoalDetails({
       <p className="text-sm text-t1">{goal.objective}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-t3">State</dt>
-        <dd className="text-t2">{GOAL_SAID[goal.status]}</dd>
+        <dd className="text-t2">{goalSaid(goal)}</dd>
         <dt className="text-t3">Tokens</dt>
         <dd className="text-t2 tabular-nums">
           {fmtTokens(goal.tokensUsed)}

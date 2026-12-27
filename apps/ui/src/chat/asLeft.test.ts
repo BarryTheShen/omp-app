@@ -1,6 +1,7 @@
 /** What a chat showed when it was seen last is there when it is opened again, and nothing of it twice (`takeUp`). */
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+
 import type { ChatSessionEvent } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { KnownAgent } from "../agents/endedAgent";
 import type { ChatLeft } from "./asLeft";

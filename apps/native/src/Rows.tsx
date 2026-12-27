@@ -3,7 +3,6 @@
  * text as native Markdown, each tool call one line (its name and what it is for, a mark when it failed), a run of calls
  * one folded group, thinking folded.
  */
-import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import {
   chatsAsLinks,
   splitAppNotice,
@@ -11,6 +10,7 @@ import {
   splitHostContext,
   withChatLinks,
 } from "@omp-app/contracts";
+import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
 import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
@@ -907,31 +907,25 @@ function Notice({
 function Entry({ entry }: { entry: SessionEntry }) {
   switch (entry.type) {
     case "message": {
-      const role: string = entry.message.role;
-      if (role === "user")
+      const { message } = entry;
+      if (message.role === "user")
         return (
           <UserMessage
-            content={contentText(entry.message.content)}
-            pictures={picturesOf(entry.message.content)}
+            content={contentText(message.content)}
+            pictures={picturesOf(message.content)}
             entryId={entry.id}
           />
         );
-      if (role === "custom") {
-        const custom = entry.message as unknown as {
-          customType: string;
-          details?: unknown;
-          content: unknown;
-        };
+      if (message.role === "custom")
         return (
           <Notice
             id={entry.id}
-            customType={custom.customType}
-            details={custom.details}
-            content={custom.content}
-            cut={"contentCut" in custom}
+            customType={message.customType}
+            details={message.details}
+            content={message.content}
+            cut={"contentCut" in message}
           />
         );
-      }
       return null;
     }
     case "custom_message":

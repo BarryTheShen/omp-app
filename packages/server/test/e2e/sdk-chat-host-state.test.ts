@@ -259,7 +259,7 @@ describe("the chat host's state methods", () => {
         await chat.next(resultOf("1"));
         await chat.client.request("prompt", { text: "hello again" });
         await chat.next(resultOf("2"));
-        const compacted = await chat.client.request("compact", {});
+        const compacted = (await chat.client.request("compact", {})) as { summary: string };
         expect(compacted.summary.length).toBeGreaterThan(0);
 
         // omp 19's handoff is a compaction of this session (`compact(focus, { mode: "handoff" })`), not a new file; it

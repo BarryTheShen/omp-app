@@ -1,6 +1,6 @@
 # @omp-app/contracts
 
-The shared contracts of the omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its runtime dependency is `zod` 4, and omp's own packages (`@oh-my-pi/*`, at the version the app pins) are type-only dependencies for omp's objects. The omp floor is the release the app pins, 19.3.0 (`OMP_FLOOR_VERSION`).
+The shared contracts of the omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its only dependency is `zod` 4. What omp sends has the app's own types here (`src/chat/`), so nothing in this package, the browser or the phone app needs omp's.
 
 ## Using it
 
@@ -8,18 +8,19 @@ Add `"@omp-app/contracts": "workspace:*"` to the `dependencies` of the package t
 
 ```ts
 import { definePort, ompCommandCapability, persistedMessageKey } from "@omp-app/contracts";
-import type { Omp, OmpEvent } from "@omp-app/contracts";
+import type { ChatMessage, SessionEntry } from "@omp-app/contracts/chat";
 import { CHAT_HOST_METHODS, type ChatHostMethodMap } from "@omp-app/contracts/chat-host";
 ```
 
-`src/index.ts` exports the core and the ports (`src/ports/A0/`, `src/ports/A1/`); `@omp-app/contracts/chat-host` is the chat host's protocol, `@omp-app/contracts/chat-host/args` its launch arguments, and `@omp-app/contracts/ids` the branded ids on their own (`src/core/ids.ts`).
+`src/index.ts` exports the core and the ports (`src/ports/A0/`, `src/ports/A1/`); `@omp-app/contracts/chat` is what a chat is made of, `@omp-app/contracts/chat-host` the chat host's protocol, `@omp-app/contracts/chat-host/args` its launch arguments, and `@omp-app/contracts/ids` the branded ids on their own (`src/core/ids.ts`).
 
 ## Files
 
 | Path | What it is |
 |---|---|
-| `src/chat-host/` | The chat host's protocol (`protocol.ts`: `hello`, the methods by name with their params and results in `ChatHostMethodMap`, the events in `ChatEvent`), its parts (dialogs, the host's requests, host tools and URIs, subagents, jobs, questions, live voice), the methods' names on their own (`method-names.ts`, so the capability keys can list them without an import cycle), and `omp-types.ts`: the app's names for omp's objects (`Omp.*`), typed from omp's SDK. |
-| `src/core/omp.ts` | The floor version, the `Omp` namespace, `OmpEvent` and `OmpMessage`. |
+| `src/chat/` | What a chat is made of: its messages and their parts, the entries of its session file, the events of a reply as it is written, its state (model, thinking level, queue, goal, to-dos, statistics) and its subagents. Only the fields the app reads. A word that is only read is a `Said` (`said.ts`): the ones the app knows, or another. |
+| `src/chat-host/` | The chat host's protocol (`protocol.ts`: `hello`, the methods by name with their params and results in `ChatHostMethodMap`, the events in `ChatEvent`), its parts (dialogs, the host's requests, host tools and URIs, subagents, jobs, questions, live voice), and the methods' names on their own (`method-names.ts`, so the capability keys can list them without an import cycle). |
+| `src/core/omp.ts` | The omp release the app runs, `OMP_FLOOR_VERSION`. |
 | `src/core/ids.ts` | Branded ids with zod schemas (`ThreadId`, `EntryId`, `FolderPath`, `SessionFilePath`, `RequestId`, `ToolCallId`, `SubagentId`, `UiRequestId`, `HostCallId`, `OmpProcessId`, `OmpStreamMessageId`), `EntryRef`, `SessionEntryHead`, and the message keying rule (below) with `messageIdentity` and `pairEndedMessages`. |
 | `src/core/envelope.ts` | The browser-server wire `omp-app/1`: client frames `hello`, `call`, `cancel`, `subscribe`, `unsubscribe`; server frames `welcome`, `result`, `event`; parse and serialize helpers; `definePort` and the `PortClient` / `PortHandlers` types A0 builds the proxy and dispatcher from; `PortCallOptions` with its `AbortSignalLike` signal. |
 | `src/core/errors.ts` | `AppError` with its twelve codes, and `parseJson`, which turns bad JSON or schema failures into `invalid_args` errors without echoing the input. |
@@ -36,7 +37,7 @@ Scripts: `bun run typecheck` checks `src/` alone with `tsconfig.json`, then the 
 ## Rules for this package
 
 - **Isomorphic source.** `src/` uses no Bun, Node or DOM API. `tsconfig.json` enforces it: it loads no ambient types (`"types": []`) and only the ES2023 library, so `Bun`, `document` or a `node:` import fails the typecheck. Tests run in Bun and use `tsconfig.test.json`, which adds the Bun types.
-- **omp's types stay type-only.** `src/` imports omp's packages with `import type` only, so nothing of omp runs where contracts is imported.
+- **No omp package.** `src/` imports nothing of omp's. `packages/server/src/chat-host/same-as-omp.ts` compares `src/chat/` with the types of the omp release the app pins and does not compile once a kind or a field the app reads is gone or changed. To read one more field of omp's, add it to `src/chat/`.
 
 ## The contracts in brief
 

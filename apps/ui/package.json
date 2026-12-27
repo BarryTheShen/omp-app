@@ -31,7 +31,6 @@
     "@fontsource-variable/source-serif-4": "^5.3.1",
     "@lezer/highlight": "^1.2.5",
     "@oh-my-pi/pi-utils": "19.9.1",
-    "@oh-my-pi/pi-wire": "19.9.1",
     "@omp-app/client": "workspace:*",
     "@omp-app/contracts": "workspace:*",
     "@omp-app/visuals": "workspace:*",
