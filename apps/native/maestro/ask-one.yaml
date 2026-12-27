@@ -1,0 +1,11 @@
+# A device of the check's own asks to pair, and the phone lets it in: what is done on it counts as the user's then.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "A device wants to pair"
+    timeout: 20000
+- assertVisible: "${DIGITS}"
+- tapOn: "Allow"
+- extendedWaitUntil:
+    notVisible: "A device wants to pair"
+    timeout: 20000
