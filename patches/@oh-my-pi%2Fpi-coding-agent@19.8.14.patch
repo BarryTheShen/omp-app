@@ -1,3 +1,58 @@
+diff --git a/src/config/settings.ts b/src/config/settings.ts
+index a79f10e..a182cb8 100644
+--- a/src/config/settings.ts
++++ b/src/config/settings.ts
+@@ -1755,26 +1755,30 @@ export class Settings {
+ 	/** Flush pending writes before exit or a change of workspace. */
+ 	async flush(): Promise<void> {
+ 		if (this.#mirror) return this.#forwardRefresh(this.#mirror, { op: "flush" });
+-		if (this.#saveTimer) {
+-			clearTimeout(this.#saveTimer);
+-			this.#saveTimer = undefined;
+-		}
+-		if (this.#projectSaveTimer) {
+-			clearTimeout(this.#projectSaveTimer);
+-			this.#projectSaveTimer = undefined;
+-		}
+-		if (this.#savePromise) {
+-			await this.#savePromise;
+-		}
+-		if (this.#projectSavePromise) {
+-			await this.#projectSavePromise;
+-		}
+-		if (this.#modified.size > 0 || this.#modifiedGlobalModelRoles.size > 0) {
+-			await this.#chainSave();
+-		}
+-		if (this.#modifiedProjectModelRoles.size > 0) {
+-			await this.#saveProjectNow();
+-		}
++		// A change made while this waits for a save starts one of its own. A reload that read the file before that one had
++		// written it would put the old value over the change, and the save would then write the old value back.
++		do {
++			if (this.#saveTimer) {
++				clearTimeout(this.#saveTimer);
++				this.#saveTimer = undefined;
++			}
++			if (this.#projectSaveTimer) {
++				clearTimeout(this.#projectSaveTimer);
++				this.#projectSaveTimer = undefined;
++			}
++			if (this.#savePromise) {
++				await this.#savePromise;
++			}
++			if (this.#projectSavePromise) {
++				await this.#projectSavePromise;
++			}
++			if (this.#modified.size > 0 || this.#modifiedGlobalModelRoles.size > 0) {
++				await this.#chainSave();
++			}
++			if (this.#modifiedProjectModelRoles.size > 0) {
++				await this.#saveProjectNow();
++			}
++		} while (this.#saveTimer || this.#savePromise || this.#projectSaveTimer || this.#projectSavePromise);
+ 	}
+ 
+ 	/**
 diff --git a/src/hindsight/state.ts b/src/hindsight/state.ts
 index e6fd4e0..e2c55e3 100644
 --- a/src/hindsight/state.ts
