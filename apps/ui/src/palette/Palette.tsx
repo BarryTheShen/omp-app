@@ -18,6 +18,7 @@ import type { ChatController, ChatTarget } from "../chat/controller";
 import { pauseAllChats } from "../chat/pauseAll";
 import type { ChatModel } from "../chat/store";
 import { mentionText } from "../chat/triggers";
+import { useLacks } from "../chat/useLacks";
 import { focusNewTodo, showTodoList } from "../dashboard/waiting";
 import { saveDebugLog, savedDebugLogText } from "../debugLog";
 import { debugLogFailureText } from "../debugLogWords";
@@ -34,7 +35,7 @@ import {
 import { LOCAL_SERVER_LABEL, remoteServerLabel } from "../desktop/ServerSection";
 import { KEYS, keycap } from "../keys/table";
 import { showPanel, togglePanel, usePanelState } from "../panels/panel-state";
-import { PANELS } from "../panels/registry";
+import { panelsOf } from "../panels/registry";
 import type { MiddleHandle } from "../place/Middle";
 import type { PlaceStore } from "../place/placeStore";
 import { setSetupOpen } from "../setup/open";
@@ -122,7 +123,10 @@ function chatModes(
         );
       }),
   });
-  if (goal === null || goal.status === "dropped" || goal.status === "complete") {
+  if (
+    controller.can("goal") &&
+    (goal === null || goal.status === "dropped" || goal.status === "complete")
+  ) {
     items.push({
       key: "chat:goal",
       group: "Commands",
@@ -130,20 +134,22 @@ function chatModes(
       run: () => close(() => onSetGoal(controller)),
     });
   }
-  items.push({
-    key: "chat:models",
-    group: "Commands",
-    label: KEYS.modelHub.label,
-    keys: keycap(KEYS.modelHub),
-    run: () => close(() => controller.modelHubToggle.show()),
-  });
-  items.push({
-    key: "chat:secret",
-    group: "Commands",
-    label: "Add a secret…",
-    detail: "The AI sees only its placeholder",
-    run: () => close(() => controller.addSecretToggle.show()),
-  });
+  if (controller.can("roles"))
+    items.push({
+      key: "chat:models",
+      group: "Commands",
+      label: KEYS.modelHub.label,
+      keys: keycap(KEYS.modelHub),
+      run: () => close(() => controller.modelHubToggle.show()),
+    });
+  if (controller.can("secrets"))
+    items.push({
+      key: "chat:secret",
+      group: "Commands",
+      label: "Add a secret…",
+      detail: "The AI sees only its placeholder",
+      run: () => close(() => controller.addSecretToggle.show()),
+    });
   return items;
 }
 
@@ -257,6 +263,7 @@ export function Palette({
   const [files, setFiles] = useState<readonly FileSearchCandidate[]>([]);
   const focused = open ? (middle.current?.focused() ?? null) : null;
   const controller = focused?.controller ?? null;
+  const lacks = useLacks(controller);
 
   // Each opening starts afresh: all scopes, nothing typed (however it was closed: Esc, a click or a run).
   useEffect(() => {
@@ -512,7 +519,7 @@ export function Palette({
               run: () => close(onNewWindow),
             },
           ]),
-      ...PANELS.map((panel) => ({
+      ...panelsOf(lacks).map((panel) => ({
         key: `panel:${panel.id}`,
         group: "Commands" as const,
         label: `Side panel: ${panel.title}`,
