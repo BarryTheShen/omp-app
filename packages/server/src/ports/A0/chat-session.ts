@@ -314,11 +314,15 @@ const GO_ON_EVERY_MS = 30 * 60_000;
 const RESTART_NOTICE_SOURCE = "restart";
 /** The app's own tools, by the request their calls come as: what answers them, and what a chat hears where nothing does. */
 const OWN_TOOLS: Partial<
-  Record<ChatHostHostMethod, readonly [keeper: "todos" | "threads" | "agentNotes", none: string]>
+  Record<
+    ChatHostHostMethod,
+    readonly [keeper: "todos" | "threads" | "agentNotes" | "broadcasts", none: string]
+  >
 > = {
   "app.todos": ["todos", "This app keeps no to-do list."],
   "app.threads": ["threads", "This app keeps no Workbench."],
   "app.agent_notes": ["agentNotes", "This app keeps no agents."],
+  "app.broadcast": ["broadcasts", "This app sends no messages to all."],
 };
 
 /** The methods that give the chat a message, which its host takes once (`PromptParams.sendId`). */

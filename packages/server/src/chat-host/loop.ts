@@ -315,10 +315,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   const gate = new InputGate();
   /** Dialogs, host tool calls and host URI reads wait here for the server's answers. */
   const requests = new HostRequests(writeMessage);
-  // The app's own tools ask the server through the same line (`shared-todos.ts`, `work-threads.ts`, `agent-notes.ts`).
+  // The app's own tools ask the server through the same line.
   chat.sharedTodos.attach(requests);
   chat.workThreads.attach(requests);
   chat.agentNotes?.attach(requests);
+  chat.broadcast?.attach(requests);
   // A subagent the usage pause holds is reported to the main agent while it works (`provider-holds.ts`); an idle main
   // agent is not woken for it.
   chat.providerHolds.attach((subagent, reason) => {
