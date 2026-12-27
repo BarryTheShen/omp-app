@@ -47,6 +47,9 @@ Item {
             notice.other = ""
             notice.other = "m2"
             verify(!notice.visible)
+            // Another server's, or this one's replaced once more, is news.
+            notice.other = "m3"
+            verify(notice.visible)
         }
         function test_nothingChangedNothingSaid() {
             notice.other = ""

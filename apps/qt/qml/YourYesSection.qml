@@ -30,10 +30,12 @@ ColumnLayout {
         problem = Q.listProblem(lines) ?? ""
         if (problem !== "") return
         saving = true
+        const sent = last.typed
         calls.call("A0.yourYes", "save", { lines: lines }, (answer) => {
             section.saving = false
             section.last.said = answer
-            section.last.typed = null
+            // Typed on since: that is not saved yet.
+            if (section.last.typed === sent) section.last.typed = null
         }, (words) => {
             section.saving = false
             section.problem = "Not saved: " + words

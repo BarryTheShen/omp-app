@@ -79,6 +79,15 @@ Item {
             compare(field().text, "Paying\nDeleting my files")
             verify(!save().enabled)
         }
+        function test_whatIsTypedWhileItIsSavedStays() {
+            session.answer({ lines: ["Paying"], standard: standard, lost: false })
+            type("Paying\nMine")
+            mouseClick(save())
+            type("Paying\nMine\nYours")
+            session.answer({ lines: ["Paying", "Mine"], standard: standard, lost: false })
+            compare(field().text, "Paying\nMine\nYours")
+            verify(save().enabled)
+        }
         function test_oneNotTakenSaysWhy() {
             session.answer({ lines: ["Paying"], standard: standard, lost: false })
             type(Array(22).join("One\n"))

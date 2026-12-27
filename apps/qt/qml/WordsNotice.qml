@@ -10,11 +10,12 @@ Rectangle {
     id: notice
     /** What the server checks them with now, when it is another than this computer knows; "" when it is not. */
     required property string other
-    property bool away: false
+    /** The one that was put away: for this run, or until it is replaced once more. */
+    property string away: ""
     signal taken()
 
     objectName: "words-notice"
-    visible: other !== "" && !away
+    visible: other !== "" && other !== away
     implicitHeight: contents.implicitHeight + 16
     radius: Theme.radius(8)
     color: Theme.pop
@@ -54,7 +55,7 @@ Rectangle {
                 variant: "ghost"
                 shape: "x"
                 Accessible.name: "Dismiss"
-                onClicked: notice.away = true
+                onClicked: notice.away = notice.other
             }
         }
         AppButton {
