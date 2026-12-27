@@ -41,7 +41,7 @@ realTest(
     const first = await realApp.open({ context });
     const { call, opened } = await toolsOf(first);
     const items = Array.from({ length: 128 }, (_, at) => `${LONG}, round ${at + 1}`);
-    await call("todo", { op: "init", items }, /Overall/);
+    await call("todo", { op: "init", items }, /Remaining items/);
     const names = ["Slow first reply", LONG, `${LONG}, and what the phone does meanwhile`];
     for (const [at, name] of names.entries()) {
       const id = await opened(name);

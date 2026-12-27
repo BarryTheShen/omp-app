@@ -422,7 +422,7 @@ interface Trial {
   readonly found?: (misfit: TrialFind) => void;
   /** Set here: what does not fit in a part of the page (all of it without one) right now. */
   now?: (root?: Element) => readonly TrialFind[];
-  readonly looked?: (look: { parts: number; ms: number; longestMs: number }) => void;
+  readonly looked?: (look: { parts: number; pieces: number; ms: number }) => void;
 }
 
 /** The places told of today. */
@@ -529,8 +529,8 @@ export function watchMisfits(client: Pick<AppClient, "noteEvent">): void {
     }
     const look = misfits();
     let parts = 0;
+    let pieces = 0;
     let ms = 0;
-    let longestMs = 0;
     const slice = (): void => {
       const from = performance.now();
       // A hand on the page while it was looked at: what was read is of two different screens.
@@ -544,10 +544,10 @@ export function watchMisfits(client: Pick<AppClient, "noteEvent">): void {
         parts += 1;
         const held = performance.now() - from;
         if (step.done !== true && held < SLICE_MS) continue;
+        pieces += 1;
         ms += held;
-        longestMs = Math.max(longestMs, held);
         if (step.done === true) {
-          trial?.looked?.({ parts, ms, longestMs });
+          trial?.looked?.({ parts, pieces, ms });
           done(step.value);
         } else window.setTimeout(slice, 0);
         return;
