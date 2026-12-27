@@ -10,7 +10,6 @@ import {
   type Issue,
   IssueWatch,
   type KeptIssues,
-  NOT_THE_PERSONS,
   NotOnGithub,
 } from "./issues";
 
@@ -207,7 +206,8 @@ describe("the issues that wake an agent", () => {
     await watch.start();
     const first = github.write(11, "kim", 1, "Still there.");
     github.write(12, "lee", 2, "Me too.");
-    github.write(13, "kim", 3, `Released. ${NOT_THE_PERSONS}`);
+    // Written out: comments with this mark are on GitHub already.
+    github.write(13, "kim", 3, "Released. <!-- omp-app -->");
     await watch.look();
     expect(commented).toEqual(["scout #1: Still there."]);
     Object.assign(first, { body: "Still there!", updated_at: github.at(4) });

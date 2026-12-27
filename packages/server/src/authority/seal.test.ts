@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deviceKeyHash, newDeviceKey } from "../devices/store";
@@ -142,6 +142,48 @@ describe("the seal on the user's words", () => {
     expect([isNew, seal.mark, seal.counts(null)]).toEqual([false, null, true]);
     expect(await Bun.file(file()).exists()).toBe(false);
   });
+});
+
+/**
+ * As a server of December 2026 wrote it for one phone (made up, as is its key). What it was locked under is named only in
+ * `seal.ts`: with another name there, no device would open the seal it has.
+ */
+const EARLIER = {
+  key: "a-key-of-a-made-up-device-for-this-test-only",
+  signature:
+    "fL_BC-DVTUeZ_P_KfcHb5XRE59QixQ1fV0v8VEs3N4Ck9BrWT0tcJIKoMoLsUPSGwSg45X6PvW3mGz6bsO24Dg",
+  file: {
+    version: 1,
+    checks: "H_fziT9qyf3RX1sba8b7D0BjgE2sG6IBrIb3jZIpPB0",
+    first: {
+      devices: [
+        {
+          id: "phone",
+          keyHash: "3c0d7afb9fedf767fcd1ab58117715dea94b06b876b8451532df502e4a7442b7",
+        },
+      ],
+      signature:
+        "cCF5pWgf2o6PLGMkhhkxj4_IW01bWyF4aXiisFf2KRjVzQbbcqc0mv3hwnPyldU70ZRqJm60T7ovn5bWDgA9AQ",
+    },
+    locks: {
+      phone:
+        "1ImhUfPs9QRBS1rpwmtMQOFj1LgK6QvgtxcgirqmdzmKGMnHt91rox6imRS0cYZuMtGboSwunmOMDJimqba3H5jLgpjLQOk",
+    },
+  },
+};
+
+test("a seal of an earlier version opens for its device", async () => {
+  await mkdir(join(appDataDir, "seal"));
+  await writeFile(file(), JSON.stringify(EARLIER.file));
+  const { key, signature } = EARLIER;
+  const { seal, isNew, signsIn } = await server([
+    { id: "phone", key, keyHash: deviceKeyHash(key) },
+  ]);
+  expect(isNew).toBe(false);
+  expect(seal.holds("yes, send it", signature)).toBe(true);
+  signsIn({ id: "phone", key, keyHash: deviceKeyHash(key) });
+  expect(seal.counts("phone")).toBe(true);
+  expect(seal.sign("yes, send it")).toBe(signature);
 });
 
 describe("a program that writes into the seal's file", () => {
