@@ -238,11 +238,15 @@ export class OmpProcessRegistry {
 
   /**
    * Registers the process of a chat that was already running when this server started (D2: a host an earlier server
-   * left running), under the chat's own thread id. Nobody watches it yet, so the idle rule applies (its chat's runtime
+   * left running), under the chat's own id. Nobody watches it yet, so the idle rule applies (its chat's runtime
    * says whether the chat has settled) until a browser opens the chat, whose `acquire` then finds it here; the cap on
    * unwatched threads leaves the browsers time for that first. `unusedMs` is how long ago the chat was used.
    */
-  adopt(threadId: ThreadId, folder: string, process: OmpProcess, unusedMs = 0): void {
+  adopt(
+    { threadId, folder, harness }: Pick<ChatStart, "threadId" | "folder" | "harness">,
+    process: OmpProcess,
+    unusedMs = 0,
+  ): void {
     if (this.#entries.has(threadId)) {
       throw new AppFailure({
         code: "conflict",
@@ -254,7 +258,7 @@ export class OmpProcessRegistry {
       key: threadId,
       process,
       folder,
-      harness: undefined,
+      harness,
       watchers: 0,
       busy: false,
       pausedAt: null,

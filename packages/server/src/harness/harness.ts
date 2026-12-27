@@ -60,6 +60,9 @@ export interface Harness {
   setUpAt(folder: FolderPath): Promise<number>;
 }
 
+/** The variables by which omp is told things: other programs read some by the same name. */
+const OMPS_VARIABLE = /^(?:PI_|OMP_(?!APP_))/;
+
 /** The harnesses a server runs chats with: omp, and any others. */
 export class Harnesses {
   readonly omp: Harness;
@@ -73,6 +76,19 @@ export class Harnesses {
   /** The harness a chat names; undefined for one this server does not have. */
   named(id: string | undefined): Harness | undefined {
     return id === undefined ? this.omp : this.others.find((harness) => harness.id === id);
+  }
+
+  /** What starts a chat, as its harness says. What the server's own environment tells omp reaches omp's programs alone. */
+  async start(chat: ChatStart): Promise<ChatProgram> {
+    const harness = this.named(chat.harness);
+    if (harness === undefined) throw new Error(`this server has no "${chat.harness}"`);
+    const program = await harness.start(chat);
+    if (harness === this.omp) return program;
+    const omps = Object.keys(Bun.env).filter((name) => OMPS_VARIABLE.test(name));
+    return {
+      ...program,
+      env: { ...Object.fromEntries(omps.map((name) => [name, undefined])), ...program.env },
+    };
   }
 
   /** Whose chat a file is, by where it lies. */
