@@ -42,6 +42,7 @@ function fakeServer(state: {
   const sinces: (string | undefined)[] = [];
   const batches: string[][] = [];
   const client = {
+    harnesses: [],
     hasCapability: (key: string) =>
       (key === "host.window-since" && state.since === true) ||
       (key === "host.windows-batch" && state.batch !== undefined),
