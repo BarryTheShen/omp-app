@@ -187,6 +187,35 @@ test("a release that its key did not sign is never installed, nor is its package
   }
 });
 
+test("Go back installs the package kept from before the update, also of a release that was not signed", async () => {
+  dir = await mkdtemp(join(tmpdir(), "omp-app-updates-"));
+  const updates = join(dir, "updates");
+  const kept = join(updates, "v0.3.1600", "omp-app_0.3.1600_amd64.deb");
+  await mkdir(join(updates, "v0.3.1600"), { recursive: true });
+  await writeFile(kept, "the package of 0.3.1600");
+  await writeFile(
+    join(updates, "last.json"),
+    JSON.stringify({ version: 1, from: "0.3.1600", to: "0.3.1684", at: "2026-11-20T20:59:00Z" }),
+  );
+  const machine = computer();
+  const { promise: settled, resolve } = Promise.withResolvers<readonly string[] | string>();
+  const { updater: one } = await updater({
+    run: async (command, args) => {
+      if (command === "systemd-run") resolve(args);
+      return await machine.run(command, args);
+    },
+    // Asked for anything, GitHub has no such file: the kept package is all there is.
+    fetch: async (url) => {
+      if (!url.endsWith("/releases/latest")) resolve(`asked for ${url}`);
+      return new Response("", { status: 404 });
+    },
+  });
+  await one.update("0.3.1600");
+  expect(await settled).toContain(kept);
+  expect((await one.read()).job).toMatchObject({ version: "0.3.1600", step: "installing" });
+  expect(await readFile(kept, "utf8")).toBe("the package of 0.3.1600");
+});
+
 test("the old desktop app trusts the same key", async () => {
   const update = join(import.meta.dir, "../../../../../apps/desktop/src-tauri/src/update.rs");
   expect(await readFile(update, "utf8")).toContain(RELEASE_KEY);

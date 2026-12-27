@@ -14,8 +14,9 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, verify } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   APP_RELEASES,
   AppFailure,
@@ -406,10 +407,8 @@ export class AppUpdater {
     return sums.toString("utf8");
   }
 
-  async #installRelease(version: string): Promise<void> {
-    const { dir, installed } = this.#options;
-    const name = `omp-app_${version}_amd64.deb`;
-    const folder = join(dir, `v${version}`);
+  /** Downloads a release's package to `path`, once its checksum is the one the release's signed list gives. */
+  async #fetchPackage(version: string, name: string, path: string): Promise<void> {
     const expected = (await this.#checksums(version))
       .split("\n")
       .map((line) => line.trim().split(/\s+\*?/))
@@ -423,9 +422,18 @@ export class AppUpdater {
         `The downloaded ${name} does not match the release's checksum: nothing was installed.`,
       );
     }
-    await mkdir(folder, { recursive: true });
-    const path = join(folder, name);
+    await mkdir(dirname(path), { recursive: true });
     await writeFile(path, deb);
+  }
+
+  async #installRelease(version: string): Promise<void> {
+    const { dir, installed } = this.#options;
+    const name = `omp-app_${version}_amd64.deb`;
+    const path = join(dir, `v${version}`, name);
+    // Go back installs the package this computer ran before, kept and checked when it was downloaded: the release may be
+    // one from before releases were signed.
+    const kept = version === this.#last?.from && existsSync(path);
+    if (!kept) await this.#fetchPackage(version, name, path);
     // Only this release's package and the running one's folder stay (the running one is the next Go back).
     for (const entry of await readdir(dir).catch(() => [])) {
       if (/^v\d+\.\d+\.\d+$/.test(entry) && entry !== `v${version}` && entry !== `v${installed}`) {
