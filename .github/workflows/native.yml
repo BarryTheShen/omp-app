@@ -23,6 +23,7 @@ on:
       - packages/contracts/**
       - apps/ui/src/chat/store.ts
       - apps/ui/src/chat/rows.ts
+      - apps/ui/src/chat/endRoom.ts
       - apps/ui/src/follow.ts
       - apps/ui/src/vendor/collab-web/lib/**
       - apps/ui/src/vendor/collab-web/tool-render/util.ts

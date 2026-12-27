@@ -1,0 +1,132 @@
+/** The end of a chat's list while omp works (`endSpace.ts`): its lines go up as new ones come in, and never down. */
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { EndSpace } from "../src/endSpace";
+
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+/** The list's own height, the message box over its foot included. */
+const LIST = 700;
+
+/** A chat's list that stands at its end: rows of the given heights, a message box over its foot. */
+function chat(box = 96) {
+  const state = { rows: [] as { key: string; height: number }[], following: true };
+  const told: number[] = [];
+  const top = (at: number) => state.rows.slice(0, at).reduce((sum, row) => sum + row.height, 0);
+  const all = () => top(state.rows.length);
+  const space = new EndSpace(
+    {
+      rows: () => state.rows,
+      layout: (at) => {
+        const row = state.rows[at];
+        return row === undefined ? undefined : { y: top(at), height: row.height };
+      },
+      height: () => LIST,
+      following: () => state.following,
+      atEnd: () => true,
+    },
+    box,
+    (px) => told.push(px),
+  );
+  /** The room the foot has over the box's own. */
+  const room = (over = box) => space.foot() - over - 12;
+  /** Where a row stands on the screen of a list brought to its end. */
+  const stands = (key: string) => {
+    const at = state.rows.findIndex((row) => row.key === key);
+    return LIST - space.foot() - (all() - top(at));
+  };
+  /** Lays the rows out and shows them; how far the row `key` went, down positive. */
+  const draw = (rows: Readonly<Record<string, number>>, key: string) => {
+    const before = stands(key);
+    state.rows = Object.entries(rows).map(([name, height]) => ({ key: name, height }));
+    space.laidOut();
+    jest.advanceTimersByTime(20);
+    return stands(key) - before;
+  };
+  const at = (y: number) => ({
+    contentOffset: { y },
+    contentSize: { height: all() + space.foot() },
+    layoutMeasurement: { height: LIST },
+  });
+  return { state, space, told, room, stands, draw, at };
+}
+
+test("a line stays where it is as the end loses a row, and goes up once the next ones filled the room", () => {
+  const { room, draw } = chat();
+  draw({ question: 60, reply: 900 }, "reply");
+  expect(draw({ question: 60, reply: 900, working: 38 }, "reply")).toBe(-38);
+  expect(draw({ question: 60, reply: 900 }, "reply")).toBe(0);
+  expect(room()).toBe(38);
+  expect(draw({ question: 60, reply: 900, call: 36 }, "reply")).toBe(0);
+  expect(room()).toBe(2);
+  expect(draw({ question: 60, reply: 900, call: 36, next: 50 }, "reply")).toBe(-48);
+});
+
+test("rows that came and went before they showed count for nothing", () => {
+  const { state, space, room, draw, stands } = chat();
+  draw({ reply: 900 }, "reply");
+  const before = stands("reply");
+  state.rows = [...state.rows, { key: "working", height: 38 }];
+  space.laidOut();
+  state.rows = state.rows.slice(0, 1);
+  space.laidOut();
+  expect(stands("reply")).toBe(before);
+  expect(room()).toBe(0);
+});
+
+test("a sent message empties its box without taking the lines down with it", () => {
+  const { space, room, draw, stands } = chat(160);
+  draw({ reply: 900 }, "reply");
+  space.sent();
+  draw({ reply: 900, question: 90 }, "reply");
+  const before = stands("reply");
+  space.box(96);
+  expect(stands("reply")).toBe(before);
+  expect(room(96)).toBe(64);
+  // A box that grows again takes that room first.
+  jest.advanceTimersByTime(2_000);
+  space.box(140);
+  expect(stands("reply")).toBe(before);
+  // Words taken out by hand give nothing back: the lines stand on the box.
+  space.box(96);
+  expect(stands("reply")).toBe(before + 44);
+});
+
+test("a reader further up keeps only the room they see, and another width starts anew", () => {
+  const { state, space, room, draw } = chat();
+  draw({ reply: 900, working: 38 }, "reply");
+  draw({ reply: 900 }, "reply");
+  state.following = false;
+  space.rests(10);
+  expect(room()).toBe(28);
+  expect(space.laidOut()).toBe(false);
+  space.rests(400);
+  expect(room()).toBe(0);
+  state.following = true;
+  draw({ reply: 900, working: 38 }, "reply");
+  draw({ reply: 900 }, "reply");
+  expect(room()).toBe(38);
+  space.wraps();
+  draw({ reply: 700 }, "reply");
+  expect(room()).toBe(0);
+});
+
+test("lines that go down by themselves are told, the reader's own scroll and the box are not", () => {
+  const { space, told, at } = chat();
+  jest.advanceTimersByTime(5_000);
+  space.scrolled(at(500), false);
+  space.scrolled(at(540), false);
+  expect(told).toEqual([]);
+  space.scrolled(at(502), false);
+  expect(told).toEqual([38]);
+  space.scrolled(at(300), true);
+  space.scrolled(at(280), false);
+  expect(told).toEqual([38]);
+  space.box(74);
+  space.scrolled(at(258), false);
+  expect(told).toEqual([38]);
+});

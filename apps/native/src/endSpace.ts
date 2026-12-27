@@ -1,0 +1,177 @@
+/**
+ * The end of a chat's list while omp works, for a reader who follows it: its lines only go up, as new ones come in. What
+ * the end loses (a "thinking…" that gives way to a reply, a call that joins its group) stays as room under the last row
+ * for the next ones (`EndRoom`, as the web's list has it), worked out as rows are laid out, before they show, and drawn
+ * by the list's foot. On film (the simulator, Dec 27) the lines went down ten times in one turn of 17 s, 207 pt in all.
+ *
+ * It also watches for lines that go down all the same: no probe saw them, as no finger is on the list then.
+ */
+import { EndRoom, type PlacedRow } from "../../ui/src/chat/endRoom";
+import type { ListPlace } from "./swing";
+
+/** The chat's list, as far as its end goes. */
+export interface EndedList {
+  /** The rows laid out, oldest first. */
+  readonly rows: () => readonly { readonly key: string }[];
+  /** A row's top and height, in points from the first row's top. */
+  readonly layout: (row: number) => { readonly y: number; readonly height: number } | undefined;
+  /** The list's own height, the message box that floats over its foot included. */
+  readonly height: () => number;
+  /** Whether the reader follows the end. */
+  readonly following: () => boolean;
+  /** Whether the list stands at its end, with nobody's finger on it. */
+  readonly atEnd: () => boolean;
+}
+
+/** Between the last row and the message box. */
+const GAP = 12;
+/** What was laid out is on the screen by then. */
+const SHOWN_MS = 20;
+/** The box or the chat's width changed this long before: the lines move with it. */
+const MOVED_MS = 1_000;
+/** The box empties this soon after its message was sent. */
+const SENT_MS = 1_000;
+/** A line lower by less is a rounding. */
+const LEAST_PT = 8;
+/** At most this many are told in a minute. */
+const MOST_A_MINUTE = 10;
+
+export class EndSpace {
+  readonly #list: EndedList;
+  readonly #tell: (px: number) => void;
+  readonly #room = new EndRoom();
+  readonly #hearers = new Set<() => void>();
+  #px = 0;
+  #box: number;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Where the list stood at the last scroll event that was not the reader's. */
+  #was: ListPlace | null = null;
+  #movedAt = Number.NEGATIVE_INFINITY;
+  #sentAt = Number.NEGATIVE_INFINITY;
+  #told: readonly number[] = [];
+
+  /** `box`: the message box's height. `tell` hears of lines that went down by themselves, and how far. */
+  constructor(list: EndedList, box: number, tell: (px: number) => void) {
+    this.#list = list;
+    this.#box = box;
+    this.#tell = tell;
+  }
+
+  /** The height of the list's foot: the box's, the gap over it and the room. */
+  readonly foot = (): number => this.#box + GAP + this.#px;
+  readonly subscribe = (hear: () => void): (() => void) => {
+    this.#hearers.add(hear);
+    return () => this.#hearers.delete(hear);
+  };
+
+  /** Rows were laid out, and do not show yet. Whether the foot changes with them: then it brings the end in view. */
+  laidOut(): boolean {
+    if (!this.#list.following()) return false;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.#shown(), SHOWN_MS);
+    return this.#draw();
+  }
+
+  /** A message was sent from the box. */
+  sent(): void {
+    this.#sentAt = Date.now();
+  }
+
+  /** The message box has another height. */
+  box(height: number): void {
+    const px = height - this.#box;
+    if (px === 0) return;
+    this.#movedAt = Date.now();
+    this.#box = height;
+    if (px > 0) this.#room.give(px);
+    else if (this.#list.following() && Date.now() - this.#sentAt < SENT_MS) this.#room.take(-px);
+    if (!this.#draw()) this.#hear();
+  }
+
+  /** The chat takes another width: every row is laid out anew, and nothing of before holds for them. */
+  wraps(): void {
+    this.#movedAt = Date.now();
+    this.#room.clear();
+  }
+
+  /** The reader's scroll came to rest, `below` points above the end: further up, they keep only the room they see. */
+  rests(below: number): void {
+    const end = this.#end();
+    if (this.#list.following() || end === null) return;
+    clearTimeout(this.#timer);
+    const view = this.#view();
+    const top = end + this.#px - below - view;
+    this.#room.drawn({ follows: false, room: this.#px, end, top, view, rows: [] });
+    this.#draw();
+  }
+
+  /** Called at each scroll event; `finger`: the list moves by the reader's hand. */
+  scrolled(place: ListPlace, finger: boolean): void {
+    const was = this.#was;
+    this.#was = finger || !this.#list.following() ? null : place;
+    if (was === null || this.#was === null) return;
+    const px = Math.round(was.contentOffset.y - place.contentOffset.y);
+    if (px < LEAST_PT || was.layoutMeasurement.height !== place.layoutMeasurement.height) return;
+    const now = Date.now();
+    if (now - this.#movedAt < MOVED_MS) return;
+    this.#told = this.#told.filter((at) => now - at < 60_000);
+    if (this.#told.length >= MOST_A_MINUTE) return;
+    this.#told = [...this.#told, now];
+    this.#tell(px);
+  }
+
+  stop(): void {
+    clearTimeout(this.#timer);
+  }
+
+  /** Where the last row ends; null while it is not laid out. */
+  #end(): number | null {
+    const last = this.#list.layout(this.#list.rows().length - 1);
+    return last === undefined ? null : last.y + last.height;
+  }
+
+  /** Works the room out for the rows as they are laid out now. Whether it changed. */
+  #draw(): boolean {
+    const end = this.#end();
+    if (end === null) return false;
+    const rows = this.#list.rows();
+    // From the end: the rows it goes by are the last ones.
+    const startOf = (key: PlacedRow["key"]) => {
+      for (let at = rows.length - 1; at >= 0; at--)
+        if (rows[at]?.key === key) return this.#list.layout(at)?.y;
+      return undefined;
+    };
+    const px = Math.round(this.#room.roomFor(end, startOf));
+    if (px === this.#px) return false;
+    this.#px = px;
+    this.#hear();
+    return true;
+  }
+
+  #hear(): void {
+    for (const hear of this.#hearers) hear();
+  }
+
+  /** How much of the list shows above the box. */
+  #view(): number {
+    return this.#list.height() - this.#box - GAP;
+  }
+
+  /** What was laid out last is on the screen: the next layout goes by it. */
+  #shown(): void {
+    const end = this.#end();
+    if (end === null || !this.#list.following() || !this.#list.atEnd()) return;
+    const rows = this.#list.rows();
+    const view = this.#view();
+    const top = end + this.#px - view;
+    const placed: PlacedRow[] = [];
+    for (let at = rows.length - 1; at >= 0; at--) {
+      const [row, layout] = [rows[at], this.#list.layout(at)];
+      if (row === undefined || layout === undefined) break;
+      placed.push({ key: row.key, start: layout.y });
+      if (layout.y < top) break;
+    }
+    placed.reverse();
+    this.#room.drawn({ follows: true, room: this.#px, end, top, view, rows: placed });
+  }
+}
