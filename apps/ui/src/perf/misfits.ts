@@ -95,14 +95,12 @@ export function placeOf(element: Element): string {
   return names.join(" › ").slice(-100);
 }
 
-const inner = (one: Side, at: number, open: boolean, most: boolean): Side =>
-  most
-    ? at < one.at
-      ? { at, open, window: false }
-      : one
-    : at > one.at
-      ? { at, open, window: false }
-      : one;
+/** A side of what is in a part whose own edge is `at`: what is past it comes into view if the part scrolls. */
+const inner = (one: Side, at: number, rolls: boolean, most: boolean): Side => {
+  const tighter = most ? at < one.at : at > one.at;
+  if (rolls) return { at: tighter ? at : one.at, open: true, window: false };
+  return tighter ? { at, open: false, window: false } : one;
+};
 
 /** How many lines `rects` are on: a rectangle that begins below the ones before it begins a line. */
 function linesOf(rects: readonly DOMRect[]): number {
@@ -127,6 +125,35 @@ function blockOf(element: Element): Element {
   return block;
 }
 
+/** The texts `block` lays out itself and shows: not those for screen readers alone, nor those of a block within it. */
+function textsOf(block: Element): Text[] {
+  const texts: Text[] = [];
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (parent === null || !/\S/.test(node.nodeValue ?? "")) continue;
+    if (parent !== block) {
+      if (parent.closest(`${NOT_LAID_OUT},[aria-hidden="true"]`) !== null) continue;
+      const { visibility, opacity } = getComputedStyle(parent);
+      if (visibility === "hidden" || opacity === "0" || parent.clientWidth === 1) continue;
+      if (blockOf(parent) !== block) continue;
+    }
+    texts.push(node as Text);
+  }
+  return texts;
+}
+
+/** The rectangles of the lines `texts` are on. */
+function linesIn(texts: readonly Text[]): DOMRect[] {
+  const range = document.createRange();
+  return texts
+    .flatMap((text) => {
+      range.selectNodeContents(text);
+      return [...range.getClientRects()];
+    })
+    .filter((rect) => rect.width >= 1 && rect.height >= 1);
+}
+
 /** What is wrong with the words of `block`, seen within `frame`. */
 function wordsMisfit(block: Element, style: CSSStyleDeclaration, frame: Frame): Misfit | null {
   const say = (kind: MisfitKind, px: number): Misfit => ({
@@ -135,11 +162,13 @@ function wordsMisfit(block: Element, style: CSSStyleDeclaration, frame: Frame): 
     place: placeOf(block),
     px: Math.round(px),
   });
-  const text = (block.textContent ?? "").trim();
+  const texts = textsOf(block);
+  const text = texts
+    .map((one) => one.nodeValue ?? "")
+    .join("")
+    .trim();
   const box = block.getBoundingClientRect();
-  const whole = document.createRange();
-  whole.selectNodeContents(block);
-  const rects = [...whole.getClientRects()].filter((rect) => rect.width >= 1 && rect.height >= 1);
+  const rects = linesIn(texts);
   if (rects.length === 0) return null;
 
   if (style.textOverflow === "ellipsis" && style.overflowX !== "visible") {
@@ -184,22 +213,20 @@ function wordsMisfit(block: Element, style: CSSStyleDeclaration, frame: Frame): 
     return say("broken", box.height - (rects[0]?.height ?? 0));
   if (lines > COLUMN_LINES && box.width < COLUMN_PX) return say("squeezed", COLUMN_PX - box.width);
   if (spaced && box.width < 2 * COLUMN_PX && style.hyphens !== "auto") {
-    const broken = brokenWord(block);
+    const broken = brokenWord(texts);
     if (broken !== null) return say("broken", broken);
   }
   return null;
 }
 
-/** A plain word of `block` that goes on in the next line: how much of it does. Null when each is whole. */
-function brokenWord(block: Element): number | null {
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+/** A plain word of `texts` that goes on in the next line: how much of it does. Null when each is whole. */
+function brokenWord(texts: readonly Text[]): number | null {
   let left = 60;
-  for (let node = walker.nextNode(); node !== null && left > 0; node = walker.nextNode()) {
-    if (node.parentElement?.closest(NOT_LAID_OUT) != null) continue;
+  for (const node of texts) {
     const text = node.nodeValue ?? "";
     for (const word of text.matchAll(PLAIN_WORD)) {
       left -= 1;
-      if (left < 0) break;
+      if (left < 0) return null;
       const before = text[word.index - 1];
       const after = text[word.index + word[0].length];
       // Part of an address, a file's name, a longer word.
