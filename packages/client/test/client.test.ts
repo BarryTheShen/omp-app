@@ -10,6 +10,7 @@ import {
   EventFrame,
   FRAME_CONTEXT_MARK,
   FrameContext,
+  type HarnessInfo,
   LINK_BEAT_STREAM,
   parseClientFrame,
   type RequestId,
@@ -133,6 +134,8 @@ class FakeServer {
   instanceId = "instance-1";
   /** What the welcome says the server can do. */
   capabilities: Record<string, { readonly state: "available"; readonly via: "host" }> = {};
+  /** The harnesses its welcome names; none: a server of omp alone, or one from before it could run others. */
+  harnesses: readonly HarnessInfo[] | undefined;
   private pendingCalls = new Map<string, FakeSocket>();
   private readonly factory: WebSocketFactory = (url) => {
     const socket = new FakeSocket((current, data) => this.receive(current, data));
@@ -209,6 +212,7 @@ class FakeServer {
         serverVersion: "test-server",
         omp: null,
         capabilities: this.capabilities,
+        ...(this.harnesses === undefined ? {} : { harnesses: this.harnesses }),
       } as ServerFrame);
       return;
     }
@@ -384,6 +388,29 @@ describe("createAppClient", () => {
     await client.port(AppPort).health({});
     expect(client.hasCapability("host.window-light")).toBe(false);
     expect(client.capabilityKeys).toEqual(["host.window-since"]);
+    client.dispose();
+  });
+
+  test("likewise for the harnesses it runs chats with: a server that names none runs omp's alone", async () => {
+    const server = new FakeServer();
+    const omp = { id: "omp", name: "omp", version: "19.8.14" };
+    const other = { id: "echo", name: "Echo", version: null, methods: ["prompt"] };
+    server.harnesses = [omp, other];
+    const client = createAppClient({
+      url: "ws://localhost/ws",
+      webSocketFactory: server.connectFactory(),
+      timers: immediateTimers,
+      reconnect: { baseDelayMs: 0, maxDelayMs: 0 },
+      knownHarnesses: [omp],
+    });
+    expect(client.harnesses).toEqual([omp]);
+    await client.port(AppPort).health({});
+    expect(client.harnesses).toEqual([omp, other]);
+    // Its owner went back to the release before it.
+    server.harnesses = undefined;
+    server.closeCurrent();
+    await eventually(() => server.connections.length === 2 && client.connectionState === "open");
+    expect(client.harnesses).toEqual([]);
     client.dispose();
   });
 
