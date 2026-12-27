@@ -14,8 +14,12 @@ import type { ListPlace } from "./swing";
 export interface EndedList {
   /** The rows laid out, oldest first. */
   readonly rows: () => readonly { readonly key: string }[];
-  /** A row's top and height, in points from the first row's top. */
-  readonly layout: (row: number) => { readonly y: number; readonly height: number } | undefined;
+  /** A row's top and height, in points from the first row's top; its height is a guess until it was drawn once. */
+  readonly layout: (
+    row: number,
+  ) =>
+    | { readonly y: number; readonly height: number; readonly isHeightMeasured?: boolean }
+    | undefined;
   /** The list's own height, the message box that floats over its foot included. */
   readonly height: () => number;
   /** Whether the reader follows the end. */
@@ -61,6 +65,11 @@ export class EndSpace {
     this.#list = list;
     this.#box = box;
     this.#tell = tell;
+  }
+
+  /** The room under the last row now. */
+  get left(): number {
+    return this.#px;
   }
 
   /** The height of the list's foot: the box's, the gap over it and the room. */
@@ -204,13 +213,17 @@ export class EndSpace {
     this.#laid = { at: Date.now(), room: this.#px, end, top, view, rows: this.#rowsFrom(top) };
   }
 
-  /** The rows from the one that lies across `top` to the last, as they are laid out now. */
+  /**
+   * The rows from the one that lies across `top` to the last, as they are laid out now. None over one that was not drawn
+   * yet: where they stand is a guess. A chat just opened has drawn its last row alone, and by what the others were
+   * guessed too high it stood up to half a screen over its message box (the simulator, Dec 27).
+   */
   #rowsFrom(top: number): readonly PlacedRow[] {
     const all = this.#list.rows();
     const rows: PlacedRow[] = [];
     for (let at = all.length - 1; at >= 0; at--) {
       const [row, layout] = [all[at], this.#list.layout(at)];
-      if (row === undefined || layout === undefined) break;
+      if (row === undefined || layout?.isHeightMeasured !== true) break;
       rows.push({ key: row.key, start: layout.y });
       if (layout.y < top) break;
     }

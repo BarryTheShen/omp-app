@@ -25,6 +25,11 @@ appId: app.ompapp.native
     visible: "A larger picture"
     timeout: 30000
 - assertVisible: ".*Image: A map.*"
+# Both have to be on the screen in full, whatever room the keyboard and the chat's end take.
+- tapOn: "Hide keyboard"
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: f21-pictures
 - tapOn: "A larger picture"

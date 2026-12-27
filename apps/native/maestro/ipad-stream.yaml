@@ -28,9 +28,19 @@ appId: app.ompapp.native
           duration: 200
 - waitForAnimationToEnd
 - assertVisible: "(?s)Answer 100\\..*"
-- tapOn:
-    id: "message-box"
-    index: 0
+# The simulator lets go of a touch now and then before it counts as a tap (run of Dec 27): no keyboard, once more.
+- repeat:
+    times: 3
+    while:
+      notVisible: "shift"
+    commands:
+      - tapOn:
+          id: "message-box"
+          index: 0
+      - extendedWaitUntil:
+          visible: "shift"
+          timeout: 5000
+          optional: true
 - eraseText: 60
 - inputText: "stream_steady beside a long chat"
 - tapOn:

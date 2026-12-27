@@ -1,0 +1,13 @@
+# Started again, the app opens into its newest chat, at its end; sim-check.ts reads how far over the message box that is.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: open-end

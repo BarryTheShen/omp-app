@@ -12,9 +12,16 @@ afterEach(() => {
 /** The list's own height, the message box over its foot included. */
 const LIST = 700;
 
+/** A row of the list; `guessed`: it was not drawn yet, so its height is the list's guess. */
+interface Row {
+  readonly key: string;
+  readonly height: number;
+  readonly guessed?: true;
+}
+
 /** A chat's list that stands at its end: rows of the given heights, a message box over its foot. */
 function chat(box = 96) {
-  const state = { rows: [] as { key: string; height: number }[], following: true };
+  const state = { rows: [] as readonly Row[], following: true };
   const told: number[] = [];
   const top = (at: number) => state.rows.slice(0, at).reduce((sum, row) => sum + row.height, 0);
   const all = () => top(state.rows.length);
@@ -23,7 +30,7 @@ function chat(box = 96) {
       rows: () => state.rows,
       layout: (at) => {
         const row = state.rows[at];
-        return row === undefined ? undefined : { y: top(at), height: row.height };
+        return row && { y: top(at), height: row.height, isHeightMeasured: row.guessed !== true };
       },
       height: () => LIST,
       following: () => state.following,
@@ -76,6 +83,25 @@ test("rows that came and went before they showed count for nothing", () => {
   space.laidOut();
   expect(stands("reply")).toBe(before);
   expect(room()).toBe(0);
+});
+
+test("a chat just opened stands on its message box, however high its other rows were guessed", () => {
+  const { state, space, room, stands, draw } = chat();
+  // The list draws its last row, and those over it once that one shows.
+  state.rows = [
+    { key: "question", height: 200, guessed: true },
+    { key: "reply", height: 200, guessed: true },
+    { key: "answer", height: 120 },
+  ];
+  space.laidOut();
+  jest.advanceTimersByTime(20);
+  const before = stands("answer");
+  draw({ question: 60, reply: 90, answer: 120 }, "answer");
+  expect(room()).toBe(0);
+  expect(stands("answer")).toBe(before);
+  // From here on what the end loses is kept.
+  draw({ question: 60, reply: 90, answer: 80 }, "answer");
+  expect(room()).toBe(40);
 });
 
 test("a sent message empties its box without taking the lines down with it", () => {

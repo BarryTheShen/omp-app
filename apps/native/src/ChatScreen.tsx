@@ -141,6 +141,8 @@ const AT_END = { toEnd: true } as const;
 /** The message box's height until it is laid out. */
 const BOX_HEIGHT = 96;
 const FROM_THE_END = { startRenderingFromBottom: true } as const;
+/** So much empty room under a chat's last line, for so long, is told. */
+const [EMPTY_PT, EMPTY_MS] = [80, 3_000];
 const keyOfRow = (row: TranscriptRow): string => row.key;
 // A reply is one kind of row from its first word on: of another kind once saved, the list would make its view anew.
 const kindOfRow = (row: TranscriptRow): string => (replyOf(row) === null ? row.kind : "reply");
@@ -759,6 +761,20 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [client, held],
   );
+  // What stays empty under the last line of a chat at rest, just opened or done with a turn, is there until the next
+  // one: a lot of it goes to the server's log.
+  useEffect(() => {
+    if (!laidOut || snapshot.working) return;
+    const look = setTimeout(() => {
+      if (!following.current || end.left < EMPTY_PT) return;
+      client.noteTrace({
+        marks: { room_px: end.left, rows: rowsNow.current.length },
+        gaps: [],
+        supported: ["end-room", "native"],
+      });
+    }, EMPTY_MS);
+    return () => clearTimeout(look);
+  }, [laidOut, snapshot.working, end, client]);
   /**
    * Back in a chat left away from its end: older windows are read until the row it was left at is in, then the list
    * goes to it and is held there until the rows around it are laid out (`heldPlace.ts`), without following the end.

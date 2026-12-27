@@ -758,8 +758,14 @@ async function threadFlung(before: number): Promise<string | null> {
   return null;
 }
 
-/** The lowest thing the screen shows now by the name `named`: its upper and lower edge, in points from the screen's top. */
-function edgesOf(named: RegExp): { top: number; bottom: number } | null {
+/** Where something stands: its upper and lower edge, in points from the screen's top. */
+interface Edges {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** The lowest thing the screen shows now by each of these names. */
+function edgesOf(...named: readonly RegExp[]): (Edges | null)[] {
   interface Shown {
     readonly attributes?: Readonly<Record<string, string>>;
     readonly children?: readonly Shown[];
@@ -768,18 +774,32 @@ function edgesOf(named: RegExp): { top: number; bottom: number } | null {
     encoding: "utf8",
     timeout: 120_000,
   });
-  const found: { top: number; bottom: number }[] = [];
+  const lowest: (Edges | null)[] = named.map(() => null);
   const look = ({ attributes = {}, children = [] }: Shown): void => {
     const edges = /\[-?\d+,(-?\d+)\]\[-?\d+,(-?\d+)\]/.exec(attributes.bounds ?? "");
-    if (
-      edges !== null &&
-      [attributes.text, attributes.accessibilityText].some((words) => named.test(words ?? ""))
-    )
-      found.push({ top: Number(edges[1]), bottom: Number(edges[2]) });
+    const [top, bottom] = [Number(edges?.[1]), Number(edges?.[2])];
+    const words = [attributes.text ?? "", attributes.accessibilityText ?? ""];
+    named.forEach((name, at) => {
+      if (edges !== null && words.some((said) => name.test(said)) && top > (lowest[at]?.top ?? -1))
+        lowest[at] = { top, bottom };
+    });
     children.forEach(look);
   };
   look(JSON.parse(stdout.slice(stdout.indexOf("{"))) as Shown);
-  return found.sort((a, b) => b.top - a.top)[0] ?? null;
+  return lowest;
+}
+
+/**
+ * The app opened again, and how far over its message box the chat ends then: right over it. With the heights of its
+ * other rows guessed too high the list held up to half a screen of room there, on the phone and the iPad (Dec 27).
+ */
+function opensAtItsEnd(): string {
+  const hung = flow("open-end");
+  const [last, box] = edgesOf(/^Copy reply$/, /^Message /);
+  if (last == null || box == null) throw new Error(`${hung}no reply over a message box`);
+  const over = box.top - last.bottom;
+  if (over > 80) throw new Error(`${hung}it ends ${over} points over the message box`);
+  return `${hung}it ends ${over} points over the box`;
 }
 
 /** What moved under someone who did not touch it, for whoever reads the report. */
@@ -1023,6 +1043,8 @@ await step("pairs with a one-time code and connects with its key", async () => {
 await step("lists the chats newest first, opens one and swipes back", async () => {
   return flow("list");
 });
+
+await step("a chat opens with its end on the message box", async () => opensAtItsEnd());
 
 await step("opens a long chat at its end and loads its start while scrolling up", async () => {
   return flow("long");
@@ -1640,11 +1662,10 @@ await step(
       });
       const before = jumpsTold().length;
       const hung = flow("wb-new-words", { THREAD: title });
-      const [bar, words] = [edgesOf(/: details$/), edgesOf(/^These words are new\./)];
-      if (bar !== null && words === null)
-        console.log("  the new words have no place on the screen");
+      const [bar, words] = edgesOf(/: details$/, /^These words are new\./);
+      if (bar != null && words == null) console.log("  the new words have no place on the screen");
       const flung = await threadFlung(before);
-      const under = bar === null || words === null ? null : words.top - bar.bottom;
+      const under = bar == null || words == null ? null : words.top - bar.bottom;
       const wrong = [
         ...(flung === null ? [] : [`the text went back and forth as it opened: ${flung}`]),
         // Over them stands only who wrote them and when.
@@ -2180,6 +2201,8 @@ await step("iPad: pairs; the chat list is a column beside the chat", async () =>
   const made = (await own("/pair/new-code", {})) as { code: string };
   return flow("ipad-pair", { SERVER: ready.url, CODE: made.code });
 });
+
+await step("iPad: a chat opens with its end on the message box", async () => opensAtItsEnd());
 
 await step(
   "iPad: on its side, list, chat and panel; the panel's edge dragged; the list hidden and shown; Settings over the chats",
