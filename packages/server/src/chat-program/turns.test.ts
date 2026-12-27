@@ -1,0 +1,362 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AssistantMessage, ChatMessage } from "@omp-app/contracts/chat";
+import type { ChatEvent, ChatHostState } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../modules/A1/fs/remove-tree";
+import { held, servedProgram } from "../test-fixtures/served-program";
+import { ChatFile } from "./chat-file";
+import { type Run, Turns } from "./turns";
+
+let folder = "";
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), "omp-turns-"));
+});
+afterAll(() => removeTree(folder));
+
+const PICTURE = { type: "image" as const, data: "aGk=", mimeType: "image/png" };
+
+const reply = (text: string, more: Partial<AssistantMessage> = {}): AssistantMessage => ({
+  role: "assistant",
+  content: [{ type: "text", text }],
+  stopReason: "stop",
+  timestamp: 0,
+  ...more,
+});
+
+/** Tells a reply from its first word to its last. */
+const say = (run: Run, message: AssistantMessage): void => {
+  run.emit({ type: "message_start", message });
+  run.emit({ type: "message_end", message });
+};
+
+/** A chat whose harness does `answer`. */
+function chat(answer: (run: Run) => Promise<void>) {
+  const begin = (): ChatFile =>
+    ChatFile.begin(join(folder, "sessions"), "/work", (error) => {
+      throw error;
+    });
+  let turns: Turns | undefined;
+  const program = servedProgram(
+    (frame) => {
+      turns = new Turns({
+        frame,
+        file: begin(),
+        another: begin,
+        answer,
+        state: () => ({ model: { provider: "p", id: "m", name: "M" } }),
+      });
+      return turns.methods;
+    },
+    ["live_events"],
+    () => (turns as Turns).close(),
+  );
+  const state = async (): Promise<ChatHostState> => {
+    const id = crypto.randomUUID();
+    await program.ask(id, "get_state");
+    return program.answerTo(id)?.result as ChatHostState;
+  };
+  /** What the events say, in a word or two each. */
+  const told = (): string[] => program.events().flatMap(inWords);
+  return { ...program, state, told, turns: turns as unknown as Turns };
+}
+
+const textOf = (message: ChatMessage): string =>
+  "content" in message && Array.isArray(message.content)
+    ? message.content.map((part) => (part.type === "text" ? part.text : `[${part.type}]`)).join(" ")
+    : "";
+
+function inWords(event: ChatEvent): string[] {
+  switch (event.type) {
+    case "message_end": {
+      const { message } = event;
+      const why = message.role === "assistant" ? message.stopReason : "";
+      return [[message.role, textOf(message), why === "stop" ? "" : why].filter(Boolean).join(" ")];
+    }
+    case "agent_start":
+      return ["begins"];
+    case "agent_end":
+      return ["ends"];
+    case "prompt_result":
+      return [`${event.requestId} ${event.status}${event.sessionSettled ? " settled" : ""}`];
+    case "queue_update":
+      return [`waits: ${[...event.steering, ...event.followUp].join(", ")}`];
+    case "session_settled":
+      return ["settled"];
+    case "pause_changed":
+      return [event.pausedAt === null ? "goes on" : "paused"];
+    default:
+      return [];
+  }
+}
+
+test("a message begins a run: it shows, then the reply, the end, the prompt's result, and that nothing is left", async () => {
+  const at = chat(async (run) => {
+    await run.step();
+    say(run, reply(`you said ${run.messages[0]?.text}`));
+  });
+  await at.ask("1", "prompt", { text: "hello", images: [PICTURE] });
+  await Bun.sleep(5);
+  expect(at.told()).toEqual([
+    "begins",
+    "user hello [image]",
+    "assistant you said hello",
+    "ends",
+    "1 completed settled",
+    "settled",
+  ]);
+  expect(at.answerTo("1")).toMatchObject({ ok: true, result: { resultFollows: true } });
+  expect(at.turns.file.messages.map(textOf)).toEqual(["hello [image]", "you said hello"]);
+  expect(await at.state()).toMatchObject({ isStreaming: false, isSettled: true, messageCount: 2 });
+  // Nothing was said: nothing follows.
+  await at.ask("2", "prompt", { text: "  " });
+  expect(at.answerTo("2")).toMatchObject({ result: { resultFollows: false } });
+});
+
+test("what comes while a run goes on waits for its next step or for its end, and stands in the chat's state", async () => {
+  const first = held();
+  const at = chat(async (run) => {
+    const asked = [...run.messages, ...(await run.step())];
+    if (asked[0]?.text === "one") await first.wait;
+    asked.push(...(await run.step()));
+    say(run, reply(asked.map(({ text }) => text).join("+")));
+  });
+  await at.ask("1", "prompt", { text: "one" });
+  await at.ask("2", "prompt", { text: "later", streamingBehavior: "followUp" });
+  await at.ask("3", "prompt", { text: "now", images: [PICTURE], streamingBehavior: "steer" });
+  await at.ask("4", "prompt", { text: "how?" });
+  expect(at.answerTo("4")).toMatchObject({ ok: false, error: { code: "agent_busy" } });
+  expect(await at.state()).toMatchObject({
+    isStreaming: true,
+    isSettled: false,
+    queuedMessageCount: 2,
+    queuedMessages: {
+      steering: ["now"],
+      followUp: ["later"],
+      images: { steering: [[PICTURE]], followUp: [[]] },
+    },
+  });
+  first.finish();
+  await Bun.sleep(5);
+  expect(at.told()).toEqual([
+    "begins",
+    "user one",
+    "waits: later",
+    "waits: now, later",
+    "waits: later",
+    "user now [image]",
+    "assistant one+now",
+    "ends",
+    "1 completed",
+    "3 completed",
+    "waits: ",
+    "begins",
+    "user later",
+    "assistant later",
+    "ends",
+    "2 completed settled",
+    "settled",
+  ]);
+});
+
+test("a stop ends the reply where it stood, and the first that waits begins the next run", async () => {
+  const at = chat(async (run) => {
+    if (run.messages[0]?.text !== "one") return say(run, reply("yes"));
+    run.emit({ type: "message_start", message: reply("half a") });
+    await new Promise((_, reject) =>
+      run.signal.addEventListener("abort", () => reject(run.signal.reason)),
+    );
+  });
+  await at.ask("1", "prompt", { text: "one" });
+  await at.ask("2", "follow_up", { text: "two" });
+  await at.ask("3", "abort");
+  await Bun.sleep(5);
+  expect(at.answerTo("3")).toMatchObject({ ok: true });
+  expect(at.told()).toEqual([
+    "begins",
+    "user one",
+    "waits: two",
+    "assistant half a aborted",
+    "ends",
+    "1 aborted",
+    "waits: ",
+    "begins",
+    "user two",
+    "assistant yes",
+    "ends",
+    "settled",
+  ]);
+});
+
+test("a stop that takes back what waits hands it over; one message can be taken back, or sent ahead", async () => {
+  const at = chat(async (run) => {
+    await new Promise<void>((resolve) => run.signal.addEventListener("abort", () => resolve()));
+  });
+  await at.ask("1", "prompt", { text: "one" });
+  await at.ask("2", "prompt", { text: "two", images: [PICTURE], streamingBehavior: "followUp" });
+  await at.ask("3", "follow_up", { text: "three" });
+  await at.ask("4", "steer", { text: "four" });
+  await at.ask("5", "remove_queued_message", { message: "four", queue: "followUp" });
+  await at.ask("6", "remove_queued_message", { message: "four", queue: "steering" });
+  await at.ask("7", "promote_queued_message", { message: "three" });
+  expect(["5", "6", "7"].map((id) => at.answerTo(id)?.result)).toEqual([
+    { removed: false },
+    { removed: true, text: "four" },
+    { promoted: true },
+  ]);
+  await at.ask("8", "abort_and_restore_queue");
+  await Bun.sleep(5);
+  expect(at.answerTo("8")?.result).toEqual({
+    steering: [{ text: "three" }],
+    followUp: [{ text: "two", images: [PICTURE] }],
+  });
+  // Where no reply had begun, one says that it was stopped.
+  expect(at.told().slice(-6)).toEqual([
+    "waits: ",
+    "assistant aborted",
+    "ends",
+    "2 aborted settled",
+    "1 aborted settled",
+    "settled",
+  ]);
+});
+
+test("a pause holds a run before its next step, and what comes to a chat at rest until it goes on", async () => {
+  const at = chat(async (run) => {
+    const asked = [...run.messages, ...(await run.step())];
+    say(run, reply(asked.map(({ text }) => text).join("+")));
+  });
+  await at.ask("1", "pause");
+  await at.ask("2", "prompt", { text: "one" });
+  await at.ask("3", "prompt", { text: "two" });
+  await at.ask("4", "pause");
+  const paused = await at.state();
+  expect(paused).toMatchObject({ isStreaming: false, isSettled: false, queuedMessageCount: 2 });
+  expect(at.turns.idle).toBe(false);
+  expect(at.answerTo("4")?.result).toEqual({ pausedAt: paused.pausedAt });
+  await at.ask("5", "resume");
+  await Bun.sleep(5);
+  expect(at.told()).toEqual([
+    "paused",
+    "waits: one",
+    "waits: one, two",
+    "goes on",
+    "waits: two",
+    "begins",
+    "user one",
+    "waits: ",
+    "user two",
+    "assistant one+two",
+    "ends",
+    "2 completed settled",
+    "3 completed settled",
+    "settled",
+  ]);
+
+  // Another try begins at once, and is held before it asks the model; a stop ends it there.
+  const broken = chat(async (run) => {
+    await run.step();
+    say(run, reply("", { stopReason: "error", errorMessage: "no luck" }));
+  });
+  await broken.ask("1", "prompt", { text: "one" });
+  await broken.ask("2", "pause");
+  await broken.ask("3", "prompt", { text: "/retry" });
+  expect((await broken.state()).isStreaming).toBe(true);
+  await broken.ask("4", "abort");
+  await Bun.sleep(5);
+  expect(broken.told().slice(-5)).toEqual([
+    "begins",
+    "assistant aborted",
+    "ends",
+    "3 aborted settled",
+    "settled",
+  ]);
+  expect((await broken.state()).pausedAt).toBeNumber();
+});
+
+test("another try asks the last request again; after a whole reply there is nothing to try", async () => {
+  const runs: Pick<Run, "messages" | "again">[] = [];
+  const at = chat(async (run) => {
+    runs.push({ messages: run.messages, again: run.again });
+    if (run.again) return say(run, reply("here"));
+    throw new Error("The line is dead.");
+  });
+  await at.ask("0", "prompt", { text: "/retry" });
+  await at.ask("1", "prompt", { text: "one", images: [PICTURE] });
+  await Bun.sleep(5);
+  // A failure the harness had no reply for stands in the chat as one.
+  expect(at.turns.file.messages.at(-1)).toMatchObject({
+    role: "assistant",
+    provider: "p",
+    model: "m",
+    stopReason: "error",
+    errorMessage: "The line is dead.",
+  });
+  expect(at.events()).toContainEqual({
+    type: "prompt_result",
+    requestId: "1",
+    agentInvoked: true,
+    status: "error",
+    error: { message: "The line is dead.", provider: "p", model: "m", retryable: false },
+    sessionSettled: true,
+  });
+  await at.ask("2", "prompt", { text: "/retry" });
+  await Bun.sleep(5);
+  await at.ask("3", "prompt", { text: "/retry" });
+  const asked = [{ text: "one", images: [PICTURE] }];
+  expect(runs).toEqual([
+    { messages: asked, again: false },
+    { messages: asked, again: true },
+  ]);
+  expect(["0", "2", "3"].map((id) => at.answerTo(id)?.result)).toEqual([
+    { resultFollows: false },
+    { resultFollows: true },
+    { resultFollows: false },
+  ]);
+  expect(at.turns.file.messages.map(({ role }) => role)).toEqual([
+    "user",
+    "assistant",
+    "assistant",
+  ]);
+});
+
+test("a page that joins is shown what is live, and a chat begun anew leaves the old one as it was", async () => {
+  const at = chat(async (run) => {
+    run.emit({ type: "message_start", message: reply("half") });
+    await new Promise<void>((resolve) => run.signal.addEventListener("abort", () => resolve()));
+    // Too late: the run is over for the chat by the time this comes.
+    setTimeout(() => say(run, reply("whole")), 2);
+  });
+  await at.ask("1", "prompt", { text: "one" });
+  await at.ask("2", "live_events");
+  expect(at.answerTo("2")?.result).toMatchObject({
+    events: [{ type: "message_start", message: { content: [{ text: "half" }] } }],
+  });
+  const before = at.turns.file;
+  await at.ask("3", "new_session");
+  await Bun.sleep(10);
+  expect(at.answerTo("3")?.result).toEqual({ cancelled: false });
+  expect(before.messages.map(textOf)).toEqual(["one", "half"]);
+  const now = await at.state();
+  expect(now.sessionId).not.toBe(before.id);
+  expect(now).toMatchObject({ messageCount: 0, leafId: null, isSettled: true });
+  await at.ask("4", "set_session_name", { name: " My chat " });
+  expect((await at.state()).sessionName).toBe("My chat");
+  expect(at.events().at(-1)).toEqual({
+    type: "session_info_update",
+    sessionId: now.sessionId,
+    title: "My chat",
+  });
+});
+
+test("a chat that ends stops what runs, and keeps it", async () => {
+  const at = chat(async (run) => {
+    run.emit({ type: "message_start", message: reply("half") });
+    await new Promise<void>((resolve) => run.signal.addEventListener("abort", () => resolve()));
+  });
+  await at.ask("1", "prompt", { text: "one" });
+  at.end();
+  await at.served;
+  expect(at.turns.file.messages.at(-1)).toMatchObject({ stopReason: "aborted" });
+});
