@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readlink, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FolderPath, ThreadId } from "@omp-app/contracts";
-import { ChatHostClient } from "../chat-host/client";
+import { ChatHostClient } from "../chat-program/client";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { chatHostCommand } from "../omp-host/chat-command";
 import { type OmpProcess, spawnOmpProcess } from "./omp-process";

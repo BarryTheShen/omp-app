@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACCESS_SSH_CONFIG_ENV } from "../../src/chat-host/access-note";
+import { ACCESS_SSH_CONFIG_ENV } from "../../src/chat-program/access-note";
 import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
