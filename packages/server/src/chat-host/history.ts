@@ -4,7 +4,7 @@
  * `modes/rpc/rpc-messages.ts`). Unlike omp's RPC, a page has no byte budget: a protocol line has no size cap.
  */
 import { z } from "zod";
-import { HostMethodError } from "./method-error";
+import { HostMethodError } from "../chat-program/method-error";
 
 /** Entries after the one with id `since`, all without it. An id the session does not have is `unknown_since`. */
 export function selectEntries<Entry extends { readonly id: string }>(
