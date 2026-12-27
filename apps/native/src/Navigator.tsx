@@ -72,6 +72,7 @@ import {
   shownPanes,
 } from "./chatPanes";
 import type { ChatRow } from "./chatRows";
+import { askDetails } from "./detailsAsked";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
 import { goInFiles } from "./filesPlace";
@@ -264,12 +265,8 @@ export function Navigator({
   };
   const columns = columnsFor(ask);
   const { wide } = columns;
-  // The side panel's tab, the one it was left on; and a subagent a chat asked it to show.
+  // The side panel's tab, the one it was left on.
   const [panelTab, setPanelTab] = useState<DetailsTab>(() => lastDetailsTab() ?? "progress");
-  const [agentAsk, setAgentAsk] = useState<{
-    readonly key: string;
-    readonly ask: { readonly id: string; readonly at: number };
-  } | null>(null);
   useWaitProbe(client, "app: the first chat", current === null && list.problem === null, "chat");
   // The inbox follows every running chat; the one on screen (in front) is the one being looked at. Another chat that
   // starts waiting for you, or ends its turn, also shows a banner while the app is open.
@@ -390,6 +387,12 @@ export function Navigator({
     onServer: onForget,
     onDashboard: () => toPage("Dashboard", { fromDrawer: true }),
     onAgent: (id) => toPage("Agent", { id, fromDrawer: true }),
+    onHelper: (helper) => toPage("Helper", { ...helper, fromDrawer: true }),
+    onAllHelpers: (threadId, folder) => {
+      openChat(threadId, folder);
+      askDetails(threadId, "agents");
+      toPage("Chat");
+    },
     onOpenChatId: (threadId, folder) => {
       openChat(threadId, folder);
       toPage("Chat");
@@ -418,6 +421,16 @@ export function Navigator({
     onAgent: (id) => {
       toChats();
       chatsRoute.current?.navigate("Agent", { id, fromDrawer: true });
+    },
+    onHelper: (helper) => {
+      toChats();
+      chatsRoute.current?.navigate("Helper", { ...helper, fromDrawer: true });
+    },
+    onAllHelpers: (threadId, folder) => {
+      openChat(threadId, folder);
+      toChats();
+      setPanelTab("agents");
+      setLayout((was) => withPanel(was, true));
     },
     onOpenChatId: (threadId, folder) => {
       openChat(threadId, folder);
@@ -538,7 +551,19 @@ export function Navigator({
     },
     chats: () => list,
     detailsOver: setDetailsOpen,
-    showPanel: (key, { tab, agent, toggle }) => {
+    openHelper: (key, id) => {
+      const pane = chats.panes.find((each) => each.key === key);
+      if (pane === undefined || pane.threadId === null) return;
+      over("Helper", {
+        chat: pane.threadId,
+        folder: folderOf(pane),
+        title: listedTitle(pane),
+        chatFile: null,
+        id,
+        file: null,
+      });
+    },
+    showPanel: (key, { tab, toggle }) => {
       const wasFront = touched.current?.key === key ? touched.current.before === key : true;
       act({ type: "front", key });
       if (toggle === true && columns.panel > 0) {
@@ -547,7 +572,6 @@ export function Navigator({
         return;
       }
       setPanelTab(tab);
-      if (agent !== undefined) setAgentAsk({ key, ask: { id: agent, at: Date.now() } });
       setLayout((was) => withPanel(was, true));
     },
   });
@@ -965,7 +989,9 @@ export function Navigator({
                     onOpenFile={host.openFile}
                     onOpenWide={(folder, path) => over("File", { folder, path })}
                     onOpenChat={host.openChat}
-                    agentAsk={agentAsk?.key === current?.key ? (agentAsk?.ask ?? null) : null}
+                    onOpenHelper={(id) => {
+                      if (current !== null) host.openHelper(current.key, id);
+                    }}
                     hidden={panelCovered > 0}
                   />
                 )}
