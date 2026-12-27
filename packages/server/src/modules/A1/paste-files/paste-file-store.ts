@@ -75,7 +75,7 @@ function numberedName(name: string, attempt: number): string {
  * session file without `.jsonl` (omp v18.9.1 `session/session-manager.ts:152-155`), plus `local`
  * (`internal-urls/local-protocol.ts:240-251`).
  */
-export function localRootOf(sessionFile: SessionFilePath): string {
+export function localRootOf(sessionFile: string): string {
   return join(sessionFile.slice(0, -JSONL_SUFFIX_LENGTH), "local");
 }
 
