@@ -29,6 +29,7 @@ describe("the session file port publishes turn and running-list changes", () => 
           return () => undefined;
         },
         folderOf: () => "/workspace/app",
+        harnessOf: () => undefined,
       },
       publish: (_stream: unknown, payload: unknown) => {
         published.push(payload);
@@ -78,6 +79,7 @@ describe("the session file port publishes turn and running-list changes", () => 
           return () => undefined;
         },
         folderOf: () => "/workspace/app",
+        harnessOf: () => undefined,
       },
       publish: (_stream: unknown, payload: unknown) => {
         published.push(payload);
@@ -92,6 +94,41 @@ describe("the session file port publishes turn and running-list changes", () => 
 
     expect(published).toEqual([{ folder: "/workspace/app", id: threadId, busy: true }]);
   });
+
+  test("a chat of another harness has an event of its own, which only an app that asks hears", async () => {
+    const [omps, echos] = [ThreadId.parse("chat-omp"), ThreadId.parse("chat-echo")];
+    const hooks: BusyListener[] = [];
+    const published: [string, unknown][] = [];
+    createSessionFileStoreRegistration({
+      sessionFileStore: {
+        findSession: async (): Promise<undefined> => undefined,
+        onBackground: () => () => undefined,
+      },
+      processBusy: {
+        onBusyChange: (listener: BusyListener) => {
+          hooks.push(listener);
+          return () => undefined;
+        },
+        folderOf: () => "/workspace/app",
+        harnessOf: (threadId: ThreadId) => (threadId === echos ? "echo" : undefined),
+      },
+      publish: (stream: string, payload: unknown) => {
+        published.push([stream.split(/[./]/).at(-1) ?? "", payload]);
+        return undefined;
+      },
+      watchStreamActivity: () => () => undefined,
+    } as unknown as A1PortContext);
+
+    for (const chat of [omps, echos]) for (const listener of hooks) listener(chat, true);
+    await settle();
+
+    const at = { folder: "/workspace/app", busy: true };
+    expect(published).toEqual([
+      ["runningChanged", { ...at, id: omps }],
+      ["otherRunningChanged", { ...at, id: echos, harness: "echo" }],
+    ]);
+  });
+
   test("an invalid folder event is dropped without throwing through the process registry", () => {
     const threadId = ThreadId.parse("chat-invalid-folder");
     const hooks: BusyListener[] = [];
@@ -107,6 +144,7 @@ describe("the session file port publishes turn and running-list changes", () => 
           return () => undefined;
         },
         folderOf: () => "relative-folder",
+        harnessOf: () => undefined,
       },
       publish: (_stream: unknown, payload: unknown) => {
         published.push(payload);
