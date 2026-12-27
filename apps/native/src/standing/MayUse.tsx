@@ -20,6 +20,8 @@ import {
   withFolder,
   withTools,
 } from "../../../ui/src/standing/forms";
+import { TO_ALL } from "../../../ui/src/standing/toAll";
+import { hasToAll } from "../../../ui/src/standing/useToAll";
 import { otherTools, REPO, TOOL_GROUPS } from "../../../ui/src/standing/words";
 import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
@@ -44,12 +46,15 @@ export const MayUsePart = memo(function MayUsePart({
   client,
   name,
   can,
+  sends,
   open,
   onChange,
 }: {
   client: AppClient;
   name: string;
   can: Can;
+  /** Whether it may send a message to all agents and chats. */
+  sends: boolean;
   /** Why nothing holds it to this on the server's computer; null: it is held. */
   open: string | null;
   onChange: Change;
@@ -104,6 +109,15 @@ export const MayUsePart = memo(function MayUsePart({
             />
           </Line>
         ))}
+        {hasToAll(client) ? (
+          <Line title={TO_ALL.may} detail={TO_ALL.mayHint}>
+            <AppSwitch
+              accessibilityLabel={TO_ALL.may}
+              value={sends}
+              onValueChange={(on) => act(onChange("sends", (now) => ({ ...now, sends: on })))}
+            />
+          </Line>
+        ) : null}
         {otherTools(can.tools).map((tool) => (
           <Taken
             key={tool}
