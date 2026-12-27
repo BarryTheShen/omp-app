@@ -77,7 +77,7 @@ test("the app lists and opens such a chat as one of omp's: its name, its first m
   file.append({ type: "message", message: asks("again", picture(3000)) });
   expect(await readFile(file.path, "utf8")).not.toContain(picture(3000).data);
   expect(await readdir(join(root, "../blobs"))).toHaveLength(1);
-  expect((await stat(file.path)).mode & 0o777).toBe(0o600);
+  if (process.platform !== "win32") expect((await stat(file.path)).mode & 0o777).toBe(0o600);
 });
 
 test("a chat goes on from its file, with its pictures, also where the last line was cut off", async () => {
