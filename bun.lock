@@ -164,6 +164,7 @@
         "@omp-app/contracts": "workspace:*",
       },
       "devDependencies": {
+        "@omp-app/client": "workspace:*",
         "@playwright/test": "^1.63.0",
         "@types/node": "^26.6.4",
       },
