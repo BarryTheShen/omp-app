@@ -131,11 +131,16 @@ import { $env, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { BROADCAST_TOOL } from "@omp-app/contracts/chat-host";
 import { authorityNote } from "../authority/note";
-import { MESSAGES_NOTE, readAccessNote, readAgentNote, withNote } from "./access-note";
+import {
+  MESSAGES_NOTE,
+  readAccessNote,
+  readAgentNote,
+  withNote,
+} from "../chat-program/access-note";
+import { NO_MODEL_HINT } from "../chat-program/no-model";
 import { AgentNotesTool } from "./agent-notes";
 import { BroadcastTool } from "./broadcast";
 import { LiveSecrets } from "./live-secrets";
-import { NO_MODEL_HINT } from "./no-model";
 import { PersistentAgentTool } from "./persistent";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
 import { SharedTodosTool } from "./shared-todos";

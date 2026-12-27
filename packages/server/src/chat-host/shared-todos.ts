@@ -10,8 +10,8 @@ import {
   SharedTodosAction,
   type SharedTodosRequest,
 } from "@omp-app/contracts/chat-host";
+import type { HostRequests } from "../chat-program/requests";
 import { appToolDefinition, askServer } from "./tool-definition";
-import type { HostRequests } from "./ui-context";
 
 export const SHARED_TODOS_DESCRIPTION = [
   "The user's to-do list, shared by the user and every chat and kept across chats: their plans, things they need to do, and work to pick up later.",

@@ -7,7 +7,7 @@ import { afterEach, describe, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CHAT_HOST_CHAT_ARG, CHAT_HOST_SOCKET_ARG } from "@omp-app/contracts/chat-host";
-import { ChatHostClient, type LineDuplex } from "../../src/chat-host/client";
+import { ChatHostClient, type LineDuplex } from "../../src/chat-program/client";
 import { chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
 const chats = chatHostChats();
