@@ -23,7 +23,7 @@ import {
 } from "@omp-app/contracts";
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
-import { type Found, QUOTES_MAX, QuotePlaces, type Quotes, quoteLines } from "../authority/quotes";
+import { type Found, type Quotes, quoteLines, quotesAsked } from "../authority/quotes";
 import { etaWords, readEta, type ThreadEtas } from "./etas";
 import { type QuestionClocks, readAfter } from "./question-clocks";
 import type { QuestionTypes } from "./question-types";
@@ -477,18 +477,8 @@ export async function answerThreadCall(
     if (found !== null) await quotes?.keep(id, entry.id, found);
     return entry;
   };
-  /** What the call quotes, looked up before it posts anything: one that does not hold refuses the call. */
-  const quoted = async (): Promise<Found | null> => {
-    const places = (params as { quotes?: unknown } | null)?.quotes;
-    if (places === undefined || (Array.isArray(places) && places.length === 0)) return null;
-    if (quotes === undefined) throw new WorkThreadRefused("quotes: this server keeps none");
-    const parsed = QuotePlaces.safeParse(places);
-    if (!parsed.success)
-      throw new WorkThreadRefused(
-        `quotes: at most ${QUOTES_MAX}, each { thread, entry } or { chat, words }`,
-      );
-    return quotes.find(parsed.data, chat.threadId, own);
-  };
+  const quoted = (): Promise<Found | null> =>
+    quotesAsked(quotes, (params as { quotes?: unknown } | null)?.quotes, chat.threadId, own);
   /** The user's words as a notice has them, under what this chat wrote. */
   const under = (found: Found | null): string =>
     found === null ? "" : `\n\n${quoteLines(found.quotes).join("\n")}`;

@@ -6,6 +6,7 @@ import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
   AGENT_WAKE_PATH,
   AGENTS_SECTION,
+  type AgentId,
   AgentsPort,
   AppFailure,
   CapabilityMap,
@@ -23,6 +24,7 @@ import {
   WORK_THREAD_QUESTION_CLOCKS_SECTION,
   WORK_THREAD_QUESTION_TYPES_SECTION,
   WORK_THREAD_SHARES_SECTION,
+  type WorkThreadSummary,
   withAppNotice,
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
@@ -44,6 +46,7 @@ import { Quotes } from "../src/authority/quotes";
 import { UsersWords } from "../src/authority/said";
 import { YourYesList } from "../src/authority/your-yes";
 import { BroadcastBook } from "../src/broadcasts/book";
+import { answerAgentSends } from "../src/broadcasts/by-agent";
 import { createBroadcasts } from "../src/broadcasts/runtime";
 import { EDGE_RELAY_PORT, EdgeRelay } from "../src/browser/edge-relay";
 import {
@@ -663,14 +666,22 @@ export async function createCompositionServer(
   const fromUser = (connectionId: string) => devices.seal.counts(deviceOf(connectionId));
   // What needs the user's own yes, told to each chat as it starts (`createProcess` above).
   const yourYes = await YourYesList.open({ appDataDir, seal: devices.seal, logger });
+  const broadcastBook = await BroadcastBook.open({ appDataDir, seal: devices.seal, logger });
   const quotes = await Quotes.open({
     store: workThreadStore,
-    words: usersWords,
+    words: {
+      holds: (thread, entry) => usersWords.holds(thread, entry),
+      // What the user sent to all counts as said in each chat that has it.
+      inChat: async (chat) => [...(await usersWords.inChat(chat)), ...broadcastBook.saidIn(chat)],
+    },
     titleOf: (threadId) => chatTitle(threadId),
   });
+  /** Whether a thread is one of this agent's: it quotes from no other. */
+  const isAgentsThread = (agent: AgentId, thread: WorkThreadSummary): boolean =>
+    sharedThreads.chatsOf(thread).some((each) => agentChats.agentOf(each) === agent);
   // One message to all agents and chats: the chats are told here what they have not read yet.
   const broadcasts = createBroadcasts({
-    book: await BroadcastBook.open({ appDataDir, seal: devices.seal, logger }),
+    book: broadcastBook,
     agentOf: (threadId) => agentChats.agentOf(threadId),
     tellAtWork: () => a0Runtime.tellAtWork(),
     counts: fromUser,
@@ -816,10 +827,7 @@ export async function createCompositionServer(
             ...(agent === undefined
               ? {}
               : {
-                  own: (thread) =>
-                    sharedThreads
-                      .chatsOf(thread)
-                      .some((each) => agentChats.agentOf(each) === agent.id),
+                  own: (thread) => isAgentsThread(agent.id, thread),
                   pictureFor: (file) => agentStore.pictureFor(agent.id, file),
                 }),
           },
@@ -827,6 +835,22 @@ export async function createCompositionServer(
       },
     },
     agentNotes: { agentCall: (chat, call, id) => agents.notesCall(chat, call, id) },
+    broadcasts: answerAgentSends({
+      book: broadcastBook,
+      agentOf: (threadId) => {
+        const agent = agentChats.agentOf(threadId);
+        return agent === undefined ? undefined : agentStore.get(agent);
+      },
+      quotes,
+      sees: isAgentsThread,
+      tellAtWork: () => a0Runtime.tellAtWork(),
+      note: async (threadId, text) => {
+        const thread = (await agentsThere.promise).jobs.threadOf(threadId);
+        if (thread !== null)
+          await workThreadStore.post(thread, { type: "update", text }, { kind: "app" });
+      },
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }),
     leaseProbe,
     replay,
     resolveThread,

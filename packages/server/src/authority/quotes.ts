@@ -250,6 +250,26 @@ export class Quotes {
   }
 }
 
+/**
+ * What a call quotes (its `quotes`), looked up before the call does anything: one that does not hold refuses it. Null: it
+ * quotes nothing.
+ */
+export async function quotesAsked(
+  quotes: Pick<Quotes, "find"> | undefined,
+  places: unknown,
+  by: ThreadId,
+  own?: (thread: WorkThreadRead["summary"]) => boolean,
+): Promise<Found | null> {
+  if (places === undefined || (Array.isArray(places) && places.length === 0)) return null;
+  if (quotes === undefined) throw new WorkThreadRefused("quotes: this server keeps none");
+  const parsed = QuotePlaces.safeParse(places);
+  if (!parsed.success)
+    throw new WorkThreadRefused(
+      `quotes: at most ${QUOTES_MAX}, each { thread, entry } or { chat, words }`,
+    );
+  return quotes.find(parsed.data, by, own);
+}
+
 /** Quotes as a chat reads them, under the words of the one that quotes: the first line and the places are the app's. */
 export function quoteLines(quotes: readonly WorkThreadQuote[]): string[] {
   if (quotes.length === 0) return [];

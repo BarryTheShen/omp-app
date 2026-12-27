@@ -188,6 +188,44 @@ describe("a message to all, on real omp", () => {
   );
 
   realTest(
+    "an agent sends one itself only where the user allows it",
+    async () => {
+      const { start, folder, requests } = await setup("60000");
+      const running = await start();
+      const { begins, says, settled, list } = of(running, folder);
+      const { agents, job, say, posted } = on(running);
+      const model = asked(requests);
+      const chat = await begins();
+      await says(chat, "count_reply mine-1");
+      await settled(chat);
+
+      await agents.save({ agent: { ...scout, sends: true }, revision: null });
+      await agents.give({ id: "scout", text: "Look around", call: "c1" });
+      const allowed = await job("Look around", (each) => each.chat !== null);
+      const words = "The north board is closed.";
+      await say(allowed.thread, tool("broadcast", { text: words, to: "chats", hours: 24 }));
+      expect((await posted(allowed.thread, words))?.by).toEqual({ kind: "app" });
+      expect(await list()).toMatchObject([{ by: { kind: "agent", name: "Scout" }, chats: 0 }]);
+      await says(chat, "count_reply mine-2");
+      const next = await model.with_("mine-2");
+      expect(places(next, words)).toHaveLength(1);
+      expect(next.join("\n")).toMatch(/The agent \\?"Scout\\?" sent this to all chats on/);
+      await say(allowed.thread, tool("thread_state", { id: allowed.thread, state: "closed" }));
+      await job("Look around", (each) => each.state === "done");
+
+      const { revision } = await agents.read({ id: "scout" });
+      await agents.save({ agent: { ...scout, sends: false }, revision });
+      await agents.give({ id: "scout", text: "Look again", call: "c2" });
+      const not = await job("Look again", (each) => each.chat !== null);
+      await say(not.thread, "tool_has broadcast text");
+      await model.with_("tool_has broadcast text");
+      await say(not.thread, "count_reply after-that");
+      expect((await model.with_("after-that")).join("\n")).toContain("broadcast missing text");
+    },
+    180_000,
+  );
+
+  realTest(
     "one on its way is read once, though the server is restarted or the chat's omp ends before the chat has read it",
     async () => {
       const { start, stop, folder, requests } = await setup("60000");

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
 import { AgentId } from "./agents";
+import { WorkThreadQuote } from "./work-threads";
 
 /**
  * One message to all agents, all chats or both. It wakes nobody: a chat at work reads it at its next step, any other with
@@ -12,6 +13,9 @@ export const BROADCAST_TEXT_MAX = 4_000;
 export const BROADCAST_HOURS: readonly (number | null)[] = [1, 24, 48, 7 * 24, null];
 export const BROADCAST_HOURS_FIRST = 48;
 export const BROADCAST_HOURS_MAX = 366 * 24;
+/** What an agent the person allows it may send: in any 24 hours, and how long one of its counts. */
+export const AGENT_BROADCASTS_A_DAY = 3;
+export const AGENT_BROADCAST_HOURS_MAX = 7 * 24;
 
 export const BroadcastId = z.string().min(1).max(64);
 export type BroadcastId = z.infer<typeof BroadcastId>;
@@ -32,6 +36,8 @@ export const Broadcast = z.object({
   id: BroadcastId,
   by: BroadcastBy,
   text: z.string(),
+  /** The person's own words under an agent's, which the app looked up. */
+  quotes: z.array(WorkThreadQuote),
   to: BroadcastTo,
   at: z.int().nonnegative(),
   /** Until when it counts: past it nobody gets it any more. Null: until it is taken back. */
