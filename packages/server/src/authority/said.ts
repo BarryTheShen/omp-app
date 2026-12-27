@@ -22,11 +22,18 @@ const MOST_BYTES = 5 * 1024 * 1024;
 
 const SealedEntry = z.object({ id: z.string(), seal: z.string() });
 const SaidLine = z.object({ at: z.number(), words: z.string(), seal: z.string() });
+type SaidLine = z.infer<typeof SaidLine>;
 
 /** Something the user wrote in a chat. */
 export interface Said {
   readonly at: number;
   readonly words: string;
+}
+
+/** What the user said in a chat, as far as it carries the seal. */
+export interface SaidIn {
+  /** The newest that fits. */
+  newest(fits: (said: Said) => boolean): Said | undefined;
 }
 
 /** The same text for the same content, in whatever order its fields came. */
@@ -131,20 +138,22 @@ export class UsersWords {
     return sealed.some(({ id, seal }) => id === entry.id && this.#seal.holds(text, seal));
   }
 
-  /** What the user said in a chat and carries the seal, newest first; without a paired device, all that was kept. */
-  async inChat(chat: ThreadId): Promise<Said[]> {
+  /** What the user said in a chat and carries the seal; without a paired device, all that was kept. */
+  async inChat(chat: ThreadId): Promise<SaidIn> {
     await this.#writing;
-    const unsealed = this.#seal.counts(null);
-    return (await linesOf(this.#saidPath(chat), SaidLine))
-      .filter(({ seal, ...said }) => unsealed || this.#seal.holds(saidText(chat, said), seal))
-      .map(({ at, words }) => ({ at, words }))
-      .reverse();
+    const lines = await linesOf(this.#saidPath(chat), SaidLine);
+    return {
+      // The seal last: a look at one takes 0.05 ms, the server does nothing else meanwhile, and a chat holds thousands.
+      newest: (fits) => lines.findLast((line) => fits(line) && this.#holdsIn(chat, line)),
+    };
   }
 
   /** A chat got its lasting id. */
   async moved(from: ThreadId, to: ThreadId): Promise<void> {
-    const said = await this.inChat(from);
-    if (said.length > 0) this.#keepOnceOpen(to, said.reverse());
+    await this.#writing;
+    const said = await linesOf(this.#saidPath(from), SaidLine);
+    const theirs = said.filter((line) => this.#holdsIn(from, line));
+    if (theirs.length > 0) this.#keepOnceOpen(to, theirs);
     this.forgotten(from);
   }
 
@@ -156,6 +165,10 @@ export class UsersWords {
   /** Settles once all is written. */
   settled(): Promise<unknown> {
     return this.#writing;
+  }
+
+  #holdsIn(chat: ThreadId, line: SaidLine): boolean {
+    return this.#seal.counts(null) || this.#seal.holds(saidText(chat, line), line.seal);
   }
 
   /** Whether words over this device are sealed: only a device's are, and only one that counts. */
