@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { deflateRawSync, gzip } from "node:zlib";
 import type {
   CapabilityMap as CapabilityMapType,
+  HarnessInfo,
   ServerFrame,
   StreamKey,
 } from "@omp-app/contracts";
@@ -101,6 +102,8 @@ export interface AppServerOptions {
   readonly serverVersion?: string;
   readonly omp?: { readonly version: string } | null;
   readonly capabilities?: CapabilityMapType;
+  /** The harnesses the server runs chats with, omp first, as its welcome names them. */
+  readonly harnesses?: readonly HarnessInfo[];
   readonly replayLimit?: number;
   readonly replay?: EventReplayHub;
   /** The new UI's built folder, served at the app's root (default: `apps/ui/dist` in the working folder). */
@@ -511,6 +514,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     serverVersion: options.serverVersion ?? DEFAULT_SERVER_VERSION,
     omp,
     capabilities,
+    ...(options.harnesses === undefined ? {} : { harnesses: options.harnesses }),
   });
   const dispatcher = new Dispatcher({
     registry: options.registry ?? PORT_REGISTRY,

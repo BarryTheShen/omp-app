@@ -57,7 +57,9 @@ function lister(sessions: readonly unknown[], older: readonly { id: string }[] =
     },
   } as unknown as A1PortContext;
   const registration = createSessionFileStoreRegistration(context);
-  const call = async (args: { withoutSubagents?: boolean; withPinned?: boolean } = {}) => {
+  const call = async (
+    args: { withoutSubagents?: boolean; withPinned?: boolean; harnesses?: boolean } = {},
+  ) => {
     const handler = registration.handlers.listSessions;
     if (handler === undefined) throw new Error("no listSessions handler");
     return (await handler({ folder: "/w", ...args }, {
@@ -66,7 +68,12 @@ function lister(sessions: readonly unknown[], older: readonly { id: string }[] =
       requestId: "r",
       portContext: undefined,
     } as never)) as {
-      sessions: { id: string; parentSession: string | null; subagents: unknown[] }[];
+      sessions: {
+        id: string;
+        parentSession: string | null;
+        subagents: unknown[];
+        harness?: string;
+      }[];
       pinned?: { id: string; subagents: unknown[] }[];
       nextCursor: string | null;
     };
@@ -190,6 +197,33 @@ describe("listing sessions", () => {
     const damaged = await lister([internalSession("new")], older, "{").call({ withPinned: true });
     expect(damaged.sessions.map((session) => session.id)).toEqual(["new"]);
     expect(damaged.pinned).toEqual([]);
+  });
+
+  test("a chat says whose it is to an app that asks; one from before would refuse the field", async () => {
+    const chats = [internalSession("omps"), internalSession("echos", { harness: "echo" })];
+    const named = (listed: { sessions: { harness?: string }[] }) =>
+      listed.sessions.map(({ harness }) => harness);
+    const { call } = lister(chats);
+    expect(named(await call({ harnesses: true }))).toEqual([undefined, "echo"]);
+    expect(named(await call())).toEqual([undefined, undefined]);
+
+    // A chat's own row, read by its file, the same.
+    const { handlers } = createSessionFileStoreRegistration({
+      sessionFileStore: {
+        onBackground: () => () => undefined,
+        readSession: async () => chats[1],
+        readSessionRow: async () => chats[1],
+      },
+      publish: () => undefined,
+      watchStreamActivity: () => () => undefined,
+    } as unknown as A1PortContext);
+    for (const read of ["readSession", "readSessionRow"])
+      for (const harnesses of [true, undefined]) {
+        const row = await handlers[read]?.({ sessionFile: PARENT_PATH, harnesses }, {
+          signal: new AbortController().signal,
+        } as never);
+        expect((row as { harness?: string }).harness).toBe(harnesses ? "echo" : undefined);
+      }
   });
 
   test("a chat without a parent is listed without one", async () => {
