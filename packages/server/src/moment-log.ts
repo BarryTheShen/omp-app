@@ -14,7 +14,7 @@ import type {
   MomentsSummaryArgs,
   MomentTold,
 } from "@omp-app/contracts";
-import { amountOf, momentName } from "./moments";
+import { amountOf, isLength, momentName } from "./moments";
 
 /** Moments this close to each other are one to their person: a link that stalls holds up everything on it. */
 const TOGETHER_MS = 10_000;
@@ -65,7 +65,7 @@ function whatOf(line: Line): { name: string; unit: "ms" | "pt"; amount: number }
   return {
     // One kind whatever its details: "message box (chat, keyboard opening at 33) moved" is the message box that moved.
     name: momentName(event).replace(/ \((?!left\))[^()]*\)/g, ""),
-    unit: event.type === "jump" ? "pt" : "ms",
+    unit: isLength(event) ? "pt" : "ms",
     amount: amountOf(event),
   };
 }

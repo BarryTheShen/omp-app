@@ -178,6 +178,8 @@ export const DeviceEvent = z
     /**
      * `wait`: something the person saw waiting (a panel's "Reading…", a list not there yet) until it showed: `name` says
      * what (`usage:this-chat`), `ms` how long; a name ending in ` (left)` was left before it showed.
+     * `misfit`: something on a screen that stood still did not fit: `name` says what is wrong and where, by the app's own
+     * names (`cut: composer › button`), `px` how much of it is missing. Told once a day for each such place.
      */
     type: z.enum([
       "hitch",
@@ -189,6 +191,7 @@ export const DeviceEvent = z
       "crash",
       "wait",
       "jump",
+      "misfit",
     ]),
     ms: z.number().finite().nonnegative().optional(),
     doing: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), z.int().nonnegative()).optional(),
@@ -201,7 +204,7 @@ export const DeviceEvent = z
     name: z.string().max(120).optional(),
     /** The screen it happened on (`chat`, `workbench`, `settings`, …). */
     screen: z.string().max(40).optional(),
-    /** How far it moved (`jump`). */
+    /** How far it moved (`jump`), or how much of it is missing (`misfit`). */
     px: z.int().nonnegative().optional(),
     /** How big the file was that was waited for (`wait`: a download). */
     kb: z.int().nonnegative().optional(),

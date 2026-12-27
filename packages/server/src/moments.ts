@@ -172,6 +172,8 @@ export function momentName(event: DeviceEvent): string {
       return event.name ?? "a wait";
     case "jump":
       return `${event.name ?? "something"} moved`;
+    case "misfit":
+      return event.name ?? "something does not fit";
     case "hitch":
       return "held";
     case "freeze":
@@ -189,9 +191,13 @@ export function momentName(event: DeviceEvent): string {
   }
 }
 
+/** Whether how much of it there was is a length on the screen, not a time. */
+export const isLength = (event: DeviceEvent): boolean =>
+  event.type === "jump" || event.type === "misfit";
+
 /** How much of it there was: how long, or how far. */
 export const amountOf = (event: DeviceEvent): number =>
-  event.type === "jump"
+  isLength(event)
     ? (event.px ?? 0)
     : event.type === "scroll" || event.type === "typing"
       ? (event.worstMs ?? 0)
@@ -199,7 +205,7 @@ export const amountOf = (event: DeviceEvent): number =>
 const sizeText = (kb: number): string =>
   kb < 1024 ? `${kb} KB` : `${(kb / 1024).toFixed(kb < 10_240 ? 1 : 0)} MB`;
 const amountText = (event: DeviceEvent): string =>
-  event.type === "jump"
+  isLength(event)
     ? `${amountOf(event)} pt`
     : `${seconds(amountOf(event))}${event.kb === undefined ? "" : ` for ${sizeText(event.kb)}`}`;
 
