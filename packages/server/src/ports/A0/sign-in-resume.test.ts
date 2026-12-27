@@ -56,6 +56,8 @@ function setup(
   const timer = new FakeTimer();
   const world = {
     signedInAt: null as number | null,
+    /** The same for the chats of another harness. */
+    echoSignedInAt: null as number | null,
     provider: "anthropic" as string | null,
     saved: 0,
     paused: [] as boolean[],
@@ -68,7 +70,8 @@ function setup(
     save: async ({ chats }) => {
       world.saved = chats.size;
     },
-    signedInAt: async () => world.signedInAt,
+    signedInAt: async ({ harness }) =>
+      harness === "echo" ? world.echoSignedInAt : world.signedInAt,
     providerOf: async () => world.provider,
     resume: async (threadId, paused) => {
       resumed.push(threadId);
@@ -142,6 +145,17 @@ test("an answer, another failure, a stop or another provider's model leaves the 
   expect(resumed).toEqual([]);
 });
 
+test("a chat of another harness waits for a sign-in to that one, not to omp", async () => {
+  const { timer, world, resumed, resume } = setup();
+  resume.onEvent(FIRST, SIGNED_OUT, "echo");
+  world.signedInAt = timer.now + 1;
+  await timer.advance(10 * MINUTE);
+  expect(resumed).toEqual([]);
+  world.echoSignedInAt = timer.now;
+  await timer.advance(MINUTE);
+  expect(resumed).toEqual([FIRST]);
+});
+
 test("a sign-in from before the failure is none, and one that fails again waits for the next", async () => {
   const { timer, world, resumed, resume } = setup();
   world.signedInAt = timer.now - MINUTE;
@@ -179,8 +193,12 @@ test("the marks outlive the server, and move with a chat that goes on under anot
     const file = signInResumeFile(join(folder, "sign-in-resume.json"));
     expect((await file.load()).chats.size).toBe(0);
     const at = 1_790_000_000_000 - MINUTE;
+    const echoes = "echo-chat" as ThreadId;
     await file.save({
-      chats: new Map([[FIRST, { provider: "anthropic", at }]]),
+      chats: new Map([
+        [FIRST, { provider: "anthropic", at }],
+        [echoes, { provider: "anthropic", at, harness: "echo" }],
+      ]),
       paused: new Set([FIRST]),
     });
     const { timer, world, resumed, resume } = setup(["sent"], await file.load());
@@ -192,6 +210,10 @@ test("the marks outlive the server, and move with a chat that goes on under anot
     await timer.advance(MINUTE);
     expect(resumed).toEqual([SECOND]);
     expect(world.paused).toEqual([true]);
+    // Another harness's chat waits for a sign-in to that one.
+    world.echoSignedInAt = timer.now;
+    await timer.advance(MINUTE);
+    expect(resumed).toEqual([SECOND, echoes]);
   } finally {
     await removeTree(folder);
   }

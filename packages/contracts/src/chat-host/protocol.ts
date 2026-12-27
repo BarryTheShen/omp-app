@@ -151,8 +151,12 @@ const Names = z.custom<string[]>(
 export const ChatHostHello = z.object({
   kind: z.literal("hello"),
   protocol: z.int(),
-  /** The omp release the host was built from. */
-  ompVersion: z.string(),
+  /** Whose program it is (the server's `Harness.id`); omp's leaves it out. */
+  harness: z.string().min(1).optional(),
+  /** The release of a harness other than omp. */
+  version: z.string().optional(),
+  /** The omp release omp's host was built from. */
+  ompVersion: z.string().optional(),
   /** The methods this host answers; a method not listed gets `unknown_method`. */
   methods: Names,
   /** What the host can do beyond its methods (`CHAT_HOST_FEATURES`); none from a host built before the list. */
