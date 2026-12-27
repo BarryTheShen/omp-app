@@ -20,10 +20,13 @@ const ROW = "flex items-center gap-2 text-[0.8125rem] text-t1";
 export function QueueLater({
   phone,
   disabled,
+  resets,
   onQueue,
 }: {
   readonly phone: boolean;
   readonly disabled: boolean;
+  /** The app knows when the chat's window resets: one whose accounts are omp's. */
+  readonly resets: boolean;
   readonly onQueue: (when: TaskWhen) => Promise<void>;
 }): ReactNode {
   const [open, setOpen] = useState(false);
@@ -122,11 +125,13 @@ export function QueueLater({
             <RadioGroupItem value="free" aria-label="When this chat is free" />
             When this chat is free
           </label>
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
-          <label className={row}>
-            <RadioGroupItem value="reset" aria-label="After its window resets" />
-            After its window resets
-          </label>
+          {resets && (
+            // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
+            <label className={row}>
+              <RadioGroupItem value="reset" aria-label="After its window resets" />
+              After its window resets
+            </label>
+          )}
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control */}
           <label className={row}>
             <RadioGroupItem value="at" aria-label="At a time" />
