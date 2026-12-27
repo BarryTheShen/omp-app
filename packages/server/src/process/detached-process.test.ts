@@ -340,6 +340,12 @@ describe("which adopted hosts are restarted between turns", () => {
     ).toBe(false);
   });
 
+  test("one of another harness goes by its own release", () => {
+    const { ompVersion: _omps, ...hello } = { ...current, methods: own.methods, version: "2.0.0" };
+    expect(restartsWhenSettled(hello, { ...own, version: "2.0.0" })).toBe(false);
+    expect(restartsWhenSettled(hello, { ...own, version: "2.0.1" })).toBe(true);
+  });
+
   test("a newer host answering more is kept, and with no check to compare, only omp's version counts", () => {
     expect(
       restartsWhenSettled(

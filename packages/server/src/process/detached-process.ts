@@ -723,10 +723,10 @@ export function spawnDetachedOmpProcess(options: DetachedOmpProcessOptions): Omp
  * (`CHAT_HOST_FEATURES`). A newer host answering more is kept.
  */
 export function restartsWhenSettled(
-  hello: Pick<ChatHostHello, "ompVersion" | "methods" | "features">,
+  hello: Pick<ChatHostHello, "version" | "ompVersion" | "methods" | "features">,
   own: Harness["program"],
 ): boolean {
-  if (hello.ompVersion !== own.version) return true;
+  if ((hello.version ?? hello.ompVersion) !== own.version) return true;
   const answered = new Set<string>(hello.methods);
   if (own.methods.some((method) => !answered.has(method))) return true;
   const able = new Set<string>(hello.features ?? []);
