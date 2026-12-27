@@ -198,11 +198,10 @@ realTest(
     for (const { name, buffer } of files) {
       await transcript.getByRole("button", { name: `Open ${name}` }).click();
       const download = page.waitForEvent("download");
-      await page
-        .getByRole("region", { name: `File ${name}` })
-        .getByRole("button", { name: "Download" })
-        .click();
+      const shown = page.getByRole("region", { name: `File ${name}` });
+      await shown.getByRole("button", { name: "Download" }).click();
       expect((await readFile(await (await download).path())).equals(buffer)).toBe(true);
+      await shown.getByRole("button", { name: "Close the file" }).click();
     }
     expect(realApp.problems).toEqual([]);
   },
