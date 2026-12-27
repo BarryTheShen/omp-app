@@ -67,6 +67,17 @@ appId: app.ompapp.native
 - assertNotVisible: "Stop"
 - waitForAnimationToEnd
 - takeScreenshot: f22-helper-finished
+# A message wakes a finished one: it answers, and ends again.
+- inputText: "Is that all?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Is that all\\?"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "Finished.*"
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: f22-helper-woken
 # Its chat, not the new one that was on the screen before.
 - tapOn: "Back to spawn_two_steerable"
 - extendedWaitUntil:

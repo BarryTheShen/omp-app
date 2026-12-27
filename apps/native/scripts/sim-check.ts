@@ -1029,6 +1029,10 @@ function clockShows(at: (x: number, y: number) => Rgb, page: Rgb): boolean {
   return false;
 }
 
+/** The phone's own text size (Settings → Display); it starts at `large`. */
+const textSize = (size: string) =>
+  spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", size]);
+
 /** Runs a break-it check with a video of the simulator's screen (`video-<name>.mp4`), to see jumps, not only results. */
 async function recorded(name: string, run: () => Promise<string>): Promise<string> {
   const video = spawn(
@@ -2049,7 +2053,7 @@ async function devicePort(name: string): Promise<Port> {
 }
 
 /** An agent that is there before the app looks; while no device is paired the server's own page may still make it. */
-async function agentMade(id: string, name: string): Promise<void> {
+async function agentMade(id: string, name: string, tools = ["read", "bash"]): Promise<void> {
   const now = Date.now();
   const { devices } = (await own("/pair/devices")) as { devices: unknown[] };
   const agents = devices.length === 0 ? port("AgentsPort") : await devicePort("AgentsPort");
@@ -2063,7 +2067,7 @@ async function agentMade(id: string, name: string): Promise<void> {
       model: null,
       on: true,
       wakes: [],
-      can: { tools: ["read", "bash"], reads: [], writes: [], hosts: [] },
+      can: { tools, reads: [], writes: [], hosts: [] },
       jobsADay: 8,
       dollarsAWeek: 200,
       createdAt: now,
@@ -2173,6 +2177,20 @@ await step(
     if (!counts.includes("0 of 2"))
       throw new Error(`${hung}the server counts at work: ${counts.join(", ") || "none"}`);
     return hung;
+  },
+);
+
+await step(
+  "F22: the helpers of an agent's job stand under its chat in the list, and stay readable at the largest text size (screenshots f22-job-*)",
+  async () => {
+    await agentMade("crew-lead", "Crew lead", ["read", "bash", "task"]);
+    const hung = flow("f22-job-helpers");
+    textSize("accessibility-extra-extra-extra-large");
+    try {
+      return `${hung}${flow("f22-job-helpers-big")}`;
+    } finally {
+      textSize("large");
+    }
   },
 );
 
@@ -2503,13 +2521,11 @@ await step(
   "the largest text size: the chat, the drawer, the box and Settings (screenshots bigtext-*)",
   () =>
     recorded("bigtext", async () => {
-      const size = (value: string) =>
-        spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
-      size("accessibility-extra-extra-extra-large");
+      textSize("accessibility-extra-extra-extra-large");
       try {
         return `${flow("break-bigtext")}${flow("settings-glance", { NAME: "bigtext-settings" })}`;
       } finally {
-        size("large");
+        textSize("large");
       }
     }),
 );
@@ -2811,6 +2827,23 @@ await step("iPad: an agent's page stands beside the chat list, at the reading wi
   await agentMade("board-keeper", "Board keeper");
   return flow("ipad-agent");
 });
+
+await step(
+  "iPad: a chat's helpers stand under it in the list's column; one opens over the chats, is stopped, and leads to its chat",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const chat = (await port("ChatSessionPort").open?.({
+      folderPath: info.launchFolder,
+      start: "new",
+    })) as { threadId: string };
+    await port("ChatSessionPort").request?.({
+      threadId: chat.threadId,
+      method: "prompt",
+      params: { text: "spawn_two_steerable" },
+    });
+    return flow("ipad-helpers");
+  },
+);
 
 // Last two: their chats take the window in front, and the steps before want the two they left there.
 await step(

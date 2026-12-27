@@ -1,0 +1,48 @@
+# An agent that may start helpers of its own gets a job that starts two: they stand under the job's chat, which stands
+# under its agent, and one opened there leads back to the job's chat.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Crew lead, When you give it a job"
+    timeout: 30000
+- tapOn: "Crew lead, When you give it a job"
+- extendedWaitUntil:
+    visible:
+      id: "agent-job"
+    timeout: 30000
+- tapOn:
+    id: "agent-job"
+- inputText: "spawn_two_steerable for the crew"
+- tapOn: "Give it the job"
+- extendedWaitUntil:
+    visible: "spawn_two_steerable for the crew, .*from you.*"
+    timeout: 120000
+- tapOn: "Chat"
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "spawn_two_steerable for the crew, .*2 helpers, 2 working"
+    timeout: 120000
+- tapOn: "2 helpers, 2 working"
+- extendedWaitUntil:
+    visible: "All 2 subagents of spawn_two_steerable for the crew"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: f22-job-helpers
+- tapOn:
+    text: "FirstProbe, .*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Back to spawn_two_steerable for the crew"
+    timeout: 60000
+- tapOn: "Back to spawn_two_steerable for the crew"
+- extendedWaitUntil:
+    visible: "2 subagents running"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: f22-job-helpers-chat
