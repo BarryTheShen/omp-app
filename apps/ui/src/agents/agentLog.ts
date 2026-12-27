@@ -47,8 +47,19 @@ function readPage(client: AppClient, file: string, read: LogPage): Promise<Subag
   });
 }
 
+/** The first part of a log, with what the subagent was told in it, for a log whose newest part alone was read. */
+export async function readBrief(client: AppClient, file: string): Promise<readonly SessionEntry[]> {
+  const { entries } = await timedWait(
+    client,
+    "agent: its brief",
+    readPage(client, file, { before: PAGE_BYTES }),
+    "agents",
+  );
+  return entries as unknown as readonly SessionEntry[];
+}
+
 /**
- * A subagent's transcript, newest part first, for the web's Agent Hub and the iPhone app's agent view: it opens on the
+ * A subagent's transcript, newest part first, for the web's view of a helper and the iPhone app's agent view: it opens on the
  * last part of the file, follows what is written after (while it runs, and once more when it has stopped), and reads
  * older parts as the reader comes near the top (`AgentLogReader`).
  */

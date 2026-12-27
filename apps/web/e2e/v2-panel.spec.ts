@@ -235,7 +235,7 @@ realTest.describe("new UI side panel", () => {
   );
 
   realTest(
-    "Progress shows the todo list, sets and pauses a goal and turns plan mode on; Subagents lists one and opens the Agent Hub on it",
+    "Progress shows the todo list, sets and pauses a goal and turns plan mode on; Subagents lists one and opens it",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -280,7 +280,7 @@ realTest.describe("new UI side panel", () => {
       await progress.getByRole("button", { name: "Turn off" }).click();
       await expect(progress).toContainText("Off: omp works on the chat directly.");
 
-      // Subagents: the chat's, live; a click opens the Agent Hub on it, where Kill stops it.
+      // Subagents: the chat's, live; a click opens it in the chat's place, where Stop stops it.
       await tab("Subagents").click();
       const agents = panel(page).getByRole("tabpanel", { name: "Subagents" });
       await expect(agents).toContainText("No subagents in this chat yet.");
@@ -289,10 +289,9 @@ realTest.describe("new UI side panel", () => {
       const row = agents.getByRole("button", { name: /^LongProbe: / });
       await expect(row).toHaveAccessibleName(/^LongProbe: \S+, running/, { timeout: 60_000 });
       await row.click();
-      const hub = page.getByRole("complementary", { name: "Agent Hub" });
-      const agent = hub.getByRole("region", { name: "LongProbe", exact: true });
+      const agent = page.getByRole("region", { name: "LongProbe", exact: true });
       await expect(agent).toBeVisible();
-      await agent.getByRole("button", { name: "Kill" }).click();
+      await agent.getByRole("button", { name: "Stop", exact: true }).click();
       await expect(row).toHaveAccessibleName(/^LongProbe: \S+, aborted/, { timeout: 30_000 });
 
       expect(realApp.problems).toEqual([]);
