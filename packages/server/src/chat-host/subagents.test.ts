@@ -258,7 +258,12 @@ describe("the subagent roster", () => {
     // omp says a start once more when a subagent's run begins anew.
     bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", "/sessions/a.jsonl"));
     bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, ended("a", "/sessions/a.jsonl"));
-    const end = { id: "a", at: expect.any(Number), name: "Reading the files" };
+    const end = {
+      id: "a",
+      at: expect.any(Number),
+      status: "completed" as const,
+      name: "Reading the files",
+    };
     expect(helpers).toEqual([
       { type: "helpers", working: ["a"], ended: [] },
       { type: "helpers", working: ["a", "b"], ended: [] },
@@ -269,7 +274,7 @@ describe("the subagent roster", () => {
     expect(helpers.at(-1)).toEqual({
       type: "helpers",
       working: [],
-      ended: [end, { id: "b", at: expect.any(Number) }],
+      ended: [end, { id: "b", at: expect.any(Number), status: "completed" }],
     });
     // Woken: it works again, under the name it had.
     bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", "/sessions/a.jsonl"));
