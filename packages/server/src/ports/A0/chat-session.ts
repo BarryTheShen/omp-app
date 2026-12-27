@@ -75,6 +75,7 @@ import {
   type ChatHostImage,
   type ChatHostMethod,
   type ChatHostMethodMap,
+  type GoalAnswer,
   HOST_METHOD_ANSWERS,
   type HostRequest,
   type HostToolDefinition,
@@ -84,6 +85,7 @@ import {
   isHostUriCall,
   isOmpQuestion,
   type OmpQuestionRequest,
+  type PlanModeStatus,
   type PromptParams,
   type PromptResultEvent,
   parseChatHostParams,
@@ -594,6 +596,32 @@ function chatOpenElsewhere(cause?: unknown): AppFailure {
   );
 }
 
+/** What goes by how full a limit is, for a chat of another harness: the server reads the limits of omp's accounts. */
+const notByUsage = (instead: string): AppFailure =>
+  new AppFailure({
+    code: "permission",
+    message: `The app reads the usage of omp's accounts only${instead}`,
+    retryable: false,
+  });
+
+/**
+ * What a chat answers for a method its program lacks. The reads an app makes at each opening say that there is none: a
+ * refusal would show as a warning each time. The rest is refused, with a code of which no app says that the server or omp
+ * is too old for it, as `invalid_args` would.
+ */
+function withoutMethod(method: ChatHostMethod, params: unknown): unknown {
+  if (method === "get_subagents") return { subagents: [] };
+  if (method === "get_plan_mode")
+    return { enabled: false, available: false } satisfies PlanModeStatus;
+  if (method === "goal" && (params as ChatHostMethodMap["goal"]["params"]).op === "get")
+    return { goal: null, state: null } satisfies GoalAnswer;
+  throw new AppFailure({
+    code: "permission",
+    message: "This chat cannot do that.",
+    retryable: false,
+  });
+}
+
 /** A rename refused because another omp (a terminal's, say) has the chat: what was not done, and what to do. */
 function renameRefusedForAnotherOmp(): AppFailure {
   return new AppFailure({
@@ -882,6 +910,8 @@ export class ChatSessionPortRuntime {
               typeof this.#waiting?.left.get(threadId)?.pausedAt === "number",
             folderOf: (threadId) => context.processRegistry.folderOf(threadId),
             isAgents: (threadId) => context.isAgentsChat?.(threadId) === true,
+            isMetered: (threadId) =>
+              this.#entryOrUndefined(threadId)?.bootstrap.harness === undefined,
             ...(context.usagePace === undefined ? {} : { pace: context.usagePace }),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });
@@ -1030,6 +1060,8 @@ export class ChatSessionPortRuntime {
     const threadId = this.#aliases.get(args.threadId) ?? args.threadId;
     const folder = this.#context.processRegistry.folderOf(threadId);
     if (folder === undefined) throw notFound("Open the chat, then set its usage pause.");
+    if (args.percent !== null && this.#context.processRegistry.harnessOf(threadId) !== undefined)
+      throw notByUsage(", so it cannot pause this chat at a limit. A rule by the clock can.");
     await usagePause.setMark(threadId, folder, args.percent);
     return null;
   }
@@ -1056,11 +1088,25 @@ export class ChatSessionPortRuntime {
   /** Adds a usage rule or replaces the one with its id; chats are named by the ids the pages know (#2836). */
   async setUsageRule(rule: UsageRule): Promise<null> {
     const usagePause = this.#usagePauseOrFail();
-    await usagePause.setRule({
-      ...rule,
-      chats: [...new Set(rule.chats.map((id) => this.#aliases.get(id) ?? id))],
-    });
+    const chats = [...new Set(rule.chats.map((id) => this.#aliases.get(id) ?? id))];
+    if ((rule.fiveHourAt ?? rule.weeklyAt ?? rule.paceAt) !== null)
+      for (const harness of await Promise.all(chats.map((id) => this.#harnessIdOf(id))))
+        if (harness !== undefined)
+          throw notByUsage(
+            `: a rule with a limit cannot list a chat of ${this.#context.harnesses.named(harness)?.name ?? harness}. One by the clock can.`,
+          );
+    await usagePause.setRule({ ...rule, chats });
     return null;
+  }
+
+  /** Whose a chat is (`ChatStart.harness`), open here or not. */
+  async #harnessIdOf(threadId: ThreadId): Promise<string | undefined> {
+    const { harnesses, resolveThread } = this.#context;
+    const entry = this.#entryOrUndefined(threadId);
+    if (entry !== undefined) return entry.bootstrap.harness;
+    if (harnesses.others.length === 0) return undefined;
+    const chat = await resolveThread(threadId, new AbortController().signal);
+    return chat === undefined ? undefined : harnesses.idOf(chat.sessionFile);
   }
 
   /** Removes a usage rule; the chats it held continue unless another rule holds them (#2836). */
@@ -1124,6 +1170,8 @@ export class ChatSessionPortRuntime {
     const threadId = this.#aliases.get(args.threadId) ?? args.threadId;
     const folder = this.#context.processRegistry.folderOf(threadId);
     if (folder === undefined) throw notFound("Open the chat, then set its budget.");
+    if (args.percent !== null && this.#context.processRegistry.harnessOf(threadId) !== undefined)
+      throw notByUsage(", so it cannot give this chat a part of a limit.");
     await usagePause.setBudget(threadId, folder, args.percent);
     return null;
   }
@@ -1283,6 +1331,7 @@ export class ChatSessionPortRuntime {
     return {
       availableCommands: async () => {
         await this.#ensureRunning(entry);
+        if (!this.#answers(entry, "get_available_commands")) return [];
         return (await this.#send(entry, "get_available_commands", {})).commands;
       },
       prompt: (text, signal) => this.#commandPrompt(entry, text, signal),
@@ -1764,12 +1813,15 @@ export class ChatSessionPortRuntime {
       });
     if (method === "prompt") noteFirstPrompt(entry, (params.value as PromptParams).text);
     const isAgents = this.#context.isAgentsChat?.(args.threadId) === true;
-    // Where a file attached to the chat goes is not asked of a host behind a wall, which may name any folder.
-    if (method === "local_folder" && isAgents)
+    // Where a file attached to the chat goes is not asked of a host behind a wall, which may name any folder, nor of
+    // another harness's: it goes by the chat's file.
+    if (method === "local_folder" && (isAgents || entry.bootstrap.harness !== undefined))
       return { folder: await localFolderOf(entry.bootstrap.sessionFile) };
+    const answers = this.#answers(entry, method);
     if (method === "set_host_tools" || method === "set_host_uri_schemes") {
       // The tools of the side panel that shows the chat (files, commands, the page) work outside an agent's wall.
-      if (isAgents) return method === "set_host_tools" ? { toolNames: [] } : { schemes: [] };
+      if (isAgents || !answers)
+        return method === "set_host_tools" ? { toolNames: [] } : { schemes: [] };
       const owner = args.registrationOwner;
       if (owner === undefined) {
         throw new AppFailure({
@@ -1793,6 +1845,7 @@ export class ChatSessionPortRuntime {
             (params.value as ChatHostMethodMap["set_host_uri_schemes"]["params"]).schemes,
           );
     }
+    if (!answers) return withoutMethod(method, params.value);
     // omp reports a `!` or `$` run only to its caller: every viewer hears it start and end.
     if (method === "bash" || method === "python") {
       return this.#shellRun(
@@ -1871,6 +1924,14 @@ export class ChatSessionPortRuntime {
     // A chat held at a usage limit whose model moved to another provider continues when that one's window is clear.
     if (MODEL_SWITCH_METHODS.has(method)) void this.#usagePause?.onModelChanged(args.threadId);
     return result;
+  }
+
+  /**
+   * Whether the chat's program has a method. Another harness's said in its hello which it answers, and is not sent the
+   * rest. omp's is asked: what it refuses is an older omp's, and the apps say so.
+   */
+  #answers(entry: ChatEntry, method: ChatHostMethod): boolean {
+    return entry.bootstrap.harness === undefined || entry.methods.includes(method);
   }
 
   /** One connection's subagent level: the chat's host gets the highest of its viewers'. */
@@ -2159,7 +2220,7 @@ export class ChatSessionPortRuntime {
 
   /**
    * Asks a running chat's host a read (`get_jobs`, `get_subagents`, `get_session_stats`) for the status hub, over the
-   * loopback; undefined for a chat with no running host here, which is never started for it.
+   * loopback; undefined for a chat with no running host here, which is never started for it, and for one that has none.
    */
   async hostRead<M extends ChatHostMethod>(
     threadId: ThreadId,
@@ -2167,7 +2228,8 @@ export class ChatSessionPortRuntime {
     params: ChatHostMethodMap[M]["params"],
   ): Promise<ChatHostMethodMap[M]["result"] | undefined> {
     const entry = this.#entryOrUndefined(threadId);
-    if (entry === undefined || !this.#isRunning(entry)) return undefined;
+    if (entry === undefined || !this.#isRunning(entry) || !this.#answers(entry, method))
+      return undefined;
     return entry.client.request(method, params);
   }
 
@@ -2198,14 +2260,19 @@ export class ChatSessionPortRuntime {
     };
   }
 
-  /** Pauses or continues, by hand, every running chat whose model is the provider's (#14), as Pause all does for all. */
+  /**
+   * Pauses or continues, by hand, every running chat whose model is the provider's (#14), as Pause all does for all: omp's
+   * chats, as it is pressed beside how full the window of omp's account is.
+   */
   async pauseProvider(args: PauseProviderArgs): Promise<PauseAllResult> {
     const method = args.paused ? "pause" : "resume";
     this.#context.logger?.info("chat_session.pause_provider_asked", {
       method,
       provider: args.providerId,
     });
-    const running = [...this.#entries].filter(([, entry]) => this.#isRunning(entry));
+    const running = [...this.#entries].filter(
+      ([, entry]) => entry.bootstrap.harness === undefined && this.#isRunning(entry),
+    );
     const providers = await Promise.all(
       running.map(([threadId]) => this.#providerOf(threadId).catch(() => null)),
     );
@@ -2592,7 +2659,7 @@ export class ChatSessionPortRuntime {
     }
     if (payload.kind === "event") {
       entry.heardAt = Date.now();
-      this.#trackTurn(entry.bootstrap.threadId, payload.event);
+      this.#trackTurn(entry, payload.event);
       const { event } = payload;
       if (event.type === "pause_changed") {
         entry.pausedAt = event.pausedAt;
@@ -2757,17 +2824,14 @@ export class ChatSessionPortRuntime {
    * registry also keeps the chat's pause (omp's `/pause`), as the host reports it, for the chat list, and the app's own
    * continue after a usage limit hears what the chat does (#2781).
    */
-  #trackTurn(threadId: ThreadId, event: ChatEvent): void {
+  #trackTurn(entry: ChatEntry, event: ChatEvent): void {
+    const { threadId, harness } = entry.bootstrap;
     this.#usageResume?.onEvent(threadId, event);
-    this.#signInResume?.onEvent(
-      threadId,
-      event,
-      this.#entryOrUndefined(threadId)?.bootstrap.harness,
-    );
-    this.#context.usageShares?.onEvent(threadId, event);
+    this.#signInResume?.onEvent(threadId, event, harness);
+    // The windows it splits among the chats are omp's accounts'.
+    if (harness === undefined) this.#context.usageShares?.onEvent(threadId, event);
     if (event.type === "agent_start") {
-      const entry = this.#entryOrUndefined(threadId);
-      if (entry !== undefined) entry.promptPending = false;
+      entry.promptPending = false;
       this.#context.processRegistry.setBusy(threadId, true);
     } else if (
       event.type === "session_settled" ||
@@ -3559,6 +3623,10 @@ export class ChatSessionPortRuntime {
   /** When the 5-hour window of the chat's provider next resets, by the last usage reading (#14); null: not known. */
   async taskResetOf(threadId: ThreadId): Promise<number | null> {
     const own = this.#aliases.get(threadId) ?? threadId;
+    if ((await this.#harnessIdOf(own)) !== undefined)
+      throw notByUsage(
+        ", so it cannot tell when this chat's limit starts over. Queue the message for when the chat is free, or for a time.",
+      );
     const provider = await this.#providerOf(own).catch(() => null);
     return provider === null ? null : (this.#usagePause?.resetOf(provider) ?? null);
   }
@@ -3982,7 +4050,7 @@ export class ChatSessionPortRuntime {
         : preferences.some((preference) => preference.messageUpdates === "delta")
           ? "delta"
           : undefined;
-      if (entry.appliedLevel !== level) {
+      if (entry.appliedLevel !== level && this.#answers(entry, "set_subagent_subscription")) {
         await this.#send(entry, "set_subagent_subscription", { level });
         entry.appliedLevel = level;
       }
