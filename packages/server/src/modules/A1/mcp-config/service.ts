@@ -1,14 +1,5 @@
 import { join } from "node:path";
 import {
-  addMCPServer,
-  readMCPConfigFile,
-  removeMCPServer,
-  setMcpServerEnabled,
-  updateMCPServer,
-  validateServerName,
-} from "@oh-my-pi/pi-coding-agent/mcp/config-writer";
-import type { MCPConfigFile, MCPServerConfig } from "@oh-my-pi/pi-coding-agent/mcp/types";
-import {
   AppFailure,
   MCP_SECRET_MASK,
   type McpConfigListResult,
@@ -18,6 +9,16 @@ import {
   type McpConfigSetEnabledArgs,
   type McpServerConfig,
 } from "@omp-app/contracts";
+import {
+  addMCPServer,
+  type MCPConfigFile,
+  type MCPServerConfig,
+  readMCPConfigFile,
+  removeMCPServer,
+  setMcpServerEnabled,
+  updateMCPServer,
+  validateServerName,
+} from "../../../omp-host/mcp-config";
 
 type Scope = McpConfigServer["scope"];
 
