@@ -96,6 +96,7 @@ import {
 import { traceDrags } from "./perf/dragTrace";
 import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
+import { traceStillness } from "./perf/stillness";
 import { traceViewport } from "./perf/viewportTrace";
 import { isPhone, usePhone } from "./phone";
 import { chatCache } from "./place/chatCache";
@@ -483,6 +484,14 @@ function Shell({
   useEffect(
     () =>
       traceFollow((trace) => {
+        client.noteTrace(trace);
+      }),
+    [client],
+  );
+  // A text that goes back down under a reader who follows it (the owner, Dec 27: "weird flashing"), kept there too.
+  useEffect(
+    () =>
+      traceStillness((trace) => {
         client.noteTrace(trace);
       }),
     [client],

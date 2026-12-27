@@ -27,6 +27,7 @@ import { LiteContext } from "../lite/LiteContext";
 import { useDrawn, useRowDrawn } from "../perf/drawn";
 import { type TopState, useFollowTrace, useHoldTrace, useTopTrace } from "../perf/followTrace";
 import { noteScrollWrite } from "../perf/scrollTrace";
+import { useStillness } from "../perf/stillness";
 import { useWaitProbe } from "../perf/waits";
 import { usePhone } from "../phone";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";
@@ -290,18 +291,45 @@ interface LengthInternals {
   _getLayoutTotalSize?: () => number;
 }
 
+/** Runs `look` once a drawing of the list is on the screen; several renders before the page draws are one. */
+function useOnScreen(look: () => void): void {
+  const latest = useRef(look);
+  latest.current = look;
+  const frames = useRef<MessagePort | null>(null);
+  const due = useRef(false);
+  useLayoutEffect(() => {
+    // A message posted in a frame arrives once that frame is drawn.
+    const drawn = new MessageChannel();
+    drawn.port1.onmessage = () => {
+      due.current = false;
+      latest.current();
+    };
+    frames.current = drawn.port2;
+    return () => {
+      frames.current = null;
+      due.current = false;
+      drawn.port1.close();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (due.current) return;
+    due.current = true;
+    requestAnimationFrame(() => frames.current?.postMessage(null));
+  });
+}
+
 /**
  * Keeps what a chat's end loses as room for the next rows (`EndRoom`), for a reader who follows it: the list counts it as
  * part of its length, so whatever goes by the end stays where it is. The count is TanStack's own; should a new version
  * drop it, the page says so in the console (which fails every end-to-end spec) and the lines go up and down again.
+ * Returns what notes the list as it is on the screen: a row that came and went between two frames was never there.
  */
 function useEndRoom(
   instance: Virtualizer<HTMLDivElement, Element>,
   following: RefObject<boolean>,
-): void {
+): () => void {
   const [room] = useState(() => new EndRoom());
   const [, redraw] = useReducer((count: number) => count + 1, 0);
-  /** Notes the list as it was drawn last. */
   const note = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
     const element = instance.scrollElement;
@@ -353,8 +381,7 @@ function useEndRoom(
       internals._getLayoutTotalSize = length;
     };
   }, [instance, room, following]);
-  // After every render: the rows as they are drawn now.
-  useLayoutEffect(() => note.current());
+  return () => note.current();
 }
 
 /** A row's height as it stands: the page's own measure of it when it changed, else read now. */
@@ -911,7 +938,18 @@ export function TranscriptList({
     kept === undefined,
   );
   useEffect(() => onFollows?.(follows), [onFollows, follows]);
-  useEndRoom(virtualizer, following);
+  const noteEnd = useEndRoom(virtualizer, following);
+  const watchText = useStillness(
+    scrollRef,
+    virtualizer.elementsCache,
+    following,
+    lastReader,
+    client,
+  );
+  useOnScreen(() => {
+    noteEnd();
+    watchText();
+  });
   const atEnd = virtualizer.isAtEnd();
   useFollowTrace(scrollRef, virtualizer, {
     atEnd,

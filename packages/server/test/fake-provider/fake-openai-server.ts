@@ -1256,7 +1256,7 @@ function reply(request: Request): Reply {
   if (prompt.includes("streaming_output_tool"))
     return {
       tool: "bash",
-      args: { command: "seq 1 5; sleep 2; echo stream-done" },
+      args: { command: "seq 1 5; sleep 3.5; echo stream-done" },
       thinking: "I should run it.",
     };
   if (prompt.includes("read_long_probe"))
