@@ -43,6 +43,14 @@ Item {
             tryVerify(() => says(page, lines) !== null)
             compare(says(page, lines).parent.parent.parent.height, 384)
         }
+        function test_aPressGivesItTheKeys() {
+            const page = open(Array.from({ length: 40 }, (_, at) => ({ kind: "raw", parts: [{ kind: "text", text: "cell " + at, more: 0 }] })))
+            tryVerify(() => says(page, "cell 0") !== null)
+            const list = all(page, (each) => each.Accessible.name === "n.ipynb as a notebook", [])[0]
+            mouseClick(says(page, "cell 0"))
+            keyClick(Qt.Key_PageDown)
+            tryVerify(() => list.contentY > 200)
+        }
         function test_whatIsNone() {
             const page = createTemporaryObject(made, window, { parts: { unread: true } })
             verify(says(page, "This is not a notebook the app can read. Source shows what is in the file.") !== null)

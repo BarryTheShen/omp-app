@@ -26,8 +26,10 @@ Rectangle {
     /** The tours still to show after the one running, as "Take the tours" started them. */
     property var queue: []
     readonly property var shown: firstVisit ? pending.slice(0, 1) : pending
-    readonly property var updates: Tours.UPDATES.filter((update) =>
-        update.tours.some((id) => pending.some((tour) => tour.id === id)))
+    readonly property var updates: {
+        const names = new Set(pending.map((tour) => tour.id))
+        return Tours.UPDATES.filter((update) => update.tours.some((id) => names.has(id)))
+    }
 
     /** Reads which tours are new from what this computer keeps: after the What's new list marked them, none are. */
     function refresh() {

@@ -189,6 +189,8 @@ export class Desktop {
       QT_SCALE_FACTOR: String(this.scale),
       OMP_DESKTOP_ROBOT: join(this.root, "robot"),
       OMP_DESKTOP_STALLS: "1",
+      // The tests run as root, where Chromium's own sandbox does not start: a page of a notebook or a chat ended the app.
+      QTWEBENGINE_DISABLE_SANDBOX: "1",
       // What Qt says of itself, such as `qt.qml.gc.statistics.debug=true` (each run of its garbage collector).
       ...(process.env.OMP_TEST_QT_LOG ? { QT_LOGGING_RULES: process.env.OMP_TEST_QT_LOG } : {}),
     };

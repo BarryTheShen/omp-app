@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Qt.labs.platform as Platform
+import app.omp.desktop
 
 // The app's windows and what belongs to all of them.
 //
@@ -19,44 +20,61 @@ QtObject {
     /** The window whose session acts for the tray's menu. */
     property var actor: null
 
-    function make() {
+    /** The windows being made. */
+    property var making: []
+    readonly property Timer builds: Timer {
+        interval: 1
+        repeat: true
+        running: making.length > 0
+        onTriggered: Pace.build(builds, 8)
+    }
+    /**
+     * Makes a window with these properties, in parts between which the open ones go on, and hands it to `then`. Made at
+     * once it held them still for 0.15 s, and for up to 0.9 s on a busy computer.
+     */
+    function build(properties, then) {
         const component = Qt.createComponent("main.qml")
         if (component.status !== Component.Ready) {
             console.warn("omp-desktop: no new window: " + component.errorString())
             return
         }
-        const window = component.createObject(null, { another: true })
-        open = open.concat([window])
-        window.closing.connect(() => {
-            open = open.filter((each) => each !== window)
-            Qt.callLater(() => window.destroy())
+        const one = component.incubateObject(null, properties)
+        const made = () => {
+            making = making.filter((each) => each !== one)
+            const window = one.object
+            if (window === null) return
+            open = open.concat([window])
+            window.closing.connect(() => {
+                open = open.filter((each) => each !== window)
+                Qt.callLater(() => window.destroy())
+            })
+            then(window)
+        }
+        if (one.status !== Component.Loading) return made()
+        one.onStatusChanged = () => Qt.callLater(made)
+        making = making.concat([one])
+    }
+
+    function make() {
+        build({ another: true }, (window) => {
+            window.show()
+            window.raise()
+            window.requestActivate()
         })
-        window.show()
-        window.raise()
-        window.requestActivate()
     }
 
     /** Shows `old`'s place in a new window and closes `old`, letting its server go: the window moved to another server, and
      *  the new one shows that server fresh, as the web's window loads the other server's page. */
     function reopen(old) {
-        const component = Qt.createComponent("main.qml")
-        if (component.status !== Component.Ready) {
-            console.warn("omp-desktop: no new window: " + component.errorString())
-            return
-        }
-        const window = component.createObject(null, { x: old.x, y: old.y, width: old.width, height: old.height, another: old.another })
-        open = open.concat([window])
-        window.closing.connect(() => {
-            open = open.filter((each) => each !== window)
-            Qt.callLater(() => window.destroy())
+        build({ x: old.x, y: old.y, width: old.width, height: old.height, another: old.another }, (window) => {
+            if (old.visibility === Window.Maximized) window.showMaximized()
+            else window.show()
+            window.raise()
+            window.requestActivate()
+            if (actor === old) actor = window
+            old.appSession.leave()
+            old.close()
         })
-        if (old.visibility === Window.Maximized) window.showMaximized()
-        else window.show()
-        window.raise()
-        window.requestActivate()
-        if (actor === old) actor = window
-        old.appSession.leave()
-        old.close()
     }
 
     function showActor() {

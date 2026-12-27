@@ -190,6 +190,16 @@ Item {
         activeFocusOnTab: true
         Accessible.role: Accessible.Table
         Accessible.name: sheet.name + " as a table"
+        /** A press gave it the keys: no line round it then. */
+        property bool clicked: false
+        onActiveFocusChanged: if (!activeFocus) clicked = false
+        TapHandler {
+            onPressedChanged: {
+                if (!pressed) return
+                rows.clicked = true
+                rows.forceActiveFocus(Qt.MouseFocusReason)
+            }
+        }
         Keys.onPressed: (event) => {
             const page = height * 0.9
             const by = event.key === Qt.Key_Down ? 40 : event.key === Qt.Key_Up ? -40
@@ -245,7 +255,7 @@ Item {
             }
         }
     }
-    Rectangle { anchors.fill: rows; visible: rows.activeFocus; color: "transparent"; border.color: Theme.accent }
+    Rectangle { anchors.fill: rows; visible: rows.activeFocus && !rows.clicked; color: "transparent"; border.color: Theme.accent }
 
     Item {
         id: foot

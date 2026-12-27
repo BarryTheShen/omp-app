@@ -37,8 +37,6 @@ const bin = mkdtempSync(join(tmpdir(), "desk-outside-"));
 writeFileSync(join(bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$1" >> ${bin}/opened\n`);
 chmodSync(join(bin, "xdg-open"), 0o755);
 process.env.PATH = `${bin}:${process.env.PATH}`;
-// The tests run as root, where Chromium's own sandbox does not start.
-process.env.QTWEBENGINE_DISABLE_SANDBOX = "1";
 const opened = (): string[] => {
   const file = join(bin, "opened");
   return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [];

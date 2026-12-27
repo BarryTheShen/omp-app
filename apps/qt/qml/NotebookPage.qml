@@ -60,6 +60,14 @@ Item {
         activeFocusOnTab: count > 0
         Accessible.role: Accessible.Document
         Accessible.name: notebook.name + " as a notebook"
+        // A press gives it the keys, unless what was pressed in it has them.
+        TapHandler {
+            onTapped: {
+                let at = cells.Window.activeFocusItem
+                while (at !== null && at !== cells) at = at.parent
+                if (at === null) cells.forceActiveFocus(Qt.MouseFocusReason)
+            }
+        }
         Keys.onPressed: (event) => {
             const page = height * 0.9
             const by = event.key === Qt.Key_Down ? 40 : event.key === Qt.Key_Up ? -40
