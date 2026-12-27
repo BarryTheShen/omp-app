@@ -32,7 +32,6 @@ import {
   firstPromptTextOf,
   isUiStateEvent,
   lightEntry,
-  type ModelChoice,
   type OpenHostRequests,
   type OpenThreadArgs,
   type PauseAllArgs,
@@ -94,6 +93,7 @@ import { z } from "zod";
 import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-host/work-threads";
 import { ChatHostClient, ChatHostRequestError } from "../../chat-program/client";
 import { lightEvent } from "../../chat-program/light-event";
+import type { ChatStart, Harness } from "../../harness/harness";
 import {
   type CommandPromptFuture,
   type CommandPromptOutcome,
@@ -102,7 +102,7 @@ import {
   withAdmission,
 } from "../../modules/A1/gateway/command-session";
 import { localFolderOf } from "../../modules/A1/paste-files/paste-file-store";
-import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
+import type { OmpProcess, ProcessTimer } from "../../process";
 import { programMemory } from "../../process/program-memory";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
@@ -246,7 +246,8 @@ const LEVEL_RANK: Readonly<Record<SubagentLevel, number>> = { off: 0, progress: 
 const SPARE_FOLDERS = 2;
 /**
  * A ready new chat older than this is started again when taken: omp reads its settings and extensions as it starts. One
- * older than the last change that `setUpAt` knows of is too: after a first sign-in it said that no model was set up.
+ * older than the last change its harness knows of (`setUpAt`) is too: after a first sign-in it said that no model was
+ * set up.
  */
 const SPARE_MAX_AGE_MS = 10 * 60_000;
 /** A ready new chat is replaced by a fresh one this long after it started, so one within its age always waits (#2768). */
@@ -479,10 +480,14 @@ function clearsUiState(event: UiStateEvent): boolean {
   return false;
 }
 
-/** The arguments that open a chat with a model the person picked: omp's `--model`, as `provider/modelId`. */
-function modelArgs(model: ModelChoice | undefined): string[] {
-  return model === undefined ? [] : ["--model", `${model.provider}/${model.modelId}`];
-}
+/** What its harness is told of a chat to start its program. */
+const chatStart = ({
+  threadId,
+  folderPath: folder,
+  goesOn,
+  model,
+  harness,
+}: ThreadBootstrap): ChatStart => ({ threadId, folder, goesOn, model, harness });
 
 /** How long ago a chat was used, by its file's last change; 0 without a file (no reply yet). */
 function unusedMs(sessionFile: string): number {
@@ -801,13 +806,13 @@ export class ChatSessionPortRuntime {
           });
     void this.#usageResume?.restore();
     this.#signInResume =
-      context.signInResume === undefined
+      context.signInResumeFile === undefined
         ? undefined
         : new SignInResume({
             now: context.usageResumeClock?.now ?? Date.now,
             timer: context.usageResumeClock?.timer ?? SPARE_TIMER,
-            ...signInResumeFile(context.signInResume.file),
-            signedInAt: context.signInResume.signedInAt,
+            ...signInResumeFile(context.signInResumeFile),
+            signedInAt: (provider) => context.harnesses.omp.signedInAt(provider),
             providerOf: (threadId) => this.#providerOf(threadId),
             resume: (threadId, paused) => this.#continueStopped(threadId, paused),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
@@ -1348,15 +1353,9 @@ export class ChatSessionPortRuntime {
           ...steps,
         });
     };
-    if (this.#context.health.status !== "ok") {
-      throw new AppFailure({
-        code: "unavailable",
-        message: this.#context.health.detail ?? "omp is unavailable",
-        retryable: true,
-      });
-    }
     // A new chat in a folder with one ready takes it: no omp to start, no wait (#2760).
     if ("start" in args && args.start === "new") {
+      await this.#refuseWhenUnable({});
       const taken = await this.#takeSpare(args.folderPath, call, step, count);
       if (taken !== undefined) {
         slow("spare", taken.threadId);
@@ -1369,6 +1368,7 @@ export class ChatSessionPortRuntime {
     if ("threadId" in args) await registry.whenGone(args.threadId, "opened");
     step("stopped");
     const bootstrap = await this.#resolveBootstrap(args, call.signal);
+    await this.#refuseWhenUnable(bootstrap);
     step("resolved");
     await registry.whenGone(bootstrap.threadId, "opened");
     step("gone");
@@ -1390,13 +1390,13 @@ export class ChatSessionPortRuntime {
           retryable: false,
         });
       }
-      registry.acquire(this.#processOptions(bootstrap));
+      registry.acquire(chatStart(bootstrap));
       this.#addViewer(existing, call.connectionId);
       slow("joined", bootstrap.threadId);
       return this.#openResult(existing);
     }
 
-    const process = registry.acquire(this.#processOptions(bootstrap));
+    const process = registry.acquire(chatStart(bootstrap));
     const entry = this.#newEntry(bootstrap, process);
     entry.unsubscribe = this.#listen(entry);
     this.#entries.set(bootstrap.threadId, entry);
@@ -1467,9 +1467,14 @@ export class ChatSessionPortRuntime {
     if (spare === undefined) return undefined;
     this.#spares.delete(folderPath);
     const identity = await spare.ready;
-    const changedAt = (await this.#context.setUpAt?.(folderPath).catch(() => 0)) ?? 0;
-    step("spare_ready");
     const { entry } = spare;
+    const changedAt = Math.max(
+      await this.#harnessOf(entry.bootstrap)
+        .setUpAt(folderPath)
+        .catch(() => 0),
+      this.#context.startsChangedAt?.() ?? 0,
+    );
+    step("spare_ready");
     if (call.signal.aborted && identity !== undefined && entry.process.status === "running") {
       // Another "New chat" may have made one ready meanwhile: put over it, this one would leave it running, known to nobody.
       if (this.#spares.has(folderPath)) void this.#discardSpare(spare);
@@ -1520,8 +1525,8 @@ export class ChatSessionPortRuntime {
 
   /** Starts a new chat in the folder to keep ready, with its replacement due before it ages out. */
   #newSpare(folderPath: FolderPath): Spare {
-    const bootstrap = this.#provisionalBootstrap(folderPath, []);
-    const process = this.#context.processRegistry.acquire(this.#processOptions(bootstrap));
+    const bootstrap = this.#provisionalBootstrap(folderPath);
+    const process = this.#context.processRegistry.acquire(chatStart(bootstrap));
     const entry = this.#newEntry(bootstrap, process);
     entry.unsubscribe = this.#listen(entry);
     const spare: Spare = {
@@ -1622,7 +1627,7 @@ export class ChatSessionPortRuntime {
       threadId,
       folderPath: FolderPath.parse(hello.session.cwd),
       sessionFile,
-      args: ["--resume", sessionFile],
+      goesOn: sessionFile,
     };
     registry.adopt(threadId, hello.session.cwd, process, unusedMs(sessionFile));
     const entry = this.#newEntry(bootstrap, process);
@@ -1936,10 +1941,10 @@ export class ChatSessionPortRuntime {
     try {
       // Checked once this host is up and before it writes. omp takes a chat's lease only when it writes, so another omp
       // that has written the chat shows up here, and a refusal leaves the chat as it was.
-      const hostPid = this.#context.processRegistry.get(args.threadId)?.pid;
-      const other = await this.#context.externalOmp(args.threadId, opened.sessionFile, hostPid);
-      if (other === "running") throw renameRefusedForAnotherOmp();
-      if (other === "unknown") {
+      const ownPid = this.#context.processRegistry.get(args.threadId)?.pid;
+      const held = await this.#heldElsewhere(args.threadId, opened.sessionFile, ownPid);
+      if (held === "yes") throw renameRefusedForAnotherOmp();
+      if (held === "unknown") {
         throw unavailable(
           "The app can't tell whether another omp is using this chat, so nothing was renamed.",
         );
@@ -2354,7 +2359,7 @@ export class ChatSessionPortRuntime {
     if (registry.isStopping(entry.bootstrap.threadId)) return;
     const missing = count - (entry.viewers.get(connectionId) ?? 0);
     for (let view = 0; view < missing; view += 1) {
-      registry.acquire(this.#processOptions(entry.bootstrap));
+      registry.acquire(chatStart(entry.bootstrap));
       this.#addViewer(entry, connectionId);
     }
   }
@@ -2849,14 +2854,15 @@ export class ChatSessionPortRuntime {
       const sessionFile =
         copy === undefined ? resolved.sessionFile : SessionFilePath.parse(copy.file);
       return {
-        ...resolved,
         threadId,
+        folderPath: resolved.folderPath,
         sessionFile,
-        args: ["--resume", sessionFile, ...modelArgs(args.model)],
-        ...(args.model === undefined ? {} : { model: args.model }),
+        goesOn: sessionFile,
+        model: args.model,
+        harness: this.#context.harnesses.idOf(sessionFile),
       };
     }
-    if (args.start === "new") return this.#provisionalBootstrap(args.folderPath, []);
+    if (args.start === "new") return this.#provisionalBootstrap(args.folderPath);
     // omp's --continue opens the folder's newest chat but says which only once it runs, when it has begun to write it.
     // So the chat is found first: one this server already runs is refused, and no process starts.
     const latest = await this.#context.latestThread(args.folderPath, signal);
@@ -2864,14 +2870,33 @@ export class ChatSessionPortRuntime {
       await this.#context.processRegistry.whenGone(latest.threadId, "opened");
       if (this.#context.processRegistry.has(latest.threadId)) throw chatOpenElsewhere();
     }
-    return this.#provisionalBootstrap(args.folderPath, ["--continue"]);
+    return this.#provisionalBootstrap(args.folderPath, "newest");
   }
 
   /** A chat before its own id is known: keyed by a provisional id that `#rekey` replaces, as A0's RPC runtime keys it. */
-  #provisionalBootstrap(folderPath: FolderPath, args: readonly string[]): ThreadBootstrap {
+  #provisionalBootstrap(folderPath: FolderPath, goesOn?: "newest"): ThreadBootstrap {
     const threadId = ThreadId.parse(`provisional-${crypto.randomUUID()}`);
     const sessionFile = SessionFilePath.parse(join(folderPath, ".omp", `${threadId}.jsonl`));
-    return { threadId, folderPath, sessionFile, args };
+    return { threadId, folderPath, sessionFile, goesOn };
+  }
+
+  /** The harness that runs a chat. */
+  #harnessOf({ harness }: Pick<ThreadBootstrap, "harness">): Harness {
+    const found = this.#context.harnesses.named(harness);
+    if (found === undefined)
+      throw new AppFailure({
+        code: "invalid_args",
+        message: `This app has no "${harness}" to run a chat with.`,
+        retryable: false,
+      });
+    return found;
+  }
+
+  /** Refuses to open a chat whose harness cannot run here, in the words that say why. */
+  async #refuseWhenUnable(chat: Pick<ThreadBootstrap, "harness">): Promise<void> {
+    const problem = await this.#harnessOf(chat).problem();
+    if (problem !== null)
+      throw new AppFailure({ code: "unavailable", message: problem, retryable: true });
   }
 
   /**
@@ -2887,7 +2912,11 @@ export class ChatSessionPortRuntime {
         return;
       }
     }
-    if ((await this.#context.leaseProbe?.(bootstrap.threadId)) !== "active") {
+    const held = await this.#harnessOf(bootstrap).heldElsewhere({
+      id: bootstrap.threadId,
+      file: bootstrap.sessionFile,
+    });
+    if (held !== "yes") {
       this.#handingBack.delete(bootstrap.threadId);
       return;
     }
@@ -2941,7 +2970,7 @@ export class ChatSessionPortRuntime {
 
   /** A new process for the chat, resumed from its file; the chat's viewers hear it on the chat's own stream. */
   async #respawn(entry: ChatEntry): Promise<void> {
-    const { threadId, folderPath, sessionFile } = entry.bootstrap;
+    const { sessionFile } = entry.bootstrap;
     if (!(await this.#hasSessionFile(sessionFile))) {
       throw new AppFailure({
         code: "omp_exited",
@@ -2950,13 +2979,11 @@ export class ChatSessionPortRuntime {
         retryable: false,
       });
     }
-    const args = ["--resume", sessionFile, ...modelArgs(entry.bootstrap.model)];
+    const goesOn = sessionFile;
     // The registry stops the old process (already gone after a crash) and keeps the chat's viewers.
-    const process = await this.#context.processRegistry.respawn({
-      threadId,
-      folder: folderPath,
-      args,
-    });
+    const process = await this.#context.processRegistry.respawn(
+      chatStart({ ...entry.bootstrap, goesOn }),
+    );
     entry.unsubscribe();
     entry.client.dispose();
     // The replaced process's questions can never be answered, and its UI state goes with it.
@@ -2967,7 +2994,7 @@ export class ChatSessionPortRuntime {
     entry.preparing = undefined;
     entry.appliedLevel = undefined;
     entry.appliedMessageUpdates = undefined;
-    entry.bootstrap = { ...entry.bootstrap, args };
+    entry.bootstrap = { ...entry.bootstrap, goesOn };
     entry.process = process;
     entry.client = new ChatHostClient(process, { ids: REQUEST_IDS });
     entry.startedAt = Date.now();
@@ -3626,8 +3653,7 @@ export class ChatSessionPortRuntime {
     try {
       const resolved = await this.#context.resolveThread(threadId, signal);
       if (resolved === undefined) return;
-      const other = await this.#context.externalOmp(threadId, resolved.sessionFile, undefined);
-      if (other !== "none") return;
+      if ((await this.#heldElsewhere(threadId, resolved.sessionFile)) !== "no") return;
       for (const [connectionId, count] of kept) {
         // Read through a function: the record changes while an open waits.
         const closed = (): boolean => pending.get(connectionId)?.closed === true;
@@ -3876,8 +3902,7 @@ export class ChatSessionPortRuntime {
   async #refuseWhenHeldElsewhere(threadId: ThreadId, signal: AbortSignalLike): Promise<void> {
     const resolved = await this.#context.resolveThread(threadId, signal);
     if (resolved === undefined) return;
-    const other = await this.#context.externalOmp(threadId, resolved.sessionFile, undefined);
-    if (other !== "running") return;
+    if ((await this.#heldElsewhere(threadId, resolved.sessionFile)) !== "yes") return;
     throw new AppFailure({
       code: "conflict",
       message:
@@ -4127,8 +4152,14 @@ export class ChatSessionPortRuntime {
     };
   }
 
-  #processOptions(bootstrap: ThreadBootstrap): OmpProcessOptions {
-    return { threadId: bootstrap.threadId, folder: bootstrap.folderPath, args: bootstrap.args };
+  /** Whether a chat is open somewhere else, by a thorough look; `ownPid`: the program for it here, if one runs. */
+  #heldElsewhere(
+    id: ThreadId,
+    file: SessionFilePath,
+    ownPid?: number,
+  ): ReturnType<Harness["heldElsewhere"]> {
+    const harness = this.#harnessOf({ harness: this.#context.harnesses.idOf(file) });
+    return harness.heldElsewhere({ id, file }, { thorough: true, ownPid });
   }
 
   /**
