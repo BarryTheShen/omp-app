@@ -7,6 +7,7 @@ import "settings.mjs" as S
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
+import "vendor/authority.mjs" as Q
 
 // One Workbench thread, as the web app's (`ThreadView` of `WorkbenchPanel.tsx`): Back and Close thread (or Reopen) on one
 // row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags, the
@@ -152,7 +153,7 @@ FocusScope {
             jsons.length = 0
             const rows = []
             for (const entry of list) {
-                const json = JSON.stringify(entry)
+                const json = view.rowJson(entry)
                 ids.push(entry.id)
                 jsons.push(json)
                 rows.push({ json: json })
@@ -168,7 +169,7 @@ FocusScope {
         }
         for (let at = 0; at < list.length; at++) {
             const id = list[at].id
-            const json = JSON.stringify(list[at])
+            const json = view.rowJson(list[at])
             if (at < ids.length && ids[at] === id) {
                 if (jsons[at] !== json) {
                     entryRows.set(at, { json: json })
@@ -205,10 +206,15 @@ FocusScope {
         }
         view.toWanted()
     }
-    /** Shows the question the page opened this thread for, once it is there; whether it did. */
+    /** An entry as its row holds it: with your own words that a chat put under it. */
+    function rowJson(entry) {
+        const quotes = view.read.quotes?.[entry.id]
+        return JSON.stringify(quotes === undefined ? entry : Object.assign({}, entry, { quotes: quotes }))
+    }
+    /** Shows the entry the page opened this thread for, once it is there; whether it did. */
     function toWanted() {
         const wanted = bench.askWanted
-        const row = wanted === null || wanted.thread !== placedId ? -1 : heldIds.indexOf(wanted.ask)
+        const row = wanted === null || wanted.thread !== placedId ? -1 : heldIds.indexOf(Q.standsAt(read.entries, wanted.ask))
         if (row < 0) return false
         bench.askWanted = null
         timeline.show(row)
@@ -912,6 +918,17 @@ FocusScope {
                                 folder: view.folder
                                 entry: entryItem.entry
                                 ask: view.asks.get(entryItem.entry.id)
+                            }
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 2
+                            active: entryItem.entry.quotes !== undefined
+                            visible: active
+                            sourceComponent: EntryQuotes {
+                                quotes: entryItem.entry.quotes
+                                onThreadWanted: (id, entry) => view.bench.openEntry(id, entry)
+                                onChatWanted: (id) => view.Window.window.openChat(id, "")
                             }
                         }
                     }

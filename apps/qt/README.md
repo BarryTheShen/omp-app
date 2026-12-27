@@ -156,7 +156,9 @@ The version given is the package's; the app compares it with a newer release's t
   thread's head stand their names (a click opens that chat, × takes it off) and **Share**, which adds one (`ThreadChats.qml`;
   shown when the server has `host.threads-shared`). A thread and each chat's list open where they were left. A thread read
   before asks only for its entries since, and the newest ones are read ahead (`core/src/threads.rs`, `qml/threads.mjs`, held
-  to the web's by `tools/threads.test.ts`).
+  to the web's by `tools/threads.test.ts`). Your own words that a chat put under what it posted stand there on cards, as the
+  server looked them up (`EntryQuotes.qml`, `host.quotes`), and a press goes to where you said them; what they and the rest of
+  whose word counts say is the web's own (`qml/vendor/authority.mjs`, made by `tools/authority-qt.ts`).
 - **Resizing:** the chat list's right edge and the side panel's left edge drag to resize them, as the web's splitters;
   the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths
   are kept for the next start (`Edge.qml`, `core/src/kept.rs`).

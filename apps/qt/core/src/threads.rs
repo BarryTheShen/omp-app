@@ -194,14 +194,20 @@ fn with_threads(mut next: Value, moved: &[Value]) -> Option<Value> {
 
 /// A shown thread (`{summary, entries}`) after a change, without reading it again: the new summary over the entries it
 /// shows, when no entry was added, or with the one entry the change carries appended; `None`: read it (an older server
-/// sends no entry; a change missed meanwhile leaves a gap) (the web's `afterChange`).
+/// sends no entry; a change missed meanwhile leaves a gap) (the web's `afterChange`). The person's words under its entries
+/// (`quotes`) stay: a change that brings others carries no entry.
 pub fn after_change(shown: Option<&Value>, change: &Value) -> Option<Value> {
     let shown = shown?;
     let summary = change.get("summary")?;
     let entries = shown["entries"].as_array()?;
     let count = summary["entries"].as_u64()?;
+    let with = |entries: Vec<Value>| {
+        let mut next = serde_json::json!({ "summary": summary, "entries": entries });
+        keep_quotes(&mut next, Some(shown));
+        next
+    };
     if count == entries.len() as u64 {
-        return Some(serde_json::json!({ "summary": summary, "entries": entries }));
+        return Some(with(entries.clone()));
     }
     let entry = change.get("entry")?;
     if count != entries.len() as u64 + 1 || entries.iter().any(|each| each["id"] == entry["id"]) {
@@ -209,7 +215,7 @@ pub fn after_change(shown: Option<&Value>, change: &Value) -> Option<Value> {
     }
     let mut grown = entries.clone();
     grown.push(entry.clone());
-    Some(serde_json::json!({ "summary": summary, "entries": grown }))
+    Some(with(grown))
 }
 
 /// What the list is asked with: the threads, the main chat, the owning chats' names and the briefing. Unless `all`, the
@@ -227,6 +233,8 @@ pub fn asked(held: Option<&Value>, all: bool, says_changes: bool) -> Value {
 
 /// A server that sends only the entries after the ones a reader holds.
 const TAILS: &str = "host.thread-tails";
+/// A server that looks up the person's own words where a chat says they stand.
+const QUOTES: &str = "host.quotes";
 /// About what one piece of the threads read ahead brings, before compression: half a second of a slow line.
 const AHEAD_PIECE: usize = 16 * 1024;
 
@@ -237,12 +245,33 @@ pub fn held(read: &Value) -> usize {
     entries.first().filter(|first| first["at"] == read["summary"]["createdAt"]).map_or(0, |_| entries.len())
 }
 
-/// A thread from what came of it: its `entries`, after the first `from` of the ones held when it says so.
+/// The person's words of the read held stay under its entries until others are read.
+fn keep_quotes(read: &mut Value, held: Option<&Value>) {
+    if let Some(quotes) = held.and_then(|held| held.get("quotes")) {
+        read["quotes"] = quotes.clone();
+    }
+}
+
+/// The person's words under what was posted in one thread (`of`: `{id}`) or in a chat's open ones (`{owner}`), by thread and
+/// entry; `None` when the server does not say (the web's `readQuotes`).
+pub async fn read_quotes(connection: &Connection, of: Value) -> Option<serde_json::Map<String, Value>> {
+    if !connection.has_capability(QUOTES) {
+        return None;
+    }
+    match connection.call(PORT, "quotes", of).await.ok()?["threads"].take() {
+        Value::Object(threads) => Some(threads),
+        _ => None,
+    }
+}
+
+/// A thread from what came of it: its `entries`, after the first `from` of the ones held when it says so, and the
+/// person's words held.
 pub fn joined(held: Option<&Value>, mut came: Value) -> Value {
     let from = came["from"].as_u64().and_then(|from| usize::try_from(from).ok()).unwrap_or(0);
     if let Some(came) = came.as_object_mut() {
         came.remove("from");
     }
+    keep_quotes(&mut came, held);
     let Some(before) = held.and_then(|held| held["entries"].as_array()).filter(|_| from > 0) else { return came };
     if let Some(rest) = came["entries"].as_array_mut() {
         rest.splice(0..0, before.iter().take(from).cloned());
@@ -250,14 +279,24 @@ pub fn joined(held: Option<&Value>, mut came: Value) -> Value {
     came
 }
 
-/// One thread: its summary and every entry; of one `kept` here, only the entries after its own come over the link.
+/// One thread: its summary, every entry and the person's words under them (`quotes`); of one `kept` here, only the entries
+/// after its own come over the link.
 pub async fn read(connection: &Connection, id: &str, kept: Option<Value>) -> Result<Value, CallError> {
     let have = kept.as_ref().filter(|_| connection.has_capability(TAILS)).map_or(0, held);
     let mut args = serde_json::json!({ "id": id });
     if have > 0 {
         args["have"] = have.into();
     }
-    Ok(joined(kept.as_ref(), connection.call(PORT, "read", args).await?))
+    let words = read_quotes(connection, serde_json::json!({ "id": id }));
+    let (came, words) = tokio::join!(connection.call(PORT, "read", args), words);
+    let mut read = joined(kept.as_ref(), came?);
+    if let (Some(mut words), Some(fields)) = (words, read.as_object_mut()) {
+        match words.remove(id) {
+            Some(quotes) => fields.insert("quotes".to_owned(), quotes),
+            None => fields.remove("quotes"),
+        };
+    }
+    Ok(read)
 }
 
 /// One chat's open threads (`{threads: [{summary, entries, from?}], more?}`, each for `joined`), read once the chat opened so

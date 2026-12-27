@@ -92,11 +92,23 @@ const entries = [
   { id: "e3", at: 3, by: { kind: "app" }, type: "update", text: "Done" },
 ];
 const shown = { summary: thread("t1", 10), entries };
+// The person's own words under its first entry; an entry posted with some comes without them, and is read.
+const quoted = {
+  ...shown,
+  quotes: { e1: [{ thread: "t2", entry: "e2", title: "Thread t2", at: 5, words: "On Friday." }] },
+};
+const added = { id: "e4", at: 15, by: { kind: "app" }, type: "update", text: "Sent" };
 const reads = [
   { shown, change: { id: "t1", at: 11, summary: thread("t1", 11, { seenAt: 11 }) } },
   { shown, change: { id: "t1", at: 12, summary: thread("t1", 12, { entries: 4 }) } },
   { shown, change: { id: "t1", at: 13 } },
   { shown: null, change: { id: "t1", at: 14, summary: thread("t1", 14) } },
+  { shown: quoted, change: { id: "t1", at: 11, summary: thread("t1", 11, { seenAt: 11 }) } },
+  {
+    shown: quoted,
+    change: { id: "t1", at: 15, summary: thread("t1", 15, { entries: 4 }), entry: added },
+  },
+  { shown: quoted, change: { id: "t1", at: 15, summary: thread("t1", 15, { entries: 4 }) } },
 ].map(({ shown, change }) => ({
   shown,
   change,

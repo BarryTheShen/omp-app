@@ -101,8 +101,13 @@ Item {
         said("")
         call("setQuestionType", { id: thread, ask: ask, questionId: question, type: type }, null, (words) => said(T.notChanged(words)))
     }
-    /** The question a click elsewhere on the page opened its thread for (`{thread, ask}`), until the thread stands at it. */
+    /** The question or entry a click elsewhere opened its thread for (`{thread, ask}`), until the thread stands at it. */
     property var askWanted: null
+    /** Shows a thread, at one of its entries; a quoted answer stands in its question's card. */
+    function openEntry(thread, entry) {
+        askWanted = entry === undefined ? null : { thread: thread, ask: entry }
+        openThread(thread)
+    }
     /** The chats a thread is shared with, the one that owns it aside. */
     function chatsWith(id) { return shares[id]?.with ?? [] }
     // As the chat list has it: the threads' own list keeps the name a chat had when it was read (a rename did not show).

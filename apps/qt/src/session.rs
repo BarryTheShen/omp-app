@@ -2475,9 +2475,16 @@ async fn preload_threads(shared: Arc<Shared>, connection: Arc<Connection>, owner
             break;
         }
     }
+    let quoted = threads::read_quotes(&connection, json!({ "owner": owner })).await;
     let mut workbench = shared.workbench.lock().unwrap();
     if workbench.connection != connection.number() {
         return;
+    }
+    // The person's own words under what was posted in them, for all of them at once.
+    for (id, quotes) in quoted.into_iter().flatten() {
+        if let Some(read) = workbench.kept.get_mut(&id) {
+            read["quotes"] = quotes;
+        }
     }
     // Those not sent are current as kept, but for the ones that are no longer this chat's open threads.
     let current = workbench.owned(&owner).filter(|(id, read)| workbench.as_listed(id, read));

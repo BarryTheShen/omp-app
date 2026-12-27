@@ -2887,6 +2887,406 @@
     }
    },
    "output": null
+  },
+  {
+   "shown": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 10,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ],
+    "quotes": {
+     "e1": [
+      {
+       "thread": "t2",
+       "entry": "e2",
+       "title": "Thread t2",
+       "at": 5,
+       "words": "On Friday."
+      }
+     ]
+    }
+   },
+   "change": {
+    "id": "t1",
+    "at": 11,
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 11,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3,
+     "seenAt": 11
+    }
+   },
+   "output": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 11,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3,
+     "seenAt": 11
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ],
+    "quotes": {
+     "e1": [
+      {
+       "thread": "t2",
+       "entry": "e2",
+       "title": "Thread t2",
+       "at": 5,
+       "words": "On Friday."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "shown": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 10,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ],
+    "quotes": {
+     "e1": [
+      {
+       "thread": "t2",
+       "entry": "e2",
+       "title": "Thread t2",
+       "at": 5,
+       "words": "On Friday."
+      }
+     ]
+    }
+   },
+   "change": {
+    "id": "t1",
+    "at": 15,
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 15,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 4
+    },
+    "entry": {
+     "id": "e4",
+     "at": 15,
+     "by": {
+      "kind": "app"
+     },
+     "type": "update",
+     "text": "Sent"
+    }
+   },
+   "output": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 15,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 4
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     },
+     {
+      "id": "e4",
+      "at": 15,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Sent"
+     }
+    ],
+    "quotes": {
+     "e1": [
+      {
+       "thread": "t2",
+       "entry": "e2",
+       "title": "Thread t2",
+       "at": 5,
+       "words": "On Friday."
+      }
+     ]
+    }
+   }
+  },
+  {
+   "shown": {
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 10,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 3
+    },
+    "entries": [
+     {
+      "id": "e1",
+      "at": 1,
+      "by": {
+       "kind": "person"
+      },
+      "type": "created",
+      "title": "Thread t1",
+      "kind": "task",
+      "text": "",
+      "owner": null
+     },
+     {
+      "id": "e2",
+      "at": 2,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Started"
+     },
+     {
+      "id": "e3",
+      "at": 3,
+      "by": {
+       "kind": "app"
+      },
+      "type": "update",
+      "text": "Done"
+     }
+    ],
+    "quotes": {
+     "e1": [
+      {
+       "thread": "t2",
+       "entry": "e2",
+       "title": "Thread t2",
+       "at": 5,
+       "words": "On Friday."
+      }
+     ]
+    }
+   },
+   "change": {
+    "id": "t1",
+    "at": 15,
+    "summary": {
+     "id": "t1",
+     "title": "Thread t1",
+     "kind": "task",
+     "state": "open",
+     "owner": "chat-a",
+     "createdAt": 1,
+     "createdBy": {
+      "kind": "person"
+     },
+     "updatedAt": 15,
+     "progress": null,
+     "unanswered": 0,
+     "links": [],
+     "last": null,
+     "entries": 4
+    }
+   },
+   "output": null
   }
  ]
 }
