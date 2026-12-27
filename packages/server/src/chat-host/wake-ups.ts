@@ -6,8 +6,8 @@ import type { TSchema } from "@oh-my-pi/pi-ai";
 import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { WAKE_UP_TEXT_MAX } from "@omp-app/contracts";
 import { WAKE_UP_DAYS, WAKE_UP_TOOL, type WakeUpRequest } from "@omp-app/contracts/chat-host";
+import type { HostRequests } from "../chat-program/requests";
 import { appToolDefinition, askServer } from "./tool-definition";
-import type { HostRequests } from "./ui-context";
 
 const WAKE_UP_DESCRIPTION = [
   'Wakes this chat at a set time, every day or on some days, for as long as you leave it set: at that time your text comes into this chat as an `<app-notice source="wake-up">`, also when nobody has the app open, the chat rests or the server was restarted.',

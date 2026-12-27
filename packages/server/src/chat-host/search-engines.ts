@@ -32,7 +32,7 @@ import type {
   SearchTest,
   SetSearchKeyParams,
 } from "@omp-app/contracts/chat-host";
-import { HostMethodError } from "./method-error";
+import { HostMethodError } from "../chat-program/method-error";
 
 /**
  * The credentials each engine reads: its provider class's `keys.*` calls (omp 18.18.5, `web/search/providers/<id>.ts`;

@@ -83,7 +83,7 @@ import {
   unhealthyAfterFailedChecks,
 } from "../src/capabilities/omp-version";
 import { ChatHelpersBook } from "../src/chat-helpers";
-import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
+import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-program/access-note";
 import {
   createMachineNames,
   DeviceVersions,

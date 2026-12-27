@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { HostRequests } from "../chat-program/requests";
 import { askServer } from "./tool-definition";
-import { HostRequests } from "./ui-context";
 
 test("a stop ends a call of the app's own tools that the server has not answered yet", async () => {
   const requests = new HostRequests(() => true);

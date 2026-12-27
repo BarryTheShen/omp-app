@@ -1,0 +1,89 @@
+import {
+  type ChatHostHostMethod,
+  type ChatHostHostMethodMap,
+  type ChatHostResponse,
+  HOST_METHOD_ANSWERS,
+} from "@omp-app/contracts/chat-host";
+
+interface PendingRequest {
+  readonly method: ChatHostHostMethod;
+  /** What was asked, to ask a server that attaches later again. */
+  readonly params: unknown;
+  readonly resolve: (answer: unknown) => void;
+  readonly reject: (error: Error) => void;
+}
+
+/** The host's requests to the server that wait for an answer. */
+export class HostRequests {
+  readonly #write: (message: object) => boolean;
+  readonly #pending = new Map<string, PendingRequest>();
+  #next = 0;
+  #closed: Error | undefined;
+
+  constructor(write: (message: object) => boolean) {
+    this.#write = write;
+  }
+
+  /** Sends a request; its answer is checked against the method's answer before omp sees it. */
+  send<M extends ChatHostHostMethod>(
+    method: M,
+    params: ChatHostHostMethodMap[M]["params"],
+  ): { readonly id: string; readonly answer: Promise<ChatHostHostMethodMap[M]["result"]> } {
+    const id = `host-${++this.#next}`;
+    const { promise, resolve, reject } =
+      Promise.withResolvers<ChatHostHostMethodMap[M]["result"]>();
+    if (this.#closed) {
+      reject(this.#closed);
+      return { id, answer: promise };
+    }
+    this.#pending.set(id, {
+      method,
+      params,
+      resolve: resolve as (answer: unknown) => void,
+      reject,
+    });
+    if (!this.#write({ kind: "request", id, method, params })) {
+      this.#pending.delete(id);
+      reject(new Error("The server's line is closed"));
+    }
+    return { id, answer: promise };
+  }
+
+  /** Forgets a request omp closed itself, so a late answer finds nothing. */
+  forget(id: string): void {
+    this.#pending.delete(id);
+  }
+
+  /**
+   * For a server that attaches to the running chat (D2): each request still waiting for an answer goes to it again,
+   * under its own id, so the question shows there and its answer reaches omp.
+   */
+  resend(): void {
+    for (const [id, pending] of this.#pending) {
+      this.#write({ kind: "request", id, method: pending.method, params: pending.params });
+    }
+  }
+
+  /** Settles the request a response answers; false when none waits for it. */
+  settle(response: ChatHostResponse): boolean {
+    const pending = this.#pending.get(response.id);
+    if (!pending) return false;
+    this.#pending.delete(response.id);
+    if (!response.ok) {
+      pending.reject(new Error(`The app refused ${pending.method}: ${response.error.message}`));
+      return true;
+    }
+    const answer = HOST_METHOD_ANSWERS[pending.method].safeParse(response.result);
+    if (answer.success) pending.resolve(answer.data);
+    else pending.reject(new Error(`The app's answer to ${pending.method} is not one omp takes`));
+    return true;
+  }
+
+  /** Fails every waiting and later request: nobody is left to answer them. */
+  closeAll(message: string): void {
+    this.#closed ??= new Error(message);
+    const pending = [...this.#pending.values()];
+    this.#pending.clear();
+    for (const request of pending) request.reject(this.#closed);
+  }
+}

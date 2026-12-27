@@ -10,8 +10,8 @@ import type {
   ThreadToolSpec as ThreadToolSpecWire,
   WorkThreadTool,
 } from "@omp-app/contracts/chat-host";
+import type { HostRequests } from "../chat-program/requests";
 import { appToolDefinition, askServer } from "./tool-definition";
-import type { HostRequests } from "./ui-context";
 
 const ID = { type: "string", description: "The thread's id" } as const;
 /** A thread's tags (#146), the whole set: what the user finds threads by in Workbench's search (`tag:ios`). */
