@@ -80,7 +80,16 @@ realTest(
           path: `../../.data/screenshots/worst-${width}-${where.replace(/\W+/g, "-")}.png`,
         });
       };
-      await expect(chatRow(page, LONG)).toBeVisible({ timeout: 30_000 });
+      // A narrow page opens on the chat or on the list, as it was left.
+      const list = async () => {
+        const back = page
+          .locator('[data-tour="phone-top-bar"]')
+          .getByRole("button", { name: /^Chats/ });
+        await expect(chatRow(page, LONG).or(back).first()).toBeVisible({ timeout: 30_000 });
+        if (await back.isVisible()) await back.click();
+        await expect(chatRow(page, LONG)).toBeVisible();
+      };
+      await list();
       await look("the chat list");
       await chatRow(page, LONG).click();
       await expect(page.getByRole("button", { name: /questions for you/ }).first()).toBeVisible({
@@ -106,6 +115,7 @@ realTest(
       });
       await look("a thread");
       await page.goto(page.url().replace(/[#?].*$/, ""));
+      await list();
       await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
       const dashboard = page.locator('[data-tour="dashboard"]');
       await expect(dashboard).toBeVisible();
