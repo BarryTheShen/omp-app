@@ -1,0 +1,174 @@
+/**
+ * A harness that answers with the words it was sent, one by one: it stands in for every harness but omp in the tests of
+ * the server and of the apps. Its chats run on `src/chat-program/`, as a real one's do.
+ *
+ * - `read <file>` reads the file with a tool first, and answers with what is in it.
+ * - `fail <reason>` fails for that reason; another try of it is answered.
+ */
+import { resolve } from "node:path";
+import type {
+  AssistantContent,
+  AssistantMessage,
+  ChatModel,
+  ToolCallContent,
+  ToolResultMessage,
+} from "@omp-app/contracts/chat";
+import type { ChatHostMethod, QueuedMessage } from "@omp-app/contracts/chat-host";
+import type { HarnessedChat, OpenChat } from "../../src/chat-program/program";
+import { type Run, TURNS_METHODS } from "../../src/chat-program/turns";
+
+export const ECHO = { harness: "echo", version: "1.0.0" };
+export const ECHO_METHODS: readonly ChatHostMethod[] = [
+  ...TURNS_METHODS,
+  "set_model",
+  "get_model_menu",
+];
+
+const MODELS: readonly [ChatModel, ...ChatModel[]] = [
+  { provider: "echo", id: "plain", name: "Echo" },
+  { provider: "echo", id: "loud", name: "Loud echo" },
+];
+const PLAIN = MODELS[0];
+const nameOf = ({ provider, id }: ChatModel): string => `${provider}/${id}`;
+
+/** How long a word takes. */
+const WORD_MS = Number(process.env.ECHO_WORD_MS ?? 5);
+
+export function echoChat({ frame, file }: OpenChat): HarnessedChat {
+  /** The model the chat was last set to. */
+  const model = (): ChatModel => {
+    const set = file().entries.findLast((entry) => entry.type === "model_change");
+    return MODELS.find((each) => nameOf(each) === set?.model) ?? PLAIN;
+  };
+  return {
+    state: () => ({ model: model() }),
+    answer: (run) => new Answer(run, model(), file().folder).give(),
+    methods: {
+      set_model: async ({ provider, modelId }) => {
+        const chosen = MODELS.find((each) => each.provider === provider && each.id === modelId);
+        if (chosen === undefined) throw new Error(`Model not found: ${provider}/${modelId}`);
+        file().append({ type: "model_change", model: nameOf(chosen) });
+        frame.emit({ type: "config_update", model: chosen });
+        return chosen;
+      },
+      get_model_menu: async () => ({
+        models: MODELS.map(({ provider, id, name }) => ({ provider, modelId: id, name })),
+        recent: [],
+      }),
+    },
+  };
+}
+
+class Answer {
+  readonly #run: Run;
+  readonly #model: ChatModel;
+  readonly #folder: string;
+  /** What is still to be answered. */
+  readonly #asked: QueuedMessage[];
+
+  constructor(run: Run, model: ChatModel, folder: string) {
+    this.#run = run;
+    this.#model = model;
+    this.#folder = folder;
+    this.#asked = [...run.messages];
+  }
+
+  async give(): Promise<void> {
+    await this.#step();
+    for (let asked = this.#asked.shift(); asked !== undefined; asked = this.#asked.shift()) {
+      const [, word, rest = ""] = /^(read|fail) (.+)$/s.exec(asked.text) ?? [];
+      if (word === "fail" && !this.#run.again) return this.#fail(rest);
+      await this.#say(word === "read" ? await this.#read(rest) : asked.text);
+      await this.#step();
+    }
+  }
+
+  async #step(): Promise<void> {
+    this.#asked.push(...(await this.#run.step()));
+  }
+
+  #reply(content: AssistantContent[], more: Partial<AssistantMessage> = {}): AssistantMessage {
+    const output = content.length;
+    return {
+      role: "assistant",
+      content,
+      provider: this.#model.provider,
+      model: this.#model.id,
+      usage: {
+        input: 1,
+        output,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 1 + output,
+        cost: { total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+      ...more,
+    };
+  }
+
+  #fail(errorMessage: string): void {
+    const message = this.#reply([], { stopReason: "error", errorMessage });
+    this.#run.emit({ type: "message_start", message });
+    this.#run.emit({ type: "message_end", message });
+  }
+
+  async #say(asked: string): Promise<void> {
+    const { emit, signal } = this.#run;
+    const text = this.#model.id === "loud" ? asked.toUpperCase() : asked;
+    emit({ type: "message_start", message: this.#reply([]) });
+    let said = "";
+    for (const delta of text.split(/(?<=\s)/)) {
+      await Bun.sleep(WORD_MS);
+      signal.throwIfAborted();
+      said += delta;
+      const message = this.#reply([{ type: "text", text: said }]);
+      const assistantMessageEvent = {
+        type: "text_delta" as const,
+        contentIndex: 0,
+        delta,
+        partial: message,
+      };
+      emit({ type: "message_update", message, assistantMessageEvent });
+    }
+    emit({ type: "message_end", message: this.#reply([{ type: "text", text }]) });
+  }
+
+  /** What is in a file, read by a call of the app's `read` tool. */
+  async #read(path: string): Promise<string> {
+    const { emit } = this.#run;
+    const call: ToolCallContent = {
+      type: "toolCall",
+      id: crypto.randomUUID(),
+      name: "read",
+      arguments: { path },
+    };
+    const reply = this.#reply([call], { stopReason: "toolUse" });
+    emit({ type: "message_start", message: reply });
+    emit({ type: "message_end", message: reply });
+    await this.#step();
+    const tool = { toolCallId: call.id, toolName: call.name };
+    emit({ type: "tool_execution_start", ...tool, args: call.arguments });
+    const read = await Bun.file(resolve(this.#folder, path))
+      .text()
+      .then(
+        (text) => ({ text, isError: false }),
+        (error: unknown) => ({ text: String(error), isError: true }),
+      );
+    const content: ToolResultMessage["content"] = [{ type: "text", text: read.text }];
+    const { isError } = read;
+    emit({ type: "tool_execution_end", ...tool, result: { content }, isError });
+    const message: ToolResultMessage = {
+      role: "toolResult",
+      ...tool,
+      content,
+      isError,
+      timestamp: Date.now(),
+    };
+    emit({ type: "message_start", message });
+    emit({ type: "message_end", message });
+    await this.#step();
+    return read.text;
+  }
+}
