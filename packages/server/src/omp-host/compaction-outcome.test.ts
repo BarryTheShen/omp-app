@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { COMPACTION_LABELS } from "@oh-my-pi/pi-coding-agent/session/compaction/labels";
-import { compactionOutcome } from "./compaction-parser";
+import { compactionOutcome } from "./compaction-outcome";
 
 describe("omp's words for a /compact that finished in the background", () => {
   test("a saved compaction, by any method, with or without its token counts", () => {

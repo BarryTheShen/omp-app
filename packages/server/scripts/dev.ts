@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { rm, stat } from "node:fs/promises";
 import { arch, cpus, homedir, hostname, platform, release, totalmem, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
   AGENT_WAKE_PATH,
   AGENTS_SECTION,
@@ -155,6 +154,7 @@ import { MomentLog } from "../src/moment-log";
 import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
+import { OMP_VERSION } from "../src/omp-host/version";
 import { PersistentBook } from "../src/persistent/book";
 import { createPersistentChats } from "../src/persistent/runtime";
 import { PicturesAhead } from "../src/pictures/ahead";
