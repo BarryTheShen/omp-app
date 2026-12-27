@@ -1,4 +1,3 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import {
   type EntryId,
@@ -7,6 +6,7 @@ import {
   SessionFileStore,
   type ThreadId,
 } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { firstWindowBytes } from "./controller";
 import { type Copies, versionOf } from "./keepCurrent";
 import { keptTail } from "./store";

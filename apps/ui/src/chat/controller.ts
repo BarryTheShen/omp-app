@@ -1,4 +1,3 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
 import { notePlace, noteStep, oneAtATime } from "@omp-app/client";
 import {
@@ -26,6 +25,7 @@ import {
   type UsageSharesResult,
   withHostContext,
 } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import {
   type AssignModelRoleParams,
   type ChatHostCommand,

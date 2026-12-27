@@ -19,9 +19,7 @@ afterEach(async () => {
 }, 60_000);
 
 const promptOf = async (chat: Awaited<ReturnType<typeof chats.start>>) =>
-  (
-    (await chat.client.request("get_session_dump", {})) as { systemPrompt: string[] }
-  ).systemPrompt.join("\n");
+  (await chat.client.request("get_session_dump", {})).systemPrompt.join("\n");
 
 describe("the computers a chat reaches through agent access", () => {
   for (const program of PROGRAMS) {

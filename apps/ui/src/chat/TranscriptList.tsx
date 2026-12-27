@@ -1,5 +1,5 @@
-import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
+import type { SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
 import { type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
 import {
   defaultRangeExtractor,
