@@ -104,8 +104,10 @@ import {
 } from "../../modules/A1/gateway/command-session";
 import { localFolderOf } from "../../modules/A1/paste-files/paste-file-store";
 import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process";
+import { programMemory } from "../../process/program-memory";
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
+import { ChatMemory } from "./chat-memory";
 import type { A0PortContext, OwnToolAnswers, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
 import { SignInResume, signInResumeFile } from "./sign-in-resume";
@@ -150,6 +152,8 @@ interface ChatEntry {
   pausedAt?: number | null;
   /** When the chat's current process started: an entry written before it belongs to an earlier process. */
   startedAt: number;
+  /** When its host last sent an event (epoch ms). */
+  heardAt?: number;
   /** Set while the chat's process is being started again; everyone who needs it waits on it. */
   respawning?: Promise<void>;
   /** The host's requests waiting for the browser's answer: omp reports none of them once answered. */
@@ -182,7 +186,10 @@ interface ChatEntry {
   readonly payloadListeners: Set<(payload: ChatSessionEvent) => void>;
   /** The gateway's commands running now: a panel asked for them, and what they print is the panel's (`#publish`). */
   panelCommands: number;
-  /** A host an earlier server left running on another omp (D2): restarted on this server's omp once the chat settles. */
+  /**
+   * Restarted once the chat settles: a host an earlier server left running on another omp (D2), or a program that has
+   * grown (`ChatMemory`).
+   */
   restartWhenSettled?: boolean;
   /** Set when the chat was taken over from an earlier server (D2): listed for an omp update before its takeover ends. */
   takeover?: { readonly restartWhenSettled: boolean };
@@ -729,6 +736,8 @@ export class ChatSessionPortRuntime {
   readonly #updateHold: UpdateHold | undefined;
   /** Settles once the kept hold is back: nothing the hold stops goes before it is known. */
   readonly #updateHoldRestored: Promise<void>;
+  /** Starts a chat's program again that has grown. */
+  readonly #memory: ChatMemory;
   /** Stops following the usage watch. */
   readonly #stopUsageWatch: () => void;
 
@@ -818,6 +827,26 @@ export class ChatSessionPortRuntime {
       stopUsageReads();
       stopProviderHolds();
     };
+    this.#memory = new ChatMemory({
+      now: Date.now,
+      timer: SPARE_TIMER,
+      memoryOf: programMemory,
+      ...context.chatMemory,
+      chats: () =>
+        [...new Set(this.#entries.values())].map((entry) => ({
+          threadId: entry.bootstrap.threadId,
+          pid: entry.process.pid,
+          startedAt: entry.startedAt,
+          heardAt: entry.heardAt ?? entry.startedAt,
+        })),
+      restart: (threadId) => {
+        const entry = this.#entryOrUndefined(threadId);
+        if (entry === undefined) return;
+        entry.restartWhenSettled = true;
+        void this.#restartIfSettled(entry);
+      },
+      ...(context.logger === undefined ? {} : { logger: context.logger }),
+    });
     context.processRegistry.setIdleHooks({
       // A chat the app continues after a usage limit, or once somebody signed in, keeps its omp until then, watched or
       // not (#2781).
@@ -2223,6 +2252,7 @@ export class ChatSessionPortRuntime {
     this.#stopUsageWatch();
     this.#usagePause?.close();
     this.#updateHold?.close();
+    this.#memory.close();
     const spares = [...this.#spares.values()];
     this.#spares.clear();
     await Promise.all(spares.map((spare) => this.#discardSpare(spare)));
@@ -2395,6 +2425,7 @@ export class ChatSessionPortRuntime {
       if (entry.respawning === undefined) this.#startAgainSoon(entry);
     }
     if (payload.kind === "event") {
+      entry.heardAt = Date.now();
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
       const { event } = payload;
       if (event.type === "pause_changed") entry.pausedAt = event.pausedAt;

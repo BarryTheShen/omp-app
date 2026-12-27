@@ -3331,6 +3331,41 @@ describe("the chat session runtime: a chat an earlier server left running, on an
   });
 });
 
+test("a chat whose program has grown gets a new one once it rests, resumed from its file, under those who view it", async () => {
+  const created: FakeChatHost[] = [];
+  const timer = firingTimer();
+  let own = 1_400;
+  const runtimeContext: A0PortContext = {
+    ...context(created),
+    chatMemory: {
+      now: () => Date.now() + 24 * 3_600_000,
+      timer,
+      memoryOf: (pid) => (pid === 777 ? { own, highest: own, limit: 8_192 } : undefined),
+    },
+  };
+  const handlers = handlersFor(runtimeContext);
+  await getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+  timer.fireAll();
+  await ticks(30);
+  expect(created).toHaveLength(1);
+
+  // It has grown, but a job of its still runs: not before that has ended too.
+  own = 1_900;
+  const [first] = created;
+  if (first === undefined) throw new Error("missing fake host");
+  first.extraState = { isSettled: false };
+  timer.fireAll();
+  await ticks(30);
+  expect(created).toHaveLength(1);
+  first.extraState = {};
+  first.emitEvent({ type: "session_settled" });
+  await until(() => created.length === 2);
+  await ticks(30);
+  expect(created[1]?.args).toEqual(["--resume", authorityFile]);
+  expect(first.status).toBe("stopped");
+  expect(runtimeContext.processRegistry.watcherCount(authorityThread)).toBe(1);
+});
+
 describe("the chat session runtime: a new chat kept ready (#2760)", () => {
   /** A server started in the folder with new chats kept ready, the refresh's timer driven by the test. */
   async function readyInFolder() {

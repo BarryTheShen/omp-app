@@ -24,6 +24,7 @@ import type { RestingLinks } from "../../resting-links";
 import type { OpenLinks } from "../../shown-check";
 import type { CallingChat } from "../../todos/agent";
 import type { AppUpdater } from "./app-updates";
+import type { ChatMemoryDeps } from "./chat-memory";
 import type { OmpUpdateFiles } from "./omp-updates";
 
 /**
@@ -146,6 +147,8 @@ export interface A0PortContext {
   };
   /** The clock and timer of those continues; the real ones when absent (tests move them by hand). */
   readonly usageResumeClock?: { readonly now: () => number; readonly timer: ProcessTimer };
+  /** The clock and the readings of the chats' memory (`ChatMemory`); the real ones when absent. */
+  readonly chatMemory?: Partial<Pick<ChatMemoryDeps, "now" | "timer" | "memoryOf">>;
   /**
    * Where the app keeps an omp update's hold on queued tasks and its continues (`<app data>/update-hold.json`); it uses
    * the clock of `usageResumeClock`. Absent: no update can hold them.
