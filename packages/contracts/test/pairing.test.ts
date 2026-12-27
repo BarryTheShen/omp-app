@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { messageIdentity, type OmpMessage, pairEndedMessages } from "../src";
+import { messageIdentity, pairEndedMessages } from "../src";
+import type { ChatMessage } from "../src/chat";
 
 // Every message below ends in the same millisecond.
 const at = 1_759_600_000_000;
@@ -13,7 +14,7 @@ const usage = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function user(text: string, attribution?: "user" | "agent"): OmpMessage {
+function user(text: string, attribution?: "user" | "agent"): ChatMessage {
   return { role: "user", content: text, timestamp: at, attribution };
 }
 
@@ -21,11 +22,10 @@ function assistant(
   text: string,
   responseId?: string,
   stopReason: "stop" | "error" = "stop",
-): OmpMessage {
+): ChatMessage {
   return {
     role: "assistant",
     content: [{ type: "text", text }],
-    api: "openai-completions",
     provider: "fake-openai",
     model: "fake-model",
     usage,
@@ -35,7 +35,7 @@ function assistant(
   };
 }
 
-function toolResult(toolCallId: string): OmpMessage {
+function toolResult(toolCallId: string): ChatMessage {
   const content = [{ type: "text" as const, text: "ok" }];
   return {
     role: "toolResult",
@@ -48,12 +48,15 @@ function toolResult(toolCallId: string): OmpMessage {
 }
 
 /** A `message` entry as `get_entries` returns it. */
-function entry(id: string, message: OmpMessage) {
+function entry(id: string, message: ChatMessage) {
   return { type: "message", id, parentId: null, timestamp: "2026-10-04T12:00:01.000Z", message };
 }
 
 /** `pairEndedMessages` with its branded entry ids widened to strings for comparison. */
-function paired(ended: readonly OmpMessage[], entries: readonly unknown[]): (string | undefined)[] {
+function paired(
+  ended: readonly ChatMessage[],
+  entries: readonly unknown[],
+): (string | undefined)[] {
   return pairEndedMessages(ended, entries);
 }
 
@@ -99,14 +102,14 @@ describe("pairEndedMessages, same millisecond and same role", () => {
   });
 
   test("custom messages pair with custom_message entries by customType and ISO time", () => {
-    const note: OmpMessage = {
+    const note: ChatMessage = {
       role: "custom",
       customType: "advisor-note",
       content: "x",
       display: true,
       timestamp: at,
     };
-    const irc: OmpMessage = {
+    const irc: ChatMessage = {
       role: "hookMessage",
       customType: "irc",
       content: "y",
@@ -137,7 +140,7 @@ describe("pairEndedMessages, other cases", () => {
 
   test("an entry pairs once; unmatched and unpersisted messages stay unpaired", () => {
     const message = user("once");
-    const bash: OmpMessage = {
+    const bash: ChatMessage = {
       role: "bashExecution",
       command: "ls",
       output: "",

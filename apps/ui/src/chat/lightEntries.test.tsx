@@ -1,6 +1,7 @@
 /** A chat's light entries (`lightEntry`): nothing a closed row shows is missing, and nothing else is in them. */
-import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+
 import { lightEntry, undrawnEntry, withAppNotice } from "@omp-app/contracts";
+import type { SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { EntryRow } from "../vendor/collab-web/components/transcript/Transcript";
