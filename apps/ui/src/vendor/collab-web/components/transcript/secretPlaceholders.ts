@@ -1,4 +1,4 @@
-import type { MarkedExtension, Tokens } from "@oh-my-pi/pi-utils/marked";
+import type { MarkedExtension, Tokens } from "@omp-app/markdown/marked";
 import { escapeHtml } from "../../lib/format";
 
 /**

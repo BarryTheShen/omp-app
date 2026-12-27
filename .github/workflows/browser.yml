@@ -230,7 +230,7 @@ jobs:
         if: success() || failure()
         run: |
           code=0
-          for each in contracts client visuals embed; do (cd "packages/$each" && bun test) || code=1; done
+          for each in contracts client visuals markdown embed; do (cd "packages/$each" && bun test) || code=1; done
           exit $code
 
       - name: Unit tests of the server

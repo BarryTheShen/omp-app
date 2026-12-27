@@ -12,7 +12,8 @@ import { defineConfig, type Plugin } from "vite";
  * them is updated, so a browser keeps it across the app's releases, and an update downloads the app's own code alone
  * (~360 KB compressed instead of ~800 KB, ~35 s on a cross-border link). Only these: a plain `node_modules` group also
  * pulls in what loads later (mermaid, pdf.js, three.js), 1.7 MB at the start. A package added to the start and not
- * listed here stays in the app's own chunk: correct, only not kept across releases.
+ * listed here stays in the app's own chunk: correct, only not kept across releases. The Markdown reader, a package of
+ * the app's own that changes as seldom, is in it too.
  */
 const START_PACKAGES = [
   "@base-ui/react",
@@ -21,7 +22,6 @@ const START_PACKAGES = [
   "@floating-ui/dom",
   "@floating-ui/react-dom",
   "@floating-ui/utils",
-  "@oh-my-pi/pi-utils",
   "@radix-ui/[^/]+",
   "@tanstack/react-virtual",
   "@tanstack/virtual-core",
@@ -50,7 +50,7 @@ const START_PACKAGES = [
   "zod",
 ];
 const START_VENDOR = new RegExp(
-  `[\\\\/]node_modules[\\\\/](?:${START_PACKAGES.map((name) => name.replace(/\./g, "\\.")).join("|")})[\\\\/]`,
+  `[\\\\/](?:node_modules[\\\\/](?:${START_PACKAGES.map((name) => name.replace(/\./g, "\\.")).join("|")})|packages[\\\\/]markdown)[\\\\/]`,
 );
 
 /**
