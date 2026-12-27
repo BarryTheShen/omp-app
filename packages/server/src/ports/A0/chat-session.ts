@@ -1752,10 +1752,9 @@ export class ChatSessionPortRuntime {
     this.#spares.delete(folderPath);
     const identity = await spare.ready;
     const { entry } = spare;
+    const setUp = this.#harnessOf(entry.bootstrap).setUpAt?.(folderPath);
     const changedAt = Math.max(
-      await this.#harnessOf(entry.bootstrap)
-        .setUpAt(folderPath)
-        .catch(() => 0),
+      (await setUp?.catch(() => 0)) ?? 0,
       this.#context.startsChangedAt?.() ?? 0,
     );
     step("spare_ready");

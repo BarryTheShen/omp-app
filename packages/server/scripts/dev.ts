@@ -1014,7 +1014,7 @@ export async function createCompositionServer(
                 version: serverVersion,
                 now,
                 omp: { path: ompCmd.join(" "), version: probe.version },
-                processes: await listProcesses(process.pid),
+                processes: await listProcesses(process.pid, hostsFolder(appDataDir, env)),
                 secrets: [launchToken],
               }),
             };
