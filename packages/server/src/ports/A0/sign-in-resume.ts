@@ -16,13 +16,15 @@ const MOST_TRIES = 3;
 export interface SignedOutChat {
   readonly provider: string;
   readonly at: number;
+  /** Whose sign-in it is, for a chat of another harness than omp (`Harness.id`). */
+  readonly harness?: string;
 }
 
 export interface SignInResumeDeps extends MarksFile<SignedOutChat> {
   readonly now: () => number;
   readonly timer: ProcessTimer;
-  /** When somebody last signed in to a provider, of the sign-ins it still has; null while nobody is. */
-  readonly signedInAt: (provider: string) => Promise<number | null>;
+  /** When somebody last signed in to the chat's provider, of the sign-ins its harness still has; null while nobody is. */
+  readonly signedInAt: (chat: SignedOutChat) => Promise<number | null>;
   /** The provider of the model a chat is on now; null while its omp does not say, or is not there. */
   readonly providerOf: (threadId: ThreadId) => Promise<string | null>;
   /** Runs the chat's failed turn again, as Retry does; `paused`: the reader paused it, by what was last heard of it. */
@@ -34,7 +36,7 @@ export interface SignInResumeDeps extends MarksFile<SignedOutChat> {
  * The chats a provider's ended sign-in stopped go on by themselves once somebody signed in to it again, from any chat,
  * device or omp's terminal: each had to be opened and told to go on (13 chats on Dec 24). A turn that ends for want of a
  * sign-in marks its chat, on disk; an answer, another failure, another provider's model or the reader stopping the chat
- * takes the mark off. While a chat is marked, omp's own file is looked at for a sign-in made since.
+ * takes the mark off. While a chat is marked, its harness (omp's own file) is asked for a sign-in made since.
  */
 export class SignInResume {
   readonly #deps: SignInResumeDeps;
@@ -63,7 +65,8 @@ export class SignInResume {
     this.#wait();
   }
 
-  onEvent(threadId: ThreadId, event: ChatEvent): void {
+  /** `harness`: the chat's, unless it is omp's. */
+  onEvent(threadId: ThreadId, event: ChatEvent, harness?: string): void {
     if (event.type !== "message_end" || event.message.role !== "assistant") return;
     const { stopReason, errorMessage, provider } = event.message;
     const missing = stopReason === "error" ? signedOutOf(errorMessage ?? "") : null;
@@ -72,7 +75,11 @@ export class SignInResume {
       this.#drop(threadId);
       return;
     }
-    this.#stopped.set(threadId, { provider, at: this.#deps.now() });
+    this.#stopped.set(threadId, {
+      provider,
+      at: this.#deps.now(),
+      ...(harness === undefined ? {} : { harness }),
+    });
     this.#deps.logger?.info("sign_in_resume.stopped", { threadId, provider });
     this.#keep();
     this.#wait();
@@ -124,7 +131,7 @@ export class SignInResume {
 
   async #look(): Promise<void> {
     for (const [threadId, chat] of [...this.#stopped]) {
-      const since = await this.#deps.signedInAt(chat.provider);
+      const since = await this.#deps.signedInAt(chat);
       if (since === null || since <= chat.at || this.#deps.now() - since < SIGN_IN_SETTLE_MS)
         continue;
       const provider = await this.#deps.providerOf(threadId);
@@ -170,9 +177,11 @@ export class SignInResume {
   }
 }
 
-/** The marks' file: each chat's `{ "provider": "anthropic", "at": <epoch ms> }`. */
+/** The marks' file: each chat's `{ "provider": "anthropic", "at": <epoch ms> }`, and its `harness` where that is not omp. */
 export const signInResumeFile = (path: string): MarksFile<SignedOutChat> =>
   marksFile(path, (kept) => {
-    const { provider, at } = (kept ?? {}) as Partial<SignedOutChat>;
-    return typeof provider === "string" && typeof at === "number" ? { provider, at } : null;
+    const { provider, at, harness } = (kept ?? {}) as Partial<SignedOutChat>;
+    return typeof provider === "string" && typeof at === "number"
+      ? { provider, at, ...(typeof harness === "string" ? { harness } : {}) }
+      : null;
   });
