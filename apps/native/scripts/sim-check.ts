@@ -1363,6 +1363,53 @@ await step(
 );
 
 await step(
+  "F7: a chat paused until a time, with a to-do list and a subagent: each count stands whole, in the largest type too",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const chat = (await port("ChatSessionPort").open?.({
+      folderPath: info.launchFolder,
+      start: "new",
+    })) as { threadId: string };
+    const ask = async (method: string, params: Record<string, unknown>) =>
+      port("ChatSessionPort").request?.({ threadId: chat.threadId, method, params });
+    const say = (text: string) => ask("prompt", { text, streamingBehavior: "followUp" });
+    await say("counts above the box");
+    await say("spawn_subagent please");
+    const items = Array.from({ length: 23 }, (_, at) => `Mend what it shows, ${at + 1}`);
+    items.unshift("Read the log of the night");
+    await say(`call_tool todo ${JSON.stringify({ op: "init", items })}`);
+    for (const end = Date.now() + 90_000; ; await sleep(500)) {
+      const state = (await ask("get_state", {})) as {
+        todoPhases?: unknown[];
+        isStreaming?: boolean;
+      };
+      if ((state.todoPhases?.length ?? 0) > 0 && state.isStreaming === false) break;
+      if (Date.now() > end) throw new Error("the chat had no to-do list in 90 s");
+    }
+    const inHours = (hours: number) =>
+      new Date(Date.now() + hours * 3_600_000).toTimeString().slice(0, 5);
+    const rule = { fiveHourAt: null, weeklyAt: null, paceAt: null, enabled: true };
+    await port("ChatSessionPort").setUsageRule?.({
+      ...rule,
+      id: "above",
+      name: "At night",
+      chats: [chat.threadId],
+      hours: { from: inHours(-1), to: inHours(2) },
+    });
+    const size = (value: string) =>
+      spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
+    try {
+      const usual = flow("f7-above-counts", { NAME: "f7-above-counts" });
+      size("accessibility-extra-extra-extra-large");
+      return usual + flow("f7-above-counts", { NAME: "f7-above-counts-large" });
+    } finally {
+      size("large");
+      await port("ChatSessionPort").removeUsageRule?.({ id: "above" });
+    }
+  },
+);
+
+await step(
   "F8: ⚡ quick prompts in the keyboard's place: a tap sends one; Sent puts an earlier message back in the box",
   async () => flow("f8-quick"),
 );

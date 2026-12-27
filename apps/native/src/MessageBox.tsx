@@ -972,7 +972,7 @@ export function MessageBox({
 }
 
 /** The room at each side of the box. */
-const BOX_SIDE = 10;
+export const BOX_SIDE = 10;
 /** The room between the box's rows (`wrap`'s gap); a panel in the keyboard's place cancels it above itself. */
 const ROW_GAP = 4;
 

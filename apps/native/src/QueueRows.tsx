@@ -5,19 +5,23 @@
  */
 import { attachedSummary } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useLate } from "../../ui/src/late";
-import { hasPills } from "./ChatPills";
+import { hasPills, PILL_TYPE_MOST } from "./ChatPills";
 import type { NativeChat } from "./chat";
 import { Glass, Icon } from "./chrome";
 import { useChatPart } from "./inView";
+import { BOX_SIDE } from "./MessageBox";
+import { PILL_GAP, pillWidth } from "./pillWords";
 import { queuedMessages } from "./queued";
 import { colors } from "./theme";
 import { useTightRoom } from "./tightRoom";
 
 /** The rows shown until all are asked for; the rest are counted. */
 const SHOWN = 3;
+/** The room at both ends of the pills' row. */
+const ROW_SIDE = 8;
 
 /** A message still on its way into the queue says so once that takes longer than on a good line. */
 function Sending() {
@@ -33,13 +37,17 @@ interface Queued {
 /**
  * The chat's pills and, under them, the messages that wait. With the keyboard up both take one row: a last pill counts
  * the messages, and a tap on it shows them (the owner, 2026-12-26: with the keyboard up the room is the tightest).
+ * `pills` draws the chat's in the points that are left for them.
  */
 export function RowsAbove({
   chat,
   pills,
   ...queued
-}: Queued & { chat: NativeChat; pills: ReactNode }) {
+}: Queued & { chat: NativeChat; pills: (room: number) => ReactNode }) {
   const tight = useTightRoom();
+  const { width, fontScale } = useWindowDimensions();
+  // As wide as the screen less the box's sides until it is laid out: in a pane of a wide screen it is less.
+  const [row, setRow] = useState(width - 2 * BOX_SIDE);
   const pilled = useChatPart(chat.store, hasPills);
   const [asked, setAsked] = useState(false);
   useEffect(() => {
@@ -48,11 +56,16 @@ export function RowsAbove({
   const waits = queuedMessages(queued.queue, queued.going).length;
   // One message with no pill beside it takes no less room as a pill.
   const folds = tight && (pilled ? waits > 0 : waits > 1);
+  const said = `${waits} waiting`;
+  const beside = folds ? PILL_GAP + pillWidth([said], Math.min(fontScale, PILL_TYPE_MOST)) : 0;
   return (
     <>
       {pilled || folds ? (
-        <View style={styles.pills}>
-          {pills}
+        <View
+          style={styles.pills}
+          onLayout={({ nativeEvent }) => setRow(Math.round(nativeEvent.layout.width))}
+        >
+          {pills(row - 2 * ROW_SIDE - beside)}
           {folds ? (
             <Pressable
               accessibilityRole="button"
@@ -60,11 +73,13 @@ export function RowsAbove({
               accessibilityLabel={`${waits === 1 ? "1 message waits" : `${waits} messages wait`}, ${asked ? "hide" : "show"}`}
               onPress={() => setAsked(!asked)}
               hitSlop={6}
-              style={({ pressed }) => [styles.pillRoom, pressed && styles.pressed]}
+              style={({ pressed }) => pressed && styles.pressed}
             >
               <Glass style={styles.pill}>
                 <Icon name="text.bubble" size={12} color={colors.muted} />
-                <Text style={styles.count}>{waits} waiting</Text>
+                <Text style={styles.count} numberOfLines={1} maxFontSizeMultiplier={PILL_TYPE_MOST}>
+                  {said}
+                </Text>
               </Glass>
             </Pressable>
           ) : null}
@@ -134,9 +149,13 @@ function QueueRows({ queue, going, onEdit }: Queued) {
 }
 
 const styles = StyleSheet.create({
-  pills: { flexDirection: "row", alignItems: "center", paddingRight: 8 },
-  // As the pills beside it (`ChatPills`), which bring the room at their left and under them.
-  pillRoom: { flexShrink: 0, marginLeft: -2, paddingBottom: 6 },
+  pills: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: PILL_GAP,
+    paddingHorizontal: ROW_SIDE,
+    paddingBottom: 6,
+  },
   pill: {
     flexDirection: "row",
     alignItems: "center",

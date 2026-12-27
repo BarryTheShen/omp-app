@@ -1114,15 +1114,13 @@ export const ChatScreen = memo(function ChatScreen({
   const pressDetails = useLatest(detailsButton);
   const shutDetails = useCallback(() => setDetails(null), []);
   const showQuestions = useCallback(() => showDetails("questions"), [showDetails]);
-  const pills = useMemo(
-    () => (
-      <ChatPills
-        chat={chat}
-        onTodos={() => showDetails("progress")}
-        onAgents={() => showDetails("agents")}
-      />
+  const showTodos = useCallback(() => showDetails("progress"), [showDetails]);
+  const showAgents = useCallback(() => showDetails("agents"), [showDetails]);
+  const pills = useCallback(
+    (room: number) => (
+      <ChatPills chat={chat} room={room} onTodos={showTodos} onAgents={showAgents} />
     ),
-    [chat, showDetails],
+    [chat, showTodos, showAgents],
   );
 
   // The list is handed the same functions from one draw to the next, and is drawn again only for what it shows

@@ -120,8 +120,8 @@ export const Composer = memo(function Composer({
   onBtw: () => void;
   /** omp's roles and models, from the ＋ sheet's model menu. */
   onRoles: () => void;
-  /** The row above the box (`ChatPills`): omp's pause, the to-do list's progress and the agents running. */
-  pills: ReactNode;
+  /** The row above the box in its room (`ChatPills`): omp's pause, the to-do list's progress and the agents running. */
+  pills: (room: number) => ReactNode;
   /** The empty room at each side of the box in a wide chat: a panel in the keyboard's place fills it too. */
   gutter: number;
 }) {

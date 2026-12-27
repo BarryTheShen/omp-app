@@ -1,0 +1,21 @@
+# Above the box of a chat that a usage rule pauses until a time, with a to-do list and a subagent (sim-check.ts made it):
+# three pills in one row, each count whole (screenshot ${NAME}).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "counts above the box, .*"
+    timeout: 20000
+- tapOn: "counts above the box, .*"
+- extendedWaitUntil:
+    visible: "Paused, until .*"
+    timeout: 30000
+- assertVisible: "Todos: 0 of 24 done, now: Read the log of the night"
+- assertVisible: "1 subagent"
+- waitForAnimationToEnd
+- takeScreenshot: ${NAME}
