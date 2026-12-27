@@ -21,7 +21,7 @@ import type { DetailsTab } from "./panelTabs";
 import { type PanePlace, PanePlaceContext } from "./panePlace";
 import { colors } from "./theme";
 
-/** A key for each chat: the panel of another chat starts afresh (its agent, its folder), as each chat's own does. */
+/** A key for each chat: the panel of another chat starts afresh (its folder), as each chat's own does. */
 const keys = new WeakMap<NativeChat, string>();
 let made = 0;
 function keyOf(chat: NativeChat): string {
@@ -54,7 +54,7 @@ export function SidePanel({
   onOpenFile,
   onOpenWide,
   onOpenChat,
-  agentAsk,
+  onOpenHelper,
   hidden,
 }: {
   client: AppClient;
@@ -69,7 +69,7 @@ export function SidePanel({
   /** A file over the whole window. */
   onOpenWide: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   onOpenChat: (threadId: ThreadId) => void;
-  agentAsk: { readonly id: string; readonly at: number } | null;
+  onOpenHelper: (id: string) => void;
   /** Something lies over it. */
   hidden: boolean;
 }) {
@@ -92,7 +92,7 @@ export function SidePanel({
             onOpenFile={onOpenFile}
             onOpenWide={onOpenWide}
             onOpenChat={onOpenChat}
-            agentAsk={agentAsk}
+            onOpenHelper={onOpenHelper}
           />
         )}
       </PanePlaceContext.Provider>

@@ -1,45 +1,58 @@
 /**
- * The chat list's folded sections (Pinned, Chats…), by title, kept on this phone (`folded-sections.json` in the app's
- * documents), as the web app keeps its own in the browser (`apps/ui/src/sidebar/folding.ts`).
+ * What is folded in the chat list, kept on this phone (in the app's documents), as the web app keeps its own in the
+ * browser (`apps/ui/src/sidebar/folding.ts`): its sections (Pinned, Chats…) by title, and the chats whose helpers show
+ * under them by id, the last unfolded last.
  */
 import { File, Paths } from "expo-file-system";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
-const kept = () => new File(Paths.document, "folded-sections.json");
+const FOLDED = "folded-sections.json";
+const UNFOLDED = "unfolded-helpers.json";
+/** A chat unfolded long ago and never folded again is let go. */
+const KEPT = 100;
 
-function read(): ReadonlySet<string> {
+const kept = (name: string) => new File(Paths.document, name);
+
+function read(name: string): ReadonlySet<string> {
   try {
-    const file = kept();
+    const file = kept(name);
     if (!file.exists) return new Set();
-    const titles: unknown = JSON.parse(file.textSync());
-    return new Set(
-      Array.isArray(titles) ? titles.filter((title) => typeof title === "string") : [],
-    );
+    const names: unknown = JSON.parse(file.textSync());
+    return new Set(Array.isArray(names) ? names.filter((each) => typeof each === "string") : []);
   } catch {
     return new Set();
   }
 }
 
-function write(titles: ReadonlySet<string>): void {
+function write(name: string, names: ReadonlySet<string>): void {
   try {
-    const file = kept();
+    const file = kept(name);
     if (!file.exists) file.create();
-    file.write(JSON.stringify([...titles]));
+    file.write(JSON.stringify([...names]));
   } catch {
-    // A file that cannot be written only means the sections open unfolded next time.
+    // A file that cannot be written only means the list opens as it was before next time.
   }
 }
 
-/** Which of the list's sections are folded, and what folds or unfolds one. */
-export function useFolded(): readonly [ReadonlySet<string>, (title: string) => void] {
-  const [folded, setFolded] = useState(read);
-  const toggle = (title: string): void => {
-    setFolded((now) => {
-      const next = new Set(now);
-      if (!next.delete(title)) next.add(title);
-      write(next);
-      return next;
-    });
-  };
-  return [folded, toggle];
+function useKeptSet(name: string): readonly [ReadonlySet<string>, (each: string) => void] {
+  const [names, setNames] = useState(() => read(name));
+  const toggle = useCallback(
+    (each: string): void => {
+      setNames((now) => {
+        const next = new Set(now);
+        if (!next.delete(each)) next.add(each);
+        const kept = new Set([...next].slice(-KEPT));
+        write(name, kept);
+        return kept;
+      });
+    },
+    [name],
+  );
+  return [names, toggle];
 }
+
+/** Which of the list's sections are folded, and what folds or unfolds one. */
+export const useFolded = () => useKeptSet(FOLDED);
+
+/** Which chats have their helpers unfolded, and what folds or unfolds one's: folded at first. */
+export const useUnfoldedHelpers = () => useKeptSet(UNFOLDED);

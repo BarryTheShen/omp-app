@@ -29,6 +29,7 @@ export function ChatPills({
 }) {
   const phases = useChatPart(chat.store, ({ todos }) => todos);
   const agents = useChatPart(chat.store, (snapshot) => snapshot.agents);
+  const unread = useChatPart(chat.store, (snapshot) => snapshot.agentsUnread) ?? 0;
   const pausedAt = useChatPart(chat.store, (snapshot) => snapshot.pausedAt);
   if (!hasPills({ todos: phases, agents, pausedAt })) return null;
   const tasks = phases.flatMap((phase) => phase.tasks);
@@ -61,7 +62,7 @@ export function ChatPills({
       {agents.length === 0 ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={agentsSaid(running, agents.length)}
+          accessibilityLabel={agentsSaid(running, agents.length + unread)}
           onPress={onAgents}
           style={({ pressed }) => pressed && styles.pressed}
         >
@@ -72,7 +73,7 @@ export function ChatPills({
               <Icon name="person.2" size={13} color={colors.muted} />
             )}
             <Text style={styles.text} numberOfLines={1}>
-              {agentsSaid(running, agents.length)}
+              {agentsSaid(running, agents.length + unread)}
             </Text>
           </Glass>
         </Pressable>
