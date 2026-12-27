@@ -263,6 +263,8 @@ const USAGE_HOLD_MS = 60_000;
 
 /** How long one chat's host may take to answer an omp update's question (its state, a pause) before it counts as silent. */
 const HOST_ANSWER_MS = 5_000;
+/** How long a stopped chat's omp may take to start before the next stopped chat's is started. */
+const OPEN_TO_CONTINUE_MS = 60_000;
 /** How many sends (`sendId`) are remembered, across chats, for their repeats: a client repeats within minutes. */
 export const REMEMBERED_SENDS = 512;
 
@@ -756,7 +758,8 @@ export class ChatSessionPortRuntime {
             now: context.usageResumeClock?.now ?? Date.now,
             timer: context.usageResumeClock?.timer ?? SPARE_TIMER,
             ...usageResumeFile(context.usageResumeFile),
-            resume: (threadId) => this.#continueStopped(threadId),
+            folderOf: (threadId) => context.processRegistry.folderOf(threadId),
+            resume: (threadId, paused) => this.#continueStopped(threadId, paused),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });
     void this.#usageResume?.restore();
@@ -769,7 +772,7 @@ export class ChatSessionPortRuntime {
             ...signInResumeFile(context.signInResume.file),
             signedInAt: context.signInResume.signedInAt,
             providerOf: (threadId) => this.#providerOf(threadId),
-            resume: (threadId) => this.#continueStopped(threadId),
+            resume: (threadId, paused) => this.#continueStopped(threadId, paused),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });
     void this.#signInResume?.restore();
@@ -829,9 +832,12 @@ export class ChatSessionPortRuntime {
       usagePause?.onJudged(() => {
         for (const entry of new Set(this.#entries.values())) void this.#sendProviderHolds(entry);
       }) ?? (() => undefined);
+    // A rule's own pause is none of the reader's, and it counts as the rule's only once its hold is set.
+    const stopHolds = usagePause?.onChange((threadId) => this.#tellPaused(threadId));
     this.#stopUsageWatch = () => {
       stopUsageReads();
       stopProviderHolds();
+      stopHolds?.();
     };
     this.#memory = new ChatMemory({
       now: Date.now,
@@ -1108,8 +1114,8 @@ export class ChatSessionPortRuntime {
     ): readonly { readonly id: ThreadId; readonly continuesAt: number }[] => {
       const registry = this.#context.processRegistry;
       return [...(this.#usageResume?.due() ?? [])]
-        .filter(([threadId]) => registry.folderOf(threadId) === folder)
-        .map(([id, continuesAt]) => ({ id, continuesAt }));
+        .filter(([id, due]) => (registry.folderOf(id) ?? due.folder) === folder)
+        .map(([id, { at }]) => ({ id, continuesAt: at }));
     },
     onContinueChange: (
       listener: (
@@ -1118,8 +1124,12 @@ export class ChatSessionPortRuntime {
         continuesAt: number | null,
       ) => void,
     ): (() => void) =>
-      this.#usageResume?.onChange((threadId, continuesAt) =>
-        listener(threadId, this.#context.processRegistry.folderOf(threadId), continuesAt),
+      this.#usageResume?.onChange((threadId, continuesAt, folder) =>
+        listener(
+          threadId,
+          this.#context.processRegistry.folderOf(threadId) ?? folder ?? undefined,
+          continuesAt,
+        ),
       ) ?? (() => undefined),
   };
 
@@ -2141,7 +2151,15 @@ export class ChatSessionPortRuntime {
       threadId: entry.bootstrap.threadId,
       paused: entry.pausedAt !== null,
     });
+    this.#tellPaused(entry.bootstrap.threadId);
     return entry.pausedAt;
+  }
+
+  /** Tells the app's own continues whether the reader paused the chat: they know it when its omp is gone. */
+  #tellPaused(threadId: ThreadId): void {
+    const paused = this.#pausedOrWished(threadId) && this.#usagePause?.isHeld(threadId) !== true;
+    this.#usageResume?.onPause(threadId, paused);
+    this.#signInResume?.onPause(threadId, paused);
   }
 
   /** Whether a chat is paused, or is to be paused once its omp is back. */
@@ -2447,8 +2465,10 @@ export class ChatSessionPortRuntime {
       entry.heardAt = Date.now();
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
       const { event } = payload;
-      if (event.type === "pause_changed") entry.pausedAt = event.pausedAt;
-      else if (event.type === "queue_update") entry.queue = event;
+      if (event.type === "pause_changed") {
+        entry.pausedAt = event.pausedAt;
+        this.#tellPaused(entry.bootstrap.threadId);
+      } else if (event.type === "queue_update") entry.queue = event;
       else if (event.type === "agent_start") {
         entry.working = true;
         // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.
@@ -2905,10 +2925,14 @@ export class ChatSessionPortRuntime {
 
   /** Settled, and the app will not continue it either: after a usage limit, or once somebody signed in. */
   async #hasNothingLeft(threadId: ThreadId): Promise<boolean> {
+    return !this.#isToContinue(threadId) && (await this.#isSettled(threadId));
+  }
+
+  /** Whether the app is to go on with the chat itself: after a usage limit, or once somebody signed in. */
+  #isToContinue(threadId: ThreadId): boolean {
     return (
-      this.#usageResume?.isWaiting(threadId) !== true &&
-      this.#signInResume?.isWaiting(threadId) !== true &&
-      (await this.#isSettled(threadId))
+      this.#usageResume?.isWaiting(threadId) === true ||
+      this.#signInResume?.isWaiting(threadId) === true
     );
   }
 
@@ -2922,8 +2946,9 @@ export class ChatSessionPortRuntime {
     name: async (threadId: ThreadId, name: string): Promise<void> => {
       await this.rename({ threadId, name }, ownCall());
     },
-    /** Ends its turn as Stop does; a chat with no omp has none. */
+    /** Ends its turn as Stop does; a chat with no omp has none, and is not to go on by itself either. */
     stopTurn: async (threadId: ThreadId): Promise<void> => {
+      this.cancelContinue({ threadId });
       if (this.#entryOrUndefined(threadId) === undefined) return;
       await this.request({ threadId, method: "abort", params: {} }, ownCall());
     },
@@ -3077,34 +3102,75 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * Runs a chat's turn again that a usage limit or a missing sign-in stopped, as its Retry does (omp's `/retry`), once
-   * the app's continue is due (#2781). Only a chat this server still serves under that id, with no turn running and not
-   * paused, is continued; while an omp update moves the chats to the new omp it waits and is looked at again.
+   * Goes on with a chat that a usage limit or a missing sign-in stopped, once the app's continue is due (#2781). While an
+   * omp update moves the chats to the new omp, or a usage rule holds it, it waits and is looked at again. One with no omp
+   * is opened for it: the computer was restarted, and until 2026-12 such a chat was forgotten. `paused`: the reader paused
+   * it, by what its omp last said; with that omp gone, it is theirs to go on with.
+   */
+  async #continueStopped(threadId: ThreadId, paused: boolean): Promise<ResumeOutcome> {
+    await this.#updateHoldRestored;
+    if (this.#updateHold?.held() === true || this.#usagePause?.isHeld(threadId) === true)
+      return "held";
+    if (this.#context.processRegistry.isStopping(threadId)) return "gone";
+    if (this.#pausedOrWished(threadId)) return "paused";
+    if (paused) return "gone";
+    if (this.#entryOrUndefined(threadId) !== undefined) return this.#retryStopped(threadId);
+    const entry = await this.#openToContinue(threadId);
+    if (entry === null) return "gone";
+    try {
+      return await this.#retryStopped(threadId);
+    } finally {
+      this.#releaseView(entry, TASK_CONNECTION);
+    }
+  }
+
+  /** Settles once the stopped chats opened so far are open: each starts an omp of its own, one after another. */
+  #reopening: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Opens a chat that is to go on and has no omp: its entry, on which the app holds a view then, or null when there is no
+   * such chat any more or it was stopped while others were opened. One that never says hello holds up only itself.
+   */
+  #openToContinue(threadId: ThreadId): Promise<ChatEntry | null> {
+    const opening = this.#reopening.then(async () => {
+      if (!this.#isToContinue(threadId)) return null;
+      const opened = this.open({ threadId }, ownCall()).then(
+        () => this.#entryOrUndefined(threadId) ?? null,
+        (failure: unknown) => {
+          if (notOpened({ kind: "chat", threadId }, failure).outcome === "gone") return null;
+          throw failure;
+        },
+      );
+      const entry = await within(opened, OPEN_TO_CONTINUE_MS, this.#timer);
+      if (entry !== undefined) return entry;
+      void opened
+        .then((late) => late !== null && this.#releaseView(late, TASK_CONNECTION))
+        .catch(() => undefined);
+      throw new Error("The chat did not open in time.");
+    });
+    this.#reopening = opening.catch(() => undefined);
+    return opening;
+  }
+
+  /**
+   * Runs a stopped chat's turn again, as its Retry does (omp's `/retry`): only in a chat this server serves under that id,
+   * with no turn running and not paused.
    * Whether a turn runs is the chat's host's answer now, not the registry's busy mark: that lasts until the session
    * settles, and a background job still running holds that off for as long as it runs (2026-11-01 19:31: a continue
    * read the mark, found the chat busy and was lost).
    */
-  async #continueStopped(threadId: ThreadId): Promise<ResumeOutcome> {
-    await this.#updateHoldRestored;
-    if (this.#updateHold?.held() === true) return "held";
-    const registry = this.#context.processRegistry;
+  async #retryStopped(threadId: ThreadId): Promise<ResumeOutcome> {
     const entry = this.#entryOrUndefined(threadId);
-    if (
-      entry === undefined ||
-      entry.bootstrap.threadId !== threadId ||
-      registry.isStopping(threadId)
-    ) {
-      return "gone";
-    }
-    if (this.#pausedOrWished(threadId)) return "paused";
+    if (entry === undefined || entry.bootstrap.threadId !== threadId) return "gone";
     await this.#ensureRunning(entry);
     // One host that never answers kept every chat after it from going on.
     const state = await within(entry.client.request("get_state", {}), HOST_ANSWER_MS, this.#timer);
     if (state === undefined) throw new Error("The chat did not say how it stands.");
     if (state.isStreaming || state.isCompacting) return "busy";
-    // Looked at again with nothing awaited before the send: a hold or a pause that came while the chat restarted.
+    // Looked at again with nothing awaited before the send: a hold, a pause or a stop that came while the chat started.
     if (this.#updateHold?.held() === true) return "held";
     if (this.#pausedOrWished(threadId)) return "paused";
+    if (!this.#isToContinue(threadId)) return "gone";
     const answer = await within(
       entry.client.send("prompt", { text: "/retry" }).answer,
       HOST_ANSWER_MS,

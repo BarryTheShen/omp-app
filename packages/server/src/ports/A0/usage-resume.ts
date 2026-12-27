@@ -1,8 +1,8 @@
 import type { ThreadId } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../logging/logger";
-import { readKept, writeKept } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
+import { type KeptMarks, type MarksFile, marksFile, PausedChats } from "./chat-marks";
 
 /**
  * How long after omp's own retry was due the app retries once itself. omp's continue goes first; the app's is the
@@ -19,25 +19,36 @@ export const RESUME_AFTER_START_MS = 30_000;
  */
 export const RESUME_RECHECK_MS = 60_000;
 
-/** What the app's retry found: sent, or why it sent nothing (`held`: an omp update holds the app's continues). */
+/** What the app's retry found: sent, or why it sent nothing (`held`: an omp update or a usage rule holds the app's continues). */
 export type ResumeOutcome = "sent" | "busy" | "paused" | "gone" | "held";
 
-export interface UsageResumeDeps {
+/** A chat's retry: when (epoch ms), and the chat's folder, which nothing says while the chat has no omp. */
+export interface DueRetry {
+  readonly at: number;
+  readonly folder: string | null;
+}
+
+export interface UsageResumeDeps extends MarksFile<DueRetry> {
   readonly now: () => number;
   readonly timer: ProcessTimer;
-  /** The kept schedule (chat → when, epoch ms); empty when there is none. */
-  readonly load: () => Promise<ReadonlyMap<ThreadId, number>>;
-  readonly save: (schedule: ReadonlyMap<ThreadId, number>) => Promise<void>;
-  /** Runs the chat's failed turn again, as Retry does. */
-  readonly resume: (threadId: ThreadId) => Promise<ResumeOutcome>;
+  readonly folderOf: (threadId: ThreadId) => string | undefined;
+  /** Runs the chat's failed turn again, as Retry does; `paused`: the reader paused it, by what was last heard of it. */
+  readonly resume: (threadId: ThreadId, paused: boolean) => Promise<ResumeOutcome>;
   readonly logger?: Logger;
 }
 
 /** omp's own note of the provider's wait, at the end of a failed turn's error: `retry-after-ms=9385000`. */
 const RETRY_AFTER = /\bretry-after-ms=(\d+)\b/;
 
-/** Hears a chat's retry being set (its time, epoch ms) or dropped (`null`). */
-export type UsageResumeListener = (threadId: ThreadId, continuesAt: number | null) => void;
+/** Hears a chat's retry being set (its time, epoch ms) or dropped (`null`), with the chat's folder when it is known. */
+export type UsageResumeListener = (
+  threadId: ThreadId,
+  continuesAt: number | null,
+  folder: string | null,
+) => void;
+
+/** `looking`: it came due, and what comes of it is not known yet. */
+type Due = DueRetry & { readonly handle: unknown; looking?: true };
 
 /**
  * The app's own retry after a usage or rate limit (#2781). Each time omp waits out a limit (`auto_retry_start`), or a
@@ -52,7 +63,10 @@ export type UsageResumeListener = (threadId: ThreadId, continuesAt: number | nul
  */
 export class UsageResume {
   readonly #deps: UsageResumeDeps;
-  readonly #due = new Map<ThreadId, { readonly at: number; readonly handle: unknown }>();
+  readonly #due = new Map<ThreadId, Due>();
+  readonly #paused = new PausedChats();
+  /** What the last look at a chat that has to wait found: one held for hours is looked at every minute, and logged once. */
+  readonly #found = new Map<ThreadId, ResumeOutcome>();
   /** The app's retries since each chat's last turn that ended without an error. */
   readonly #inRow = new Map<ThreadId, number>();
   readonly #listeners = new Set<UsageResumeListener>();
@@ -65,12 +79,14 @@ export class UsageResume {
 
   /** Takes up the schedule kept before the server started; a retry already due runs `RESUME_AFTER_START_MS` from now. */
   async restore(): Promise<void> {
-    const kept = await this.#deps.load().catch((failure: unknown) => {
+    const kept = await this.#deps.load().catch((failure: unknown): KeptMarks<DueRetry> => {
       this.#deps.logger?.warn("usage_resume.load_failed", { error: String(failure) });
-      return new Map<ThreadId, number>();
+      return { chats: new Map(), paused: new Set() };
     });
+    for (const threadId of kept.paused) this.#paused.set(threadId, true);
     const earliest = this.#deps.now() + RESUME_AFTER_START_MS;
-    for (const [threadId, at] of kept) this.#schedule(threadId, Math.max(at, earliest), false);
+    for (const [threadId, { at, folder }] of kept.chats)
+      this.#schedule(threadId, Math.max(at, earliest), { folder });
   }
 
   /** Follows a chat's events: what omp waits for, each turn refused with the provider's wait, and each answer. */
@@ -91,6 +107,11 @@ export class UsageResume {
     }
   }
 
+  /** The reader paused the chat, or let it go on. */
+  onPause(threadId: ThreadId, paused: boolean): void {
+    if (this.#paused.set(threadId, paused) && this.#due.has(threadId)) this.#keep();
+  }
+
   /** The reader stopped the chat, or said not to continue it: no retry of the app's either. */
   cancel(threadId: ThreadId): void {
     this.#drop(threadId, "cancelled");
@@ -101,12 +122,14 @@ export class UsageResume {
     const tries = this.#inRow.get(from);
     this.#inRow.delete(from);
     if (tries !== undefined) this.#inRow.set(to, tries);
+    this.#paused.move(from, to);
     const due = this.#due.get(from);
-    if (due === undefined) return;
+    if (due === undefined || due.looking) return;
     this.#deps.timer.clearTimeout(due.handle);
     this.#due.delete(from);
-    this.#notify(from, null);
-    this.#schedule(to, due.at, true);
+    this.#notify(from, null, due.folder);
+    this.#schedule(to, due.at, { folder: due.folder });
+    this.#keep();
   }
 
   /** Whether the chat has a retry due: its omp is kept up until then. */
@@ -114,9 +137,9 @@ export class UsageResume {
     return this.#due.has(threadId);
   }
 
-  /** Every chat with a retry due, and when (epoch ms). */
-  due(): ReadonlyMap<ThreadId, number> {
-    return new Map([...this.#due].map(([threadId, { at }]) => [threadId, at] as const));
+  /** Every chat with a retry due. */
+  due(): ReadonlyMap<ThreadId, DueRetry> {
+    return new Map([...this.#due].map(([id, { at, folder }]) => [id, { at, folder }] as const));
   }
 
   /** Calls `listener` each time a chat's retry is set or dropped; the returned function stops it. */
@@ -134,12 +157,17 @@ export class UsageResume {
     this.#due.clear();
   }
 
-  #schedule(threadId: ThreadId, when: number, keep: boolean): void {
-    if (this.#closed) return;
+  /** Sets the chat's retry; false once the chat had its tries, and it is left as it is. `known`: the log has said it. */
+  #schedule(
+    threadId: ThreadId,
+    when: number,
+    { folder, known = false }: { readonly folder: string | null; readonly known?: boolean },
+  ): boolean {
+    if (this.#closed) return false;
     const tries = this.#inRow.get(threadId) ?? 0;
     if (tries >= RESUME_MOST_IN_ROW) {
       this.#deps.logger?.warn("usage_resume.gave_up", { threadId, tries });
-      return;
+      return false;
     }
     const at = Math.round(when);
     const before = this.#due.get(threadId);
@@ -148,17 +176,22 @@ export class UsageResume {
       () => void this.#fire(threadId),
       Math.max(0, at - this.#deps.now()),
     );
-    this.#due.set(threadId, { at, handle });
-    this.#deps.logger?.info("usage_resume.scheduled", { threadId, at: new Date(at).toISOString() });
-    if (keep) this.#keep();
-    this.#notify(threadId, at);
+    this.#due.set(threadId, { at, folder, handle });
+    if (!known)
+      this.#deps.logger?.info("usage_resume.scheduled", {
+        threadId,
+        at: new Date(at).toISOString(),
+      });
+    this.#notify(threadId, at, folder);
+    return true;
   }
 
   /** Keeps the chat's retry at `when`, or at the time kept already when that is later. */
   #later(threadId: ThreadId, when: number): void {
     const kept = this.#due.get(threadId);
     if (kept !== undefined && kept.at >= Math.round(when)) return;
-    this.#schedule(threadId, when, true);
+    const folder = this.#deps.folderOf(threadId) ?? kept?.folder ?? null;
+    if (this.#schedule(threadId, when, { folder })) this.#keep();
   }
 
   #drop(threadId: ThreadId, reason: "answered" | "cancelled"): void {
@@ -166,62 +199,73 @@ export class UsageResume {
     if (due === undefined) return;
     this.#deps.timer.clearTimeout(due.handle);
     this.#due.delete(threadId);
+    this.#found.delete(threadId);
     this.#deps.logger?.info("usage_resume.dropped", { threadId, reason });
     this.#keep();
-    this.#notify(threadId, null);
+    this.#notify(threadId, null, due.folder);
   }
 
   async #fire(threadId: ThreadId): Promise<void> {
-    if (this.#closed || !this.#due.has(threadId)) return;
-    // On disk it stays due until it is known what came of it: a server that stops meanwhile finds it again.
-    this.#due.delete(threadId);
-    this.#notify(threadId, null);
+    const due = this.#due.get(threadId);
+    if (this.#closed || due === undefined) return;
+    // It stays due until it is known what came of it: a server that stops meanwhile finds it again, and a chat that is
+    // stopped meanwhile takes it away.
+    due.looking = true;
     const tries = this.#inRow.get(threadId) ?? 0;
     this.#inRow.set(threadId, tries + 1);
-    const outcome = await this.#deps.resume(threadId).catch((failure: unknown) => {
-      this.#deps.logger?.warn("usage_resume.failed", { threadId, error: String(failure) });
-      return undefined;
-    });
-    if (outcome !== undefined) this.#deps.logger?.info("usage_resume.fired", { threadId, outcome });
+    const outcome = await this.#deps
+      .resume(threadId, this.#paused.has(threadId))
+      .catch((failure: unknown) => {
+        this.#deps.logger?.warn("usage_resume.failed", { threadId, error: String(failure) });
+        return undefined;
+      });
+    const known = outcome !== undefined && this.#found.get(threadId) === outcome;
+    if (outcome !== undefined && !known)
+      this.#deps.logger?.info("usage_resume.fired", { threadId, outcome });
     if (this.#closed) return;
     // Only a retry sent, or one that failed, is a try of the three in a row.
     if (outcome !== "sent" && outcome !== undefined) this.#inRow.set(threadId, tries);
-    // A turn runs now, or an omp update holds the app's continues: look again; a turn ending well drops the retry (#2781,
-    // 2026-11-01 19:31: dropped as busy, lost). One that failed (the chat's omp ended, or did not start) too: nothing else
-    // continues that chat (2026-12-23 06:01: it stayed stopped).
-    if (outcome === undefined || outcome === "busy" || outcome === "held")
-      this.#schedule(threadId, this.#deps.now() + RESUME_RECHECK_MS, true);
-    if (!this.#due.has(threadId)) this.#keep();
+    this.#found.delete(threadId);
+    // Stopped, answered, or refused anew: that holds.
+    if (this.#due.get(threadId) !== due) return;
+    // A turn runs now, or an omp update or a usage rule holds the app's continues: look again; a turn ending well drops
+    // the retry (#2781, 2026-11-01 19:31: dropped as busy, lost). One that failed (the chat's omp ended, or did not start)
+    // too: nothing else continues that chat (2026-12-23 06:01: it stayed stopped).
+    const again = outcome === undefined || outcome === "busy" || outcome === "held";
+    if (
+      again &&
+      this.#schedule(threadId, this.#deps.now() + RESUME_RECHECK_MS, { ...due, known })
+    ) {
+      if (outcome !== undefined) this.#found.set(threadId, outcome);
+    } else {
+      this.#due.delete(threadId);
+      this.#notify(threadId, null, due.folder);
+    }
+    this.#keep();
   }
 
-  #notify(threadId: ThreadId, continuesAt: number | null): void {
-    for (const listener of [...this.#listeners]) listener(threadId, continuesAt);
+  #notify(threadId: ThreadId, continuesAt: number | null, folder: string | null): void {
+    for (const listener of [...this.#listeners]) listener(threadId, continuesAt, folder);
   }
 
   /** Writes the schedule after the writes before it, so the file holds the last one. */
   #keep(): void {
-    const schedule = this.due();
+    const marks = { chats: this.due(), paused: this.#paused.of(this.#due.keys()) };
     this.#saving = this.#saving
-      .then(() => this.#deps.save(schedule))
+      .then(() => this.#deps.save(marks))
       .catch((failure: unknown) => {
         this.#deps.logger?.warn("usage_resume.save_failed", { error: String(failure) });
       });
   }
 }
 
-/** The schedule's file: `{ "version": 1, "chats": { "<thread id>": <epoch ms> } }`. */
-export function usageResumeFile(path: string): Pick<UsageResumeDeps, "load" | "save"> {
-  return {
-    load: () =>
-      readKept(path, new Map<ThreadId, number>(), (kept) => {
-        const saved = kept as { readonly version?: unknown; readonly chats?: unknown };
-        const chats = saved.version === 1 && typeof saved.chats === "object" ? saved.chats : null;
-        const schedule = new Map<ThreadId, number>();
-        for (const [threadId, at] of Object.entries(chats ?? {})) {
-          if (typeof at === "number" && Number.isFinite(at)) schedule.set(threadId as ThreadId, at);
-        }
-        return schedule;
-      }),
-    save: (schedule) => writeKept(path, { version: 1, chats: Object.fromEntries(schedule) }),
-  };
-}
+/** The schedule's file: each chat's `{ "at": <epoch ms>, "folder": "<path>" }`; the time alone until the end of 2026. */
+export const usageResumeFile = (path: string): MarksFile<DueRetry> =>
+  marksFile(path, (kept) => {
+    const { at, folder } = (typeof kept === "number" ? { at: kept } : (kept ?? {})) as {
+      readonly at?: unknown;
+      readonly folder?: unknown;
+    };
+    if (typeof at !== "number" || !Number.isFinite(at)) return null;
+    return { at, folder: typeof folder === "string" ? folder : null };
+  });

@@ -3,9 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ThreadId } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import type { Logger } from "../../logging/logger";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
+import type { KeptMarks } from "./chat-marks";
 import {
+  type DueRetry,
   RESUME_AFTER_START_MS,
   RESUME_GRACE_MS,
   RESUME_MOST_IN_ROW,
@@ -49,31 +52,53 @@ class FakeTimer implements ProcessTimer {
   }
 }
 
-/** `outcome`: what each retry finds, in turn; the last one again after the list ends. */
+const FOLDER = "/work/app";
+
+/**
+ * `outcome`: what each retry finds, in turn; the last one again after the list ends. `during`: what happens while the first
+ * one is being looked at.
+ */
 function setup(
   outcome: ResumeOutcome | readonly (ResumeOutcome | "fails")[] = "sent",
-  kept = new Map<ThreadId, number>(),
+  kept: KeptMarks<DueRetry> = { chats: new Map(), paused: new Set() },
+  during?: (resume: UsageResume) => void,
 ) {
   const timer = new FakeTimer();
   const resumed: ThreadId[] = [];
-  const saved: Map<ThreadId, number>[] = [];
+  /** With each retry, whether the reader had paused the chat. */
+  const paused: boolean[] = [];
+  const saved: KeptMarks<DueRetry>[] = [];
+  const logged: string[] = [];
   const outcomes = typeof outcome === "string" ? [outcome] : outcome;
+  const log = (event: string) => {
+    logged.push(event);
+  };
   const resume = new UsageResume({
     now: () => timer.now,
     timer,
     load: async () => kept,
-    save: async (schedule) => {
-      saved.push(new Map(schedule));
+    save: async (marks) => {
+      saved.push(marks);
     },
-    resume: async (threadId) => {
+    folderOf: () => FOLDER,
+    resume: async (threadId, isPaused) => {
       resumed.push(threadId);
+      paused.push(isPaused);
+      if (resumed.length === 1) during?.(resume);
       const outcome = outcomes[Math.min(resumed.length, outcomes.length) - 1] ?? "sent";
       if (outcome === "fails") throw new Error("The chat host ended.");
       return outcome;
     },
+    logger: { info: log, warn: log } as unknown as Logger,
   });
-  return { timer, resume, resumed, saved };
+  return { timer, resume, resumed, paused, saved, logged };
 }
+
+/** What is kept of the one chat, due at `at`, with nothing known of its folder. */
+const dueAt = (at: number): KeptMarks<DueRetry> => ({
+  chats: new Map([[CHAT, { at, folder: null }]]),
+  paused: new Set(),
+});
 
 const waitStart = (delayMs: number): ChatEvent =>
   ({
@@ -142,7 +167,7 @@ describe("the app's own retry after a usage limit (#2781)", () => {
     await timer.advance(72_000);
     resume.onEvent(CHAT, run);
     resume.onEvent(CHAT, reply("error", "429 {} retry-after-ms=55000"));
-    expect(resume.due().get(CHAT)).toBe(kept);
+    expect(resume.due().get(CHAT)?.at).toBe(kept);
     await timer.advance(kept - timer.now - 1);
     expect(resumed).toEqual([]);
     await timer.advance(1);
@@ -154,9 +179,9 @@ describe("the app's own retry after a usage limit (#2781)", () => {
     resume.onEvent(CHAT, reply("error", "429 {} retry-after-ms=60000"));
     resume.onEvent(CHAT, waitStart(2 * HOURS));
     const at = timer.now + 2 * HOURS + RESUME_GRACE_MS;
-    expect(resume.due().get(CHAT)).toBe(at);
+    expect(resume.due().get(CHAT)?.at).toBe(at);
     resume.onEvent(CHAT, reply("error", "429 {} retry-after-ms=5000"));
-    expect(resume.due().get(CHAT)).toBe(at);
+    expect(resume.due().get(CHAT)?.at).toBe(at);
     await timer.advance(2 * HOURS);
     expect(resumed).toEqual([]);
     await timer.advance(RESUME_GRACE_MS);
@@ -214,7 +239,7 @@ describe("the app's own retry after a usage limit (#2781)", () => {
     expect([resume.isWaiting(CHAT), resume.isWaiting(next)]).toEqual([false, true]);
     await timer.advance(HOURS + RESUME_GRACE_MS);
     expect(resumed).toEqual([next]);
-    expect([...(saved.at(-1)?.keys() ?? [])]).toEqual([]);
+    expect(saved.at(-1)?.chats.size).toBe(0);
   });
 
   test("one that fails (the chat's omp ended as it was asked) is tried again a minute later, three times at most", async () => {
@@ -224,18 +249,79 @@ describe("the app's own retry after a usage limit (#2781)", () => {
     expect(resumed).toEqual([CHAT]);
     expect(resume.isWaiting(CHAT)).toBe(true);
     // On disk it was due all along: a server that stopped as it tried would have tried again.
-    expect(saved.every((schedule) => schedule.has(CHAT))).toBe(true);
+    expect(saved.every(({ chats }) => chats.has(CHAT))).toBe(true);
     await timer.advance(RESUME_RECHECK_MS);
     expect(resumed).toEqual([CHAT, CHAT]);
     expect(resume.isWaiting(CHAT)).toBe(false);
-    expect(saved.at(-1)?.size).toBe(0);
+    expect(saved.at(-1)?.chats.size).toBe(0);
 
     const always = setup(["fails"]);
     always.resume.onEvent(CHAT, waitStart(HOURS));
     await always.timer.advance(HOURS + RESUME_GRACE_MS + 10 * RESUME_RECHECK_MS);
     expect(always.resumed).toHaveLength(RESUME_MOST_IN_ROW);
     expect(always.resume.isWaiting(CHAT)).toBe(false);
-    expect(always.saved.at(-1)?.size).toBe(0);
+    expect(always.saved.at(-1)?.chats.size).toBe(0);
+  });
+
+  test("one stopped or refused anew while it is looked at keeps to that, whatever the look finds", async () => {
+    for (const outcome of ["busy", "sent", "fails"] as const) {
+      const stopped = setup([outcome, "sent"], undefined, (resume) => resume.cancel(CHAT));
+      stopped.resume.onEvent(CHAT, waitStart(HOURS));
+      await stopped.timer.advance(2 * HOURS);
+      expect(stopped.resumed).toEqual([CHAT]);
+      expect(stopped.resume.isWaiting(CHAT)).toBe(false);
+      expect(stopped.saved.at(-1)?.chats.size).toBe(0);
+    }
+    const refused = setup("sent", undefined, (resume) => resume.onEvent(CHAT, waitStart(HOURS)));
+    refused.resume.onEvent(CHAT, waitStart(HOURS));
+    await refused.timer.advance(HOURS + RESUME_GRACE_MS);
+    expect(refused.resume.isWaiting(CHAT)).toBe(true);
+    await refused.timer.advance(HOURS + RESUME_GRACE_MS);
+    expect(refused.resumed).toEqual([CHAT, CHAT]);
+  });
+
+  test("one held for hours is looked at every minute and logged once; the list hears of no end in between", async () => {
+    const { timer, resume, resumed, logged } = setup([...Array(60).fill("held"), "sent"]);
+    resume.onEvent(CHAT, waitStart(HOURS));
+    const heard: (number | null)[] = [];
+    resume.onChange((_threadId, continuesAt, folder) => {
+      expect(folder).toBe(FOLDER);
+      heard.push(continuesAt);
+    });
+    await timer.advance(HOURS + RESUME_GRACE_MS + 59 * RESUME_RECHECK_MS);
+    expect(resumed).toHaveLength(60);
+    expect(heard).not.toContain(null);
+    expect(logged).toEqual([
+      "usage_resume.scheduled",
+      "usage_resume.fired",
+      "usage_resume.scheduled",
+    ]);
+    await timer.advance(RESUME_RECHECK_MS);
+    expect(resume.isWaiting(CHAT)).toBe(false);
+    expect(heard.at(-1)).toBeNull();
+    expect(logged).toHaveLength(4);
+  });
+
+  test("a pause of the reader's is kept with the chat's retry, and told with it after a restart; letting it go on ends it", async () => {
+    const before = setup();
+    before.resume.onEvent(CHAT, waitStart(HOURS));
+    before.resume.onPause(CHAT, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    const kept = before.saved.at(-1);
+    expect([...(kept?.paused ?? [])]).toEqual([CHAT]);
+    expect(kept?.chats.get(CHAT)?.folder).toBe(FOLDER);
+
+    const after = setup("gone", kept);
+    await after.resume.restore();
+    await after.timer.advance(2 * HOURS);
+    expect(after.paused).toEqual([true]);
+    expect(after.resume.isWaiting(CHAT)).toBe(false);
+
+    const goesOn = setup("sent", kept);
+    await goesOn.resume.restore();
+    goesOn.resume.onPause(CHAT, false);
+    await goesOn.timer.advance(2 * HOURS);
+    expect(goesOn.paused).toEqual([false]);
   });
 
   test("looks that found a turn running are no tries; that turn ending well drops the retry", async () => {
@@ -255,14 +341,14 @@ describe("the app's own retry after a usage limit (#2781)", () => {
 
   test("the schedule outlives a restart: one still ahead runs on time, one already due runs shortly after the start", async () => {
     const later = new FakeTimer().now + 2 * HOURS;
-    const { timer, resume, resumed } = setup("sent", new Map([[CHAT, later]]));
+    const { timer, resume, resumed } = setup("sent", dueAt(later));
     await resume.restore();
     await timer.advance(2 * HOURS - 1);
     expect(resumed).toEqual([]);
     await timer.advance(1);
     expect(resumed).toEqual([CHAT]);
 
-    const overdue = setup("sent", new Map([[CHAT, 0]]));
+    const overdue = setup("sent", dueAt(0));
     await overdue.resume.restore();
     await overdue.timer.advance(RESUME_AFTER_START_MS - 1);
     expect(overdue.resumed).toEqual([]);
@@ -270,13 +356,20 @@ describe("the app's own retry after a usage limit (#2781)", () => {
     expect(overdue.resumed).toEqual([CHAT]);
   });
 
-  test("the schedule's file keeps what is due and reads back the same", async () => {
+  test("the schedule's file keeps what is due and who is paused and reads back the same, and one from before is read", async () => {
     const folder = join(process.cwd(), ".data", `usage-resume-${crypto.randomUUID()}`);
     try {
-      const file = usageResumeFile(join(folder, "usage-resume.json"));
-      expect(await file.load()).toEqual(new Map());
-      await file.save(new Map([[CHAT, 1_790_000_123_456]]));
-      expect(await file.load()).toEqual(new Map([[CHAT, 1_790_000_123_456]]));
+      const path = join(folder, "usage-resume.json");
+      const file = usageResumeFile(path);
+      expect(await file.load()).toEqual({ chats: new Map(), paused: new Set() });
+      const marks = {
+        chats: new Map([[CHAT, { at: 1_790_000_123_456, folder: FOLDER }]]),
+        paused: new Set([CHAT]),
+      };
+      await file.save(marks);
+      expect(await file.load()).toEqual(marks);
+      await Bun.write(path, JSON.stringify({ version: 1, chats: { [CHAT]: 1_790_000_123_456 } }));
+      expect(await file.load()).toEqual(dueAt(1_790_000_123_456));
     } finally {
       await removeTree(folder);
     }
