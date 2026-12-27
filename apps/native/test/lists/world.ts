@@ -31,6 +31,7 @@ import {
   Dispatcher,
   EventReplayHub,
   OmpProcessRegistry,
+  ompStandIn,
   saidSince,
   statusAtEnd,
 } from "../pages/server";
@@ -265,7 +266,7 @@ export class Server {
     this.helpers = await ChatHelpersBook.open(`${data}/helpers.json`);
     this.book = await PersistentBook.open({ appDataDir: data });
     this.registry = new OmpProcessRegistry({
-      createProcess: ((options: ProcessOptions) => this.#starts(options)) as never,
+      createProcess: ((chat: ChatStart) => this.#starts(chat)) as never,
     }) as Registry;
     this.runtime = createA0Runtime(this.#chats()) as ListsRuntime;
     const { runtime, registry, book } = this;
@@ -460,13 +461,13 @@ export class Server {
     void runtime.goOnWithWaiting();
   }
 
-  #starts({ threadId, folder, args }: ProcessOptions): Pipe {
+  #starts({ threadId, folder, goesOn }: ChatStart): Pipe {
     if (!this.alive) throw new Error("The server has ended");
-    const file = args[args.indexOf("--resume") + 1];
-    const chat = args.includes("--resume")
-      ? [...this.world.chats.values()].find((each) => each.file.path === file)
-      : this.world.newChat(folder);
-    if (chat === undefined) throw new Error(`No chat in ${file}`);
+    const chat =
+      goesOn === undefined
+        ? this.world.newChat(folder)
+        : [...this.world.chats.values()].find((each) => each.file.path === goesOn);
+    if (chat === undefined) throw new Error(`No chat in ${goesOn}`);
     const pipe = new Pipe(new Started(threadId, chat), this, null);
     this.#pipes.set(pipe, chat);
     return pipe;
@@ -485,7 +486,10 @@ export class Server {
         return file && { threadId: id, folderPath: file.cwd, sessionFile: file.sessionFile };
       },
       newestCopy: (file: string, id: string) => this.files.newestCopy(file, id),
-      externalOmp: async (id: string) => (world.chats.get(id)?.inTerminal ? "active" : "none"),
+      harnesses: ompStandIn({
+        heldElsewhere: async ({ id }: { id: string }) =>
+          world.chats.get(id)?.inTerminal ? "yes" : "no",
+      }),
       latestThread: async () => undefined,
       sessionFileExists: async (file: string) => existsSync(file),
       sessionFileGone: (file: string) => this.files.isGone(file),
@@ -551,10 +555,11 @@ export class Server {
   }
 }
 
-interface ProcessOptions {
+interface ChatStart {
   readonly threadId: string;
   readonly folder: string;
-  readonly args: readonly string[];
+  /** The file of the chat it goes on with; none: a new one. */
+  readonly goesOn?: string;
 }
 interface Shuts {
   isStopping(id: string): boolean;
