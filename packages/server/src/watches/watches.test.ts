@@ -296,6 +296,19 @@ describe("what becomes of a watch", () => {
     expect(its().running).toBe(true);
   });
 
+  test("one that is up though its start was answered with an error goes on, and can be stopped", async () => {
+    const { runs, told, watches, add, wait, its } = await rig();
+    await watches.stop("cert", false);
+    runs.refuses = "systemd-run ended with 143";
+    runs.up.add("cert");
+    await add();
+    await wait(MINUTE);
+    expect(its()).toMatchObject({ running: true, over: null });
+    expect(told).toEqual([]);
+    await watches.stop("cert", false);
+    expect(runs.stopped).toEqual(["cert", "cert"]);
+  });
+
   test("one that does not start has ended with an error, and says why", async () => {
     const { runs, told, end, wait, its } = await rig({ keep: true });
     await end(true);

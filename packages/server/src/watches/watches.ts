@@ -246,7 +246,10 @@ export class Watches {
     const at = this.#now();
     const started = { ...watch, running: true, startedAt: at, next: null };
     await this.#put(started);
-    await this.#deps.runs.start(started).catch((error: unknown) => {
+    await this.#deps.runs.start(started).catch(async (error: unknown) => {
+      // A busy systemd answers too late, and starts it all the same: taken for ended, nothing could stop it any more.
+      const up = await this.#deps.runs.running().catch(() => null);
+      if (up?.has(watch.name)) return;
       const how = `it did not start: ${error instanceof Error ? error.message : String(error)}`;
       return this.#ended(started, { at, well: false, how, itself: false, asked: false });
     });
