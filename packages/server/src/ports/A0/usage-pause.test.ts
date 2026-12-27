@@ -1058,6 +1058,32 @@ describe("a rule for every chat (#14)", () => {
     expect([...rule.scopes()]).toEqual([]);
   });
 
+  test("the clock alone holds a chat whose accounts the readings are not of, on the same provider too", async () => {
+    // B runs on another harness, signed in to the provider with an account of its own.
+    const { timer, running, sent, rule } = setup(NOTHING_KEPT, undefined, {
+      chats: () => [A, B],
+      isMetered: (threadId) => threadId !== B,
+      shareOf: () => 60,
+    });
+    // Friday 6 November 2026, 22:58 in Chicago.
+    timer.now = Date.UTC(2026, 10, 7, 4, 58);
+    running.set(A, "anthropic");
+    running.set(B, "anthropic");
+    await rule.setRule({ ...everyChat("all", 90), hours: { from: "23:00", to: "08:00" } });
+    await rule.setRuleScope("all", { everyChat: true, provider: "anthropic" });
+    await rule.onUsage(usage({ anthropic: { fiveHour: 95, resetsAt: timer.now + 12 * HOUR } }));
+    expect(sent).toEqual(["pause A"]);
+    await timer.advance(2 * MINUTE);
+    expect(sent).toEqual(["pause A", "pause B"]);
+    expect(rule.rules()[0]?.held.map(({ id, reason }) => [id, reason])).toContainEqual([
+      B,
+      "hours",
+    ]);
+    // At eight B goes on: the window A waits for is none of its.
+    await timer.advance(9 * HOUR);
+    expect(sent).toEqual(["pause A", "pause B", "resume B"]);
+  });
+
   test("removing a rule for every chat continues the chats it held and forgets its scope", async () => {
     const { timer, running, sent, rule } = setup(NOTHING_KEPT, undefined, { chats: () => [A] });
     running.set(A, "anthropic");
