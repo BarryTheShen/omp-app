@@ -1,6 +1,7 @@
 import type { ProcessStatus, ThreadId } from "@omp-app/contracts";
 import { AppFailure } from "@omp-app/contracts";
-import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "./omp-process";
+import type { ChatStart } from "../harness/harness";
+import type { OmpProcess, ProcessTimer } from "./omp-process";
 
 /**
  * Each omp process holds about 380 MB while idle. A chat nobody views stays up for a day (#2768), so coming back to it
@@ -51,8 +52,8 @@ export interface OmpProcessRegistryOptions {
   readonly idleCloseMs?: number;
   /** How many unwatched threads keep their process before the one unwatched longest is stopped. Default 12. */
   readonly maxIdle?: number;
-  /** Makes a thread's omp: `spawnOmpProcess` with the pinned omp in the server, a stand-in in tests. */
-  readonly createProcess: (options: OmpProcessOptions) => OmpProcess;
+  /** Makes the process of a chat, by its harness's program in the server, a stand-in in tests. */
+  readonly createProcess: (chat: ChatStart) => OmpProcess;
   /** Injectable for deterministic idle-close tests; defaults to the global timer. */
   readonly timer?: ProcessTimer;
   /**
@@ -152,7 +153,7 @@ export class OmpProcessRegistry {
   #shuttingDown = false;
   /** Runs while the cap waits for the viewers of the threads taken over (`VIEWERS_COME_BACK_MS`). */
   #viewersComeBack: unknown;
-  readonly #createProcess: (options: OmpProcessOptions) => OmpProcess;
+  readonly #createProcess: (chat: ChatStart) => OmpProcess;
   readonly #timer: ProcessTimer;
   readonly #isUnused: ((threadId: ThreadId) => boolean) | undefined;
   readonly #heldListeners = new Set<() => void>();
@@ -202,13 +203,13 @@ export class OmpProcessRegistry {
    * `start()`: construct the `ChatHostClient` around the returned duplex first, then start it,
    * so no early output is missed.
    */
-  acquire(options: OmpProcessOptions): OmpProcess {
-    const existing = this.#entries.get(options.threadId);
+  acquire(chat: ChatStart): OmpProcess {
+    const existing = this.#entries.get(chat.threadId);
     if (existing !== undefined) {
-      if (existing.folder !== options.folder) {
+      if (existing.folder !== chat.folder) {
         throw new AppFailure({
           code: "conflict",
-          message: `Thread ${options.threadId} is already open in a different folder`,
+          message: `Thread ${chat.threadId} is already open in a different folder`,
           retryable: false,
         });
       }
@@ -217,11 +218,11 @@ export class OmpProcessRegistry {
       existing.idleOrder = undefined;
       return existing.process;
     }
-    const process = this.#createProcess(options);
+    const process = this.#createProcess(chat);
     const entry: Entry = {
-      key: options.threadId,
+      key: chat.threadId,
       process,
-      folder: options.folder,
+      folder: chat.folder,
       watchers: 1,
       busy: false,
       pausedAt: null,
@@ -231,7 +232,7 @@ export class OmpProcessRegistry {
       unsubscribe: () => undefined,
     };
     entry.unsubscribe = this.#forgetWhenStopped(entry);
-    this.#entries.set(options.threadId, entry);
+    this.#entries.set(chat.threadId, entry);
     return process;
   }
 
@@ -271,16 +272,16 @@ export class OmpProcessRegistry {
   }
 
   /**
-   * Replaces the process of a thread whose omp stopped on its own with a new one built from `options`
-   * (the caller gives the arguments that resume the chat). The thread keeps its viewers and its idle state. A turn
-   * the dead process was running ends with it; the dead process is stopped without the registry forgetting the thread.
+   * Replaces the process of a thread whose omp stopped on its own with a new one, which goes on with the chat's file
+   * (`ChatStart.goesOn`). The thread keeps its viewers and its idle state. A turn the dead process was running ends with
+   * it; the dead process is stopped without the registry forgetting the thread.
    */
-  async respawn(options: OmpProcessOptions): Promise<OmpProcess> {
-    const entry = this.#entries.get(options.threadId);
+  async respawn(chat: ChatStart): Promise<OmpProcess> {
+    const entry = this.#entries.get(chat.threadId);
     if (entry === undefined) {
       throw new AppFailure({
         code: "not_found",
-        message: `No process is registered for thread ${options.threadId}`,
+        message: `No process is registered for thread ${chat.threadId}`,
         retryable: false,
       });
     }
@@ -290,7 +291,7 @@ export class OmpProcessRegistry {
     // omp's pause gate lives in its process.
     this.#endTurn(entry);
     this.#endPause(entry);
-    const process = this.#createProcess(options);
+    const process = this.#createProcess(chat);
     entry.process = process;
     entry.unsubscribe = this.#forgetWhenStopped(entry);
     await dead.stop().catch((error: unknown) => {

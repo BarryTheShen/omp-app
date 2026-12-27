@@ -91,7 +91,8 @@ describe("rename and the reopen after a refused delete on the chat session port"
       async () => {
         let held = false;
         const setup = await ports.start(command, {
-          externalOmp: async () => (held ? "running" : "none"),
+          // The open's quick look finds nobody: what is refused here is the rename's own, thorough one.
+          heldElsewhere: async (_chat, how) => (held && how?.thorough === true ? "yes" : "no"),
         });
         const threadId = await writtenChat(setup);
         await closed(setup, threadId);
@@ -123,7 +124,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
       async () => {
         let held = false;
         const setup = await ports.start(command, {
-          leaseProbe: async () => (held ? "active" : "inactive"),
+          heldElsewhere: async (_chat, how) => (held && how?.thorough !== true ? "yes" : "no"),
         });
         const threadId = await writtenChat(setup);
         await closed(setup, threadId);
@@ -183,9 +184,10 @@ describe("rename and the reopen after a refused delete on the chat session port"
         const leaseReads: ThreadId[] = [];
         const setup = await ports.start(command, {
           stopLimitAtOnce: true,
-          externalOmp: async (threadId) => {
-            leaseReads.push(threadId);
-            return held ? "running" : "none";
+          heldElsewhere: async ({ id }, how) => {
+            if (how?.thorough !== true) return "no";
+            leaseReads.push(id);
+            return held ? "yes" : "no";
           },
         });
         const threadId = await writtenChat(setup);
