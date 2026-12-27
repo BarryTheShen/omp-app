@@ -45,29 +45,8 @@ ColumnLayout {
     signal setupWanted(string text)
     spacing: 0
 
-    /** How inline text is drawn (`mdblocks.mjs` `codeChip`): the theme's link ink, code's chip and words, the faces. */
-    readonly property var inlineStyle: ({
-        link: String(Theme.accentInk), codeFill: String(Theme.card), codeInk: String(Theme.synString), mono: Theme.mono,
-        codeSize: Math.round(fontSize * 0.86 * 10) / 10, equation: md.session === null ? null : md.typeset,
-        diagram: md.session === null ? null : md.drawDiagram, svgImage: md.session === null ? null : md.drawSvg,
-        picture: md.session === null || md.folder === "" ? null : md.ownPicture, streaming: false,
-        chartColors: { series: [hex(Theme.accentInk), hex(Theme.ok), hex(Theme.warn), hex(Theme.live)], text: hex(Theme.t1),
-                       muted: hex(Theme.t3), grid: hex(Theme.t4), font: Theme.sans }
-    })
-    /** The same for the text's last part, which a reply is still writing. */
-    readonly property var endStyle: streaming ? Object.assign({}, inlineStyle, { streaming: true }) : inlineStyle
-    /** A colour as `#rrggbb`: Qt's SVG reads no `#aarrggbb` and no `rgba(…)`. */
-    function hex(color) {
-        const text = String(color)
-        return text.length === 9 ? "#" + text.slice(3) : text
-    }
-    /** A reply's Mermaid diagram drawn by the session in the theme's colours (`diagram`), `{drawing}` until it is, or null. */
-    function drawDiagram(source) {
-        const said = md.session.diagram(source, JSON.stringify({
-            dark: Theme.dark, background: hex(Theme.card), surface: hex(Theme.raise), text: hex(Theme.t1),
-            muted: hex(Theme.t3), border: hex(Theme.t4), font: Theme.sans }))
-        return said === "" ? null : JSON.parse(said)
-    }
+    /** What its words are drawn in now (`MdPart.face`): what is asked for above, but while another style is on its way. */
+    readonly property alias face: beginning.face
     /** The path of a picture in the chat's folder, which the text shows (`TextPicture.qml`); null for one outside it. */
     function ownPicture(href) {
         const file = Links.resolveFileLink(href, md.folder, md.from)
@@ -76,18 +55,6 @@ ColumnLayout {
     /** An SVG (a reply's own, a table's chart) as an image by the session (`svgImage`), or null. */
     function drawSvg(svg) {
         const said = md.session.svgImage(svg)
-        return said === "" ? null : JSON.parse(said)
-    }
-    /** The text's face, whose x-height sets an equation inside a line on the text's baseline (`omp_core::math`). */
-    FontMetrics {
-        id: textMetrics
-        font.family: md.fontFamily
-        font.pixelSize: md.fontSize
-    }
-    /** An equation typeset in the text's colour at `scale` of its size (a heading's, a table's) by the session, or null. */
-    function typeset(tex, display, scale) {
-        const by = scale === undefined ? 1 : scale
-        const said = md.session.equation(tex, display, hex(md.color), md.fontSize * by, textMetrics.xHeight * by)
         return said === "" ? null : JSON.parse(said)
     }
     /** Only this much of a text is formatted; what follows in a longer one (a pasted log) stands plain under it. */
@@ -184,13 +151,13 @@ ColumnLayout {
         md.anchorAt(found[index], 0)
     }
 
-    MdBlocks {
+    MdPart {
         id: beginning
         Layout.fillWidth: true
-        readonly property string words: md.parts.parts[0]
-        readonly property bool alone: md.parts.starts.length === 1
-        blocks: Md.blocks(words, md.knownIds, alone ? md.endStyle : md.inlineStyle, { first: true, last: alone, defined: md.defined })
-        of: ({ owner: md })
+        of: ({ owner: md, part: beginning })
+        words: md.parts.parts[0]
+        first: true
+        last: md.parts.starts.length === 1
     }
     // The rest of a long text.
     Loader {
@@ -210,16 +177,16 @@ ColumnLayout {
                     const under = itemAt(index + 1)
                     if (under !== null) under.above = item
                 }
-                delegate: MdBlocks {
+                delegate: MdPart {
+                    id: piece
                     readonly property bool goesInParts: true // its end, by `TakeDown` (cpp/pace.cpp)
                     required property int index
-                    property MdBlocks above: null
-                    readonly property string words: md.parts.parts[index + 1] ?? ""
-                    readonly property bool last: index + 2 === md.parts.starts.length
+                    property MdPart above: null
                     Layout.fillWidth: true
                     Layout.topMargin: above === null ? 0 : Md.between(above.blocks, blocks)
-                    blocks: Md.blocks(words, md.knownIds, last ? md.endStyle : md.inlineStyle, { first: false, last: last, defined: md.defined })
-                    of: ({ owner: md })
+                    of: ({ owner: md, part: piece })
+                    words: md.parts.parts[index + 1] ?? ""
+                    last: index + 2 === md.parts.starts.length
                 }
             }
             Repeater {
@@ -227,17 +194,14 @@ ColumnLayout {
                 delegate: TextEdit {
                     required property int index
                     Layout.fillWidth: true
-                    text: '<p style="margin:0; line-height:' + md.fontSize * md.leading + 'px;">' + Md.plainHtml(md.plain[index] ?? "") + "</p>"
+                    text: '<p style="margin:0; line-height:' + md.face.size * md.face.leading + 'px;">' + Md.plainHtml(md.plain[index] ?? "") + "</p>"
                     textFormat: TextEdit.RichText
                     wrapMode: TextEdit.Wrap
                     readOnly: true
                     selectByMouse: true
                     selectionColor: Theme.accentFill
                     color: md.color
-                    font.family: md.fontFamily
-                    font.pixelSize: md.fontSize
-                    font.italic: md.italic
-                    font.weight: md.weight
+                    font: Qt.font({ family: md.face.family, pixelSize: Math.round(md.face.size), italic: md.face.italic, weight: md.face.weight })
                 }
             }
         }

@@ -68,27 +68,64 @@ QtObject {
     /** A look was shown before, or read: what comes from now on is a change. The very first comes at once. */
     property bool lookShown: Object.keys(keptLook).length > 0
     readonly property bool restyles: styleWanted !== styleId
-    readonly property list<string> steps: ["sansOf", "monoOf", "sizesOf", "remOf", "proseOf", "leadingOf", "columnOf", "styleId"]
+    readonly property list<string> steps: ["sansOf", "monoOf", "sizesOf", "smallOf", "remOf", "proseOf", "leadingOf", "columnOf", "styleId"]
     property string sansOf: keptStyle
     property string monoOf: keptStyle
     property string sizesOf: keptStyle
+    property string smallOf: keptStyle
     property string remOf: keptStyle
     property string proseOf: keptStyle
     property string leadingOf: keptStyle
     property string columnOf: keptStyle
     onStyleWantedChanged: {
-        if (lookShown) return step.restart()
+        if (lookShown) return takeTurns()
         for (const name of steps) root[name] = styleWanted
     }
+    onThemeIdChanged: if (lookShown) takeTurns()
     readonly property Timer step: Timer {
         interval: 16
         onTriggered: {
             // Until all of them are: another may be chosen halfway, the one before it too.
             const next = root.steps.find((name) => root[name] !== root.styleWanted)
-            if (next === undefined) return
-            root[next] = root.styleWanted
-            start()
+            if (next !== undefined) root[next] = root.styleWanted
+            else root.nextParts()
+            if (next !== undefined || root.turning) start()
         }
+    }
+
+    /**
+     * The parts of the texts there are (`MdPart`), by a number each: the words of a chat take longest to lay out. They take
+     * another style once the steps above are done, and another theme's colours, one after another, those in sight first.
+     */
+    readonly property var parts: new Map()
+    readonly property var turns: ({ joined: 0, left: [] })
+    /** Some of them still wait for their turn. */
+    property bool turning: false
+    function joins(part) {
+        turns.joined += 1
+        parts.set(turns.joined, part)
+        return turns.joined
+    }
+    function leaves(number) { parts.delete(number) }
+    function takeTurns() {
+        for (const part of parts.values()) part.waits = true
+        turns.left = []
+        turning = true
+        step.restart()
+    }
+    /** Lets the next ones take theirs: as many as a frame has room for, and one at least. */
+    function nextParts() {
+        const end = Date.now() + 8
+        if (turns.left.length === 0) {
+            const away = [...parts].map(([number, part]) => [number, part.waits ? part.away() : -1])
+            turns.left = away.filter((each) => each[1] >= 0).sort((a, b) => a[1] - b[1]).map((each) => each[0])
+        }
+        while (turns.left.length > 0) {
+            const part = parts.get(turns.left.shift())
+            if (part !== undefined) part.waits = false
+            if (Date.now() >= end) break
+        }
+        turning = turns.left.length > 0
     }
     readonly property var styles: ({
         tern: { text: 14, chip: 6, ctl: 8, card: 12, panel: 16, column: 720, prose: "sans-serif", proseSize: 14, proseLeading: 1.55,
@@ -141,6 +178,8 @@ QtObject {
     // The UI's text is rem-sized as the web's (`index.css`: Tern's UI text, `text-sm`, is 13 px, `text-xs` 12), the same
     // in every style but Roomy, whose root is 17 px instead of 16.
     readonly property real text: styles[sizesOf].text
+    /** The same for what is 12 px and smaller in Tern, about half of all words: another style comes to them by themselves. */
+    readonly property real textOfSmall: styles[smallOf].text
     readonly property int column: styles[columnOf].column
     readonly property real proseSize: styles[proseOf].proseSize
     readonly property real proseLeading: styles[leadingOf].proseLeading
@@ -170,7 +209,7 @@ QtObject {
     readonly property int title: px(15)
     /** A text size this app draws at in Tern, in the style's text size (CSS's `calc(var(--host-text-size) * n / 14)`). */
     function px(n) {
-        return Math.round(n * text / 14)
+        return Math.round(n * (n > 12 ? text : textOfSmall) / 14)
     }
     /**
      * A corner this app rounds by `r` in Tern, in the style: by the size it is, a chip's (up to 6), a control's (up to

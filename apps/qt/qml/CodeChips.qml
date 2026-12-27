@@ -17,20 +17,26 @@ Item {
         const next = [], all = codes.length === 0 ? "" : words.getText(0, words.length)
         let from = 0
         for (const code of codes) {
-            const start = all.indexOf(code, from)
+            let start = all.indexOf(code, from)
             if (start === -1) continue
             from = start + code.length
-            let first = words.positionToRectangle(start), last = first, wide = 0
-            for (let at = start + 1; at <= from; at++) {
-                const here = words.positionToRectangle(at)
-                // One that goes on in the next line is a chip in each.
-                if (here.y !== last.y) {
-                    next.push({ x: first.x, right: last.x + wide, y: first.y, height: first.height })
-                    first = here
-                } else wide = here.x - last.x
-                last = here
+            // One that goes on in the next line is a chip in each. Its last letter on a line is looked for by halves: asked
+            // for each letter, a long reply's code took as long as its words.
+            while (start < from) {
+                const first = words.positionToRectangle(start)
+                let last = start, beyond = from
+                while (beyond - last > 1) {
+                    const at = last === start && beyond === from ? from - 1 : (last + beyond) >> 1
+                    if (words.positionToRectangle(at).y === first.y) last = at
+                    else beyond = at
+                }
+                // Up to where the next letter stands; where that is in the next line, as wide as the letter before it.
+                const after = words.positionToRectangle(last + 1)
+                const end = words.positionToRectangle(last)
+                const right = after.y === first.y ? after.x : end.x + (last > start ? end.x - words.positionToRectangle(last - 1).x : 0)
+                if (right > first.x) next.push({ x: first.x, right: right, y: first.y, height: first.height })
+                start = last + 1
             }
-            if (last.x > first.x) next.push({ x: first.x, right: last.x, y: first.y, height: first.height })
         }
         if (next.length > 0 || found.length > 0) found = next
     }

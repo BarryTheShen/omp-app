@@ -14,9 +14,9 @@ Item {
     /** The blocks (`Md.blocks`). */
     property var blocks: []
     /**
-     * `{ owner }`: the MarkdownText these belong to (or a quote's stand-in for it), its faces, colours and link handling. In a
-     * plain value, as Qt tells all who read a property when the object in it is gone: a list in a list, let go but still
-     * there, then read them from nothing.
+     * `{ owner, part, quoted }`: the MarkdownText these belong to (its colour and link handling), the part of it they stand in
+     * (`MdPart`: the face they are drawn in), and whether they stand in a quote. In a plain value, as Qt tells all who read
+     * a property when the object in it is gone: a list in a list, let go but still there, then read them from nothing.
      */
     property var of: ({ owner: null })
     /** The widest block's own width: what holds a short text (a question's card) is as wide as that. */
@@ -55,24 +55,29 @@ Item {
         }
     }
 
+    /** Words `size` px large in a text's `face`. In one value: each part of a font that comes by itself lays them out anew. */
+    function fontOf(face, size, weight) {
+        return Qt.font({ family: face.family, pixelSize: Math.round(size), letterSpacing: Theme.tight(size), italic: face.italic, weight: weight })
+    }
+
     /** A run of rich text: selectable, its links followed by the MarkdownText. */
     component Rich: TextEdit {
         id: rich
         property string html: ""
-        property real size: list.of.owner.fontSize
-        property real leading: list.of.owner.leading
+        /** A heading's level: semibold, 1.3 apart, in collab-web's size to its 14 (`Md.headingPx`); 0 for words. */
+        property int level: 0
+        readonly property var face: list.of.part.face
         readOnly: true
         selectByMouse: true
         wrapMode: Text.Wrap
         textFormat: TextEdit.RichText
-        // CSS's line-height in pixels (Qt's own percentage is of the face's line, not of its size).
-        text: '<p style="margin:0; line-height:' + size * leading + 'px;">' + html + "</p>"
-        color: list.of.owner.color
-        font.family: list.of.owner.fontFamily
-        font.pixelSize: Math.round(size)
-        font.letterSpacing: Theme.tight(size)
-        font.italic: list.of.owner.italic
-        font.weight: list.of.owner.weight
+        // CSS's line-height in pixels (Qt's own percentage is of the face's line, not of its size). Given to it only when it
+        // is another: a `TextEdit` writes all its words out as HTML to see whether they are the same.
+        readonly property string written: '<p style="margin:0; line-height:'
+            + (level > 0 ? Md.headingSize(face, level) * 1.3 : face.size * face.leading) + 'px;">' + html + "</p>"
+        text: written
+        color: list.of.quoted === true ? Theme.t2 : list.of.owner.color
+        font: level > 0 ? list.fontOf(face, Md.headingSize(face, level), Font.DemiBold) : list.fontOf(face, face.size, face.weight)
         selectionColor: Theme.accentFill
         onLinkActivated: (link) => list.activate(link, rich, richHover.point.position)
         CodeChips { words: rich; html: rich.html }
@@ -163,10 +168,7 @@ Item {
             objectName: "heading"
             property string slug: head.slug || ""
             html: head.html
-            // collab-web's sizes to its 14 (`Md.headingPx`), semibold, 1.3 apart.
-            size: Math.round(list.of.owner.headingSize * Md.headingPx(head.level) / 14)
-            leading: 1.3
-            font.weight: Font.DemiBold
+            level: head.level
         }
     }
 
@@ -190,17 +192,18 @@ Item {
                     Item {
                         id: marker
                         width: entry.modelData.task ? 24 : 22
-                        height: list.of.owner.fontSize * list.of.owner.leading
+                        readonly property var face: list.of.part.face
+                        height: face.size * face.leading
                         // The browser's disc: a third of the face's height, its edge as far from the words.
                         Rectangle {
                             visible: !entry.modelData.task && !items.listing.ordered
                             anchors.right: parent.right
-                            anchors.rightMargin: Math.round(list.of.owner.fontSize * 0.85)
+                            anchors.rightMargin: Math.round(marker.face.size * 0.85)
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.floor((Math.floor(list.of.owner.fontSize * 2 / 3) + 1) / 2)
+                            width: Math.floor((Math.floor(marker.face.size * 2 / 3) + 1) / 2)
                             height: width
                             radius: width / 2
-                            color: list.of.owner.color
+                            color: list.of.quoted === true ? Theme.t2 : list.of.owner.color
                         }
                         Label {
                             visible: !entry.modelData.task && items.listing.ordered
@@ -208,9 +211,8 @@ Item {
                             anchors.rightMargin: 5
                             anchors.verticalCenter: parent.verticalCenter
                             text: Md.marker(items.listing.ordered, items.listing.start, entry.index)
-                            color: list.of.owner.color
-                            font.family: list.of.owner.fontFamily
-                            font.pixelSize: list.of.owner.fontSize
+                            color: list.of.quoted === true ? Theme.t2 : list.of.owner.color
+                            font: Qt.font({ family: marker.face.family, pixelSize: Math.round(marker.face.size) })
                         }
                         Rectangle {
                             visible: entry.modelData.task
@@ -252,6 +254,7 @@ Item {
         FigureBlock {
             block: parent ? parent.modelData : ({})
             owner: list.of.owner
+            part: list.of.part
         }
     }
 
@@ -272,7 +275,7 @@ Item {
             code: parent ? parent.modelData.code : ""
             language: parent ? parent.modelData.language : ""
             session: list.of.owner.session
-            fontSize: list.of.owner.fontSize
+            face: list.of.part.face
         }
     }
 
@@ -301,23 +304,10 @@ Item {
                 Layout.bottomMargin: 2 + (quoted.held.under ?? 0)
                 source: "MdBlocks.qml"
                 onLoaded: {
-                    item.of = { owner: quoteMd }
+                    // Its words in the muted text, the rest as the reply's.
+                    item.of = { owner: list.of.owner, part: list.of.part, quoted: true }
                     item.blocks = Qt.binding(() => quoted.held.blocks)
                 }
-            }
-            // The quote's words in the muted text, the rest as the reply's.
-            QtObject {
-                id: quoteMd
-                readonly property color color: Theme.t2
-                readonly property string fontFamily: list.of.owner.fontFamily
-                readonly property real fontSize: list.of.owner.fontSize
-                readonly property real headingSize: list.of.owner.headingSize
-                readonly property real leading: list.of.owner.leading
-                readonly property bool italic: list.of.owner.italic
-                readonly property int weight: list.of.owner.weight
-                readonly property var session: list.of.owner.session
-                readonly property bool ownWidth: list.of.owner.ownWidth === true
-                function follow(link) { list.of.owner.follow(link) }
             }
         }
     }
@@ -370,7 +360,8 @@ Item {
                 if (JSON.stringify(next) !== JSON.stringify(widths)) widths = next
             }
             onWidthChanged: if (whole) measure()
-            FontMetrics { id: cellFont; font.family: list.of.owner.fontFamily; font.pixelSize: Math.round(Md.TABLE_PX * Theme.rem); font.letterSpacing: Theme.tight(Md.TABLE_PX * Theme.rem) }
+            readonly property var face: list.of.part.face
+            FontMetrics { id: cellFont; font: list.fontOf(tableView.face, tableView.face.table, Font.Normal) }
             GridLayout {
                 id: cells
                 columns: tableView.grid.head.length
@@ -399,7 +390,7 @@ Item {
                         implicitWidth: tableView.widths[column] ?? Math.min(wanted, 360)
                         // 1.55 of its size a line, 3 px above and under, and its lines.
                         // (A layout rounds each row up: the parts of a pixel are given to every so many rows instead.)
-                        readonly property real tall: cellText.lineCount * Md.TABLE_PX * Theme.rem * 1.55 + 8
+                        readonly property real tall: cellText.lineCount * tableView.face.table * 1.55 + 8
                         implicitHeight: Math.floor(tall) + Math.round((row + 1) * (tall % 1)) - Math.round(row * (tall % 1))
                         color: header ? Theme.card : "transparent"
                         border.width: 1
@@ -417,12 +408,10 @@ Item {
                                 : tableView.grid.align[parent.column] === "center" ? Text.AlignHCenter : Text.AlignLeft
                             readonly property string html: (parent.header ? tableView.grid.head[parent.column]
                                 : (tableView.grid.rows[parent.row - 1] ?? [])[parent.column]) ?? ""
-                            text: '<p style="margin:0; line-height:' + Md.TABLE_PX * Theme.rem * 1.55 + 'px;">' + html + "</p>"
+                            readonly property string written: '<p style="margin:0; line-height:' + tableView.face.table * 1.55 + 'px;">' + html + "</p>"
+                            text: written
                             color: Theme.t1
-                            font.family: list.of.owner.fontFamily
-                            font.pixelSize: Math.round(Md.TABLE_PX * Theme.rem)
-                            font.letterSpacing: Theme.tight(Md.TABLE_PX * Theme.rem)
-                            font.weight: parent.header ? 550 : Font.Normal
+                            font: list.fontOf(tableView.face, tableView.face.table, parent.header ? 550 : Font.Normal)
                             selectionColor: Theme.accentFill
                             onLinkActivated: (link) => list.activate(link, cellText, cellHover.point.position)
                             CodeChips { words: cellText; html: cellText.html }
@@ -487,8 +476,7 @@ Item {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Md.KATEX_ERROR
-                font.family: list.of.owner.fontFamily
-                font.pixelSize: list.of.owner.fontSize
+                font: Qt.font({ family: list.of.part.face.family, pixelSize: Math.round(list.of.part.face.size) })
             }
         }
     }

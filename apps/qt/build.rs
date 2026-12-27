@@ -210,6 +210,7 @@ fn main() {
         QmlFile::from("qml/FileViewer.qml"),
         QmlFile::from("qml/MarkdownText.qml"),
         QmlFile::from("qml/MdBlocks.qml"),
+        QmlFile::from("qml/MdPart.qml"),
         QmlFile::from("qml/FigureBlock.qml"),
         QmlFile::from("qml/WidgetView.qml"),
         QmlFile::from("qml/widget.mjs"),

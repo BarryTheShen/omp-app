@@ -15,8 +15,9 @@ ColumnLayout {
     id: figure
     /** The block (`mdblocks.mjs`). */
     property var block: ({})
-    /** The MarkdownText it belongs to: its session, colours and size. */
+    /** The MarkdownText it belongs to, and the part of it (`MdPart`), which draws diagrams in the text's colours. */
     property var owner: null
+    property var part: null
     property bool sourceShown: false
     /** A small page in a notebook: its text, as nothing of a notebook runs. */
     readonly property bool asText: block.kind === "widget" && owner !== null && owner.programs === false
@@ -26,7 +27,7 @@ ColumnLayout {
     readonly property var drawn: drawing ? (late !== null && late.url !== undefined ? late : null) : block.drawn !== undefined ? block.drawn : null
     function askLate() {
         if (!drawing) return
-        const now = owner.drawDiagram(block.source)
+        const now = part.drawDiagram(block.source)
         late = now !== null && now.drawing ? null : now ?? {}
     }
     onBlockChanged: askLate()

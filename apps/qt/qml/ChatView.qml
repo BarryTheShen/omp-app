@@ -1061,6 +1061,8 @@ Rectangle {
                 id: rewrapSettle
                 interval: 400
                 onTriggered: {
+                    // The texts are still coming to another style, those out of sight last.
+                    if (Theme.turning) return restart()
                     view.putRewrapped()
                     transcript.rewrapping = false
                     transcript.readAt = view.onScreen()
@@ -1931,10 +1933,8 @@ Rectangle {
                         // A long text is as wide as a bubble gets: its first lines say so.
                         text: r.sent.text.length > 4000 ? r.sent.text.slice(0, 4000) : r.sent.text
                         textFormat: Text.MarkdownText
-                        font.family: words.fontFamily
-                        font.pixelSize: words.fontSize
-                        font.italic: words.italic
-                        font.weight: words.weight
+                        // In the face its words are in now, which come to another style in their turn.
+                        font: Qt.font({ family: words.face.family, pixelSize: Math.round(words.face.size), italic: words.face.italic, weight: words.face.weight })
                     }
                     ColumnLayout {
                         id: bubbleColumn

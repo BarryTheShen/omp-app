@@ -12,8 +12,8 @@ Rectangle {
     property string code: ""
     property string language: ""
     property var session: null
-    /** The size of the words round it: a line of code stands as high as one of theirs. */
-    property real fontSize: Theme.px(14)
+    /** The face of the text it stands in (`MdPart`), by itself the app's: a line of code stands as high as one of its words. */
+    property var face: ({ size: Theme.px(14), mono: Theme.mono, code: Theme.px(12) })
     implicitHeight: codeText.implicitHeight + 26
     radius: Theme.radius(8)
     color: Theme.codeBg
@@ -49,10 +49,11 @@ Rectangle {
             selectByMouse: true
             wrapMode: TextEdit.NoWrap
             textFormat: TextEdit.RichText
-            text: Seg.codeHtml(block.runs, block.code, block.colours).replace("white-space:pre-wrap", "white-space:pre;line-height:" + block.fontSize * 1.55 + "px")
+            // Given to it only when it is another, as a text's words are (`MdBlocks`' `written`).
+            readonly property string written: Seg.codeHtml(block.runs, block.code, block.colours).replace("white-space:pre-wrap", "white-space:pre;line-height:" + block.face.size * 1.55 + "px")
+            text: written
             color: Theme.t1
-            font.family: Theme.mono
-            font.pixelSize: Theme.px(12)
+            font: Qt.font({ family: block.face.mono, pixelSize: Math.round(block.face.code) })
             selectionColor: Theme.accentFill
         }
     }

@@ -518,6 +518,11 @@ export function headingPx(level) {
     return level === 1 ? 17 : level === 2 ? 15 : level === 3 ? 14 : 13;
 }
 
+/** The same in a text's face (`MdPart.qml`), whose own 14 is `face.heading`. */
+export function headingSize(face, level) {
+    return Math.round(face.heading * headingPx(level) / 14);
+}
+
 /**
  * `style` for words drawn at `scale` of the text's size (a heading's, a table's): code chips and equations scale with
  * them, as the web's `em` sizes do.

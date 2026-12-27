@@ -61,7 +61,6 @@ QTimer *restOf(QQmlEngine *engine)
     static QTimer *const rest = [engine] {
         auto *timer = new QTimer(engine);
         timer->setSingleShot(true);
-        timer->setInterval(600);
         QObject::connect(timer, &QTimer::timeout, engine, [engine, timer] {
             if (sinceInput() < timer->interval())
                 timer->start();
@@ -85,7 +84,7 @@ void build_for(QObject *item, std::int32_t ms)
     QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
     if (engine) {
         make_room(engine);
-        restOf(engine)->start();
+        restOf(engine)->start(crowded(engine) ? 300 : 600);
     }
     if (QQmlIncubationController *controller = engine ? engine->incubationController() : nullptr)
         controller->incubateFor(ms);
@@ -373,7 +372,7 @@ public:
                 more.stop();
         });
         gone.setSingleShot(true);
-        connect(&gone, &QTimer::timeout, this, [this] { restOf(static_cast<QQmlEngine *>(this->parent()))->start(); });
+        connect(&gone, &QTimer::timeout, this, [this] { restOf(static_cast<QQmlEngine *>(this->parent()))->start(600); });
         qApp->installEventFilter(this);
     }
 
