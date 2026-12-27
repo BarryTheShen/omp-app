@@ -2,26 +2,23 @@ import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { agentRuns } from "../../agents/agentOrder";
 import { agentsSaid } from "../../agents/agentsSaid";
+import { doingNow, helperName, STATE_WORDS } from "../../agents/helpers";
 import type { ChatController } from "../../chat/controller";
 import { openInChat } from "../panel-state";
 
-/** Each of omp's subagent states: the word the list shows, and the colour of its dot. */
-const STATUS = {
-  pending: { said: "pending", dot: "bg-accent-ink" },
-  running: { said: "running", dot: "bg-accent-ink" },
-  completed: { said: "completed", dot: "bg-ok" },
-  failed: { said: "failed", dot: "bg-bad" },
-  aborted: { said: "aborted", dot: "bg-warn" },
-} as const satisfies Record<SubagentSnapshot["status"], unknown>;
-
-/** What the agent does now, as omp reports it: its current tool's intent, else its last intent. */
-const doingNow = (agent: SubagentSnapshot): string | undefined =>
-  agent.progress?.currentToolIntent ?? agent.progress?.lastIntent;
+/** The colour of the dot of each of omp's subagent states. */
+const DOT = {
+  pending: "bg-accent-ink",
+  running: "bg-accent-ink",
+  completed: "bg-ok",
+  failed: "bg-bad",
+  aborted: "bg-warn",
+} as const satisfies Record<SubagentSnapshot["status"], string>;
 
 /**
  * The focused chat's subagents, compact, those that run on top (`agentsInOrder`): each one's name, kind and state, and
- * what it does now. A click opens
- * it in the chat's place, with its live transcript; on a phone the details step aside for it (#18).
+ * what it does now, in the words of the chat list. A click opens it in the chat's place, with its live transcript; on a
+ * phone the details step aside for it (#18).
  */
 export function AgentsPanel({ chat }: { readonly chat: ChatController | null }): ReactNode {
   if (chat === null) {
@@ -55,25 +52,28 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
       </p>
       <ul className="flex flex-col gap-0.5">
         {agents.map((agent) => {
-          const status = STATUS[agent.status];
+          const said = STATE_WORDS[agent.status];
           const now = agentRuns(agent) ? doingNow(agent) : undefined;
-          const name = agent.description ?? agent.id;
+          const name = helperName(agent.id, agents);
           return (
             <li key={agent.id}>
               <button
                 type="button"
                 onClick={() => openInChat(() => chat.openHelper(agent.id))}
-                aria-label={`${name}: ${agent.agent}, ${status.said}${now === undefined ? "" : `, ${now}`}`}
+                aria-label={`${name}: ${agent.agent}, ${said}${now === undefined ? "" : `, ${now}`}`}
                 className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${status.dot}`} />
+                  <span
+                    aria-hidden
+                    className={`size-1.5 shrink-0 rounded-full ${DOT[agent.status]}`}
+                  />
                   <span className="min-w-0 truncate text-[0.8125rem] text-t1">{name}</span>
                 </span>
                 <span className="flex min-w-0 items-center gap-1.5 pl-3.5 text-xs text-t3">
                   <span className="shrink-0">{agent.agent}</span>
                   <span aria-hidden>·</span>
-                  <span className="shrink-0">{status.said}</span>
+                  <span className="shrink-0">{said}</span>
                   {now !== undefined && (
                     <>
                       <span aria-hidden>·</span>

@@ -287,12 +287,12 @@ realTest.describe("new UI side panel", () => {
       await boxes(page).first().fill("spawn_long_subagent");
       await boxes(page).first().press("Enter");
       const row = agents.getByRole("button", { name: /^LongProbe: / });
-      await expect(row).toHaveAccessibleName(/^LongProbe: \S+, running/, { timeout: 60_000 });
+      await expect(row).toHaveAccessibleName(/^LongProbe: \S+, Working/, { timeout: 60_000 });
       await row.click();
       const agent = page.getByRole("region", { name: "LongProbe", exact: true });
       await expect(agent).toBeVisible();
       await agent.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(row).toHaveAccessibleName(/^LongProbe: \S+, aborted/, { timeout: 30_000 });
+      await expect(row).toHaveAccessibleName(/^LongProbe: \S+, Stopped/, { timeout: 30_000 });
 
       expect(realApp.problems).toEqual([]);
     },
