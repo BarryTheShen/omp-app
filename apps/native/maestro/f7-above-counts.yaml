@@ -16,6 +16,7 @@ appId: app.ompapp.native
     visible: "Paused, until .*"
     timeout: 30000
 - assertVisible: "Todos: 0 of 24 done, now: Read the log of the night"
-- assertVisible: "1 subagent"
+# It may still be at work.
+- assertVisible: "1 subagent( running)?"
 - waitForAnimationToEnd
 - takeScreenshot: ${NAME}
