@@ -329,6 +329,25 @@ realTest.describe("new UI: previews in the Files panel", () => {
     },
   );
 
+  realTest("JSON folds by the arrow beside its line, and opens again", async ({ realApp }) => {
+    await writeFile(
+      join(realApp.folder, "data.json"),
+      '{\n  "first": {\n    "inner": "inner words"\n  },\n  "second": 2\n}\n',
+    );
+    const page = await realApp.open({ path: "/" });
+    await openFiles(page);
+    await row(page, "data.json").click();
+    const text = viewer(page, "data.json").locator(".cm-content");
+    await expect(text).toContainText("inner words");
+    // The first arrow is the whole file's.
+    await viewer(page, "data.json").locator("[title='Fold line']:visible").nth(1).click();
+    await expect(text).not.toContainText("inner words");
+    await expect(text).toContainText('"second"');
+    await viewer(page, "data.json").locator("[title='Unfold line']:visible").click();
+    await expect(text).toContainText("inner words");
+    expect(realApp.problems).toEqual([]);
+  });
+
   realTest.describe("where LibreOffice is not installed", () => {
     realTest.use({ serverEnv: { OMP_APP_OFFICE: join(STAND_INS, "nowhere/soffice") } });
 
