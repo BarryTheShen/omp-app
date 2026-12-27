@@ -41,8 +41,9 @@ appId: app.ompapp.native
     visible: "Back to spawn_two_steerable for the crew"
     timeout: 60000
 - tapOn: "Back to spawn_two_steerable for the crew"
+# (The two may have finished by now.)
 - extendedWaitUntil:
-    visible: "2 subagents running"
+    visible: "2 subagents.*"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: f22-job-helpers-chat
