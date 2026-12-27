@@ -1,24 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { AppFailure, FolderPath, ThreadId } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { programOf } from "../omp-host/chat-command";
-import type { ProcessTimer } from "./omp-process";
 import {
-  homeFolderArguments,
+  chatEnvironment,
   type OmpProcess,
   type OmpProcessEvent,
+  type ProcessTimer,
+  type SpawnOmpProcessOptions,
   spawnOmpProcess,
 } from "./omp-process";
 
@@ -67,11 +59,15 @@ function track(process: OmpProcess): OmpProcess {
   return process;
 }
 
-/** An `OMP_APP_DATA_DIR` where the tests run would move the app's data out of the temp home: omp's env drops it. */
-function isolatedEnv(
-  extra: Readonly<Record<string, string | undefined>> = {},
-): Record<string, string | undefined> {
-  return { OMP_APP_DATA_DIR: undefined, ...extra };
+/** A process that runs the fake omp, with `env` beside the environment of the tests. */
+function fakeOmp({
+  env = {},
+  ...options
+}: Omit<SpawnOmpProcessOptions, "threadId" | "program"> & {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}): OmpProcess {
+  const program = { command: programOf(FAKE_OMP), args: [], env, file: null };
+  return spawnOmpProcess({ ...options, threadId, program: async () => program });
 }
 
 interface WaitOptions {
@@ -185,13 +181,7 @@ describe("OmpProcess spawn and stdio", () => {
   test("spawns argv-only in the thread's folder, delivers its first lines, and assigns a processId", async () => {
     const folder = await temporaryFolder();
     const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv({ FAKE_OMP_PASSTHROUGH_CHECK: "isolated-value" }),
-      }),
+      fakeOmp({ folder, env: { FAKE_OMP_PASSTHROUGH_CHECK: "isolated-value" } }),
     );
 
     const ready = process.start();
@@ -207,157 +197,49 @@ describe("OmpProcess spawn and stdio", () => {
     const reported = (notice as { cwd?: unknown }).cwd;
     expect(await realpath(String(reported))).toBe(await realpath(folder));
   });
-  test("adds an app-owned usage-reset overlay after configured overlays", async () => {
-    const folder = await temporaryFolder();
-    const configured = join(folder, "existing.yml");
-    const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv({ PI_CONFIG_FILES: configured }),
-      }),
-    );
 
-    process.start();
-    const notice = await waitForFrame(process, (frame) => frame.type === "notice");
-    // The list's separator is the system's: `:`, or `;` on Windows, where `:` is in every `C:\…` path.
-    const configFiles = String(notice.configFiles).split(delimiter);
-    const policy = configFiles.at(-1);
-    expect(configFiles[0]).toBe(configured);
-    expect(policy).toMatch(/omp-app-usage-reset-policy\.yml$/);
-    expect(await readFile(policy as string, "utf8")).toBe(
-      "codexResets:\n  autoRedeem: no\nclaudeResets:\n  autoRedeem: no\n",
-    );
-    const expectedPolicy = join(folder, ".omp", "app", "omp-app-usage-reset-policy.yml");
-    expect(policy).toBe(expectedPolicy);
-  });
-  test("puts the policy in the folder OMP_APP_DATA_DIR names", async () => {
-    const folder = await temporaryFolder();
-    const appData = await temporaryFolder();
-    const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv({ OMP_APP_DATA_DIR: appData }),
-      }),
-    );
-
-    process.start();
-    const notice = await waitForFrame(process, (frame) => frame.type === "notice");
-    const policy = join(appData, "omp-app-usage-reset-policy.yml");
-    expect(String(notice.configFiles).split(delimiter).at(-1)).toBe(policy);
-    expect(await readFile(policy, "utf8")).toBe(
-      "codexResets:\n  autoRedeem: no\nclaudeResets:\n  autoRedeem: no\n",
-    );
-  });
-  test("does not rewrite an unchanged policy when a second process starts", async () => {
-    const folder = await temporaryFolder();
-    const policy = join(folder, ".omp", "app", "omp-app-usage-reset-policy.yml");
-    const startProcess = async (): Promise<void> => {
-      const process = track(
-        spawnOmpProcess({
-          threadId,
-          folder,
-          homeDir: folder,
-          chatCommand: programOf(FAKE_OMP),
-          env: isolatedEnv(),
-        }),
-      );
-      await process.start();
-      await waitForFrame(process, (frame) => frame.kind === "hello");
-      await process.stop();
-    };
-    await startProcess();
-    const before = await stat(policy);
-    await startProcess();
-    const after = await stat(policy);
-    expect(after.ino).toBe(before.ino);
-    expect(after.mtimeMs).toBe(before.mtimeMs);
+  test("a variable set to undefined is not the server's, and the server's own switches are nobody's", () => {
+    const env = chatEnvironment({
+      PATH: undefined,
+      ONE: "1",
+      OMP_APP_DETACHED_HOSTS: "1",
+      OMP_APP_NEW_CHATS_READY: "1",
+    });
+    const {
+      PATH: _path,
+      OMP_APP_DETACHED_HOSTS: _d,
+      OMP_APP_NEW_CHATS_READY: _n,
+      ...rest
+    } = Bun.env;
+    expect(env).toEqual({ ...(rest as Record<string, string>), ONE: "1" });
   });
 
-  test("replaces a stale policy on the next process start", async () => {
+  test("reports a typed startup failure when its harness cannot say what starts it", async () => {
     const folder = await temporaryFolder();
-    const policy = join(folder, ".omp", "app", "omp-app-usage-reset-policy.yml");
-    await mkdir(join(folder, ".omp", "app"), { recursive: true });
-    await writeFile(policy, "codexResets:\n  autoRedeem: yes\n");
-    const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv(),
-      }),
-    );
-    await process.start();
-    await waitForFrame(process, (frame) => frame.kind === "hello");
-    await process.stop();
-    expect(await readFile(policy, "utf8")).toBe(
-      "codexResets:\n  autoRedeem: no\nclaudeResets:\n  autoRedeem: no\n",
-    );
-  });
-  test("reports a typed startup failure when the app data path is a regular file", async () => {
-    const folder = await temporaryFolder();
-    const appData = join(folder, "app-data");
-    await writeFile(appData, "not a directory");
     const events: OmpProcessEvent[] = [];
     const process = track(
       spawnOmpProcess({
         threadId,
         folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv({ OMP_APP_DATA_DIR: appData }),
+        program: () => Promise.reject(new Error("no folder for the app's data")),
       }),
     );
     process.onEvent((event) => events.push(event));
 
     await expect(process.start()).rejects.toMatchObject({
-      appError: { code: "omp_exited", retryable: true },
+      appError: {
+        code: "omp_exited",
+        message: "Failed to start omp: no folder for the app's data",
+        retryable: true,
+      },
     });
     expect(process.status).toBe("error");
     expect(events.at(-1)).toMatchObject({ status: "error", error: { code: "omp_exited" } });
   });
 
-  test("starts omp although a folder in the app data cannot be read", async () => {
-    const folder = await temporaryFolder();
-    const appData = join(folder, "app-data");
-    const drafts = join(appData, "drafts");
-    await mkdir(drafts, { recursive: true });
-    await chmod(drafts, 0o000);
-    try {
-      const process = track(
-        spawnOmpProcess({
-          threadId,
-          folder,
-          homeDir: folder,
-          chatCommand: programOf(FAKE_OMP),
-          env: isolatedEnv({ OMP_APP_DATA_DIR: appData }),
-        }),
-      );
-      await process.start();
-      await waitForFrame(process, (frame) => frame.kind === "hello");
-      expect(process.status).toBe("running");
-    } finally {
-      await chmod(drafts, 0o755);
-    }
-  });
-
   test("round-trips a written command as the fake's echoed response", async () => {
     const folder = await temporaryFolder();
-    const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv(),
-      }),
-    );
+    const process = track(fakeOmp({ folder }));
     await process.start();
     await waitForFrame(process, (frame) => frame.kind === "hello");
 
@@ -374,15 +256,7 @@ describe("OmpProcess spawn and stdio", () => {
 
   test("rejects start() once stopped, and stop() is idempotent", async () => {
     const folder = await temporaryFolder();
-    const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv(),
-      }),
-    );
+    const process = track(fakeOmp({ folder }));
     await process.start();
     await waitForFrame(process, (frame) => frame.kind === "hello");
 
@@ -422,15 +296,7 @@ describe("OmpProcess shutdown", () => {
   test("stop() sends SIGTERM and resolves without secrets leaking into any event", async () => {
     const folder = await temporaryFolder();
     const events: OmpProcessEvent[] = [];
-    const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv(),
-      }),
-    );
+    const process = track(fakeOmp({ folder }));
     process.onEvent((event) => events.push(event));
     let closedWith: unknown;
     process.onClose((cause) => {
@@ -450,15 +316,7 @@ describe("OmpProcess shutdown", () => {
     const timer = new ManualTimer();
     const folder = await temporaryFolder();
     const process = track(
-      spawnOmpProcess({
-        threadId,
-        folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv({ FAKE_OMP_IGNORE_SIGTERM: "1" }),
-        terminationGraceMs: 25,
-        timer,
-      }),
+      fakeOmp({ folder, env: { FAKE_OMP_IGNORE_SIGTERM: "1" }, terminationGraceMs: 25, timer }),
     );
 
     await process.start();
@@ -478,12 +336,8 @@ describe("OmpProcess shutdown", () => {
     const timer = new ManualTimer();
     const folder = await temporaryFolder();
     const process = track(
-      spawnOmpProcess({
-        threadId,
+      fakeOmp({
         folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv(),
         terminationGraceMs: 25,
         timer,
         spawn: spawnWhoseFirstStopWaitFails(),
@@ -510,15 +364,9 @@ describe("OmpProcess crash handling", () => {
   test("a spontaneous exit becomes AppFailure omp_exited, bounded by the stderr tail", async () => {
     const folder = await temporaryFolder();
     const process = track(
-      spawnOmpProcess({
-        threadId,
+      fakeOmp({
         folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv({
-          FAKE_OMP_EXIT_CODE: "9",
-          FAKE_OMP_STDERR: "diagnostic: fixture crash",
-        }),
+        env: { FAKE_OMP_EXIT_CODE: "9", FAKE_OMP_STDERR: "diagnostic: fixture crash" },
       }),
     );
     let closeCause: unknown;
@@ -543,15 +391,12 @@ describe("OmpProcess crash handling", () => {
     // Assembled at runtime so no source line looks like a real key (the PR gate rejects those).
     const key = ["sk", "ant", "k".repeat(30)].join("-");
     const process = track(
-      spawnOmpProcess({
-        threadId,
+      fakeOmp({
         folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
-        env: isolatedEnv({
+        env: {
           FAKE_OMP_EXIT_CODE: "3",
           FAKE_OMP_STDERR: `error: provider rejected key ${key}`,
-        }),
+        },
       }),
     );
     await process.start();
@@ -565,13 +410,10 @@ describe("OmpProcess crash handling", () => {
     const head = "A".repeat(2000);
     const tail = "B".repeat(2000);
     const process = track(
-      spawnOmpProcess({
-        threadId,
+      fakeOmp({
         folder,
-        homeDir: folder,
-        chatCommand: programOf(FAKE_OMP),
         maxStderrBytes: 2500,
-        env: isolatedEnv({ FAKE_OMP_EXIT_CODE: "1", FAKE_OMP_STDERR: head + tail }),
+        env: { FAKE_OMP_EXIT_CODE: "1", FAKE_OMP_STDERR: head + tail },
       }),
     );
 
@@ -581,31 +423,5 @@ describe("OmpProcess crash handling", () => {
     expect(process.stderrTail.length).toBeLessThanOrEqual(2500);
     expect(process.stderrTail).toContain("B");
     expect(process.stderrTail.endsWith("B")).toBe(true);
-  });
-});
-
-describe("the arguments for the chat's folder (issue 1143)", () => {
-  test("only the home folder itself gets --allow-home; a subfolder or another folder does not", async () => {
-    const root = await temporaryFolder();
-    const home = join(root, "home");
-    const project = join(home, "project");
-    const other = join(root, "other");
-    await mkdir(project, { recursive: true });
-    await mkdir(other, { recursive: true });
-
-    expect(await homeFolderArguments(home, home)).toEqual(["--allow-home"]);
-    expect(await homeFolderArguments(project, home)).toEqual([]);
-    expect(await homeFolderArguments(other, home)).toEqual([]);
-  });
-
-  test("the home folder is compared by its real path, so a link to it counts, and a missing folder does not", async () => {
-    const root = await temporaryFolder();
-    const home = join(root, "home");
-    const link = join(root, "home-link");
-    await mkdir(home, { recursive: true });
-    await symlink(home, link);
-
-    expect(await homeFolderArguments(link, home)).toEqual(["--allow-home"]);
-    expect(await homeFolderArguments(join(root, "missing"), home)).toEqual([]);
   });
 });
