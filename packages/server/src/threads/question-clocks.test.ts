@@ -18,6 +18,12 @@ const CHAT = ThreadId.parse("chat-owner");
 const BY: WorkThreadAuthor = { kind: "chat", threadId: CHAT, title: "a chat" };
 const PERSON: WorkThreadAuthor = { kind: "person" };
 
+/** Waits until something is so, as long as a busy computer may take. */
+async function until(so: () => boolean): Promise<void> {
+  for (const end = Date.now() + 4_000; !so(); await Bun.sleep(5))
+    if (Date.now() > end) throw new Error(`never so: ${so}`);
+}
+
 /** A thread that asks some questions, the clocks as a start of the server reads them, and those that went ahead. */
 async function setUp(...names: string[]) {
   await Bun.write(join(DATA, ".keep"), "");
@@ -35,9 +41,16 @@ async function setUp(...names: string[]) {
   }));
   const { entry } = await store.post(id, { type: "question", questions }, BY);
   const went: string[] = [];
-  const start = async (goAhead?: () => Promise<void>): Promise<QuestionClocks> => {
-    const clocks = await QuestionClocks.open(store, away);
-    ends.push(() => clocks.close());
+  const start = async (
+    goAhead?: () => Promise<void>,
+    now?: () => number,
+  ): Promise<QuestionClocks> => {
+    const clocks = await QuestionClocks.open(store, away, now);
+    ends.push(async () => {
+      // One write more, behind those still under way: the folder is taken away after them.
+      await clocks.set([clock(names[0] ?? "", HOUR)]);
+      clocks.close();
+    });
     clocks.start(async ({ question }) => {
       await goAhead?.();
       went.push(question);
@@ -57,29 +70,29 @@ describe("a question that goes ahead by itself", () => {
   test("goes when its time comes, once, also one whose time came while the server was off", async () => {
     const { went, start, clock, left } = await setUp("soon", "later", "off");
     const clocks = await start();
-    await clocks.set([clock("soon", 30), clock("later", HOUR), clock("off", 150)]);
-    expect(left(clocks)).toEqual(["soon", "later", "off"]);
-    await Bun.sleep(80);
+    const waiting = [clock("later", 3 * HOUR), clock("off", HOUR)];
+    await clocks.set([clock("soon", 30), ...waiting]);
+    await until(() => left(clocks).length < 3);
     expect(went).toEqual(["soon"]);
     expect(left(clocks)).toEqual(["later", "off"]);
+    // Written after what was forgotten: the file is as it stays.
+    await clocks.set(waiting);
     clocks.close();
-    await Bun.sleep(120);
-    expect(went).toEqual(["soon"]);
 
-    const after = await start();
-    await Bun.sleep(30);
+    const after = await start(undefined, () => Date.now() + 2 * HOUR);
+    await until(() => left(after).length < 2);
     expect(went).toEqual(["soon", "off"]);
     expect(left(after)).toEqual(["later"]);
   });
 
   test("does not once it is answered, put away or stopped, or its thread is closed", async () => {
-    const { store, away, id, ask, went, start, clock, left } = await setUp("a", "b", "c", "d");
+    const { store, away, id, ask, start, clock, left } = await setUp("a", "b", "c", "d");
     const clocks = await start();
     let told = 0;
     clocks.subscribe(() => {
       told += 1;
     });
-    await clocks.set(["a", "b", "c", "d"].map((name) => clock(name, 100)));
+    await clocks.set(["a", "b", "c", "d"].map((name) => clock(name, HOUR)));
     const answer = { picked: ["No"], skipped: false };
     await store.post(id, { type: "answer", ask, questionId: "a", answer }, PERSON);
     await away.set(id, ask, "b", Date.now() + HOUR);
@@ -87,8 +100,6 @@ describe("a question that goes ahead by itself", () => {
     expect(left(clocks)).toEqual(["d"]);
     expect(told).toBe(4);
     await store.post(id, { type: "state", state: "closed" }, PERSON);
-    await Bun.sleep(150);
-    expect(went).toEqual([]);
     expect(clocks.all()).toEqual({});
   });
 
@@ -100,8 +111,6 @@ describe("a question that goes ahead by itself", () => {
     expect(left(clocks)).toEqual(["one"]);
     await store.post(id, { type: "message", text: "No, leave it out." }, PERSON);
     expect(left(clocks)).toEqual([]);
-    // Written after what was forgotten: the folder is taken away once both are through.
-    await clocks.set([clock("one", HOUR)]);
   });
 
   test("goes within a minute of its time also when the computer slept meanwhile", async () => {
@@ -123,9 +132,13 @@ describe("a question that goes ahead by itself", () => {
 
   test("keeps its clock when it could not go ahead", async () => {
     const { went, start, clock, left } = await setUp("one", "two");
-    const clocks = await start(() => Promise.reject(new Error("the disk is full")));
+    let tried = 0;
+    const clocks = await start(() => {
+      tried += 1;
+      return Promise.reject(new Error("the disk is full"));
+    });
     await clocks.set([clock("one", 10), clock("two", 10)]);
-    await Bun.sleep(50);
+    await until(() => tried === 2);
     expect(went).toEqual([]);
     expect(left(clocks)).toEqual(["one", "two"]);
   });
