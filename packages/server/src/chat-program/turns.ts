@@ -1,0 +1,524 @@
+/**
+ * What is said to a chat, taken in turn, for every harness but omp, which keeps a queue and ends of its own:
+ *
+ * - A message begins a run. One that comes while a run goes on waits: for the run's next step (steering) or for its end
+ *   (follow-up). One that comes while the chat is paused and at rest waits until it goes on. What waits stands in the
+ *   chat's state, with its pictures, and can be taken back.
+ * - A run shows the messages it answers and has the harness do the rest (`answer`). It ends once, with `agent_end`; then
+ *   each prompt it took gets its one `prompt_result`, and once nothing runs or waits any more, `session_settled` is told.
+ * - A pause holds a run before its next step.
+ * - `/retry` alone asks for the last request again: what the apps send for a press on Retry, and the server once a limit
+ *   is over. It never reaches a model.
+ */
+import type {
+  AssistantMessage,
+  ChatMessage,
+  SessionEvent,
+  UserMessage,
+} from "@omp-app/contracts/chat";
+import type {
+  ChatHostMethod,
+  ChatHostState,
+  PromptResultEvent,
+  QueuedMessage,
+  QueueName,
+} from "@omp-app/contracts/chat-host";
+import type { ChatFile } from "./chat-file";
+import { SessionEventStream } from "./events";
+import type { ChatFrame, ChatMethods } from "./frame";
+import { HostMethodError } from "./method-error";
+
+/** What a chat answers through its turns; its program adds the models and what more it has. */
+export const TURNS_METHODS = [
+  "prompt",
+  "steer",
+  "follow_up",
+  "abort",
+  "abort_and_restore_queue",
+  "remove_queued_message",
+  "promote_queued_message",
+  "pause",
+  "resume",
+  "get_state",
+  "set_event_options",
+  "new_session",
+  "set_session_name",
+  "hand_back",
+  "replay_live",
+  "live_events",
+] as const satisfies readonly ChatHostMethod[];
+
+/** The end of a run and the messages that wait are told here, not by the harness. */
+export type RunEvent = Exclude<
+  SessionEvent,
+  { type: "agent_start" | "agent_end" | "queue_update" }
+>;
+
+/** One run, as the harness gets it. */
+export interface Run {
+  /** What is asked; for another try, what the last request asked. */
+  readonly messages: readonly QueuedMessage[];
+  /** The last request again: the chat has these messages already. */
+  readonly again: boolean;
+  /** Fires as the person stops the run. */
+  readonly signal: AbortSignal;
+  /** Tells the chat what the run does. A message that ends stands in the chat's file from then on. */
+  readonly emit: (event: RunEvent) => void;
+  /**
+   * To be asked before each step of the run, a request to the model or a tool: holds the run while the chat is paused, and
+   * gives what was said to it since, which the chat shows by then. Fails once the run is stopped.
+   */
+  readonly step: () => Promise<readonly QueuedMessage[]>;
+}
+
+export interface TurnsOptions {
+  readonly frame: ChatFrame;
+  readonly file: ChatFile;
+  /** The file of the chat that takes this one's place (`new_session`). */
+  readonly another: () => ChatFile;
+  /**
+   * Does one run: tells its replies and tools, and returns once the harness is done. A stop or a failure may end it with an
+   * error at any point; the reply under way is then ended here.
+   */
+  readonly answer: (run: Run) => Promise<void>;
+  /** What the chat's state says of the harness. */
+  readonly state: () => Pick<ChatHostState, "model" | "thinkingLevel" | "contextUsage">;
+}
+
+/** A message for the chat. */
+interface Said extends QueuedMessage {
+  readonly queue: QueueName;
+  /** The request it came with, which is owed a result; none for `steer` and `follow_up`. */
+  readonly request?: string;
+}
+
+interface OpenRun {
+  readonly stop: AbortController;
+  /** The prompts it took, by their requests. */
+  readonly requests: string[];
+  /** Its messages so far. */
+  readonly messages: ChatMessage[];
+  /** The reply under way. */
+  reply?: AssistantMessage;
+  readonly ended: { readonly promise: Promise<void>; readonly resolve: () => void };
+}
+
+type Outcome = Pick<PromptResultEvent, "status" | "error">;
+
+const RETRY = "/retry";
+
+export class Turns {
+  readonly #options: TurnsOptions;
+  readonly #events: SessionEventStream;
+  #file: ChatFile;
+  #waiting: readonly Said[] = [];
+  #run: OpenRun | undefined;
+  /** Runs follow one another: the last one may still be telling its results. */
+  #working = false;
+  /** Prompts whose end is still to be told. */
+  #ended: { readonly requestId: string; readonly outcome: Outcome }[] = [];
+  /** Something ran since `session_settled` was told. */
+  #unsettled = false;
+  #pausedAt: number | null = null;
+  /** What the pause holds, by what lets it go. */
+  #held: (() => void)[] = [];
+
+  constructor(options: TurnsOptions) {
+    this.#options = options;
+    this.#file = options.file;
+    this.#events = new SessionEventStream(options.frame.emit);
+  }
+
+  get file(): ChatFile {
+    return this.#file;
+  }
+
+  /** Nothing runs, and nothing waits to. */
+  get settled(): boolean {
+    return this.#run === undefined && this.#waiting.length === 0;
+  }
+
+  /** The chat's program may end and be started again without a loss: a pause would be forgotten. */
+  get idle(): boolean {
+    return this.settled && this.#pausedAt === null;
+  }
+
+  /** The chat ends: stops what runs. */
+  async close(): Promise<void> {
+    this.#waiting = [];
+    await this.#stop();
+  }
+
+  readonly methods: Required<Pick<ChatMethods, (typeof TURNS_METHODS)[number]>> = {
+    prompt: async ({ text, images, streamingBehavior }, { id, answer }) => {
+      const begins = (): void => answer({ resultFollows: true });
+      if (text.trim() === RETRY && !images?.length)
+        return { resultFollows: this.#retry(id, begins) };
+      if (isEmpty({ text, images })) return { resultFollows: false };
+      if (this.#run !== undefined && streamingBehavior === undefined)
+        throw new HostMethodError("agent_busy", "The chat is at work.");
+      const queue = streamingBehavior === "followUp" ? "followUp" : "steering";
+      this.#take({ ...queued({ text, images }), queue, request: id }, begins);
+      return { resultFollows: true };
+    },
+    steer: async (message) => {
+      if (!isEmpty(message)) this.#take({ ...queued(message), queue: "steering" });
+      return {};
+    },
+    follow_up: async (message) => {
+      if (!isEmpty(message)) this.#take({ ...queued(message), queue: "followUp" });
+      return {};
+    },
+    abort: async () => {
+      await this.#stop();
+      return {};
+    },
+    abort_and_restore_queue: async () => {
+      // Before the stop, or the first of them would begin the next run.
+      const waited = this.#waiting;
+      this.#takeBack(waited);
+      await this.#stop();
+      const of = (name: QueueName) => waited.filter(({ queue }) => queue === name).map(queued);
+      return { steering: of("steering"), followUp: of("followUp") };
+    },
+    remove_queued_message: async ({ message, queue }) => {
+      const found = this.#waiting.find((each) => each.text === message && each.queue === queue);
+      if (found === undefined) return { removed: false };
+      this.#takeBack([found]);
+      return { removed: true, ...queued(found) };
+    },
+    promote_queued_message: async ({ message }) => {
+      const found = this.#waiting.find(
+        ({ text, queue }) => text === message && queue === "followUp",
+      );
+      if (found === undefined) return { promoted: false };
+      const others = this.#waiting.filter((each) => each !== found);
+      this.#wait([...others, { ...found, queue: "steering" }]);
+      return { promoted: true };
+    },
+    pause: async () => {
+      this.#setPaused(this.#pausedAt ?? Date.now());
+      return { pausedAt: this.#pausedAt };
+    },
+    resume: async () => {
+      this.#setPaused(null);
+      this.#letGo();
+      const next = this.#working ? [] : this.#next();
+      if (next.length > 0) void this.#work(next);
+      return { pausedAt: null };
+    },
+    get_state: async () => this.#state(),
+    set_event_options: async (options) => this.#events.setOptions(options),
+    new_session: async (_params, { sequence }) => {
+      this.#takeBack(this.#waiting);
+      await this.#stop();
+      this.#file = this.#options.another();
+      this.#options.frame.sessionChanged(sequence);
+      return { cancelled: false };
+    },
+    set_session_name: async ({ name }) => {
+      if (name.trim() === "") throw new Error("A chat's name cannot be empty.");
+      this.#file.rename(name.trim());
+      const { id: sessionId, title } = this.#file;
+      this.#options.frame.emit({ type: "session_info_update", sessionId, title });
+      return {};
+    },
+    hand_back: async () => this.#options.frame.handBack(() => this.idle),
+    replay_live: async () => {
+      const { emit, requests } = this.#options.frame;
+      if (this.#run !== undefined) emit({ type: "agent_start" });
+      if (this.#pausedAt !== null) emit({ type: "pause_changed", pausedAt: this.#pausedAt });
+      for (const event of this.#events.live()) emit(event);
+      requests.resend();
+      return {};
+    },
+    live_events: async () => ({ events: this.#events.live() }),
+  };
+
+  #state(): ChatHostState {
+    const file = this.#file;
+    return {
+      ...this.#options.state(),
+      isStreaming: this.#run !== undefined,
+      isCompacting: false,
+      steeringMode: "all",
+      followUpMode: "one-at-a-time",
+      interruptMode: "immediate",
+      sessionId: file.id,
+      sessionFile: file.path,
+      ...(file.title === "" ? {} : { sessionName: file.title }),
+      autoCompactionEnabled: false,
+      messageCount: file.messages.length,
+      queuedMessageCount: this.#waiting.length,
+      hasPendingAsyncWork: false,
+      isSettled: this.settled,
+      queuedMessages: this.#queue(),
+      todoPhases: [],
+      fastModeEnabled: false,
+      fastModeActive: false,
+      tokensPerSecond: null,
+      slowModeSupported: false,
+      slowModeEnabled: false,
+      goal: null,
+      ...(this.#pausedAt === null ? {} : { pausedAt: this.#pausedAt }),
+      leafId: file.leafId,
+      leafAtEnd: true,
+    };
+  }
+
+  #queue(): ChatHostState["queuedMessages"] {
+    const of = <Each>(name: QueueName, read: (message: Said) => Each): Each[] =>
+      this.#waiting.filter(({ queue }) => queue === name).map(read);
+    const text = (message: Said): string => message.text;
+    const pictures = ({ images }: Said) => images ?? [];
+    return {
+      steering: of("steering", text),
+      followUp: of("followUp", text),
+      liveSteered: 0,
+      ...(this.#waiting.some(({ images }) => images !== undefined)
+        ? { images: { steering: of("steering", pictures), followUp: of("followUp", pictures) } }
+        : {}),
+    };
+  }
+
+  /** What waits from now on. */
+  #wait(messages: readonly Said[]): void {
+    this.#waiting = messages;
+    this.#events.forward({ type: "queue_update", ...this.#queue() });
+  }
+
+  /** Takes messages out of what waits; their prompts end as stopped. */
+  #takeBack(messages: readonly Said[]): void {
+    if (messages.length === 0) return;
+    this.#wait(this.#waiting.filter((each) => !messages.includes(each)));
+    void this.#tellResults(requestsOf(messages), { status: "aborted" });
+  }
+
+  #take(message: Said, begins: () => void): void {
+    if (this.#working || this.#pausedAt !== null) {
+      this.#wait([...this.#waiting, message]);
+      return;
+    }
+    begins();
+    void this.#work([message]);
+  }
+
+  /** Another try at the last request; false when it was answered, or something runs. */
+  #retry(request: string, begins: () => void): boolean {
+    const { messages } = this.#file;
+    const last = messages.at(-1);
+    const end = messages.findLastIndex(({ role }) => role === "user") + 1;
+    const start = messages.slice(0, end).findLastIndex(({ role }) => role !== "user") + 1;
+    if (this.#working || end === 0 || (last?.role === "assistant" && isWhole(last))) {
+      this.#options.frame.emit({ type: "command_output", text: "Nothing to retry." });
+      return false;
+    }
+    const asked = messages
+      .slice(start, end)
+      .flatMap((message): Said[] =>
+        message.role === "user" ? [{ ...questionOf(message), queue: "steering", request }] : [],
+      );
+    begins();
+    void this.#work(asked, true);
+    return true;
+  }
+
+  /** What begins the next run: the first that waits, in a chat that is not paused. */
+  #next(): readonly Said[] {
+    const next = this.#waiting.find(({ queue }) => queue === "steering") ?? this.#waiting[0];
+    if (this.#pausedAt !== null || next === undefined) return [];
+    this.#wait(this.#waiting.filter((each) => each !== next));
+    return [next];
+  }
+
+  /** A run, and those that follow it: until nothing waits any more, or the chat is paused. */
+  async #work(messages: readonly Said[], again = false): Promise<void> {
+    this.#working = true;
+    this.#unsettled = true;
+    await this.#answer(messages, again);
+    for (let next = this.#next(); next.length > 0; next = this.#next())
+      await this.#answer(next, false);
+    this.#working = false;
+  }
+
+  async #answer(messages: readonly Said[], again: boolean): Promise<void> {
+    const run: OpenRun = {
+      stop: new AbortController(),
+      requests: requestsOf(messages),
+      messages: [],
+      ended: Promise.withResolvers(),
+    };
+    this.#run = run;
+    this.#events.forward({ type: "agent_start" });
+    if (!again) for (const message of messages) this.#show(run, message);
+    let failure: unknown;
+    try {
+      await this.#options.answer({
+        messages: messages.map(queued),
+        again,
+        signal: run.stop.signal,
+        emit: (event) => this.#tell(run, event),
+        step: () => this.#step(run),
+      });
+    } catch (error) {
+      failure = error;
+    }
+    this.#endReply(run, failure);
+    this.#run = undefined;
+    this.#events.forward({
+      type: "agent_end",
+      messages: run.messages,
+      isTerminal: true,
+      yielded: true,
+    });
+    run.ended.resolve();
+    await this.#tellResults(run.requests, outcomeOf(run.messages));
+  }
+
+  async #step(run: OpenRun): Promise<readonly QueuedMessage[]> {
+    const { signal } = run.stop;
+    while (this.#pausedAt !== null && !signal.aborted)
+      await new Promise<void>((resolve) => this.#held.push(resolve));
+    signal.throwIfAborted();
+    const sent = this.#waiting.filter(({ queue }) => queue === "steering");
+    if (sent.length === 0) return [];
+    this.#wait(this.#waiting.filter((each) => !sent.includes(each)));
+    run.requests.push(...requestsOf(sent));
+    for (const message of sent) this.#show(run, message);
+    return sent.map(queued);
+  }
+
+  /** The chat shows what a person said, as the run takes it up. */
+  #show(run: OpenRun, { text, images }: Said): void {
+    const message: UserMessage = {
+      role: "user",
+      content: [{ type: "text", text }, ...(images ?? [])],
+      attribution: "user",
+      timestamp: Date.now(),
+    };
+    this.#tell(run, { type: "message_start", message });
+    this.#tell(run, { type: "message_end", message });
+  }
+
+  #tell(run: OpenRun, event: RunEvent): void {
+    // A harness that is slow to stop: its run is over for the chat.
+    if (this.#run !== run) return;
+    if (event.type === "message_start" || event.type === "message_update") {
+      if (event.message.role === "assistant") run.reply = event.message;
+    } else if (event.type === "message_end") {
+      const { message } = event;
+      if (message.role === "assistant") delete run.reply;
+      run.messages.push(message);
+      // Before it is told: whoever then reads the chat's file finds it there.
+      this.#file.append({ type: "message", message });
+    }
+    this.#events.forward(event);
+  }
+
+  /** Ends the reply that a stop or a failure left open; where none was, one says what became of the run. */
+  #endReply(run: OpenRun, failure: unknown): void {
+    const { reply } = run;
+    const stopped = run.stop.signal.aborted;
+    if (reply === undefined) {
+      if (!stopped && failure === undefined) return;
+      const last = run.messages.at(-1);
+      if (last?.role === "assistant" && (isBroken(last) || (stopped && isWhole(last)))) return;
+    }
+    const { model } = this.#options.state();
+    const ended: AssistantMessage = {
+      ...(reply ?? {
+        role: "assistant",
+        content: [],
+        ...(model === undefined ? {} : { provider: model.provider, model: model.id }),
+        timestamp: Date.now(),
+      }),
+      stopReason: stopped ? "aborted" : "error",
+      errorMessage: stopped ? "Stopped" : reasonOf(failure),
+    };
+    if (reply === undefined) this.#tell(run, { type: "message_start", message: ended });
+    this.#tell(run, { type: "message_end", message: ended });
+  }
+
+  /** Stops the run under way; done once it has ended. The first that waits then begins the next. */
+  async #stop(): Promise<void> {
+    const run = this.#run;
+    if (run === undefined) return;
+    run.stop.abort();
+    this.#letGo();
+    await run.ended.promise;
+  }
+
+  #setPaused(pausedAt: number | null): void {
+    if (this.#pausedAt === pausedAt) return;
+    this.#pausedAt = pausedAt;
+    this.#options.frame.emit({ type: "pause_changed", pausedAt });
+  }
+
+  #letGo(): void {
+    for (const go of this.#held.splice(0)) go();
+  }
+
+  /** How prompts ended: after the answers to them, which go out meanwhile. */
+  async #tellResults(requests: readonly string[], outcome: Outcome): Promise<void> {
+    for (const requestId of new Set(requests)) this.#ended.push({ requestId, outcome });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const { emit } = this.#options.frame;
+    for (const { requestId, outcome } of this.#ended.splice(0))
+      emit({
+        type: "prompt_result",
+        requestId,
+        agentInvoked: true,
+        ...outcome,
+        sessionSettled: this.settled,
+      });
+    if (!this.settled || !this.#unsettled) return;
+    this.#unsettled = false;
+    emit({ type: "session_settled" });
+  }
+}
+
+const isEmpty = ({ text, images }: QueuedMessage): boolean => text.trim() === "" && !images?.length;
+
+const queued = ({ text, images }: QueuedMessage): QueuedMessage =>
+  images?.length ? { text, images } : { text };
+
+const requestsOf = (messages: readonly Said[]): string[] =>
+  messages.flatMap(({ request }) => request ?? []);
+
+/** What a person's message in the chat asked. */
+function questionOf({ content }: UserMessage): QueuedMessage {
+  if (typeof content === "string") return { text: content };
+  return queued({
+    text: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+    images: content.flatMap((part) => (part.type === "image" ? [part] : [])),
+  });
+}
+
+/** A reply that was stopped or failed. */
+const isBroken = ({ stopReason }: AssistantMessage): boolean =>
+  stopReason === "error" || stopReason === "aborted";
+
+/** A reply that nothing is to follow. */
+const isWhole = (reply: AssistantMessage): boolean =>
+  !isBroken(reply) && reply.stopReason !== "toolUse";
+
+function reasonOf(failure: unknown): string {
+  if (failure === undefined) return "The reply ended before it was finished.";
+  return failure instanceof Error ? failure.message : String(failure);
+}
+
+/** How a run ended, by its last reply. */
+function outcomeOf(messages: readonly ChatMessage[]): Outcome {
+  const last = messages.findLast((message) => message.role === "assistant");
+  if (last?.stopReason === "aborted") return { status: "aborted" };
+  if (last?.stopReason !== "error") return { status: "completed" };
+  return {
+    status: "error",
+    error: {
+      message: last.errorMessage ?? "The request failed.",
+      ...(last.provider === undefined ? {} : { provider: last.provider }),
+      ...(last.model === undefined ? {} : { model: last.model }),
+      retryable: false,
+    },
+  };
+}

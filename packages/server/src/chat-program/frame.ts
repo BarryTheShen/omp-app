@@ -16,6 +16,7 @@ import {
   type ChatHostMethod,
   type ChatHostMethodMap,
   isChatHostMethod,
+  type PromptAnswer,
   parseChatHostParams,
   parseServerLine,
 } from "@omp-app/contracts/chat-host";
@@ -49,11 +50,20 @@ export interface Call {
   readonly sequence: number;
 }
 
+/**
+ * A message to a chat at rest is answered before its turn is told, as omp does it: the server and the apps take a turn
+ * told before for another one, which the message waits for.
+ */
+export interface PromptCall extends Call {
+  /** Answers now; what the method returns is told to nobody then. */
+  readonly answer: (answer: PromptAnswer) => void;
+}
+
 /** What a program answers. The server hears exactly these in the hello; any other method gets `unknown_method`. */
 export type ChatMethods = {
   readonly [Method in ChatHostMethod]?: (
     params: ChatHostMethodMap[Method]["params"],
-    call: Call,
+    call: Method extends "prompt" ? PromptCall : Call,
   ) => Promise<ChatHostMethodMap[Method]["result"]>;
 };
 
@@ -202,9 +212,9 @@ export class ChatFrame {
         continue;
       }
       // The table is typed per method; the request's method and its checked params belong together.
-      const run = answer as (params: unknown, call: Call) => Promise<unknown>;
+      const run = answer as (params: unknown, call: PromptCall) => Promise<unknown>;
       const respond = (): Promise<void> =>
-        this.#answer(id, () => run(params.value, { id, sequence }));
+        this.#answer(id, (now) => run(params.value, { id, sequence, answer: now }));
       const once = (): Promise<void> => this.#sends.take(id, sendId, respond);
       if (MESSAGES.has(method)) this.#track(once());
       else if (outsideTheOrder.has(method)) this.#track(respond());
@@ -217,15 +227,22 @@ export class ChatFrame {
     while (this.#running.size > 0) await Promise.allSettled([...this.#running]);
   }
 
-  async #answer(id: string, run: () => Promise<unknown>): Promise<void> {
-    let result: unknown;
+  async #answer(
+    id: string,
+    run: (now: (result: unknown) => void) => Promise<unknown>,
+  ): Promise<void> {
+    let isAnswered = false;
+    const answer = (result: unknown): void => {
+      if (isAnswered) return;
+      isAnswered = true;
+      this.#settle(id, { ok: true, result });
+    };
     try {
-      result = await run();
+      answer(await run(answer));
     } catch (error) {
-      this.#refuse(id, error);
-      return;
+      if (isAnswered) this.#link.log(`chat host: failed after its answer: ${String(error)}`);
+      else this.#refuse(id, error);
     }
-    this.#settle(id, { ok: true, result });
   }
 
   #refuse(id: string, error: unknown): void {
