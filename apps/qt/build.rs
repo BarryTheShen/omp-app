@@ -43,6 +43,7 @@ fn main() {
         QmlFile::from("qml/TodoList.qml"),
         QmlFile::from("qml/PlanProposal.qml"),
         QmlFile::from("qml/PopSurface.qml"),
+        QmlFile::from("qml/PressStop.qml"),
         QmlFile::from("qml/PageShare.qml"),
         QmlFile::from("qml/PictureViewer.qml"),
         QmlFile::from("qml/Scrim.qml"),

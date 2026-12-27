@@ -191,6 +191,13 @@ Item {
         }
     }
 
+    // A press stops the list where it is: moving on, it carried the row away from under the pointer before the button came
+    // up, and the press opened nothing. It goes on to what lies there.
+    PointHandler {
+        acceptedButtons: Qt.AllButtons
+        onActiveChanged: if (active) smooth.stop()
+    }
+
     FrameAnimation {
         running: smooth.mode !== ""
         onTriggered: {

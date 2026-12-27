@@ -21,6 +21,7 @@ Rectangle {
     border.color: Theme.l2
     Accessible.role: Accessible.List
     Accessible.name: label
+    PressStop {}
 
     ColumnLayout {
         id: column

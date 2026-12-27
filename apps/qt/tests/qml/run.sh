@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Runs the QML tests here (`tst_*.qml`) with Qt's qmltestrunner, without a screen: tests/qml/run.sh [runner]
+#   QML_TESTS="PopSurface::test_a SmoothScroll::test_b"  only those
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 runner=${1:-$(command -v qmltestrunner || echo /usr/lib/qt6/bin/qmltestrunner)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # The parts under test, beside stand-ins for what needs the app itself (`stand-ins/`: its Theme's colours, its Markdown, its icons).
-parts="SteadyList SteadyRow SmoothScroll AppScrollBar Motion KeyedRows AskCard AppButton AppSelect PopSurface CheckMark RadioMark ChoiceWords VoiceParts PortCalls AppSwitch Scrim Palette AppField FieldFace AppToggle ThreadRow SettingRow AppCheck Recording AppLine FoldLine SignedOutRow SignBack SignInPage TableControl OpenFolder AppDialog DialogTitle TextPicture AppTip TipWords TipFace PortsPanel PanelButton KeyedRepeater Bench ThreadChats FactButton AccessPanel PagesRow SideScroll AppMenu AppMenuItem AppMenuTitle QuestionMark DashboardWaiting ThreadAsk AnsweredCard KeptBox PickRow AppArea AppAlert DevicesSection ShowCode ShownCode QrPicture PairDigits AskedFrom PairingPrompt PdfPage SheetRow NotShown AppSlider MediaPage TablePage NotebookPage ArchivePage EntryQuotes YourYesSection WordsNotice Problem Label PageShare FileViewer SentFiles"
+parts="SteadyList SteadyRow SmoothScroll AppScrollBar Motion KeyedRows AskCard AppButton AppSelect PopSurface PressStop CheckMark RadioMark ChoiceWords VoiceParts PortCalls AppSwitch Scrim Palette AppField FieldFace AppToggle ThreadRow SettingRow AppCheck Recording AppLine FoldLine SignedOutRow SignBack SignInPage TableControl OpenFolder AppDialog DialogTitle TextPicture AppTip TipWords TipFace PortsPanel PanelButton KeyedRepeater Bench ThreadChats FactButton AccessPanel PagesRow SideScroll AppMenu AppMenuItem AppMenuTitle QuestionMark DashboardWaiting ThreadAsk AnsweredCard KeptBox PickRow AppArea AppAlert DevicesSection ShowCode ShownCode QrPicture PairDigits AskedFrom PairingPrompt PdfPage SheetRow NotShown AppSlider MediaPage TablePage NotebookPage ArchivePage EntryQuotes YourYesSection WordsNotice Problem Label PageShare FileViewer SentFiles"
 cp "$here"/tst_*.qml "$here"/stand-ins/*.qml "$here"/../../qml/{scroll,keyed,asks,palette,threads,attach,sent,settings,tables,folder,voice,signin,ports,pressed,access,mdblocks,links,proposal,appwords,pairing,pdfpages,segments,tools,merge,filetree}.mjs "$work/"
 cp -r "$here/../../qml/vendor" "$here/pdfs" "$here/media" "$work/"
 # What the app's own code gives its parts (`cpp/`), under its module's name.

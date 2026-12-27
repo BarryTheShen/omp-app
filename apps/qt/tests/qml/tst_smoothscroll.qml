@@ -63,9 +63,15 @@ Item {
         function test_aPressRightAfterTheWheelCounts() {
             mouseWheel(rows, 100, 100, 0, -480)
             tryVerify(() => rows.contentY > 40)
-            const row = Math.floor((rows.contentY + 100) / 30)
-            mouseClick(rows, 100, 100)
-            verify(window.pressed >= row, "row " + window.pressed + " for " + row)
+            // In the middle of a row (the list rounds to whole pixels under a press, and at an edge that is the next row),
+            // and held as long as a finger holds a button: moving on, the list was rows further by then.
+            const y = 115 - (rows.contentY + 100) % 30
+            mousePress(rows, 100, y)
+            const at = rows.contentY
+            wait(80)
+            mouseRelease(rows, 100, y)
+            fuzzyCompare(rows.contentY, at, 1)
+            compare(window.pressed, Math.floor((at + y) / 30))
         }
 
         function test_theRowUnderThePointerIsHovered() {
