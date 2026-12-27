@@ -43,6 +43,7 @@
     "highlight.js": "11.11.1",
     "idb-keyval": "^6.3.0",
     "katex": "^0.16.47",
+    "libheif-js": "^1.23.7",
     "lucide-react": "^1.52.0",
     "mermaid": "^11.17.2",
     "pdfjs-dist": "^6.5.438",

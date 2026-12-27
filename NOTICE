@@ -60,3 +60,10 @@ SOFTWARE.
 LibriSpeech (Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur;
 https://www.openslr.org/12/), under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/), converted to 16 kHz 16-bit WAV.
+
+---
+
+The web app reads HEIC and HEIF pictures with libheif and libde265, compiled to WebAssembly by libheif-js
+(https://github.com/catdad-experiments/libheif-js), distributed under the GNU Lesser General Public License,
+version 3. The licence and the sources' addresses are in `apps/ui/public/licenses/libheif.txt`, which every
+copy of the app serves at `/licenses/libheif.txt`.
