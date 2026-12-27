@@ -1,3 +1,200 @@
+diff --git a/src/hindsight/state.ts b/src/hindsight/state.ts
+index e6fd4e0..e2c55e3 100644
+--- a/src/hindsight/state.ts
++++ b/src/hindsight/state.ts
+@@ -23,7 +23,7 @@ import {
+ 	resolveSeedsForScope,
+ 	tryLoadMentalModelsBlock,
+ } from "./mental-models";
+-import { countUserTurns, extractMessages, retentionStart } from "./transcript";
++import { countUserTurns, extractMessages, lastTurnsStart, retentionStart } from "./transcript";
+ import { HindsightOperationTracker } from "./operations";
+ import {
+ 	type DrainResult,
+@@ -776,7 +776,11 @@ export class HindsightSessionState implements HindsightSessionStateApi {
+ 			kind === "remaining" ? Math.max(this.lastRetainedTurn, this.#turnsAtTrackingStart) : this.lastRetainedTurn;
+ 		const newTurns = userTurns - retainedThrough;
+ 		if (newTurns < (kind === "remaining" ? 1 : this.config.retainEveryNTurns)) return;
+-		const messages = extractMessages(entries, start);
++		const windowTurns =
++			(kind === "remaining" ? newTurns : this.config.retainEveryNTurns) + this.config.retainOverlapTurns;
++		const from =
++			this.config.retainMode === "full-session" ? start : lastTurnsStart(entries, windowTurns, start);
++		const messages = extractMessages(entries, from);
+ 		if (messages.length === 0) return;
+ 
+ 		try {
+@@ -784,7 +788,7 @@ export class HindsightSessionState implements HindsightSessionStateApi {
+ 				messages,
+ 				kind === "remaining"
+ 					? {
+-							windowTurns: newTurns + this.config.retainOverlapTurns,
++							windowTurns,
+ 							signal,
+ 							persist: { firstTurn: retainedThrough + 1, lastTurn: userTurns },
+ 						}
+@@ -877,7 +881,8 @@ export class HindsightSessionState implements HindsightSessionStateApi {
+ 			};
+ 		}
+ 
+-		const history = extractMessages(this.session.sessionManager.getEntries());
++		const entries = this.session.sessionManager.getEntries();
++		const history = extractMessages(entries, lastTurnsStart(entries, this.config.recallContextTurns));
+ 		const queryMessages = [...history, { role: "user" as const, content: latestPrompt }];
+ 		const query = composeRecallQuery(latestPrompt, queryMessages, this.config.recallContextTurns);
+ 		const truncated = truncateRecallQuery(
+diff --git a/src/hindsight/transcript.ts b/src/hindsight/transcript.ts
+index 51ca9bb..cfd203d 100644
+--- a/src/hindsight/transcript.ts
++++ b/src/hindsight/transcript.ts
+@@ -11,6 +11,7 @@
+  */
+ 
+ import type { AssistantMessage } from "@oh-my-pi/pi-ai";
++import { readColdTransiently } from "../session/cold-store";
+ import { type SessionEntry, type SessionHeader, TAN_FORK_BOUNDARY_CUSTOM_TYPE } from "../session/session-entries";
+ import { type HindsightMessage, hasSubstantiveContent } from "./content";
+ 
+@@ -49,7 +50,9 @@ export function extractMessages(entries: readonly SessionEntry[], start = 0): Hi
+ 		const role = msg.role;
+ 		if (role !== "user" && role !== "assistant") continue;
+ 
+-		const text = role === "user" ? extractUserText(msg) : extractAssistantText(msg as AssistantMessage);
++		const text = readColdTransiently(() =>
++			role === "user" ? extractUserText(msg) : extractAssistantText(msg as AssistantMessage),
++		);
+ 		if (!hasSubstantiveContent(text)) continue;
+ 		messages.push({ role, content: text, timestamp: entry.timestamp });
+ 	}
+@@ -57,6 +60,24 @@ export function extractMessages(entries: readonly SessionEntry[], start = 0): Hi
+ 	return messages;
+ }
+ 
++function isUserTurn(entry: SessionEntry): boolean {
++	if (entry.type !== "message" || entry.message.role !== "user") return false;
++	const { message } = entry;
++	return hasSubstantiveContent(readColdTransiently(() => extractUserText(message)));
++}
++
++/**
++ * Where the last `turns` user turns of `entries` begin, for {@link extractMessages} to read no more than is sent of a
++ * session whose history is on disk; `start` when it has fewer.
++ */
++export function lastTurnsStart(entries: readonly SessionEntry[], turns: number, start = 0): number {
++	let count = 0;
++	for (let i = entries.length - 1; i >= start; i--) {
++		if (isUserTurn(entries[i]!) && ++count >= turns) return i;
++	}
++	return start;
++}
++
+ /**
+  * Count user turns exactly as `extractMessages(entries, start).filter(m => m.role === "user").length`,
+  * without extracting assistant text or allocating the message list. Not memoized: messages may be
+@@ -65,9 +86,7 @@ export function extractMessages(entries: readonly SessionEntry[], start = 0): Hi
+ export function countUserTurns(entries: readonly SessionEntry[], start = 0): number {
+ 	let count = 0;
+ 	for (let i = start; i < entries.length; i++) {
+-		const entry = entries[i]!;
+-		if (entry.type !== "message" || entry.message.role !== "user") continue;
+-		if (hasSubstantiveContent(extractUserText(entry.message))) count++;
++		if (isUserTurn(entries[i]!)) count++;
+ 	}
+ 	return count;
+ }
+diff --git a/src/session/agent-session.ts b/src/session/agent-session.ts
+index d67586e..d477756 100644
+--- a/src/session/agent-session.ts
++++ b/src/session/agent-session.ts
+@@ -820,6 +820,7 @@ import {
+ } from "../utils/title-settings";
+ import {
+ 	cfgArchiveEnabled,
++	cfgCheckpointEnabled,
+ 	cfgCommitEnabled,
+ 	cfgComputerEnabled,
+ 	cfgRatchetEnabled,
+@@ -1274,16 +1275,25 @@ function toolCommandPromptDelivery(
+ 	return { catalog, routes: catalog && later.every(kept) };
+ }
+ 
++/** True for what an eval run left in the transcript. */
++function isEvalResult(message: AgentMessage): boolean {
++	return message.role === "pythonExecution" || (message.role === "toolResult" && message.toolName === "eval");
++}
++
+ /** True for transcript messages that create, use, or report on eval runtime state. */
+ function isEvalActivity(message: AgentMessage): boolean {
+-	if (message.role === "pythonExecution" || (message.role === "toolResult" && message.toolName === "eval")) {
+-		return true;
+-	}
+ 	return (
+-		message.role === "assistant" && message.content.some(block => block.type === "toolCall" && block.name === "eval")
++		isEvalResult(message) ||
++		(message.role === "assistant" && message.content.some(block => block.type === "toolCall" && block.name === "eval"))
+ 	);
+ }
+ 
++/**
++ * How many of the branch's newest entries {@link AgentSession} indexes by persistence key: a message is asked for
++ * moments after it was said, and a session of weeks has hundreds of thousands of them.
++ */
++const INDEXED_ENTRIES = 20_000;
++
+ /** True for context-reset entries that end a tool-call batch's cut resolution. */
+ function isBatchBoundary(entry: SessionEntry): boolean {
+ 	return entry.type === "reset_boundary" || entry.type === "compaction" || entry.type === "branch_summary";
+@@ -1729,7 +1739,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 	#turnIndex = 0;
+ 	#messageEndPersistenceTail: Promise<void> = Promise.resolve();
+ 	#pendingMessageEndPersistence = new Map<string, Promise<void>>();
+-	/** {@link #branchMessagesByKey}'s index of `branch` up to `scanned`, valid for one body revision. */
++	/** {@link #branchMessagesByKey}'s index of the end of `branch` up to `scanned`, valid for one body revision. */
+ 	#branchMessageIndex:
+ 		| {
+ 				branch: readonly SessionEntry[];
+@@ -5751,7 +5761,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 	}
+ 
+ 	/**
+-	 * The active branch's message entries by persistence key. SessionManager
++	 * The active branch's newest message entries by persistence key. SessionManager
+ 	 * extends its branch view in place only for children of the leaf, so a grown
+ 	 * view indexes just its new entries; a rewind, switch or reload hands out a
+ 	 * new view and an in-place rewrite bumps `bodyRevision`, and either reindexes.
+@@ -5763,7 +5773,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 		const revision = this.sessionManager.bodyRevision;
+ 		let index = this.#branchMessageIndex;
+ 		if (index?.branch !== branch || index.revision !== revision) {
+-			index = this.#branchMessageIndex = { branch, revision, scanned: 0, byKey: new Map() };
++			const scanned = Math.max(0, branch.length - INDEXED_ENTRIES);
++			index = this.#branchMessageIndex = { branch, revision, scanned, byKey: new Map() };
+ 		}
+ 		for (; index.scanned < branch.length; index.scanned++) {
+ 			const entry = branch[index.scanned]!;
+@@ -10459,9 +10470,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 	#buildEvalStateContextMessage(messages: AgentMessage[]): CustomMessage | undefined {
+ 		const session = this.#evalToolSession;
+ 		if (!session) return undefined;
+-		const historyHasEval = this.sessionManager
+-			.getBranch()
+-			.some(entry => entry.type === "message" && isEvalActivity(entry.message));
++		// A call that left the context has its result on the branch, which tells without reading the call back from disk.
++		const historyHasEval =
++			messages.some(isEvalActivity) ||
++			this.sessionManager.getBranchView().some(entry => entry.type === "message" && isEvalResult(entry.message));
+ 		const content = formatEvalStateContext(session, { historyHasEval });
+ 		if (!content) return undefined;
+ 		for (let index = messages.length - 1; index >= 0; index--) {
+@@ -10833,6 +10845,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
+ 	 */
+ 	#rehydrateCheckpointRewindState(): void {
+ 		this.#clearCheckpointRuntimeState();
++		// Only its two tools ask for it, and to find it every bash result of a long session is read back from disk.
++		if (!cfgCheckpointEnabled.get(this.settings)) return;
+ 		let completed: CompletedRewindState | undefined;
+ 		let pending: { entryId: string; startedAt: string; messageCount: number } | undefined;
+ 		let messageCount = 0;
 diff --git a/src/session/checkpoint-entries.ts b/src/session/checkpoint-entries.ts
 index 6e83356..5275f7a 100644
 --- a/src/session/checkpoint-entries.ts
@@ -23,50 +220,311 @@ index 6e83356..5275f7a 100644
  
  /** Returns the checkpoint start timestamp represented by an entry. */
 diff --git a/src/session/cold-store.ts b/src/session/cold-store.ts
-index 44eff93..31f15cc 100644
+index 44eff93..8b6f747 100644
 --- a/src/session/cold-store.ts
 +++ b/src/session/cold-store.ts
-@@ -19,6 +19,7 @@ import * as fs from "node:fs";
+@@ -3,11 +3,12 @@
+  *
+  * A session keeps its whole journal in memory, and compaction shrinks the model's context, never the
+  * journal: the tool results, diffs and shell traces of a session that compacted hundreds of times add
+- * up to gigabytes. {@link ColdStore.stow} moves one field of an entry (a message's `content`,
+- * `details`, `providerPayload`) to an append-only spill file and leaves an accessor in its place.
+- * Reading the field loads it back and keeps it, so every reader, and every in-place edit, sees the
+- * entry as before; {@link readColdTransiently} lets a whole-journal serializer read stowed fields
+- * without keeping them. A field stowed again unchanged reuses its spilled copy.
++ * up to gigabytes. {@link stowEntry} moves such fields of an entry (a message's `content`, what the
++ * provider said of a request, a compaction's file lists) to an append-only spill file and leaves an
++ * accessor in the place of each.
++ * Reading the field loads it back and keeps it until the entry is stowed again, so every reader, and
++ * every in-place edit, sees the entry as before; {@link readColdTransiently} lets a whole-journal
++ * reader read stowed fields without keeping them. A field stowed again unchanged reuses its spilled copy.
+  *
+  * Fields round-trip through JSON, as the session file stores them.
+  *
+@@ -19,44 +20,83 @@ import * as fs from "node:fs";
  import * as os from "node:os";
  import * as path from "node:path";
  import { logger } from "@oh-my-pi/pi-utils";
 +import type { SessionEntry } from "./session-entries";
  
- /** Fields shorter than this, as JSON, stay in memory: their accessor would cost about as much. */
- const MIN_STOW_CHARS = 2048;
-@@ -202,6 +203,32 @@ export class ColdStore {
+-/** Fields shorter than this, as JSON, stay in memory: their accessor would cost about as much. */
+-const MIN_STOW_CHARS = 2048;
++/** Fields shorter than this, as JSON, stay in memory: a stowed one costs about 150 bytes there. */
++const MIN_STOW_CHARS = 512;
++/** Unless they hold this many values, each of which takes about 40 bytes however few its letters. */
++const MIN_STOW_VALUES = 8;
+ 
+-/** Where a stowed field's JSON sits in its store's spill file. */
++/** Whether a field, as JSON, takes more memory than it would stowed; its commas stand for its values. */
++function isBulky(json: string): boolean {
++	if (json.length >= MIN_STOW_CHARS) return true;
++	let values = 1;
++	for (let at = json.indexOf(","); at !== -1; at = json.indexOf(",", at + 1)) {
++		if (++values >= MIN_STOW_VALUES) return true;
++	}
++	return false;
++}
++
++/** Where a stowed field's JSON sits in its store's spill file. A long session has hundreds of thousands. */
+ interface Slot {
+ 	readonly store: ColdStore;
+ 	readonly key: string;
+ 	readonly offset: number;
+ 	readonly bytes: number;
+-	/** Hash and length of the JSON, to tell a field stowed again unchanged. */
+-	readonly hash: number | bigint;
+-	readonly chars: number;
++	/** Of the JSON, to tell a field stowed again unchanged. */
++	readonly hash: number;
++	/** The slot its holder got before this one. */
++	readonly next: Slot | undefined;
+ }
+ 
+-/** What a store knows about one holder's fields. */
+-interface ColdRecord {
+-	/** Fields stowed, kept after a load so a field stowed again unchanged reuses its copy. */
+-	slots: Slot[];
+-	/** Fields found too small or not serializable, which later passes skip without serializing them. */
+-	settled: string[];
++/**
++ * A holder's slots, the newest first; kept after a load, so a field stowed again unchanged reuses its copy.
++ * Not enumerable, so spreads and `Object.assign` copies do not take it along.
++ */
++const kSlots = Symbol("coldStore.slots");
++/** Set once {@link stowEntry} went through a holder, until a field of it is loaded back or replaced; not enumerable. */
++const kStowed = Symbol("coldStore.stowed");
++
++interface ColdHolder {
++	[kSlots]?: Slot;
++	[kStowed]?: boolean;
+ }
+ 
+-/** A holder's {@link ColdRecord}; non-enumerable, so spreads and `Object.assign` copies do not take it along. */
+-const kCold = Symbol("coldStore.record");
++function mark<K extends keyof ColdHolder>(holder: object, key: K, value: ColdHolder[K]): void {
++	Object.defineProperty(holder, key, { value, configurable: true });
++}
+ 
+-interface ColdHolder {
+-	[kCold]?: ColdRecord;
++function slotOf(holder: object, key: string): Slot | undefined {
++	let slot = (holder as ColdHolder)[kSlots];
++	while (slot && slot.key !== key) slot = slot.next;
++	return slot;
+ }
+ 
+-function recordOf(holder: object): ColdRecord {
+-	const tagged = holder as ColdHolder;
+-	let record = tagged[kCold];
+-	if (!record) {
+-		record = { slots: [], settled: [] };
+-		Object.defineProperty(holder, kCold, { value: record, configurable: true });
++interface Accessors {
++	get(this: object): unknown;
++	set(this: object, next: unknown): void;
++}
++
++/** What stands in the place of a stowed field, one pair for all the fields of a name. */
++const accessors = new Map<string, Accessors>();
++
++function accessorsOf(key: string): Accessors {
++	let shared = accessors.get(key);
++	if (!shared) {
++		shared = {
++			get(this: object) {
++				const slot = slotOf(this, key)!;
++				const loaded = slot.store.read(slot);
++				if (transientReads === 0) keep(this, key, loaded);
++				return loaded;
++			},
++			set(this: object, next: unknown) {
++				keep(this, key, next);
++			},
++		};
++		accessors.set(key, shared);
+ 	}
+-	return record;
++	return shared;
+ }
+ 
+ /** Nesting depth of {@link readColdTransiently}: while positive, loads leave fields stowed. */
+@@ -75,7 +115,7 @@ const spillFiles = new FinalizationRegistry<{ fd: number; file: string | undefin
+ /**
+  * Run `read` with stowed fields loaded for it alone: fields it reads stay stowed. For synchronous
+  * whole-journal readers (serializing the session body, cloning every entry) that would otherwise
+- * bring the whole history back into memory.
++ * bring the whole history back into memory. An edit inside what it reads is lost with it.
+  */
+ export function readColdTransiently<T>(read: () => T): T {
+ 	transientReads++;
+@@ -86,6 +126,19 @@ export function readColdTransiently<T>(read: () => T): T {
  	}
  }
  
-+/**
-+ * What is bulky in an entry, by the role of its message. Nothing reads what a provider said of a call's request
-+ * (`inputTransformations`, `requestControls`) once the call left the context, nor the file lists of a compaction before
-+ * the last; a chat that compacted 244 times held 450 million characters of them.
-+ */
-+const BULKY = {
-+	assistant: ["content", "providerPayload", "inputTransformations", "requestControls"],
-+	toolResult: ["content", "details"],
-+	/** Task results keep their details: the usage index reads them on every rebuild. */
-+	taskResult: ["content"],
-+	user: ["content"],
-+	compaction: ["details"],
-+} as const;
++/** `{ ...holder }`, except that a stowed field stays stowed in the copy too, in the same place of the spill file. */
++export function copyStowed<T extends object>(holder: T): T {
++	const slots = (holder as ColdHolder)[kSlots];
++	if (!slots) return { ...holder };
++	const copy = {} as T;
++	for (const key of Reflect.ownKeys(holder)) {
++		const descriptor = Object.getOwnPropertyDescriptor(holder, key)!;
++		if (descriptor.enumerable) Object.defineProperty(copy, key, descriptor);
++	}
++	mark(copy, kSlots, slots);
++	return copy;
++}
 +
-+/** Stow what is bulky in an entry the model's context does not hold; whether a field was moved. */
+ /** Append-only spill file of one session's stowed fields; see the module docs. */
+ export class ColdStore {
+ 	readonly #fd: number;
+@@ -130,45 +183,28 @@ export class ColdStore {
+ 	 * Returns whether it moved the field, so the caller can drop caches derived from the old value.
+ 	 */
+ 	stow(holder: object, key: string): boolean {
+-		if (this.#failed || (holder as ColdHolder)[kCold]?.settled.includes(key)) return false;
++		if (this.#failed) return false;
+ 		const descriptor = Object.getOwnPropertyDescriptor(holder, key);
+ 		if (!descriptor || !("value" in descriptor) || !descriptor.configurable) return false;
+ 		const value: unknown = descriptor.value;
+-		if (value === null || (typeof value !== "object" && typeof value !== "string")) return false;
++		if (typeof value === "string" ? value.length < MIN_STOW_CHARS : value === null || typeof value !== "object")
++			return false;
+ 		let json: string | undefined;
+ 		try {
+ 			json = JSON.stringify(value);
+ 		} catch {
+-			json = undefined;
+-		}
+-		const record = recordOf(holder);
+-		if (json === undefined || json.length < MIN_STOW_CHARS) {
+-			record.settled.push(key);
+ 			return false;
+ 		}
+-		const hash = Bun.hash(json);
+-		const prior = record.slots.find(slot => slot.key === key);
+-		let slot = prior;
+-		if (!slot || slot.store !== this || slot.hash !== hash || slot.chars !== json.length) {
++		if (json === undefined || !isBulky(json)) return false;
++		const hash = Number(BigInt.asUintN(53, BigInt(Bun.hash(json))));
++		const prior = slotOf(holder, key);
++		if (prior?.store !== this || prior.hash !== hash) {
+ 			const spilled = this.#append(json);
+ 			if (!spilled) return false;
+-			slot = { store: this, key, offset: spilled.offset, bytes: spilled.bytes, hash, chars: json.length };
+-			if (prior) record.slots[record.slots.indexOf(prior)] = slot;
+-			else record.slots.push(slot);
++			mark(holder, kSlots, { store: this, key, ...spilled, hash, next: (holder as ColdHolder)[kSlots] });
+ 		}
+-		const kept = slot;
+-		Object.defineProperty(holder, key, {
+-			get(this: object) {
+-				const loaded = kept.store.#read(kept);
+-				if (transientReads === 0) keep(this, key, loaded);
+-				return loaded;
+-			},
+-			set(this: object, next: unknown) {
+-				keep(this, key, next);
+-			},
+-			enumerable: descriptor.enumerable,
+-			configurable: true,
+-		});
++		const { get, set } = accessorsOf(key);
++		Object.defineProperty(holder, key, { get, set, enumerable: descriptor.enumerable, configurable: true });
+ 		return true;
+ 	}
+ 
+@@ -189,7 +225,8 @@ export class ColdStore {
+ 		return { offset, bytes: data.length };
+ 	}
+ 
+-	#read(slot: Slot): unknown {
++	/** The value a slot of this store holds. */
++	read(slot: Slot): unknown {
+ 		const data = Buffer.allocUnsafe(slot.bytes);
+ 		let read = 0;
+ 		while (read < slot.bytes) {
+@@ -202,7 +239,31 @@ export class ColdStore {
+ 	}
+ }
+ 
++/** What stays in memory however bulky: passes over the whole journal read it of every message. */
++const STAYS: ReadonlySet<string> = new Set(["toolCallId", "usage"]);
++
++/**
++ * Stow what is bulky in an entry the model's context does not hold; whether a field was moved. A session that compacted
++ * hundreds of times holds as much in what nobody thinks of as in its messages' contents: what the provider said of each
++ * request, the file lists and summaries of earlier compactions, the results of background jobs.
++ */
 +export function stowEntry(store: ColdStore, entry: SessionEntry): boolean {
-+	if (entry.type !== "message" && entry.type !== "compaction") return false;
-+	const holder = entry.type === "message" ? entry.message : entry;
-+	const kind = entry.type === "message" ? entry.message.role : "compaction";
-+	const task = entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "task";
-+	const keys: readonly string[] | undefined = BULKY[(task ? "taskResult" : kind) as keyof typeof BULKY];
++	const holder: object = entry.type === "message" ? entry.message : entry;
++	if ((holder as ColdHolder)[kStowed] || !Object.isExtensible(holder)) return false;
++	/** Task results keep their details: the usage index reads them on every rebuild. */
++	const isTask =
++		entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "task";
 +	let stowed = false;
-+	for (const key of keys ?? []) stowed = store.stow(holder, key) || stowed;
++	for (const key of Object.keys(holder)) {
++		if (STAYS.has(key) || (isTask && key === "details")) continue;
++		stowed = store.stow(holder, key) || stowed;
++	}
++	mark(holder, kStowed, true);
 +	return stowed;
 +}
 +
  /** Turn a stowed field back into a plain data property holding `value`. */
  function keep(holder: object, key: string, value: unknown): void {
  	Object.defineProperty(holder, key, { value, writable: true, enumerable: true, configurable: true });
++	mark(holder, kStowed, false);
+ }
+diff --git a/src/session/session-context.ts b/src/session/session-context.ts
+index cc20839..b3c3b67 100644
+--- a/src/session/session-context.ts
++++ b/src/session/session-context.ts
+@@ -594,7 +594,7 @@ export function buildBranchContext(
+ 	// collapsed live transcript and the model-context rebuild start emission
+ 	// after it (see the emission branch below); the full-history export path
+ 	// ignores it.
+-	const resetBoundaryIdx = path.reduce((latest, entry, i) => (entry.type === "reset_boundary" ? i : latest), -1);
++	const resetBoundaryIdx = path.findLastIndex(entry => entry.type === "reset_boundary");
+ 
+ 	// Build messages and collect corresponding entries
+ 	// When there's a compaction, we need to:
+@@ -757,10 +757,7 @@ export function buildBranchContext(
+ 				appendMessage(entry);
+ 			}
+ 		}
+-	} else if (
+-		resetBoundaryIdx >= 0 &&
+-		resetBoundaryIdx > (compaction ? path.findIndex(e => e.type === "compaction" && e.id === compaction.id) : -1)
+-	) {
++	} else if (resetBoundaryIdx >= 0 && resetBoundaryIdx > (compaction ? path.lastIndexOf(compaction) : -1)) {
+ 		// A `/clear` boundary durably starts emission after it — for BOTH the
+ 		// collapsed live transcript AND the model context (non-transcript) rebuild
+ 		// that feeds agent.replaceMessages (resume, /shake, reload, image drop).
+@@ -785,8 +782,8 @@ export function buildBranchContext(
+ 		const anthropicPayload = getAnthropicCompactionPayload(compaction.preserveData);
+ 		const providerPayload = remotePayload ?? anthropicPayload;
+ 
+-		// Find compaction index in path
+-		const compactionIdx = path.findIndex(e => e.type === "compaction" && e.id === compaction.id);
++		// Find compaction index in path, from its end as all that follows: a long session's stands near there
++		const compactionIdx = path.lastIndexOf(compaction);
+ 
+ 		// A natively replayed summary must not invalidate the retained tail's
+ 		// bound thinking: the commit timestamp as historyRewriteAt would be newer
+@@ -794,11 +791,11 @@ export function buildBranchContext(
+ 		// marker before the first retained entry instead (other lanes use the
+ 		// commit timestamp). The summary itself keeps the commit timestamp, which
+ 		// still retires the tail's pre-compaction usage reports.
+-		const firstKeptIdx = path.findIndex(
++		const firstKeptIdx = path.findLastIndex(
+ 			(entry, index) => index < compactionIdx && entry.id === compaction.firstKeptEntryId,
+ 		);
+ 		const snapshotIdx = compaction.providerReplayThroughEntryId
+-			? path.findIndex(entry => entry.id === compaction.providerReplayThroughEntryId)
++			? path.findLastIndex(entry => entry.id === compaction.providerReplayThroughEntryId)
+ 			: -1;
+ 		// Remote replacement items take the place of raw kept turns for the
+ 		// provider, but never for the display transcript.
 diff --git a/src/session/session-loader.ts b/src/session/session-loader.ts
 index 6e5ddc4..56fc731 100644
 --- a/src/session/session-loader.ts
@@ -192,8 +650,118 @@ index 6e5ddc4..56fc731 100644
  	} else {
  		const reader = sessionContentReader(await storage.readText(filePath));
  		loaded = reader.result(await parseJsonlLenientAsync<FileEntry>(reader.body, reader));
+diff --git a/src/session/session-maintenance.ts b/src/session/session-maintenance.ts
+index a10b226..2be7ef3 100644
+--- a/src/session/session-maintenance.ts
++++ b/src/session/session-maintenance.ts
+@@ -156,6 +156,7 @@ import {
+ } from "./role-models";
+ import type { BuildSessionContextOptions, SessionContext } from "./session-context";
+ import {
++	buildBranchContext,
+ 	buildSessionContext,
+ 	getLatestCompactionEntry,
+ 	getOpenAiRemoteCompactionPayload,
+@@ -445,8 +446,16 @@ interface ArmedSpeculation {
+ 	snapshotLeafId: string;
+ 	/** Context size when speculation started; drives refresh-on-growth. */
+ 	contextTokensAtStart: number;
++	/** When {@link SessionMaintenance.maybeStartSpeculativeCompaction} last found it valid (`performance.now()`). */
++	validAt?: number;
+ }
+ 
++/**
++ * How long an armed result found valid is taken to stay so between steps. The question reads the whole branch, a
++ * second's work at every step of a session that ran for weeks, and the pass that commits the result asks it again.
++ */
++const ARMED_RECHECK_MS = 60_000;
++
+ type CompactionProjectionArgs = {
+ 	summary: string;
+ 	shortSummary?: string;
+@@ -2956,11 +2965,14 @@ export class SessionMaintenance {
+ 			// summary. Branch and headroom checks can still invalidate the cut.
+ 			const growth = contextTokens - current.armed.contextTokensAtStart;
+ 			const refreshBudget = Math.max(settings.keepRecentTokens, lead);
+-			if (
+-				(growth <= refreshBudget || isRecord(current.armed.result.preserveData?.anthropicCompaction)) &&
+-				this.#armedSpeculationValid(current.armed, contextTokens)
+-			)
+-				return;
++			if (growth <= refreshBudget || isRecord(current.armed.result.preserveData?.anthropicCompaction)) {
++				const { validAt } = current.armed;
++				if (validAt !== undefined && performance.now() - validAt < ARMED_RECHECK_MS) return;
++				if (this.#armedSpeculationValid(current.armed, contextTokens)) {
++					current.armed.validAt = performance.now();
++					return;
++				}
++			}
+ 			this.cancelSpeculation();
+ 		}
+ 		const model = this.#model;
+@@ -3315,7 +3327,7 @@ export class SessionMaintenance {
+ 					? armed.snapshotLeafId
+ 					: undefined),
+ 		});
+-		const branchCurrentTokens = this.#projectCurrentBranchContextTokens(branch);
++		const branchCurrentTokens = this.#projectCurrentBranchContextTokens();
+ 		const nonMessageTokens = computeNonMessageTokens(
+ 			this.#host.nonMessageTokenSource(),
+ 			this.#tokenizer,
+@@ -3422,7 +3434,7 @@ export class SessionMaintenance {
+ 				if (contextWindow > 0 && minProjectedWithPending >= contextWindow) return false;
+ 				return true;
+ 			}
+-			const branchCurrentTokens = this.#projectCurrentBranchContextTokens(branch);
++			const branchCurrentTokens = this.#projectCurrentBranchContextTokens();
+ 			const nonMessageTokens = computeNonMessageTokens(
+ 				this.#host.nonMessageTokenSource(),
+ 				this.#tokenizer,
+@@ -5615,7 +5627,7 @@ export class SessionMaintenance {
+ 			this.#tokenizer,
+ 			this.#host.settings.revision,
+ 		);
+-		const branch = this.#host.sessionManager.getBranch();
++		const branch = this.#host.sessionManager.getModelBranchView();
+ 		const leaf = branch.at(-1);
+ 		const archive = snapcompact.getPreservedArchive(args.preserveData);
+ 		const blocks = archive
+@@ -5659,7 +5671,7 @@ export class SessionMaintenance {
+ 				message: args.followingMessage,
+ 			});
+ 		}
+-		const rebuilt = buildSessionContext(projected, undefined, undefined, this.#contextBuildOptions);
++		const rebuilt = buildBranchContext(projected, this.#contextBuildOptions);
+ 		return nonMessageTokens + this.#countProjectedMessages(rebuilt.messages, projected);
+ 	}
+ 
+@@ -5697,17 +5709,20 @@ export class SessionMaintenance {
+ 	}
+ 
+ 	/**
+-	 * Current branch context tokens in the same `buildSessionContext` +
+-	 * {@link #countProjectedMessages} domain as {@link #projectCompactionContextTokens}.
++	 * Current branch context tokens in the same `buildBranchContext` +
++	 * {@link #countProjectedMessages} domain as {@link #projectCompactionContextTokens},
++	 * of the branch as the model reads it.
+ 	 */
+-	#projectCurrentBranchContextTokens(branch: SessionEntry[] = this.#host.sessionManager.getBranch()): number {
++	#projectCurrentBranchContextTokens(
++		branch: readonly SessionEntry[] = this.#host.sessionManager.getModelBranchView(),
++	): number {
+ 		const nonMessageTokens = computeNonMessageTokens(
+ 			this.#host.nonMessageTokenSource(),
+ 			this.#tokenizer,
+ 			this.#host.settings.revision,
+ 		);
+ 		if (branch.length === 0) return nonMessageTokens;
+-		const current = buildSessionContext(branch, undefined, undefined, this.#contextBuildOptions);
++		const current = buildBranchContext(branch, this.#contextBuildOptions);
+ 		return nonMessageTokens + this.#countProjectedMessages(current.messages);
+ 	}
+ 
 diff --git a/src/session/session-manager.ts b/src/session/session-manager.ts
-index 3e39a15..00b7d4d 100644
+index 3e39a15..b568138 100644
 --- a/src/session/session-manager.ts
 +++ b/src/session/session-manager.ts
 @@ -34,7 +34,7 @@ import {
@@ -214,7 +782,32 @@ index 3e39a15..00b7d4d 100644
  import type { CompactionMethod } from "./compaction";
  import {
  	type BashExecutionMessage,
-@@ -500,6 +500,16 @@ function entryUsage(entry: SessionEntry): Usage | undefined {
+@@ -184,6 +184,24 @@ import {
+ const JSONL_SUFFIX_LENGTH = ".jsonl".length;
+ const DRAFT_ONLY_SESSION_MARKER = ".draft-only-session";
+ const DISCARDED_ENTRY_BRANCH_MARKER = "discarded-entry-branch";
++/**
++ * Session files from this size on are only appended to, where a shorter one is written again for a changed entry
++ * ({@link SessionManager.rewriteEntries}) or a line cut off by a crash: writing one again holds all of it in memory at
++ * once and keeps the session waiting meanwhile.
++ */
++const APPEND_ONLY_FROM_BYTES = 64 * 1024 * 1024;
++
++/** Whether the first `size` bytes of `file` end inside a line. */
++function endsInsideLine(file: string, size: number): boolean {
++	const last = Buffer.alloc(1);
++	const fd = fs.openSync(file, "r");
++	try {
++		return fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a;
++	} finally {
++		fs.closeSync(fd);
++	}
++}
++
+ /** `model_usage` purpose carrying the billed usage of an assistant turn removed by `discardEntryDurably`. */
+ const DISCARDED_TURN_USAGE_PURPOSE = "discarded-turn";
+ /**
+@@ -500,6 +518,16 @@ function entryUsage(entry: SessionEntry): Usage | undefined {
  	return undefined;
  }
  
@@ -231,7 +824,45 @@ index 3e39a15..00b7d4d 100644
  /** Complete incomplete assistant usage in loaded history; returns how many messages were repaired. */
  function normalizeLoadedUsage(entries: SessionEntry[]): number {
  	let repaired = 0;
-@@ -3252,7 +3262,8 @@ export class SessionManager {
+@@ -1364,7 +1392,7 @@ export class SessionManager {
+ 	#entries: SessionEntry[] = [];
+ 	#index = new SessionEntryIndex();
+ 	/**
+-	 * Spill space for the bulky fields of messages outside the model's context ({@link #stowColdEntries});
++	 * Spill space for the bulky fields of entries outside the model's context ({@link #stowColdEntries});
+ 	 * `undefined` until first needed, `null` when it could not be created.
+ 	 */
+ 	#cold: ColdStore | null | undefined;
+@@ -1373,6 +1401,8 @@ export class SessionManager {
+ 	#fileIsCurrent = false;
+ 	/** In-memory entries diverged from disk (load-migration/sanitize) → next persist must full-rewrite. */
+ 	#rewriteRequired = false;
++	/** The file, a long one, ends in a line cut off by a crash: what is appended next starts on a line of its own. */
++	#lastLineCutOff = false;
+ 	/** Malformed records the loader skipped for the current session file; reported by `/dump anon`. */
+ 	#loadedMalformedRecords = 0;
+ 	/** Byte length this manager last loaded or durably wrote; `null` means the path was absent. */
+@@ -2126,6 +2156,11 @@ export class SessionManager {
+ 			managed: true,
+ 			onError: err => this.#noteDiskFailure(err),
+ 		});
++		if (this.#lastLineCutOff) {
++			this.#writer.appendSync?.("\n");
++			this.#recordDurableAppend("\n");
++			this.#lastLineCutOff = false;
++		}
+ 		return this.#writer;
+ 	}
+ 
+@@ -2138,6 +2173,7 @@ export class SessionManager {
+ 
+ 	#recordFullRewrite(bytes: number): void {
+ 		this.#expectedDiskSize = bytes;
++		this.#lastLineCutOff = false;
+ 	}
+ 
+ 	/**
+@@ -3252,7 +3288,8 @@ export class SessionManager {
  		this.#clearDiskError();
  		this.#draftOnlySessionCleanupArmed = false;
  		const resolvedSessionFile = path.resolve(sessionFile);
@@ -241,7 +872,7 @@ index 3e39a15..00b7d4d 100644
  		const sourceSize =
  			loaded.sourceSize !== undefined
  				? loaded.sourceSize
-@@ -3291,7 +3302,7 @@ export class SessionManager {
+@@ -3291,7 +3328,7 @@ export class SessionManager {
  		}
  
  		const migrated = migrateToCurrentVersion(fileEntries);
@@ -250,7 +881,7 @@ index 3e39a15..00b7d4d 100644
  		// loadEntriesFromFile guarantees entries[0] is a valid session header.
  		const header = fileEntries[0] as SessionHeader;
  
-@@ -3323,6 +3334,7 @@ export class SessionManager {
+@@ -3323,12 +3360,15 @@ export class SessionManager {
  		}
  
  		this.#applyEntries(header, fileEntries.slice(1) as SessionEntry[]);
@@ -258,12 +889,50 @@ index 3e39a15..00b7d4d 100644
  		this.#expectedDiskSize = sourceSize;
  		this.#additionalDirectories = header.additionalDirectories ?? [];
  		this.#titleUpdatedAt = titleSlot?.updatedAt ?? header.timestamp;
-@@ -5016,28 +5028,13 @@ export class SessionManager {
+ 		this.#hasTitleSlot = titleSlot !== undefined;
+ 		this.#fileIsCurrent = true;
+-		this.#rewriteRequired = migrated || loaded.malformedRecords > 0;
++		const appendOnly = loaded.spilled !== undefined && sourceSize !== null && sourceSize >= APPEND_ONLY_FROM_BYTES;
++		this.#rewriteRequired = migrated || (loaded.malformedRecords > 0 && !appendOnly);
++		this.#lastLineCutOff = appendOnly && endsInsideLine(resolvedSessionFile, sourceSize);
+ 		this.#loadedMalformedRecords = loaded.malformedRecords;
+ 		this.#forceFileCreation = true;
+ 		this.#artifactManager = null;
+@@ -4983,19 +5023,25 @@ export class SessionManager {
+ 
+ 	/**
+ 	 * Rewrite the session file after in-place entry updates (e.g. pruning old tool
+-	 * outputs). Use sparingly.
++	 * outputs). Use sparingly. A long file ({@link APPEND_ONLY_FROM_BYTES}) keeps its
++	 * lines: what callers update is how an entry is shown (a retried error, the numbers
++	 * and warning of a compaction), which a reload does without.
+ 	 */
+ 	async rewriteEntries(): Promise<void> {
+ 		using _writer = this.#moveWriter.enter();
+ 		this.#bodyRevision++;
+ 		if (!this.#persist || !this.#sessionFile) return;
+-		await this.#rewriteAtomically();
++		if (!this.#isAppendOnly()) await this.#rewriteAtomically();
+ 		// Readers that edited the journal in place may have loaded stowed fields.
+ 		this.#stowColdEntries();
+ 	}
+ 
++	#isAppendOnly(): boolean {
++		return this.#fileIsCurrent && !this.#rewriteRequired && (this.#expectedDiskSize ?? 0) >= APPEND_ONLY_FROM_BYTES;
++	}
++
+ 	/**
+-	 * Stow the bulky fields of messages outside the model's context (before the kept point of the active
++	 * Stow the bulky fields of entries outside the model's context (before the kept point of the active
+ 	 * branch's latest compaction, or off the branch) in {@link ColdStore} spill space next to the session
+ 	 * file. Compaction shrinks the context, never the journal: without this a long session's memory grows
+ 	 * with its whole history. Reading a stowed field loads it back. File-backed sessions only.
+@@ -5016,28 +5062,13 @@ export class SessionManager {
  		const context = new Set<string>();
  		for (let index = contextStart; index < branch.length; index++) context.add(branch[index].id);
  		for (const entry of this.#entries) {
 -			if (entry.type !== "message" || context.has(entry.id)) continue;
-+			if ((entry.type !== "message" && entry.type !== "compaction") || context.has(entry.id)) continue;
++			if (context.has(entry.id)) continue;
  			this.#cold ??= ColdStore.open(path.dirname(sessionFile)) ?? null;
  			if (!this.#cold) return;
 -			const message = entry.message;
@@ -290,7 +959,7 @@ index 3e39a15..00b7d4d 100644
  		}
  	}
  
-@@ -5295,6 +5292,8 @@ export class SessionManager {
+@@ -5295,6 +5326,8 @@ export class SessionManager {
  		let changed = false;
  		for (const entry of this.#entries) {
  			if (entry.type !== "message" || entry.message.role !== "assistant") continue;
@@ -299,7 +968,38 @@ index 3e39a15..00b7d4d 100644
  			const sanitized = sanitizeRehydratedOpenAIResponsesAssistantMessage(entry.message);
  			if (sanitized === entry.message) continue;
  
-@@ -5854,8 +5853,14 @@ export class SessionManager {
+@@ -5395,9 +5428,10 @@ export class SessionManager {
+ 	 * The loader reconstructs the active branch from the last physical journal
+ 	 * entry, so changing the in-memory leaf alone is lost on reload. Known
+ 	 * metadata children are chained onto the discarded entry's parent before the
+-	 * entry is removed. If any child may carry content, the subtree is preserved
+-	 * off-branch instead. Both paths append a metadata-only branch marker and
+-	 * rewrite the journal, making the selected path durable.
++	 * entry is removed. If any child may carry content, or the file is long
++	 * ({@link rewriteEntries}), the subtree is preserved off-branch instead.
++	 * Both paths append a metadata-only branch marker and rewrite the journal,
++	 * making the selected path durable; in a long file the marker alone does.
+ 	 *
+ 	 * A removed assistant turn was still billed, so its usage is re-journaled as
+ 	 * an off-branch `model_usage` entry; session totals and `omp stats` keep
+@@ -5408,10 +5442,12 @@ export class SessionManager {
+ 		const entry = this.#index.get(entryId);
+ 		if (!entry) return;
+ 		const children = this.#index.childrenOf(entryId);
+-		const canReparentChildren = children.every(
+-			child =>
+-				child.type === "service_tier_change" || child.type === "model_preset" || child.type === "sampling_change",
+-		);
++		const canReparentChildren =
++			!this.#isAppendOnly() &&
++			children.every(
++				child =>
++					child.type === "service_tier_change" || child.type === "model_preset" || child.type === "sampling_change",
++			);
+ 		let leafId = entry.parentId;
+ 		if (canReparentChildren) {
+ 			for (const child of children) {
+@@ -5854,8 +5890,14 @@ export class SessionManager {
  			launchSessionDir?: string;
  		},
  	): Promise<SessionManager> {
@@ -316,7 +1016,7 @@ index 3e39a15..00b7d4d 100644
  		// Resume into the session's recorded cwd only when it is verifiably
  		// accessible. A deleted or permission-blocked (macOS TCC denial) project
  		// dir would make the constructor's #cwd — and the `setProjectDir` chdir
-@@ -5880,9 +5885,13 @@ export class SessionManager {
+@@ -5880,9 +5922,13 @@ export class SessionManager {
  		// transcript deleted, truncated, or replaced mid-probe then fails
  		// closed here (ENOENT / holds-no-entries, without minting) instead of
  		// reviving stale history. Other callers keep the single probe read.
@@ -333,3 +1033,50 @@ index 3e39a15..00b7d4d 100644
  		await manager.#setSessionFile(filePath, loaded, {
  			throwIfMissing: options?.throwIfMissing,
  			newSession: { parentSession: options?.parentSession, forkTrigger: options?.forkTrigger },
+diff --git a/src/session/session-stats.ts b/src/session/session-stats.ts
+index d226e6c..91fffe6 100644
+--- a/src/session/session-stats.ts
++++ b/src/session/session-stats.ts
+@@ -120,7 +120,7 @@ function forEachActiveModelUsage(branch: readonly SessionEntry[], visit: (usage:
+ 	if (resetIndex > compactionIndex) {
+ 		startIndex = resetIndex + 1;
+ 	} else if (latestCompaction) {
+-		const firstKeptIndex = branch.findIndex(entry => entry.id === latestCompaction.firstKeptEntryId);
++		const firstKeptIndex = branch.findLastIndex(entry => entry.id === latestCompaction.firstKeptEntryId);
+ 		startIndex = firstKeptIndex >= 0 ? firstKeptIndex : compactionIndex + 1;
+ 		while (startIndex > 0 && !isUsageWindowBoundary(branch[startIndex - 1])) startIndex--;
+ 	}
+diff --git a/src/session/shake-delta.ts b/src/session/shake-delta.ts
+index de49cb7..ae89c02 100644
+--- a/src/session/shake-delta.ts
++++ b/src/session/shake-delta.ts
+@@ -8,6 +8,7 @@ import {
+ } from "@oh-my-pi/pi-agent-core/compaction";
+ import { isRecord } from "@oh-my-pi/pi-utils";
+ import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai";
++import { copyStowed, readColdTransiently } from "./cold-store";
+ import { INTERRUPTED_THINKING_MESSAGE_TYPE, stripImagesFromMessage } from "./messages";
+ import type { SessionEntry } from "./session-entries";
+ import type { IdleCompactionMarkerInfo } from "./compaction/labels";
+@@ -184,8 +185,9 @@ type Editable = Extract<SessionEntry, { type: "message" | "custom_message" }>;
+ function writable<T extends Editable>(entry: T): T {
+ 	if (entry.type === "custom_message")
+ 		return { ...entry, content: Array.isArray(entry.content) ? entry.content.slice() : entry.content };
+-	const message = { ...entry.message };
+-	if ("content" in message && Array.isArray(message.content)) message.content = message.content.slice();
++	const message = copyStowed(entry.message);
++	const content = "content" in message ? message.content : undefined;
++	if (Array.isArray(content)) (message as { content: unknown }).content = content.slice();
+ 	return { ...entry, message };
+ }
+ 
+@@ -420,7 +422,8 @@ export function projectShakeBranch(path: SessionEntry[]): SessionEntry[] {
+ 			const delta = event.data;
+ 			if (!indices.has(event.id) && isRecord(delta) && nonnegative(delta.at) && Array.isArray(delta.ops)) {
+ 				const pass = new ShakePass(projected, indices, delta.at);
+-				for (const op of delta.ops) if (isEdit(op)) pass.queue(op);
++				// What it edits it copies: most of it left the context since, and its originals stay on disk.
++				for (const op of delta.ops) if (isEdit(op)) readColdTransiently(() => pass.queue(op));
+ 				applyShakeRegions(pass.items, delta.at, observeSplice);
+ 				if (validAnchor(delta.anchor)) pass.applyAnchor(delta.anchor);
+ 			}

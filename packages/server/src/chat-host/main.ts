@@ -29,10 +29,13 @@ import {
   CHAT_HOST_LEASES_ARG,
   CHAT_HOST_WALL_ARG,
 } from "@omp-app/contracts/chat-host/args";
+import { returnFreedMemory } from "./freed-memory";
 
 const argv = process.argv.slice(2);
 
 if (Bun.isMainThread && argv[0] === CHAT_HOST_CHAT_ARG) {
+  // Before omp's native parts take their first memory.
+  returnFreedMemory();
   // omp's workers (eval, browser tabs, stats) re-enter this program; without a declared host they run inline, and each
   // chat would launch its own browser instead of the shared one (`tools/browser/registry.ts:222-230`).
   declareWorkerHostEntry();
