@@ -2,6 +2,7 @@ import type { AppClient, AppClientSubscription } from "@omp-app/client";
 import { notePlace, noteStep, oneAtATime } from "@omp-app/client";
 import {
   AppFailure,
+  type ChatOpenResult,
   type ChatSessionClient,
   type ChatSessionEvent,
   ChatSessionPort,
@@ -75,12 +76,21 @@ import { timedSend } from "../perf/sends";
 import { timedWait } from "../perf/waits";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
+import { asItCan } from "../serverCan";
 import { followChatServices } from "../shares/chatServices";
 import { slowLink } from "../slowLink";
 import { beginPersistent } from "../standing/persistentChats";
 import { backToBox } from "./backToBox";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
+import {
+  type ChatFeature,
+  harnessOf,
+  LACKS_NOTHING,
+  lacksOf,
+  naming,
+  noteHarnesses,
+} from "./harness";
 import {
   chatIsGone,
   lostWithTheLink,
@@ -397,6 +407,7 @@ export class ChatController {
   /** The app's client: the pane opens a page the chat wrote through its shares (#2836). */
   readonly client: AppClient;
   readonly target: ChatTarget;
+  #harness: string | undefined;
   /** The folder the chat works in: `@` mentions search it, and a new chat's welcome names it. */
   readonly folder: FolderPath;
 
@@ -429,6 +440,7 @@ export class ChatController {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
     if (this.#sessionFile === null) this.#shown.resolve();
+    this.#runsOn(harnessOf(this.#threadId));
     this.#closeInPage = openInPage(this);
     this.#draft =
       target.kind === "existing"
@@ -574,6 +586,27 @@ export class ChatController {
     return this.#threadId;
   }
 
+  /** The program that runs the chat, by its name on the server; undefined for omp. */
+  get harness(): string | undefined {
+    return this.#harness;
+  }
+
+  /** Whether the chat's program can do this of what the app offers: what it cannot is not offered, nor asked for. */
+  can(feature: ChatFeature): boolean {
+    return !this.store.getSnapshot().lacks.has(feature);
+  }
+
+  /** Whose chat this is, as a list or its own open named it, and what its program answers: until that open, as the server said. */
+  #runsOn(harness: string | undefined, methods?: readonly string[]): void {
+    this.#harness = harness;
+    if (harness === undefined) {
+      this.store.setLacks(LACKS_NOTHING);
+      return;
+    }
+    const named = this.client.harnesses.find(({ id }) => id === harness);
+    this.store.setLacks(lacksOf(methods ?? named?.methods ?? []));
+  }
+
   /** Whether the chat is open for this page on the server (`#held`): the embed gives its tools only then. */
   get held(): boolean {
     return this.#held;
@@ -702,10 +735,14 @@ export class ChatController {
     // The server's open goes out at once, beside the read of the file's window: the chat's omp starts, or the running
     // one is joined, while its file is read (#2768). The subscription still waits for the window, so live events follow
     // it. Awaited below; a failure meanwhile is not left unhandled.
-    const opening = chat.open(
-      this.target.kind === "existing"
-        ? { threadId: this.target.threadId }
-        : { folderPath: this.target.folder, start: "new" },
+    const names = () => naming(this.client);
+    const named = names().harnesses;
+    const opening = asItCan(names, (asked) =>
+      chat.open(
+        this.target.kind === "existing"
+          ? { threadId: this.target.threadId, ...asked }
+          : { folderPath: this.target.folder, start: "new", ...asked },
+      ),
     );
     opening.catch(() => undefined);
     // A chat opened by its id goes live in one round trip where the server lets the chat's requests go beside its open
@@ -744,6 +781,9 @@ export class ChatController {
     this.#viewInstance = this.client.instanceId;
     this.#openAnswered = true;
     this.#mark("open_ms");
+    // Asked before this device knew that the server runs others' chats than omp's: whose this one is, is read apart.
+    if (named === undefined && names().harnesses === true) void this.#learnHarness(opened);
+    else this.#openedOn(opened);
     if (this.#disposed) {
       await this.#releaseView(opened.threadId);
       return;
@@ -871,6 +911,21 @@ export class ChatController {
     this.#followServices();
   }
 
+  /** Takes what an open asked by `naming` said of the chat's program. */
+  #openedOn({ threadId, harness, methods }: Omit<ChatOpenResult, "sessionFile">): void {
+    noteHarnesses([{ id: threadId, harness }]);
+    this.#runsOn(harness, methods);
+  }
+
+  async #learnHarness({ threadId, sessionFile, methods }: ChatOpenResult): Promise<void> {
+    const row = await this.client
+      .port(SessionFileStore)
+      .readSessionRow({ sessionFile, harnesses: true })
+      .catch(() => undefined);
+    if (row !== undefined && this.#threadId === threadId)
+      this.#openedOn({ threadId, harness: row.harness, methods });
+  }
+
   /** The services this chat starts that are shared by themselves (#2788): the chat's one row of them. */
   #followServices(): void {
     this.#services ??= followChatServices(
@@ -897,12 +952,12 @@ export class ChatController {
   async #readModes(): Promise<void> {
     const switches = this.#planSwitches;
     const [plan, goal] = await Promise.all([
-      this.#request("get_plan_mode", {}),
-      this.#request("goal", { op: "get" }),
+      this.can("plan") ? this.#request("get_plan_mode", {}) : null,
+      this.can("goal") ? this.#request("goal", { op: "get" }) : null,
     ]);
     if (this.#disposed) return;
-    if (switches === this.#planSwitches) this.store.setPlanMode(plan);
-    this.store.setGoal(goal.goal);
+    if (plan !== null && switches === this.#planSwitches) this.store.setPlanMode(plan);
+    if (goal !== null) this.store.setGoal(goal.goal);
   }
 
   /**
@@ -955,6 +1010,7 @@ export class ChatController {
    * not offer it.
    */
   #followUsagePause(): void {
+    if (!this.can("limits")) return;
     const stopChanges = follow(
       this.client.subscribe(SessionFileStore, "usagePauseChanged"),
       (change) => {
@@ -1109,18 +1165,25 @@ export class ChatController {
       });
     const setup = Promise.all([
       marked("event_options_ms", chat.setEventOptions({ threadId, messageUpdates: "delta" })),
-      marked(
-        "ask_dialog_ms",
-        this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
-      ),
-      // omp's question form as one card (omp 18.18.3); a host that predates it refuses, and omp asks field by field.
-      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+      marked("ask_dialog_ms", this.#askInCards()),
       marked("state_ms", this.#refreshState()),
     ]);
     // Awaited after the subscription; a failure meanwhile is not left unhandled.
     subscribing.catch(() => undefined);
     setup.catch(() => undefined);
     return Object.assign(heard, { threadId, subscribing, setup });
+  }
+
+  /**
+   * omp's ask tool sends all its questions in one request from now on, and its question form comes as one card (omp
+   * 18.18.3); a host that predates that one refuses, and omp asks field by field.
+   */
+  async #askInCards(): Promise<void> {
+    if (!this.can("questions")) return;
+    await Promise.all([
+      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
+      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+    ]);
   }
 
   /** Lets go of what went beside an open that did not take it (the chat moved, or the open failed). */
@@ -1257,6 +1320,7 @@ export class ChatController {
 
   /** Reads omp's plan mode again; a switch made while the read was on its way decides instead. */
   async #readPlanMode(): Promise<void> {
+    if (!this.can("plan")) return;
     const switches = this.#planSwitches;
     const status = await this.#request("get_plan_mode", {});
     if (!this.#disposed && switches === this.#planSwitches) this.store.setPlanMode(status);
@@ -1292,6 +1356,7 @@ export class ChatController {
    * second gets the first one's read, unless that has its news over a link that is gone.
    */
   #followAgents(threadId: ThreadId): Promise<void> {
+    if (!this.can("subagents")) return Promise.resolve();
     const going = this.#agentsRead;
     if (going !== null && (going.link === null || going.link === this.#link)) return going.done;
     const read = { link: null as number | null, done: Promise.resolve() };
@@ -1810,6 +1875,7 @@ export class ChatController {
    * predates them gives none.
    */
   async #refreshRole(): Promise<void> {
+    if (!this.can("roles")) return;
     try {
       const roles = await this.#request("get_role_models", {});
       if (this.#disposed) return;
@@ -1952,6 +2018,7 @@ export class ChatController {
   ): Promise<readonly string[]> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
+    if (!this.can("appTools")) return [];
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
     const result = await chat.request({
       threadId,
@@ -2009,6 +2076,7 @@ export class ChatController {
 
   /** omp's `/` commands for this chat, read once and then kept current by omp's `available_commands`. */
   commands(): Promise<readonly ChatHostCommand[]> {
+    if (!this.can("commands")) return Promise.resolve([]);
     if (this.#commands === null) {
       const read = this.#request("get_available_commands", {}).then((result) =>
         withBtwCommand(result.commands),
@@ -2073,7 +2141,7 @@ export class ChatController {
    * any, and none from a chat or server that predates them (the menu then shows the files alone).
    */
   async extensionCompletions(text: string, caret: number): Promise<readonly ExtensionCompletion[]> {
-    if (this.#threadId === null) return [];
+    if (this.#threadId === null || !this.can("commands")) return [];
     try {
       return (await this.#request("extension_completions", { text, caret })).items;
     } catch {
@@ -2829,7 +2897,13 @@ export class ChatController {
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
     // In the folder the chat runs in, which is not always the folder of the pane that shows it.
     const folderPath = this.#chatFolder ?? this.folder;
-    const opened = await chat.open({ folderPath, start: "new" });
+    // On the same program: with none named, the next message would go to omp, with its model and account.
+    const opened = await chat.open({
+      folderPath,
+      start: "new",
+      ...(this.#harness === undefined ? {} : { harness: this.#harness }),
+      ...naming(this.client),
+    });
     this.#chatFolder = folderPath;
     if (this.#disposed || this.#parked) {
       await chat.close({ threadId: opened.threadId }).catch(() => undefined);
@@ -2840,6 +2914,7 @@ export class ChatController {
     const stream = this.#subscription;
     this.#threadId = opened.threadId;
     this.#sessionFile = opened.sessionFile;
+    this.#openedOn(opened);
     this.#viewTaken = true;
     this.#viewInstance = this.client.instanceId;
     this.#draft.keepFor(opened.threadId);
@@ -2854,8 +2929,7 @@ export class ChatController {
     await stream?.unsubscribe().catch(() => undefined);
     await Promise.all([
       chat.setEventOptions({ threadId: opened.threadId, messageUpdates: "delta" }),
-      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
-      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+      this.#askInCards(),
       this.#refreshState().catch(() => undefined),
     ]);
     if (this.#disposed) return false;

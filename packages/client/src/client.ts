@@ -18,6 +18,7 @@ import {
   FRAMES_PARAM,
   FrameContext,
   goneIsDone,
+  type HarnessInfo,
   HelloFrame,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
@@ -191,6 +192,8 @@ export interface CreateAppClientOptions {
    * asks for things; knowing nothing, it asked the way the oldest servers take it, whole windows included.
    */
   readonly knownCapabilities?: readonly CapabilityKey[];
+  /** The harnesses it named then (`AppClient.harnesses`), kept likewise. */
+  readonly knownHarnesses?: readonly HarnessInfo[];
   /**
    * Asks the server something tiny beside the link (`PING_PATH`), settling once it answered: timed while a call waits,
    * to tell a slow network from an app in its own way (`Pings`). It goes out only while the app is used (`noteUse`).
@@ -226,6 +229,11 @@ export interface AppClient {
   hasCapability(key: CapabilityKey): boolean;
   /** All of them, for the app to keep for its next start. */
   readonly capabilityKeys: readonly CapabilityKey[];
+  /**
+   * The harnesses the server runs chats with, omp first, as its last welcome named them; before the link's first welcome
+   * what the app kept (`knownHarnesses`). Empty where the server names none: its chats are omp's.
+   */
+  readonly harnesses: readonly HarnessInfo[];
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void;
   /**
    * Hears each link that takes the place of another, also a spare one's, which `onConnectionState` does not show: what the
@@ -696,6 +704,7 @@ class AppClientImpl implements AppClient {
   private _instanceId: string | undefined;
   /** What the server said it can do in its last welcome; until one came, what the app kept (`knownCapabilities`). */
   private capabilities: ReadonlySet<CapabilityKey>;
+  private _harnesses: readonly HarnessInfo[];
   /** The link check that runs (`checkLink`): new calls wait until it settles. */
   private linkCheck: Promise<boolean> | undefined;
   /** The current try: when it started and when its socket opened; its time limit, and how long that is now. */
@@ -746,6 +755,7 @@ class AppClientImpl implements AppClient {
   constructor(options: CreateAppClientOptions) {
     this.options = options;
     this.capabilities = new Set(options.knownCapabilities);
+    this._harnesses = options.knownHarnesses ?? [];
     this.reconnect = {
       baseDelayMs: Math.max(0, options.reconnect?.baseDelayMs ?? 100),
       maxDelayMs: Math.max(0, options.reconnect?.maxDelayMs ?? 5000),
@@ -855,6 +865,10 @@ class AppClientImpl implements AppClient {
 
   get capabilityKeys(): readonly CapabilityKey[] {
     return [...this.capabilities];
+  }
+
+  get harnesses(): readonly HarnessInfo[] {
+    return this._harnesses;
   }
 
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void {
@@ -1732,6 +1746,7 @@ class AppClientImpl implements AppClient {
       previousInstanceId !== undefined && previousInstanceId !== frame.instanceId;
     this._instanceId = frame.instanceId;
     this.capabilities = availableIn(frame.capabilities);
+    this._harnesses = frame.harnesses ?? [];
     this.welcomeReceived = true;
     const another = this.everOpen;
     this.everOpen = true;

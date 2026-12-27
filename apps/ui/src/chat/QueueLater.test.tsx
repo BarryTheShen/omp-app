@@ -27,7 +27,7 @@ const enter = (on: { button?: boolean; taken?: boolean } = {}) =>
   }) as unknown as KeyboardEvent<HTMLElement>;
 
 function open(onQueue: () => Promise<void>): OnKey {
-  renderToStaticMarkup(<QueueLater phone={false} disabled={false} onQueue={onQueue} />);
+  renderToStaticMarkup(<QueueLater phone={false} disabled={false} resets onQueue={onQueue} />);
   return shown.onKey as OnKey;
 }
 

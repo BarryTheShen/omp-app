@@ -551,7 +551,8 @@ function Shell({
   }, [showList]);
   const openSettings = useCallback(
     (place: SettingsPlace) => {
-      setSettingsChat(shownChat);
+      // They are omp's: a chat of another program has none of them to set.
+      setSettingsChat(shownChat?.harness === undefined ? shownChat : null);
       setSettingsPlace(place);
       setSettingsLoaded(true);
       setSettings(true);
