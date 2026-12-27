@@ -166,11 +166,13 @@ export class ChatFile {
       this.#size = whole.length;
     } else {
       const added = Buffer.from(lines);
-      // Never made anew: a chat that was deleted under the program stays deleted.
-      const file = openSync(this.path, constants.O_WRONLY | constants.O_APPEND);
+      // Never made anew: a chat that was deleted under the program stays deleted. Not to append (`O_APPEND`): Windows
+      // lets no file opened so be made shorter, and a chat with a line cut off was then never saved again.
+      const file = openSync(this.path, constants.O_WRONLY);
       try {
         if (this.#torn) ftruncateSync(file, this.#size);
-        writeFileSync(file, added);
+        for (let at = 0; at < added.length; )
+          at += writeSync(file, added, at, added.length - at, this.#size + at);
       } finally {
         closeSync(file);
       }

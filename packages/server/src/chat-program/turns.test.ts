@@ -130,7 +130,7 @@ test("a file sent along is named to the harness by its path, also as it is tried
   await Bun.sleep(5);
   const { path } = at.turns.file;
   const given = withFilePaths(text, path);
-  expect(given).toContain(`${path.replace(/\.jsonl$/, "")}/local/list.txt`);
+  expect(given).toContain(join(path.replace(/\.jsonl$/, ""), "local", "list.txt"));
   expect(got).toEqual([given, given]);
   expect(at.turns.file.messages.map(textOf)).toEqual([text, "", "read"]);
 });

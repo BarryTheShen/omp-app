@@ -2,7 +2,7 @@
  * Chats of a harness other than omp, as an app sees them: a whole server with the echo (`test/harness-echo/`), on a
  * computer where omp cannot run. One beside a real omp's: `test/e2e/d2-detached-hosts.test.ts`.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, test as everywhere, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -24,6 +24,9 @@ import { crash, endServers, type RunningServer, setup, until } from "../../test/
 import { ECHO_METHODS } from "../../test/harness-echo/echo";
 import { echoHarness } from "../../test/harness-echo/harness";
 import { runMaintenance } from "../launcher/maintenance-cli";
+
+// The echo's program runs as the server's own chats do on Linux: in a session of its own, looked after in `/proc`.
+const test = everywhere.skipIf(process.platform !== "linux");
 
 const TEST_MS = 60_000;
 afterEach(endServers, TEST_MS);
