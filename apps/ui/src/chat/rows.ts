@@ -1,4 +1,9 @@
-import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type {
+  AssistantMessage,
+  ChatMessage,
+  SessionEntry,
+  ToolResultMessage,
+} from "@omp-app/contracts/chat";
 import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import { thinkingKey } from "../vendor/collab-web/lib/fold";
@@ -224,7 +229,6 @@ export function keyOfMessage(message: unknown): string | null {
   return id === undefined ? null : `m:${role}:${id}`;
 }
 
-type ChatMessage = Extract<SessionEntry, { type: "message" }>["message"];
 type Choice = Extract<SessionEntry, { type: "model_change" | "thinking_level_change" }>;
 
 /** Whether the entry says that the chat goes on with another model or thinking level. */

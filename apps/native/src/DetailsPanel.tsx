@@ -12,6 +12,7 @@ import type {
   WorkspaceRelativePath,
   WorkThreadSummary,
 } from "@omp-app/contracts";
+import { type KnownWord, lookUp } from "@omp-app/contracts/chat";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import {
   memo,
@@ -26,7 +27,7 @@ import { Pressable, type ScrollViewInstance, StyleSheet, Text, View } from "reac
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid, noAgentsSaid } from "../../ui/src/agents/agentsSaid";
-import { doingNow, helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
+import { doingNow, helperName, stateSaid } from "../../ui/src/agents/helpers";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
 import { AccessTab } from "./AccessTab";
@@ -409,8 +410,8 @@ function Progress({ chat }: { chat: NativeChat }) {
   );
 }
 
-/** The colour of the dot of each of omp's subagent states. */
-const DOT: Record<SubagentSnapshot["status"], string> = {
+/** The colour of each state's dot. */
+const DOT: Record<KnownWord<SubagentSnapshot["status"]>, string> = {
   pending: colors.accent,
   running: colors.accent,
   completed: "#6fbf73",
@@ -443,7 +444,7 @@ function Subagents({
       aside={agentsSaid(agents.filter(agentRuns).length, agents.length + unread)}
     >
       {agents.map((agent) => {
-        const said = STATE_WORDS[agent.status];
+        const said = stateSaid(agent);
         const now = agentRuns(agent) ? doingNow(agent) : undefined;
         const name = helperName(agent.id, agents);
         return (
@@ -455,7 +456,9 @@ function Subagents({
             accessibilityLabel={`${name}: ${agent.agent}, ${said}${now === undefined ? "" : `, ${now}`}`}
           >
             <View style={styles.row}>
-              <View style={[styles.dot, { backgroundColor: DOT[agent.status] }]} />
+              <View
+                style={[styles.dot, { backgroundColor: lookUp(DOT, agent.status, colors.muted) }]}
+              />
               <Text style={[styles.text, styles.grow]} numberOfLines={1}>
                 {name}
               </Text>

@@ -1,4 +1,3 @@
-import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import { noteStep } from "@omp-app/client";
 import {
   type ChatSessionEvent,
@@ -7,6 +6,7 @@ import {
   type UiStateEvent,
   type UsagePauseHold,
 } from "@omp-app/contracts";
+import type { AssistantMessage, ChatMessage, SessionEntry } from "@omp-app/contracts/chat";
 import {
   type ChatEvent,
   type ChatHostImage,
@@ -17,7 +17,6 @@ import {
   type PromptResultEvent,
   type QueuedImages,
   type RoleModel,
-  type SubagentSnapshot,
   signedOutOf,
   type UiOpenUrlEvent,
   type UiWidgetEvent,
@@ -105,7 +104,7 @@ export interface SentMessage {
  * omp's copy of a message sent from here, with the pictures that stood there since Send: omp makes its own of them, and in
  * their place each was gone for a moment.
  */
-function withPictures(copy: SessionMessage, own: readonly ChatHostImage[]): SessionMessage {
+function withPictures(copy: ChatMessage, own: readonly ChatHostImage[]): ChatMessage {
   const { content } = copy as { readonly content?: unknown };
   if (!Array.isArray(content)) return copy;
   const isPicture = (part: { readonly type: string }) => part.type === "image";
@@ -114,7 +113,7 @@ function withPictures(copy: SessionMessage, own: readonly ChatHostImage[]): Sess
   return {
     ...copy,
     content: content.map((part) => (isPicture(part) ? own[at++] : part)),
-  } as SessionMessage;
+  } as ChatMessage;
 }
 
 /** A message on its way into the reply that runs: the queue shows it until omp's own list has it. */
@@ -323,7 +322,7 @@ function withWidget(
     {
       key: event.widgetKey,
       lines: event.widgetLines.map(stripAnsi),
-      placement: event.widgetPlacement ?? "aboveEditor",
+      placement: event.widgetPlacement === "belowEditor" ? "belowEditor" : "aboveEditor",
       ...(event.widgetHost !== undefined ? { host: event.widgetHost } : {}),
     },
   ];
@@ -513,17 +512,6 @@ const RETRYING = "Retrying the last failed turn.";
  * MCP server brought), stays in the chat as a row instead, where it can be read in full and dismissed.
  */
 const TOAST_MAX_CHARACTERS = 160;
-
-/** omp's subagent lifecycle statuses, as its roster names them. */
-const LIFECYCLE_STATUS = {
-  started: "running",
-  completed: "completed",
-  failed: "failed",
-  aborted: "aborted",
-} as const satisfies Record<
-  Extract<ChatEvent, { type: "subagent_lifecycle" }>["payload"]["status"],
-  SubagentSnapshot["status"]
->;
 
 type MessageUpdate = Extract<ChatEvent, { type: "message_update" }>;
 type StreamDelta = Extract<MessageUpdate, { messageId: string }>["assistantMessageEvent"];
@@ -1137,7 +1125,7 @@ export class ChatStore {
     for (const entry of window.slice(window.findLastIndex(({ id }) => id === newest) + 1)) {
       if (entry.type !== "message" || entry.message.role !== "user") continue;
       const key = keyOfEntry(entry) ?? "";
-      const text = messageText(entry.message as unknown as SessionMessage);
+      const text = messageText(entry.message);
       if (this.#keys.has(key) || known.has(key) || this.#arrived(text)) continue;
       this.#queue = withoutMessage(this.#queue, text);
       this.#shownQueue = withoutMessage(this.#shownQueue, text);
@@ -1522,7 +1510,7 @@ export class ChatStore {
           entry.message.role === "user" &&
           (timeOf(entry) ?? 0) >= since &&
           !isOther(entryKey(entry)) &&
-          (isOne || messageText(entry.message as unknown as SessionMessage) === sent.text),
+          (isOne || messageText(entry.message) === sent.text),
       );
     return copy === undefined ? null : entryKey(copy);
   }
@@ -1544,7 +1532,7 @@ export class ChatStore {
         (entry === this.#pending?.entry
           ? timeOf(entry) === at
           : (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS) &&
-        splitHostContext(messageText(entry.message as unknown as SessionMessage)).text === text,
+        splitHostContext(messageText(entry.message)).text === text,
     );
   }
 
@@ -2169,8 +2157,7 @@ export class ChatStore {
   }
 
   #hasEnded(event: ChatEvent): boolean {
-    if (event.type === "message_start")
-      return this.#keys.has(keyOfMessage(event.message as unknown as SessionMessage) ?? "");
+    if (event.type === "message_start") return this.#keys.has(keyOfMessage(event.message) ?? "");
     if (event.type !== "tool_execution_start") return false;
     return this.#entries.some(
       (entry) =>
@@ -2270,7 +2257,7 @@ export class ChatStore {
     switch (event.type) {
       case "message_start":
         if (event.message.role === "assistant") {
-          const next = event.message as unknown as AssistantMessage;
+          const next = event.message;
           // The end of the one before was not heard: it stays until the file is read, where it was gone meanwhile.
           const before = this.#stream;
           if (before !== null && keyOfMessage(before) !== keyOfMessage(next)) {
@@ -2290,14 +2277,14 @@ export class ChatStore {
       case "message_update":
         if (event.message.role !== "assistant") return true;
         if ("content" in event.message) {
-          this.#stream = event.message as unknown as AssistantMessage;
+          this.#stream = event.message;
         } else if ("messageId" in event && this.#stream !== null) {
           this.#stream = applyDelta(this.#stream, event.assistantMessageEvent);
         }
         this.#streamDone = false;
         return true;
       case "message_end": {
-        let message = event.message as unknown as SessionMessage;
+        let { message } = event;
         // omp's copy of the message just sent takes the place of the one shown as it was sent (#2828): the prompt, or a
         // skill's prompt omp sends as a message of its own in the person's name.
         if (
@@ -2327,7 +2314,7 @@ export class ChatStore {
         if (message.role === "assistant") {
           this.#stream = null;
           this.#streamDone = false;
-          this.#failing = "stopReason" in message && message.stopReason === "error";
+          this.#failing = message.stopReason === "error";
         }
         return false;
       }
@@ -2517,7 +2504,7 @@ export class ChatStore {
         // stays in the transcript until dismissed; anything else passes as a toast, unless it is too long for one.
         const text = event.source ? `${event.source}: ${event.message}` : event.message;
         if (event.level === "error") this.#notify(text, "error", { seq });
-        else this.#showToast(text, event.level, seq);
+        else this.#showToast(text, event.level === "warning" ? "warning" : "info", seq);
         return false;
       }
       case "ui_open_url":
@@ -2543,7 +2530,7 @@ export class ChatStore {
           ...(payload.parentToolCallId === undefined
             ? {}
             : { parentToolCallId: payload.parentToolCallId }),
-          status: LIFECYCLE_STATUS[payload.status],
+          status: payload.status === "started" ? "running" : payload.status,
           lastUpdate: Date.now(),
         });
         return true;
@@ -2609,7 +2596,7 @@ export class ChatStore {
   }
 
   /** A reply of a run that was cut off (the app started anew) stands above what the next run says, not at the end. */
-  #settleCut(next: SessionMessage): void {
+  #settleCut(next: ChatMessage): void {
     const cut = this.#stream;
     if (cut === null || !this.#streamCut || next.role === "assistant") return;
     // One told again, from before that reply.
@@ -2620,14 +2607,14 @@ export class ChatStore {
   }
 
   /** Adds a finished message from the live stream, unless the transcript already holds it (read from the file). */
-  #append(message: SessionMessage, messageId: string): void {
-    const entry = {
+  #append(message: ChatMessage, messageId: string): void {
+    const entry: SessionEntry = {
       type: "message",
       id: `${LIVE_ID}${messageId}-${message.timestamp ?? Date.now()}`,
       parentId: this.#entries.at(-1)?.id ?? null,
       timestamp: new Date(message.timestamp ?? Date.now()).toISOString(),
       message,
-    } as unknown as SessionEntry;
+    };
     const key = keyOfEntry(entry);
     if (key !== null) {
       if (this.#keys.has(key)) return;
@@ -2864,15 +2851,8 @@ export class ChatStore {
   }
 }
 
-interface SessionMessage {
-  readonly role: string;
-  readonly timestamp?: number;
-  /** Whose a custom message is: `user` for a skill's prompt omp sends in the person's name. */
-  readonly attribution?: string;
-}
-
 /** A message's words, as they were sent. */
-function messageText(message: SessionMessage): string {
+function messageText(message: ChatMessage): string {
   const { content } = message as { readonly content?: unknown };
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -2887,9 +2867,9 @@ function messageText(message: SessionMessage): string {
 export function applyDelta(message: AssistantMessage, delta: StreamDelta): AssistantMessage {
   switch (delta.type) {
     case "done":
-      return delta.message as unknown as AssistantMessage;
+      return delta.message;
     case "error":
-      return delta.error as unknown as AssistantMessage;
+      return delta.error;
     case "start":
     case "toolcall_delta":
       return message;

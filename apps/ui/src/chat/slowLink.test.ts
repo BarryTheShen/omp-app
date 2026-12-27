@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { describe, expect, test } from "vitest";
 import { slowLink } from "../slowLink";
 import { keptTail } from "./store";

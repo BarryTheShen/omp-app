@@ -1,5 +1,5 @@
-import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import type { ChatSessionEvent } from "@omp-app/contracts";
+import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
 import { signedOutWords } from "@omp-app/contracts/chat-host";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildRows, toolResults } from "./rows";

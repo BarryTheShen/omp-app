@@ -5,7 +5,7 @@
  * current in the background. Files under `Documents/chat-cache/`; older builds ignore them. What a chat holds before its
  * kept window is in its history (`chatHistory.ts`).
  */
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+
 import type {
   EntryId,
   FolderPath,
@@ -13,6 +13,7 @@ import type {
   SessionFile,
   ThreadId,
 } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { Directory, File, Paths } from "expo-file-system";
 import type { ChatLeft } from "../../ui/src/chat/asLeft";
 import { versionOf } from "../../ui/src/chat/keepCurrent";

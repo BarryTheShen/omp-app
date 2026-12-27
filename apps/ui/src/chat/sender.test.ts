@@ -1,4 +1,3 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { type AppClient, LinkLost } from "@omp-app/client";
 import {
   AppFailure,
@@ -7,6 +6,7 @@ import {
   withAppNotice,
   withHostContext,
 } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { TakenBack } from "../perf/sends";
 import { keepDraftsIn } from "./drafts";
