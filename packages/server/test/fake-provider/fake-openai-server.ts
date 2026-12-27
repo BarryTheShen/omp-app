@@ -121,8 +121,9 @@ function text(content: unknown): string {
 /** `spawn_steerable_subagent` starts a worker whose task says `nested_steer_child`. That worker keeps taking
  * one-second bash steps until a message that starts with `steer_probe:` reaches it, then yields. The task text
  * itself never contains `steer_probe:`, so a repeated task message cannot count as the steer. It gives up after
- * STEER_WAIT_STEPS steps on its own, so a run that never steers cannot hang the server. */
-const STEER_WAIT_STEPS = 90;
+ * STEER_WAIT_STEPS steps on its own, so a run that never steers cannot hang the server: longer than the phone's check
+ * takes on a slow runner from a worker's start to its Stop (over two minutes). */
+const STEER_WAIT_STEPS = 300;
 
 /** Whether omp offered this request its `yield` tool. A task subagent has none by default: `task.structured` is off
  * from omp 18.10.2 on (task/settings.ts:255-258, task/index.ts:781-782), so its final message is its result. */
