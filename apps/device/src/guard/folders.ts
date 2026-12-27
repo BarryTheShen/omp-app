@@ -9,8 +9,8 @@ import { realpath, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 
 /**
- * Where the person's secrets are kept, relative to their home: keys, keyrings, password stores, the app's and omp's own
- * settings (with their logins, this computer's identity and the list of allowed chats), and browser and mail profiles
+ * Where the person's secrets are kept, relative to their home: keys, keyrings, password stores, the app's, omp's and pi's
+ * own settings (with their logins, this computer's identity and the list of allowed chats), and browser and mail profiles
  * (sessions, cookies). A folder that is one of them, lies inside one, or holds one is never shared.
  */
 export const SECRET_PLACES: readonly string[] = [
@@ -20,6 +20,7 @@ export const SECRET_PLACES: readonly string[] = [
   ".password-store",
   ".local/share/keyrings",
   ".omp",
+  ".pi",
   ".config/omp-app",
   ".config/omp-app-desktop",
   ".local/share/omp-app",
