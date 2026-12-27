@@ -69,8 +69,10 @@ realTest(
     const found: string[] = [];
     for (const [width, height] of WINDOWS) {
       const phone = width < 640;
-      const page = await realApp.open({ context });
-      await page.setViewportSize({ width, height });
+      const page = await realApp.open({
+        context,
+        beforeLoad: (each) => each.setViewportSize({ width, height }),
+      });
       const look = async (where: string) => {
         await waitForFiniteAnimations(page);
         for (const one of await now(page)) found.push(`${width} px, ${where}: ${one}`);
@@ -80,6 +82,7 @@ realTest(
       };
       const chats = page.getByRole("button", { name: "Chats", exact: true });
       if (phone) await chats.click();
+      await page.screenshot({ path: `../../.data/screenshots/worst-${width}-at-first.png` });
       await expect(chatRow(page, LONG)).toBeVisible({ timeout: 30_000 });
       await look("the chat list");
       await chatRow(page, LONG).click();
