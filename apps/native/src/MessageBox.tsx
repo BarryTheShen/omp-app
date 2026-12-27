@@ -834,8 +834,7 @@ export function MessageBox({
                 <Icon name={panel === "attach" ? "xmark" : "plus"} size={16} color={colors.text} />
               </Pressable>
             )}
-            {chips}
-            <View style={styles.grow} />
+            <View style={styles.beside}>{chips}</View>
             {/* Every key keeps its place (owner, Dec 21: "make it so that it's always the same"): ⚡ and Send/Stop
                 always at the end; the owner's keys and the mic in places of their own to their left, left empty when not
                 offered, so neither moves the others when a reply starts or voice input's settings arrive. */}
@@ -1033,7 +1032,8 @@ const styles = StyleSheet.create({
   inputFill: { flex: 1 },
   measure: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0 },
   bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 6 },
-  grow: { flex: 1 },
+  /** The chips have the room between the keys. */
+  beside: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
   plus: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   go: { backgroundColor: colors.accent },
   stop: { backgroundColor: colors.text },
