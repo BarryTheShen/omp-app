@@ -1147,7 +1147,12 @@ export async function createCompositionServer(
   let appAddress = "";
   let appPort: number | undefined;
   // omp's statistics page, run when the dashboard first opens it (#2836 D6).
-  const ompStats = new OmpStats({ command: ompCmd, env, logger });
+  const ompStats = new OmpStats({
+    command: ompCmd,
+    env,
+    folder: join(appDataDir, "stats-bin"),
+    logger,
+  });
   // Pages and services of this machine opened to the paired devices (#2788).
   const shares = createSharesRuntime({
     pairing: devices,
