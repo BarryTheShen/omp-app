@@ -122,6 +122,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.moments-log",
   /** Agents: each gets jobs, and each job is a fresh chat with a Workbench thread (`A0.agents`). */
   "host.agents",
+  /** One message to all agents, all chats or both (`A0.broadcasts`). */
+  "host.broadcasts",
   /** Programs that look after something for hours or days, kept running by the server (`A0.watches`). */
   "host.watches",
   "host.mcp",

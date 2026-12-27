@@ -196,6 +196,8 @@ interface ChatEntry {
   cutOff?: string;
   /** When a reply that was cut off was last told to go on. */
   wentOnAt?: number;
+  /** Notices on their way into the chat (`#leaveNotices`), by their ids, until it has read them. */
+  readonly leaving: Map<string, Promise<void>>;
 }
 
 type SubagentLevel = SetSubagentSubscriptionArgs["level"];
@@ -1627,6 +1629,13 @@ export class ChatSessionPortRuntime {
         retryable: false,
       });
     }
+    // Its notice would read as the app's.
+    if (method === "leave_notice")
+      throw new AppFailure({
+        code: "permission",
+        message: "Only the app itself leaves a notice in a chat.",
+        retryable: false,
+      });
     if (method === "prompt" && entry.firstPrompt === undefined) {
       // As a saved chat's first prompt is listed: what was typed, never a pasted text's wrapper or the paragraph that
       // names attached files (#2830), on one line.
@@ -1689,6 +1698,10 @@ export class ChatSessionPortRuntime {
     };
     let result: unknown;
     try {
+      // What the chat is still to be told stands before the message its turn begins with. Not before a slash command: some
+      // start no turn, and `/retry` goes by what the transcript ends with.
+      if (markedFromPrompt && !(params.value as PromptParams).text.startsWith("/"))
+        await within(this.#leaveNotices(entry), HOST_ANSWER_MS, this.#timer);
       result = await this.#send(
         entry,
         method,
@@ -2260,6 +2273,7 @@ export class ChatSessionPortRuntime {
       ownCalls: Promise.resolve(),
       payloadListeners: new Set(),
       panelCommands: 0,
+      leaving: new Map(),
     };
   }
 
@@ -2399,8 +2413,11 @@ export class ChatSessionPortRuntime {
       const { event } = payload;
       if (event.type === "pause_changed") entry.pausedAt = event.pausedAt;
       else if (event.type === "queue_update") entry.queue = event;
-      else if (event.type === "agent_start") entry.working = true;
-      else if (event.type === "session_settled") entry.working = false;
+      else if (event.type === "agent_start") {
+        entry.working = true;
+        // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.
+        void this.#leaveNotices(entry);
+      } else if (event.type === "session_settled") entry.working = false;
       // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
       payload = { ...payload, event: lightEvent(payload.event) };
     }
@@ -2881,6 +2898,49 @@ export class ChatSessionPortRuntime {
     },
   };
 
+  /** Tells each chat at work what waits for it (`A0PortContext.toTell`), to be read at its next step. */
+  tellAtWork(): void {
+    for (const entry of new Set(this.#entries.values()))
+      if (this.#context.processRegistry.busyOf(entry.bootstrap.threadId) === true)
+        void this.#leaveNotices(entry);
+  }
+
+  /**
+   * Puts what a chat is still to be told (`A0PortContext.toTell`) into its transcript, where the turn that comes or runs
+   * reads it. It starts no turn, and settles once all of it stands there.
+   */
+  async #leaveNotices(entry: ChatEntry): Promise<void> {
+    const { toTell } = this.#context;
+    if (toTell === undefined) return;
+    const { threadId } = entry.bootstrap;
+    // A chat program from before `leave_notice` can only be told in a turn: a message then starts none of its own.
+    const canLeave = entry.methods.includes("leave_notice");
+    if (!canLeave && entry.working !== true) return;
+    for (const { id, source, text } of toTell.waiting(threadId)) {
+      if (entry.leaving.has(id)) continue;
+      const left = canLeave
+        ? entry.client.request("leave_notice", { id, source, text })
+        : entry.client.request("prompt", {
+            text: withAppNotice(source, text),
+            streamingBehavior: "steer",
+          });
+      entry.leaving.set(
+        id,
+        left
+          .then(() => toTell.told(threadId, id))
+          .catch((error: unknown) => {
+            // Its omp ended first: the next turn tells it.
+            this.#context.logger?.warn("chat_session.notice_not_left", {
+              threadId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          })
+          .finally(() => entry.leaving.delete(id)),
+      );
+    }
+    await Promise.all(entry.leaving.values());
+  }
+
   /** Calls `listener` each time a chat settles after a turn: a queued task's chat is free again (#14). */
   onTurnEnd(listener: (threadId: ThreadId) => void): () => void {
     this.#turnEndListeners.add(listener);
@@ -2944,6 +3004,7 @@ export class ChatSessionPortRuntime {
       );
       if (state === undefined || state.isCompacting) return { outcome: "busy" };
       if (state.isStreaming && options.steer !== true) return { outcome: "busy" };
+      if (!state.isStreaming) await within(this.#leaveNotices(entry), HOST_ANSWER_MS, this.#timer);
       // Looked at again with nothing awaited before the send: a hold or a pause that came while the chat opened.
       if (this.#updateHold?.held() === true) return { outcome: "held" };
       if (this.#pausedOrWished(entry.bootstrap.threadId)) return { outcome: "paused" };
