@@ -36,6 +36,8 @@ import type { BoxState } from "./triggers";
 import { useComposerMenu } from "./useComposerMenu";
 import type { MessageBoxState, SendMode } from "./useMessageBox";
 
+const NEVER = () => () => undefined;
+
 /**
  * A message box as it is drawn everywhere: in a chat, in a Workbench thread, and at the foot of a chat's Workbench. The
  * text with its references kept whole, the pictures and files that go with it, the `@` (and a chat's `/`) menu, voice
@@ -95,7 +97,8 @@ export function MessageBox({
   readonly queueLater?: ReactNode;
   /** Pause or Resume in the ＋ sheet, while omp works or the chat is paused. */
   readonly pause?: { readonly paused: boolean; readonly onPress: () => void } | undefined;
-  readonly secret: AddSecretToggle;
+  /** "Add a secret"; null for a chat whose program would not put the value in its placeholder's place. */
+  readonly secret: AddSecretToggle | null;
   /** ⚡ on a phone: what was sent from here before, and how a prompt goes at once. */
   readonly quick: {
     readonly where: "chat" | "thread";
@@ -261,8 +264,11 @@ export function MessageBox({
    * its placeholder goes into the message where the caret is, so the AI sees the placeholder and omp puts the value in
    * a command that uses it. The key button on a computer, a row of the ＋ sheet on a phone, and the palette.
    */
-  const addingSecret = useSyncExternalStore(secret.subscribe, secret.getSnapshot);
-  const secretKey = (
+  const addingSecret = useSyncExternalStore(
+    secret?.subscribe ?? NEVER,
+    () => secret?.getSnapshot() ?? false,
+  );
+  const secretKey = secret !== null && (
     <Tooltip>
       <TooltipTrigger
         render={
@@ -413,15 +419,17 @@ export function MessageBox({
               if (picked.length > 0) files.add(picked);
             }}
           />
-          <AddSecretDialog
-            client={client}
-            open={addingSecret}
-            onOpenChange={(open) => (open ? secret.show() : secret.hide())}
-            intro="Its placeholder goes into your message where the cursor is."
-            onSaved={(saved) => {
-              if (saved.placeholder !== null) words.insert(saved.placeholder);
-            }}
-          />
+          {secret !== null && (
+            <AddSecretDialog
+              client={client}
+              open={addingSecret}
+              onOpenChange={(open) => (open ? secret.show() : secret.hide())}
+              intro="Its placeholder goes into your message where the cursor is."
+              onSaved={(saved) => {
+                if (saved.placeholder !== null) words.insert(saved.placeholder);
+              }}
+            />
+          )}
           {phone && badge !== null && <div className="flex px-3 pt-2">{badge}</div>}
           {/* ＋, the text, ⚡ and Send are a finger's 44 pt each: an even inset keeps them centred, the box no taller.
             Longer text takes a row of its own above them (`tall`). */}
@@ -437,7 +445,7 @@ export function MessageBox({
                 settings={settings}
                 closed={closed}
                 onAttach={() => picker.current?.click()}
-                onAddSecret={() => secret.show()}
+                onAddSecret={secret === null ? undefined : () => secret.show()}
                 onQuickPrompts={() => {
                   setPanel(true);
                   field.current?.blur();
