@@ -670,9 +670,10 @@ const notByUsage = (instead: string): AppFailure =>
   });
 
 /**
- * What a chat answers for a method its program lacks. The reads an app makes at each opening say that there is none: a
- * refusal would show as a warning each time. The rest is refused, with a code of which no app says that the server or omp
- * is too old for it, as `invalid_args` would.
+ * What a chat answers for a method its program lacks. What an app asks at each opening gets that there is none: a refusal
+ * would show as a warning each time, and one is not always avoided, as the first asks go out beside the open that says
+ * whose chat it is. The rest is refused, with a code of which no app says that the server or omp is too old for it, as
+ * `invalid_args` would.
  */
 function withoutMethod(method: ChatHostMethod, params: unknown): unknown {
   if (method === "get_subagents") return { subagents: [] };
@@ -680,6 +681,7 @@ function withoutMethod(method: ChatHostMethod, params: unknown): unknown {
     return { enabled: false, available: false } satisfies PlanModeStatus;
   if (method === "goal" && (params as ChatHostMethodMap["goal"]["params"]).op === "get")
     return { goal: null, state: null } satisfies GoalAnswer;
+  if (method === "set_ask_dialog" || method === "set_form_dialog") return { enabled: false };
   throw new AppFailure({
     code: "permission",
     message: "This chat cannot do that.",
