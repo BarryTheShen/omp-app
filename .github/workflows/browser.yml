@@ -249,7 +249,7 @@ jobs:
       - name: Unit tests of what runs in the chat host, on its Bun
         if: success() || failure()
         working-directory: packages/server
-        run: '"$RUNNER_TEMP/chat-host-bun/bun-linux-x64/bun" test src/agents/wall src/chat-host'
+        run: '"$RUNNER_TEMP/chat-host-bun/bun-linux-x64/bun" test src/agents/wall src/chat-host src/chat-program'
 
       - name: Unit tests of the phone app
         if: success() || failure()

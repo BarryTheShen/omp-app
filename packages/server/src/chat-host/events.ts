@@ -20,8 +20,8 @@ import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-
 import { toWireEvent, type WireAgentEnd } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
 import type { AssistantMessageEvent } from "@omp-app/contracts/chat";
 import type { ChatEvent, DeltaMessageUpdate, EventOptions } from "@omp-app/contracts/chat-host";
+import { lightEvent } from "../chat-program/light-event";
 import { withSecretPlaceholders } from "../omp-host/user-text";
-import { lightEvent } from "./light-event";
 import { known } from "./same-as-omp";
 
 type MessageStart = Extract<AgentSessionEvent, { type: "message_start" }>;
