@@ -73,7 +73,7 @@ describe("the chat host's history and session changes", () => {
         const whole = await chat.client.request("get_messages_page", { limit: 256 });
         const first = await chat.client.request("get_messages_page", { limit: 3 });
         const rest = await chat.client.request("get_messages_page", { cursor: first.nextCursor });
-        expect([...first.messages, ...rest.messages]).toEqual(whole.messages);
+        expect([...first.messages, ...rest.messages]).toEqual([...whole.messages]);
         expect(rest.nextCursor).toBeUndefined();
         await chat.client.request("prompt", { text: "three" });
         await chat.next(resultOf("6"));

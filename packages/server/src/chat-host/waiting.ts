@@ -5,7 +5,8 @@
  * omp's queue do. Each starts as it would have, once the chat goes on.
  */
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
-import type { ChatHostState, QueuedMessage } from "@omp-app/contracts/chat-host";
+import type { QueueSnapshot } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import type { QueuedImages, QueuedMessage } from "@omp-app/contracts/chat-host";
 
 type QueueName = "steering" | "followUp";
 
@@ -63,7 +64,7 @@ export class Waiting {
   }
 
   /** omp's queue, with these in it: behind the messages a reply took already, before the others, which came later. */
-  with<Queue extends ChatHostState["queuedMessages"]>(queue: Queue): Queue {
+  with<Queue extends QueueSnapshot & { readonly images?: QueuedImages }>(queue: Queue): Queue {
     if (this.#messages.length === 0) return queue;
     const steering = this.#messages.filter((each) => each.queue === "steering");
     const followUp = this.#messages.filter((each) => each.queue === "followUp");

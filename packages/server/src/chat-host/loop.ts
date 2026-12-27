@@ -126,6 +126,7 @@ import {
   startPrompt,
 } from "./prompt-results";
 import { QuietSummary } from "./quiet-summary";
+import { known } from "./same-as-omp";
 import { readSearchEngines, removeSearchKey, setSearchKey, testSearch } from "./search-engines";
 import { type HostAnswer, SendOnce } from "./send-once";
 import type { ChatSession } from "./session-factory";
@@ -757,7 +758,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       return { todoPhases };
     },
     get_entries: async ({ since }) => ({
-      entries: selectEntries(session.sessionManager.getEntries(), since),
+      entries: known(selectEntries(session.sessionManager.getEntries(), since)),
       leafId: session.sessionManager.getLeafId(),
     }),
     get_tree: async () => ({
@@ -777,7 +778,8 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         leafId: session.sessionManager.getLeafId(),
         messageCount: messages.length,
       };
-      return pageMessages(messages.map(withSecretPlaceholders), snapshot, { cursor, limit });
+      const page = pageMessages(messages.map(withSecretPlaceholders), snapshot, { cursor, limit });
+      return { ...page, messages: page.messages.map((message) => known(message)) };
     },
     get_branch_messages: async () => ({ messages: session.getUserMessagesForBranching() }),
     new_session: async ({ parentSession }, sequence) => {
