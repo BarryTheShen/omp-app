@@ -460,6 +460,11 @@ pub mod qobject {
         #[cxx_name = "watchesChanged"]
         fn watches_changed(self: Pin<&mut Session>);
 
+        /// What needs the person's yes was saved anew (and once on each connection): the settings read it again (`A0.yourYes`).
+        #[qsignal]
+        #[cxx_name = "yourYesChanged"]
+        fn your_yes_changed(self: Pin<&mut Session>);
+
         /// Whether a server answered `checkServer`.
         #[qsignal]
         #[cxx_name = "serverChecked"]
@@ -4580,7 +4585,9 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_agents(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_watches(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            for (capability, stream, tell) in SETTINGS_TOLD {
+                runtime().spawn(follow_told(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), capability, stream, tell));
+            }
             crate::applog::tell(&saved.origin);
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
@@ -10205,15 +10212,24 @@ async fn follow_waiting(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
     }
 }
 
-/// A watch changed, for the settings: any may have while the link was away.
-async fn follow_watches(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
-    if !connection.has_capability("host.watches") {
+/// What a section of the settings reads again when it changed: the server's capability, its stream, and the signal.
+type Told = (&'static str, &'static str, fn(Pin<&mut qobject::Session>));
+const SETTINGS_TOLD: [Told; 2] = [
+    ("host.watches", "A0.watches/changed", |session| session.watches_changed()),
+    ("host.your-yes", "A0.yourYes/changed", |session| session.your_yes_changed()),
+];
+
+/// Tells the window at each event of `stream`, and at once: what it reads may have changed while the link was away.
+async fn follow_told(
+    qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>,
+    capability: &'static str, stream: &'static str, told: fn(Pin<&mut qobject::Session>),
+) {
+    if !connection.has_capability(capability) {
         return;
     }
-    let stream = "A0.watches/changed";
     let Ok(mut events) = connection.subscribe(stream, None) else { return };
     let tell = || {
-        let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.watches_changed());
+        let _ = qt.on_window(move |session| told(session));
     };
     tell();
     while events.recv().await.is_some() {

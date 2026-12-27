@@ -6641,8 +6641,7 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "your-yes",
-        "missingTarget": "[data-tour=\"your-yes\"]"
+        "qtTarget": "your-yes"
       },
       {
         "target": "settings-sheet",
@@ -6655,7 +6654,7 @@ export const TOURS = [
         "qtTarget": "settings-sheet"
       }
     ],
-    "supported": false
+    "supported": true
   },
   {
     "id": "agent-repository",

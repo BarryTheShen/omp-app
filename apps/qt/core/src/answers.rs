@@ -44,6 +44,7 @@ const KEPT: &[&str] = &[
     "A0.todos.history",
     "A0.todos.list",
     "A0.todos.mirror",
+    "A0.yourYes.read",
     "A1.configStore.list",
     "A1.configStore.read",
     "A1.gitState.read",

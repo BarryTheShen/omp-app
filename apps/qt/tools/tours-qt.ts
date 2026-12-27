@@ -41,7 +41,7 @@ const QT_TOUR_ITEMS: Record<string, true> = {
   "theme-gallery": true, "thinking": true, "thinking-menu": true, "transcript": true, "usage-budget": true,
   "todos": true,
   "usage-pause": true, "voice-input": true, "watches": true, "whats-new-button": true, "whats-new-list": true,
-  "workbench-panel": true,
+  "workbench-panel": true, "your-yes": true,
 };
 
 const namedTarget = (selector: string | null): string | null => {

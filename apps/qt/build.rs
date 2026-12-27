@@ -157,6 +157,7 @@ fn main() {
         QmlFile::from("qml/AgentWakes.qml"),
         QmlFile::from("qml/TimeOfDay.qml"),
         QmlFile::from("qml/AgentsSection.qml"),
+        QmlFile::from("qml/YourYesSection.qml"),
         QmlFile::from("qml/WatchesSection.qml"),
         QmlFile::from("qml/NamedField.qml"),
         QmlFile::from("qml/NewAgent.qml"),

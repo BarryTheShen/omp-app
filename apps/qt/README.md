@@ -190,7 +190,8 @@ The version given is the package's; the app compares it with a newer release's t
   release with **Update server** after a question, its download and install, **Go back**, **Look for a newer
   release**, this app's own update), **Look** (every device's look, kept by the server, or **This device**'s own,
   kept on this computer; light, dark or the system's; the style; the dark and the light themes, each behind a line
-  that names the one in use, as cards in their own colours; Group tool calls), **Voice input** (transcription servers, language, words to recognise, and the server's kept recordings),
+  that names the one in use, as cards in their own colours; Group tool calls), **What needs your yes** (what chats and agents
+  ask you about first, one a line; `YourYesSection.qml`, shown when the server has `host.your-yes`), **Voice input** (transcription servers, language, words to recognise, and the server's kept recordings),
   **Notifications** (this app's own, the devices the server sends pushes to, and Bark), **Server** (the one it is
   connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where a job
   updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
