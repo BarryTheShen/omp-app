@@ -84,7 +84,7 @@ export function connect(token: string | null, device: string | null = null): App
     ...(device === null ? {} : { device }),
     clientName: "@omp-app/ui",
     knownCapabilities: keptServerCan(),
-    knownHarnesses: keptHarnesses(),
+    knownHarnesses: keptHarnesses() ?? [],
     wants: LIGHT_WANTS,
     clientVersion: RUNNING,
     // What the person waits for and notices, for the server's report, named by kind of page (`browser-gecko`,
