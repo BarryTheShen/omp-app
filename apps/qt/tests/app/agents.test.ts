@@ -159,7 +159,7 @@ check(
     await app.press({ name: "Save", in: await app.one(page) });
     await app.one({ text: /Asks before it closes one\./, kind: "Rich" });
 
-    await app.press({ name: "Search the web", kind: "AbstractButton" });
+    await app.press({ name: "Search the web", kind: "Allowed" });
     await app.one({ name: "Search the web", checked: true } as Which);
 
     await scrolled(app, { name: "A site to add" });
