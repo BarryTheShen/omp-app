@@ -35,10 +35,10 @@ import type { ChatController } from "./controller";
 import { FileChips } from "./FileChips";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
-import { userText } from "./MessageActions";
 import { SignInSoonStrip } from "./SignInSoonStrip";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
+import { userText } from "./userText";
 
 /** A path a chat's tool wrote, relative to the chat's folder (#2836); null for one outside it. */
 function inFolder(folder: string, path: string): string | null {

@@ -59,7 +59,7 @@ import {
   ThinkingLevelParams,
   type ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
-import { endedAgent, type KnownAgent } from "../agents/endedAgent";
+import { readEnded, wakeFailure } from "../agents/endedRead";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../btw/btw";
 import { addTask } from "../dashboard/addTask";
 import { follow } from "../follow";
@@ -218,9 +218,6 @@ export type ChatTarget =
       readonly folder?: FolderPath;
     }
   | { readonly kind: "new"; readonly folder: FolderPath };
-
-/** How many of a chat's ended subagents are read with it; the rest once its list of them is opened. */
-const NEWEST_AGENTS = 20;
 
 /** How long a chat shown working may hear no event before the page asks omp whether its turn still runs. */
 const QUIET_MS = 20_000;
@@ -1294,36 +1291,8 @@ export class ChatController {
     this.store.setAgents([...before, ...subagents], ended.unread);
   }
 
-  /**
-   * The subagents whose transcripts beside the chat's file record an end; none before omp has written the file. The newest
-   * ones and how many more there are, until all are wanted: a chat may have hundreds (`readAllAgents`).
-   */
-  async #endedAgents(): Promise<{ agents: readonly KnownAgent[]; unread: number }> {
-    const sessionFile = this.#sessionFile;
-    if (sessionFile === null) return { agents: [], unread: 0 };
-    const store = this.client.port(SessionFileStore);
-    const some = this.client.hasCapability("host.helpers");
-    try {
-      // The names that are still known come with the newest only.
-      const [newest, all] = await Promise.all([
-        some ? store.listSubagents({ sessionFile, newest: NEWEST_AGENTS }) : null,
-        some && !this.#allAgents ? null : store.listSubagents({ sessionFile }),
-      ]);
-      const read = new Map(
-        [...(all?.transcripts ?? []), ...(newest?.transcripts ?? [])].map((each) => [
-          each.agentId,
-          each,
-        ]),
-      );
-      return {
-        agents: [...read.values()].flatMap(endedAgent),
-        unread: all !== null ? 0 : Math.max(0, (newest?.total ?? 0) - read.size),
-      };
-    } catch (failure) {
-      if (failure instanceof AppFailure && failure.appError.code === "not_found")
-        return { agents: [], unread: 0 };
-      throw failure;
-    }
+  #endedAgents() {
+    return readEnded(this.client, this.#sessionFile, this.#allAgents);
   }
 
   /**
@@ -2108,16 +2077,9 @@ export class ChatController {
 
   /** Sends a message to a subagent that has finished, which goes on with it; resolves once omp has taken it. */
   async wakeSubagent(subagentId: string, message: string): Promise<void> {
-    try {
-      await this.#request("wake_subagent", { subagentId, message });
-    } catch (failure) {
-      // The chat's omp may still be the one from before the server's update.
-      if (failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method")
-        throw new Error(
-          "this chat's omp is from before the app's last update and cannot do it yet. It is renewed once the chat rests.",
-        );
-      throw failure;
-    }
+    await this.#request("wake_subagent", { subagentId, message }).catch((failure: unknown) => {
+      throw wakeFailure(failure);
+    });
   }
 
   /**

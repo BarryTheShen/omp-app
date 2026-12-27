@@ -41,7 +41,7 @@ import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { EndRoom } from "./endRoom";
 import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
-import { MessageActions, userText } from "./MessageActions";
+import { MessageActions } from "./MessageActions";
 import { ReadingPlaces } from "./readingPlaces";
 import { replyOf, type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
@@ -49,6 +49,7 @@ import { SignedOutRow } from "./SignedOutRow";
 import type { ChatSnapshot } from "./store";
 import { ToolGroup } from "./ToolGroup";
 import { readsSame, TranscriptRows } from "./transcriptRows";
+import { userText } from "./userText";
 
 /**
  * A first guess at a row's height; every row is measured once drawn. A guess too large is harmless at the end, where the

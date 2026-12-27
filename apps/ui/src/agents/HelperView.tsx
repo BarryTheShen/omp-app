@@ -5,7 +5,6 @@ import { ChevronLeft, ChevronRight, CircleStop, SendHorizontal } from "lucide-re
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
-import { userText } from "../chat/MessageActions";
 import { transcriptOnly } from "../chat/store";
 import { type RowActions, TranscriptList } from "../chat/TranscriptList";
 import { isImeEnter } from "../keys/ime";
@@ -13,15 +12,14 @@ import { KEYS, keycap } from "../keys/table";
 import { useLate } from "../late";
 import { ChatName } from "../place/ShownChat";
 import { matchesHotkey } from "../tour/keys";
-import { fmtCost, fmtTokens } from "../vendor/collab-web/lib/format";
 import { WholeEntryContext, WholeStepContext } from "../vendor/collab-web/lib/whole";
 import { agentBoxes, useAgentBox } from "./agentBox";
-import { readBrief, useAgentLog } from "./agentLog";
+import { useAgentLog } from "./agentLog";
 import { agentRuns } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
-import { helperName, howLong, STATE_WORDS, workedFor } from "./helpers";
+import { modelOf, useBrief, useHelperNumbers, useModelName } from "./helperFacts";
+import { helperName, STATE_WORDS } from "./helpers";
 import { useAgentOpenTrace } from "./openTrace";
-import { markRunTime, type RunTimeMark, runTimeAt } from "./runTime";
 
 /** A helper's log only shows: nothing in it can be retried, edited or stopped from here. */
 const READ_ONLY: RowActions = {
@@ -223,16 +221,8 @@ function Head({
   readonly onAll?: (() => void) | undefined;
 }): ReactNode {
   const running = agent !== undefined && agentRuns(agent);
-  const counted = useRunTime(agent?.progress?.durationMs, running);
-  const ran = counted ?? (agent === undefined ? null : workedFor(agent, Date.now()));
-  const p = agent?.progress;
-  const model = p?.resolvedModel ?? modelIn(entries);
-  const numbers = [
-    ran === null ? null : howLong(ran),
-    p === undefined ? null : `${p.toolCount} ${p.toolCount === 1 ? "tool" : "tools"}`,
-    p === undefined ? null : `${fmtTokens(p.tokens)} tokens`,
-    p === undefined ? null : fmtCost(p.cost),
-  ].filter((each) => each !== null);
+  const numbers = useHelperNumbers(agent);
+  const model = modelOf(agent, entries);
   return (
     <header className="flex shrink-0 flex-col gap-0.5 border-b border-l2 px-2 py-1.5">
       <div className="flex min-w-0 items-center gap-1">
@@ -337,71 +327,29 @@ function Brief({
   /** What omp's report has of it: a part. */
   readonly line: string | undefined;
 }): ReactNode {
-  const [open, setOpen] = useState(false);
-  const [read, setRead] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const inLog = useMemo(() => (start === null ? null : briefIn(start)), [start]);
-  const whole = inLog ?? read;
-  useEffect(() => {
-    if (!open || whole !== null) return;
-    let active = true;
-    setProblem(null);
-    readBrief(client, file).then(
-      (entries) => {
-        if (active) setRead(briefIn(entries) ?? "Its log does not say.");
-      },
-      (failure: unknown) => {
-        if (active) setProblem(`It could not be read: ${errorText(failure)}`);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [open, whole, client, file]);
-  const shown = (whole ?? line ?? "").trim();
+  const { open, toggle, words } = useBrief(client, file, start, line);
   return (
     <div className="shrink-0 border-b border-l2 text-xs">
       <button
         type="button"
         aria-expanded={open}
         className="flex h-8 w-full min-w-0 items-center gap-1.5 px-3 text-left text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-sm:h-11 tablet:h-11"
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
       >
         <ChevronRight
           aria-hidden="true"
           className={open ? "size-3 shrink-0 rotate-90" : "size-3 shrink-0"}
         />
         <span className="shrink-0 font-medium">Its brief</span>
-        {!open && <span className="min-w-0 truncate text-t3">{shown}</span>}
+        {!open && <span className="min-w-0 truncate text-t3">{words}</span>}
       </button>
       {open && (
         <p className="max-h-[40vh] overflow-y-auto px-4 pb-3 whitespace-pre-wrap text-t2 select-text">
-          {problem ?? (whole === null && shown === "" ? "Reading it…" : shown)}
+          {words}
         </p>
       )}
     </div>
   );
-}
-
-/** The first message of a log: what the helper was told. */
-function briefIn(entries: readonly SessionEntry[]): string | null {
-  for (const entry of entries) {
-    const text = userText(entry);
-    if (text !== null && text !== "") return text;
-  }
-  return null;
-}
-
-/** The model of its last reply, for one whose numbers omp no longer has. */
-function modelIn(entries: readonly SessionEntry[]): string | null {
-  for (let at = entries.length - 1; at >= 0; at -= 1) {
-    const entry = entries[at] as SessionEntry;
-    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
-    // pi-wire's type leaves the provider out.
-    const { provider, model } = entry.message as typeof entry.message & { provider?: string };
-    return provider === undefined ? model : `${provider}/${model}`;
-  }
-  return null;
 }
 
 const boxOf = (controller: ChatController, id: string): string => `${controller.threadId}:${id}`;
@@ -478,35 +426,6 @@ function Going(): ReactNode {
   return useLate() ? <p className="pb-1 text-t3">Sending…</p> : null;
 }
 
-/**
- * The run time to show: omp's last reported figure, counted on each second while the agent runs (`runTime.ts`). A
- * report that arrives is taken in as the component draws (React's way to adjust state when a prop changes).
- */
-function useRunTime(reported: number | undefined, running: boolean): number | undefined {
-  const [mark, setMark] = useState<RunTimeMark | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  if (reported === undefined) return undefined;
-  if (mark === null || mark.reported !== reported) {
-    const arrived = Date.now();
-    const next = markRunTime(mark, reported, arrived, running);
-    setMark(next);
-    return runTimeAt(next, arrived, running);
-  }
-  return runTimeAt(mark, now, running);
-}
-
-/** omp's thinking levels, the suffix of a subagent's `provider/id:level`. */
-const THINKING_SUFFIX = /:(off|minimal|low|medium|high|xhigh|max)$/;
-
-/**
- * The model a subagent runs, by its readable name and thinking level ("GPT-6 Luna · high"). omp's `provider/id:level` cut
- * short could be misread ("gpt-6-l…" for "gpt-6.1").
- */
 function ModelName({
   controller,
   resolved,
@@ -514,26 +433,5 @@ function ModelName({
   readonly controller: ChatController;
   readonly resolved: string;
 }): ReactNode {
-  const level = THINKING_SUFFIX.exec(resolved)?.[1] ?? null;
-  const path = level === null ? resolved : resolved.slice(0, -(level.length + 1));
-  const slash = path.indexOf("/");
-  const provider = slash > 0 ? path.slice(0, slash) : null;
-  const id = slash > 0 ? path.slice(slash + 1) : path;
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    controller
-      .models()
-      .then((models) => {
-        const found = models.find(
-          (model) => model.id === id && (provider === null || model.provider === provider),
-        );
-        if (alive) setName(found?.name ?? null);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [controller, id, provider]);
-  return `${name ?? id}${level === null ? "" : ` · ${level}`}`;
+  return useModelName(controller, resolved);
 }
