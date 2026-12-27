@@ -1,0 +1,81 @@
+diff --git a/src/agent-loop.ts b/src/agent-loop.ts
+index 7956244..7872b6a 100644
+--- a/src/agent-loop.ts
++++ b/src/agent-loop.ts
+@@ -3645,6 +3645,31 @@ function speculativeFinalCalls(
+ 	return calls;
+ }
+ 
++/**
++ * The update callback of one tool call. A tool that goes on in the background (a spawned agent, a shell job) keeps it
++ * long after its call, a parked agent for the rest of the session. Written inside the call it would keep the whole of
++ * that moment with it: the system prompt, the context, the request's tools and the run's messages. So it is made out
++ * here from what an update needs, and does not hold the run.
++ */
++function toolUpdateCallback(
++	stream: EventStream<AgentEvent, AgentMessage[]>,
++	call: Pick<Extract<AgentEvent, { type: "tool_execution_update" }>, "toolCallId" | "toolName" | "args">,
++	{ transformToolResult, onDetachedToolUpdate }: AgentLoopConfig,
++): (partialResult: unknown) => void {
++	const run = new WeakRef(stream);
++	return partialResult => {
++		const { result } = coerceToolResult(partialResult);
++		const event: Extract<AgentEvent, { type: "tool_execution_update" }> = {
++			type: "tool_execution_update",
++			...call,
++			partialResult: transformToolResult ? transformToolResult(result, call.toolName) : result,
++		};
++		const live = run.deref();
++		if (!live || live.done) onDetachedToolUpdate?.(event);
++		else live.push(event);
++	};
++}
++
+ /**
+  * Execute tool calls from an assistant message. Returns model-visible context
+  * only after every result has settled, preserving assistant call order.
+@@ -4093,17 +4118,11 @@ async function executeToolCalls(
+ 						toolCall.id,
+ 						privateArgs,
+ 						record.signal,
+-						partialResult => {
+-							const event: Extract<AgentEvent, { type: "tool_execution_update" }> = {
+-								type: "tool_execution_update",
+-								toolCallId: toolCall.id,
+-								toolName: toolCall.name,
+-								args: observableArgs,
+-								partialResult: transformResult(coerceToolResult(partialResult).result),
+-							};
+-							if (stream.done) config.onDetachedToolUpdate?.(event);
+-							else stream.push(event);
+-						},
++						toolUpdateCallback(
++							stream,
++							{ toolCallId: toolCall.id, toolName: toolCall.name, args: observableArgs },
++							config,
++						),
+ 						toolContext,
+ 					);
+ 				} finally {
+diff --git a/src/agent.ts b/src/agent.ts
+index fca5e9e..0318a27 100644
+--- a/src/agent.ts
++++ b/src/agent.ts
+@@ -494,6 +494,8 @@ export class Agent {
+ 
+ 	#runningPrompt?: Promise<void>;
+ 	#isPaused = false;
++	/** One for all runs: a tool's update callback keeps it after its run, and one made in a run would keep the run. */
++	readonly #onDetachedToolUpdate = (event: AgentEvent): void => this.emitExternalEvent(event);
+ 
+ 	/** True while this unfinished turn is safely parked by the process pause gate. */
+ 	get isPaused(): boolean {
+@@ -2487,7 +2489,7 @@ export class Agent {
+ 			getFollowUpMessages: signal => this.#dequeueAfterHooks("followUp", signal ?? loopSignal),
+ 			getAsideMessages: async boundary => (await this.#asideMessageProvider?.(boundary)) ?? [],
+ 			onBeforeYield: () => this.#onBeforeYield?.(),
+-			onDetachedToolUpdate: event => this.emitExternalEvent(event),
++			onDetachedToolUpdate: this.#onDetachedToolUpdate,
+ 			telemetry: this.#telemetry,
+ 		};
+ 
