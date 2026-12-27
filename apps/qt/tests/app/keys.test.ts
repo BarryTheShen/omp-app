@@ -146,19 +146,21 @@ check("ctrl+plus, ctrl+minus and ctrl+0 zoom the app", async ({ app }) => {
 check("alt+o opens and folds the tool cards, alt+t shows and hides thinking", async ({ app }) => {
   await app.say("run_bash");
   await app.one({ id: "send-button", name: "Send" }, 30_000);
-  const words = async (): Promise<number> =>
-    (await app.all({ in: await app.transcript() })).filter((item) => (item.text ?? "") !== "")
-      .length;
+  const words = async (): Promise<string[]> =>
+    (await app.all({ in: await app.transcript() })).flatMap((item) => item.text || []);
   for (const [what, key] of [
     ["the cards", "alt+o"],
     ["the thinking", "alt+t"],
   ] as const) {
     await app.settle(1_500);
-    const folded = await words();
+    const before = await words();
+    // What a fold takes from the end stays there as room, so the rows that went over the top are not back after it.
+    const more = async (): Promise<boolean> =>
+      (await words()).some((text) => !before.includes(text));
     app.key(key);
-    await until(`${what} open`, async () => (await words()) > folded);
+    await until(`${what} open`, more);
     app.key(key);
-    await until(`${what} folded`, async () => (await words()) === folded);
+    await until(`${what} folded`, async () => !(await more()));
   }
 });
 

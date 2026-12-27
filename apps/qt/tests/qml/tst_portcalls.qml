@@ -12,6 +12,7 @@ Item {
         id: session
         property var sent: []
         property string kept: ""
+        property string heard: ""
         signal portAnswered(string tag, bool failed, string answer)
         function keptAnswer() { return kept }
         function portCall(tag) { sent = sent.concat([tag]) }
@@ -19,6 +20,15 @@ Item {
         function fail(why) { portAnswered(sent.shift(), true, why) }
     }
     Component { id: page; PortCalls {} }
+    // A page that asks as it opens, and needs the app for what it does with the answer.
+    Component {
+        id: asking
+        Item {
+            readonly property PortCalls calls: PortCalls {}
+            Component.onCompleted: calls.call("Devices", "list", {}, (answer) => session.heard = answer, () => {})
+        }
+    }
+    Loader { id: place }
 
     TestCase {
         name: "PortCalls"
@@ -71,6 +81,20 @@ Item {
             session.kept = '"one"'
             ask("open")
             compare(heard(), ["one", "one"])
+        }
+
+        function test_aPageClosedAsItAskedIsToldNothing() {
+            failOnWarning(/./)
+            session.kept = '"from last time"'
+            place.sourceComponent = asking
+            tryCompare(session, "heard", "from last time")
+            session.heard = ""
+            place.sourceComponent = null
+            place.sourceComponent = asking
+            place.sourceComponent = null
+            session.answer("now")
+            wait(0)
+            compare(session.heard, "")
         }
 
         function test_aFreshCallHasOnlyTheServersOwn() {

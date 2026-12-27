@@ -14,6 +14,8 @@ QtObject {
     // The questions this page has an answer to, a kept one or the server's own. From then on what is kept is no news to it,
     // and may be from before a change the page has shown since: a device just renamed had its old name back for a moment.
     property var shown: ({})
+    // A page that was closed stands a moment longer, but knows the app no more: nothing is told to it.
+    Component.onDestruction: waiting = ({})
 
     function call(port, method, args, then, fail) {
         send(false, port, method, args, then, fail)
