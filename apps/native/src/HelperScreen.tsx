@@ -31,7 +31,7 @@ import {
   useModelName,
   withoutBrief,
 } from "../../ui/src/agents/helperFacts";
-import { helperName, STATE_WORDS, wakeWords } from "../../ui/src/agents/helpers";
+import { helperName, stateSaid, wakeWords } from "../../ui/src/agents/helpers";
 import { agentBoxes, useAgentBox } from "../../ui/src/agents/useAgentBox";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
@@ -321,7 +321,7 @@ function Facts({
           agentRuns(agent) ? styles.working : agent.status === "failed" ? styles.failed : undefined
         }
       >
-        {STATE_WORDS[agent.status]}
+        {stateSaid(agent)}
       </Text>
       {numbers.map((each) => `${DOT}${each}`).join("")}
       {model === null ? null : <ModelName chat={chat} resolved={model} />}

@@ -170,8 +170,8 @@ describe("the subagent roster", () => {
     expect(sent.payload.progress.recentTools.map((tool) => tool.endMs)).toEqual([
       100, 99, 98, 97, 96,
     ]);
-    expect(sent.payload.progress.currentToolCommands).toBeUndefined();
-    expect(sent.payload.progress.extractedToolData).toBeUndefined();
+    expect(sent.payload.progress).not.toHaveProperty("currentToolCommands");
+    expect(sent.payload.progress).not.toHaveProperty("extractedToolData");
     // The roster the views read on open is as light.
     expect(JSON.stringify(subagents.list()).length).toBeLessThan(5_000);
   });

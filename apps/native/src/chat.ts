@@ -7,7 +7,7 @@
  * the window, from the first event the server holds (`afterSeq: 0`), so nothing between them is lost; the replay applies
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+
 import {
   type AppClient,
   type AppClientSubscription,
@@ -42,6 +42,7 @@ import {
   type UsageBudgetsResult,
   type UsageSharesResult,
 } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import {
   type AssignModelRoleParams,
   type ChatHostCommand,

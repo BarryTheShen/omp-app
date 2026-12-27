@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@oh-my-pi/pi-wire";
+import type { AssistantMessage } from "@omp-app/contracts/chat";
 
 /** omp's mark on a reply it stopped itself (pi-tui `SILENT_ABORT_MARKER`), as when a plan's review opens. */
 const SILENT_ABORT_MARKER = "__omp.silent_abort__";

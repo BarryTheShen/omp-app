@@ -1,5 +1,5 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { lightEntry } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { expect, test } from "vitest";
 import type { KnownAgent } from "./endedAgent";
 import { modelOf, withoutBrief } from "./helperFacts";

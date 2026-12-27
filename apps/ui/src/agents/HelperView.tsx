@@ -1,6 +1,6 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import type { SessionFilePath } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { ChevronLeft, ChevronRight, CircleStop, SendHorizontal } from "lucide-react";
 import {
   Fragment,
@@ -27,7 +27,7 @@ import { useAgentLog } from "./agentLog";
 import { agentRuns } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
 import { modelOf, useBrief, useHelperNumbers, useModelName, withoutBrief } from "./helperFacts";
-import { helperName, STATE_WORDS, wakeWords } from "./helpers";
+import { helperName, stateSaid, wakeWords } from "./helpers";
 import { useAgentOpenTrace } from "./openTrace";
 import { agentBoxes, useAgentBox } from "./useAgentBox";
 
@@ -285,7 +285,7 @@ function Head({
                   running ? "text-t1" : agent.status === "failed" ? "text-bad-ink" : undefined
                 }
               >
-                {STATE_WORDS[agent.status]}
+                {stateSaid(agent)}
               </span>
             )}
             {numbers.map((each, index) => (

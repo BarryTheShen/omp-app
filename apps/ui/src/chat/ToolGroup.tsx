@@ -1,4 +1,4 @@
-import type { ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { ToolResultMessage } from "@omp-app/contracts/chat";
 import type { ReactNode } from "react";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";

@@ -2,8 +2,8 @@
  * What a view of one helper (omp's subagent) says beside its log, for the web and the iPhone app, no DOM: its brief, its
  * numbers and the name of its model.
  */
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
+import { type SessionEntry, THINKING_LEVELS } from "@omp-app/contracts/chat";
 import { useEffect, useMemo, useState } from "react";
 import type { ChatModel } from "../chat/store";
 import { userText } from "../chat/userText";
@@ -135,8 +135,8 @@ export function modelOf(
   return last?.type === "model_change" ? last.model : null;
 }
 
-/** omp's thinking levels, the suffix of a subagent's `provider/id:level`. */
-const THINKING_SUFFIX = /:(off|minimal|low|medium|high|xhigh|max)$/;
+/** The thinking level at the end of a subagent's `provider/id:level`. */
+const THINKING_SUFFIX = new RegExp(`:(${THINKING_LEVELS.join("|")})$`);
 
 /**
  * The model a subagent runs, by its readable name and thinking level ("GPT-6 Luna · high"). omp's `provider/id:level` cut

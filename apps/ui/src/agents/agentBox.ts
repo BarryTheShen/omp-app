@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import type { DraftKeeper } from "../chat/drafts";
 import { userText } from "../chat/userText";
 

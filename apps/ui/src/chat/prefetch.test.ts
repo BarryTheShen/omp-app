@@ -1,4 +1,3 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import type {
   SessionEntryWindow,
@@ -6,6 +5,7 @@ import type {
   SessionFilePath,
   ThreadId,
 } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The browser's IndexedDB, as an in-memory map (the test page has none).

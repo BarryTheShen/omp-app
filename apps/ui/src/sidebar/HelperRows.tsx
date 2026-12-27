@@ -5,7 +5,7 @@ import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentRuns } from "../agents/agentOrder";
-import { doingNow, helperName, STATE_WORDS, workedFor } from "../agents/helpers";
+import { doingNow, helperName, stateSaid, workedFor } from "../agents/helpers";
 import { shortLength } from "../lengths";
 import type { ListHold } from "./listHold";
 import { useHelperRows } from "./useHelpers";
@@ -85,7 +85,7 @@ export function HelperRows({
         {rows.map((agent) => {
           const works = agentRuns(agent);
           const name = helperName(agent.id, rows);
-          const doing = (works ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
+          const doing = (works ? doingNow(agent) : undefined) ?? stateSaid(agent);
           const ran = workedFor(agent, now);
           const time = ran === null ? null : shortLength(ran);
           return (

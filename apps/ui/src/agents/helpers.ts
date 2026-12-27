@@ -3,6 +3,7 @@
  * for the web and the iPhone app, no DOM.
  */
 import { HELPERS_RECENT_MS } from "@omp-app/contracts";
+import { type KnownWord, lookUp } from "@omp-app/contracts/chat";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { agentRuns, byStart } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
@@ -14,14 +15,17 @@ export const HELPER_ROWS = 8;
 export const helpersSaid = (working: number, recent: number): string =>
   `${recent} ${recent === 1 ? "subagent" : "subagents"}${working === 0 ? "" : `, ${working} working`}`;
 
-/** What a helper came to, or that it works. */
-export const STATE_WORDS = {
+const STATES: Record<KnownWord<SubagentSnapshot["status"]>, string> = {
   pending: "Working",
   running: "Working",
   completed: "Finished",
   failed: "Failed",
   aborted: "Stopped",
-} as const satisfies Record<SubagentSnapshot["status"], string>;
+};
+
+/** What a helper came to, or that it works; a state the app does not know, in its own word. */
+export const stateSaid = ({ status }: Pick<SubagentSnapshot, "status">): string =>
+  lookUp(STATES, status, status);
 
 /** In the message box of one that has ended: a finished one is not called the same as one that failed or was stopped. */
 export const wakeWords = (status: SubagentSnapshot["status"]): string =>
