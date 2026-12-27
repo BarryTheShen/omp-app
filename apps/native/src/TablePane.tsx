@@ -5,7 +5,7 @@
  */
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { memo, useDeferredValue, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import {
   CELL_LETTERS,
   type CsvColumn,
@@ -18,6 +18,10 @@ import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
 const ROW = 40;
+/** The cells' type, a point larger than the web's, for whose the columns are measured; and the most it grows in a row. */
+const TYPE = 13;
+const WEB_TYPE = 12;
+const TYPE_MOST = 1.6;
 /** So much beside the screen is drawn too, and drawn anew once less than `NEAR` of it is left. */
 const ASIDE = 500;
 const NEAR = 150;
@@ -43,7 +47,12 @@ export function TablePane({
   name: string;
 }) {
   const table = useMemo(() => readCsv(text, { tabs, partial: !complete }), [text, tabs, complete]);
-  const columns = useMemo(() => columnsOf(table), [table]);
+  const { fontScale } = useWindowDimensions();
+  const larger = (TYPE / WEB_TYPE) * Math.min(fontScale, TYPE_MOST);
+  const columns = useMemo(
+    () => columnsOf(table).map((column) => ({ ...column, width: column.width * larger })),
+    [table, larger],
+  );
   /** Where each column begins, and where the last one ends. */
   const edges = useMemo(() => {
     const all = [0];
@@ -84,7 +93,8 @@ export function TablePane({
     );
     list.current?.scrollToOffset({ offset: 0, animated: false });
   };
-  const width = Math.max(edges.at(-1) ?? 0, room?.width ?? 0);
+  const wide = edges.at(-1) ?? 0;
+  const width = Math.max(wide, room?.width ?? 0);
   const headOf = (column: number): string => table.head[column] || `Column ${column + 1}`;
   return (
     <View style={styles.fill}>
@@ -93,6 +103,8 @@ export function TablePane({
         accessibilityLabel={`${name} as a table`}
         automaticallyAdjustsScrollIndicatorInsets={false}
         directionalLockEnabled
+        // One that is all in view leaves a swipe to the page, which goes back with it.
+        scrollEnabled={room !== null && wide > room.width}
         scrollEventThrottle={32}
         onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout)}
         onScroll={({ nativeEvent }) =>
@@ -123,7 +135,11 @@ export function TablePane({
                       pressed && styles.pressed,
                     ]}
                   >
-                    <Text style={styles.nameText} numberOfLines={1}>
+                    <Text
+                      style={styles.nameText}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={TYPE_MOST}
+                    >
                       {headOf(index).slice(0, CELL_LETTERS)}
                     </Text>
                     {sorted === null ? null : (
@@ -211,6 +227,7 @@ const TableRow = memo(function TableRow({
           // biome-ignore lint/suspicious/noArrayIndexKey: a row's fields never move
           key={from + at}
           numberOfLines={1}
+          maxFontSizeMultiplier={TYPE_MOST}
           style={[styles.cell, { width: column.width }, column.numbers && styles.number]}
         >
           {(row[from + at] ?? "").slice(0, CELL_LETTERS)}
@@ -231,10 +248,10 @@ const styles = StyleSheet.create({
   },
   head: { backgroundColor: colors.surface },
   name: { flexDirection: "row", alignItems: "center", gap: 4, height: ROW, paddingHorizontal: 12 },
-  nameText: { color: colors.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
+  nameText: { color: colors.text, fontSize: TYPE, fontWeight: "600", flexShrink: 1 },
   right: { justifyContent: "flex-end" },
   pressed: { opacity: 0.6 },
-  cell: { color: colors.text, fontSize: 13, paddingHorizontal: 12 },
+  cell: { color: colors.text, fontSize: TYPE, paddingHorizontal: 12 },
   number: { textAlign: "right", fontVariant: ["tabular-nums"] },
   said: { color: colors.muted, fontSize: 14, padding: 12 },
   foot: {
