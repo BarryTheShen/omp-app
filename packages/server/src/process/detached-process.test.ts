@@ -293,13 +293,16 @@ describe("an attached host's output", () => {
   });
 });
 
-test("a chat may take a third of the computer's memory, or what it needs to work in where that is more", () => {
+test("a chat may take a third of the computer's memory up to 8 GB, or what it needs to work in where that is more", () => {
   const GIB = 1024 ** 3;
   expect(chatMemoryMax(0, 24 * GIB)).toBe("33%");
   expect(chatMemoryMax(1.9 * GIB, 24 * GIB)).toBe("33%");
   expect(chatMemoryMax(8 * GIB, 24 * GIB)).toBe("67%");
   expect(chatMemoryMax(0, 8 * GIB)).toBe("50%");
   expect(chatMemoryMax(1.9 * GIB, 8 * GIB)).toBe("75%");
+  // A computer of 40 GB: 8 GB, as one of 24 GB gives, and more only for a file that needs it.
+  expect(chatMemoryMax(0, 40 * GIB)).toBe("20%");
+  expect(chatMemoryMax(8 * GIB, 40 * GIB)).toBe("40%");
 });
 
 describe("which adopted hosts are restarted between turns", () => {

@@ -48,10 +48,17 @@ const WORKS_IN = 4 * 1024 ** 3;
 /** omp takes about this many times a chat's file as it loads it (2.4 GB at the most for one of 2 GB). */
 const LOADS_AT = 1.5;
 
-/** A third of the computer's memory for a chat with a file this large; up to three quarters where it needs that much. */
+/** A larger computer has room for more chats, not for a larger one: what a chat does by itself stays within this. */
+const ENOUGH = 8 * 1024 ** 3;
+
+/**
+ * A third of the computer's memory for a chat with a file this large, and at most `ENOUGH`; more, up to three quarters
+ * of the computer, only where the file needs it.
+ */
 export function chatMemoryMax(fileBytes: number, computer = totalmem()): string {
+  const share = Math.min(1 / 3, ENOUGH / computer);
   const needs = (WORKS_IN + fileBytes * LOADS_AT) / computer;
-  return CHAT_MEMORY_MAX ?? `${Math.round(Math.min(0.75, Math.max(1 / 3, needs)) * 100)}%`;
+  return CHAT_MEMORY_MAX ?? `${Math.round(Math.min(0.75, Math.max(share, needs)) * 100)}%`;
 }
 
 /** The systemd slice all chats run in, beside the app's own service. */
