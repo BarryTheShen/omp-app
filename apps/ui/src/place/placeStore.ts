@@ -13,6 +13,7 @@ import {
   further,
   go,
   isFresh,
+  looksSame,
   lost,
   type Named,
   NEW_CHAT,
@@ -145,12 +146,12 @@ export class PlaceStore {
     else this.go({ place: here.place });
   }
 
-  /** From a helper to its chat, a step back where that is the one before. */
+  /** From a helper to its chat, a step back where that is the one before (on a phone the list may lie over it there). */
   toChat(): void {
     const { place } = now(this.#places);
     if (place.kind !== "helper") return;
     const before = this.#places.steps[this.#places.at - 1];
-    if (before !== undefined && before.file === undefined && samePlace(before.place, place.chat))
+    if (before !== undefined && looksSame(before, { place: place.chat }, this.#phone()))
       this.step(-1);
     else this.go({ place: place.chat });
   }

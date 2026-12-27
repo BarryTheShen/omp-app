@@ -127,7 +127,7 @@ const sameFile = (a: FileOver | undefined, b: FileOver | undefined): boolean =>
   a?.folder === b?.folder && a?.path === b?.path;
 
 /** Whether going from one to the other would show nothing else: on a wide window the list is beside the place anyway. */
-const looksSame = (a: Shown, b: Shown, phone: boolean): boolean =>
+export const looksSame = (a: Shown, b: Shown, phone: boolean): boolean =>
   samePlace(a.place, b.place) && sameFile(a.file, b.file) && (!phone || a.list === b.list);
 
 const withNow = (places: Places, shown: Shown): Places => ({
