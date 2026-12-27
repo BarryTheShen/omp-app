@@ -168,7 +168,10 @@ interface ChatEntry {
   left: readonly PromptParams[];
   /** The methods the chat's host answers (`hello.methods`). */
   methods: readonly string[];
-  /** The omp release the chat's host was built from (`hello.ompVersion`); undefined until its host has said hello. */
+  /**
+   * The omp release the chat's host was built from (`hello.ompVersion`); undefined until its host has said hello, and for
+   * another harness's.
+   */
   ompVersion?: string;
   /** The provider holds last sent to the chat's host (`set_provider_holds`, #108), as JSON; undefined: none yet. */
   providerHolds?: string;
@@ -889,7 +892,9 @@ export class ChatSessionPortRuntime {
             now: context.usageResumeClock?.now ?? Date.now,
             timer: context.usageResumeClock?.timer ?? SPARE_TIMER,
             ...signInResumeFile(context.signInResumeFile),
-            signedInAt: (provider) => context.harnesses.omp.signedInAt(provider),
+            // A harness this server does not have: nobody can tell, so its chat goes on waiting.
+            signedInAt: async ({ provider, harness }) =>
+              (await context.harnesses.named(harness)?.signedInAt(provider)) ?? null,
             providerOf: (threadId) => this.#providerOf(threadId),
             resume: (threadId, paused) => this.#continueStopped(threadId, paused),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
@@ -1777,8 +1782,9 @@ export class ChatSessionPortRuntime {
       folderPath: FolderPath.parse(hello.session.cwd),
       sessionFile,
       goesOn: sessionFile,
+      harness: hello.harness,
     };
-    registry.adopt(threadId, hello.session.cwd, process, unusedMs(sessionFile));
+    registry.adopt(chatStart(bootstrap), process, unusedMs(sessionFile));
     const entry = this.#newEntry(bootstrap, process);
     // Known from its hello now: an omp update reads its version, and a page that opens it what it answers, while the
     // takeover is still under way.
@@ -3043,7 +3049,11 @@ export class ChatSessionPortRuntime {
    */
   #trackTurn(threadId: ThreadId, event: ChatEvent): void {
     this.#usageResume?.onEvent(threadId, event);
-    this.#signInResume?.onEvent(threadId, event);
+    this.#signInResume?.onEvent(
+      threadId,
+      event,
+      this.#entryOrUndefined(threadId)?.bootstrap.harness,
+    );
     this.#context.usageShares?.onEvent(threadId, event);
     if (event.type === "agent_start") {
       const entry = this.#entryOrUndefined(threadId);

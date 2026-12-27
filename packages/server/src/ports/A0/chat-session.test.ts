@@ -20,7 +20,7 @@ import {
   ThreadId,
   type UsageLimitsResult,
 } from "@omp-app/contracts";
-import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
+import { CHAT_HOST_METHODS, type ChatHostHello } from "@omp-app/contracts/chat-host";
 import { ChatHelpersBook } from "../../chat-helpers";
 import type { ChatStart } from "../../harness/harness";
 import { ompArguments } from "../../harness/omp";
@@ -100,6 +100,8 @@ class FakeChatHost implements OmpProcess {
   holdPrompt: Promise<void> | undefined = undefined;
   /** When set, the host answers `leave_notice` only after this, like a turn that has not read the notice yet. */
   holdNotice: Promise<void> | undefined = undefined;
+  /** Whose program the chat was started with; undefined: omp's. */
+  readonly harness: string | undefined;
   /** What its hello says it answers: fewer for a host from before one of them. */
   answers: readonly string[] = CHAT_HOST_METHODS;
   /** When set, `stop()` leaves the process open: a request the host has not answered is still pending after the stop. */
@@ -129,6 +131,7 @@ class FakeChatHost implements OmpProcess {
   constructor(chat: ChatStart, identity: FakeIdentity) {
     this.threadId = chat.threadId;
     this.folder = chat.folder;
+    this.harness = chat.harness;
     this.args = ompArguments(chat);
     this.identity = identity;
   }
@@ -3705,7 +3708,11 @@ describe("the chat session runtime: a chat an earlier server left running, on an
   };
 
   /** This server starts and finds the chat's host running, on an omp of its own: restarted once it settles. */
-  function adoptLeftRunning(saved: () => boolean, holdState?: Promise<void>) {
+  function adoptLeftRunning(
+    saved: () => boolean,
+    release: Pick<ChatHostHello, "harness" | "version" | "ompVersion"> = { ompVersion: "18.12.5" },
+    holdState?: Promise<void>,
+  ) {
     const created: FakeChatHost[] = [];
     const runtimeContext: A0PortContext = {
       ...context(created, spare),
@@ -3719,7 +3726,7 @@ describe("the chat session runtime: a chat an earlier server left running, on an
       {
         kind: "hello",
         protocol: 1,
-        ompVersion: "18.12.5",
+        ...release,
         methods: [...CHAT_HOST_METHODS],
         session: { id: spare.threadId, file: spare.sessionFile, cwd: folder },
       },
@@ -3747,6 +3754,7 @@ describe("the chat session runtime: a chat an earlier server left running, on an
     };
     const { created, left, registry, runtime } = adoptLeftRunning(
       () => true,
+      undefined,
       new Promise(() => undefined),
     );
     writesFirst(registry);
@@ -3771,6 +3779,12 @@ describe("the chat session runtime: a chat an earlier server left running, on an
     expect(await opened).toBe("ended");
     await ticks(30);
     expect(created[0]?.status).toBe("running");
+  });
+
+  test("one of another harness is restarted on that one's program", async () => {
+    const { created } = adoptLeftRunning(() => true, { harness: "echo", version: "1.0.0" });
+    await ticks(30);
+    expect(created.map(({ harness }) => harness)).toEqual(["echo"]);
   });
 
   test("a saved one is restarted on this server's omp once settled", async () => {
@@ -4846,7 +4860,7 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     const waiting = (await fileIn(kept)) ?? {};
     await Bun.write(file, JSON.stringify({ ...waiting, giving: true }));
     const session = { threadId: authorityThread, sessionFile: authorityFile };
-    const process = new FakeChatHost({ threadId: authorityThread, folder, args: [] }, session);
+    const process = new FakeChatHost({ threadId: authorityThread, folder }, session);
     // It said the first one, and the second waits in it.
     process.extraState = {
       isStreaming: true,
