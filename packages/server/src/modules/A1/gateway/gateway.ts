@@ -12,8 +12,8 @@ import {
   type SessionInfoUpdate,
   ThreadId,
 } from "@omp-app/contracts";
+import { compactionOutcome } from "../../../omp-host/compaction-outcome";
 import type { CommandListing, CommandSession, CommandSessionEvent } from "./command-session";
-import { compactionOutcome } from "./compaction-parser";
 import { registerOmpCommandParsers } from "./parsers";
 
 /** Resolves the command session of one open chat, from its chat host. */

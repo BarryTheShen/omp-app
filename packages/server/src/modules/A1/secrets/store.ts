@@ -2,12 +2,6 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
-  getSecretPlaceholderKey,
-  loadSecrets,
-  SecretObfuscator,
-} from "@oh-my-pi/pi-coding-agent/secrets/index";
-import { sanitizeSecretFriendlyName } from "@oh-my-pi/pi-coding-agent/secrets/placeholder";
-import {
   AppFailure,
   SECRET_MIN_LENGTH,
   type SecretAddArgs,
@@ -19,6 +13,12 @@ import {
   type SecretsList,
 } from "@omp-app/contracts";
 import { YAML } from "bun";
+import {
+  getSecretPlaceholderKey,
+  loadSecrets,
+  SecretObfuscator,
+  sanitizeSecretFriendlyName,
+} from "../../../omp-host/secrets";
 import { syncDirectory } from "../fs/atomic-file";
 import type { FileWatchRegistry } from "../fs/file-watch-registry";
 import { type FileWatcher, watchFile } from "../fs/file-watcher";
