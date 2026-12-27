@@ -34,7 +34,7 @@ import type {
   ToolCancelEvent,
   UriCancelEvent,
 } from "@omp-app/contracts/chat-host";
-import type { HostRequests } from "./ui-context";
+import type { HostRequests } from "../chat-program/requests";
 
 /** A host tool's definition after omp's checks (`normalizeHostToolDefinitions`, `rpc-mode.ts:980-1004`). */
 interface CheckedHostTool {
