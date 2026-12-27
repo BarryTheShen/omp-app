@@ -27,6 +27,7 @@ import type { ChatFile } from "./chat-file";
 import { SessionEventStream } from "./events";
 import type { ChatFrame, ChatMethods } from "./frame";
 import { HostMethodError } from "./method-error";
+import { withFilePaths } from "./sent-files";
 
 /** What a chat answers through its turns; its program adds the models and what more it has. */
 export const TURNS_METHODS = [
@@ -53,7 +54,7 @@ export type RunEvent = Exclude<
 
 /** One run, as the harness gets it. */
 export interface Run {
-  /** What is asked; for another try, what the last request asked. */
+  /** What is asked, files sent along named by their paths; for another try, what the last request asked. */
   readonly messages: readonly QueuedMessage[];
   /** The last request again: the chat has these messages already. */
   readonly again: boolean;
@@ -327,7 +328,7 @@ export class Turns {
     let failure: unknown;
     try {
       await this.#options.answer({
-        messages: messages.map(queued),
+        messages: messages.map((message) => this.#given(message)),
         again,
         signal: run.stop.signal,
         emit: (event) => this.#tell(run, event),
@@ -358,7 +359,12 @@ export class Turns {
     this.#wait(this.#waiting.filter((each) => !sent.includes(each)));
     run.requests.push(...requestsOf(sent));
     for (const message of sent) this.#show(run, message);
-    return sent.map(queued);
+    return sent.map((message) => this.#given(message));
+  }
+
+  /** What a person said, as the harness gets it. */
+  #given(said: QueuedMessage): QueuedMessage {
+    return { ...queued(said), text: withFilePaths(said.text, this.#file.path) };
   }
 
   /** The chat shows what a person said, as the run takes it up. */
