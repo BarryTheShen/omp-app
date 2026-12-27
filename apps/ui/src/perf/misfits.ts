@@ -407,18 +407,21 @@ const TOLD_KEY = "omp-app:misfits";
 /** The most places told in a day: a page all wrong is told of by these. */
 const MOST_A_DAY = 40;
 
-/** What a browser test sets before the page loads: shorter waits, and everything found, with its words. */
+/** A find as a browser test reads it: with its words, and the window's width. */
+interface TrialFind {
+  readonly kind: MisfitKind;
+  readonly place: string;
+  readonly px: number;
+  readonly width: number;
+  readonly words: string;
+}
+/** What a browser test sets before the page loads: shorter waits, and everything found. */
 interface Trial {
   readonly everyMs?: number;
   readonly stillMs?: number;
-  readonly found?: (misfit: {
-    kind: MisfitKind;
-    place: string;
-    px: number;
-    /** The window's. */
-    width: number;
-    words: string;
-  }) => void;
+  readonly found?: (misfit: TrialFind) => void;
+  /** Set here: what does not fit in a part of the page (all of it without one) right now. */
+  now?: (root?: Element) => readonly TrialFind[];
   readonly looked?: (look: { parts: number; ms: number; longestMs: number }) => void;
 }
 
@@ -447,6 +450,21 @@ export function watchMisfits(client: Pick<AppClient, "noteEvent">): void {
   let changed = true;
   let suspects: ReadonlyMap<string, Misfit> | null = null;
   const nameOf = ({ kind, place }: Misfit): string => `${kind}: ${place}`;
+  const trialFind = ({ kind, place, px, element }: Misfit): TrialFind => ({
+    kind,
+    place,
+    px,
+    width: window.innerWidth,
+    words: (element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 80),
+  });
+  if (trial !== undefined)
+    trial.now = (root) => {
+      const look = misfits(root);
+      for (;;) {
+        const step = look.next();
+        if (step.done === true) return step.value.map(trialFind);
+      }
+    };
 
   // It hears one change and no more until the next look: a reply that streams in costs nothing.
   const changes = new MutationObserver(() => {
@@ -490,13 +508,7 @@ export function watchMisfits(client: Pick<AppClient, "noteEvent">): void {
       if (told.places.length >= MOST_A_DAY) break;
       told.places.push(name);
       client.noteEvent({ type: "misfit", name: name.slice(0, 120), px: one.px }, performance.now());
-      trial?.found?.({
-        kind: one.kind,
-        place: one.place,
-        px: one.px,
-        width: window.innerWidth,
-        words: (one.element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 80),
-      });
+      trial?.found?.(trialFind(one));
     }
     try {
       localStorage.setItem(TOLD_KEY, JSON.stringify(told));
