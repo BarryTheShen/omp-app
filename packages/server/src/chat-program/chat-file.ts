@@ -1,0 +1,256 @@
+/**
+ * A chat's file, written by the app's own program for every harness but omp, which writes its own. It has omp's form, the
+ * one the app reads (`modules/A1/sessions`): a title line of fixed width that is written over in place; the chat's head;
+ * then an entry a line, each naming the one it follows. Pictures lie beside the chats under their hash (`blobs/`), and an
+ * entry has the hash in their place.
+ *
+ * A new chat knows its file from the start and writes it with its first message: one nobody wrote to leaves nothing.
+ */
+import {
+  closeSync,
+  constants,
+  ftruncateSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { ChatMessage, EntryBase, ImageContent, SessionEntry } from "@omp-app/contracts/chat";
+import { parseSessionContent } from "../modules/A1/sessions/parser";
+import { sessionBucketPath } from "../modules/A1/sessions/paths";
+
+type WithoutBase<Entry> = Entry extends EntryBase ? Omit<Entry, keyof EntryBase> : never;
+/** What is said of an entry; its id, its time and the entry it follows come with writing it. */
+export type NewEntry = WithoutBase<SessionEntry>;
+
+/** The title line, its newline included. */
+const TITLE_BYTES = 256;
+/** A picture stands in an entry as this and the hash of its bytes. */
+const PICTURE = "blob:sha256:";
+
+export class ChatFile {
+  readonly id: string;
+  readonly path: string;
+  /** The folder the chat works in. */
+  readonly folder: string;
+  readonly #startedAt: string;
+  readonly #failed: (error: Error) => void;
+  readonly #entries: SessionEntry[] = [];
+  /** How many of the entries, from the first, are on the disk. */
+  #saved = 0;
+  /** The file's bytes up to its last whole line; 0 until there is a file. */
+  #size = 0;
+  /** A line was cut off after them, by a disk that took no more or a program that ended. */
+  #torn = false;
+  #title = "";
+
+  private constructor(
+    of: Pick<ChatFile, "id" | "path" | "folder"> & { readonly startedAt: string },
+    failed: (error: Error) => void,
+  ) {
+    this.id = of.id;
+    this.path = of.path;
+    this.folder = of.folder;
+    this.#startedAt = of.startedAt;
+    this.#failed = failed;
+  }
+
+  /**
+   * A new chat's, among those of its harness (`root`). `failed` hears of an entry the disk did not take; it is written
+   * with the next.
+   */
+  static begin(root: string, folder: string, failed: (error: Error) => void): ChatFile {
+    const id = Bun.randomUUIDv7();
+    const startedAt = new Date().toISOString();
+    const name = `${startedAt.replace(/[:.]/g, "-")}_${id}.jsonl`;
+    const path = join(sessionBucketPath(folder, root), name);
+    return new ChatFile({ id, path, folder, startedAt }, failed);
+  }
+
+  /** A saved chat's, which goes on. */
+  static open(path: string, failed: (error: Error) => void): ChatFile {
+    const text = readFileSync(path, "utf8");
+    const whole = text.slice(0, text.lastIndexOf("\n") + 1);
+    const { header, titleSlot, entries } = parseSessionContent(whole);
+    if (header === undefined || titleSlot === undefined)
+      throw new Error(`${path} is no chat this program wrote.`);
+    const file = new ChatFile(
+      {
+        id: header.id,
+        path: resolve(path),
+        folder: header.cwd,
+        startedAt: header.timestamp ?? titleSlot.updatedAt,
+      },
+      failed,
+    );
+    for (const entry of entries as SessionEntry[])
+      if (typeof entry?.id === "string" && entry.id !== header.id)
+        file.#entries.push(withPictures(entry, (picture) => file.#pictureOf(picture)));
+    file.#saved = file.#entries.length;
+    file.#size = Buffer.byteLength(whole);
+    file.#torn = whole.length < text.length;
+    file.#title = titleSlot.title;
+    return file;
+  }
+
+  /** The chat's name; empty while it has none. */
+  get title(): string {
+    return this.#title;
+  }
+
+  get entries(): readonly SessionEntry[] {
+    return this.#entries;
+  }
+
+  /** What was said, with its pictures. */
+  get messages(): readonly ChatMessage[] {
+    return this.#entries.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+  }
+
+  /** The entry the chat goes on from. */
+  get leafId(): string | null {
+    return this.#entries.at(-1)?.id ?? null;
+  }
+
+  /** Adds an entry to the chat, and to its file once that has a message. */
+  append(entry: NewEntry): void {
+    const { type, ...said } = entry;
+    this.#entries.push({
+      type,
+      id: crypto.randomUUID(),
+      parentId: this.leafId,
+      timestamp: new Date().toISOString(),
+      ...said,
+    } as SessionEntry);
+    if (this.#size === 0 && type !== "message") return;
+    try {
+      this.#save();
+      this.#torn = false;
+    } catch (error) {
+      this.#torn = true;
+      this.#failed(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  /** Names the chat; a name longer than its line is cut. */
+  rename(title: string): void {
+    const line = titleLine(title);
+    if (this.#size > 0) {
+      const file = openSync(this.path, constants.O_WRONLY);
+      try {
+        writeSync(file, line.bytes, 0, TITLE_BYTES, 0);
+      } finally {
+        closeSync(file);
+      }
+    }
+    this.#title = line.title;
+  }
+
+  #save(): void {
+    const lines = this.#entries
+      .slice(this.#saved)
+      .map((entry) => json(withPictures(entry, (picture) => this.#keep(picture))))
+      .join("");
+    if (this.#size === 0) {
+      const head = { type: "session", version: 3, id: this.id, timestamp: this.#startedAt };
+      const whole = Buffer.concat([
+        titleLine(this.#title).bytes,
+        Buffer.from(json({ ...head, cwd: this.folder }) + lines),
+      ]);
+      mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
+      writeFileSync(this.path, whole, { mode: 0o600 });
+      this.#size = whole.length;
+    } else {
+      const added = Buffer.from(lines);
+      // Never made anew: a chat that was deleted under the program stays deleted.
+      const file = openSync(this.path, constants.O_WRONLY | constants.O_APPEND);
+      try {
+        if (this.#torn) ftruncateSync(file, this.#size);
+        writeFileSync(file, added);
+      } finally {
+        closeSync(file);
+      }
+      this.#size += added.length;
+    }
+    this.#saved = this.#entries.length;
+  }
+
+  /** Where the chats' pictures lie: beside the folder of all chats, which holds one for each folder worked in. */
+  get #pictures(): string {
+    return join(dirname(dirname(dirname(this.path))), "blobs");
+  }
+
+  /** Puts a picture's bytes beside the chats; what the entry has in its place. */
+  #keep(picture: ImageContent): ImageContent {
+    const bytes = Buffer.from(picture.data, "base64");
+    const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    const path = join(this.#pictures, hash);
+    if (statSync(path, { throwIfNoEntry: false })?.size !== bytes.length) {
+      mkdirSync(this.#pictures, { recursive: true, mode: 0o700 });
+      const unfinished = `${path}.${crypto.randomUUID()}.tmp`;
+      writeFileSync(unfinished, bytes, { mode: 0o600 });
+      renameSync(unfinished, path);
+    }
+    return { ...picture, data: `${PICTURE}${hash}` };
+  }
+
+  /** A saved picture with its bytes again; null when they are gone. */
+  #pictureOf(picture: ImageContent): ImageContent | null {
+    const hash = /^blob:sha256:([0-9a-f]{64})$/.exec(picture.data)?.[1];
+    if (hash === undefined) return picture;
+    try {
+      return {
+        ...picture,
+        data: readFileSync(join(this.#pictures, hash)).toString("base64"),
+      };
+    } catch {
+      return null;
+    }
+  }
+}
+
+const json = (value: unknown): string => `${JSON.stringify(value)}\n`;
+
+/** The title line, and the title as it fits there. */
+function titleLine(title: string): { readonly title: string; readonly bytes: Buffer } {
+  const at = new Date().toISOString();
+  const line = (text: string, pad: string): Buffer =>
+    Buffer.from(
+      json({
+        type: "title",
+        v: 1,
+        title: text,
+        ...(text === "" ? {} : { source: "user" }),
+        updatedAt: at,
+        pad,
+      }),
+    );
+  // Each letter takes a byte at least: past the line's width none can fit.
+  const letters = [...title.slice(0, 2 * TITLE_BYTES)].slice(0, TITLE_BYTES);
+  while (line(letters.join(""), "").length > TITLE_BYTES) letters.pop();
+  const text = letters.join("");
+  return { title: text, bytes: line(text, " ".repeat(TITLE_BYTES - line(text, "").length)) };
+}
+
+/** An entry with each picture of its message as `change` gives it; one it has nothing for is left out. */
+function withPictures(
+  entry: SessionEntry,
+  change: (picture: ImageContent) => ImageContent | null,
+): SessionEntry {
+  const holder = entry.type === "message" ? entry.message : entry;
+  if (!("content" in holder) || !Array.isArray(holder.content)) return entry;
+  const parts = holder.content as readonly { readonly type: string }[];
+  if (!parts.some(isPicture)) return entry;
+  const content = parts.flatMap((part) => (isPicture(part) ? (change(part) ?? []) : [part]));
+  return (
+    entry.type === "message"
+      ? { ...entry, message: { ...entry.message, content } }
+      : { ...entry, content }
+  ) as SessionEntry;
+}
+
+const isPicture = (part: { readonly type: string }): part is ImageContent => part.type === "image";
