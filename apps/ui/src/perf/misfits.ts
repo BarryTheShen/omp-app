@@ -33,6 +33,8 @@ const EDGE_PX = 2;
 
 const CONTROL =
   'button,a[href],input,select,textarea,summary,[role="button"],[role="switch"],[role="tab"],[role="checkbox"],[role="radio"],[role="combobox"],[role="menuitem"],[role="option"],[role="slider"]';
+/** Its words leave room for the buttons in it. */
+const FIELD = "input,textarea";
 /** What opens over the page, and covers it on purpose. */
 const SURFACE =
   '[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="tooltip"],[data-slot="popover-content"],[data-sonner-toaster]';
@@ -268,14 +270,34 @@ function overlap(one: Control, other: Control): number | null {
   // One floats over the page, or over what scrolls under it.
   if (one.floats !== other.floats || one.scrolls !== other.scrolls) return null;
   if (one.element.closest(SURFACE) !== other.element.closest(SURFACE)) return null;
-  // A button within a field (clear, show, send): the field leaves its words room for it.
-  const within = (field: Control, button: Control): boolean =>
-    field.element.matches("input,textarea") &&
-    button.left >= field.left - 1 &&
-    button.right <= field.right + 1 &&
-    button.top >= field.top - 1 &&
-    button.bottom <= field.bottom + 1;
-  return within(one, other) || within(other, one) ? null : Math.min(across, down);
+  if (within(one, other)) return other.element.matches(FIELD) ? null : overWords(one, other);
+  if (within(other, one)) return one.element.matches(FIELD) ? null : overWords(other, one);
+  return Math.min(across, down);
+}
+
+/** Whether `small` lies within `large`: a button in a field (clear, show, send), a row with buttons of its own. */
+const within = (small: Control, large: Control): boolean =>
+  small.left >= large.left - 1 &&
+  small.right <= large.right + 1 &&
+  small.top >= large.top - 1 &&
+  small.bottom <= large.bottom + 1;
+
+/** How far `small` lies over the words of the row `large` it is in; null when they leave it room. */
+function overWords(small: Control, large: Control): number | null {
+  const range = document.createRange();
+  const walker = document.createTreeWalker(large.element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const box = node.parentElement?.getBoundingClientRect();
+    if (box === undefined || !/\S/.test(node.nodeValue ?? "")) continue;
+    range.selectNodeContents(node);
+    for (const line of range.getClientRects()) {
+      // What an ellipsis took is behind its box's end.
+      const across = Math.min(small.right, line.right, box.right) - Math.max(small.left, line.left);
+      const down = Math.min(small.bottom, line.bottom) - Math.max(small.top, line.top);
+      if (across > SHARED_PX && down > SHARED_PX) return Math.min(across, down);
+    }
+  }
+  return null;
 }
 
 /**

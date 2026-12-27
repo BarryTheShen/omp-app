@@ -65,6 +65,11 @@ const FAULTS: readonly (readonly [name: string, kind: string, html: string])[] =
     `<div style="${BOX}left:20px;top:20px;display:flex;width:90px"><button style="flex:none;width:70px">Allow</button><button style="flex:none;width:70px;margin-left:-20px">Deny</button></div>`,
   ],
   [
+    "a row's own button over its words",
+    "covered",
+    `<button style="${BOX}left:20px;top:20px;width:200px;text-align:left">Rename this chat now</button><button aria-label="More" style="${BOX}left:60px;top:21px;width:24px">⋯</button>`,
+  ],
+  [
     "a button past the window's side",
     "off",
     `<button style="${BOX}right:-30px;top:20px;width:90px">Close</button>`,
@@ -106,6 +111,10 @@ const FINE: readonly (readonly [name: string, html: string])[] = [
   [
     "an address broken anywhere, and a language without spaces",
     `<div style="${BOX}left:20px;top:20px;width:200px;overflow-wrap:anywhere">https://example.com/a/very/long/address/of/a/page</div><div style="${BOX}left:20px;top:120px;width:50px">聊天的问题</div>`,
+  ],
+  [
+    "a row with a button of its own at its end",
+    `<button style="${BOX}left:20px;top:20px;width:200px;text-align:left;padding-right:40px"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${LONG}</span></button><button aria-label="More" style="${BOX}left:190px;top:21px;width:24px">⋯</button>`,
   ],
   [
     "a menu over the page's buttons, and a clear button in a field",
