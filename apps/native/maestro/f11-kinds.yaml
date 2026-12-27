@@ -1,0 +1,116 @@
+# The folder `kinds` of the chat's own (sim-check.ts writes it): a table, put in the order of a column; a notebook; JSON,
+# folded; what is in an archive; and an OpenDocument letter, whose pages this Mac's server cannot make.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "kinds check"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "Details"
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "kinds"
+    timeout: 20000
+- tapOn: "kinds"
+- extendedWaitUntil:
+    visible: "numbers.csv"
+    timeout: 20000
+- tapOn: "numbers.csv"
+- extendedWaitUntil:
+    visible: "Sort by People"
+    timeout: 20000
+- takeScreenshot: f11-table
+- tapOn: "Sort by People"
+- extendedWaitUntil:
+    visible:
+      text: "Few-town.*"
+      above: "Some-town.*"
+    timeout: 10000
+- takeScreenshot: f11-table-sorted
+- tapOn: "Few-town.*"
+- extendedWaitUntil:
+    visible: "By the sea"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: f11-table-row
+- tapOn: "Done"
+- waitForAnimationToEnd
+- swipe:
+    start: "1%,50%"
+    end: "90%,50%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "trip.ipynb"
+    timeout: 20000
+- tapOn: "trip.ipynb"
+- extendedWaitUntil:
+    visible: "went from A to B"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f11-notebook
+- swipe:
+    start: "1%,50%"
+    end: "90%,50%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "data.json"
+    timeout: 20000
+- tapOn: "data.json"
+- extendedWaitUntil:
+    visible: ".*inner words.*"
+    timeout: 20000
+- takeScreenshot: f11-json
+- tapOn: '.*"first".*'
+- extendedWaitUntil:
+    notVisible: ".*inner words.*"
+    timeout: 10000
+- assertVisible: ".*1 key.*"
+- takeScreenshot: f11-json-folded
+- tapOn: "Source"
+- extendedWaitUntil:
+    visible: "Folds"
+    timeout: 10000
+- swipe:
+    start: "1%,50%"
+    end: "90%,50%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "bundle.zip"
+    timeout: 20000
+- tapOn: "bundle.zip"
+- extendedWaitUntil:
+    visible: ".*deep.txt.*"
+    timeout: 20000
+- takeScreenshot: f11-archive
+- tapOn: ".*inside.*"
+- extendedWaitUntil:
+    notVisible: ".*deep.txt.*"
+    timeout: 10000
+- swipe:
+    start: "1%,50%"
+    end: "90%,50%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "letter.odt"
+    timeout: 20000
+- tapOn: "letter.odt"
+- extendedWaitUntil:
+    visible: "Could not get it: Files of this kind are shown .*"
+    timeout: 30000
+- takeScreenshot: f11-letter
+- swipe:
+    start: "1%,50%"
+    end: "90%,50%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "drawing.svg"
+    timeout: 20000
