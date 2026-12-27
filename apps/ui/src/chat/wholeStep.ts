@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import type { ReadEntry, ReadStep } from "../vendor/collab-web/lib/whole";
 import type { ToolResultLike } from "../vendor/collab-web/tool-render/types";
 

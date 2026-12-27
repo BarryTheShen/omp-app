@@ -1,4 +1,3 @@
-import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import { noteStep } from "@omp-app/client";
 import {
   type ChatSessionEvent,
@@ -7,6 +6,7 @@ import {
   type UiStateEvent,
   type UsagePauseHold,
 } from "@omp-app/contracts";
+import type { AssistantMessage, ChatMessage, SessionEntry } from "@omp-app/contracts/chat";
 import {
   type ChatEvent,
   type ChatHostImage,
@@ -16,7 +16,6 @@ import {
   type PlanModeStatus,
   type QueuedImages,
   type RoleModel,
-  type SubagentSnapshot,
   signedOutOf,
   type UiOpenUrlEvent,
   type UiWidgetEvent,
@@ -284,7 +283,7 @@ function withWidget(
     {
       key: event.widgetKey,
       lines: event.widgetLines.map(stripAnsi),
-      placement: event.widgetPlacement ?? "aboveEditor",
+      placement: event.widgetPlacement === "belowEditor" ? "belowEditor" : "aboveEditor",
       ...(event.widgetHost !== undefined ? { host: event.widgetHost } : {}),
     },
   ];
@@ -470,17 +469,6 @@ const RETRYING = "Retrying the last failed turn.";
  * MCP server brought), stays in the chat as a row instead, where it can be read in full and dismissed.
  */
 const TOAST_MAX_CHARACTERS = 160;
-
-/** omp's subagent lifecycle statuses, as its roster names them. */
-const LIFECYCLE_STATUS = {
-  started: "running",
-  completed: "completed",
-  failed: "failed",
-  aborted: "aborted",
-} as const satisfies Record<
-  Extract<ChatEvent, { type: "subagent_lifecycle" }>["payload"]["status"],
-  SubagentSnapshot["status"]
->;
 
 type MessageUpdate = Extract<ChatEvent, { type: "message_update" }>;
 type StreamDelta = Extract<MessageUpdate, { messageId: string }>["assistantMessageEvent"];
@@ -1059,7 +1047,7 @@ export class ChatStore {
           entry.message.role === "user" &&
           (timeOf(entry) ?? 0) >= since &&
           !this.#pendingBeside.has(keyOfEntry(entry) ?? "") &&
-          messageText(entry.message as unknown as SessionMessage) === pending.sent.text,
+          messageText(entry.message) === pending.sent.text,
       );
   }
 
@@ -1074,7 +1062,7 @@ export class ChatStore {
         entry.type === "message" &&
         entry.message.role === "user" &&
         (timeOf(entry) ?? 0) >= at - CLOCKS_DIFFER_MS &&
-        splitHostContext(messageText(entry.message as unknown as SessionMessage)).text === text,
+        splitHostContext(messageText(entry.message)).text === text,
     );
   }
 
@@ -1471,21 +1459,21 @@ export class ChatStore {
     switch (event.type) {
       case "message_start":
         if (event.message.role === "assistant") {
-          this.#stream = event.message as unknown as AssistantMessage;
+          this.#stream = event.message;
           this.#streamDone = false;
         }
         return false;
       case "message_update":
         if (event.message.role !== "assistant") return true;
         if ("content" in event.message) {
-          this.#stream = event.message as unknown as AssistantMessage;
+          this.#stream = event.message;
         } else if ("messageId" in event && this.#stream !== null) {
           this.#stream = applyDelta(this.#stream, event.assistantMessageEvent);
         }
         this.#streamDone = false;
         return true;
       case "message_end": {
-        const message = event.message as unknown as SessionMessage;
+        const { message } = event;
         // omp's copy of the message just sent takes the place of the one shown as it was sent (#2828): the prompt, or a
         // skill's prompt omp sends as a message of its own in the person's name.
         if (
@@ -1642,7 +1630,7 @@ export class ChatStore {
         // stays in the transcript until dismissed; anything else passes as a toast, unless it is too long for one.
         const text = event.source ? `${event.source}: ${event.message}` : event.message;
         if (event.level === "error") this.#notify(text, "error", { seq });
-        else this.#showToast(text, event.level, seq);
+        else this.#showToast(text, event.level === "warning" ? "warning" : "info", seq);
         return false;
       }
       case "ui_open_url":
@@ -1668,7 +1656,7 @@ export class ChatStore {
           ...(payload.parentToolCallId === undefined
             ? {}
             : { parentToolCallId: payload.parentToolCallId }),
-          status: LIFECYCLE_STATUS[payload.status],
+          status: payload.status === "started" ? "running" : payload.status,
           lastUpdate: Date.now(),
         });
         return true;
@@ -1734,14 +1722,14 @@ export class ChatStore {
   }
 
   /** Adds a finished message from the live stream, unless the transcript already holds it (read from the file). */
-  #append(message: SessionMessage, messageId: string): void {
-    const entry = {
+  #append(message: ChatMessage, messageId: string): void {
+    const entry: SessionEntry = {
       type: "message",
       id: `${LIVE_ID}${messageId}-${message.timestamp ?? Date.now()}`,
       parentId: this.#entries.at(-1)?.id ?? null,
       timestamp: new Date(message.timestamp ?? Date.now()).toISOString(),
       message,
-    } as unknown as SessionEntry;
+    };
     const key = keyOfEntry(entry);
     if (key !== null) {
       if (this.#keys.has(key)) return;
@@ -1970,15 +1958,8 @@ export class ChatStore {
   }
 }
 
-interface SessionMessage {
-  readonly role: string;
-  readonly timestamp?: number;
-  /** Whose a custom message is: `user` for a skill's prompt omp sends in the person's name. */
-  readonly attribution?: string;
-}
-
 /** A message's words, as they were sent. */
-function messageText(message: SessionMessage): string {
+function messageText(message: ChatMessage): string {
   const { content } = message as { readonly content?: unknown };
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -1993,9 +1974,9 @@ function messageText(message: SessionMessage): string {
 export function applyDelta(message: AssistantMessage, delta: StreamDelta): AssistantMessage {
   switch (delta.type) {
     case "done":
-      return delta.message as unknown as AssistantMessage;
+      return delta.message;
     case "error":
-      return delta.error as unknown as AssistantMessage;
+      return delta.error;
     case "start":
     case "toolcall_delta":
       return message;

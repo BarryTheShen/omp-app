@@ -2,7 +2,7 @@
 
 The browser's end of the omp app's WebSocket: a client that speaks protocol `omp-app/1` to the server, calls its typed ports, subscribes to event streams, and keeps its link alive. The package is private and ships TypeScript source with no build step. Its only dependencies are `@omp-app/contracts` and `zod`.
 
-It uses no DOM, Bun or Node type (`"types": []`), so it can run in a page or in a test: it takes the WebSocket from the global the browser provides, or from the `webSocketFactory` and `timers` options a test passes. How it fits with the rest is in [docs/architecture.md](../../docs/architecture.md#the-wire-between-the-page-and-the-server).
+Its source uses only what a page, the phone app and Bun all have, such as `performance`, timers and `AbortSignal` (`tsconfig.json`: the DOM library and no type of Bun or Node), so it can run in each of them and in a test: it takes the WebSocket from the global the browser provides, or from the `webSocketFactory` and `timers` options a test passes. How it fits with the rest is in [docs/architecture.md](../../docs/architecture.md#the-wire-between-the-page-and-the-server).
 
 ## Entry points
 
@@ -21,7 +21,7 @@ It reconnects by itself (a first try after 100 ms, then doubling up to 5 seconds
 
 From `package.json`:
 
-- `bun run typecheck` runs `tsc` on `src` with `tsconfig.json`, then on `src` and `test` with `tsconfig.test.json`.
+- `bun run typecheck` runs `tsc` on `src` without its tests with `tsconfig.json`, then on `src` and `test` with `tsconfig.test.json`.
 - `bun run test` runs `bun test`.
 
 Run them from the root with `bun run --cwd packages/client <script>`.

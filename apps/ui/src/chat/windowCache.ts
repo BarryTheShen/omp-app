@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { clear, createStore, del, get, set } from "idb-keyval";
 
 /**

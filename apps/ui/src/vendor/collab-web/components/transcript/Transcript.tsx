@@ -1,4 +1,10 @@
-import type { AssistantMessage, ImageContent, SessionEntry, TextContent, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type {
+	AssistantMessage,
+	ImageContent,
+	SessionEntry,
+	TextContent,
+	ToolResultMessage,
+} from "@omp-app/contracts/chat";
 import { AtSign, Check, ChevronRight, Eye, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
