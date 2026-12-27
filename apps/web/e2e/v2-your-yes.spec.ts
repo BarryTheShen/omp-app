@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * Settings → App → What needs your yes, on real omp with a new chat always ready: the person changes the list, and the
@@ -14,7 +15,8 @@ realTest(
   async ({ realApp }) => {
     realTest.setTimeout(300_000);
     mkdirSync(screenshots, { recursive: true });
-    const page = await realApp.open({ path: "/" });
+    const link = new LateAnswers();
+    const page = await realApp.open({ path: "/", beforeLoad: link.attach });
     const box = page.getByRole("textbox", { name: "Message", exact: true });
     const section = page.getByRole("region", { name: "What needs your yes" });
     const list = section.getByRole("textbox", { name: "What needs your yes, one a line" });
@@ -58,5 +60,15 @@ realTest(
     await save.click();
     await expect(save).toBeDisabled();
     await expect(list).toHaveValue(/A project's direction$/);
+
+    // What is typed while a save is on its way is neither lost nor taken for saved.
+    link.hold(({ port, method }) => port === "A0.yourYes" && method === "save");
+    await list.fill("Money");
+    await save.click();
+    await list.fill("Money\nMails");
+    await expect.poll(() => link.waiting).toBe(1);
+    link.release();
+    await expect(save).toBeEnabled();
+    await expect(list).toHaveValue("Money\nMails");
   },
 );
