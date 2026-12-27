@@ -73,8 +73,15 @@ const quiet = {
 } as unknown as AgentRow;
 
 type Of = Parameters<typeof drawerItems>;
-const shape = (words: string, of: Of[0] = list, agents: Of[1] = [], folded?: Of[3], open?: Of[4]) =>
-  drawerItems(of, agents, words, folded, open).map((item) => {
+const shape = (
+  words: string,
+  of: Of[0] = list,
+  agents: Of[1] = [],
+  folded?: Of[3],
+  open?: Of[4],
+  unfolded?: Of[5],
+) =>
+  drawerItems(of, agents, words, folded, open, unfolded).map((item) => {
     switch (item.kind) {
       case "header":
         return `# ${item.title}${item.folded ? `, ${item.count} folded` : ""}`;
@@ -84,6 +91,8 @@ const shape = (words: string, of: Of[0] = list, agents: Of[1] = [], folded?: Of[
         return `@ ${item.agent.name}`;
       case "job":
         return `  ${item.job.label}`;
+      case "helpers":
+        return `  ${item.room} rows of ${item.of.title} in ${item.of.folder}`;
       default:
         return String(item.row.id);
     }
@@ -211,6 +220,39 @@ describe("the drawer's sections", () => {
     ]);
     // Nothing at all: no rows, and the drawer's own empty words show.
     expect(shape("", empty)).toEqual([]);
+  });
+
+  test("a chat's unfolded helpers stand right under it, also under an agent's, and go with its section", () => {
+    const known = {
+      ...list,
+      rows: [
+        row("c", "Common chat", {
+          file: { folder: "/work" as never, sessionFile: "/s/c.jsonl" as never },
+        }),
+      ],
+      elsewhere: [elsewhere("e", "Elsewhere plan", "running")],
+    };
+    const unfolded = new Map(
+      ["c", "e", "j2"].map((id, at) => [id, { chat: { threadId: id } as never, room: at + 1 }]),
+    );
+    expect(shape("", known, [scout], undefined, undefined, unfolded)).toEqual([
+      "# Agents",
+      "@ Scout",
+      "  Read the plan, asks you",
+      "  Count the tests, running",
+      "  3 rows of Count the tests in /agents/scout",
+      "  Sort the notes, running",
+      "# Chats",
+      "e",
+      "  2 rows of Elsewhere plan in /other",
+      "c",
+      "  1 rows of Common chat in /work",
+    ]);
+    const folded = new Set(["Agents", "Chats"]);
+    expect(shape("", known, [scout], folded, undefined, unfolded)).toEqual([
+      "# Agents, 1 folded",
+      "# Chats, 2 folded",
+    ]);
   });
 
   test("a folded section shows only its header with its count; a search shows its matching rows again", () => {
