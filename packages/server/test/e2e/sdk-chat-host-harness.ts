@@ -15,6 +15,7 @@ import {
   type PromptResultEvent,
 } from "@omp-app/contracts/chat-host";
 import { ChatHostClient } from "../../src/chat-program/client";
+import { ompProgram } from "../../src/harness/omp";
 import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { type OmpProcess, spawnOmpProcess } from "../../src/process/omp-process";
 
@@ -152,10 +153,13 @@ export function chatHostChats() {
       const chatProcess = spawnOmpProcess({
         threadId: ThreadId.parse("thread-sdk-chat-host"),
         folder: FolderPath.parse(folder),
-        homeDir: home,
-        chatCommand: [...command, CHAT_HOST_CHAT_ARG],
-        args: [...chat, ...(options.args ?? [])],
-        env: { ...env, ...options.env },
+        program: ompProgram({
+          chatCommand: [...command, CHAT_HOST_CHAT_ARG],
+          folder,
+          homeDir: home,
+          args: [...chat, ...(options.args ?? [])],
+          env: { ...env, ...options.env },
+        }),
       });
       processes.push(chatProcess);
       const client = new ChatHostClient(chatProcess);
