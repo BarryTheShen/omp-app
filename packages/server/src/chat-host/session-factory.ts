@@ -129,6 +129,7 @@ import {
 } from "@oh-my-pi/pi-utils/dirs";
 import { $env, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
+import { OMP_DID_NOT_START } from "@omp-app/contracts";
 import { BROADCAST_TOOL } from "@omp-app/contracts/chat-host";
 import { authorityNote } from "../authority/note";
 import {
@@ -410,7 +411,7 @@ export async function createChatSession(
       ...initialArgs.invalidFlagValues,
       ...initialArgs.unrecognizedFlags.map((flag) => `unknown flag ${flag}`),
     ];
-    throw new Error(`omp could not start this chat: ${problems.join("; ")}`);
+    throw new Error(`${OMP_DID_NOT_START} this chat: ${problems.join("; ")}`);
   }
   validateRestorePrompt(initialArgs);
   if (initialArgs.goal !== undefined) {
