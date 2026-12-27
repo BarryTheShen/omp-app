@@ -10,6 +10,9 @@ const STAND_INS = resolve(APP_ROOT, "packages/server/test/fixtures/office");
 const box = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 const viewer = (page: Page, name: string) => page.getByRole("region", { name: `File ${name}` });
+/** Closes a file: the chat it lay over is there again. */
+const close = (page: Page, name: string) =>
+  viewer(page, name).getByRole("button", { name: "Close the file" }).click();
 
 /** Attaches files to the box that `from` holds, until each is up. */
 async function attach(
@@ -45,11 +48,13 @@ async function openThree(page: Page, chips: Locator): Promise<void> {
   await expect(table.locator(".cm-content")).toContainText("Paper,3");
   await expect(table.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await expect(table.locator(".cm-content")).toHaveAttribute("contenteditable", "false");
+  await close(page, "rows.csv");
   for (const name of ["letter.docx", "report.pdf"]) {
     await chips.getByRole("button", { name: `Open ${name}` }).click();
     const first = viewer(page, name).getByRole("img", { name: "Page 1 of 2" });
     await expect(first.locator("canvas")).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => inked(first)).toBe(true);
+    await close(page, name);
   }
 }
 
@@ -72,23 +77,28 @@ realTest.describe("the files of messages", () => {
       await attach(page, ...(await three()));
       const attached = page.getByRole("list", { name: "Attachments" });
       await attached.getByRole("button", { name: "Open rows.csv" }).click();
-      await expect(viewer(page, "rows.csv").getByRole("cell", { name: "Paper" })).toBeVisible();
+      const table = viewer(page, "rows.csv");
+      await expect(table.getByRole("cell", { name: "Paper" })).toBeVisible();
+      await close(page, "rows.csv");
 
       await box(page).fill("hello");
       await box(page).press("Enter");
       const sent = transcript(page).getByRole("list", { name: "Attached files" });
       await expect(sent).toBeVisible({ timeout: 60_000 });
       await openThree(page, sent);
+      await sent.getByRole("button", { name: "Open letter.docx" }).click();
       const saved = page.waitForEvent("download");
       await viewer(page, "letter.docx").getByRole("button", { name: "Download" }).click();
       const file = await saved;
       expect(file.suggestedFilename()).toBe("letter.docx");
       expect(await readFile(await file.path(), "utf8")).toBe("a letter");
+      await close(page, "letter.docx");
 
-      // Its pane comes back with the page, still to look at only.
+      // It comes back with the page, still to look at only.
+      await sent.getByRole("button", { name: "Open rows.csv" }).click();
+      await expect(table).toBeVisible();
       await page.reload();
-      const table = viewer(page, "rows.csv");
-      await expect(table.locator(".cm-content")).toContainText("Paper,3", { timeout: 60_000 });
+      await expect(table).toContainText("Paper", { timeout: 60_000 });
       await expect(table.getByRole("button", { name: "Edit" })).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
@@ -121,13 +131,16 @@ realTest.describe("the files of messages", () => {
       await plan.getByRole("link", { name: "the list" }).click();
       await expect(viewer(page, "list.txt")).toContainText("milk");
       await expect(viewer(page, "list.txt").getByRole("button", { name: "Edit" })).toHaveCount(0);
+      await close(page, "list.txt");
 
-      // Taken out of the box, a file leaves the chat's folder: what shows it says so.
+      // Taken out of the box, a file leaves the chat's folder: what shows it says so, on the way forward to it.
       await attach(page, ["gone.txt", "soon gone"]);
       const attached = page.getByRole("list", { name: "Attachments" });
       await attached.getByRole("button", { name: "Open gone.txt" }).click();
       await expect(viewer(page, "gone.txt")).toContainText("soon gone");
+      await close(page, "gone.txt");
       await attached.getByRole("button", { name: "Remove gone.txt" }).click();
+      await page.goForward();
       await expect(viewer(page, "gone.txt").getByRole("alert")).toHaveText("Deleted on disk.");
       expect(realApp.problems).toEqual([]);
     },
