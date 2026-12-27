@@ -201,7 +201,8 @@ describe("places in the browser's history", () => {
     // A message sent during the tour: a chat like any other.
     const last = store.aside();
     store.sent(store.getSnapshot().fresh.key);
-    expect(store.getSnapshot().fresh.key).toBe(own);
+    // New chat's own words are the first it goes on with.
+    expect(store.getSnapshot().left).toEqual([own]);
     last();
     await settled();
     expect(now(store.getSnapshot()).place).toMatchObject({ kind: "new", sent: {} });

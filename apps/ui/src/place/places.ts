@@ -62,8 +62,9 @@ export interface Places {
   readonly at: number;
   readonly fresh: NewBox;
   /**
-   * New chats written in and not sent, which stood in other windows of a version with workspaces: each comes up in New
-   * chat once the one before it was sent.
+   * New chats that may hold words not sent and that no step leads to: those of other windows of a version with
+   * workspaces, and those whose first message came back to its box. New chat goes on with them, one after the other
+   * (`takeLeft`).
    */
   readonly left: readonly string[];
   /** Chats and agents deleted from here (`keyOf`): steps to them are passed over. */
@@ -126,7 +127,14 @@ export function go(places: Places, shown: Shown): Places {
   const kept = steps.slice(-STEPS - 1);
   // A chat that was only stopped is there to be opened again.
   const gone = places.gone.filter((key) => key !== keyOf(shown.place));
-  return { ...places, steps: kept, at: kept.length - 1, gone };
+  const next: Places = { ...places, steps: kept, at: kept.length - 1, gone };
+  return places.steps
+    .slice(places.at + 1)
+    .reduce(
+      (all, { place }) =>
+        place.kind === "new" && place.sent !== undefined ? leftOver(all, place.sent.key) : all,
+      next,
+    );
 }
 
 /** The browser went to one of its entries. One that is no longer kept here (more than `STEPS` back) brings its own. */
@@ -167,7 +175,6 @@ export const canGo = (places: Places, direction: 1 | -1, phone: boolean): boolea
 /** The first message of the new chat `key` went: it is a chat of its own, and New chat begins the next one. */
 export function sent(places: Places, key: string): Places {
   if (places.fresh.key !== key) return places;
-  const [next, ...left] = places.left;
   // Of the steps to the new chat only the last one shown was to this one.
   const before = places.steps.slice(0, places.at + 1).findLastIndex(({ place }) => isFresh(place));
   const at = before >= 0 ? before : places.steps.findIndex(({ place }) => isFresh(place));
@@ -176,8 +183,7 @@ export function sent(places: Places, key: string): Places {
     steps: places.steps.map((step, index) =>
       index === at ? { ...step, place: { kind: "new", sent: places.fresh } } : step,
     ),
-    fresh: { key: next ?? crypto.randomUUID(), folder: places.fresh.folder },
-    left,
+    fresh: newBox(places.fresh.folder),
   };
 }
 
@@ -187,11 +193,25 @@ export function became(
   key: string,
   chat: Extract<Place, { kind: "chat" }>,
 ): Places {
-  return nowKnown(sent(places, key), key, chat);
+  const known = nowKnown(sent(places, key), key, chat);
+  // Its box is that chat's: New chat must not go on with it.
+  return known.left.includes(key)
+    ? { ...known, left: known.left.filter((each) => each !== key) }
+    : known;
 }
 
-/** The new chat `key` was not begun after all: its first message is not on its way any more, and no chat came of it. */
-export const lost = (places: Places, key: string): Places => nowKnown(places, key, NEW_CHAT);
+/**
+ * The new chat `key` was not begun after all: its first message is not on its way any more, and no chat came of it. Its
+ * words may be in its box again.
+ */
+export function lost(places: Places, key: string): Places {
+  const next = nowKnown(places, key, NEW_CHAT);
+  return next === places ? places : leftOver(next, key);
+}
+
+/** No step leads to the new chat `key` any more: what stands in its box is found by `left`. */
+const leftOver = (places: Places, key: string): Places =>
+  places.left.includes(key) ? places : { ...places, left: [...places.left, key] };
 
 /** Every step to the new chat `key`, whose first message went, is one to `place`. */
 function nowKnown(places: Places, key: string, place: Place): Places {

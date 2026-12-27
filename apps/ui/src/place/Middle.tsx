@@ -129,6 +129,7 @@ export function Middle({
     onSent: (chat, made) => {
       if (made === null) {
         places.sent(chat.box);
+        void takeLeftOver(places);
         return;
       }
       begun.set(made.id, chat);
@@ -179,7 +180,7 @@ export function Middle({
       .catch(() => undefined);
   }, [client, folder]);
 
-  useEffect(() => settleOld(places), [places]);
+  useEffect(() => void settleOld(places), [places]);
 
   /** A file of a folder, over what is in the middle. */
   const openFile = useCallback(
@@ -360,17 +361,16 @@ function drawn(
 
 /**
  * What an earlier page left: a new chat whose first message is no longer on its way was sent from elsewhere or came back
- * (its chat is in the list by now, its words in the box); and the new chats a version with workspaces had written in.
+ * (its chat is in the list by now, its words in its box: New chat goes on with them); and the new chats a version with
+ * workspaces had written in.
  */
-function settleOld(places: PlaceStore): void {
+async function settleOld(places: PlaceStore): Promise<void> {
   for (const { place } of places.getSnapshot().steps) {
     if (place.kind !== "new" || place.sent === undefined) continue;
     const { key } = place.sent;
-    void unsentMessages.of(newChatHome(key)).then((waiting) => {
-      if (waiting.length === 0) places.lost(key);
-    });
+    if ((await unsentMessages.of(newChatHome(key))).length === 0) places.lost(key);
   }
-  void takeLeftOver(places);
+  await takeLeftOver(places);
 }
 
 /** New chat with an empty box goes on with the next of the new chats that were written in elsewhere (`Places.left`). */

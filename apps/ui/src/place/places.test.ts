@@ -190,6 +190,21 @@ describe("places", () => {
     expect(lost(left, "box-7")).toBe(left);
   });
 
+  test("the words of a first message that came back are found by New chat, whose box is another", () => {
+    // The page was loaded again while they stood in the box.
+    expect(lost(sent(begun(), "box-1"), "box-1").left).toEqual(["box-1"]);
+    // Gone back from it, and on to another chat: no step leads to it any more.
+    const back = step(sent(go(through([chat("a")]), { place: NEW_CHAT }), "box-1"), -1);
+    expect(back.left).toEqual([]);
+    const on = go(back, { place: chat("b") });
+    expect(on.left).toEqual(["box-1"]);
+    expect(takeLeft(on, "box-1").fresh.key).toBe("box-1");
+    // It was only slow to go: its box is that chat's then, and never New chat's, however soon the next message goes.
+    const next = sent(on, on.fresh.key);
+    expect(next.fresh.key).not.toBe("box-1");
+    expect(became(next, "box-1", chat("made")).left).toEqual([]);
+  });
+
   test("the new chat begins in the folder chosen last, with what stands in its box", () => {
     const moved = freshIn(begun(), OTHER);
     expect(moved.fresh).toEqual({ key: "box-1", folder: OTHER });
@@ -278,8 +293,8 @@ describe("what a version with workspaces kept", () => {
     ) as Places;
     expect(now(places).place).toEqual(NEW_CHAT);
     expect([places.fresh.key, places.left]).toEqual(["words-2", ["words-3", "words-1"]]);
-    // The next one comes up once the first message of the one before went.
-    const next = sent(places, "words-2");
+    // The next one waits until New chat goes on with it, once the first message of the one before went.
+    const next = takeLeft(sent(places, "words-2"), "words-3");
     expect([next.fresh.key, next.left]).toEqual(["words-3", ["words-1"]]);
     // One whose box turned out empty is left out.
     const later = takeLeft(places, "words-1");
