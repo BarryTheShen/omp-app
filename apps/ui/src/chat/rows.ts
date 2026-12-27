@@ -1,4 +1,4 @@
-import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
 import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import { thinkingKey } from "../vendor/collab-web/lib/fold";

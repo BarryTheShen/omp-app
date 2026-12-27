@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { againWhileBrokenOff, DOWNLOAD_TRIES } from "./downloadRetry";
+import { againWhileBrokenOff, DOWNLOAD_TRIES } from "../src/downloadRetry";
 
 const brokenOff = () =>
   new Error(

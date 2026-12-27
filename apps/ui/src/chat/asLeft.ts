@@ -5,8 +5,9 @@
  * `ChatStore.left` makes it and `ChatStore.takeUp` shows it again. It is only ever shown: what is still to be sent is
  * kept apart (`unsent.ts`).
  */
-import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
+
 import { lightEntry } from "@omp-app/contracts";
+import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
 import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
 import { startOf } from "../agents/agentOrder";
 import type { KnownAgent } from "../agents/endedAgent";
