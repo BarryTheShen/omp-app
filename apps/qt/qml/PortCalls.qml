@@ -11,7 +11,8 @@ QtObject {
     readonly property string prefix: "call-" + Math.random().toString(36).slice(2) + "-"
     property int asked: 0
     property var waiting: ({})
-    // The questions this page got a kept answer to.
+    // The questions this page has an answer to, a kept one or the server's own. From then on what is kept is no news to it,
+    // and may be from before a change the page has shown since: a device just renamed had its old name back for a moment.
     property var shown: ({})
 
     function call(port, method, args, then, fail) {
@@ -39,15 +40,16 @@ QtObject {
         if (tag !== "") session.press(tag, JSON.stringify(change))
     }
     function send(chat, port, method, args, then, fail) {
-        const tag = ask(then, fail)
-        if (tag === "") return
         const question = JSON.stringify(args)
+        const key = port + "." + method + question
+        const tag = ask(then, fail, key)
+        if (tag === "") return
         if (chat) session.chatPortCall(tag, port, method, question)
         else session.portCall(tag, port, method, question)
-        showLast(chat, port, method, question, tag)
+        if (!shown[key]) showLast(key, session.keptAnswer(port, method, question, chat), tag)
     }
-    /** The tag a call goes under; "" when it cannot go. */
-    function ask(then, fail) {
+    /** The tag a call goes under; "" when it cannot go. `key`: the question it asks, where that has a last answer. */
+    function ask(then, fail, key) {
         // A part whose session is not made yet: the call fails, as one the server
         // could not answer, instead of a TypeError on the null session.
         if (!session) {
@@ -57,15 +59,12 @@ QtObject {
         asked += 1
         const tag = prefix + asked
         const next = Object.assign({}, waiting)
-        next[tag] = { then: then, fail: fail }
+        next[tag] = { then: then, fail: fail, key: key }
         waiting = next
         return tag
     }
 
-    function showLast(chat, port, method, question, tag) {
-        const key = port + "." + method + question
-        if (shown[key]) return
-        const last = session.keptAnswer(port, method, question, chat)
+    function showLast(key, last, tag) {
         if (last === "") return
         shown[key] = true
         // After what the page does as it asks (it may say that it reads now), and before anything is drawn.
@@ -83,8 +82,12 @@ QtObject {
             const next = Object.assign({}, calls.waiting)
             delete next[tag]
             calls.waiting = next
-            if (failed) one.fail(answer)
-            else one.then(JSON.parse(answer))
+            if (failed) {
+                one.fail(answer)
+                return
+            }
+            if (one.key !== undefined) calls.shown[one.key] = true
+            one.then(JSON.parse(answer))
         }
     }
 }
