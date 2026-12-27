@@ -110,13 +110,26 @@ describe("the chats of several harnesses", () => {
     ]);
   });
 
-  test("a chat is found by its id under any root, and its folder is among the folders", async () => {
+  test("a chat is found by its id under any root", async () => {
     const { store, cwd, files } = await chats();
     expect(await store.resolveThread(ECHOES)).toEqual({ cwd, sessionFile: files.echoes });
     expect(await store.named(ECHOES)).toBe(true);
     expect(await store.findSession(ECHOES)).toMatchObject({ id: ECHOES, harness: "echo" });
     expect((await store.findSession(OMPS))?.harness).toBeUndefined();
+  });
+
+  test("a folder with only another harness's chats is told to who asked for these", async () => {
+    const { store, home, cwd, echoes } = await chats();
+    const alone = path.join(home, "alone");
+    const kept = path.join(echoes, store.bucketName(alone));
+    await mkdir(kept, { recursive: true });
+    await writeFile(
+      path.join(kept, "2026-12-01T13-00-00-000Z_alone.jsonl"),
+      chatFile("alone", alone, "2026-12-01T13:00:00.000Z"),
+    );
+    // Opened by an app that asks for omp's chats alone, its list would be empty.
     expect((await store.listFolders()).folders).toEqual([cwd]);
+    expect((await store.listFolders({ harnesses: true })).folders).toEqual([alone, cwd]);
   });
 
   test("its messages are read, its pictures from beside its own root", async () => {
