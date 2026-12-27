@@ -75,8 +75,14 @@ export class Harnesses {
     return id === undefined ? this.omp : this.others.find((harness) => harness.id === id);
   }
 
-  /** Whose chat a file is, by where it lies, as a chat names it: undefined for omp's. */
+  /** Whose chat a file is, by where it lies. */
+  of(file: string): Harness {
+    return this.others.find(({ root }) => file.startsWith(root + sep)) ?? this.omp;
+  }
+
+  /** The same as a chat names it: undefined for omp's. */
   idOf(file: string): string | undefined {
-    return this.others.find(({ root }) => file.startsWith(root + sep))?.id;
+    const harness = this.of(file);
+    return harness === this.omp ? undefined : harness.id;
   }
 }
