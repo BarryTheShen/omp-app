@@ -38,7 +38,7 @@ async function tarOf(files: Readonly<Record<string, string>>, ...how: string[]):
     await writeFile(join(from, name), content);
     await utimes(join(from, name), CHANGED / 1000, CHANGED / 1000);
   }
-  const made = Bun.spawnSync(["tar", "-C", from, ...how, "-c", ...Object.keys(files)]);
+  const made = Bun.spawnSync(["tar", "-c", "-C", from, ...how, ...Object.keys(files)]);
   if (made.exitCode !== 0) throw new Error(made.stderr.toString());
   return Buffer.from(made.stdout);
 }
@@ -73,8 +73,9 @@ describe("what is inside an archive", () => {
 
   test("a TAR and a TAR.GZ of every format: names, long ones too, sizes and times", async () => {
     const files = { "a.txt": "12345", "docs/数据.csv": "x".repeat(3_000), [LONG]: "long" };
-    // macOS and Windows bring another tar, which calls it otherwise.
-    const gnu = process.platform === "linux" ? "gnu" : "gnutar";
+    // The tar of macOS and of Windows calls it otherwise.
+    const { stdout } = Bun.spawnSync(["tar", "--version"]);
+    const gnu = stdout.includes("GNU tar") ? "gnu" : "gnutar";
     for (const format of [gnu, "pax", "ustar"]) {
       const names = format === "ustar" ? { "a.txt": "12345", "docs/b.csv": "x" } : files;
       const tar = await tarOf(names, `--format=${format}`);
