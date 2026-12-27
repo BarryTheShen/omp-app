@@ -1,6 +1,7 @@
 export { LOG_FILE_NAME, logPath, readLogTail, stateDirectory } from "./files";
 export { createHoldWatch, type HoldWatch } from "./holds";
 export {
+  chatLog,
   createLogger,
   createNullLogger,
   DEFAULT_MAX_LOG_BYTES,
