@@ -192,7 +192,7 @@ pub fn keep_model_line(path: &Path, thread: &str, line: &ModelLine) {
     write(path, &Value::Object(all));
 }
 
-/// The Files panel's kept state: `{expanded: {folder: [directory]}, previewHeight: n}`.
+/// The Files panel's kept state: `{expanded: {folder: [directory]}, previewHeight: n, asSource: [[folder, path]]}`.
 pub const FILES: &str = "files-panel.json";
 
 /// What was written in Workbench's boxes and not sent, as the versions up to 0.2.131 kept it: one file, by the box's name.
@@ -257,6 +257,31 @@ pub fn keep_preview_height(path: &Path, height: i64) {
     }
     kept["previewHeight"] = json!(height);
     write(path, &kept);
+}
+
+/// The tables remembered as shown by their source.
+const AS_SOURCE: usize = 50;
+
+/// Whether the table at `path` of `folder` was last shown as its source.
+pub fn as_source(kept_at: &Path, folder: &str, path: &str) -> bool {
+    read(kept_at)["asSource"].as_array().is_some_and(|all| all.contains(&json!([folder, path])))
+}
+
+/// Keeps how the table was shown last, for the 50 shown as source last.
+pub fn keep_as_source(kept_at: &Path, folder: &str, path: &str, source: bool) {
+    let mut kept = read(kept_at);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    let table = json!([folder, path]);
+    let mut all = kept["asSource"].as_array().cloned().unwrap_or_default();
+    all.retain(|each| *each != table);
+    if source {
+        all.push(table);
+    }
+    all.drain(..all.len().saturating_sub(AS_SOURCE));
+    kept["asSource"] = json!(all);
+    write(kept_at, &kept);
 }
 
 /// The window's kept state: `{zoom: n, widths: {list: px, panel: px}}`.
@@ -699,6 +724,11 @@ mod tests {
         assert_eq!(expanded(&path, "/a"), vec!["src", "src/lib"]);
         assert_eq!(expanded(&path, "/b"), vec!["docs"]);
         assert_eq!(preview_height(&path), Some(410));
+        for table in 0..52 {
+            keep_as_source(&path, "/a", &format!("{table}.csv"), true);
+        }
+        keep_as_source(&path, "/a", "51.csv", false);
+        assert_eq!(["1.csv", "2.csv", "50.csv", "51.csv"].map(|table| as_source(&path, "/a", table)), [false, true, true, false]);
         keep_expanded(&path, "/a", &[]);
         assert!(expanded(&path, "/a").is_empty());
         assert_eq!(expanded(&path, "/b"), vec!["docs"]);

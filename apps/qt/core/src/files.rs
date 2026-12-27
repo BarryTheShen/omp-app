@@ -2,7 +2,7 @@
 //! file links and Files panel open its viewer. Which viewer is the web's choice (`panels/files/viewer.ts`): text
 //! editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all); a PDF, sound and video play and draw from a
 //! copy on this computer, and a Word, PowerPoint or Excel file from the pages its server makes of it; HTML shows as its
-//! source. A file this viewer cannot show is saved on this computer and opened there.
+//! source; what is in a table, a notebook or an archive is read by `previews.rs`. A file this viewer cannot show is saved on this computer and opened there.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -36,6 +36,9 @@ pub enum Viewer {
     /// Played by Qt Multimedia from a copy kept on this computer.
     Audio,
     Video,
+    /// Text whose rows and cells the web's own code reads (`previews.rs`), its source beside it.
+    Table,
+    Notebook,
     /// Shown here as nothing: saved and opened with the system's app.
     Other,
 }
@@ -105,23 +108,47 @@ pub fn choose(media_type: &str, size: u64) -> Choice {
     }
 }
 
-/// The Office files that open as pages, by the end of their names; of a workbook each sheet is one page. The contract's
+/// Which viewer shows the file at `path` (`choosePanelViewer`), of those that are not made pages of or listed.
+pub fn choose_for(path: &str, media_type: &str, size: u64) -> Choice {
+    let choice = choose(media_type, size);
+    match ending_of(path).as_str() {
+        "csv" | "tsv" if choice.viewer == Viewer::Text => Choice { viewer: Viewer::Table, ..choice },
+        // A part of a notebook cannot be read: one longer than can be edited is read whole too.
+        "ipynb" if choice.viewer == Viewer::Text => Choice { viewer: Viewer::Notebook, partial: false, ..choice },
+        _ => choice,
+    }
+}
+
+/// The files that open as pages (Office's, and TIFF), by the end of their names; of a workbook each sheet is one page. The contract's
 /// lists (`tools/previews.test.ts` holds them to it).
 const SHEET_ENDINGS: &[&str] = &["xls", "xlsx", "xlsm", "ods"];
-const PAGE_ENDINGS: &[&str] = &["doc", "docx", "odt", "rtf", "ppt", "pptx", "odp"];
+const PAGE_ENDINGS: &[&str] = &["doc", "docx", "odt", "rtf", "ppt", "pptx", "odp", "tif", "tiff"];
 
-/// Whether an Office file of this name is a workbook; None for a file that is none of Office's.
+/// The end of a file's name, in small letters: `docx`; "" for none.
+pub fn ending_of(path: &str) -> String {
+    path.rsplit('/').next().and_then(|name| name.rsplit_once('.')).map_or(String::new(), |(_, ending)| ending.to_ascii_lowercase())
+}
+
+/// Whether a file that opens as pages is a workbook; None for one that opens otherwise.
 pub fn office(path: &str) -> Option<bool> {
-    let ending = path.rsplit('/').next()?.rsplit_once('.')?.1.to_ascii_lowercase();
+    let ending = ending_of(path);
     let sheets = SHEET_ENDINGS.contains(&ending.as_str());
     (sheets || PAGE_ENDINGS.contains(&ending.as_str())).then_some(sheets)
+}
+
+/// The archives whose names are listed (the contract's `ARCHIVE_ENDINGS`).
+const ARCHIVE_ENDINGS: &[&str] = &["zip", "tar", "tar.gz", "tgz"];
+
+pub fn is_archive(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    ARCHIVE_ENDINGS.iter().any(|ending| path.strip_suffix(ending).is_some_and(|rest| rest.ends_with('.')))
 }
 
 /// How many bytes a viewer reads: text whole, or its first 2 MiB when partial until Load all (`all`); a picture, a page,
 /// a PDF, sound and video all of it; nothing for the system's app.
 pub fn read_length(choice: Choice, size: u64, all: bool) -> u64 {
     match choice.viewer {
-        Viewer::Text | Viewer::Markdown if choice.partial && !all => size.min(TEXT_READ_BYTES),
+        Viewer::Text | Viewer::Markdown | Viewer::Table if choice.partial && !all => size.min(TEXT_READ_BYTES),
         Viewer::Other => 0,
         _ => size,
     }
@@ -137,6 +164,23 @@ pub fn decode_text(bytes: &[u8], whole: bool) -> Option<String> {
         }
         Err(_) => None,
     }
+}
+
+/// A CSV's or TSV's text (the web's `decodeTable`). Excel does not always write one in UTF-8: it is read as UTF-16 when it
+/// begins with that one's mark, and as GB18030 (a Chinese Windows's) when all of it is valid there; its name comes with it.
+pub fn decode_table(bytes: &[u8], whole: bool) -> Option<(String, Option<&'static str>)> {
+    let (encoding, name) = match bytes {
+        [0xff, 0xfe, ..] => (encoding_rs::UTF_16LE, "UTF-16"),
+        [0xfe, 0xff, ..] => (encoding_rs::UTF_16BE, "UTF-16"),
+        _ => match decode_text(bytes, whole) {
+            Some(text) => return Some((text, None)),
+            None => (encoding_rs::GB18030, "GB18030"),
+        },
+    };
+    let mut decoder = encoding.new_decoder_with_bom_removal();
+    let mut text = String::with_capacity(decoder.max_utf8_buffer_length_without_replacement(bytes.len())?);
+    let (ended, _) = decoder.decode_to_string_without_replacement(bytes, &mut text, whole);
+    (ended == encoding_rs::DecoderResult::InputEmpty).then_some((text, Some(name)))
 }
 
 /// One chunk as the port returns it: its bytes, and the file's size and time when it was read.
@@ -231,12 +275,12 @@ pub fn keep(dir: &Path, folder: &str, path: &str, bytes: &[u8]) -> std::io::Resu
 /// one before keeps it whole, and the new one is read anew. Without the file's own name: Qt's FFmpeg writes the name of all
 /// it opens to the system's log.
 fn version_place(dir: &Path, folder: &str, path: &str, stat: &Value) -> PathBuf {
-    let ending = path.rsplit('/').next().and_then(|name| name.rsplit_once('.')).map_or("", |(_, ending)| ending);
-    place_of(dir, (folder, path, stat["size"].to_string(), stat["modifiedMs"].to_string()), &format!("file.{ending}"))
+    let what = (folder, path, stat["size"].to_string(), stat["modifiedMs"].to_string());
+    place_of(dir, what, &format!("file.{}", ending_of(path)))
 }
 
 /// Whether `file` is kept whole; it then counts as opened now.
-fn is_kept(file: &Path, size: u64) -> bool {
+pub(crate) fn is_kept(file: &Path, size: u64) -> bool {
     let whole = std::fs::metadata(file).is_ok_and(|info| info.is_file() && info.len() == size);
     if whole {
         let _ = std::fs::File::options().append(true).open(file).and_then(|file| file.set_modified(std::time::SystemTime::now()));
@@ -416,7 +460,7 @@ where
     }
     let size = stat["size"].as_u64().unwrap_or(0);
     let hash = stat["hash"].clone();
-    let choice = choose(stat["mediaType"].as_str().unwrap_or("application/octet-stream"), size);
+    let choice = choose_for(path, stat["mediaType"].as_str().unwrap_or("application/octet-stream"), size);
     let copy = match choice.viewer {
         Viewer::Image => Some(("image", "image")),
         Viewer::Pdf => Some(("pdf", "pdf")),
@@ -448,7 +492,13 @@ where
     }
     let other = || json!({ "viewer": "other", "size": size, "hash": hash });
     Ok(match choice.viewer {
-        Viewer::Text | Viewer::Markdown | Viewer::Html => {
+        Viewer::Table => {
+            let cut = (bytes.len() as u64) < size;
+            let Some((text, foreign)) = decode_table(&bytes, !cut) else { return Ok(other()) };
+            json!({ "viewer": "table", "size": size, "hash": hash, "text": text, "cut": cut, "foreign": foreign,
+                "editable": choice.editable && !cut && foreign.is_none() })
+        }
+        Viewer::Text | Viewer::Markdown | Viewer::Html | Viewer::Notebook => {
             let Some(text) = decode_text(&bytes, bytes.len() as u64 >= size) else { return Ok(other()) };
             let cut = (bytes.len() as u64) < size;
             // Only a file read whole is edited: a save writes the whole file.
@@ -458,7 +508,11 @@ where
                 json!({ "viewer": "markdown", "size": size, "hash": hash, "text": text, "from": from, "cut": cut,
                     "editable": editable })
             } else {
-                let viewer = if choice.viewer == Viewer::Html { "html" } else { "text" };
+                let viewer = match choice.viewer {
+                    Viewer::Html => "html",
+                    Viewer::Notebook => "notebook",
+                    _ => "text",
+                };
                 json!({ "viewer": viewer, "size": size, "hash": hash, "text": text, "cut": cut,
                     "editable": editable })
             }
@@ -467,12 +521,14 @@ where
     })
 }
 
+/// Whether a server lists what is in an archive.
+pub const HAS_ARCHIVES: &str = "host.file-archives";
 /// Whether a server makes pages of Office files.
 pub const HAS_PAGES: &str = "host.file-pages";
 /// Why an Office file has no pages, in the web's words (`PagesView.tsx`; `tools/previews.test.ts` holds them to it).
 const WHY_NO_PAGES: &[(&str, &str)] = &[
-    ("office", "Word, PowerPoint and Excel files are shown with LibreOffice, which is not installed on the app's computer."),
-    ("wall", "Word, PowerPoint and Excel files are shown only when the app's computer runs Linux and has bubblewrap installed."),
+    ("office", "Files of this kind are shown with LibreOffice, which is not installed on the app's computer."),
+    ("wall", "Files of this kind are shown only when the app's computer runs Linux and has bubblewrap installed."),
     ("unreadable", "LibreOffice could not read this file: it may be damaged, or have a password."),
     ("too_long", "LibreOffice took longer than a minute over this file, so it was stopped."),
     ("too_large", "This file is larger than 50 MB, too large to make pages of."),

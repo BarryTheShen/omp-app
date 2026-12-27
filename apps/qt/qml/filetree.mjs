@@ -195,3 +195,20 @@ export function viewedFile(text) {
     }
     return viewed;
 }
+
+/**
+ * The rows of an archive (`tools/reader.ts`: `[name, size, time, depth, folder]`, each folder over what it holds) that show
+ * under its row `under` (-1: all of it), as `{row}`: what is in the folders that are `open`, whose rows it names.
+ */
+export function insideArchive(rows, open, under) {
+  const inside = [];
+  const above = under === -1 ? -1 : rows[under][3];
+  let closed = Infinity;
+  for (let row = under + 1; row < rows.length && rows[row][3] > above; row += 1) {
+    const [, , , depth, folder] = rows[row];
+    if (depth > closed) continue;
+    closed = folder && open[row] !== true ? depth : Infinity;
+    inside.push({ row });
+  }
+  return inside;
+}

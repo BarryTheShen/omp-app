@@ -85,7 +85,7 @@ The version given is the package's; the app compares it with a newer release's t
   code colours (Sublime grammars through syntect, with bat's extra ones: `core/src/highlight.rs`) with **Copy** while
   the pointer is over it. A link does what the web app's does (`qml/links.mjs`): a Workbench thread's id opens that
   thread; `#section` scrolls to that heading; a file of the chat's folder opens over the chat (**Esc** or its × gives the chat back), read over the app's
-  connection, a small one in one answer and those the last reply links to before the click (Markdown as Markdown, text and code in colour, a picture as itself, a PDF and an Office file as pages, sound and video with their controls, anything else with **Open with the
+  connection, a small one in one answer and those the last reply links to before the click (Markdown as Markdown, text and code in colour, a picture as itself, a PDF and an Office file as pages, sound and video with their controls, a CSV or TSV file as a table, a notebook's cells, what is in an archive, anything else with **Open with the
   system's app**, which keeps a copy under `~/.cache/omp-desktop/files`, at most 500 MB of them; `core/src/files.rs`, `FileViewer.qml`); a file sent with
   a message opens the same way from its chip, in a thread too (`SentFiles.qml`); a link
   out of the folder says why it does not open; a SiYuan block, a page or mail goes to the system. Links take the
@@ -94,7 +94,7 @@ The version given is the package's; the app compares it with a newer release's t
   (`mermaid-rs-renderer`, `core/src/diagram.rs`) in the theme's colours; ` ```svg ` and a reply's numbers table (as a
   chart) are pictures; a ` ```ui ` card runs its program in QuickJS on a thread of its own (`core/src/cards.rs`: no
   network, a memory limit, stopped when it does not answer in 2 s) and is drawn with the window's own controls
-  (`CardView.qml`, `CardNode.qml`); a ` ```widget ` needs a browser, so it offers the web app. Each figure's `</>`
+  (`CardView.qml`, `CardNode.qml`); a ` ```widget ` runs in Qt's web view (`WidgetView.qml`). Each figure's `</>`
   shows its source. `tools/visuals-qt.ts` makes `qml/vendor/visuals.mjs` and the card engine's scripts from the
   shared core; run it again after `packages/visuals` changes.
 - **What omp is doing:** a line above the box names omp's step (compacting, retrying, the tool's intent or "Running
@@ -139,7 +139,12 @@ The version given is the package's; the app compares it with a newer release's t
   zoomed, its words marked with the mouse and copied, its links pressed (`PdfPage.qml`, `qml/pdfpages.mjs`); a Word,
   PowerPoint or Excel file as pages its server makes with LibreOffice (`host.file-pages`; an older server's as before), a
   workbook's sheets by name over them (`SheetRow.qml`), or the words why it has none (`NotShown.qml`); sound and video by
-  Qt Multimedia, which pause out of sight and as a recording begins (`MediaPage.qml`)), **Ports** (the services
+  Qt Multimedia, which pause out of sight and as a recording begins (`MediaPage.qml`); a CSV or TSV file as a table of its
+  first 5,000 rows, in the order of the column pressed (`TablePage.qml`; one in UTF-16 or GB18030 is only shown), a
+  notebook's cells with their outputs (`NotebookPage.qml`: an output's HTML in Qt's web view with programs off), and what is
+  inside a ZIP, TAR or TAR.GZ (`ArchivePage.qml`, `host.file-archives`): `core/src/previews.rs` reads them on a thread of
+  its own with the web's code, which `tools/reader-qt.ts` puts into `core/src/previews/reader.js`; run it again after
+  `csv.ts`, `notebook.ts` or `archive.ts` in `apps/ui/src/panels/files` change), **Ports** (the services
   listening on the server's machine and the pages shared from it: the chats' services and the shared ones first, the
   others folded under **Other services on this machine**; **Share**, and for a shared one **Open** in the browser
   through a one-time link, **Copy link** and **Stop sharing**, with who opened it) and **Agent access**

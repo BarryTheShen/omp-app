@@ -14,6 +14,10 @@ Item {
     required property string source
     /** The fence's `libs="…"`. */
     property var libs: []
+    /** A notebook's output (`NotebookPage.qml`): drawn, and none of its programs run (the web's `FRAME_HEAD`). */
+    property bool still: false
+    readonly property string stillStyle: ":where(body){font-size:13px}\n:where(table){border-collapse:collapse;border:0}\n"
+        + ":where(th,td){padding:4px 10px;border:0;border-bottom:1px solid var(--omp-border);text-align:right}"
     /** The reply is still streaming: the widget waits, its room held. */
     property bool streaming: false
     /** The room held before the page says its height. */
@@ -31,12 +35,14 @@ Item {
     }
 
     /** The page's policy: the web's (`Widget.tsx` `POLICY`), and scripts from the app's own resources (the libraries). */
-    readonly property string policy: "default-src 'none'; script-src 'unsafe-inline' qrc:; style-src 'unsafe-inline'; "
+    readonly property string policy: "default-src 'none'; script-src " + (still ? "'none'" : "'unsafe-inline' qrc:")
+        + "; style-src 'unsafe-inline'; "
         + "img-src data: blob:; media-src data: blob:; font-src data:"
 
     /** The app's colours as the page's variables (`widgetLook.ts` `themeVars`). */
     function themeVars() {
-        const colour = (value) => value.toString()
+        // Not `toString`: that puts what shines through first (`#aarrggbb`), and CSS reads it last.
+        const colour = (value) => "rgba(" + [value.r, value.g, value.b].map((part) => Math.round(part * 255)).join(",") + "," + value.a + ")"
         return ":root{color-scheme:" + (Theme.dark ? "dark" : "light")
             + ";--omp-fg:" + colour(Theme.t1) + ";--omp-muted:" + colour(Theme.t2)
             + ";--omp-accent:" + colour(Theme.accentInk) + ";--omp-border:" + colour(Theme.l2)
@@ -47,7 +53,7 @@ Item {
         const missing = (view.libs || []).filter((name) => W.LIBS.indexOf(name) === -1)
         return "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\""
             + view.policy + "\"><style id=\"omp-vars\">" + themeVars() + "</style><style>" + W.BASE + "\n" + W.KIT_STYLE
-            + "</style>" + W.KIT
+            + "</style>" + (view.still ? "<style>" + stillStyle + "</style>" : W.KIT)
             + libs.map((name) => "<script src=\"widgetlibs/" + name + ".js\"></script>").join("")
             + (missing.length === 0 ? "" : "<p style=\"color:var(--omp-muted);font-size:12px\">This app has no "
                + missing.join(", ") + " for widgets (it has " + W.LIBS.join(", ") + ").</p>")
@@ -63,7 +69,8 @@ Item {
             settings.javascriptCanOpenWindows: false
             settings.localContentCanAccessRemoteUrls: false
             settings.localContentCanAccessFileUrls: false
-            settings.webGLEnabled: true
+            settings.javascriptEnabled: !view.still
+            settings.webGLEnabled: !view.still
             onContentsSizeChanged: view.pageHeight = contentsSize.height
             /** Its own page has begun. */
             property bool begun: false
@@ -107,6 +114,11 @@ Item {
     }
     function refreshTheme() {
         if (frame.item === null) return
+        if (still) {
+            frame.item.begun = false
+            frame.item.loadHtml(page(), Qt.resolvedUrl("."))
+            return
+        }
         frame.item.runJavaScript("(function(c){var s=document.getElementById('omp-vars');if(s)s.textContent=c;"
             + "dispatchEvent(new Event('omp-theme'))})(" + JSON.stringify(themeVars()) + ")")
     }

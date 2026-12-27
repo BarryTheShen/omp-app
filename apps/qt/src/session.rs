@@ -35,12 +35,17 @@ pub mod qobject {
         /// The chat list's folded sections, by name (JSON list), kept on this computer.
         #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
         /// The file a link opened in the viewer (`omp_core::files`), as JSON: `{state: "reading"|"shown"|"failed",
-        /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"audio"|"video"|"other", size, text?,
-        /// from?, image?, pdf?, media?, cut?, making?, sheets?, why?, error?}`; empty when none is open.
+        /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"audio"|"video"|"table"|"notebook"|
+        /// "archive"|"other", size, text?, from?, image?, pdf?, media?, cut?, foreign?, making?, sheets?, why?, readOnly?,
+        /// error?}`; empty when none is open. A table's and a notebook's text is in it only when it can be edited
+        /// (`viewedText`).
         #[qproperty(QString, viewed_file, cxx_name = "viewedFile")]
         /// The colours of the source it shows (`omp_core::files::colouring`), as JSON; empty for none, and until they are
         /// there: a long source's come after its words.
         #[qproperty(QString, viewed_colours, cxx_name = "viewedColours")]
+        /// What is in the table, notebook or archive it shows (`omp_core::previews`, `tools/reader.ts`), as JSON; empty for
+        /// any other file.
+        #[qproperty(QString, viewed_parts, cxx_name = "viewedParts")]
         /// What the line above the message box shows, and the toast (`omp_core::chat::Status`), as JSON:
         /// `{activity: {label, since} | null, pausedAt, continuing, toast: {id, text, tone} | null, continuesAt,
         /// usagePause: {percent, hold} | null}`.
@@ -889,6 +894,14 @@ pub mod qobject {
         #[cxx_name = "keptPreviewHeight"]
         fn kept_preview_height(self: &Session) -> i32;
 
+        /// Whether the table on the screen was last shown as its source, and keeping that.
+        #[qinvokable]
+        #[cxx_name = "keptAsSource"]
+        fn kept_as_source(self: &Session, folder: &QString, path: &QString) -> bool;
+        #[qinvokable]
+        #[cxx_name = "keepAsSource"]
+        fn keep_as_source(self: &Session, folder: &QString, path: &QString, source: bool);
+
         /// Keeps the Files preview's height on this computer.
         #[qinvokable]
         #[cxx_name = "keepPreviewHeight"]
@@ -1235,11 +1248,37 @@ pub mod qobject {
         #[cxx_name = "qrRows"]
         fn qr_rows(self: &Session, text: &QString) -> QString;
 
+        /// Opens a file as `openFile` does, only to look at.
+        #[qinvokable]
+        #[cxx_name = "openFileToRead"]
+        fn open_file_to_read(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
         /// Reads the viewed file again in place, keeping what is shown until it is read: a change on disk, or `all`
         /// (Load all for a long text).
         #[qinvokable]
         #[cxx_name = "reloadFile"]
         fn reload_file(self: Pin<&mut Session>, all: bool);
+
+        /// The text of the table or notebook on the screen, for its source.
+        #[qinvokable]
+        #[cxx_name = "viewedText"]
+        fn viewed_text(self: &Session) -> QString;
+
+        /// Reads the table or notebook on the screen as `text` has it, edited here; `viewedParts` is then of that.
+        #[qinvokable]
+        #[cxx_name = "previewAgain"]
+        fn preview_again(self: Pin<&mut Session>, text: &QString);
+
+        /// Puts the rows of the table on the screen in the order of one column; it ends as `tableOrdered`.
+        #[qinvokable]
+        #[cxx_name = "orderTable"]
+        fn order_table(self: Pin<&mut Session>, column: i32, down: bool);
+
+        /// The table's rows in the order of `column`: where each stands in `viewedParts` (a JSON list), "" when it could not
+        /// be made.
+        #[qsignal]
+        #[cxx_name = "tableOrdered"]
+        fn table_ordered(self: Pin<&mut Session>, column: i32, down: bool, rows: QString);
 
         /// Saves `text` to `path` of `folder` against the hash it was opened with (`hash`), or as a file that must not
         /// be there (`absent`: deleted on disk meanwhile); it ends as `fileSaved`.
@@ -1725,6 +1764,7 @@ use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf, OlderAsked};
 use omp_core::outbox::{self, Outbox, Outgoing};
 use omp_core::pressed::{self, Pressed};
+use omp_core::previews::Reader;
 use omp_core::on_their_way::{Joined, OnTheirWay};
 use omp_core::owed::Look;
 use omp_core::times::SendLost;
@@ -2272,8 +2312,8 @@ async fn load_ahead(shared: Arc<Shared>) {
             }
         };
         let Some(connection) = link else { return };
-        // An Office file shows its pages, none of its own bytes.
-        if FILES.lock().unwrap().get(&place).is_some() || makes_pages(&connection, &path) {
+        // An Office file shows its pages and an archive its names, none of their own bytes.
+        if FILES.lock().unwrap().get(&place).is_some() || makes_pages(&connection, &path) || files::is_archive(&path) {
             continue;
         }
         let asked = json!({ "folder": folder, "path": path, "most": AHEAD_BYTES });
@@ -2297,8 +2337,30 @@ fn makes_pages(connection: &Connection, path: &str) -> bool {
     files::office(path).is_some() && connection.has_capability(files::HAS_PAGES)
 }
 
+/// The table, notebook or archive on the screen, as it was read (`omp_core::previews`).
+struct Preview {
+    /// It holds the table, for its order.
+    reader: Arc<Reader>,
+    path: String,
+    text: Arc<str>,
+    /// `viewedParts`.
+    parts: String,
+}
+
+impl Preview {
+    /// `cut`: the text is only the file's first part.
+    async fn of(reader: Arc<Reader>, path: &str, text: Arc<str>, cut: bool) -> Preview {
+        let read = if files::ending_of(path) == "ipynb" {
+            reader.notebook(Arc::clone(&text), files::cache_dir().as_deref()).await
+        } else {
+            reader.table(path, Arc::clone(&text), cut).await
+        };
+        Preview { reader, path: path.to_owned(), text, parts: read.unwrap_or_else(|_| r#"{"unread":true}"#.to_owned()) }
+    }
+}
+
 /// What the viewer shows of a file as it was `opened`, or why not.
-async fn viewed_fields<C, Fut>(folder: &str, path: &str, all: bool, file: &files::Opened, call: C) -> Value
+async fn viewed_fields<C, Fut>(folder: &str, path: &str, all: bool, file: &files::Opened, call: C) -> (Value, Option<Preview>)
 where
     C: Fn(&'static str, Value) -> Fut,
     Fut: std::future::Future<Output = Result<Value, String>>,
@@ -2315,10 +2377,20 @@ where
                     fields.insert("unsaved".into(), json!({ "text": text, "hash": hash }));
                 }
             }
-            Value::Object(fields)
+            let mut preview = None;
+            if matches!(fields.get("viewer").and_then(Value::as_str), Some("table" | "notebook")) {
+                let cut = fields.get("cut").and_then(Value::as_bool) == Some(true);
+                // The window needs the words themselves only to edit them.
+                let text: Arc<str> = match if editable { fields.get("text").cloned() } else { fields.remove("text") } {
+                    Some(Value::String(text)) => text.into(),
+                    _ => "".into(),
+                };
+                preview = Some(Preview::of(Arc::default(), path, text, cut).await);
+            }
+            (Value::Object(fields), preview)
         }
-        Ok(_) => json!({ "state": "failed", "error": "the answer was not a file" }),
-        Err(why) => json!({ "state": "failed", "error": why }),
+        Ok(_) => (json!({ "state": "failed", "error": "the answer was not a file" }), None),
+        Err(why) => (json!({ "state": "failed", "error": why }), None),
     }
 }
 
@@ -3647,6 +3719,9 @@ pub struct SessionRust {
     queue: QString,
     viewed_file: QString,
     viewed_colours: QString,
+    viewed_parts: QString,
+    /// The table or notebook on the screen.
+    preview: Option<Preview>,
     chat_status: QString,
     chat_details: QString,
     goal_problem: QString,
@@ -7016,23 +7091,27 @@ impl qobject::Session {
     }
 
     pub fn open_file(self: Pin<&mut Self>, folder: &QString, path: &QString) {
-        self.show_file(folder.to_string(), path.to_string(), false, false);
+        self.show_file(folder.to_string(), path.to_string(), false, false, false);
+    }
+
+    pub fn open_file_to_read(self: Pin<&mut Self>, folder: &QString, path: &QString) {
+        self.show_file(folder.to_string(), path.to_string(), true, false, false);
     }
 
     pub fn reload_file(self: Pin<&mut Self>, all: bool) {
         let Ok(viewed) = serde_json::from_str::<Value>(&self.viewed_file().to_string()) else { return };
         let (Some(folder), Some(path)) = (viewed["folder"].as_str(), viewed["path"].as_str()) else { return };
         let (folder, path) = (folder.to_owned(), path.to_owned());
-        self.show_file(folder, path, all, true);
+        self.show_file(folder, path, viewed["readOnly"] == true, all, true);
     }
 
-    /// Reads a file for the viewer: `all` of a long text; `quiet` keeps what is shown until it is read, and when it could
+    /// Reads a file for the viewer, only to look at when `read_only` (a message's file): `all` of a long text; `quiet` keeps what is shown until it is read, and when it could
     /// not be, which `filesActed` says ("reload").
-    fn show_file(mut self: Pin<&mut Self>, folder: String, path: String, all: bool, quiet: bool) {
+    fn show_file(mut self: Pin<&mut Self>, folder: String, path: String, read_only: bool, all: bool, quiet: bool) {
         let opened = Arc::clone(&self.rust().file_generation);
         let mine = opened.fetch_add(1, Ordering::SeqCst) + 1;
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
-        let place = json!({ "folder": folder, "path": path, "name": name });
+        let place = json!({ "folder": folder, "path": path, "name": name, "readOnly": read_only });
         let shown = |mut place: Value, fields: Value| {
             if let (Some(place), Value::Object(fields)) = (place.as_object_mut(), fields) {
                 place.extend(fields);
@@ -7045,7 +7124,7 @@ impl qobject::Session {
         };
         if !quiet {
             self.as_mut().set_viewed_file(shown(place.clone(), json!({ "state": "reading" })));
-            self.as_mut().set_viewed_colours(QString::default());
+            self.as_mut().leave_viewed();
             self.follow_wanted(|watch| watch.viewed = Some((folder.clone(), path.clone())));
         }
         let kept_at = files_place(&self.server().to_string(), &folder, &path);
@@ -7061,7 +7140,8 @@ impl qobject::Session {
         runtime().spawn(async move {
             // A link to a file that is not there (a path from the wrong folder) names both, as the web's viewer does,
             // not the server's "reports is not there." for the first folder missing on the way.
-            let missing = format!("{path} is not in {folder}.");
+            // The folder of a message's file says a person nothing.
+            let missing = if read_only { format!("{name} is not in the chat's folder any more.") } else { format!("{path} is not in {folder}.") };
             let call = |method: &'static str, args: Value| {
                 let connection = Arc::clone(&connection);
                 let missing = missing.clone();
@@ -7072,7 +7152,10 @@ impl qobject::Session {
                     })
                 }
             };
-            let show = |fields: Value| {
+            let show = |(mut fields, preview): (Value, Option<Preview>)| {
+                if read_only && fields["editable"] == true {
+                    fields["editable"] = json!(false);
+                }
                 let (qt, opened, place) = (qt.clone(), Arc::clone(&opened), place.clone());
                 let (folder, path) = (folder.clone(), path.clone());
                 async move {
@@ -7082,18 +7165,49 @@ impl qobject::Session {
                             unread(session, &folder, &path, fields["error"].as_str().unwrap_or_default());
                         } else {
                             session.as_mut().set_viewed_colours(QString::from(colours));
+                            let parts = QString::from(preview.as_ref().map_or("", |preview| &preview.parts));
+                            session.as_mut().rust_mut().preview = preview;
+                            session.as_mut().set_viewed_parts(parts);
                             session.set_viewed_file(shown(place, fields));
                         }
                     })
                     .await;
                 }
             };
-            let failed = |why: String| json!({ "state": "failed", "error": why });
+            let failed = |why: String| (json!({ "state": "failed", "error": why }), None);
+            if files::is_archive(&path) && connection.has_capability(files::HAS_ARCHIVES) {
+                let archive = |fields: Value| {
+                    let mut shown = json!({ "state": "shown", "viewer": "archive" });
+                    shown.as_object_mut().unwrap().extend(fields.as_object().cloned().unwrap_or_default());
+                    shown
+                };
+                if !quiet {
+                    show((archive(json!({ "making": true })), None)).await;
+                }
+                let of = json!({ "folder": folder, "path": path });
+                let read = async {
+                    let stat = call("stat", of.clone()).await?;
+                    let listed = call("archive", of).await?;
+                    if listed["state"] != "listed" {
+                        let why = "What is inside cannot be listed: this archive is damaged, or a part of it is missing.";
+                        return Ok((archive(json!({ "hash": stat["hash"], "size": stat["size"], "why": why })), None));
+                    }
+                    let reader = Arc::<Reader>::default();
+                    let preview = Preview { parts: reader.archive(&listed).await?, reader, path: path.clone(), text: "".into() };
+                    Ok((archive(json!({ "hash": stat["hash"], "size": stat["size"] })), Some(preview)))
+                };
+                match read.await {
+                    Ok(answer) => show(answer).await,
+                    Err(why) if why == missing || quiet => show(failed(why)).await,
+                    Err(why) => show((archive(json!({ "why": format!("Could not list it: {why}") })), None)).await,
+                }
+                return;
+            }
             if makes_pages(&connection, &path) {
                 let cache = files::cache_dir();
                 let as_shown = |mut fields: Value| {
                     fields["state"] = json!("shown");
-                    fields
+                    (fields, None)
                 };
                 // Those it had last show at once; then the server says whether the file still has them.
                 let last = if quiet { None } else { PAGES.lock().unwrap().get(&kept_at).cloned() };
@@ -7194,11 +7308,57 @@ impl qobject::Session {
         runtime().spawn(load_ahead(shared));
     }
 
+    /// What was made of the file on the screen goes with it.
+    fn leave_viewed(mut self: Pin<&mut Self>) {
+        self.as_mut().set_viewed_colours(QString::default());
+        self.as_mut().set_viewed_parts(QString::default());
+        self.rust_mut().preview = None;
+    }
+
+    pub fn viewed_text(&self) -> QString {
+        self.rust().preview.as_ref().map_or_else(QString::default, |preview| QString::from(&*preview.text))
+    }
+
+    pub fn preview_again(self: Pin<&mut Self>, text: &QString) {
+        let Some(preview) = &self.rust().preview else { return };
+        let (reader, path) = (Arc::clone(&preview.reader), preview.path.clone());
+        let text: Arc<str> = text.to_string().into();
+        let opened = Arc::clone(&self.rust().file_generation);
+        let mine = opened.load(Ordering::SeqCst);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let preview = Preview::of(reader, &path, text, false).await;
+            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
+                if opened.load(Ordering::SeqCst) == mine {
+                    let parts = QString::from(preview.parts.as_str());
+                    session.as_mut().rust_mut().preview = Some(preview);
+                    session.set_viewed_parts(parts);
+                }
+            });
+        });
+    }
+
+    pub fn order_table(self: Pin<&mut Self>, column: i32, down: bool) {
+        let Some(preview) = &self.rust().preview else { return };
+        let reader = Arc::clone(&preview.reader);
+        let opened = Arc::clone(&self.rust().file_generation);
+        let mine = opened.load(Ordering::SeqCst);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let rows = reader.order(column, down).await.unwrap_or_default();
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+                if opened.load(Ordering::SeqCst) == mine {
+                    session.table_ordered(column, down, QString::from(rows.as_str()));
+                }
+            });
+        });
+    }
+
     pub fn close_file(mut self: Pin<&mut Self>) {
         self.rust().file_generation.fetch_add(1, Ordering::SeqCst);
         self.follow_wanted(|watch| watch.viewed = None);
         self.as_mut().set_viewed_file(QString::default());
-        self.set_viewed_colours(QString::default());
+        self.leave_viewed();
     }
 
     pub fn open_file_with_system(self: Pin<&mut Self>) {
@@ -7765,6 +7925,17 @@ impl qobject::Session {
         }
     }
 
+    pub fn kept_as_source(&self, folder: &QString, path: &QString) -> bool {
+        omp_core::kept::state_file(omp_core::kept::FILES)
+            .is_some_and(|kept| omp_core::kept::as_source(&kept, &folder.to_string(), &path.to_string()))
+    }
+
+    pub fn keep_as_source(&self, folder: &QString, path: &QString, source: bool) {
+        if let Some(kept) = omp_core::kept::state_file(omp_core::kept::FILES) {
+            omp_core::kept::keep_as_source(&kept, &folder.to_string(), &path.to_string(), source);
+        }
+    }
+
     pub fn kept_zoom(&self) -> f64 {
         omp_core::kept::state_file(omp_core::kept::WINDOW).and_then(|path| omp_core::kept::zoom(&path)).unwrap_or(0.0)
     }
@@ -8251,9 +8422,9 @@ impl qobject::Session {
         let opened = Arc::clone(&self.rust().file_generation);
         let mine = opened.fetch_add(1, Ordering::SeqCst) + 1;
         // The viewer is there at once; which folder it is comes from the server.
-        let mut viewed = json!({ "folder": "", "path": name, "name": name, "state": "reading" });
+        let mut viewed = json!({ "folder": "", "path": name, "name": name, "readOnly": true, "state": "reading" });
         self.as_mut().set_viewed_file(QString::from(viewed.to_string().as_str()));
-        self.as_mut().set_viewed_colours(QString::default());
+        self.as_mut().leave_viewed();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let folder = match link {
@@ -8266,7 +8437,7 @@ impl qobject::Session {
                     return;
                 }
                 match folder {
-                    Ok(folder) => session.show_file(folder, name, false, false),
+                    Ok(folder) => session.show_file(folder, name, true, false, false),
                     Err(why) => {
                         viewed["state"] = json!("failed");
                         viewed["error"] = json!(why);

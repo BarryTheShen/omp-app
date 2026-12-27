@@ -8,6 +8,8 @@ Text {
     property string folder: ""
     property var session: null
     property string from: ""
+    property bool readOnly: false
+    property bool programs: true
     property int formats: 0
     property bool gradual: false
     signal openThread(string id)

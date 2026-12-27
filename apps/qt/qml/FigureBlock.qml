@@ -10,7 +10,7 @@ import app.omp.desktop
 //   fades in when it appears while the reply streams; the chart under a table the same;
 // - one that cannot be drawn says so in one line, its source a click away (`</>` shows it on any figure);
 // - a card (` ```ui `) runs its program in the session's sandbox (`CardView.qml`);
-// - a widget (` ```widget `) runs in a browser: this window has none, so it offers the web app.
+// - a widget (` ```widget `) runs in Qt's web view (`WidgetView.qml`); in a notebook it is its text.
 ColumnLayout {
     id: figure
     /** The block (`mdblocks.mjs`). */
@@ -18,6 +18,8 @@ ColumnLayout {
     /** The MarkdownText it belongs to: its session, colours and size. */
     property var owner: null
     property bool sourceShown: false
+    /** A small page in a notebook: its text, as nothing of a notebook runs. */
+    readonly property bool asText: block.kind === "widget" && owner !== null && owner.programs === false
     /** The session was still drawing it as its text was read; what it drew since, null while it draws. */
     readonly property bool drawing: !!block.drawn && block.drawn.drawing === true
     property var late: null
@@ -105,7 +107,7 @@ ColumnLayout {
             // when a widget shows: everything else in the app stays native.
             Loader {
                 id: widget
-                active: figure.block.kind === "widget" && figure.block.closed !== false
+                active: figure.block.kind === "widget" && figure.block.closed !== false && !figure.asText
                 visible: active
                 Layout.fillWidth: true
                 Layout.preferredHeight: item !== null ? item.implicitHeight : 0
@@ -144,7 +146,7 @@ ColumnLayout {
 
         // `</>`: the source of any figure drawn.
         AbstractButton {
-            visible: figure.block.kind !== "chart" && figure.block.closed !== false
+            visible: figure.block.kind !== "chart" && figure.block.closed !== false && !figure.asText
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: 4
@@ -170,9 +172,9 @@ ColumnLayout {
     }
 
     CodeBlock {
-        visible: figure.sourceShown
+        visible: figure.sourceShown || figure.asText
         Layout.fillWidth: true
-        code: figure.sourceShown ? figure.block.source : ""
+        code: visible ? figure.block.source : ""
         language: figure.block.figure === "svg" || figure.block.figure === "widget" ? "xml"
             : figure.block.figure === "ui" ? "tsx" : ""
         session: figure.owner !== null ? figure.owner.session : null

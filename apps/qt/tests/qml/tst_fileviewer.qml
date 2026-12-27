@@ -11,6 +11,9 @@ Item {
         id: session
         property string viewedFile: ""
         property string viewedColours: ""
+        property string viewedParts: ""
+        property string source: ""
+        property bool asSource: false
         property string state: "connected"
         property string shares: ""
         property var asked: []
@@ -21,6 +24,12 @@ Item {
         signal fileStatted(string folder, string path, string hash, bool gone)
         signal shareLinkMade(string id, string url, bool ended)
         signal sharesSaid(string action, string message)
+        signal tableOrdered(int column, bool down, string rows)
+        function viewedText() { asked = asked.concat(["text"]); return source }
+        function previewAgain(text) { asked = asked.concat(["again " + text]) }
+        function orderTable(column, down) {}
+        function keptAsSource(folder, path) { return asSource }
+        function keepAsSource(folder, path, is) { asSource = is }
         function homeFolder() { return "file:///nowhere" }
         function readShares() {}
         function statFile(folder, path) { asked = asked.concat(["stat"]) }
@@ -49,7 +58,13 @@ Item {
             session.viewedFile = JSON.stringify(Object.assign({ folder: "/work", path: name, name: name, state: "shown", size: 1000 }, more))
         }
         function reading(name) { show(name, { state: "reading" }) }
-        function init() { session.viewedFile = ""; session.asked = [] }
+        function init() { session.viewedFile = ""; session.viewedParts = ""; session.asSource = false; session.asked = [] }
+        function press(words) { mouseClick(find(viewer, (each) => each.text === words && each.clicked !== undefined)) }
+        function table(rows, more) {
+            session.viewedParts = JSON.stringify({ head: ["name"], columns: [[8, false]], total: rows.length, count: rows.length, piece: 50,
+                pieces: [JSON.stringify(rows.map((name) => [name]))] })
+            show("a.csv", Object.assign({ viewer: "table", hash: "h", cut: false, foreign: null }, more))
+        }
 
         function test_anOfficeFilesPages() {
             reading("table.xlsx")
@@ -117,6 +132,56 @@ Item {
             show("letter.docx", { viewer: "other", size: 2048 })
             verify(find(viewer, (each) => /can't be shown here/.test(each.text || "")) !== null)
             compare(named("Zoom in"), null)
+        }
+        function test_aTableAndItsSource() {
+            reading("a.csv")
+            table(["one", "two"], { text: "name\none\ntwo\n", editable: true })
+            tryVerify(() => says("two") !== null)
+            press("Source")
+            compare(named("a.csv as a table"), null)
+            verify(session.asSource && !session.asked.length)
+            press("Edit")
+            viewer.setMine("name\nthree\n")
+            press("Table")
+            tryCompare(session, "asked", ["again name\nthree\n"])
+            session.viewedParts = session.viewedParts.replace("two", "three")
+            tryVerify(() => says("three") !== null)
+            // Opened again, it shows as it did last.
+            viewer.closeNow()
+            session.asSource = true
+            reading("a.csv")
+            table(["one"], { text: "name\none\n", editable: true })
+            tryVerify(() => find(viewer, (each) => each.text === "Table") !== null)
+        }
+        // Its words come only when they are asked for.
+        function test_aTableOnlyToLookAt() {
+            session.source = "name\none\n"
+            reading("a.csv")
+            table(["one"], { editable: false, foreign: "GB18030", cut: true })
+            tryVerify(() => says("one") !== null)
+            verify(says("This file is in GB18030, not UTF-8: it is shown, but not edited here.") !== null)
+            verify(find(viewer, (each) => each.text === "Edit") === null)
+            compare(session.asked, [])
+            press("Source")
+            tryCompare(viewer, "mine", session.source)
+            compare(session.asked, ["text"])
+            press("Load all")
+            compare(session.asked, ["text", "reload"])
+            verify(!find(viewer, (each) => each.text === "Loading\u2026").enabled)
+        }
+        function test_whatIsInAnArchive() {
+            reading("a.zip")
+            show("a.zip", { viewer: "archive", making: true })
+            compare(viewer.unshown, "")
+            tryVerify(() => says("Reading what is inside\u2026") !== null, 1000)
+            session.viewedParts = JSON.stringify({ rows: [["x.txt", 5, 0, 0, false]], open: [], files: 1, names: 1, unpacked: 5, more: false })
+            show("a.zip", { viewer: "archive", hash: "h" })
+            tryVerify(() => named("Inside a.zip") !== null)
+            verify(says("1 file, 5 B unpacked.") !== null)
+            const why = "What is inside cannot be listed: this archive is damaged, or a part of it is missing."
+            session.viewedParts = ""
+            show("a.zip", { viewer: "archive", why: why })
+            verify(named(why) !== null)
         }
         // Text read next is not "Updated" by the file before.
         function test_updatedIsSaidOfItsOwnFile() {

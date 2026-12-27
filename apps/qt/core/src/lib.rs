@@ -50,6 +50,7 @@ pub mod pictures;
 pub mod pictures_ahead;
 pub mod pings;
 pub mod place;
+pub mod previews;
 pub mod pressed;
 pub mod probe;
 pub mod protocol;

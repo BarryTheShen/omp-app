@@ -10,6 +10,8 @@ base64 = "0.22"
 # The server's compressed frames (`frames.rs`, raw deflate), as the iPhone app takes them. flate2 packs in the tests.
 flate2 = "1"
 miniz_oxide = "0.9"
+# A table that is not in UTF-8 (`files.rs`): UTF-16 and GB18030, as browsers read them.
+encoding_rs = "0.8"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 imagesize = "0.13"
 keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }

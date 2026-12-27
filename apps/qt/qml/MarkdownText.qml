@@ -21,6 +21,10 @@ ColumnLayout {
     /** Where relative links start, inside the folder (a Markdown file's own folder). */
     property string from: ""
     property var session: null
+    /** Files that its links open are only looked at (the text is of such a one). */
+    property bool readOnly: false
+    /** Whether its small pages run (` ```widget `). */
+    property bool programs: true
     property color color: Theme.t1
     property string fontFamily: Theme.sans
     property real fontSize: Theme.body
@@ -148,7 +152,9 @@ ColumnLayout {
             }
             const file = Links.resolveFileLink(link.value, md.folder, md.from)
             if (file.kind === "outside") md.said(file.path + " is outside this chat's folder: links open only its own files.")
-            else if (md.session !== null) md.session.openFile(md.folder, file.path)
+            else if (md.session === null) return
+            else if (md.readOnly) md.session.openFileToRead(md.folder, file.path)
+            else md.session.openFile(md.folder, file.path)
         }
     }
 

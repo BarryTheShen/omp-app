@@ -13,8 +13,8 @@ import "mdblocks.mjs" as Md
 
 // The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
 // rendered or as source, text in the theme's code colours, a picture fitted or at 100%, a PDF's pages, a Word, PowerPoint or
-// Excel file as the pages its server makes of it, sound and video with their controls, or for any other file the words that
-// it cannot be shown here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
+// Excel file as the pages its server makes of it, sound and video with their controls, a CSV or TSV file as a table, a
+// notebook's cells, what is inside an archive, or for any other file the words that it cannot be shown here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
 // (Discard mine, Save as copy, Overwrite, Compare); a change on disk reloads an unedited file in place and puts a banner
 // over an edited one; unsaved edits are kept on this computer and come back. Open with the system's app saves it here
 // and opens it there; Close puts the viewer away.
@@ -30,9 +30,15 @@ Rectangle {
     readonly property var file: session === null ? null : Files.viewedFile(session.viewedFile)
     readonly property bool ready: file !== null && file.state === "shown"
     readonly property string kind: ready ? file.viewer : ""
-    readonly property bool textual: kind === "text" || kind === "markdown" || kind === "html"
+    readonly property bool textual: kind === "text" || kind === "html" || otherView !== ""
+    /** The view a text has beside its source, by the name of its button; "" for none. */
+    readonly property string otherView: kind === "markdown" ? "Rendered" : kind === "table" ? "Table" : kind === "notebook" ? "Notebook" : ""
+    /** What is in a table, a notebook or an archive, as the session read it; null until then. */
+    readonly property var parts: session === null || session.viewedParts === "" ? null : JSON.parse(session.viewedParts)
+    /** A message's file: only to look at. */
+    readonly property bool readOnly: file !== null && file.readOnly === true
     readonly property bool editable: ready && file.editable === true
-    readonly property bool showsSource: kind === "text" || kind === "html" || (kind === "markdown" && !rendered)
+    readonly property bool showsSource: kind === "text" || kind === "html" || (otherView !== "" && !rendered)
     readonly property string place: file === null ? "" : file.folder + "\u0000" + file.path
     /** The server is making the pages of an Office file. */
     readonly property bool making: file !== null && file.making === true
@@ -43,6 +49,7 @@ Rectangle {
         if (kind === "audio" || kind === "video")
             return media.status === Loader.Error || (media.item !== null && media.item.failed)
                 ? "This " + (kind === "audio" ? "sound" : "video") + " can't be played here: open it with the system's app." : ""
+        if (kind === "archive") return file.why ?? ""
         if (kind !== "pages" || file === null) return ""
         return file.why !== undefined ? file.why : failed ? "Could not show its pages: they can't be drawn here." : ""
     }
@@ -77,6 +84,8 @@ Rectangle {
     property bool read: false
     /** The download under way: its folder and path. */
     property string downloading: ""
+    /** All of a long file is on its way (Load all). */
+    property bool allComes: false
     /** A reload after a change on disk says "Updated" once read. */
     property bool updatedOnLoad: false
     /** What is kept on this computer: the text last kept, and whether anything may be kept. */
@@ -146,10 +155,26 @@ Rectangle {
         }
         return Seg.codeHtml(parts, text, colours)
     }
+    /** The text its other view is of (a table, a notebook), which the session reads anew once it was edited. */
+    property string viewed: ""
+    onRenderedChanged: takeOtherView()
+    function takeOtherView() {
+        if (!ready || (kind !== "table" && kind !== "notebook")) return
+        if (!rendered) {
+            // One that is only looked at came without its words.
+            if (file.text !== undefined || mine !== "") return
+            baseText = session.viewedText()
+            setMine(baseText)
+        } else if (file.text !== undefined && mine !== viewed) {
+            viewed = mine
+            session.previewAgain(mine)
+        }
+    }
     function setMine(text) {
         // As it is in the editor already, read again after a save: what can be undone and the cursor stay.
         if (text === mine) return
         mine = text
+        Qt.callLater(takeOtherView)
         if (editor.filled) fillEditor(text, editor.below())
     }
     /** The editor holds the text only while it is edited: it lays out every line of it, seen or not. */
@@ -194,6 +219,7 @@ Rectangle {
     // the bindings made from it (`ready`, `textual`, `place`) are not up to date yet while this runs.
     onFileChanged: {
         const shown = file
+        allComes = false
         const at = shown === null ? "" : shown.folder + "\u0000" + shown.path
         // Closed, or opened anew (read from the start, not reloaded in place): the next file shown starts fresh. The edits
         // typed since the last keep are kept now, whatever opened over them (the tree, a link, another window's file).
@@ -220,8 +246,9 @@ Rectangle {
         read = false
         if (at !== loadedPlace) {
             editing = false
-            rendered = true
-            status = putAway === "" ? "" : "Your unsaved edits to " + putAway + " are kept: they come back when you open it."
+            rendered = shown.viewer !== "table" || !session.keptAsSource(shown.folder, shown.path)
+            status = (shown.foreign ?? null) !== null ? "This file is in " + shown.foreign + ", not UTF-8: it is shown, but not edited here."
+                : putAway === "" ? "" : "Your unsaved edits to " + putAway + " are kept: they come back when you open it."
             putAway = ""
             busy = false
             saving = ""
@@ -231,16 +258,23 @@ Rectangle {
             updatedOnLoad = false
             status = "Updated"
         }
-        if ((shown.viewer !== "text" && shown.viewer !== "markdown" && shown.viewer !== "html") || typeof shown.text !== "string") {
+        if (["text", "markdown", "html", "table", "notebook"].indexOf(shown.viewer) === -1 || typeof shown.text !== "string") {
             baseHash = shown.hash ?? ""
+            banner = ""
+            // The words of a table or notebook that is only looked at come when its source is asked for.
+            baseText = ""
+            setMine("")
+            Qt.callLater(takeOtherView)
             return
         }
         const kept = shown.unsaved ?? null
         const restore = kept !== null && shown.editable === true
         held = { folder: shown.folder, path: shown.path, name: shown.name }
         baseText = shown.text
+        viewed = shown.text
         baseHash = restore ? (kept.hash ?? "") : (shown.hash ?? "")
         setMine(restore ? kept.text : shown.text)
+        Qt.callLater(takeOtherView)
         banner = restore ? "restored" : ""
         if (restore) editing = true
         // Whatever was kept: the next tick keeps it again or forgets it.
@@ -381,6 +415,7 @@ Rectangle {
             if (action === "reload") {
                 // What was read before still shows.
                 viewer.updatedOnLoad = false
+                viewer.allComes = false
                 viewer.status = "Could not read it again: " + message
             } else if (action === "download" && viewer.downloading === viewer.place) {
                 viewer.downloading = ""
@@ -443,7 +478,7 @@ Rectangle {
                 visible: viewer.ready
                 spacing: 4
                 Loader {
-                    active: viewer.kind === "html"
+                    active: viewer.kind === "html" && !viewer.readOnly
                     visible: active && item !== null && item.visible
                     sourceComponent: PageShare {
                         session: viewer.session
@@ -453,9 +488,12 @@ Rectangle {
                     }
                 }
                 PanelButton {
-                    visible: viewer.kind === "markdown"
-                    text: viewer.rendered ? "Source" : "Rendered"
-                    onClicked: viewer.rendered = !viewer.rendered
+                    visible: viewer.otherView !== ""
+                    text: viewer.rendered ? "Source" : viewer.otherView
+                    onClicked: {
+                        if (viewer.kind === "table") viewer.session.keepAsSource(viewer.file.folder, viewer.file.path, viewer.rendered)
+                        viewer.rendered = !viewer.rendered
+                    }
                 }
                 PanelButton {
                     visible: viewer.showsSource
@@ -566,7 +604,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.margins: 6
                 anchors.leftMargin: 8
-                text: "Deleted on disk. Saving puts it back."
+                text: viewer.editable ? "Deleted on disk. Saving puts it back." : "Deleted on disk."
                 color: Theme.t1
                 font.pixelSize: Theme.px(12)
                 wrapMode: Text.Wrap
@@ -832,7 +870,7 @@ Rectangle {
             SmoothScroll {}
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: (viewer.textual || viewer.kind === "image") && !(viewer.showsSource && viewer.editing)
+            visible: (viewer.showsSource || viewer.kind === "markdown" || viewer.kind === "image") && !(viewer.showsSource && viewer.editing)
             clip: true
             /** The room about what it shows (the web's `.tr-root` about a rendered page): by what is there, not by the file.
              *  As a file closed, a long page became wider and all its words were laid out once more before they went. */
@@ -849,12 +887,12 @@ Rectangle {
                 y: page.room
                 // Unwrapped source and a picture at 100% are as wide as they are; the rest as wide as the panel.
                 width: shown.item === null ? space
-                    : (viewer.kind === "text" || viewer.kind === "html") && !viewer.wrap ? Math.max(space, shown.item.implicitWidth)
+                    : shown.sourceComponent === textFile && !viewer.wrap ? Math.max(space, shown.item.implicitWidth)
                     : viewer.kind === "image" && !viewer.fit ? Math.max(space, shown.item.sourceSize.width)
                     : space
                 sourceComponent: !viewer.ready ? null
-                    : viewer.kind === "markdown" ? (viewer.rendered ? markdownFile : textFile)
-                    : viewer.kind === "text" || viewer.kind === "html" ? textFile
+                    : viewer.showsSource ? textFile
+                    : viewer.kind === "markdown" ? markdownFile
                     : viewer.kind === "image" ? pictureFile : null
             }
         }
@@ -869,9 +907,11 @@ Rectangle {
             property bool late: false
             onVisibleChanged: late = false
             // Closed, or another one opened, it was left.
-            WaitProbe { name: "files: pages"; screen: "files"; waiting: !viewer.ready || viewer.making }
+            readonly property bool inside: viewer.kind === "archive"
+            WaitProbe { name: "files: pages"; screen: "files"; waiting: !viewer.ready || (viewer.making && !makingWords.inside) }
+            WaitProbe { name: "files: an archive"; screen: "files"; waiting: !viewer.ready || (viewer.making && makingWords.inside) }
             Timer { interval: 300; running: viewer.making; onTriggered: makingWords.late = true }
-            text: late ? "Making pages of it\u2026" : ""
+            text: !late ? "" : inside ? "Reading what is inside\u2026" : "Making pages of it\u2026"
             color: Theme.t3
             font.pixelSize: Theme.px(13)
         }
@@ -960,6 +1000,16 @@ Rectangle {
             }
             onLoaded: if (viewer.activeFocus) item.forceActiveFocus()
         }
+        // A table, a notebook or what is inside an archive.
+        Loader {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: active
+            active: which !== null && viewer.parts !== null && viewer.unshown === ""
+            sourceComponent: which
+            readonly property Component which: viewer.kind === "archive" ? archiveFile : viewer.showsSource ? null
+                : viewer.kind === "table" ? tableFile : viewer.kind === "notebook" ? notebookFile : null
+        }
         NotShown {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -975,6 +1025,7 @@ Rectangle {
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             visible: viewer.ready && viewer.textual && viewer.file.cut === true
+            WaitProbe { name: "files: a file"; screen: "files"; waiting: viewer.allComes }
             Label {
                 Layout.fillWidth: true
                 text: viewer.file ? "Showing the first 2 MB of " + Attach.sizeText(viewer.file.size) + ", read-only." : ""
@@ -982,7 +1033,14 @@ Rectangle {
                 font.pixelSize: Theme.px(12)
                 wrapMode: Text.Wrap
             }
-            PanelButton { text: "Load all"; onClicked: viewer.session.reloadFile(true) }
+            PanelButton {
+                text: viewer.allComes ? "Loading\u2026" : "Load all"
+                enabled: !viewer.allComes
+                onClicked: {
+                    viewer.allComes = true
+                    viewer.session.reloadFile(true)
+                }
+            }
         }
     }
 
@@ -996,6 +1054,7 @@ Rectangle {
             folder: viewer.file.folder
             from: viewer.file.from ?? ""
             session: viewer.session
+            readOnly: viewer.readOnly
             fontSize: Theme.px(14)
             onOpenThread: (id) => viewer.openThread(id)
             onAnchorAt: (item, y) => {
@@ -1004,6 +1063,28 @@ Rectangle {
             }
             onSaid: (text) => viewer.said(text)
         }
+    }
+    Component {
+        id: tableFile
+        TablePage { session: viewer.session; name: viewer.file?.name ?? ""; parts: viewer.parts; whole: viewer.file?.cut !== true }
+    }
+    Component {
+        id: notebookFile
+        NotebookPage {
+            session: viewer.session
+            name: viewer.file?.name ?? ""
+            parts: viewer.parts
+            knownIds: viewer.knownIds
+            folder: viewer.file?.folder ?? ""
+            from: Files.parentOf(viewer.file?.path ?? "")
+            readOnly: viewer.readOnly
+            onOpenThread: (id) => viewer.openThread(id)
+            onSaid: (text) => viewer.said(text)
+        }
+    }
+    Component {
+        id: archiveFile
+        ArchivePage { name: viewer.file?.name ?? ""; parts: viewer.parts }
     }
     Component {
         id: textFile

@@ -2,7 +2,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
-  OFFICE_ENDINGS,
+  ARCHIVE_ENDINGS,
+  PAGES_ENDINGS,
   SHEET_ENDINGS,
 } from "../../../packages/contracts/src/ports/A1/workspace-files";
 
@@ -11,13 +12,17 @@ const core = read("../core/src/files.rs");
 const listed = (name: string): string[] => {
   const from = core.indexOf(`const ${name}`);
   const list = core.slice(core.indexOf("= &[", from), core.indexOf("];", from));
-  return [...list.matchAll(/"(\w+)"/g)].map((each) => each[1] ?? "");
+  return [...list.matchAll(/"([\w.]+)"/g)].map((each) => each[1] ?? "");
 };
 
 test("the same files open as pages, and the same of them as sheets", () => {
   const sheets = listed("SHEET_ENDINGS");
   expect(sheets.sort()).toEqual([...SHEET_ENDINGS].sort());
-  expect([...sheets, ...listed("PAGE_ENDINGS")].sort()).toEqual([...OFFICE_ENDINGS].sort());
+  expect([...sheets, ...listed("PAGE_ENDINGS")].sort()).toEqual([...PAGES_ENDINGS].sort());
+});
+
+test("the same archives are listed", () => {
+  expect(listed("ARCHIVE_ENDINGS")).toEqual([...ARCHIVE_ENDINGS]);
 });
 
 test("a file without pages says why in the web's words", () => {

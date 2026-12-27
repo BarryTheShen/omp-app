@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use omp_core::files::{colouring, choose, decode_text, keep, language_of, let_go, office, pages, pages_here, read_length, read_start, Chunk, Choice, Viewer};
+use omp_core::files::{self, colouring, choose, decode_text, keep, language_of, let_go, office, pages, pages_here, read_length, read_start, Chunk, Choice, Viewer};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -309,4 +309,32 @@ async fn an_office_files_pages_are_read_once_and_said_in_words_when_there_are_no
     // A name that is a way out of the folder is none.
     assert!(pages("/work", "away.xlsx", Some(&dir), call).await.is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn tables_notebooks_and_archives_have_viewers_of_their_own() {
+    let of = |path: &str, media: &str, size: u64| {
+        let choice = files::choose_for(path, media, size);
+        (choice.viewer, choice.editable, choice.partial)
+    };
+    assert_eq!(of("a/b.CSV", "text/csv", 10), (Viewer::Table, true, false));
+    assert_eq!(of("b.tsv", "text/tab-separated-values", files::TEXT_READ_BYTES + 1), (Viewer::Table, false, true));
+    assert_eq!(of("n.ipynb", "application/x-ipynb+json", files::TEXT_READ_BYTES + 1), (Viewer::Notebook, false, false));
+    assert_eq!(of("n.ipynb", "application/x-ipynb+json", files::TEXT_VIEW_BYTES + 1).0, Viewer::Other);
+    assert_eq!(of("csv", "text/plain", 10).0, Viewer::Text);
+    let archives = ["a.zip", "A.ZIP", "a.tar", "a.tar.gz", "a.tgz"].map(files::is_archive);
+    assert_eq!((archives, files::is_archive("a.gz"), files::is_archive("azip")), ([true; 5], false, false));
+}
+
+#[test]
+fn a_table_is_read_in_the_encoding_it_was_written_in() {
+    let read = |bytes: &[u8], whole| files::decode_table(bytes, whole).map(|(text, foreign)| (text, foreign.unwrap_or("")));
+    let some = |text: &str, foreign| Some((text.to_owned(), foreign));
+    assert_eq!(read("é,b".as_bytes(), true), some("é,b", ""));
+    assert_eq!(read(b"\xff\xfea\0,\0\x17\x53", true), some("a,\u{5317}", "UTF-16"));
+    assert_eq!(read(b"\xfe\xff\0a\x53\x17", true), some("a\u{5317}", "UTF-16"));
+    assert_eq!(read(b"\xb1\xb1,\xbe\xa9", true), some("\u{5317},\u{4eac}", "GB18030"));
+    // A letter cut at the end of a first part is left off; in a whole file it is no letter.
+    assert_eq!(read(b"\xb1\xb1,\xbe", false), some("\u{5317},", "GB18030"));
+    assert_eq!(read(b"\xb1\xb1,\xbe", true), None);
 }
