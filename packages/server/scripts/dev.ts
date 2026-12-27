@@ -631,7 +631,8 @@ export async function createCompositionServer(
     },
     createProcess: (chat) => {
       const { threadId, folder, goesOn } = chat;
-      const agent = fence.starting(folder, goesOn === "newest" ? undefined : goesOn);
+      const file = goesOn === "newest" ? undefined : goesOn;
+      const agent = fence.starting(folder, file, chat.harness);
       if (agent === undefined) agentStore.stays.clear(folder);
       const start = { threadId, folder, program: () => harnesses.start(chat) };
       if (!detachedHosts) return logOmpProcess(spawnOmpProcess(start), logger);

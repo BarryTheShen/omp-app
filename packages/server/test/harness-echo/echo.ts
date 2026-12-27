@@ -27,6 +27,8 @@ export const ECHO_METHODS: readonly ChatHostMethod[] = [
 const MODELS: readonly [ChatModel, ...ChatModel[]] = [
   { provider: "echo", id: "plain", name: "Echo" },
   { provider: "echo", id: "loud", name: "Loud echo" },
+  // Of a provider omp's chats use too, as a harness signed in to it with an account of its own has.
+  { provider: "anthropic", id: "echo", name: "Echo of Anthropic" },
 ];
 const PLAIN = MODELS[0];
 const nameOf = ({ provider, id }: ChatModel): string => `${provider}/${id}`;
