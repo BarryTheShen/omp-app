@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FolderPath, ThreadId } from "@omp-app/contracts";
 import { ChatHostClient } from "../chat-program/client";
+import { ompProgram } from "../harness/omp";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { chatHostCommand } from "../omp-host/chat-command";
 import { type OmpProcess, spawnOmpProcess } from "./omp-process";
@@ -59,13 +60,16 @@ realTest(
     const process = spawnOmpProcess({
       threadId: ThreadId.parse("thread-a0-5-real"),
       folder,
-      homeDir: home,
-      chatCommand: chatHostCommand(),
-      env: {
-        HOME: home,
-        PI_CODING_AGENT_DIR: agentDir,
-        ANTHROPIC_API_KEY: fakeKey,
-      },
+      program: ompProgram({
+        chatCommand: chatHostCommand(),
+        folder,
+        homeDir: home,
+        env: {
+          HOME: home,
+          PI_CODING_AGENT_DIR: agentDir,
+          ANTHROPIC_API_KEY: fakeKey,
+        },
+      }),
     });
     liveProcesses.push(process);
     const client = new ChatHostClient(process);
@@ -93,13 +97,16 @@ realTest(
     const process = spawnOmpProcess({
       threadId: ThreadId.parse("thread-1143-home"),
       folder,
-      homeDir: home,
-      chatCommand: chatHostCommand(),
-      env: {
-        HOME: home,
-        PI_CODING_AGENT_DIR: agentDir,
-        ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
-      },
+      program: ompProgram({
+        chatCommand: chatHostCommand(),
+        folder,
+        homeDir: home,
+        env: {
+          HOME: home,
+          PI_CODING_AGENT_DIR: agentDir,
+          ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
+        },
+      }),
     });
     liveProcesses.push(process);
     const client = new ChatHostClient(process);

@@ -1,0 +1,82 @@
+import { sep } from "node:path";
+import type { FolderPath, ModelChoice, SessionFilePath, ThreadId } from "@omp-app/contracts";
+
+/** A chat about to start. */
+export interface ChatStart {
+  /** The chat's id; one the server made up (`provisional-…`) while the chat is new. */
+  readonly threadId: ThreadId;
+  readonly folder: FolderPath;
+  /** What it goes on with: its file, or the folder's newest chat, which its program finds itself. Left out: a new chat. */
+  readonly goesOn?: SessionFilePath | "newest" | undefined;
+  /** The model a person picked for it. */
+  readonly model?: ModelChoice | undefined;
+  /** Whose program runs it (`Harness.id`). Left out, here and wherever a harness is named: omp's. */
+  readonly harness?: string | undefined;
+}
+
+/** What starts the program of one chat. */
+export interface ChatProgram {
+  /** The program, and what makes it a chat's. */
+  readonly command: readonly string[];
+  /** What it is told of this chat, after that. */
+  readonly args: readonly string[];
+  /** Its environment beside the server's own; `undefined`: without that one of the server's. */
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** The chat's file it loads, by whose size it is given memory; null for a new chat. */
+  readonly file: string | null;
+}
+
+/**
+ * What a harness is to the server: the program whose agent runs a chat, and what of it only its own code can say. What a
+ * chat's program and the server say to each other is the app's protocol, the same for every harness.
+ */
+export interface Harness {
+  readonly id: string;
+  /** As shown where the program itself is meant. */
+  readonly name: string;
+  /** Where its chats' files lie, laid out inside as omp's folder is. */
+  readonly root: string;
+  /** What this server's own program for it is and answers: whether a running one is older (`restartsWhenSettled`). */
+  readonly program: {
+    readonly version: string;
+    readonly methods: readonly string[];
+    readonly features: readonly string[];
+  };
+  start(chat: ChatStart): Promise<ChatProgram>;
+  /** Why it cannot run chats here, in words for the person; null: it can. */
+  problem(): Promise<string | null>;
+  /**
+   * Whether the chat is open somewhere outside this app (omp: in its terminal app). By default a quick look by the chat's
+   * id, as the list and an open take; `thorough`: with the computer's processes too, before something is written.
+   * `ownPid`: this server's own program for the chat, which does not count.
+   */
+  heldElsewhere(
+    chat: { readonly id: ThreadId; readonly file: SessionFilePath },
+    how?: { readonly thorough?: boolean; readonly ownPid?: number | undefined },
+  ): Promise<"no" | "yes" | "unknown">;
+  /** When somebody last signed in to a provider here, in epoch ms; null while nobody is. */
+  signedInAt(provider: string): Promise<number | null>;
+  /** When what a new chat in the folder starts from was last changed (settings, models, sign-ins, what the folder brings). */
+  setUpAt(folder: FolderPath): Promise<number>;
+}
+
+/** The harnesses a server runs chats with: omp, and any others. */
+export class Harnesses {
+  readonly omp: Harness;
+  readonly others: readonly Harness[];
+
+  constructor(omp: Harness, others: readonly Harness[] = []) {
+    this.omp = omp;
+    this.others = others;
+  }
+
+  /** The harness a chat names; undefined for one this server does not have. */
+  named(id: string | undefined): Harness | undefined {
+    return id === undefined ? this.omp : this.others.find((harness) => harness.id === id);
+  }
+
+  /** Whose chat a file is, by where it lies, as a chat names it: undefined for omp's. */
+  idOf(file: string): string | undefined {
+    return this.others.find(({ root }) => file.startsWith(root + sep))?.id;
+  }
+}

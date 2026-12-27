@@ -12,11 +12,12 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { CHAT_HOST_CHAT_ARG } from "@omp-app/contracts/chat-host";
+import type { Harness } from "../../src/harness/harness";
+import { ompArguments, ompHarness, ompProgram } from "../../src/harness/omp";
 import { newestCopy } from "../../src/modules/A1/sessions/continuation";
 import { ChatSessionPortRuntime } from "../../src/ports/A0/chat-session";
 import type { A0PortContext } from "../../src/ports/A0/context";
 import {
-  findExternalOmp,
   leaseProgram,
   OmpProcessRegistry,
   type OmpProcessRegistryOptions,
@@ -25,6 +26,7 @@ import {
 } from "../../src/process";
 import type { PortHandlerContext } from "../../src/registry/ports";
 import { EventReplayHub } from "../../src/replay";
+import { ompStandIn } from "../../src/test-fixtures/harnesses";
 import { type ChatOptions, chatHostChats } from "./sdk-chat-host-harness";
 
 /** A port call from one browser connection. */
@@ -57,10 +59,8 @@ export function chatSessionPorts() {
     async start(
       command: readonly string[],
       options: Pick<ChatOptions, "agentFiles" | "nativeDiscovery" | "config"> & {
-        /** Another omp's lease on a chat, as the server reads it; "none" when unset. */
-        readonly externalOmp?: A0PortContext["externalOmp"];
-        /** omp's lease on a chat as the open reads it (`active` when another omp holds it); none when unset. */
-        readonly leaseProbe?: A0PortContext["leaseProbe"];
+        /** Whether another omp has a chat open, as the server finds it; none has any when unset. */
+        readonly heldElsewhere?: Harness["heldElsewhere"];
         /** Read omp's own leases as the app does (`scripts/dev.ts`), for a test that runs another omp on the chats. */
         readonly realLeases?: boolean;
         /** The registry's wait for a stop reaches its limit at once, so a delete is refused while its stop goes on. */
@@ -69,16 +69,29 @@ export function chatSessionPorts() {
         readonly newChatsReady?: boolean;
       } = {},
     ): Promise<PortSetup> {
-      const { home, folder, env } = await chats.prepare(options);
-      const leases = sessionLeaseProbe(leaseProgram({ program: command, env, cwd: folder }));
+      const { home, agentDir, folder, env } = await chats.prepare(options);
+      const chatCommand = [...command, CHAT_HOST_CHAT_ARG];
+      const { heldElsewhere } = ompHarness({
+        agentDir,
+        env,
+        chatCommand,
+        program: { version: "0.0.0", methods: [], features: [] },
+        problem: null,
+        lease: sessionLeaseProbe(leaseProgram({ program: command, env, cwd: folder })),
+        signedInAt: () => null,
+      });
       const registry = new OmpProcessRegistry({
-        createProcess: (processOptions) =>
+        createProcess: (chat) =>
           spawnOmpProcess({
-            ...processOptions,
-            homeDir: home,
-            chatCommand: [...command, CHAT_HOST_CHAT_ARG],
-            args: ["--model", "fake/fake-model", ...(processOptions.args ?? [])],
-            env,
+            threadId: chat.threadId,
+            folder: chat.folder,
+            program: ompProgram({
+              chatCommand,
+              folder: chat.folder,
+              homeDir: home,
+              args: ["--model", "fake/fake-model", ...ompArguments(chat)],
+              env,
+            }),
           }),
         ...(options.stopLimitAtOnce === true ? { timer: stopLimitAtOnce() } : {}),
       });
@@ -104,22 +117,13 @@ export function chatSessionPorts() {
         },
         newestCopy,
         latestThread: async () => undefined,
-        externalOmp:
-          options.externalOmp ??
-          (options.realLeases === true
-            ? (threadId, sessionFile, hostPid) =>
-                findExternalOmp({
-                  sessionId: threadId,
-                  sessionFile,
-                  lease: leases,
-                  ownPid: hostPid,
-                })
-            : async () => "none"),
-        ...(options.leaseProbe !== undefined
-          ? { leaseProbe: options.leaseProbe }
-          : options.realLeases === true
-            ? { leaseProbe: leases }
-            : {}),
+        harnesses: ompStandIn(
+          options.heldElsewhere !== undefined
+            ? { heldElsewhere: options.heldElsewhere }
+            : options.realLeases === true
+              ? { heldElsewhere }
+              : {},
+        ),
       };
       const runtime = new ChatSessionPortRuntime(context);
       runtimes.push(runtime);
