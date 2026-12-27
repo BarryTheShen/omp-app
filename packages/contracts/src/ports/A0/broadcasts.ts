@@ -34,6 +34,8 @@ export type BroadcastBy = z.infer<typeof BroadcastBy>;
 
 export const Broadcast = z.object({
   id: BroadcastId,
+  /** What it was sent under (`send`): who sent it knows it in the list by this, also before the answer came. */
+  call: z.string(),
   by: BroadcastBy,
   text: z.string(),
   /** The person's own words under an agent's, which the app looked up. */
