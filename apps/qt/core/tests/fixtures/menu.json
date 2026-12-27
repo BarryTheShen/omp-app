@@ -1,0 +1,1053 @@
+{
+ "menus": [
+  {
+   "name": "plain",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [],
+    "favorites": [],
+    "hidden": [],
+    "query": ""
+   },
+   "output": {
+    "sections": [
+     {
+      "key": "provider:anthropic",
+      "heading": "anthropic",
+      "models": [
+       {
+        "provider": "anthropic",
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5"
+       }
+      ]
+     },
+     {
+      "key": "provider:openai",
+      "heading": "openai",
+      "models": [
+       {
+        "provider": "openai",
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna"
+       },
+       {
+        "provider": "openai",
+        "id": "gpt-5.6-luna",
+        "name": "GPT-5.6 Luna"
+       }
+      ]
+     },
+     {
+      "key": "provider:openrouter",
+      "heading": "openrouter",
+      "models": [
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       }
+      ]
+     },
+     {
+      "key": "provider:local",
+      "heading": "local",
+      "models": [
+       {
+        "provider": "local",
+        "id": "basalt-flash-next",
+        "name": "Basalt Flash Next"
+       }
+      ]
+     }
+    ],
+    "hidden": []
+   }
+  },
+  {
+   "name": "recent only",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [
+     "openai/gpt-6-luna",
+     "anthropic/claude-opus-5-5",
+     "missing/gone",
+     "local/basalt-flash-next",
+     "openrouter/qwen/qwen3.8-flash",
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-5.6-luna"
+    ],
+    "favorites": [],
+    "hidden": [],
+    "query": ""
+   },
+   "output": {
+    "sections": [
+     {
+      "key": "recent",
+      "heading": "Recent",
+      "models": [
+       {
+        "provider": "openai",
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5"
+       },
+       {
+        "provider": "local",
+        "id": "basalt-flash-next",
+        "name": "Basalt Flash Next"
+       },
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5"
+       }
+      ]
+     },
+     {
+      "key": "provider:anthropic",
+      "heading": "anthropic",
+      "models": [
+       {
+        "provider": "anthropic",
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5"
+       }
+      ]
+     },
+     {
+      "key": "provider:openai",
+      "heading": "openai",
+      "models": [
+       {
+        "provider": "openai",
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna"
+       },
+       {
+        "provider": "openai",
+        "id": "gpt-5.6-luna",
+        "name": "GPT-5.6 Luna"
+       }
+      ]
+     },
+     {
+      "key": "provider:openrouter",
+      "heading": "openrouter",
+      "models": [
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       }
+      ]
+     },
+     {
+      "key": "provider:local",
+      "heading": "local",
+      "models": [
+       {
+        "provider": "local",
+        "id": "basalt-flash-next",
+        "name": "Basalt Flash Next"
+       }
+      ]
+     }
+    ],
+    "hidden": []
+   }
+  },
+  {
+   "name": "starred and hidden",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [
+     "openai/gpt-6-luna",
+     "anthropic/claude-opus-5-5",
+     "missing/gone",
+     "local/basalt-flash-next",
+     "openrouter/qwen/qwen3.8-flash",
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-5.6-luna"
+    ],
+    "favorites": [
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-6-luna",
+     "nobody/none"
+    ],
+    "hidden": [
+     "local/basalt-flash-next",
+     "openai/gpt-5.6-luna"
+    ],
+    "query": ""
+   },
+   "output": {
+    "sections": [
+     {
+      "key": "favorites",
+      "heading": "Favorites",
+      "models": [
+       {
+        "provider": "anthropic",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5"
+       },
+       {
+        "provider": "openai",
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna"
+       }
+      ]
+     },
+     {
+      "key": "recent",
+      "heading": "Recent",
+      "models": [
+       {
+        "provider": "anthropic",
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5"
+       },
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       }
+      ]
+     },
+     {
+      "key": "provider:anthropic",
+      "heading": "anthropic",
+      "models": [
+       {
+        "provider": "anthropic",
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5"
+       }
+      ]
+     },
+     {
+      "key": "provider:openai",
+      "heading": "openai",
+      "models": [
+       {
+        "provider": "openai",
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna"
+       }
+      ]
+     },
+     {
+      "key": "provider:openrouter",
+      "heading": "openrouter",
+      "models": [
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       }
+      ]
+     }
+    ],
+    "hidden": [
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a starred model that is also hidden",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [
+     "openai/gpt-6-luna",
+     "anthropic/claude-opus-5-5",
+     "missing/gone",
+     "local/basalt-flash-next",
+     "openrouter/qwen/qwen3.8-flash",
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-5.6-luna"
+    ],
+    "favorites": [
+     "openai/gpt-6-luna"
+    ],
+    "hidden": [
+     "openai/gpt-6-luna"
+    ],
+    "query": ""
+   },
+   "output": {
+    "sections": [
+     {
+      "key": "recent",
+      "heading": "Recent",
+      "models": [
+       {
+        "provider": "anthropic",
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5"
+       },
+       {
+        "provider": "local",
+        "id": "basalt-flash-next",
+        "name": "Basalt Flash Next"
+       },
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5"
+       },
+       {
+        "provider": "openai",
+        "id": "gpt-5.6-luna",
+        "name": "GPT-5.6 Luna"
+       }
+      ]
+     },
+     {
+      "key": "provider:anthropic",
+      "heading": "anthropic",
+      "models": [
+       {
+        "provider": "anthropic",
+        "id": "claude-opus-5-5",
+        "name": "Claude Opus 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5"
+       },
+       {
+        "provider": "anthropic",
+        "id": "claude-haiku-5-5",
+        "name": "Claude Haiku 5.5"
+       }
+      ]
+     },
+     {
+      "key": "provider:openai",
+      "heading": "openai",
+      "models": [
+       {
+        "provider": "openai",
+        "id": "gpt-5.6-luna",
+        "name": "GPT-5.6 Luna"
+       }
+      ]
+     },
+     {
+      "key": "provider:openrouter",
+      "heading": "openrouter",
+      "models": [
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       }
+      ]
+     },
+     {
+      "key": "provider:local",
+      "heading": "local",
+      "models": [
+       {
+        "provider": "local",
+        "id": "basalt-flash-next",
+        "name": "Basalt Flash Next"
+       }
+      ]
+     }
+    ],
+    "hidden": [
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search by name",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [
+     "openai/gpt-6-luna",
+     "anthropic/claude-opus-5-5",
+     "missing/gone",
+     "local/basalt-flash-next",
+     "openrouter/qwen/qwen3.8-flash",
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-5.6-luna"
+    ],
+    "favorites": [
+     "openai/gpt-6-luna"
+    ],
+    "hidden": [],
+    "query": "luna"
+   },
+   "output": {
+    "sections": [
+     {
+      "key": "provider:openai",
+      "heading": "openai",
+      "models": [
+       {
+        "provider": "openai",
+        "id": "gpt-6-luna",
+        "name": "GPT-6 Luna"
+       },
+       {
+        "provider": "openai",
+        "id": "gpt-5.6-luna",
+        "name": "GPT-5.6 Luna"
+       }
+      ]
+     }
+    ],
+    "hidden": []
+   }
+  },
+  {
+   "name": "search by every word",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [
+     "openai/gpt-6-luna",
+     "anthropic/claude-opus-5-5",
+     "missing/gone",
+     "local/basalt-flash-next",
+     "openrouter/qwen/qwen3.8-flash",
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-5.6-luna"
+    ],
+    "favorites": [],
+    "hidden": [
+     "openai/gpt-5.6-luna"
+    ],
+    "query": "  LUNA  5.6 "
+   },
+   "output": {
+    "sections": [],
+    "hidden": [
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     }
+    ]
+   }
+  },
+  {
+   "name": "search by provider/id",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [
+     "openai/gpt-6-luna",
+     "anthropic/claude-opus-5-5",
+     "missing/gone",
+     "local/basalt-flash-next",
+     "openrouter/qwen/qwen3.8-flash",
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-5.6-luna"
+    ],
+    "favorites": [],
+    "hidden": [],
+    "query": "qwen/qwen3"
+   },
+   "output": {
+    "sections": [
+     {
+      "key": "provider:openrouter",
+      "heading": "openrouter",
+      "models": [
+       {
+        "provider": "openrouter",
+        "id": "qwen/qwen3.8-flash",
+        "name": "Qwen3.8 Flash"
+       }
+      ]
+     }
+    ],
+    "hidden": []
+   }
+  },
+  {
+   "name": "search that finds nothing",
+   "input": {
+    "models": [
+     {
+      "provider": "anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5"
+     },
+     {
+      "provider": "anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna"
+     },
+     {
+      "provider": "openai",
+      "id": "gpt-5.6-luna",
+      "name": "GPT-5.6 Luna"
+     },
+     {
+      "provider": "openrouter",
+      "id": "qwen/qwen3.8-flash",
+      "name": "Qwen3.8 Flash"
+     },
+     {
+      "provider": "local",
+      "id": "basalt-flash-next",
+      "name": "Basalt Flash Next"
+     }
+    ],
+    "recent": [
+     "openai/gpt-6-luna",
+     "anthropic/claude-opus-5-5",
+     "missing/gone",
+     "local/basalt-flash-next",
+     "openrouter/qwen/qwen3.8-flash",
+     "anthropic/claude-haiku-5-5",
+     "openai/gpt-5.6-luna"
+    ],
+    "favorites": [],
+    "hidden": [],
+    "query": "nothing here"
+   },
+   "output": {
+    "sections": [],
+    "hidden": []
+   }
+  }
+ ],
+ "changes": [
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "d/4",
+   "change": {
+    "favorite": true
+   },
+   "output": {
+    "favorites": [
+     "a/1",
+     "b/2",
+     "d/4"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "a/1",
+   "change": {
+    "favorite": true
+   },
+   "output": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "a/1",
+   "change": {
+    "favorite": false
+   },
+   "output": {
+    "favorites": [
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "c/3",
+   "change": {
+    "favorite": true
+   },
+   "output": {
+    "favorites": [
+     "a/1",
+     "b/2",
+     "c/3"
+    ],
+    "hidden": []
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "b/2",
+   "change": {
+    "hidden": true
+   },
+   "output": {
+    "favorites": [
+     "a/1"
+    ],
+    "hidden": [
+     "c/3",
+     "b/2"
+    ]
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "c/3",
+   "change": {
+    "hidden": false
+   },
+   "output": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": []
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "e/5",
+   "change": {
+    "hidden": true
+   },
+   "output": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3",
+     "e/5"
+    ]
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "a/1",
+   "change": {},
+   "output": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   }
+  },
+  {
+   "start": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": [
+     "c/3"
+    ]
+   },
+   "model": "c/3",
+   "change": {
+    "favorite": false,
+    "hidden": false
+   },
+   "output": {
+    "favorites": [
+     "a/1",
+     "b/2"
+    ],
+    "hidden": []
+   }
+  }
+ ]
+}
