@@ -21,6 +21,8 @@ on:
       - apps/native/**
       - packages/client/**
       - packages/contracts/**
+      - packages/markdown/**
+      - packages/visuals/**
       - apps/ui/src/chat/store.ts
       - apps/ui/src/chat/rows.ts
       - apps/ui/src/chat/endRoom.ts
