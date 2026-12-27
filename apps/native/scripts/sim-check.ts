@@ -13,6 +13,7 @@ import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import {
+  DEVICE_COOKIE,
   type PairingAsked,
   type PairingClaimed,
   type PairingCodeEntered,
@@ -1557,10 +1558,10 @@ await step(
     const words = "The letter may go out on Friday, not before.";
     const from = await threadThatAsks("The landlord", []);
     const hungSaid = flow("wb-said", { THREAD: "The landlord", WORDS: words });
-    const { entries } = (await port("WorkThreadsPort").read?.({ id: from })) as {
+    const read = (await port("WorkThreadsPort").read?.({ id: from })) as {
       entries: { id: string; type: string; text?: string }[];
     };
-    const entry = entries.find((each) => each.type === "message" && each.text === words)?.id;
+    const entry = read.entries.find((each) => each.type === "message" && each.text === words)?.id;
     if (entry === undefined) throw new Error(`${hungSaid}the words are not in the thread`);
     // Under them more than a screen: the thread would open at its end.
     await inThread(from, "thread_update", { text: longWords("It is written.") });
@@ -1716,9 +1717,9 @@ await step(
     const { status } = await pairing<PairingCodeEntered>("/pair/code", by);
     if (status !== "paired") throw new Error(`the tablet's code came to ${status}`);
     const hung = flow("f14-app");
-    const { lines } = (await port("YourYesPort").read?.({})) as { lines: string[] };
-    if (!lines.some((line) => line.includes("My piano")))
-      throw new Error(`${hung}the list holds ${JSON.stringify(lines)}`);
+    const list = (await port("YourYesPort").read?.({})) as { lines: string[] };
+    if (!list.lines.some((line) => line.includes("My piano")))
+      throw new Error(`${hung}the list holds ${JSON.stringify(list.lines)}`);
     return hung;
   },
 );
@@ -1816,10 +1817,33 @@ async function agentsNow(): Promise<{ name: string; jobs: { state: string }[] }[
   return read.agents;
 }
 
+const checks = { device: null as ReturnType<typeof createAppClient> | null };
+/**
+ * A port of the server over a device of the check's own, which the phone let in: what only the user may do, such as
+ * making an agent, is refused over the server's own page (`port`) once a device is paired.
+ */
+async function devicePort(name: string): Promise<Port> {
+  if (checks.device === null) {
+    const { requestId, code } = await pairing<PairingAsked>("/pair/ask", {
+      name: "Check",
+      kind: "browser",
+    });
+    flow("ask-one", { DIGITS: `${code.slice(0, 3)} ${code.slice(3)}` });
+    const came = await pairing<PairingClaimed>("/pair/claim", { requestId, keep: "host" });
+    if (came.status !== "paired") throw new Error(`the check's own device came to ${came.status}`);
+    const headers = { origin: ready.url, cookie: `${DEVICE_COOKIE}=${came.key}` };
+    checks.device = createAppClient({
+      url: `${ready.url.replace(/^http/, "ws")}/ws`,
+      webSocketFactory: (url: string) => new WebSocket(url, { headers } as never),
+    });
+  }
+  return checks.device.port(contracts[name]);
+}
+
 /** An agent that is there before the app looks. */
 async function agentMade(id: string, name: string): Promise<void> {
   const now = Date.now();
-  await port("AgentsPort").save?.({
+  await (await devicePort("AgentsPort")).save?.({
     revision: null,
     agent: {
       id,
@@ -2460,6 +2484,7 @@ await step(
 );
 line?.close();
 
+checks.device?.dispose();
 serverClient.dispose();
 if (only !== "" && results.length < 2)
   results.push({
