@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { toolsOf } from "./chat-tools";
-import { messageBox, transcript } from "./middle";
+import { chatRow, messageBox, transcript } from "./middle";
 import { expect, realTest, waitForFiniteAnimations } from "./real-omp";
 
 /**
@@ -60,6 +60,9 @@ realTest(
       const questions = Array.from({ length: 4 * at + 1 }, (_, n) => question(n));
       await call("thread_ask", { id, questions }, /Asked in thread/);
     }
+    await messageBox(first).fill(`/rename ${LONG}`);
+    await messageBox(first).press("Enter");
+    await expect(chatRow(first, LONG)).toBeVisible({ timeout: 60_000 });
     await messageBox(first).fill("spawn_held_subagent please");
     await messageBox(first).press("Enter");
     await expect(transcript(first).getByText("LongProbe").first()).toBeVisible({ timeout: 60_000 });
@@ -77,14 +80,9 @@ realTest(
       };
       const chats = page.getByRole("button", { name: "Chats", exact: true });
       if (phone) await chats.click();
-      await expect(page.getByRole("navigation", { name: "Chats" })).toBeVisible();
+      await expect(chatRow(page, LONG)).toBeVisible({ timeout: 30_000 });
       await look("the chat list");
-      await page
-        .getByRole("navigation", { name: "Chats" })
-        .getByRole("listitem")
-        .filter({ hasText: "call_tool" })
-        .first()
-        .click();
+      await chatRow(page, LONG).click();
       await expect(page.getByRole("button", { name: /questions for you/ }).first()).toBeVisible({
         timeout: 60_000,
       });
