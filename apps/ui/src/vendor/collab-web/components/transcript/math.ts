@@ -1,10 +1,10 @@
-import type { MarkedExtension, TokenizerThis, Tokens } from "@oh-my-pi/pi-utils/marked";
+import type { MarkedExtension, TokenizerThis, Tokens } from "@omp-app/markdown/marked";
 import {
 	type MathSpan,
 	mathBlockInContext,
 	mathSpanInContext,
 	mathStartIndex,
-} from "@oh-my-pi/pi-utils/math-delimiters";
+} from "@omp-app/markdown/math-delimiters";
 import { renderToString } from "katex";
 import { escapeHtml } from "../../lib/format";
 import { asksTooMuch } from "./formula";
@@ -30,7 +30,7 @@ function lineAt(source: string, start: number): string {
 
 /**
  * Whether the lexer may start a block at `line`, with `next` under it: the core's `isBlockStart`, which
- * `@oh-my-pi/pi-utils/marked` does not export, read wider where it is unsure and never narrower, so a paragraph
+ * `@omp-app/markdown/marked` does not export, read wider where it is unsure and never narrower, so a paragraph
  * ended here never runs past one the core would have ended.
  */
 function mayStartBlock(line: string, next: string): boolean {
@@ -103,7 +103,7 @@ function renderMath(token: Tokens.Generic): string | false {
 /**
  * Renders LaTeX in transcript Markdown: `$…$` and `\(…\)` inline, `$$…$$` and
  * `\[…\]` in display mode, plus own-line `$$`/`\[` blocks. Delimiters and the
- * scan hint come from `@oh-my-pi/pi-utils/math-delimiters`, so this renderer and
+ * scan hint come from `@omp-app/markdown/math-delimiters`, omp's own, so this renderer and
  * the TUI agree on what counts as math; only presentation policy lives here.
  *
  * One limit follows from that shared behavior, matching the TUI: a rejected
