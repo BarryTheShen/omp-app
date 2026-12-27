@@ -127,8 +127,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  top: { flexDirection: "row", alignItems: "center", gap: 12 },
-  labelLine: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
+  // A control that would leave the label less than half the row (at a large type) goes under it.
+  top: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6 },
+  labelLine: { flex: 1, minWidth: "45%", flexDirection: "row", alignItems: "center", gap: 6 },
   label: { color: colors.text, fontSize: 16, flexShrink: 1 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   description: { color: colors.muted, fontSize: 13, lineHeight: 18 },

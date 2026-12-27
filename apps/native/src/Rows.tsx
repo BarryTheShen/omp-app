@@ -942,6 +942,9 @@ function webColor(name: string, fallback: string): string {
  * while one runs), how many calls, what the last lead-in or call was for, how many failed, and a chevron; open, the
  * calls inside it.
  */
+/** The head of a run of calls is one line: its type grows this much with the reader's, and no more. */
+const HEAD_TYPE_MOST = 1.6;
+
 function Group({
   id,
   items,
@@ -1002,8 +1005,10 @@ function Group({
             ]}
           />
         )}
-        <Text style={styles.cardName}>{calls.length} tool calls</Text>
-        <Text style={styles.cardSum} numberOfLines={1}>
+        <Text style={styles.cardName} maxFontSizeMultiplier={HEAD_TYPE_MOST}>
+          {calls.length} tool calls
+        </Text>
+        <Text style={styles.cardSum} numberOfLines={1} maxFontSizeMultiplier={HEAD_TYPE_MOST}>
           {title}
           {failed > 0 ? <Text style={styles.failed}>{` · ${failed} failed`}</Text> : null}
         </Text>

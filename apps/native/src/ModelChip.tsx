@@ -6,8 +6,24 @@
  */
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  type ComponentRef,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel } from "../../ui/src/chat/store";
@@ -20,6 +36,7 @@ import { useKeyboardNow } from "./KeyboardNow";
 import { boxHome } from "./keyboard";
 import { gutterOf } from "./layout";
 import { modelCache } from "./modelCache";
+import { lineIn, modelLines, TYPE_MOST } from "./modelLine";
 import { usePanePlace } from "./panePlace";
 import { rolesInUse } from "./rolesInUse";
 import { colors } from "./theme";
@@ -77,14 +94,12 @@ export function ModelChip({
     of: chat.threadId,
     inBox: true,
   });
-  const live = [
+  const live = modelLines(
     inUse[0]?.role,
     model?.name ?? "…",
     thinking === null || thinking === "off" ? undefined : thinking,
-  ]
-    .filter((part) => part !== undefined)
-    .join(" · ");
-  // Until the chat's model and thinking level are in, the line the chat last showed whole: it came in two or three
+  );
+  // Until the chat's model and thinking level are in, the lines the chat last had whole: it came in two or three
   // steps ("…", the model, the role and level), and the box changed under the owner's eyes each time (282 chip jumps,
   // 45 to 210 px wide, Dec 21).
   const whole = model !== null && thinking !== null;
@@ -93,31 +108,49 @@ export function ModelChip({
   useEffect(() => {
     if (whole && live !== kept) modelCache(serverOrigin()).keepChip(thread, live);
   }, [whole, live, kept, thread]);
-  const words = whole ? live : (kept ?? live);
+  const lines = whole ? live : (kept ?? live);
+  const [words = ""] = lines.split("\n");
+  // Measured before anything is drawn, so that a line that has to be shorter is so from the start.
+  const place = useRef<ComponentRef<typeof View>>(null);
+  const [room, setRoom] = useState(Number.POSITIVE_INFINITY);
+  useLayoutEffect(() => {
+    const width = place.current?.getBoundingClientRect().width ?? 0;
+    if (width > 0) setRoom(width);
+  }, []);
+  const { fontScale } = useWindowDimensions();
+  const fits = lineIn(lines, room, fontScale);
   shown.current = [
     whole ? "line-live" : kept !== null ? "line-kept" : "line-partial",
-    `parts-${words.split(" · ").length}`,
+    `parts-${fits.line.split(" · ").length}`,
     roles.length > 0 ? "roles-in" : "roles-none",
   ];
   return (
     <>
-      <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.chipWatch}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Model: ${words}. Change the role, model or thinking`}
-          onPress={() => {
-            void Haptics.selectionAsync();
-            show();
-          }}
-          hitSlop={6}
-          style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-        >
-          <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={1.6}>
-            {words}
-          </Text>
-          <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
-        </Pressable>
-      </Animated.View>
+      <View
+        ref={place}
+        style={styles.place}
+        onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}
+      >
+        <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.chipWatch}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Model: ${words}. Change the role, model or thinking`}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              show();
+            }}
+            hitSlop={6}
+            style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+          >
+            <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={TYPE_MOST}>
+              {fits.line}
+            </Text>
+            {fits.sign ? (
+              <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
+            ) : null}
+          </Pressable>
+        </Animated.View>
+      </View>
       <ModelMenu
         chat={chat}
         model={model}
@@ -310,6 +343,8 @@ function ModelMenu({
 }
 
 const styles = StyleSheet.create({
+  // All the room the row has left for the chip, which stands at its start.
+  place: { flex: 1, flexDirection: "row" },
   chip: {
     flexDirection: "row",
     alignItems: "center",
