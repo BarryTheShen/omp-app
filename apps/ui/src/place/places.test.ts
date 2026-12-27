@@ -74,7 +74,30 @@ function wayBack(places: Places, phone = false): string[] {
   return way;
 }
 
+const helper = (id: string, of: Extract<Place, { kind: "chat" }>): Place => ({
+  kind: "helper",
+  id,
+  file: null,
+  chat: of,
+});
+
 describe("places", () => {
+  test("a chat's helper lies over its chat, which is the side panel's, and goes with it when it is deleted", () => {
+    const all = through([chat("a"), chat("b"), helper("Reader", chat("b", "/b.jsonl"))]);
+    expect(chatUnder(all)).toEqual(chat("b", "/b.jsonl"));
+    // The same name in another chat is another helper.
+    expect(wayBack(go(all, { place: helper("Reader", chat("a")) }))[0]).toBe("helper");
+    const after = forget(all, { kind: "chat", id: "b" as ThreadId });
+    expect(now(after).place).toEqual(NEW_CHAT);
+    expect(wayBack(after)).toEqual(["chat a", "new"]);
+  });
+
+  test("a helper's place is there again after a reload", () => {
+    const place = helper("Reader.Scan", chat("a", "/a.jsonl"));
+    const all = through([chat("a"), place]);
+    expect(now(readPlaces(JSON.stringify(all)) as Places).place).toEqual(place);
+  });
+
   test("back and forward go through the places, and a new way ends the forward one", () => {
     const all = through([chat("a"), chat("b"), DASHBOARD, agent("nightly")]);
     expect(wayBack(all)).toEqual(["dashboard", "chat b", "chat a", "new"]);

@@ -104,7 +104,7 @@ import { chatCache } from "./place/chatCache";
 import { takeLinkChat } from "./place/linkChat";
 import { Middle, type MiddleHandle, PlaceName, takeLeftOver } from "./place/Middle";
 import { PlaceStore } from "./place/placeStore";
-import { chatUnder, isFresh, NEW_CHAT, now, type Place } from "./place/places";
+import { type ChatPlace, chatUnder, isFresh, NEW_CHAT, now } from "./place/places";
 import { useStepCloses } from "./place/useStepCloses";
 import { useNotificationOpens } from "./push/push";
 import { loadKeepsChat, openAgain } from "./reloadKeepsChat";
@@ -116,6 +116,7 @@ import { UpdatePopup } from "./settings/UpdatePopup";
 import { interviewPrompt } from "./setup/proposal";
 import { SetupHost } from "./setup/SetupHost";
 import { ColumnEdge, LIST_COLUMN } from "./sidebar/ColumnEdge";
+import type { HelperOfChat } from "./sidebar/HelperRows";
 import { type InTheMiddle, Sidebar } from "./sidebar/Sidebar";
 import { useChatListSize, useNarrowForPanel } from "./sidebar/size";
 import { TitleMenu } from "./sidebar/TitleMenu";
@@ -385,7 +386,7 @@ interface ChatLists {
 function chatPlace(
   { threadId: id, sessionFile, folder }: Omit<Extract<ChatTarget, { kind: "existing" }>, "kind">,
   { sessions, running, folder: listed }: ChatLists,
-): Place {
+): ChatPlace {
   const saved = sessions.find((session) => session.id === id);
   const runs = running.find((chat) => chat.threadId === id);
   return {
@@ -630,6 +631,13 @@ function Shell({
     },
     [places],
   );
+  const showHelper = useCallback(
+    (target: ChatTarget, { id, file }: HelperOfChat) => {
+      if (target.kind === "new") return;
+      places.go({ place: { kind: "helper", id, file, chat: chatPlace(target, lists.current) } });
+    },
+    [places],
+  );
   // A Workbench thread shown in its chat: from a link to it or a thread id in a text.
   const threads = useShowThread(client, openById, showAgent);
   /**
@@ -780,6 +788,7 @@ function Shell({
     chat: here.place.kind === "chat" ? here.place.id : null,
     under: under?.kind === "chat" ? under.id : null,
     agent: here.place.kind === "agent" ? here.place.id : null,
+    helper: here.place.kind === "helper" ? { chat: here.place.chat.id, id: here.place.id } : null,
   };
   const waitsElsewhere = [...waiting.keys()].some((id) => id !== inTheMiddle.chat);
   const inView = here.file === undefined && !listInFront && !details ? inTheMiddle.chat : null;
@@ -874,6 +883,11 @@ function Shell({
                 onDelete={forget}
                 onSettings={showSettings}
                 onAgent={showAgent}
+                onHelper={showHelper}
+                onAllHelpers={(target) => {
+                  openChat(target);
+                  showPanel("agents");
+                }}
                 onToAll={() => setToAll(true)}
                 onDashboard={showDashboard}
                 dashboardWaiting={dashboardWaiting}
@@ -932,10 +946,11 @@ function Shell({
                         <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
                       )}
                     </Button>
-                    {here.place.kind === "dashboard" || here.place.kind === "agent" ? (
-                      // Of a window that was wide: a phone's own fill its screen.
+                    {here.place.kind !== "chat" && here.place.kind !== "new" ? (
+                      // A chat's helper; the dashboard or an agent's page of a window that was wide: a phone's own fill
+                      // its screen.
                       <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium text-t1">
-                        <PlaceName place={here.place} controller={null} />
+                        <PlaceName place={here.place} controller={shownChat} />
                       </h1>
                     ) : (
                       <TitleMenu

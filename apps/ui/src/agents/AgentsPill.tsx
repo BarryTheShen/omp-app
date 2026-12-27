@@ -2,7 +2,7 @@ import { Bot } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentsSaid } from "./agentsSaid";
 
-/** Above the message box while the chat has subagents: opens the Agent Hub. */
+/** Above the message box while the chat has subagents: opens the one that works, or the last one. */
 export function AgentsPill({
   running,
   total,

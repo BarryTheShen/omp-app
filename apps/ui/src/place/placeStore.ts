@@ -145,6 +145,16 @@ export class PlaceStore {
     else this.go({ place: here.place });
   }
 
+  /** From a helper to its chat, a step back where that is the one before. */
+  toChat(): void {
+    const { place } = now(this.#places);
+    if (place.kind !== "helper") return;
+    const before = this.#places.steps[this.#places.at - 1];
+    if (before !== undefined && before.file === undefined && samePlace(before.place, place.chat))
+      this.step(-1);
+    else this.go({ place: place.chat });
+  }
+
   /** Leaves what is shown for what was shown before it, or for the new chat when nothing was. */
   leave(): void {
     if (this.canGo(-1)) this.step(-1);

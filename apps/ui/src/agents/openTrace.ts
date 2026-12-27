@@ -1,5 +1,5 @@
+import type { AppClient } from "@omp-app/client";
 import { useEffect, useRef } from "react";
-import type { ChatController } from "../chat/controller";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 
 /** How long after its first part shows a log is still watched: what draws late, and a first scroll. */
@@ -9,14 +9,14 @@ const MOST_REPORTS = 20;
 let sent = 0;
 
 /**
- * Measures opening a subagent's log in the Agent Hub for the server's debug log (an `agent-open` trace): the frames from
+ * Measures opening a subagent's log for the server's debug log (an `agent-open` trace): the frames from
  * the click until {@link AFTER_SHOWN_MS} after its first part shows, how long that part took to show, and how many
  * entries it holds. A test machine's headless WebKit stalled about 1.2 s on a big log's first open while loading nothing:
  * the desktop window on the machine it runs on says whether it does too, and on which part. `shownEntries` is null until
  * the first part shows.
  */
 export function useAgentOpenTrace(
-  controller: ChatController,
+  client: AppClient,
   shownEntries: number | null,
   running: boolean,
 ): void {
@@ -44,7 +44,7 @@ export function useAgentOpenTrace(
       watch.current = null;
       const stats = at.frames.stop();
       sent += 1;
-      controller.client.noteTrace({
+      client.noteTrace({
         marks: {
           ...frameMarks(stats),
           shown_ms: Math.round(shownMs),
@@ -55,5 +55,5 @@ export function useAgentOpenTrace(
       });
     }, AFTER_SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [controller, shown]);
+  }, [client, shown]);
 }

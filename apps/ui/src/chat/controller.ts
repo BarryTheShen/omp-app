@@ -18,7 +18,7 @@ import {
   RunningChatsPort,
   type SessionEntryOutputArgs,
   type SessionEntryWindow,
-  type SessionFilePath,
+  SessionFilePath,
   SessionFileStore,
   type TaskWhen,
   type ThreadId,
@@ -56,12 +56,10 @@ import {
   type SearchEngines,
   type SearchTest,
   type SignedOut,
-  type SubagentSnapshot,
   ThinkingLevelParams,
   type ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
-import { endedAgent } from "../agents/endedAgent";
-import { AgentHubState } from "../agents/hub-state";
+import { endedAgent, type KnownAgent } from "../agents/endedAgent";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../btw/btw";
 import { addTask } from "../dashboard/addTask";
 import { follow } from "../follow";
@@ -201,12 +199,14 @@ export interface ChatUsage {
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
 
 /**
- * What a chat that could not open asks of its pane: to open it afresh, after Try again (`person`) or once the link
+ * What a chat asks of its pane. One that could not open: to open it afresh, after Try again (`person`) or once the link
  * to the server was back (`link`); or a new chat in its place, with the text typed in the chat it replaces (`draft`).
  */
 export type PaneAsk =
   | { readonly kind: "reopen"; readonly by: "person" | "link" }
-  | { readonly kind: "new-chat"; readonly draft?: string };
+  | { readonly kind: "new-chat"; readonly draft?: string }
+  /** To show one of the chat's helpers in its place. */
+  | { readonly kind: "helper"; readonly id: string; readonly file: SessionFilePath | null };
 
 export type ChatTarget =
   | {
@@ -218,6 +218,9 @@ export type ChatTarget =
       readonly folder?: FolderPath;
     }
   | { readonly kind: "new"; readonly folder: FolderPath };
+
+/** How many of a chat's ended subagents are read with it; the rest once its list of them is opened. */
+const NEWEST_AGENTS = 20;
 
 /** How long a chat shown working may hear no event before the page asks omp whether its turn still runs. */
 const QUIET_MS = 20_000;
@@ -264,8 +267,6 @@ export class ChatController {
   readonly modelHubToggle = new ModelHubToggle();
   /** Whether this pane's "Add a secret" dialog is open: its message box's key button, ＋ row, or the palette. */
   readonly addSecretToggle = new AddSecretToggle();
-  /** This pane's Agent Hub: closed, or open on a subagent or on the list alone. */
-  readonly agentHub = new AgentHubState();
   /** Reads this chat's live events for what its runs settle with (the inbox's rows). */
   readonly #attention = new AttentionTracker();
   readonly #attentionListeners = new Set<(attention: Attention) => void>();
@@ -648,6 +649,13 @@ export class ChatController {
   /** New chat in place of a chat that could not open; `draft`: the text typed in this one, for the new chat's box. */
   startNewChat(draft?: string): void {
     this.#askPane({ kind: "new-chat", ...(draft === undefined || draft === "" ? {} : { draft }) });
+  }
+
+  /** Shows one of the chat's helpers in the chat's place; without an id the first of its list: one that works, else the last. */
+  openHelper(id = this.store.getSnapshot().agents[0]?.id): void {
+    if (id === undefined) return;
+    const file = this.store.getSnapshot().agents.find((agent) => agent.id === id)?.sessionFile;
+    this.#askPane({ kind: "helper", id, file: SessionFilePath.safeParse(file).data ?? null });
   }
 
   #askPane(ask: PaneAsk): void {
@@ -1227,6 +1235,28 @@ export class ChatController {
     if (!this.#disposed && switches === this.#planSwitches) this.store.setPlanMode(status);
   }
 
+  /** Every ended agent is wanted, not only the newest: the Subagents panel was opened, or an old one was. */
+  #allAgents = false;
+
+  /** Reads the ended agents that were left out, once, and again with each later read. */
+  readAllAgents(): void {
+    if (this.#allAgents || this.#threadId === null) return;
+    this.#allAgents = true;
+    if (this.store.getSnapshot().agentsUnread === 0) return;
+    this.#endedAgents().then(
+      ({ agents, unread }) => {
+        if (this.#disposed) return;
+        const known = this.store.getSnapshot().agents;
+        const ids = new Set(known.map(({ id }) => id));
+        this.store.setAgents([...agents.filter(({ id }) => !ids.has(id)), ...known], unread);
+      },
+      () => {
+        // Asked again when they are next wanted.
+        this.#allAgents = false;
+      },
+    );
+  }
+
   /** The read of the agents under way; `link` is the one the server tells of them on, null while it is still asked to. */
   #agentsRead: { link: number | null; done: Promise<void> } | null = null;
 
@@ -1260,20 +1290,38 @@ export class ChatController {
     ]);
     if (this.#disposed) return;
     const live = new Set(subagents.map((agent) => agent.id));
-    this.store.setAgents([...ended.filter((agent) => !live.has(agent.id)), ...subagents]);
+    const before = ended.agents.filter((agent) => !live.has(agent.id));
+    this.store.setAgents([...before, ...subagents], ended.unread);
   }
 
-  /** The subagents whose transcripts beside the chat's file record an end; none before omp has written the file. */
-  async #endedAgents(): Promise<SubagentSnapshot[]> {
+  /**
+   * The subagents whose transcripts beside the chat's file record an end; none before omp has written the file. The newest
+   * ones and how many more there are, until all are wanted: a chat may have hundreds (`readAllAgents`).
+   */
+  async #endedAgents(): Promise<{ agents: readonly KnownAgent[]; unread: number }> {
     const sessionFile = this.#sessionFile;
-    if (sessionFile === null) return [];
+    if (sessionFile === null) return { agents: [], unread: 0 };
+    const store = this.client.port(SessionFileStore);
+    const some = this.client.hasCapability("host.helpers");
     try {
-      const { transcripts } = await this.client
-        .port(SessionFileStore)
-        .listSubagents({ sessionFile });
-      return transcripts.flatMap(endedAgent);
+      // The names that are still known come with the newest only.
+      const [newest, all] = await Promise.all([
+        some ? store.listSubagents({ sessionFile, newest: NEWEST_AGENTS }) : null,
+        some && !this.#allAgents ? null : store.listSubagents({ sessionFile }),
+      ]);
+      const read = new Map(
+        [...(all?.transcripts ?? []), ...(newest?.transcripts ?? [])].map((each) => [
+          each.agentId,
+          each,
+        ]),
+      );
+      return {
+        agents: [...read.values()].flatMap(endedAgent),
+        unread: all !== null ? 0 : Math.max(0, (newest?.total ?? 0) - read.size),
+      };
     } catch (failure) {
-      if (failure instanceof AppFailure && failure.appError.code === "not_found") return [];
+      if (failure instanceof AppFailure && failure.appError.code === "not_found")
+        return { agents: [], unread: 0 };
       throw failure;
     }
   }
@@ -2051,6 +2099,25 @@ export class ChatController {
   /** Sends a message to a running subagent; resolves once omp has taken it. */
   async steerSubagent(subagentId: string, message: string): Promise<void> {
     await this.#request("steer_subagent", { subagentId, message });
+  }
+
+  /** Whether a message can go to a subagent that has finished: not on a server from before it. */
+  get wakesSubagents(): boolean {
+    return this.client.hasCapability("omp.cmd.wake_subagent");
+  }
+
+  /** Sends a message to a subagent that has finished, which goes on with it; resolves once omp has taken it. */
+  async wakeSubagent(subagentId: string, message: string): Promise<void> {
+    try {
+      await this.#request("wake_subagent", { subagentId, message });
+    } catch (failure) {
+      // The chat's omp may still be the one from before the server's update.
+      if (failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method")
+        throw new Error(
+          "this chat's omp is from before the app's last update and cannot do it yet. It is renewed once the chat rests.",
+        );
+      throw failure;
+    }
   }
 
   /**

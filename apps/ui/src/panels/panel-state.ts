@@ -71,7 +71,7 @@ if (typeof window !== "undefined")
   });
 
 /**
- * Opens something a panel shows in the chat's own pane, the Agent Hub (#18): on a phone the panel is a screen in the
+ * Opens something a panel shows in the chat's place, one of its subagents (#18): on a phone the panel is a screen in the
  * chat's place (`ChatDetails`), so it steps aside for the chat, where what it opened is; on a desktop it stays beside it.
  */
 export function openInChat(open: () => void): void {

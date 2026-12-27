@@ -822,7 +822,7 @@ export function TranscriptList({
    * for a saved chat, which shows its entries as they load.
    */
   readonly welcome: { readonly folder: string; readonly onSuggest: (text: string) => void } | null;
-  /** What the tool cards may open (a task card's subagents, in the Agent Hub). */
+  /** What the tool cards may open (a task card's subagents). */
   readonly host?: ToolRenderHost;
   /** The list's name for a screen reader. */
   readonly label?: string;

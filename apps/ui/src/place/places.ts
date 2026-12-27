@@ -7,8 +7,8 @@ import {
 } from "@omp-app/contracts";
 
 /**
- * Where the app stands: one place at a time in its middle (a chat, the new chat, the dashboard, an agent's page), and the
- * way back and forward through the places before it. The way is the browser's own history (`placeStore.ts`): every step
+ * Where the app stands: one place at a time in its middle (a chat, one of its helpers, the new chat, the dashboard, an
+ * agent's page), and the way back and forward through the places before it. The way is the browser's own history (`placeStore.ts`): every step
  * is an entry of it, known by its number.
  */
 
@@ -23,14 +23,27 @@ export interface NewBox {
   readonly folder: FolderPath;
 }
 
+export interface ChatPlace {
+  readonly kind: "chat";
+  readonly id: ThreadId;
+  /** Null for a chat whose first reply still runs: omp writes its file once that reply is done. */
+  readonly file: SessionFilePath | null;
+  readonly folder: FolderPath;
+}
+
+/** One of a chat's helpers (omp's subagents), what it was told and does. Its chat stays open under it. */
+export interface HelperPlace {
+  readonly kind: "helper";
+  /** Its id in its chat. */
+  readonly id: string;
+  /** Its transcript, where what led to it knows it; else the chat tells. */
+  readonly file: SessionFilePath | null;
+  readonly chat: ChatPlace;
+}
+
 export type Place =
-  | {
-      readonly kind: "chat";
-      readonly id: ThreadId;
-      /** Null for a chat whose first reply still runs: omp writes its file once that reply is done. */
-      readonly file: SessionFilePath | null;
-      readonly folder: FolderPath;
-    }
+  | ChatPlace
+  | HelperPlace
   /** The new chat not begun (`Places.fresh`: there is one); with `sent`, one whose first message went and has no id yet. */
   | { readonly kind: "new"; readonly sent?: NewBox }
   | { readonly kind: "dashboard" }
@@ -93,6 +106,7 @@ export const isFresh = (place: Place): boolean => place.kind === "new" && place.
 export function samePlace(a: Place, b: Place): boolean {
   if (a.kind === "new") return b.kind === "new" && a.sent?.key === b.sent?.key;
   if (a.kind === "dashboard") return b.kind === "dashboard";
+  if (a.kind === "helper") return b.kind === "helper" && a.id === b.id && samePlace(a.chat, b.chat);
   return a.kind === b.kind && a.id === (b as { readonly id: string }).id;
 }
 
@@ -101,8 +115,13 @@ export type Named =
   | { readonly kind: "chat"; readonly id: ThreadId }
   | { readonly kind: "agent"; readonly id: AgentId };
 
+/** What it is deleted by: a helper goes with its chat. */
 const keyOf = (place: Place | Named): string =>
-  place.kind === "chat" || place.kind === "agent" ? `${place.kind}:${place.id}` : place.kind;
+  place.kind === "helper"
+    ? keyOf(place.chat)
+    : place.kind === "chat" || place.kind === "agent"
+      ? `${place.kind}:${place.id}`
+      : place.kind;
 
 const sameFile = (a: FileOver | undefined, b: FileOver | undefined): boolean =>
   a?.folder === b?.folder && a?.path === b?.path;
@@ -121,8 +140,11 @@ export function go(places: Places, shown: Shown): Places {
   const here = now(places);
   // `phone`, so that going from the list to the chat it covers, or back, is a step there; a wide window passes it over.
   if (looksSame(here, shown, true)) {
+    const { place } = shown;
     const known =
-      shown.place.kind === "chat" && shown.place.file === null ? here.place : shown.place;
+      (place.kind === "chat" || place.kind === "helper") && place.file === null
+        ? here.place
+        : place;
     return withNow(places, { ...shown, place: known });
   }
   const steps = [...places.steps.slice(0, places.at + 1), { ...shown, n: here.n + 1 }];
@@ -190,11 +212,7 @@ export function sent(places: Places, key: string): Places {
 }
 
 /** The new chat `key`, whose first message went, has its id: every step to it is a step to that chat. */
-export function became(
-  places: Places,
-  key: string,
-  chat: Extract<Place, { kind: "chat" }>,
-): Places {
+export function became(places: Places, key: string, chat: ChatPlace): Places {
   const known = nowKnown(sent(places, key), key, chat);
   // Its box is that chat's: New chat must not go on with it.
   return known.left.includes(key)
@@ -225,12 +243,14 @@ function nowKnown(places: Places, key: string, place: Place): Places {
   };
 }
 
-/** The chat in the middle, or the one the dashboard or an agent's page lies over: the last one gone to. */
+/** The chat in the middle, or the one a helper of it, the dashboard or an agent's page lies over: the last one gone to. */
 export function chatUnder(places: Places): Extract<Place, { kind: "chat" | "new" }> | null {
   for (let at = places.at; at >= 0; at -= 1) {
     const step = places.steps[at] as Step;
     const { place } = step;
-    if ((place.kind === "chat" || place.kind === "new") && !isGone(places, step)) return place;
+    if (isGone(places, step)) continue;
+    if (place.kind === "chat" || place.kind === "new") return place;
+    if (place.kind === "helper") return place.chat;
   }
   return null;
 }
@@ -342,6 +362,16 @@ function readPlace(kept: unknown): Place | null {
   if (place?.kind === "agent") {
     const id = AgentId.safeParse(place.id);
     return id.success ? { kind: "agent", id: id.data } : null;
+  }
+  if (place?.kind === "helper") {
+    const chat = readPlace(place.chat);
+    if (chat?.kind !== "chat" || typeof place.id !== "string" || place.id === "") return null;
+    return {
+      kind: "helper",
+      id: place.id,
+      file: SessionFilePath.safeParse(place.file).data ?? null,
+      chat,
+    };
   }
   if (place?.kind !== "chat") return null;
   const id = ThreadId.safeParse(place.id);

@@ -16,7 +16,11 @@ const STREAM = `A0.chatSession/event/${THREAD}`;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** A server whose omp waits on the questions in `waiting`; every request made to it is counted by its method. */
-function setUp(waiting: { ids: string[] } = { ids: [] }, sessionFile: string | null = null) {
+function setUp(
+  waiting: { ids: string[] } = { ids: [] },
+  sessionFile: string | null = null,
+  can: readonly string[] = [],
+) {
   const asked: string[] = [];
   const resyncs = new Set<(event: ResyncEvent) => void>();
   const states = new Set<(event: { state: string }) => void>();
@@ -58,6 +62,7 @@ function setUp(waiting: { ids: string[] } = { ids: [] }, sessionFile: string | n
     },
     request: async ({ method }: { method: string }) => {
       asked.push(method);
+      if (answers[method] instanceof Error) throw answers[method];
       return answers[method] ?? {};
     },
   };
@@ -68,6 +73,14 @@ function setUp(waiting: { ids: string[] } = { ids: [] }, sessionFile: string | n
     written: 0,
     /** What the answer of a read asked from now on waits for. */
     answers: async (): Promise<void> => undefined,
+    /** The transcripts beside it, the newest first. */
+    helpers: [] as object[],
+    listSubagents: async ({ newest }: { newest?: number }) => {
+      asked.push(newest === undefined ? "all helpers" : "newest helpers");
+      return newest === undefined
+        ? { transcripts: file.helpers.map((each) => ({ ...each, description: undefined })) }
+        : { transcripts: file.helpers.slice(0, newest), total: file.helpers.length };
+    },
     readEntryWindow: async (args: { leafId?: string; before?: string; since?: string }) => {
       const answer = file.read(args);
       await file.answers();
@@ -102,7 +115,7 @@ function setUp(waiting: { ids: string[] } = { ids: [] }, sessionFile: string | n
     noteTrace: () => undefined,
     noteEvent: () => undefined,
     noteSend: () => undefined,
-    hasCapability: (key: string) => key === "host.window-since",
+    hasCapability: (key: string) => key === "host.window-since" || can.includes(key),
     port: (port: unknown) =>
       port === ChatSessionPort ? chat : port === SessionFileStore ? file : empty,
     subscribe: async () => ({
@@ -135,6 +148,7 @@ function setUp(waiting: { ids: string[] } = { ids: [] }, sessionFile: string | n
   return {
     controller,
     file,
+    answers,
     /** The entries shown, by their numbers. */
     entries: () => controller.store.getSnapshot().entries.map((entry) => Number(entry.id.slice(1))),
     /** What an open waits on, or fails with, before its answer. */
@@ -184,6 +198,52 @@ describe("ChatController", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  test("a chat with hundreds of helpers reads the newest, says how many there are, and reads all once they are wanted", async () => {
+    const { controller, file, count } = setUp(undefined, "/s/a.jsonl", ["host.helpers"]);
+    file.helpers = Array.from({ length: 360 }, (_, at) => ({
+      agentId: `H${at}`,
+      sessionFile: `/s/a/H${at}.jsonl`,
+      status: "completed",
+      endedAt: new Date(1_000_000 - at).toISOString(),
+      agent: "task",
+      description: `Work ${at}`,
+    }));
+    const known = () => {
+      const { agents, agentsUnread } = controller.store.getSnapshot();
+      return [agents.length, agents.length + (agentsUnread ?? 0), agents[0]?.description];
+    };
+    await controller.open();
+    await settle();
+    expect(known()).toEqual([20, 360, "Work 0"]);
+    expect(count("all helpers")).toBe(0);
+    controller.readAllAgents();
+    controller.readAllAgents();
+    await settle();
+    // The names the server still knows come with the newest alone, and stay.
+    expect(known()).toEqual([360, 360, "Work 0"]);
+    expect(count("all helpers")).toBe(1);
+    await controller.dispose();
+  });
+
+  test("a finished helper is not woken by an omp from before that, and the words say why", async () => {
+    const { controller, answers } = setUp(undefined, null, ["omp.cmd.wake_subagent"]);
+    await controller.open();
+    const refused = (code: string) =>
+      new AppFailure({
+        code: "invalid_args",
+        message: "Unknown method: wake_subagent",
+        retryable: false,
+        omp: { command: "wake_subagent", error: "Unknown method: wake_subagent", code },
+      });
+    answers.wake_subagent = refused("unknown_method");
+    await expect(controller.wakeSubagent("Reader", "go on")).rejects.toThrow(
+      "renewed once the chat rests",
+    );
+    answers.wake_subagent = {};
+    await controller.wakeSubagent("Reader", "go on");
+    await controller.dispose();
   });
 
   test("one asked meanwhile shows, one answered elsewhere goes, and plan mode and the goal are read again", async () => {

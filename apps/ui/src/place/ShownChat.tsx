@@ -41,6 +41,12 @@ export interface ChatHost {
     chat: OpenChat,
     made: { readonly id: ThreadId; readonly file: SessionFilePath } | null,
   ) => void;
+  /** Shows one of the chat's helpers in its place. */
+  readonly onHelper: (
+    chat: ChatController,
+    folder: FolderPath,
+    helper: { readonly id: string; readonly file: SessionFilePath | null },
+  ) => void;
   /** New chat, in place of one that could not open. */
   readonly onNewChat: () => void;
 }
@@ -110,6 +116,10 @@ export function ShownChat({
     const stopAsks = next.onPaneAsk((ask) => {
       if (ask.kind === "new-chat") {
         host.onNewChat();
+        return;
+      }
+      if (ask.kind === "helper") {
+        host.onHelper(next, chat.folder, ask);
         return;
       }
       if (ask.by === "person") reopens.reset();

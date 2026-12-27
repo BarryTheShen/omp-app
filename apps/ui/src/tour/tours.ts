@@ -57,7 +57,6 @@ const MIDDLE = part("middle");
 const MESSAGE_BOX = part("message-box");
 const TRANSCRIPT = part("transcript");
 const MENU = part("composer-menu");
-const AGENT_HUB = '[aria-label="Agent Hub"]';
 const PALETTE = part("palette");
 const KEY_LIST = part("keys");
 const SETTINGS_SHEET = part("settings-sheet");
@@ -218,15 +217,9 @@ const INSIDE_A_CHAT: Tour = {
     },
     {
       target: MESSAGE_BOX,
-      title: "The Agent Hub",
-      text: "{agentHub} opens the Agent Hub: each subagent of this chat with its live log, Kill, and a message to it while it runs.",
-      action: { kind: "appears", selector: AGENT_HUB },
-    },
-    {
-      target: AGENT_HUB,
-      title: "Close the Hub",
-      text: "Press {agentHub} again to close it.",
-      action: { kind: "disappears", selector: AGENT_HUB },
+      title: "Subagents",
+      text: "While the chat has subagents, {helper} shows the one that works in the chat's place: what it does as it does it, Stop, and a box to write to it. {helper} or Esc goes back.",
+      action: next,
     },
     {
       target: part("todos"),
@@ -1461,7 +1454,7 @@ const AGENTS_PROGRESS_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Four panels",
-      text: "<b>Usage</b>; <b>Subagents</b>: those of the chat (a click opens the Agent Hub on one); <b>Progress</b>: its goal, omp's todo list and plan mode; and <b>Questions</b>: its side questions, and what omp asks you. They follow the chat you are in.",
+      text: "<b>Usage</b>; <b>Subagents</b>: those of the chat (a click shows one in the chat's place); <b>Progress</b>: its goal, omp's todo list and plan mode; and <b>Questions</b>: its side questions, and what omp asks you. They follow the chat you are in.",
       action: next,
     },
     {
@@ -1550,7 +1543,7 @@ const JOBS_TOUR: Tour = {
     {
       target: JOBS_PANEL,
       title: "What runs in the background",
-      text: "The commands and subagents omp sends to the background, while they run and for a few minutes after. Click a command for its output; <b>Cancel job</b> there stops one of this chat's own. A subagent opens in the Agent Hub.",
+      text: "The commands and subagents omp sends to the background, while they run and for a few minutes after. Click a command for its output; <b>Cancel job</b> there stops one of this chat's own. A subagent opens in the chat's place.",
       action: next,
     },
   ],
@@ -4257,7 +4250,7 @@ const AGENTS_FOLLOWED_TOUR: Tour = {
     {
       target: null,
       title: "Their numbers keep moving",
-      text: "A chat you come back to from another chat asks for its subagents' reports again: the <b>Agent Hub</b>'s numbers keep moving, and a subagent that ended no longer shows as running with <b>Kill</b>. The chat list's scroll bar is its own thin one now, beside each row's ⋯.",
+      text: "A chat you come back to from another chat asks for its subagents' reports again: their numbers keep moving, and a subagent that ended no longer shows as running. The chat list's scroll bar is its own thin one now, beside each row's ⋯.",
       action: next,
     },
   ],
@@ -5498,11 +5491,47 @@ const WAKE_UPS_TOUR: Tour = {
   ],
 };
 
+const HELPERS_TOUR: Tour = {
+  id: "helpers-in-the-list",
+  title: "A chat's helpers",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: CHAT_LIST,
+      title: "Helpers stand under their chat",
+      text: "A chat that had helpers (omp's subagents) at work in the last day says how many: “3 helpers, 2 working”. The arrow at the end of its row shows them, each with what it does and for how long.",
+      action: next,
+    },
+    {
+      target: MIDDLE,
+      centred: true,
+      title: "Open one like a chat",
+      text: "A click shows what it was told and what it does as it does it, with <b>Stop</b> while it works. Its chat's name at the top leads back.",
+      action: next,
+    },
+    {
+      target: MIDDLE,
+      centred: true,
+      title: "Write to it",
+      text: "The box at the bottom goes to that helper alone. One that has finished wakes up with your message and goes on.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-02-helpers-in-the-list",
+    when: "2026-12-30T20:20:00Z",
+    summary:
+      "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. A click opens one in the middle like a chat: read along, write to it, stop it, or wake a finished one with a message.",
+    tours: [HELPERS_TOUR],
+  },
   {
     id: "2026-12-31-wake-ups",
     when: "2026-12-30T22:15:00Z",
@@ -6302,7 +6331,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-24-agents-followed",
     when: "2026-11-24T23:30:00Z",
     summary:
-      "Subagents stay followed: a chat you come back to from another chat keeps the Agent Hub's numbers moving and shows an ended subagent as ended (it stayed running, with Kill, on an iPhone). The chat list's scroll bar no longer covers each row's ⋯.",
+      "Subagents stay followed: a chat you come back to from another chat keeps their numbers moving and shows an ended subagent as ended (it stayed running on an iPhone). The chat list's scroll bar no longer covers each row's ⋯.",
     tours: [AGENTS_FOLLOWED_TOUR],
   },
   {

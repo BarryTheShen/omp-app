@@ -1,11 +1,11 @@
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { agentRuns } from "../../agents/agentOrder";
 import { agentsSaid } from "../../agents/agentsSaid";
 import type { ChatController } from "../../chat/controller";
 import { openInChat } from "../panel-state";
 
-/** Each of omp's subagent states: the word the Agent Hub shows, and the colour of its dot. */
+/** Each of omp's subagent states: the word the list shows, and the colour of its dot. */
 const STATUS = {
   pending: { said: "pending", dot: "bg-accent-ink" },
   running: { said: "running", dot: "bg-accent-ink" },
@@ -20,8 +20,8 @@ const doingNow = (agent: SubagentSnapshot): string | undefined =>
 
 /**
  * The focused chat's subagents, compact, those that run on top (`agentsInOrder`): each one's name, kind and state, and
- * what it does now. A click opens the Agent
- * Hub on it, in the chat's pane, with its live transcript; on a phone the details step aside for it (#18).
+ * what it does now. A click opens
+ * it in the chat's place, with its live transcript; on a phone the details step aside for it (#18).
  */
 export function AgentsPanel({ chat }: { readonly chat: ChatController | null }): ReactNode {
   if (chat === null) {
@@ -32,6 +32,14 @@ export function AgentsPanel({ chat }: { readonly chat: ChatController | null }):
 
 function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
   const agents = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().agents);
+  const unread = useSyncExternalStore(
+    chat.store.subscribe,
+    () => chat.store.getSnapshot().agentsUnread,
+  );
+  // The chat came with its newest only; again after a read that failed.
+  useEffect(() => {
+    if (unread !== null && unread > 0) chat.readAllAgents();
+  }, [chat, unread]);
   if (agents.length === 0) {
     return (
       <p className="px-4 py-3 text-[0.8125rem] text-t3">
@@ -42,7 +50,9 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
   const running = agents.filter(agentRuns).length;
   return (
     <section aria-label="Subagents" className="flex flex-col gap-1 px-2 py-3">
-      <p className="px-2 pb-1 text-xs text-t3">{agentsSaid(running, agents.length)}</p>
+      <p className="px-2 pb-1 text-xs text-t3">
+        {agentsSaid(running, agents.length + (unread ?? 0))}
+      </p>
       <ul className="flex flex-col gap-0.5">
         {agents.map((agent) => {
           const status = STATUS[agent.status];
@@ -52,7 +62,7 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
             <li key={agent.id}>
               <button
                 type="button"
-                onClick={() => openInChat(() => chat.agentHub.open(agent.id))}
+                onClick={() => openInChat(() => chat.openHelper(agent.id))}
                 aria-label={`${name}: ${agent.agent}, ${status.said}${now === undefined ? "" : `, ${now}`}`}
                 className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-l1 focus-visible:ring-2 focus-visible:ring-ring"
               >

@@ -220,7 +220,7 @@ A server that takes over a running host compares the host's `hello` with its own
 | `panels/` | The side panels, each one file registered in `panels/registry.tsx`: Usage, Subagents, Progress, Jobs, Questions, Files, Ports and Browser |
 | `sidebar/` | The chat list and the running chats |
 | `settings/` | The settings sheet: omp's settings from `omp-settings.json`, sign-in, MCP servers, devices, quick prompts |
-| `models/`, `agents/`, `goal/`, `plan/`, `todos/`, `questions/`, `btw/` | The model hub, the Agent Hub, goals, plan review, the checklist and the questions the agent asks |
+| `models/`, `agents/`, `goal/`, `plan/`, `todos/`, `questions/`, `btw/` | The model hub, a chat's subagents, goals, plan review, the checklist and the questions the agent asks |
 | `pairing/`, `inbox/`, `palette/`, `keys/`, `shares/`, `dashboard/`, `folders/` | Pairing screens, the inbox, the command palette, the key table, shared pages, the dashboard and the folder choice |
 | `visuals/` | The figures in replies, over `packages/visuals`: diagrams, charts, and the sandboxed frames that cards and small pages run in |
 | `tour/` | The guided tours and the "What's new" list |

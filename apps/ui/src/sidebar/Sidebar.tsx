@@ -37,6 +37,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  Fragment,
   memo,
   type PointerEvent,
   type ReactNode,
@@ -64,6 +65,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { helpersSaid } from "../agents/helpers";
 import type { ChatTarget } from "../chat/controller";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { dashboardLabel } from "../dashboard/waiting";
@@ -95,10 +97,12 @@ import { WhatsNew } from "../tour/WhatsNew";
 import { hasWakeUps } from "../wakeUps/useWakeUps";
 import { WakeUpsDialog } from "../wakeUps/WakeUps";
 import { WAKE_UPS } from "../wakeUps/words";
-import { useFolded } from "./folding";
+import { useFolded, useUnfoldedHelpers } from "./folding";
+import { type HelperOfChat, HelperRows, HelpersArrow, type HelpersHost } from "./HelperRows";
 import { snippet, useMeaningSearch } from "./meaning";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
+import { PointerOver, useHelperCounts } from "./useHelpers";
 
 /** How long the pointer rests on a chat before it is read ahead. */
 const PREFETCH_REST_MS = 120;
@@ -127,9 +131,11 @@ const errorText = (error: unknown): string =>
 export interface InTheMiddle {
   /** The chat shown. */
   readonly chat: ThreadId | null;
-  /** That chat, or the one the dashboard or an agent's page lies over. */
+  /** That chat, or the one its helper, the dashboard or an agent's page lies over. */
   readonly under: ThreadId | null;
   readonly agent: AgentId | null;
+  /** A chat's helper, by its id there. */
+  readonly helper: Pick<HelperOfChat, "chat" | "id"> | null;
 }
 
 /** Row buttons that show on hover or focus (always on a touch screen). */
@@ -142,7 +148,8 @@ const REVEAL =
  * Each row has its state (running, waiting for you), and the one shown is marked; search narrows every list. A click opens
  * a chat. Each row's menu renames or deletes its chat, or makes it a persistent agent. A chat whose first reply still runs
  * has its row before omp has written its file, at the top, with no pin or menu until that file comes. The chats at work in
- * other folders (D1) stand after this folder's running ones, each with its folder's name.
+ * other folders (D1) stand after this folder's running ones, each with its folder's name. A chat that had helpers at work
+ * in the last day says how many, and its arrow shows them under it.
  */
 export function Sidebar({
   client,
@@ -160,6 +167,8 @@ export function Sidebar({
   onStopRunning,
   onSettings,
   onAgent,
+  onHelper,
+  onAllHelpers,
   onToAll,
   onDashboard,
   dashboardWaiting,
@@ -197,6 +206,10 @@ export function Sidebar({
   readonly onSettings: () => void;
   /** Opens an agent's page. */
   readonly onAgent: (id: AgentId) => void;
+  /** Opens one of a chat's helpers. */
+  readonly onHelper: (target: ChatTarget, helper: HelperOfChat) => void;
+  /** Opens a chat with its list of all its helpers beside it. */
+  readonly onAllHelpers: (target: ChatTarget) => void;
   /** Opens the message to all agents and chats. */
   readonly onToAll: () => void;
   /** Opens the dashboard: every chat's questions, the to-do list, usage and statistics (#2836, D7). */
@@ -267,6 +280,9 @@ export function Sidebar({
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
   const section = (label: string) => ({ folded: shut(label), onFold: () => fold(label) });
+  const counts = useHelperCounts(client);
+  const [unfolded, foldHelpers] = useUnfoldedHelpers();
+  const [pointer] = useState(() => new PointerOver());
   const waiting = new Set(
     running.filter((chat) => chat.state === "waiting").map((chat) => chat.threadId),
   );
@@ -427,42 +443,93 @@ export function Sidebar({
       setDeleting(session);
       setConfirming(true);
     },
+    foldHelpers,
     stop: (id) => stop(id, shownTitleOf(id)),
     swipe: (id, open) => setSwiped(open ? id : null),
   };
   const [does] = useState(() => deedsOf(doesNow));
-  const row = (session: SessionFile): ReactNode => (
-    <ChatRow
-      key={session.id}
-      id={session.id}
-      sessionFile={session.sessionFile}
-      title={titleOf(session)}
-      saving={list.naming.has(session.id)}
-      state={stateOf(session.id)}
-      current={middle.chat === session.id}
-      phone={phone}
-      swiped={swiped === session.id}
-      saved
-      pinned={list.pinned.has(session.id)}
-      canMove={canMove}
-      canWake={canWake}
-      canStop={runningOf.has(session.id)}
-      does={does}
-    />
-  );
+  /** The chat of a helper row, with its folder where that is not the list's: an agent's, or one at work elsewhere. */
+  const chatOf = (id: ThreadId): ChatTarget => {
+    const chat = runningOf.get(id);
+    const agent = agents.find(({ jobs }) => jobs.some((job) => job.chat === id));
+    const agentChat = persistent.chats.find((each) => each.chat === id);
+    const at = chat?.folder ?? agent?.folder ?? agentChat?.session?.cwd;
+    return {
+      kind: "existing",
+      threadId: id,
+      sessionFile: counts.get(id)?.sessionFile ?? null,
+      ...(at === undefined ? {} : { folder: at }),
+    };
+  };
+  const helpers: HelpersHost = {
+    client,
+    counts,
+    unfolded,
+    onFold: foldHelpers,
+    pointer,
+    shown: middle.helper,
+    onOpen: (helper) => onHelper(chatOf(helper.chat), helper),
+    onAll: (id) => onAllHelpers(chatOf(id)),
+  };
+  /** What a chat's row says of its helpers. Folded, the row stands for the one that is in the middle. */
+  const helpersOf = (id: ThreadId) => {
+    const count = counts.get(id);
+    const open = unfolded.has(id);
+    return {
+      current: middle.chat === id || (middle.helper?.chat === id && !(count !== undefined && open)),
+      ...(count === undefined
+        ? {}
+        : { helpers: helpersSaid(count.working, count.recent), unfolded: open }),
+    };
+  };
+  /** A chat's row, and under it its helpers while they are unfolded. */
+  const withHelpers = (id: ThreadId, title: string, chat: ReactNode): ReactNode => {
+    const count = counts.get(id);
+    return (
+      <Fragment key={id}>
+        {chat}
+        {count !== undefined && unfolded.has(id) && (
+          <HelperRows host={helpers} chat={count} title={title} />
+        )}
+      </Fragment>
+    );
+  };
+  const row = (session: SessionFile): ReactNode =>
+    withHelpers(
+      session.id,
+      titleOf(session),
+      <ChatRow
+        {...helpersOf(session.id)}
+        id={session.id}
+        sessionFile={session.sessionFile}
+        title={titleOf(session)}
+        saving={list.naming.has(session.id)}
+        state={stateOf(session.id)}
+        phone={phone}
+        swiped={swiped === session.id}
+        saved
+        pinned={list.pinned.has(session.id)}
+        canMove={canMove}
+        canWake={canWake}
+        canStop={runningOf.has(session.id)}
+        does={does}
+      />,
+    );
   /** A persistent agent's row: its folder's name under it when that is another than the list's. */
   const lastingRow = ({ chat, session, toAll }: LastingChat): ReactNode => {
     const at = session?.cwd ?? runningOf.get(chat)?.folder ?? folder;
-    return (
+    const title = session === null ? unsavedTitleOf(chat) : titleOf(session);
+    return withHelpers(
+      chat,
+      title,
       <ChatRow
-        key={chat}
+        {...helpersOf(chat)}
         id={chat}
         sessionFile={session?.sessionFile ?? null}
-        title={session === null ? unsavedTitleOf(chat) : titleOf(session)}
+        title={title}
         {...(at === folder ? {} : { folder: at, place: folderName(at, home) })}
         saving={list.naming.has(chat)}
         state={at === folder ? stateOf(chat) : RUNNING_MARK[runningOf.get(chat)?.state ?? "idle"]}
-        current={middle.chat === chat}
         phone={phone}
         swiped={swiped === chat}
         saved={session !== null}
@@ -472,38 +539,42 @@ export function Sidebar({
         canWake={canWake && session !== null}
         canStop={session !== null && runningOf.has(chat)}
         does={does}
-      />
+      />,
     );
   };
-  const startingRow = (chat: RunningSession): ReactNode => (
-    <ChatRow
-      key={chat.id}
-      id={chat.id}
-      sessionFile={null}
-      title={startingTitleOf(chat.id)}
-      state={stateOf(chat.id)}
-      current={middle.chat === chat.id}
-      phone={phone}
-      does={does}
-    />
-  );
-  const runningRow = (chat: RunningChat): ReactNode => (
-    <ChatRow
-      key={chat.threadId}
-      id={chat.threadId}
-      sessionFile={chat.sessionFile}
-      folder={chat.folder}
-      title={runningTitleOf(chat)}
-      place={folderName(chat.folder, home)}
-      state={RUNNING_MARK[chat.state]}
-      current={middle.chat === chat.threadId}
-      phone={phone}
-      canMove={canMove && chat.sessionFile !== null}
-      // A chat stopped before omp has written its file would leave no chat behind: Stop waits for the file.
-      canStop={chat.sessionFile !== null}
-      does={does}
-    />
-  );
+  const startingRow = (chat: RunningSession): ReactNode =>
+    withHelpers(
+      chat.id,
+      startingTitleOf(chat.id),
+      <ChatRow
+        {...helpersOf(chat.id)}
+        id={chat.id}
+        sessionFile={null}
+        title={startingTitleOf(chat.id)}
+        state={stateOf(chat.id)}
+        phone={phone}
+        does={does}
+      />,
+    );
+  const runningRow = (chat: RunningChat): ReactNode =>
+    withHelpers(
+      chat.threadId,
+      runningTitleOf(chat),
+      <ChatRow
+        {...helpersOf(chat.threadId)}
+        id={chat.threadId}
+        sessionFile={chat.sessionFile}
+        folder={chat.folder}
+        title={runningTitleOf(chat)}
+        place={folderName(chat.folder, home)}
+        state={RUNNING_MARK[chat.state]}
+        phone={phone}
+        canMove={canMove && chat.sessionFile !== null}
+        // A chat stopped before omp has written its file would leave no chat behind: Stop waits for the file.
+        canStop={chat.sessionFile !== null}
+        does={does}
+      />,
+    );
   return (
     <nav
       aria-label="Chats"
@@ -514,6 +585,8 @@ export function Sidebar({
         phone && "pt-[calc(0.5rem+var(--blur-band))]",
         hidden && "hidden",
       )}
+      onPointerEnter={(event) => pointer.set(event.pointerType === "mouse")}
+      onPointerLeave={() => pointer.set(false)}
       // A finger landing anywhere but on the open row shuts it, as a phone's lists do.
       onPointerDownCapture={(event) => {
         if (swiped === null) return;
@@ -576,6 +649,7 @@ export function Sidebar({
                 chatShown={middle.chat}
                 onAgent={onAgent}
                 onChat={onOpen}
+                helpers={helpers}
               />
             )}
             {persistent.read && lasting.length + agentsShown.length === 0 && (
@@ -983,6 +1057,7 @@ interface RowDeeds {
   readonly rename: (id: ThreadId, typed: string) => void;
   readonly addTodo: (id: ThreadId) => void;
   readonly remove: (id: ThreadId) => void;
+  readonly foldHelpers: (id: ThreadId) => void;
   readonly stop: (id: ThreadId) => void;
   readonly swipe: (id: ThreadId, open: boolean) => void;
 }
@@ -998,6 +1073,7 @@ const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
   rename: (id, typed) => now.current?.rename(id, typed),
   addTodo: (id) => now.current?.addTodo(id),
   remove: (id) => now.current?.remove(id),
+  foldHelpers: (id) => now.current?.foldHelpers(id),
   stop: (id) => now.current?.stop(id),
   swipe: (id, open) => now.current?.swipe(id, open),
 });
@@ -1021,6 +1097,8 @@ const ChatRow = memo(function ChatRow({
   canMove = false,
   canWake = false,
   canStop = false,
+  helpers,
+  unfolded = false,
   does,
 }: {
   readonly id: ThreadId;
@@ -1056,6 +1134,9 @@ const ChatRow = memo(function ChatRow({
   readonly canWake?: boolean;
   /** Stop running in its menu, for a chat that runs on the server now (D1). */
   readonly canStop?: boolean;
+  /** "3 helpers, 2 working", for a chat that had some in the last day; its arrow shows them (`unfolded`). */
+  readonly helpers?: string;
+  readonly unfolded?: boolean;
   readonly does: RowDeeds;
 }): ReactNode {
   /** The chat the row opens. */
@@ -1103,7 +1184,10 @@ const ChatRow = memo(function ChatRow({
           : state === "continuing"
             ? "continues after its usage limit"
             : null,
+    helpers ?? null,
   ].filter((part) => part !== null);
+  /** Under the title, in small type: its folder's name (D1), its helpers. */
+  const below = [place, helpers].filter((part) => part !== undefined).join(" · ");
   return (
     <li
       className={cn(
@@ -1189,13 +1273,14 @@ const ChatRow = memo(function ChatRow({
                 )}
               />
             )}
-            {place === undefined ? (
+            {below === "" ? (
               <span className="min-w-0 flex-1 truncate">{title}</span>
             ) : (
-              // The title keeps the row's width; the folder's name goes under it, in small type (D1).
+              // The title keeps the row's width. Both lines fit the height of a row of one: helpers that come and go
+              // move no row.
               <span className="flex min-w-0 flex-1 flex-col leading-tight">
                 <span className="truncate">{title}</span>
-                <span className="truncate text-[11px] text-t3">{place}</span>
+                <span className="truncate text-[11px] text-t3">{below}</span>
               </span>
             )}
           </button>
@@ -1291,6 +1376,9 @@ const ChatRow = memo(function ChatRow({
               </DropdownMenuContent>
             </DropdownMenu>
           </>
+        )}
+        {!editing && helpers !== undefined && (
+          <HelpersArrow said={helpers} open={unfolded} onFold={() => does.foldHelpers(id)} />
         )}
         {track && !editing && (
           // Shut, the actions are hidden (no tap, tab stop or screen reader; the row's menu has them), once the row
