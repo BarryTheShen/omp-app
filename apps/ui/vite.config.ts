@@ -22,7 +22,6 @@ const START_PACKAGES = [
   "@floating-ui/react-dom",
   "@floating-ui/utils",
   "@oh-my-pi/pi-utils",
-  "@oh-my-pi/pi-wire",
   "@radix-ui/[^/]+",
   "@tanstack/react-virtual",
   "@tanstack/virtual-core",

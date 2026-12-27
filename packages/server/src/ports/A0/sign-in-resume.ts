@@ -68,7 +68,7 @@ export class SignInResume {
     const { stopReason, errorMessage, provider } = event.message;
     const missing = stopReason === "error" ? signedOutOf(errorMessage ?? "") : null;
     // One of several accounts was signed out: the others go on.
-    if (missing === null || missing.account !== undefined) {
+    if (missing === null || missing.account !== undefined || provider === undefined) {
       this.#drop(threadId);
       return;
     }

@@ -1,4 +1,4 @@
-import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
+import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
 import {
   EntryRows,
   endsRun,

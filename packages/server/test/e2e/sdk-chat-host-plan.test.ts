@@ -46,7 +46,10 @@ function toolResult(all: readonly WireMessage[], callId: string): WireMessage | 
 
 async function modes(chat: Chat): Promise<string[]> {
   const { entries } = await chat.client.request("get_entries", {});
-  return entries.flatMap((entry) => (entry.type === "mode_change" ? [entry.mode] : []));
+  // A kind the app does not read, so its types do not name it.
+  return (entries as readonly { type: string; mode?: string }[]).flatMap(({ type, mode }) =>
+    type === "mode_change" && mode !== undefined ? [mode] : [],
+  );
 }
 
 /** Sends a prompt and waits for its result. */

@@ -54,7 +54,7 @@
  *    millisecond.
  */
 import { z } from "zod";
-import type { OmpMessage } from "./omp";
+import type { ChatMessage } from "../chat/messages";
 
 /** POSIX `/…` or Windows `C:\…` / `C:/…`. */
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
@@ -196,7 +196,7 @@ const IdentityFields = z.discriminatedUnion("role", [
 
 /**
  * The identity omp gives a message in its session file (rule 3), comparable between a streamed
- * `OmpMessage` and the message read from its entry. Undefined for a role omp does not persist on
+ * `ChatMessage` and the message read from its entry. Undefined for a role omp does not persist on
  * `message_end`, or when an identity field is missing.
  */
 export function messageIdentity(message: unknown): string | undefined {
@@ -248,7 +248,7 @@ function entryIdentity(entry: unknown): { id: EntryId; identity: string } | unde
  * undefined where no entry matches (yet).
  */
 export function pairEndedMessages(
-  ended: readonly OmpMessage[],
+  ended: readonly ChatMessage[],
   entries: readonly unknown[],
 ): (EntryId | undefined)[] {
   const unpaired = entries.map(entryIdentity);

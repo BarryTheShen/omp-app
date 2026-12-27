@@ -2,15 +2,13 @@
  * Subagents (SDK plan H5.2f): the session's running subagents, their transcripts, and the app's hard kill of and chat
  * with one, as omp's RPC subagent registry (18.12.6 `modes/rpc/rpc-subagents.ts`, `rpc-mode.ts:783-862`).
  */
-import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import type { FileEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
-import type { AgentProgress } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import { z } from "zod";
 import type {
-  SubagentEventPayload,
+  AgentProgress,
+  AgentSource,
   SubagentLifecyclePayload,
   SubagentProgressPayload,
-} from "@oh-my-pi/pi-coding-agent/task/types";
-import { z } from "zod";
+} from "../chat/subagents";
 
 /** `off`: no events; `progress`: lifecycle and progress events; `events`: also each subagent's own session events. */
 export const SubagentSubscriptionLevel = z.enum(["off", "progress", "events"]);
@@ -59,7 +57,7 @@ export interface SubagentSnapshot {
   readonly id: string;
   readonly index: number;
   readonly agent: string;
-  readonly agentSource: AgentProgress["agentSource"];
+  readonly agentSource: AgentSource;
   readonly description?: string;
   readonly status: AgentProgress["status"];
   readonly task?: string;
@@ -80,8 +78,8 @@ export interface SubagentTranscript {
   readonly fromByte: number;
   readonly nextByte: number;
   readonly reset: boolean;
-  readonly entries: readonly FileEntry[];
-  readonly messages: readonly AgentMessage[];
+  readonly entries: readonly unknown[];
+  readonly messages: readonly unknown[];
 }
 
 export interface SubagentLifecycleEvent {
@@ -94,10 +92,10 @@ export interface SubagentProgressEvent {
   readonly payload: SubagentProgressPayload;
 }
 
-/** A subagent's own session event, at the `events` level. */
+/** A subagent's own session event, at the `events` level: the form of the chat's own (`SessionEvent`), and any other. */
 export interface SubagentSessionEvent {
   readonly type: "subagent_event";
-  readonly payload: SubagentEventPayload;
+  readonly payload: { readonly id: string; readonly event: { readonly type: string } };
 }
 
 /**
