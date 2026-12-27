@@ -58,7 +58,7 @@ export async function sendOnce<T>(
   client: Pick<AppClient, "hasCapability">,
   send: (sendId: string | undefined) => Promise<T>,
   clock: () => number = Date.now,
-  capability: "host.send-once" | "host.threads-send-once" = "host.send-once",
+  capability: "host.send-once" | "host.threads-send-once" | "host.broadcasts" = "host.send-once",
   sendId: string = newSendId(),
 ): Promise<T> {
   if (!client.hasCapability(capability)) return send(undefined);

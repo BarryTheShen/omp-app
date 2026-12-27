@@ -107,6 +107,8 @@ export interface A0Runtime {
   };
   /** Ends a chat's turn as Esc does, for the running list's Stop (D1; the chat runtime's `abort` request). */
   abortTurn(threadId: ThreadId, call: PortHandlerContext): Promise<unknown>;
+  /** The app does not go on with a stopped chat by itself any more ("Don't continue", and the running list's Stop). */
+  cancelContinue(threadId: ThreadId): void;
   /** A read from a running chat's host for the status hub; undefined when the chat runs no host here. */
   hostRead<M extends ChatHostMethod>(
     threadId: ThreadId,
@@ -120,6 +122,8 @@ export interface A0Runtime {
     stopTurn(threadId: ThreadId): Promise<void>;
     pauseAt(threadId: ThreadId, percent: number): Promise<void>;
   };
+  /** Tells each chat at work what waits for it (`A0PortContext.toTell`). */
+  tellAtWork(): void;
   /** Queued tasks' messages (#14; see the chat runtime): sent when the chat is free, and each chat settling after a turn. */
   readonly tasks: {
     /** With `steer`, a chat in a turn takes the message at its next step instead of answering `busy`. */
@@ -175,8 +179,12 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     waiting: chat.runtime.waiting,
     abortTurn: (threadId, call) =>
       chat.runtime.request({ threadId, method: "abort", params: {} }, call),
+    cancelContinue: (threadId) => {
+      chat.runtime.cancelContinue({ threadId });
+    },
     hostRead: (threadId, method, params) => chat.runtime.hostRead(threadId, method, params),
     jobChats: chat.runtime.jobChats,
+    tellAtWork: () => chat.runtime.tellAtWork(),
     tasks: {
       deliver: (target, text, options) => chat.runtime.deliverTask(target, text, options),
       resetOf: (threadId) => chat.runtime.taskResetOf(threadId),

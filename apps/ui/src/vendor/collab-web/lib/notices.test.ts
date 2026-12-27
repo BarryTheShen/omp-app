@@ -101,6 +101,25 @@ describe("omp's other messages (#2827)", () => {
 		expect(heading).toBe(`Tangent sent to background job bg_3: ${work.slice(0, 55)}…`);
 	});
 
+	test("a message to all names whose it is, to whom and until when, over its words alone", () => {
+		const from = (who: string, counts = ", and it counts until Thu, Dec 31, 18:05") =>
+			`<app-notice source="broadcast">\n${who} sent this to all agents and chats on Tue, Dec 29, 18:05 (Asia/Shanghai)${counts}. Nobody waits for an answer to it: heed it where it matters to your work, and go on.\n\n  The office is closed.\n\n  - on Friday\n</app-notice>`;
+		expect(describeNotice("app-notice", { source: "broadcast", id: "b1" }, from("The user"))).toEqual({
+			known: true,
+			heading: "From you to all agents and chats, until Thu, Dec 31, 18:05",
+			rows: [],
+			body: "The office is closed.\n\n- on Friday",
+		});
+		expect(describeNotice("app-notice", { source: "broadcast" }, from('The agent "The \\"new\\" one"', "")).heading).toBe(
+			'From The "new" one to all agents and chats',
+		);
+		// Words it does not know, from a later server: whole.
+		expect(describeNotice("app-notice", { source: "broadcast" }, "Said to all.")).toMatchObject({
+			heading: "To all agents and chats",
+			body: "Said to all.",
+		});
+	});
+
 	test("a kind it does not know keeps its type as a chip and its text without omp's tag", () => {
 		expect(describeNotice("something-new", undefined, "<system-notice>\nHello.\n</system-notice>")).toEqual({
 			known: false,

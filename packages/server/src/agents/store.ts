@@ -15,8 +15,10 @@ import { ownPorts, SEARCH_HOSTS, type WallSpec } from "./wall/spec";
 
 const Kept = z.object({
   revision: z.int().nonnegative(),
-  // One saved before there were copies of a repository has none.
-  agent: Agent.transform((agent): Agent => ({ ...agent, can: { repo: null, ...agent.can } })),
+  // One saved before there were copies of a repository, or messages to all, has neither.
+  agent: Agent.transform(
+    (agent): Agent => ({ sends: false, ...agent, can: { repo: null, ...agent.can } }),
+  ),
 });
 type Kept = z.infer<typeof Kept>;
 const Settings = z.object({ atWork: z.int().min(1).max(AGENTS_AT_WORK_MAX) });
@@ -225,7 +227,8 @@ export class AgentStore {
     return this.#change(async () => {
       const before = this.#agents.get(asked.id);
       const repo = await this.#repoOf(asked, before?.agent);
-      const given: Agent = { ...asked, can: { ...asked.can, repo } };
+      const sends = asked.sends ?? before?.agent.sends ?? false;
+      const given: Agent = { ...asked, sends, can: { ...asked.can, repo } };
       if (before !== undefined && sameAgent(before.agent, given)) return before.agent;
       if (revision === null && before !== undefined)
         throw new AgentRefused(`There is an agent "${before.agent.name}" with this id already.`);

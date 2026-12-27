@@ -3,7 +3,7 @@
  * stop it and start the next one on the same data. The test's own runtime folder has no systemd bus, so hosts start in a
  * session of their own, as on a machine without a user service manager.
  */
-import { mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
@@ -53,6 +53,19 @@ export async function until(check: () => boolean | Promise<boolean>, ms: number)
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error("timed out");
     await Bun.sleep(100);
+  }
+}
+
+/** Ends the omp of each chat in this folder, as a crash or a restart of the computer does. */
+export async function crash(folder: string): Promise<void> {
+  for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
+    const [at, line] = await Promise.all([
+      readlink(`/proc/${pid}/cwd`).catch(() => ""),
+      Bun.file(`/proc/${pid}/cmdline`)
+        .text()
+        .catch(() => ""),
+    ]);
+    if (at === folder && line.includes("app-host-socket")) process.kill(Number(pid), "SIGKILL");
   }
 }
 

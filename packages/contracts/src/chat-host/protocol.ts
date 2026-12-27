@@ -23,6 +23,7 @@ import type { TodoStatus } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
 import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import type { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
 import { z } from "zod";
+import { APP_NOTICE_SOURCE_PATTERN, APP_NOTICE_TEXT_MAX } from "../core/app-notice";
 import { type ParseResult, parseJson } from "../core/errors";
 import { MESSAGE_HOST_PATTERN } from "../core/message-host";
 import type { UiAnsweredEvent, UiEvent } from "./dialogs";
@@ -56,6 +57,7 @@ type Session = AgentSession;
 
 export * from "./agent-notes";
 export { CHAT_HOST_CHAT_ARG, CHAT_HOST_SOCKET_ARG, CHAT_HOST_WALL_ARG } from "./args";
+export * from "./broadcast";
 export * from "./dialogs";
 export * from "./host-requests";
 export * from "./host-tools";
@@ -278,6 +280,14 @@ export interface PromptAnswer {
 
 export const EmptyParams = z.object({});
 export type EmptyParams = z.infer<typeof EmptyParams>;
+
+/** `leave_notice`: its own id (asked again, it stands there once), whose word it is (an app notice's source), what it says. */
+export const LeaveNoticeParams = z.object({
+  id: z.string().min(1).max(64),
+  source: z.string().regex(APP_NOTICE_SOURCE_PATTERN),
+  text: z.string().trim().min(1).max(APP_NOTICE_TEXT_MAX),
+});
+export type LeaveNoticeParams = z.infer<typeof LeaveNoticeParams>;
 
 /** How `message_update` events are sent: `full` carries the reply so far (`partial`), `delta` only the increment. */
 export const EventOptions = z.object({ messageUpdates: z.enum(["full", "delta"]) });
@@ -1341,6 +1351,12 @@ export interface ChatHostMethodMap {
     readonly result: EmptyParams;
   };
   /**
+   * Puts a notice of the app's into the chat (`withAppNotice`) without starting a turn: with none running it stands in the
+   * transcript at once, for the turn that comes; one that runs reads it at its next step. Answered once it stands there;
+   * runs in the background. The server's own, never a page's.
+   */
+  readonly leave_notice: { readonly params: LeaveNoticeParams; readonly result: EmptyParams };
+  /**
    * The chat's background jobs (omp's `getAsyncJobTree`): running and recent, its subagents' too; null when the session
    * has no job manager.
    */
@@ -1532,6 +1548,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   cancel_subagent: SubagentIdParams,
   steer_subagent: SteerSubagentParams,
   set_provider_holds: SetProviderHoldsParams,
+  leave_notice: LeaveNoticeParams,
   get_jobs: JobsParams,
   inspect_job: JobIdParams,
   cancel_job: JobIdParams,

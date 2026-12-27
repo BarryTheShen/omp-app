@@ -19,6 +19,8 @@ import {
   Gauge,
   Keyboard,
   ListPlus,
+  type LucideIcon,
+  Megaphone,
   PanelLeftClose,
   Pause,
   PencilLine,
@@ -71,7 +73,9 @@ import type { PlaceStore } from "../place/placeStore";
 import { useUpdateAvailable } from "../settings/appUpdates";
 import { AgentRows } from "../standing/AgentRows";
 import { NewAgent } from "../standing/NewAgent";
+import { TO_ALL } from "../standing/toAll";
 import { hasAgents, useAgents } from "../standing/useAgents";
+import { hasToAll } from "../standing/useToAll";
 import { agentHolds } from "../standing/words";
 import { useSwipe } from "../swipe";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
@@ -141,6 +145,7 @@ export function Sidebar({
   onStopRunning,
   onSettings,
   onAgent,
+  onToAll,
   onDashboard,
   dashboardWaiting,
   onAddTodo,
@@ -177,6 +182,8 @@ export function Sidebar({
   readonly onSettings: () => void;
   /** Opens an agent's page. */
   readonly onAgent: (id: AgentId) => void;
+  /** Opens the message to all agents and chats. */
+  readonly onToAll: () => void;
   /** Opens the dashboard: every chat's questions, the to-do list, usage and statistics (#2836, D7). */
   readonly onDashboard: () => void;
   /** Every chat's open questions and the to-dos due, for the dashboard button's count. */
@@ -470,7 +477,14 @@ export function Sidebar({
             label="Agents"
             {...section("Agents")}
             bare
-            action={<Add label="New agent" onClick={() => setMaking(true)} />}
+            action={
+              <>
+                {hasToAll(client) && (
+                  <Add icon={Megaphone} label={TO_ALL.title} tour="to-all" onClick={onToAll} />
+                )}
+                <Add label="New agent" onClick={() => setMaking(true)} />
+              </>
+            }
           >
             <AgentRows
               agents={agentsShown}
@@ -789,12 +803,14 @@ function ByMeaning({
   );
 }
 
-/** ＋ at a section's head. */
+/** ＋ at a section's head, or another of its buttons. */
 function Add({
+  icon: Icon = Plus,
   label,
   tour,
   onClick,
 }: {
+  readonly icon?: LucideIcon;
   readonly label: string;
   readonly tour?: string;
   readonly onClick: () => void;
@@ -808,7 +824,7 @@ function Add({
       className="grid size-6 shrink-0 place-items-center rounded-sm text-t3 hover:bg-l1 hover:text-t1 max-sm:size-11 tablet:size-11"
       onClick={onClick}
     >
-      <Plus className="size-3.5" />
+      <Icon className="size-3.5" />
     </button>
   );
 }

@@ -10,7 +10,7 @@ import type {
   UsageLimitsResult,
   UsagePaceResult,
 } from "@omp-app/contracts";
-import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
+import type { LeaveNoticeParams, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import type { AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
@@ -36,6 +36,14 @@ export interface OwnToolAnswers {
     call: unknown,
     id: string,
   ) => Promise<ToolCallAnswer>;
+}
+
+/** What the app has to tell chats without starting a turn. */
+export interface ToTell {
+  /** What a chat has not read yet, the oldest first. */
+  readonly waiting: (threadId: ThreadId) => readonly LeaveNoticeParams[];
+  /** It stands in the chat's transcript. */
+  readonly told: (threadId: ThreadId, id: string) => void;
 }
 
 /** How a chat starts: its id and file (a provisional pair until its host names its own), and omp's launch flags. */
@@ -180,6 +188,8 @@ export interface A0PortContext {
   readonly threads?: OwnToolAnswers;
   /** An agent's notes for `agent_notes` (`app.agent_notes`). */
   readonly agentNotes?: OwnToolAnswers;
+  /** An agent's messages to all for `broadcast` (`app.broadcast`). */
+  readonly broadcasts?: OwnToolAnswers;
   /**
    * Asked before a chat goes by what its host says it is: refuses a host in an agent's folder that names another chat's id
    * or file (`agents/fence.ts`).
@@ -190,6 +200,8 @@ export interface A0PortContext {
   ) => Promise<void>;
   /** Whether a chat is an agent's; absent: none is. */
   readonly isAgentsChat?: (threadId: ThreadId) => boolean;
+  /** Messages to all agents and chats (`broadcasts/`): each reaches a chat with its next turn, or in the one that runs. */
+  readonly toTell?: ToTell;
   /** Hears what the user writes in chats, and over which connection it came (`authority/said.ts`). */
   readonly said?: {
     readonly sent: (threadId: ThreadId, text: string, connectionId: string) => void;

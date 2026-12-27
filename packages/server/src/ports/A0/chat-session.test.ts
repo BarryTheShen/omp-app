@@ -98,6 +98,10 @@ class FakeChatHost implements OmpProcess {
   holdState: Promise<void> | undefined = undefined;
   /** When set, the host answers `prompt` only after this, like omp preparing a turn (its memory recall) first. */
   holdPrompt: Promise<void> | undefined = undefined;
+  /** When set, the host answers `leave_notice` only after this, like a turn that has not read the notice yet. */
+  holdNotice: Promise<void> | undefined = undefined;
+  /** What its hello says it answers: fewer for a host from before one of them. */
+  answers: readonly string[] = CHAT_HOST_METHODS;
   /** When set, `stop()` leaves the process open: a request the host has not answered is still pending after the stop. */
   keepPendingOnStop = false;
   /** When set, `start()` fails with it, like a host that cannot be spawned. */
@@ -226,6 +230,8 @@ class FakeChatHost implements OmpProcess {
       void this.holdBash.then(respond);
     } else if (request.method === "get_state" && this.holdState !== undefined) {
       void this.holdState.then(respond);
+    } else if (request.method === "leave_notice" && this.holdNotice !== undefined) {
+      void this.holdNotice.then(respond);
     } else if (request.method === "prompt" && this.holdPrompt !== undefined) {
       void this.holdPrompt.then(() => {
         respond();
@@ -349,7 +355,7 @@ class FakeChatHost implements OmpProcess {
       kind: "hello",
       protocol: 1,
       ompVersion: "18.12.6",
-      methods: CHAT_HOST_METHODS,
+      methods: this.answers,
       session: {
         id: this.identity.threadId,
         file: this.identity.sessionFile,
@@ -871,6 +877,117 @@ describe("the chat session runtime: opening a chat", () => {
     host.extraState = { ...host.extraState, isCompacting: true };
     expect(await runtime.tasks.deliver(target, "x", { steer: true })).toEqual({ outcome: "busy" });
     await runtimeContext.processRegistry.closeAll();
+  });
+
+  /** An open chat with a notice waiting for it until it is told. */
+  async function chatToTell(onCreate?: (process: FakeChatHost) => void) {
+    const created: FakeChatHost[] = [];
+    const waits = new Map([["n1", "The office is closed."]]);
+    const runtimeContext: A0PortContext = {
+      ...context(created, undefined, onCreate === undefined ? {} : { onCreate }),
+      toTell: {
+        waiting: () => [...waits].map(([id, text]) => ({ id, source: "broadcast", text })),
+        told: (_chat, id) => void waits.delete(id),
+      },
+    };
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = created[0];
+    if (host === undefined) throw new Error("missing fake host");
+    const asks = (method: string, params: Record<string, unknown>) =>
+      getHandler(handlers, "request")(request(authorityThread, method, params), call("one"));
+    return {
+      created,
+      host,
+      waits,
+      runtime,
+      asks,
+      says: (text: string) => asks("prompt", { text }),
+      end: () => runtimeContext.processRegistry.closeAll(),
+    };
+  }
+
+  test("what a chat is to be told stands before the message its next turn begins with, once, and never before a slash command", async () => {
+    const { host, says, asks, runtime, waits, end } = await chatToTell();
+    await says("/retry");
+    expect(host.methods).not.toContain("leave_notice");
+    await says("Go on.");
+    expect(host.methods.slice(-2)).toEqual(["leave_notice", "prompt"]);
+    const notice = { id: "n1", source: "broadcast", text: "The office is closed." };
+    expect(paramsOf(host, "leave_notice")).toEqual([notice]);
+    await says("And on.");
+    expect(paramsOf(host, "leave_notice")).toHaveLength(1);
+    // A queued task's message begins a turn too.
+    waits.set("n2", "It is open again.");
+    const target = { kind: "chat", threadId: authorityThread } as const;
+    await runtime.tasks.deliver(target, "a queued task");
+    expect(host.methods.slice(-2)).toEqual(["leave_notice", "prompt"]);
+    // No page puts one there: it would read as the app's.
+    await expect(asks("leave_notice", { ...notice, id: "n3" })).rejects.toThrow("Only the app");
+    expect(paramsOf(host, "leave_notice")).toHaveLength(2);
+    await end();
+  });
+
+  test("a chat at work is told in its turn, and a message sent meanwhile does not wait for that", async () => {
+    const { host, says, runtime, waits, end } = await chatToTell();
+    const read = Promise.withResolvers<void>();
+    host.holdNotice = read.promise;
+    // A turn that omp began by itself.
+    host.emitEvent({ type: "agent_start" });
+    await until(() => host.methods.includes("leave_notice"));
+    host.extraState = { ...host.extraState, isStreaming: true };
+    await says("Look at the tests too.");
+    expect(paramsOf(host, "prompt")).toEqual([{ text: "Look at the tests too." }]);
+    // It is told once, and has it only once it has read it.
+    host.emitEvent({ type: "agent_start" });
+    runtime.tellAtWork();
+    await ticks();
+    expect(paramsOf(host, "leave_notice")).toHaveLength(1);
+    expect([...waits.keys()]).toEqual(["n1"]);
+    read.resolve();
+    await until(() => waits.size === 0);
+    waits.set("n2", "It is open again.");
+    runtime.tellAtWork();
+    await until(() => waits.size === 0);
+    expect(paramsOf(host, "leave_notice").map(({ id }) => id)).toEqual(["n1", "n2"]);
+    // At rest it waits for the next turn.
+    host.emitEvent({ type: "session_settled" });
+    waits.set("n3", "And closed.");
+    runtime.tellAtWork();
+    await ticks();
+    expect([...waits.keys()]).toEqual(["n3"]);
+    await end();
+  });
+
+  test("a chat whose omp ended before it read what it was told is told again with its next turn", async () => {
+    const { created, host, says, waits, end } = await chatToTell();
+    host.holdNotice = new Promise(() => undefined);
+    host.emitEvent({ type: "agent_start" });
+    await until(() => host.methods.includes("leave_notice"));
+    host.crash();
+    await says("Are you there?");
+    expect(created).toHaveLength(2);
+    expect(paramsOf(created[1], "leave_notice").map(({ id }) => id)).toEqual(["n1"]);
+    expect(waits.size).toBe(0);
+    await end();
+  });
+
+  test("a chat program from before is told by a message into the turn that runs, and is never woken for it", async () => {
+    const { host, says, runtime, waits, end } = await chatToTell((process) => {
+      process.answers = CHAT_HOST_METHODS.filter((method) => method !== "leave_notice");
+    });
+    runtime.tellAtWork();
+    await says("Go on.");
+    expect(paramsOf(host, "prompt")).toEqual([{ text: "Go on." }]);
+    host.emitEvent({ type: "agent_start" });
+    await until(() => waits.size === 0);
+    expect(paramsOf(host, "prompt").at(-1)).toEqual({
+      text: '<app-notice source="broadcast">\nThe office is closed.\n</app-notice>',
+      streamingBehavior: "steer",
+    });
+    expect(host.methods).not.toContain("leave_notice");
+    await end();
   });
 
   test("a message and a request for a chat whose host is still starting wait for it, and are not lost", async () => {
@@ -3597,7 +3714,11 @@ describe("the chat session runtime: the app's own continue after a usage limit (
   });
 
   /** A runtime whose continues run on a clock and a timer the test moves; `idleCloseMs` stops unwatched chats. */
-  function continuing(created: FakeChatHost[], idleCloseMs?: number) {
+  function continuing(
+    created: FakeChatHost[],
+    idleCloseMs?: number,
+    more: Partial<A0PortContext> = {},
+  ) {
     const timer = firingTimer();
     const clock = { now: 1_790_000_000_000 };
     const runtimeContext: A0PortContext = {
@@ -3612,11 +3733,152 @@ describe("the chat session runtime: the app's own continue after a usage limit (
           }),
       usageResumeFile: join(scratch, crypto.randomUUID(), "usage-resume.json"),
       usageResumeClock: { now: () => clock.now, timer },
+      ...more,
     };
     const runtime = createA0Runtime(runtimeContext);
     const handlers = runtime.registrations[0]?.handlers as HandlerSet;
     return { runtimeContext, runtime, handlers, timer, clock };
   }
+
+  /**
+   * The server after its computer was restarted: it has no omp of the chat a usage limit had stopped, only what was kept.
+   * `paused`: the reader had paused the chat; `startup`: how its omp starts now.
+   */
+  async function restarted({
+    paused = false,
+    startup = {},
+  }: {
+    readonly paused?: boolean;
+    readonly startup?: FakeStartup;
+  } = {}) {
+    const usageResumeFile = join(scratch, crypto.randomUUID(), "usage-resume.json");
+    const first: FakeChatHost[] = [];
+    const before = continuing(first, undefined, { usageResumeFile });
+    await getHandler(before.handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = first[0];
+    if (host === undefined) throw new Error("missing fake host");
+    refusedTurn(host, 60_000);
+    if (paused) {
+      await getHandler(before.handlers, "request")(request(authorityThread, "pause"), call("one"));
+    }
+    const kept = async () => {
+      const file = Bun.file(usageResumeFile);
+      return (await file.exists()) ? await file.json() : { chats: {}, paused: [] };
+    };
+    for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(1)) {
+      const marks = await kept();
+      if (authorityThread in marks.chats && marks.paused.length === (paused ? 1 : 0)) break;
+    }
+    await before.runtime.dispose();
+    await before.runtimeContext.processRegistry.closeAll();
+
+    const created: FakeChatHost[] = [];
+    const next = continuing(created, undefined, {
+      usageResumeFile,
+      processRegistry: new OmpProcessRegistry({
+        createProcess: fakeHost(created, undefined, startup),
+      }),
+    });
+    await until(() => next.timer.pending() > 0);
+    return { ...next, created };
+  }
+
+  test("a chat whose omp went with the computer is in the list as before, is opened once it is due, goes on, and is let go", async () => {
+    const { runtimeContext, runtime, timer, created } = await restarted();
+    expect(runtime.continuing.continuingIn(folder)).toHaveLength(1);
+    expect(created).toHaveLength(0);
+    const heard: unknown[] = [];
+    runtime.continuing.onContinueChange((id, where, at) => heard.push([id, where, at]));
+
+    timer.fireAll();
+    await until(() => heard.length > 0);
+    expect(created).toHaveLength(1);
+    expect(paramsOf(created[0], "prompt")).toEqual([{ text: "/retry" }]);
+    expect(heard).toEqual([[authorityThread, folder, null]]);
+    expect(runtime.continuing.continuingIn(folder)).toEqual([]);
+    await until(() => runtime.views.watcherCount(authorityThread) === 0);
+    expect(runtime.views.watcherCount(authorityThread)).toBe(0);
+    await runtimeContext.processRegistry.closeAll();
+  });
+
+  test("one the reader had paused before the computer was restarted is theirs to go on with", async () => {
+    const { runtime, timer, created } = await restarted({ paused: true });
+    expect(runtime.continuing.continuingIn(folder)).toHaveLength(1);
+    timer.fireAll();
+    await until(() => runtime.continuing.continuingIn(folder).length === 0);
+    expect(runtime.continuing.continuingIn(folder)).toEqual([]);
+    expect(created).toHaveLength(0);
+  });
+
+  test("Don't continue holds for one whose omp is just being started for it, and a job's stop for one with no omp", async () => {
+    const starting = await restarted({ startup: { holdHello: true } });
+    starting.timer.fireAll();
+    await until(() => starting.created.length > 0);
+    await getHandler(starting.handlers, "cancelContinue")(
+      { threadId: authorityThread },
+      call("one"),
+    );
+    starting.created[0]?.sendHello();
+    await until(() => starting.runtime.views.watcherCount(authorityThread) === 0);
+    await ticks();
+    expect(paramsOf(starting.created[0], "prompt")).toEqual([]);
+    expect(starting.runtime.views.watcherCount(authorityThread)).toBe(0);
+    await starting.runtimeContext.processRegistry.closeAll();
+
+    const stopped = await restarted();
+    await stopped.runtime.jobChats.stopTurn(authorityThread);
+    stopped.timer.fireAll();
+    await ticks();
+    expect(stopped.created).toHaveLength(0);
+    expect(stopped.runtime.continuing.continuingIn(folder)).toEqual([]);
+  });
+
+  test("the chats to open come one after another, and one whose omp never says hello holds up only itself", async () => {
+    const usageResumeFile = join(scratch, crypto.randomUUID(), "usage-resume.json");
+    const other = ThreadId.parse("omp-session-a0-7-b");
+    const mark = { at: 1_790_000_000_000, folder };
+    await Bun.write(
+      usageResumeFile,
+      JSON.stringify({ version: 1, chats: { [authorityThread]: mark, [other]: mark }, paused: [] }),
+    );
+    const created: FakeChatHost[] = [];
+    const fileOf = (threadId: ThreadId) =>
+      SessionFilePath.parse(hostPath(`/workspace/a0-7/.omp/${threadId}.jsonl`));
+    const { runtimeContext, runtime, timer } = continuing(created, undefined, {
+      usageResumeFile,
+      resolveThread: async (threadId) => ({
+        ...bootstrap,
+        threadId,
+        sessionFile: fileOf(threadId),
+        args: ["--resume", fileOf(threadId)],
+      }),
+      processRegistry: new OmpProcessRegistry({
+        createProcess: fakeHost(created, undefined, {
+          onCreate: (process) => {
+            const threadId = created.length === 1 ? authorityThread : other;
+            process.identity = { threadId, sessionFile: fileOf(threadId) };
+            process.holdHello = created.length === 1;
+          },
+        }),
+      }),
+    });
+    await until(() => timer.pending() > 1);
+    timer.fireAll();
+    await until(() => created.length > 0);
+    await ticks();
+    expect(created).toHaveLength(1);
+
+    // The time the first had is over.
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length > 0);
+    expect(paramsOf(created[1], "prompt")).toEqual([{ text: "/retry" }]);
+    expect(runtime.continuing.continuingIn(folder).map(({ id }) => id)).toContain(authorityThread);
+    // It starts after all: the app's own view of it is let go.
+    created[0]?.sendHello();
+    await until(() => runtime.views.watcherCount(authorityThread) === 0);
+    expect(runtime.views.watcherCount(authorityThread)).toBe(0);
+    await runtimeContext.processRegistry.closeAll();
+  });
 
   /** omp's events for a turn a usage limit refused: its retry says it waits `waitMs`, then gives up at once. */
   function refusedTurn(host: FakeChatHost, waitMs: number): void {
@@ -3857,6 +4119,68 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
       [authorityThread, folder, 90, hold],
       [authorityThread, folder, 90, null],
     ]);
+    await runtimeContext.processRegistry.closeAll();
+  });
+
+  test("a chat a limit stopped and a rule holds goes on once the rule lets it go, and its hold is not kept as a pause of the reader's", async () => {
+    const created: FakeChatHost[] = [];
+    const timer = firingTimer();
+    const clock = { now: 1_790_000_000_000 };
+    let read: (result: UsageLimitsResult) => void = () => undefined;
+    const usageResumeFile = join(scratch, crypto.randomUUID(), "usage-resume.json");
+    const runtimeContext: A0PortContext = {
+      ...context(created),
+      usageResumeClock: { now: () => clock.now, timer },
+      usageResumeFile,
+      usagePauseFile: join(scratch, crypto.randomUUID(), "usage-pause.json"),
+      usageLimits: {
+        subscribe: (listener) => {
+          read = listener;
+          return () => undefined;
+        },
+      },
+    };
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = created[0];
+    if (host === undefined) throw new Error("missing fake host");
+    host.extraState = { model: { provider: "anthropic", id: "claude-sonnet" } };
+    await getHandler(handlers, "setUsagePause")(
+      { threadId: authorityThread, percent: 90 },
+      call("one"),
+    );
+    host.emitEvent({
+      type: "auto_retry_start",
+      attempt: 1,
+      maxAttempts: 3,
+      delayMs: 60_000,
+      errorMessage: "429 rate_limit_error",
+    });
+    const reset = clock.now + 3_600_000;
+    read(fiveHour("anthropic", 100, reset));
+    await until(() => runtime.usagePauses.usagePausesIn(folder)[0]?.hold != null);
+    const kept = async (): Promise<string[] | undefined> => {
+      const file = Bun.file(usageResumeFile);
+      return (await file.exists()) ? (await file.json()).paused : undefined;
+    };
+    for (const end = Date.now() + 5_000; Date.now() < end && (await kept())?.length !== 0; ) {
+      await Bun.sleep(1);
+    }
+    expect(await kept()).toEqual([]);
+
+    timer.fireAll();
+    await ticks();
+    expect(paramsOf(host, "prompt")).toEqual([]);
+    expect(runtime.continuing.continuingIn(folder)).toHaveLength(1);
+
+    clock.now = reset + 60_000;
+    timer.fireAll();
+    await until(() => runtime.usagePauses.usagePausesIn(folder)[0]?.hold == null);
+    await ticks();
+    timer.fireAll();
+    await until(() => paramsOf(host, "prompt").length > 0);
+    expect(paramsOf(host, "prompt")).toEqual([{ text: "/retry" }]);
     await runtimeContext.processRegistry.closeAll();
   });
 

@@ -26,6 +26,8 @@ import {
   withFolder,
   withTools,
 } from "./forms";
+import { TO_ALL } from "./toAll";
+import { hasToAll } from "./useToAll";
 import { Field } from "./Wakes";
 import { otherTools, REPO, TOOL_GROUPS } from "./words";
 
@@ -82,28 +84,23 @@ export function MayUse({
     <div className="flex flex-col gap-4">
       <fieldset className="m-0 flex min-w-0 flex-col border-0 p-0">
         <legend className="mb-1 text-xs text-t2">Tools</legend>
-        {TOOL_GROUPS.map((group) => {
-          const on = group.tools.every((tool) => can.tools.includes(tool));
-          return (
-            // biome-ignore lint/a11y/noLabelWithoutControl: the box inside is the control
-            <label
-              key={group.label}
-              className="flex min-h-9 items-center gap-2.5 py-1 text-[0.8125rem] text-t1 max-sm:min-h-11 tablet:min-h-11"
-            >
-              <Checkbox
-                checked={on}
-                aria-label={group.label}
-                onCheckedChange={(next) =>
-                  setCan(`tools:${group.label}`, (now) => withTools(now, group, next === true))
-                }
-              />
-              <span className="flex min-w-0 flex-col leading-tight">
-                {group.label}
-                <span className="text-xs text-t3">{group.hint}</span>
-              </span>
-            </label>
-          );
-        })}
+        {TOOL_GROUPS.map((group) => (
+          <Box
+            key={group.label}
+            label={group.label}
+            hint={group.hint}
+            on={group.tools.every((tool) => can.tools.includes(tool))}
+            onSet={(on) => setCan(`tools:${group.label}`, (now) => withTools(now, group, on))}
+          />
+        ))}
+        {hasToAll(client) && (
+          <Box
+            label={TO_ALL.may}
+            hint={TO_ALL.mayHint}
+            on={agent.sends === true}
+            onSet={(sends) => void act(change("sends", (now) => ({ ...now, sends })))}
+          />
+        )}
         {otherTools(can.tools).map((tool) => (
           <Row
             key={tool}
@@ -259,6 +256,30 @@ export function MayUse({
         )}
       </Dialog>
     </div>
+  );
+}
+
+/** A thing it may do or not, with a word on what that lets it. */
+function Box({
+  label,
+  hint,
+  on,
+  onSet,
+}: {
+  readonly label: string;
+  readonly hint: string;
+  readonly on: boolean;
+  readonly onSet: (on: boolean) => void;
+}): ReactNode {
+  return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the box inside is the control
+    <label className="flex min-h-9 items-center gap-2.5 py-1 text-[0.8125rem] text-t1 max-sm:min-h-11 tablet:min-h-11">
+      <Checkbox checked={on} aria-label={label} onCheckedChange={(next) => onSet(next === true)} />
+      <span className="flex min-w-0 flex-col leading-tight">
+        {label}
+        <span className="text-xs text-t3">{hint}</span>
+      </span>
+    </label>
   );
 }
 
