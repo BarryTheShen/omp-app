@@ -2,11 +2,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withAttached } from "@omp-app/contracts";
 import type { AssistantMessage, ChatMessage } from "@omp-app/contracts/chat";
 import type { ChatEvent, ChatHostState } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { held, servedProgram } from "../test-fixtures/served-program";
 import { ChatFile } from "./chat-file";
+import { withFilePaths } from "./sent-files";
 import { type Run, Turns } from "./turns";
 
 let folder = "";
@@ -112,6 +114,25 @@ test("a message begins a run: it shows, then the reply, the end, the prompt's re
   // Nothing was said: nothing follows.
   await at.ask("2", "prompt", { text: "  " });
   expect(at.answerTo("2")).toMatchObject({ result: { resultFollows: false } });
+});
+
+test("a file sent along is named to the harness by its path, also as it is tried again; the chat keeps the message as sent", async () => {
+  const got: string[] = [];
+  const at = chat(async (run) => {
+    for (const { text } of [...run.messages, ...(await run.step())]) got.push(text);
+    if (!run.again) throw new Error("cut off");
+    say(run, reply("read"));
+  });
+  const text = withAttached("look", [{ name: "list.txt", size: "4 B" }]);
+  await at.ask("1", "prompt", { text });
+  await Bun.sleep(5);
+  await at.ask("2", "prompt", { text: "/retry" });
+  await Bun.sleep(5);
+  const { path } = at.turns.file;
+  const given = withFilePaths(text, path);
+  expect(given).toContain(`${path.replace(/\.jsonl$/, "")}/local/list.txt`);
+  expect(got).toEqual([given, given]);
+  expect(at.turns.file.messages.map(textOf)).toEqual([text, "", "read"]);
 });
 
 test("what comes while a run goes on waits for its next step or for its end, and stands in the chat's state", async () => {

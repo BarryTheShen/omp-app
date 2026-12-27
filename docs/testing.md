@@ -39,7 +39,7 @@ OMP_APP_REAL_OMP=1 bun test packages/server/test/e2e/sdk-chat-host.test.ts
 
 - Every test starts the fake model with `bun`, so `bun` must be on the path.
 
-Chats of a harness other than omp have such a test that needs no omp and runs with the unit tests: `packages/server/src/harness/echo.test.ts`, a whole server with the echo (`packages/server/test/harness-echo/`), which answers with the words it was sent.
+Chats of a harness other than omp have such a test that needs no omp and runs with the unit tests: `packages/server/src/harness/echo.test.ts`, a whole server with the echo (`packages/server/test/harness-echo/`), which answers with the words it was sent. In the browser `apps/web/e2e/v2-other-harness.spec.ts` drives such a chat, on an app that has the echo beside omp (`echo: true`, below).
 
 ### The fake model provider
 
@@ -152,7 +152,7 @@ The specs in `apps/web/e2e` open the real app in a browser, on the real server a
 - **The `realTest` fixture** (`apps/web/e2e/real-omp.ts`) gives each test a `realApp`: a fresh composed app. Without `OMP_APP_REAL_OMP=1` every `realTest` is skipped.
 - **Throwaway folders.** Each test makes a folder `real-omp-e2e-<random>` under `.data` in the checkout (git-ignored) with `home`, `agent`, `app-data`, `workspace`, `other-workspace` and `logs` in it, and runs everything with `HOME`, `PI_CODING_AGENT_DIR` and `OMP_APP_DATA_DIR` set to those, so a test never touches your own omp settings or chats. It starts the fake model for the agent folder, then a server (`createCompositionServer`) on a free port with `--model fake/fake-model`, and removes the folder at the end. omp's own chat naming is off (`PI_NO_TITLE=1`) unless a spec turns it back on.
 - **A test must end clean.** `realApp.problems` collects every console error and uncaught page error; the test fails if any remain that `realApp.allowProblem` did not allow.
-- **Options** are set per spec file with `realTest.use({ ... })`: `seedSessions`, `seedLongTurn`, `seedToolResults`, `seedEntries` (old chats), `seedExtensions`, `seedAgentFiles`, `seedAgentDotEnv`, `seedWorkspace` (files, optionally a git repository), `serverEnv` (environment for the server and its omp), `serverPort`, `serverInHome`, `idleCloseMs`, `ompBinary`, `chatWrapper`, `defaultModel`, `noModel`, `fileWatchFailure`. The header comment of `real-omp.ts` explains each. `realApp` also offers `open`, `restartServer`, `ompProcesses`, `log`, `startOmp` (another chat host on the same folders) and the folders and token of the run.
+- **Options** are set per spec file with `realTest.use({ ... })`: `seedSessions`, `seedLongTurn`, `seedToolResults`, `seedEntries` (old chats), `seedExtensions`, `seedAgentFiles`, `seedAgentDotEnv`, `seedWorkspace` (files, optionally a git repository), `serverEnv` (environment for the server and its omp), `serverPort`, `serverInHome`, `idleCloseMs`, `ompBinary`, `chatWrapper`, `defaultModel`, `noModel`, `fileWatchFailure`, `echo` (the echo harness beside omp). The header comment of `real-omp.ts` explains each. `realApp` also offers `open`, `restartServer`, `ompProcesses`, `log`, `startOmp` (another chat host on the same folders), `origin` and the folders and token of the run.
 - **Helpers** in the same file: `startNewChat`, `startChat`, `sendPrompt`, `openToolCard`, `narrowTo` (the phone layout), `hostRequest` and `onHostEvent` (talk to a chat host a test started), and `screenshots`.
 
 ### The browsers

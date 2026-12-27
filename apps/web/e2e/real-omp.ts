@@ -37,6 +37,7 @@ const FILE_WATCH_REGISTRY = resolve(
   "packages/server/src/modules/A1/fs/file-watch-registry.ts",
 );
 const LOGGING = resolve(APP_ROOT, "packages/server/src/logging/index.ts");
+const ECHO = resolve(APP_ROOT, "packages/server/test/harness-echo/harness.ts");
 export const screenshots = resolve(APP_ROOT, ".data/screenshots");
 
 /** Waits through the shell's initial layout frames, then until no finite animation or transition is running. */
@@ -153,6 +154,8 @@ export interface RealApp {
   readonly log: () => string;
   /** This run's launch token (the secret in the page's address); it must never be logged. */
   readonly token: string;
+  /** The server's address, without the token: the same after a restart. */
+  readonly origin: string;
   /** For a test that breaks the page on purpose: problems matching this are expected; any other still fails the test. */
   readonly allowProblem: (pattern: RegExp) => void;
   /**
@@ -391,6 +394,7 @@ async function startServer(
     readonly port: number;
     readonly serverFolder: string;
     readonly fileWatchFailure: "watcher-limit" | undefined;
+    readonly echo: boolean;
   },
 ): Promise<{ readonly process: ChildProcess; readonly url: string }> {
   const script = join(root, "app-root-server.ts");
@@ -402,6 +406,7 @@ import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
 import { createLogger } from ${JSON.stringify(LOGGING)};
 import { sessionBucketName } from ${JSON.stringify(SESSION_PATHS)};
 import { FileWatchRegistry } from ${JSON.stringify(FILE_WATCH_REGISTRY)};
+import { echoHarness } from ${JSON.stringify(ECHO)};
 // Old chats written the way omp writes them, before the app starts.
 const seed = ${options.seedSessions};
 if (seed > 0) {
@@ -522,6 +527,7 @@ const server = await createCompositionServer({
   chatWrapper: ${options.chatWrapper === undefined ? "undefined" : JSON.stringify(options.chatWrapper)},
   ompArgs: ${options.noModel || !options.defaultModel ? "[]" : '["--model", "fake/fake-model"]'},
   fileWatch,
+  harnesses: ${options.echo} ? (at) => [echoHarness(at)] : undefined,
   idleCloseMs: ${options.idleCloseMs === undefined ? "undefined" : options.idleCloseMs},
   logger: createLogger({ dir: ${JSON.stringify(join(root, "logs"))} }),
   statsIntervalMs: 1000,
@@ -600,6 +606,7 @@ export interface SeedWorkspace {
  * A spec can seed files in omp's agent folder before the fake provider and app server start with `realTest.use({ seedAgentFiles: { "RULES.md": text } })`.
  * A notice test can exercise the watcher-limit message with `realTest.use({ fileWatchFailure: "watcher-limit" })`.
  * A spec whose default folder is the home folder, as on the desktop (the server runs in it), uses `realTest.use({ serverInHome: true })`.
+ * A server that runs chats of another harness beside omp's, the echo, is `realTest.use({ echo: true })`.
  */
 export const realTest = test.extend<{
   realApp: RealApp;
@@ -622,6 +629,8 @@ export const realTest = test.extend<{
   serverEnv: Readonly<Record<string, string>>;
   /** The app's default folder is the home folder: the server runs in it, as on the desktop. */
   serverInHome: boolean;
+  /** Beside omp's chats the server runs those of the echo (`packages/server/test/harness-echo/`), as no build does. */
+  echo: boolean;
 }>({
   idleCloseMs: [undefined, { option: true }],
   seedSessions: [0, { option: true }],
@@ -640,6 +649,7 @@ export const realTest = test.extend<{
   serverEnv: [{}, { option: true }],
   fileWatchFailure: [undefined, { option: true }],
   serverInHome: [false, { option: true }],
+  echo: [false, { option: true }],
   realApp: async (
     {
       browser,
@@ -660,6 +670,7 @@ export const realTest = test.extend<{
       serverEnv,
       serverInHome,
       fileWatchFailure,
+      echo,
     },
     use,
     testInfo,
@@ -755,6 +766,7 @@ export const realTest = test.extend<{
         port: serverPort,
         serverFolder: serverInHome ? home : folder,
         fileWatchFailure,
+        echo,
       });
       // A port of 0 is a free port picked at each start. The first start's port is kept, so a restart comes back at the
       // same address (and the browser's storage for that address still applies).
@@ -811,6 +823,7 @@ export const realTest = test.extend<{
           port: keptPort,
           serverFolder: serverInHome ? home : folder,
           fileWatchFailure,
+          echo,
         });
         url = server.url;
         serverPid = server.process.pid;
@@ -847,6 +860,9 @@ export const realTest = test.extend<{
         log,
         get token() {
           return decodeURIComponent(new URL(url).hash.replace(/^#token=/, ""));
+        },
+        get origin() {
+          return new URL(url).origin;
         },
         restartServer,
         appDataDir,
