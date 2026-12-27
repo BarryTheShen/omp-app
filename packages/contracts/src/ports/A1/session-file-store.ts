@@ -122,9 +122,11 @@ export type SessionListResult = z.infer<typeof SessionListResult>;
 export const FoundByName = z.object({ id: ThreadId, name: z.string() });
 export type FoundByName = z.infer<typeof FoundByName>;
 
+/** `harnesses`: also folders where only others' chats than omp's lie (`host.harnesses`). */
 export const SessionFolderListArgs = z.strictObject({
   cursor: Cursor.optional(),
   limit: z.int().min(1).max(100).optional(),
+  harnesses: z.boolean().optional(),
 });
 export type SessionFolderListArgs = z.infer<typeof SessionFolderListArgs>;
 
