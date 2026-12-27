@@ -101,8 +101,8 @@ Item {
      * one before it left; where another device changed the agent meanwhile, the same once more on what is there now. `done`,
      * or `failed` with the reason.
      */
-    function change(how, failed, done) {
-        changes = changes.concat([{ agent: agent, how: how, done: done, failed: failed }])
+    function change(how, failed, done, whose = agent) {
+        changes = changes.concat([{ agent: whose, how: how, done: done, failed: failed }])
         if (changes.length === 1) next()
     }
     function next() {

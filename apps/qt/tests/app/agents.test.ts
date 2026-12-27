@@ -107,23 +107,30 @@ check(
   120_000,
 );
 
-check("a job given while the line is away goes on when the app is started again", async ({ app, server }) => {
-  await app.press(agentRow(KEEPER));
-  await server.halt("SIGKILL");
-  await app.one({ name: /Connection: (?:Reconnecting|Disconnected)/ }, 20_000);
-  await app.press({ kind: "TextArea", name: `Give ${KEEPER} a job` });
-  app.type("slow_tool 26");
-  app.key("Return");
-  await app.one(jobRow(/^slow_tool 26, /), 5_000);
-  await app.quit();
-  await server.run();
-  await app.start();
-  await app.press(agentRow(KEEPER));
-  await app.one(jobRow(/^slow_tool 26, Working for/), 30_000);
-  await until("one line of it", async () => (await app.all(jobRow(/^slow_tool 26, /))).length === 1, 1_000);
-  await app.press({ name: "Stop slow_tool 26" });
-  await app.one(jobRow(/^slow_tool 26, Stopped/), 30_000);
-});
+check(
+  "a job given while the line is away goes on when the app is started again",
+  async ({ app, server }) => {
+    await app.press(agentRow(KEEPER));
+    await server.halt("SIGKILL");
+    await app.one({ name: /Connection: (?:Reconnecting|Disconnected)/ }, 20_000);
+    await app.press({ kind: "TextArea", name: `Give ${KEEPER} a job` });
+    app.type("slow_tool 26");
+    app.key("Return");
+    await app.one(jobRow(/^slow_tool 26, /), 5_000);
+    await app.quit();
+    await server.run();
+    await app.start();
+    await app.press(agentRow(KEEPER));
+    await app.one(jobRow(/^slow_tool 26, Working for/), 30_000);
+    await until(
+      "one line of it",
+      async () => (await app.all(jobRow(/^slow_tool 26, /))).length === 1,
+      1_000,
+    );
+    await app.press({ name: "Stop slow_tool 26" });
+    await app.one(jobRow(/^slow_tool 26, Stopped/), 30_000);
+  },
+);
 
 check(
   "what a job noted stands on the page and opens its thread, and the row says what it used",
@@ -268,6 +275,23 @@ check("what is typed on one agent's page opens no form on another's", async ({ a
   await app.press({ name: "Cancel", in: await app.one(page) });
   await app.gone(field);
 });
+
+check(
+  "a number typed for an agent goes to it when Alt+← shows another before Enter",
+  async ({ app, server }) => {
+    const jobs: Which = { name: "Jobs a day, at most", kind: "AppField" };
+    await app.press(agentRow("Gym"));
+    await app.press(agentRow(KEEPER));
+    await app.press(await scrolled(app, jobs));
+    app.key("ctrl+a");
+    app.type("7");
+    app.key("alt+Left");
+    await app.one({ text: "Gym", in: await app.one(page) });
+    await until("the number on the server", () => kept(server).includes('"jobsADay":7'));
+    const gym = readFileSync(join(server.root, "data/agents/gym/agent.json"), "utf8");
+    expect(gym.replace(/\s/g, "")).not.toContain('"jobsADay":7');
+  },
+);
 
 /** Opens the form of a new wake of this kind. */
 const adding = async (app: Hand, kind: string): Promise<void> => {

@@ -51,16 +51,23 @@ ColumnLayout {
             readonly property string value: limits.agent[modelData] === null ? "" : String(limits.agent[modelData])
             readonly property string agentId: limits.agentId
             property string refused: ""
-            /** What the field was given last. */
+            /** What the field was given last, and of which agent. */
             property string shown: ""
+            property string whose: ""
             label: A.LIMITS[modelData].label
             hint: A.LIMITS[modelData].hint
             // What is being typed stays.
             onValueChanged: if (field.text === shown) show()
-            onAgentIdChanged: show()
+            // What was typed for the agent before is that one's still: Alt+← left it without leaving the field.
+            onAgentIdChanged: {
+                const taken = field.text.trim() === shown ? {} : A.limitOf(modelData, field.text)
+                if (taken.fields !== undefined) limits.agents.change((as) => A.withFields(as, taken.fields), () => {}, undefined, whose)
+                show()
+            }
             function show() {
                 refused = ""
                 shown = value
+                whose = agentId
                 field.text = value
             }
             // Taken when Enter is pressed or the field is left.
