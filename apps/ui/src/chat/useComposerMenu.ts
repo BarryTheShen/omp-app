@@ -18,6 +18,7 @@ import {
   offeredRows,
   replaceTrigger,
 } from "./triggers";
+import { useLacks } from "./useLacks";
 
 /** How long typing pauses before an `@` mention searches the folder. */
 const SEARCH_PAUSE_MS = 120;
@@ -92,12 +93,14 @@ export function useComposerMenu(
   readonly pick: (index: number) => BoxState | Promise<BoxState | null> | null;
   readonly dismiss: () => void;
 } {
+  const lacks = useLacks(controller);
+  const noCommands = mentionsOnly || lacks.has("commands");
   // `taken` grows only when a row is put in, which changes the text too.
   const found = useMemo(() => {
     if (controller === null && !namesChats) return null;
     const at = findTrigger(text, caret, taken.keys());
-    return (mentionsOnly || controller === null) && at?.kind === "command" ? null : at;
-  }, [controller, text, caret, taken, mentionsOnly, namesChats]);
+    return (noCommands || controller === null) && at?.kind === "command" ? null : at;
+  }, [controller, text, caret, taken, noCommands, namesChats]);
   /** A mention of words whose answers found nothing: closed, and not searched, while more is typed after those words. */
   const [ended, setEnded] = useState<{ readonly start: number; readonly query: string } | null>(
     null,
@@ -117,7 +120,9 @@ export function useComposerMenu(
   if (dismissed !== null && triggerId !== dismissed) setDismissed(null);
   const open = trigger !== null && triggerId !== dismissed;
   const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(() =>
-    controller === null ? null : (keptCommands(controller.folder).get() ?? null),
+    controller === null
+      ? null
+      : (keptCommands(controller.folder, controller.harness).get() ?? null),
   );
   /** This box has read omp's commands ahead of the first `/`. */
   const [read, setRead] = useState(false);
@@ -129,11 +134,11 @@ export function useComposerMenu(
 
   /** The folder's commands were never listed on this device: read once the link is quiet, so the first `/` has them. */
   const [ahead, setAhead] = useState(false);
-  const unlisted = commands === null && !mentionsOnly;
+  const unlisted = commands === null && !noCommands;
   useEffect(() => {
     if (!unlisted || controller === null) return;
     return whenLinkQuiet(controller.client, () => {
-      const kept = keptCommands(controller.folder).get();
+      const kept = keptCommands(controller.folder, controller.harness).get();
       if (kept === undefined) setAhead(true);
       else setCommands(kept);
     });
@@ -148,7 +153,7 @@ export function useComposerMenu(
     controller
       .commands()
       .then((list) => {
-        const kept = keptCommands(controller.folder);
+        const kept = keptCommands(controller.folder, controller.harness);
         if (kept.get() !== list) kept.set(list);
         if (!alive) return;
         setCommands(list);

@@ -48,6 +48,7 @@ import type { ComposerRestore } from "./ChatPane";
 import { caretOnEdgeRow } from "./caretRow";
 import type { ChatController } from "./controller";
 import { ExtensionWidgets } from "./ExtensionWidgets";
+import type { Lacks } from "./harness";
 import { renumberImageMarkers } from "./imageMarkers";
 import { MessageBox, SendKey } from "./MessageBox";
 import { ModelPicker } from "./ModelPicker";
@@ -112,6 +113,7 @@ export interface ComposerHandle {
 export const Composer = memo(function Composer({
   controller,
   asksKind,
+  lacks,
   working,
   pausedAt,
   held,
@@ -145,6 +147,8 @@ export const Composer = memo(function Composer({
   readonly controller: ChatController;
   /** A new chat with nothing said in it: what it begins as is chosen here (`NewChatKind`). */
   readonly asksKind: boolean;
+  /** What the chat's program cannot do of what the box offers. */
+  readonly lacks: Lacks;
   readonly working: boolean;
   /** When the chat's pause began (omp's `/pause`); null while it runs. */
   readonly pausedAt: number | null;
@@ -195,6 +199,8 @@ export const Composer = memo(function Composer({
   const [text, setText] = useState("");
   const { draft } = controller;
   const { links } = draft;
+  /** The text as a command to run (`!`, `$`), where the chat's program runs any; else it is a message like another. */
+  const shellOf = (value: string) => (lacks.has("shell") ? null : shellRun(value));
   // The kept text comes back when the chat opens, unless something was typed first. From then on, a text another window
   // saved, sent or cleared shows here while this box still shows what the draft held.
   useLayoutEffect(() => {
@@ -246,7 +252,7 @@ export const Composer = memo(function Composer({
     starting,
     // A message goes at once, also into a chat that still starts (`ChatController.send`); what omp or the app takes as a
     // command waits in the box.
-    takesEarly: (value) => !value.startsWith("/") && shellRun(value) === null,
+    takesEarly: (value) => !value.startsWith("/") && shellOf(value) === null,
     onSend: (out, mode) => submit(out, mode),
   });
   const { text: words, files, setProblem } = box;
@@ -277,7 +283,7 @@ export const Composer = memo(function Composer({
     const usagePause = controller.store.getSnapshot().usagePause;
     return usagePause?.hold == null ? undefined : holdReason(usagePause.percent, usagePause.hold);
   });
-  const shell = shellRun(text);
+  const shell = shellOf(text);
   const browsing = useRef<Browsing | null>(null);
   const holds = (): boolean => {
     const { pictures, files: held, reading } = files.now();
@@ -391,7 +397,7 @@ export const Composer = memo(function Composer({
     setWentIn(working);
     // omp's `/btw`: a side question, answered beside the chat on the Questions panel's Side questions tab; `/btw` alone
     // opens that tab.
-    const aside = btwQuestion(out.text);
+    const aside = lacks.has("asides") ? null : btwQuestion(out.text);
     if (aside !== null) {
       if (aside === "") {
         words.change("");
@@ -419,7 +425,7 @@ export const Composer = memo(function Composer({
       pause();
       return;
     }
-    const run = shellRun(out.text);
+    const run = shellOf(out.text);
     if (run !== null && run.input === "") return;
     countSends(1);
     setProblem(null);
@@ -533,7 +539,13 @@ export const Composer = memo(function Composer({
     const resumes = event.key === "Escape" || event.key === "Enter" || event.key === " ";
     if (pausedAt !== null && resumes && words.now() === "" && !modified && !event.altKey)
       return act(resume);
-    if (event.key === "Tab" && event.shiftKey && !modified && !event.altKey)
+    if (
+      event.key === "Tab" &&
+      event.shiftKey &&
+      !modified &&
+      !event.altKey &&
+      !lacks.has("thinking")
+    )
       return act(() =>
         controller
           .cycleThinking()
@@ -579,7 +591,7 @@ export const Composer = memo(function Composer({
         onOpenChange={onModelPickerOpenChange}
         onError={(failure) => setProblem(`Could not change it: ${errorText(failure)}`)}
       />
-      {thinkingLevel !== null && (
+      {thinkingLevel !== null && !lacks.has("thinking") && (
         <ThinkingMenu
           controller={controller}
           level={thinkingLevel}
@@ -767,6 +779,7 @@ export const Composer = memo(function Composer({
               <QueueLater
                 phone={phone}
                 disabled={closed}
+                resets={!lacks.has("limits")}
                 onQueue={async (when) => {
                   await queueLater(when);
                   // The message left the box: the ＋ sheet it was queued from closes with its own.
@@ -780,7 +793,7 @@ export const Composer = memo(function Composer({
               ? { paused: pausedAt !== null, onPress: pausedAt !== null ? resume : pause }
               : undefined
           }
-          secret={controller.addSecretToggle}
+          secret={lacks.has("secrets") ? null : controller.addSecretToggle}
           quick={{ where: "chat", history, onSend: sendPrompt }}
           onKey={onKey}
           above={

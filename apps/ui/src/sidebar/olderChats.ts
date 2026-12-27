@@ -7,8 +7,9 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useState } from "react";
+import { noteHarnesses } from "../chat/harness";
 import { noteSavedTitles } from "../chat/savedTitles";
-import { listArgs } from "./listArgs";
+import { type ListServer, listArgs } from "./listArgs";
 import { titleOf } from "./title";
 
 /** The pages a search reads the older chats in: the most the server gives at once. */
@@ -62,12 +63,12 @@ export class OlderReader {
   /** Those deleted here: a read begun before may still name them. */
   readonly #dropped = new Set<ThreadId>();
 
-  readonly #client: Pick<AppClient, "port" | "hasCapability">;
+  readonly #client: Pick<AppClient, "port"> & ListServer;
   readonly #folder: FolderPath | null;
   readonly #tell: (now: Older) => void;
 
   constructor(
-    client: Pick<AppClient, "port" | "hasCapability">,
+    client: Pick<AppClient, "port"> & ListServer,
     folder: FolderPath | null,
     tell: (now: Older) => void,
   ) {
@@ -124,6 +125,7 @@ export class OlderReader {
           .listSessions({ folder, cursor, limit: PAGE, ...listArgs(this.#client) });
         if (read !== this.#reads) return;
         found.push(...page.sessions.map((session) => ({ ...session, subagents: [] })));
+        noteHarnesses(page.sessions);
         // Each page as it comes: the first older matches show while the rest are read.
         this.#say(joined(found, this.#pushed, before), true);
         // An older chat opened from a search is named as the list names it: the phone's top bar showed "New chat" (live
