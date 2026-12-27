@@ -227,6 +227,7 @@ export const MayUsePart = memo(function MayUsePart({
         <FormSheet
           title="A site it may reach"
           deed="Add"
+          typed={site}
           onCancel={() => setSite(null)}
           onDeed={() => {
             const host = siteOf(site);
@@ -322,6 +323,7 @@ export const LimitsPart = memo(function LimitsPart({
         <FormSheet
           title="How much"
           deed="Save"
+          typed={typing}
           onCancel={() => setTyping(null)}
           onDeed={() => {
             const how = limitOf(typing.limit, typing.typed);
