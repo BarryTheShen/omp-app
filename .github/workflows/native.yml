@@ -91,7 +91,7 @@ jobs:
       - name: Install, typecheck, test and make the Xcode project
         run: |
           set -euo pipefail
-          bun install --frozen-lockfile
+          bash .github/install.sh
           bun apps/native/scripts/math-assets.ts
           cd apps/native
           bun x tsc --noEmit
@@ -240,7 +240,7 @@ jobs:
       - name: Install and make the Xcode project
         run: |
           set -euo pipefail
-          bun install --frozen-lockfile
+          bash .github/install.sh
           bun apps/native/scripts/math-assets.ts
           cd apps/native
           bun x expo prebuild --platform ios --clean
@@ -308,7 +308,7 @@ jobs:
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
       - name: Install
-        run: bun install --frozen-lockfile
+        run: bash .github/install.sh
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

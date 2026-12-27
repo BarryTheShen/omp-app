@@ -110,7 +110,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.changes.outputs.changed == 'true'
-        run: bun install --frozen-lockfile
+        run: bash .github/install.sh
 
       - name: Build the package
         if: steps.changes.outputs.changed == 'true'
@@ -253,7 +253,7 @@ jobs:
             exit 0
           fi
           # Mozilla's web-ext at the versions and checksums packaging/web-ext/bun.lock holds; Bun runs no install script.
-          bun install --frozen-lockfile --cwd packaging/web-ext
+          bash .github/install.sh --cwd packaging/web-ext
           # The repository's source goes along with the signing, for Mozilla's review: it builds the extension as above.
           git archive --format=zip -o "$RUNNER_TEMP/zen-source.zip" HEAD
           # Mozilla's own checks first. Neither they nor the signing stop the release: the app's packages are out
@@ -292,7 +292,7 @@ jobs:
           bun run --cwd apps/vscode build "$VERSION"
           cp LICENSE apps/vscode/LICENSE
           # Microsoft's vsce at the versions and checksums packaging/vsce/bun.lock holds; Bun runs no install script.
-          bun install --frozen-lockfile --cwd packaging/vsce
+          bash .github/install.sh --cwd packaging/vsce
           # Installed with VS Code's Extensions → ⋯ → Install from VSIX, or `code --install-extension`.
           (cd apps/vscode && ../../packaging/vsce/node_modules/.bin/vsce package --no-dependencies \
             --out "$GITHUB_WORKSPACE/dist/release/omp-app-vscode_${VERSION}.vsix")
@@ -430,7 +430,7 @@ jobs:
             desktop-cargo-${{ runner.os }}-rustc${{ steps.rust.outputs.version }}-
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bash .github/install.sh
 
       - name: Build the window's bundle
         run: bash packaging/build-desktop-bundle.sh "${{ needs.build.outputs.version }}"
@@ -485,7 +485,7 @@ jobs:
       - name: Install and make the Xcode project
         run: |
           set -euo pipefail
-          bun install --frozen-lockfile
+          bash .github/install.sh
           bun apps/native/scripts/math-assets.ts
           cd apps/native
           bun x expo prebuild --platform ios --clean

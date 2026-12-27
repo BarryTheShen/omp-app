@@ -34,7 +34,7 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: bun install --frozen-lockfile
+      run: bash .github/install.sh
 
     - name: Install Playwright's browsers
       if: inputs.browsers != ''
