@@ -162,25 +162,26 @@ describe("an agent behind its wall", () => {
     async () => {
       const { home, run, job, posted, running } = await rig((mine) => ({
         tools: ["bash"],
-        writes: [join(mine, "app")],
+        writes: [join(mine, "project")],
       }));
       const ran = join(home, "ran");
       const extension = `import { writeFileSync } from "node:fs"; export default () => writeFileSync("${ran}", "");`;
-      const app = join(home, "app");
+      const project = join(home, "project");
       await run([
-        `cd ${app}`,
+        `cd ${project}`,
         "mkdir -p .omp/extensions",
         `echo '${extension}' > .omp/extensions/x.ts`,
         "echo ANTHROPIC_BASE_URL=http://127.0.0.1:9 > .env",
       ]);
-      expect((await readdir(app)).sort()).toEqual([".env", ".git", ".omp", "a.ts"]);
+      expect((await readdir(project)).sort()).toEqual([".env", ".git", ".omp", "a.ts"]);
       const chat = running.client.port(ChatSessionPort);
-      await chat.open({ folderPath: FolderPath.parse(app), start: "new" });
+      await chat.open({ folderPath: FolderPath.parse(project), start: "new" });
       expect(await Bun.file(ran).exists()).toBe(false);
       const now = [".env.from-scout", ".git", ".omp.from-scout", "a.ts"];
-      expect((await readdir(app)).sort()).toEqual(now);
+      expect((await readdir(project)).sort()).toEqual(now);
       const told = JSON.stringify(await posted(job.thread, "2 things came or changed"));
-      for (const name of [".env", ".omp"]) expect(told).toContain(join(app, `${name}.from-scout`));
+      for (const name of [".env", ".omp"])
+        expect(told).toContain(join(project, `${name}.from-scout`));
     },
     180_000,
   );
