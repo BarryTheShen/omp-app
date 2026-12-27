@@ -8,9 +8,29 @@ export const agentRuns = ({ status }: Pick<SubagentSnapshot, "status">): boolean
 const startOf = (agent: KnownAgent): number =>
   agent.startedAt ?? agent.lastUpdate - (agent.progress?.durationMs ?? 0);
 
-/** Agents just read, in the order they started: omp's roster gives them by name. */
-export const byStart = (agents: readonly KnownAgent[]): KnownAgent[] =>
-  [...agents].sort((a, b) => startOf(a) - startOf(b));
+/** Starts no further apart than this are one moment: made out from omp's last report, each is up to a few hundred ms off. */
+const TOGETHER_MS = 1_000;
+
+/**
+ * Agents just read, in the order they started. Those that started together stand as their call lists them, or by name:
+ * by their starts alone they would stand differently each time they are read.
+ */
+export function byStart(agents: readonly KnownAgent[]): KnownAgent[] {
+  const started = [...agents].sort((a, b) => startOf(a) - startOf(b));
+  const moments: KnownAgent[][] = [];
+  for (const agent of started) {
+    const moment = moments.at(-1);
+    const last = moment?.at(-1);
+    if (moment !== undefined && last !== undefined && startOf(agent) - startOf(last) <= TOGETHER_MS)
+      moment.push(agent);
+    else moments.push([agent]);
+  }
+  return moments.flatMap((moment) =>
+    moment.sort(
+      (a, b) => a.index - b.index || a.id.localeCompare(b.id, undefined, { numeric: true }),
+    ),
+  );
+}
 
 /**
  * A chat's agents as its lists show them: those that run on top, the ended ones under them, in both the latest first.
