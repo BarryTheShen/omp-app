@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * What stands inside the wall around one job's chat. The server writes it to a file beside the chat's own folder, outside
- * the wall, and the keeper (`keeper.ts`) builds the wall from it.
+ * the wall, and the keeper (`omp-host/wall-keeper.ts`) builds the wall from it.
  */
 export const WallSpec = z.object({
   /** The person's home folder: the agent finds one of its own in its place. */
