@@ -111,6 +111,10 @@ export interface SubagentSpendEvent {
   readonly tokens: number;
 }
 
+/** The most subagents one `helpers` event names, and the longest description: a host cuts to them before it sends. */
+export const HELPERS_MAX = 5_000;
+export const HELPER_NAME_MAX = 500;
+
 /**
  * Which of the chat's subagents work, sent at each start and end whatever the subscription level: the server counts them
  * for the chat list (`ChatHelpers`) and takes the event out of the chat's stream, so no app gets it.
@@ -118,7 +122,7 @@ export interface SubagentSpendEvent {
 export const HelpersEvent = z.object({
   type: z.literal("helpers"),
   /** All that work now, by their ids. */
-  working: z.array(z.string().min(1).max(500)).max(5_000),
+  working: z.array(z.string().min(1).max(500)).max(HELPERS_MAX),
   /** Those that have ended since the last event; to a server that has just attached, all of the last day. */
   ended: z
     .array(
@@ -127,10 +131,10 @@ export const HelpersEvent = z.object({
         /** Epoch ms. */
         at: z.number(),
         /** Its description, which its transcript does not keep. */
-        name: z.string().optional(),
+        name: z.string().max(HELPER_NAME_MAX).optional(),
       }),
     )
-    .max(5_000),
+    .max(HELPERS_MAX),
 });
 export type HelpersEvent = z.infer<typeof HelpersEvent>;
 

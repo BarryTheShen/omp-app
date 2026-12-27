@@ -8,6 +8,9 @@ import { type ChatEvent, HelpersEvent } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import { readKept, writeKept } from "./modules/A1/fs";
 
+/** The ends kept of one chat, the latest: an agent's host behind its wall may name as many as it likes. */
+const ENDS_KEPT = 1_000;
+
 /** The count follows an end's age no closer than this. */
 const AGE_LOOK_MS = 60_000;
 
@@ -33,6 +36,12 @@ interface Chat {
   working: ReadonlySet<string>;
   /** Those that ended and do not work again, by id. */
   readonly ended: Map<string, End>;
+}
+
+function keepLatest(ended: Map<string, End>): void {
+  if (ended.size <= ENDS_KEPT) return;
+  const oldest = [...ended.values()].sort((a, b) => a.at - b.at).slice(0, ended.size - ENDS_KEPT);
+  for (const { id } of oldest) ended.delete(id);
 }
 
 interface Logger {
@@ -103,31 +112,20 @@ export class ChatHelpersBook {
       if (!working.has(id) && !chat.ended.has(id)) chat.ended.set(id, { id, at: now });
     for (const id of working) chat.ended.delete(id);
     chat.working = working;
+    keepLatest(chat.ended);
     this.#chats.set(threadId, chat);
     this.#changed();
   }
 
-  /** The chat's omp is gone, and the helpers that worked in it with it. */
-  ompEnded(threadId: ThreadId): void {
+  /** The chat's omp is gone, or has gone on to another session: those that worked have ended. */
+  left(threadId: ThreadId): void {
     const chat = this.#chats.get(threadId);
     if (chat === undefined || chat.working.size === 0) return;
-    this.#endWorking(chat);
-    this.#changed();
-  }
-
-  /** The chat goes on under another id: its host says who works there at their next start or end; the old one has nobody. */
-  moved(from: ThreadId, to: ThreadId, file: SessionFilePath): void {
-    const chat = this.#chats.get(from);
-    if (chat === undefined || chat.working.size === 0) return;
-    this.#chats.set(to, { file, working: chat.working, ended: new Map() });
-    this.#endWorking(chat);
-    this.#changed();
-  }
-
-  #endWorking(chat: Chat): void {
     const at = this.#now();
     for (const id of chat.working) chat.ended.set(id, { id, at });
     chat.working = new Set();
+    keepLatest(chat.ended);
+    this.#changed();
   }
 
   /** Whether a helper of the chat works now. */

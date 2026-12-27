@@ -8,7 +8,7 @@ import {
   TASK_SUBAGENT_PROGRESS_CHANNEL,
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import type { HelpersEvent, SubagentEvent } from "@omp-app/contracts/chat-host";
+import { HELPERS_MAX, HelpersEvent, type SubagentEvent } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import type { StreamTimer } from "./events";
 import {
@@ -278,6 +278,18 @@ describe("the subagent roster", () => {
     expect(helpers.at(-1)).toMatchObject({ working: ["a"], ended: [{ id: "b" }] });
     subagents.clear();
     expect(helpers.at(-1)).toEqual({ type: "helpers", working: [], ended: [] });
+  });
+
+  test("what the server is told keeps to what it takes: a long description is cut, and of too many the latest are named", () => {
+    const { bus, helpers } = roster();
+    const long = { ...started("a", "/sessions/a.jsonl"), description: "x".repeat(9_000) };
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, long);
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, ended("a", "/sessions/a.jsonl"));
+    expect(HelpersEvent.parse(helpers.at(-1)).ended).toHaveLength(1);
+    for (let n = 0; n <= HELPERS_MAX; n += 1)
+      bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started(`s${n}`, `/sessions/s${n}.jsonl`));
+    const { working } = HelpersEvent.parse(helpers.at(-1));
+    expect([working[0], working.at(-1)]).toEqual(["s1", `s${HELPERS_MAX}`]);
   });
 
   test("after a session change the old subagents are gone, and their late progress is dropped", () => {
