@@ -50,7 +50,9 @@ describe("probeOmp", () => {
   test("says omp could not start when it exits with an error, even if it printed a version", async () => {
     const { command, cwd } = await fakeOmp({ stdout: "omp 18.7.0", exitCode: 3 });
     const result = await probeOmp(command, ENV, cwd);
-    expect(result.health).toEqual({ status: "unhealthy", detail: OMP_PROBLEM.wouldNotStart });
+    // Written out: what tries each new omp before the app moves to it stops at these words in what the tests print
+    // (`gate.ts` of the nightly job, which is not in the repository). Said in others, an omp that never starts would pass.
+    expect(result.health).toEqual({ status: "unhealthy", detail: "omp could not start." });
   });
 
   test("says omp did not answer in time when it takes longer than it is given", async () => {
