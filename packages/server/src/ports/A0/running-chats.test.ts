@@ -70,6 +70,9 @@ function runtimeOver(
     abortTurn: async () => {
       stops.did.push("abort");
     },
+    cancelContinue: () => {
+      stops.did.push("not to go on");
+    },
     stopChat: async (_threadId, ownViews) => {
       stops.did.push(`stop, ${ownViews} own`);
     },
@@ -103,7 +106,7 @@ describe("stopping a running chat (D1)", () => {
   test("an idle chat stops, the asking tab's own views counted as its own", async () => {
     const stops = world({ "tab-a": 2 }, false);
     await runtimeOver([], new Set(), new Map(), stops).stop("chat", "tab-a");
-    expect(stops.did).toEqual(["stop, 2 own"]);
+    expect(stops.did).toEqual(["not to go on", "stop, 2 own"]);
   });
 
   test("another tab or window that has it open refuses the stop, and nothing is stopped", async () => {
@@ -116,14 +119,14 @@ describe("stopping a running chat (D1)", () => {
   test("a turn that runs is asked to end first, as the Stop button ends it, and the stop waits for it to end", async () => {
     const stops = world({}, true, 3);
     await runtimeOver([], new Set(), new Map(), stops).stop("chat", "tab-a");
-    expect(stops.did).toEqual(["abort", "stop, 0 own"]);
+    expect(stops.did).toEqual(["not to go on", "abort", "stop, 0 own"]);
     expect(stops.looks).toBe(3);
   });
 
   test("a turn that does not end on the abort ends with the process after ten seconds", async () => {
     const stops = world({}, true, null);
     await runtimeOver([], new Set(), new Map(), stops).stop("chat", "tab-a");
-    expect(stops.did).toEqual(["abort", "stop, 0 own"]);
+    expect(stops.did).toEqual(["not to go on", "abort", "stop, 0 own"]);
     // Ten seconds, a look every tenth of one.
     expect(stops.looks).toBe(100);
   });
@@ -132,7 +135,7 @@ describe("stopping a running chat (D1)", () => {
     const stops = world({}, true, null);
     const paused: HeldChat = { threadId: id("chat"), folder: "/w/a", busy: true, pausedAt: 7 };
     await runtimeOver([paused], new Set(), new Map(), stops).stop("chat", "tab-a");
-    expect(stops.did).toEqual(["stop, 0 own"]);
+    expect(stops.did).toEqual(["not to go on", "stop, 0 own"]);
     expect(stops.looks).toBe(0);
   });
 });
