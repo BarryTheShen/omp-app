@@ -1,0 +1,33 @@
+# On an iPad a chat's helpers stand under it in the list's column. One opens in the chats' place, the list still beside it;
+# it is stopped there, and its chat's name leads to its chat. (sim-check.ts starts the chat.)
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "spawn_two_steerable, .*2 helpers, 2 working"
+    timeout: 120000
+- tapOn: "2 helpers, 2 working"
+- extendedWaitUntil:
+    visible: "All 2 subagents of spawn_two_steerable"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-helpers
+- tapOn: "SecondProbe, .*"
+- extendedWaitUntil:
+    visible: "Its brief"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-helper
+- assertVisible: "FirstProbe, .*"
+- tapOn: "Stop"
+- extendedWaitUntil:
+    visible: "Stopped.*"
+    timeout: 60000
+- tapOn: "Back to spawn_two_steerable"
+- extendedWaitUntil:
+    visible: "1 of 2 subagents running"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-helper-chat
