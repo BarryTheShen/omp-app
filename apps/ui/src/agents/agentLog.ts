@@ -1,4 +1,3 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
 import {
   type EntryId,
@@ -6,6 +5,7 @@ import {
   SessionFileStore,
   type SubagentReadResult,
 } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OlderLoad } from "../chat/store";
 import { readStep } from "../chat/wholeStep";

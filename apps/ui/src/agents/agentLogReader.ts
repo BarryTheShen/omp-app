@@ -1,5 +1,5 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { SubagentReadResult } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 
 /** How long after a read of a running subagent's transcript it is read again. */
 export const POLL_MS = 1200;

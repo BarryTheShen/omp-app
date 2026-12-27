@@ -1,7 +1,7 @@
 import { z } from "zod";
+import type { Effort } from "../../chat/state";
 import { definePort } from "../../core/envelope";
 import { ThreadId } from "../../core/ids";
-import type { Omp } from "../../core/omp";
 import { Timestamp } from "./shared";
 
 export const PLAN_DOCUMENT_STATUSES = [
@@ -23,7 +23,7 @@ export const PLAN_MODEL_TIERS = [
   "high",
   "xhigh",
   "max",
-] as const satisfies readonly Omp.Effort[];
+] as const satisfies readonly Effort[];
 export const PlanModelTier = z.enum(PLAN_MODEL_TIERS);
 export type PlanModelTier = z.infer<typeof PlanModelTier>;
 export const PlanDocumentId = z

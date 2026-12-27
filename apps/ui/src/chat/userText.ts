@@ -1,5 +1,5 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { splitAppNotice } from "@omp-app/contracts";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 
 /**
  * The text of one of your messages; null for every other entry, notices included: a message something else put into
