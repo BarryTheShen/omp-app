@@ -169,7 +169,7 @@ test("a stop ends the reply where it stood, and the first that waits begins the 
     );
   });
   await at.ask("1", "prompt", { text: "one" });
-  await at.ask("2", "follow_up", { text: "two" });
+  await at.ask("2", "prompt", { text: "two", streamingBehavior: "followUp" });
   await at.ask("3", "abort");
   await Bun.sleep(5);
   expect(at.answerTo("3")).toMatchObject({ ok: true });
@@ -185,38 +185,40 @@ test("a stop ends the reply where it stood, and the first that waits begins the 
     "user two",
     "assistant yes",
     "ends",
+    "2 completed settled",
     "settled",
   ]);
 });
 
-test("a stop that takes back what waits hands it over; one message can be taken back, or sent ahead", async () => {
+test("a stop that takes back what waits hands it over, and one message can be taken back", async () => {
   const at = chat(async (run) => {
     await new Promise<void>((resolve) => run.signal.addEventListener("abort", () => resolve()));
   });
   await at.ask("1", "prompt", { text: "one" });
   await at.ask("2", "prompt", { text: "two", images: [PICTURE], streamingBehavior: "followUp" });
-  await at.ask("3", "follow_up", { text: "three" });
-  await at.ask("4", "steer", { text: "four" });
+  await at.ask("3", "prompt", { text: "three", streamingBehavior: "steer" });
+  await at.ask("4", "prompt", { text: "four", streamingBehavior: "steer" });
   await at.ask("5", "remove_queued_message", { message: "four", queue: "followUp" });
   await at.ask("6", "remove_queued_message", { message: "four", queue: "steering" });
-  await at.ask("7", "promote_queued_message", { message: "three" });
-  expect(["5", "6", "7"].map((id) => at.answerTo(id)?.result)).toEqual([
+  expect(["5", "6"].map((id) => at.answerTo(id)?.result)).toEqual([
     { removed: false },
     { removed: true, text: "four" },
-    { promoted: true },
   ]);
-  await at.ask("8", "abort_and_restore_queue");
   await Bun.sleep(5);
-  expect(at.answerTo("8")?.result).toEqual({
+  expect(at.told().slice(-2)).toEqual(["waits: three, two", "4 aborted"]);
+  await at.ask("7", "abort_and_restore_queue");
+  await Bun.sleep(5);
+  expect(at.answerTo("7")?.result).toEqual({
     steering: [{ text: "three" }],
     followUp: [{ text: "two", images: [PICTURE] }],
   });
   // Where no reply had begun, one says that it was stopped.
-  expect(at.told().slice(-6)).toEqual([
+  expect(at.told().slice(-7)).toEqual([
     "waits: ",
     "assistant aborted",
     "ends",
     "2 aborted settled",
+    "3 aborted settled",
     "1 aborted settled",
     "settled",
   ]);

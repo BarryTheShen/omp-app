@@ -56,8 +56,11 @@ export interface Harness {
   ): Promise<"no" | "yes" | "unknown">;
   /** When somebody last signed in to a provider here, in epoch ms; null while nobody is. */
   signedInAt(provider: string): Promise<number | null>;
-  /** When what a new chat in the folder starts from was last changed (settings, models, sign-ins, what the folder brings). */
-  setUpAt(folder: FolderPath): Promise<number>;
+  /**
+   * When what a new chat in the folder starts from was last changed (settings, models, sign-ins, what the folder brings):
+   * asked before a chat is given out that was kept ready since. Left out: its new chats are not kept ready.
+   */
+  setUpAt?(folder: FolderPath): Promise<number>;
 }
 
 /** The variables by which omp is told things: other programs read some by the same name. */
