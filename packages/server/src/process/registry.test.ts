@@ -4,15 +4,12 @@ import {
   FolderPath,
   type OmpProcessId,
   OmpProcessId as OmpProcessIdSchema,
+  SessionFilePath,
   ThreadId,
 } from "@omp-app/contracts";
+import type { ChatStart } from "../harness/harness";
 import type { ProcessTimer } from "./index";
-import {
-  type OmpProcess,
-  type OmpProcessEvent,
-  type OmpProcessOptions,
-  OmpProcessRegistry,
-} from "./index";
+import { type OmpProcess, type OmpProcessEvent, OmpProcessRegistry } from "./index";
 
 class ManualTimer implements ProcessTimer {
   #nextId = 0;
@@ -75,7 +72,7 @@ class StubProcess implements OmpProcess {
   #chunkListeners = new Set<(chunk: Uint8Array) => void>();
   #closeListeners = new Set<(cause?: unknown) => void>();
 
-  constructor(options: OmpProcessOptions) {
+  constructor(options: ChatStart) {
     this.threadId = options.threadId;
     this.folder = options.folder;
   }
@@ -126,7 +123,7 @@ class StubProcess implements OmpProcess {
   }
 }
 
-function options(thread: string, folder: string): OmpProcessOptions {
+function options(thread: string, folder: string): ChatStart {
   return {
     threadId: ThreadId.parse(thread),
     folder: FolderPath.parse(folder),
@@ -381,9 +378,9 @@ describe("OmpProcessRegistry", () => {
     expect(registry.busyIn("/workspace/three")).toEqual([]);
   });
 
-  test("respawn replaces a crashed process with one built from new arguments and keeps the thread's viewers", async () => {
+  test("respawn replaces a crashed process with one that goes on with the chat's file, and keeps the thread's viewers", async () => {
     const created: StubProcess[] = [];
-    const requested: OmpProcessOptions[] = [];
+    const requested: ChatStart[] = [];
     const registry = new OmpProcessRegistry({
       createProcess: (processOptions) => {
         requested.push(processOptions);
@@ -399,13 +396,14 @@ describe("OmpProcessRegistry", () => {
     dead.emit({ status: "exited", processId: dead.processId });
     expect(registry.has(thread)).toBe(true);
 
+    const goesOn = SessionFilePath.parse("/workspace/respawn/.omp/chat.jsonl");
     const replacement = await registry.respawn({
       ...options(thread, "/workspace/respawn"),
-      args: ["--resume", "/workspace/respawn/.omp/chat.jsonl"],
+      goesOn,
     });
 
     expect(replacement).not.toBe(dead);
-    expect(requested.at(-1)?.args).toEqual(["--resume", "/workspace/respawn/.omp/chat.jsonl"]);
+    expect(requested.at(-1)?.goesOn).toBe(goesOn);
     expect(dead.stopCalls).toBe(1);
     // Stopping the dead process did not make the registry forget the thread.
     expect(registry.has(thread)).toBe(true);

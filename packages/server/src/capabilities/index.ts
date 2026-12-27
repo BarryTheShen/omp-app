@@ -15,6 +15,7 @@ import {
   type ChatHostMethod,
 } from "@omp-app/contracts/chat-host";
 import { ChatHostClient } from "../chat-program/client";
+import { ompProgram } from "../harness/omp";
 import { spawnOmpProcess } from "../process";
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
@@ -429,12 +430,16 @@ export async function probeCapabilities(
   const deadlineAt = Date.now() + (options.deadlineMs ?? DEFAULT_PROBE_DEADLINE_MS);
   const hostCapabilities = options.hostCapabilities ?? DEFAULT_HOST_CAPABILITIES;
   const threadId = ThreadId.parse(`capability-probe-${crypto.randomUUID()}`);
+  const folder = FolderPath.parse(probeCwd);
   const hostProcess = spawnOmpProcess({
     threadId,
-    folder: FolderPath.parse(probeCwd),
-    chatCommand: options.chatCommand,
-    args: [...PROBE_OMP_ARGS],
-    env: probeEnv,
+    folder,
+    program: ompProgram({
+      chatCommand: options.chatCommand,
+      folder,
+      args: PROBE_OMP_ARGS,
+      env: probeEnv,
+    }),
     terminationGraceMs: Math.min(timeoutMs, 1_000),
   });
   const client = new ChatHostClient(hostProcess);

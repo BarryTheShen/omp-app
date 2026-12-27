@@ -96,6 +96,8 @@ import {
   liteFrameAncestors,
   parseFrameAncestors,
 } from "../src/frame-ancestors";
+import { Harnesses } from "../src/harness/harness";
+import { ompHarness } from "../src/harness/omp";
 import { openLaunchHistory } from "../src/launch-history";
 import {
   buildDebugReport,
@@ -121,7 +123,6 @@ import {
   ompEnvironmentValues,
   ompEnvironmentVariableNames,
   probeOmpDefaults,
-  startFilesChangedAt,
 } from "../src/modules/A1/config";
 import { createDraftStore } from "../src/modules/A1/drafts";
 import { createExtensionCatalog } from "../src/modules/A1/extensions";
@@ -197,14 +198,12 @@ import {
 } from "../src/probe-cache";
 import {
   adoptRunningHosts,
-  findExternalOmp,
   hostsFolder,
   leaseProgram,
   limitAllChats,
   logOmpProcess,
   OmpProcessRegistry,
   restartsWhenSettled,
-  resumedFile,
   sessionLeaseProbe,
   spawnDetachedOmpProcess,
   spawnOmpProcess,
@@ -552,6 +551,32 @@ export async function createCompositionServer(
   }
   const instanceId = crypto.randomUUID();
   const omp = health.status === "ok" && probe.version !== null ? { version: probe.version } : null;
+  const harnesses = new Harnesses(
+    ompHarness({
+      agentDir,
+      env,
+      homeDir,
+      chatCommand: chats,
+      program: {
+        version: OMP_VERSION,
+        methods: (capabilityResult?.evidence ?? [])
+          .filter((each) => each.status === "available")
+          .map((each) => each.command),
+        features: CHAT_HOST_FEATURES,
+      },
+      problem: health.status === "ok" ? null : (health.detail ?? "omp is unavailable"),
+      lease: leaseProbe,
+      signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
+      beside: ({ folder }) => {
+        const agent = agentStore.ofFolder(folder);
+        const own = agent === undefined ? null : startOf(agent, agentStore.madeOf(agent.id));
+        return {
+          args: [...(options.ompArgs ?? []), ...(own?.args ?? [])],
+          env: { ...own?.env, [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines) },
+        };
+      },
+    }),
+  );
   // What a chat may hold that its session file does not: an unsent draft, a message queued for it, a usage mark or budget.
   // Set once those stores exist; until then (the hosts an earlier server left are taken over first) a chat counts as
   // holding something, so no chat is stopped early on a guess.
@@ -593,29 +618,17 @@ export async function createCompositionServer(
       const file = a0Runtime.sessionFileOf(threadId);
       return file !== undefined && !existsSync(file) && !holdsBesidesFile(threadId);
     },
-    createProcess: (processOptions) => {
-      const agent = fence.starting(processOptions.folder, resumedFile(processOptions.args ?? []));
-      const own = agent === undefined ? null : startOf(agent, agentStore.madeOf(agent.id));
-      if (agent === undefined) agentStore.stays.clear(processOptions.folder);
-      const spawnOptions = {
-        ...processOptions,
-        chatCommand: chats,
-        args: [
-          ...(processOptions.args ?? []),
-          ...(options.ompArgs ?? []),
-          ...(own === null ? [] : own.args),
-        ],
-        env: {
-          ...env,
-          ...processOptions.env,
-          ...own?.env,
-          [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines),
-        },
-      };
-      if (!detachedHosts) return logOmpProcess(spawnOmpProcess(spawnOptions), logger);
+    createProcess: (chat) => {
+      const { threadId, folder, goesOn } = chat;
+      const agent = fence.starting(folder, goesOn === "newest" ? undefined : goesOn);
+      if (agent === undefined) agentStore.stays.clear(folder);
+      const harness = harnesses.named(chat.harness);
+      if (harness === undefined) throw new Error(`no harness ${chat.harness}`);
+      const start = { threadId, folder, program: () => harness.start(chat) };
+      if (!detachedHosts) return logOmpProcess(spawnOmpProcess(start), logger);
       return logOmpProcess(
         spawnDetachedOmpProcess({
-          ...spawnOptions,
+          ...start,
           hostsDir,
           systemdScope,
           ...(agent === undefined
@@ -807,12 +820,8 @@ export async function createCompositionServer(
     // A chat kept ready starts the programs its folder names, with nobody there to have asked for it.
     noChatAhead: (folder) =>
       agentStore.ofFolder(folder) !== undefined || isChanged(folder, changedByAgents()),
-    setUpAt: async (folder) =>
-      Math.max(
-        await startFilesChangedAt(agentDir, folder),
-        lastSignIn(providerAccountStore.dbPath) ?? 0,
-        yourYes.changedAt,
-      ),
+    harnesses,
+    startsChangedAt: () => yourYes.changedAt,
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
@@ -820,10 +829,7 @@ export async function createCompositionServer(
     resting,
     links,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
-    signInResume: {
-      file: join(appDataDir, "sign-in-resume.json"),
-      signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
-    },
+    signInResumeFile: join(appDataDir, "sign-in-resume.json"),
     waitingMessagesDir: join(appDataDir, "waiting-messages"),
     cutOffBy: async (sessionFile, at) => {
       const booted = Date.now() - uptime() * 1_000;
@@ -938,13 +944,10 @@ export async function createCompositionServer(
       },
       zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }),
-    leaseProbe,
     replay,
     resolveThread,
     newestCopy: (sessionFile, threadId) => sessionFileStore.newestCopy(sessionFile, threadId),
     latestThread,
-    externalOmp: (threadId, sessionFile, hostPid) =>
-      findExternalOmp({ sessionId: threadId, sessionFile, lease: leaseProbe, ownPid: hostPid }),
     capabilities,
     usableModels: () => listUsableModels(ompCmd, env, launchFolder),
     serverInfo: {
@@ -981,15 +984,6 @@ export async function createCompositionServer(
   // D2: the hosts an earlier server left running are taken over before any browser is taken, so a chat that kept running
   // through the restart goes on here. A host on another omp or an older build of the app is restarted on this one between
   // turns (`restartsWhenSettled`); one on another protocol finishes its turn and hands its chat back.
-  const own = {
-    ompVersion: OMP_VERSION,
-    methods: new Set<string>(
-      (capabilityResult?.evidence ?? [])
-        .filter((each) => each.status === "available")
-        .map((each) => each.command),
-    ),
-    features: new Set<string>(CHAT_HOST_FEATURES),
-  };
   const closing = new AbortController();
   if (detachedHosts) {
     const found = await adoptRunningHosts({
@@ -999,7 +993,7 @@ export async function createCompositionServer(
       adopt: (process, hello) => {
         fence.found(hello.session);
         a0Runtime.adopt(logOmpProcess(process, logger), hello, {
-          restartWhenSettled: restartsWhenSettled(hello, own),
+          restartWhenSettled: restartsWhenSettled(hello, harnesses.omp.program),
         });
       },
       handingBack: (threadId) => a0Runtime.handingBack(threadId),
