@@ -14,7 +14,6 @@ export function harnessStandIn(id: string, own: Partial<Harness> = {}): Harness 
     problem: async () => null,
     heldElsewhere: async () => "no",
     signedInAt: async () => null,
-    setUpAt: async () => 0,
     ...own,
   };
 }
