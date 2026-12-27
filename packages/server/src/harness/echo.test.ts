@@ -23,6 +23,7 @@ import { scout } from "../../test/e2e/agents-rig";
 import { crash, endServers, type RunningServer, setup, until } from "../../test/e2e/whole-server";
 import { ECHO_METHODS } from "../../test/harness-echo/echo";
 import { echoHarness } from "../../test/harness-echo/harness";
+import { runMaintenance } from "../launcher/maintenance-cli";
 
 const TEST_MS = 60_000;
 afterEach(endServers, TEST_MS);
@@ -193,6 +194,82 @@ test(
     await crash(pc.folder);
     const { chats } = appOn(await pc.start(), pc.folder);
     expect((await refusal(chats.setUsageRule(rule({ fiveHourAt: 90 })))).message).toContain("Echo");
+  },
+  TEST_MS,
+);
+
+test(
+  "a second device that joins in the middle of a reply gets the whole of it",
+  async () => {
+    const pc = await computer();
+    const running = await pc.start();
+    const app = appOn(running, pc.folder);
+    const { threadId } = await app.openNew();
+    // A word takes 5 ms.
+    const text = Array.from({ length: 400 }, (_, at) => `word-${at}`).join(" ");
+    await app.request(threadId, "prompt", { text });
+
+    const other = appOn(pc.link(running), pc.folder);
+    expect((await other.open({ threadId })).harness).toBe("echo");
+    const seen: string[] = [];
+    const events = await other.client.subscribe(ChatSessionPort, "event", { scope: threadId });
+    events.onEvent((payload) => {
+      if (payload.kind === "event") seen.push(payload.event.type);
+      if (payload.kind === "event" && payload.event.type === "message_end")
+        seen.push(JSON.stringify(payload.event.message));
+    });
+    expect((await other.request(threadId, "get_state", {})).isStreaming).toBeTrue();
+    await until(() => seen.includes("prompt_result"), 20_000);
+    expect(seen.join("\n")).toContain(`"text":"${text}"`);
+    other.client.dispose();
+  },
+  TEST_MS,
+);
+
+test(
+  "a reply its program ends in the middle of is taken up by the next one, and what waited is sent after it",
+  async () => {
+    const pc = await computer();
+    const app = appOn(await pc.start(), pc.folder);
+    const { threadId, sessionFile } = await app.openNew();
+    const long = Array.from({ length: 1_000 }, (_, at) => `word-${at}`).join(" ");
+    await app.request(threadId, "prompt", { text: long });
+    const waits = { text: "and then this", streamingBehavior: "followUp" } as const;
+    await app.request(threadId, "prompt", waits);
+    await crash(pc.folder);
+
+    const said = async () =>
+      (await Bun.file(sessionFile).text())
+        .split("\n")
+        .flatMap((line) => (line === "" ? [] : [JSON.parse(line)]))
+        .flatMap(({ message }) => (message ? [[message.role, message.content[0].text]] : []));
+    await until(async () => (await said()).at(-1)?.join() === "assistant,and then this", 20_000);
+    const told = expect.stringContaining("ended in the middle of your reply");
+    expect(await said()).toEqual([
+      ["user", long],
+      ["user", told],
+      ["assistant", told],
+      ["user", "and then this"],
+      ["assistant", "and then this"],
+    ]);
+  },
+  TEST_MS,
+);
+
+test(
+  "an update of omp neither counts it nor pauses it",
+  async () => {
+    const pc = await computer();
+    const running = await pc.start();
+    const app = appOn(running, pc.folder);
+    const { threadId } = await app.openNew();
+    await app.say(threadId, "hello");
+    const link = { origin: new URL(running.server.url).origin, token: running.server.token };
+    expect(await runMaintenance({ action: "status" }, link)).toMatchObject({ chats: [] });
+    expect(await runMaintenance({ action: "pause" }, link)).toEqual({ paused: 0 });
+    // It goes on as if nothing were.
+    await app.say(threadId, "and again");
+    expect(await app.chats.pauseAll({ paused: true, harness: "echo" })).toEqual({ chats: 1 });
   },
   TEST_MS,
 );
