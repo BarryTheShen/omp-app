@@ -2000,7 +2000,7 @@ export class ChatSessionPortRuntime {
    * settles. A chat still opening does not know its own id yet: it is listed once it does.
    */
   async chatHosts(): Promise<ChatHostsResult> {
-    const registry = this.#context.processRegistry;
+    const { processRegistry: registry, helpers } = this.#context;
     const timer = this.#timer;
     // A chat still opening does not know its own id yet; one being taken over does, and is listed while that goes on.
     const running = [...new Set(this.#entries.values())].filter(
@@ -2011,7 +2011,7 @@ export class ChatSessionPortRuntime {
         within(
           entry.client.request("get_state", {}).then(
             (state) => ({
-              settled: state.isSettled ?? null,
+              settled: helpers?.works(entry.bootstrap.threadId) ? false : (state.isSettled ?? null),
               working: state.isStreaming === true || state.isCompacting === true,
             }),
             () => undefined,
@@ -2407,6 +2407,9 @@ export class ChatSessionPortRuntime {
       // RPC port did, not with the exit's code or signal.
       const error =
         event.error !== undefined && this.#awaitingHello.has(entry) ? failedStart() : event.error;
+      // Also of one that is stopped, whose end reaches no viewer.
+      if (event.status === "exited" || event.status === "error" || event.status === "stopped")
+        this.#context.helpers?.ompEnded(entry.bootstrap.threadId);
       this.#receive(entry, {
         kind: "process",
         status: event.status,
@@ -2454,6 +2457,14 @@ export class ChatSessionPortRuntime {
 
   /** Publishes on the chat's stream, and keeps the open requests and the UI state in step with what was published. */
   #publish(entry: ChatEntry, payload: ChatSessionEvent): void {
+    // For the chat list alone: no app gets it with the chat's events.
+    if (payload.kind === "event" && payload.event.type === "helpers") {
+      const { threadId, sessionFile } = entry.bootstrap;
+      this.#context.helpers?.onEvent(threadId, sessionFile, payload.event);
+      if (payload.event.working.length === 0 && entry.restartWhenSettled === true)
+        void this.#restartIfSettled(entry);
+      return;
+    }
     // Settings reads the MCP servers with omp's own `/mcp list` in the open chat: its output stood there as a card, one
     // more each time the page was opened.
     if (
@@ -2888,6 +2899,8 @@ export class ChatSessionPortRuntime {
     const entry = this.#entryOrUndefined(threadId);
     if (entry === undefined) return true;
     if (entry.respawning !== undefined) return false;
+    // A helper the person woke works on while the chat itself has nothing to do.
+    if (this.#context.helpers?.works(threadId) === true) return false;
     return (await entry.client.request("get_state", {})).isSettled;
   }
 
@@ -3630,6 +3643,7 @@ export class ChatSessionPortRuntime {
     this.#signInResume?.move(current, identity.threadId);
     this.#context.usageShares?.move(current, identity.threadId);
     this.#context.said?.moved(current, identity.threadId);
+    this.#context.helpers?.moved(current, identity.threadId, identity.sessionFile);
     this.#publish(entry, {
       kind: "moved",
       threadId: identity.threadId,

@@ -12,6 +12,7 @@ import type {
 } from "@omp-app/contracts";
 import type { LeaveNoticeParams, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import type { AlertWatch } from "../../alerts";
+import type { ChatHelpersBook } from "../../chat-helpers";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
 import type { SessionCopy } from "../../modules/A1/sessions/continuation";
@@ -176,6 +177,8 @@ export interface A0PortContext {
   readonly usagePauseExtrasFile?: string;
   /** Each chat's part of its provider's 5-hour window (#14), from its replies; absent: no parts, and budgets never hold. */
   readonly usageShares?: UsageShares;
+  /** Each chat's helpers of the last day, from what its host says; absent: nobody counts them. */
+  readonly helpers?: ChatHelpersBook;
   /** The server's own usage reads (the usage watch), which the usage pause judges; absent: it never pauses a chat. */
   readonly usageLimits?: {
     readonly subscribe: (listener: (result: UsageLimitsResult) => void) => () => void;
