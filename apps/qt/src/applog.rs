@@ -12,6 +12,7 @@ use std::time::Instant;
 pub mod ffi {
     unsafe extern "C++" {
         include!("applog.h");
+        include!("misfits.h");
 
         /// Sends Qt's messages to the file at `path` too (made with its folder when missing), one line each.
         fn install_app_log(path: &str);
@@ -34,6 +35,10 @@ pub mod ffi {
 
         /// Something went `px` pixels by itself under the person's eyes: a probe line and a moment for the server.
         fn note_jump(name: &str, px: f64, screen: &str);
+
+        /// Looks for what does not fit in the windows whenever they stand still, and tells of it as of a jump; `is_new`:
+        /// whether a place was not told today.
+        fn watch_misfits(is_new: fn(&str) -> bool);
 
         /// Gives the windows the installed `omp-desktop` icon (X11's window switcher shows it).
         fn use_app_icon();
@@ -97,4 +102,5 @@ pub fn install_probes() {
         |ms| recorder::used(ms),
         || omp_core::kept::settle(),
     );
+    ffi::watch_misfits(omp_core::misfits::is_new);
 }

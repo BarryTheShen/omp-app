@@ -458,6 +458,9 @@ fn main() {
     // The app's own log: Qt's messages kept in a file too (`src/applog.rs`).
     .cpp_file("cpp/applog.cpp")
     .cpp_file("cpp/clicks.cpp")
+    .cpp_file("cpp/items.cpp")
+    // What does not fit in the windows (`src/applog.rs`, `watch_misfits`).
+    .cpp_file("cpp/misfits.cpp")
     .cpp_file("cpp/robot.cpp")
     // The formulas in a reply's words, drawn before the words are shown (`src/formulas.rs`).
     .cpp_file("cpp/formulas.cpp")

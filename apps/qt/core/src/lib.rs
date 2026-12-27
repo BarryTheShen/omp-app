@@ -37,6 +37,7 @@ pub mod local;
 pub mod cards;
 pub mod diagram;
 pub mod math;
+pub mod misfits;
 pub mod models;
 pub mod notices;
 pub mod notify;

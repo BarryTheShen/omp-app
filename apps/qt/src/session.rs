@@ -10702,9 +10702,17 @@ async fn tell_moments(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Con
         }
         if told.is_none_or(|at| at.elapsed() >= MOMENTS_EVERY) || recorder::urgent() {
             told = Some(std::time::Instant::now());
-            let report = recorder::take();
+            let mut report = recorder::take();
             if let Some(args) = moments_report(&report, takes) {
-                if let Err(CallError::Ended(_)) = connection.call("A0.app", "reportEvents", args).await {
+                let mut told = connection.call("A0.app", "reportEvents", args).await;
+                // A server that does not know what did not fit (`cpp/misfits.cpp`) takes nothing of a report with that in it.
+                if matches!(told, Err(CallError::App(_))) && report.events.iter().any(is_misfit) {
+                    report.events.retain(|event| !is_misfit(event));
+                    if let Some(args) = moments_report(&report, takes) {
+                        told = connection.call("A0.app", "reportEvents", args).await;
+                    }
+                }
+                if let Err(CallError::Ended(_)) = told {
                     recorder::put_back(report);
                     return;
                 }
@@ -10719,6 +10727,10 @@ async fn tell_moments(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Con
             pings.tick(&origin);
         }
     }
+}
+
+fn is_misfit(event: &Value) -> bool {
+    event["type"] == "misfit"
 }
 
 /// The report's arguments; none when an older server would hear nothing.

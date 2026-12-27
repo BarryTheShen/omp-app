@@ -26,6 +26,8 @@ Rectangle {
     /** The tours still to show after the one running, as "Take the tours" started them. */
     property var queue: []
     readonly property var shown: firstVisit ? pending.slice(0, 1) : pending
+    /** In a low window only the heading and the tour's buttons (the web's `short`): the chats get the room first. */
+    readonly property bool low: Window.height <= 700
     readonly property var updates: {
         const names = new Set(pending.map((tour) => tour.id))
         return Tours.UPDATES.filter((update) => update.tours.some((id) => names.has(id)))
@@ -63,8 +65,8 @@ Rectangle {
 
     objectName: "whats-new-card"
     visible: pending.length > 0
-    // 12 px inside its line, as CSS counts a box's padding.
-    implicitHeight: visible ? body.implicitHeight + 26 : 0
+    // 12 px inside its line, as CSS counts a box's padding; 8 in a low window.
+    implicitHeight: visible ? body.implicitHeight + 2 * body.anchors.margins : 0
     radius: Theme.radius(12)
     color: Theme.panel
     border.color: Theme.l2
@@ -74,7 +76,7 @@ Rectangle {
     ColumnLayout {
         id: body
         anchors.fill: parent
-        anchors.margins: 13
+        anchors.margins: card.low ? 9 : 13
         spacing: 4
         Label {
             Layout.fillWidth: true
@@ -86,7 +88,7 @@ Rectangle {
             elide: Text.ElideRight
         }
         Label {
-            visible: card.firstVisit
+            visible: card.firstVisit && !card.low
             Layout.fillWidth: true
             text: "Learn what's here by doing it, a step at a time, or set the app up for how you work first."
             color: Theme.t2
@@ -94,7 +96,7 @@ Rectangle {
             wrapMode: Text.Wrap
         }
         Repeater {
-            model: card.firstVisit ? [] : card.pending.slice(0, card.named)
+            model: card.firstVisit || card.low ? [] : card.pending.slice(0, card.named)
             delegate: Label {
                 required property var modelData
                 Layout.fillWidth: true
@@ -105,13 +107,14 @@ Rectangle {
             }
         }
         Label {
-            visible: !card.firstVisit && card.pending.length > card.named
+            visible: !card.firstVisit && !card.low && card.pending.length > card.named
             text: "and " + (card.pending.length - card.named) + " more"
             color: Theme.t3
             font.pixelSize: Theme.px(12)
         }
         AppButton {
             objectName: "whats-new-all"
+            visible: !card.low
             Layout.topMargin: 4
             // As tall as its words (the web's `h-auto`).
             Layout.preferredHeight: Theme.px(16)
@@ -123,7 +126,7 @@ Rectangle {
         }
         AppButton {
             objectName: "whats-new-set-up"
-            visible: card.firstVisit
+            visible: card.firstVisit && !card.low
             Layout.topMargin: 4
             Layout.fillWidth: true
             variant: "secondary"
@@ -135,7 +138,7 @@ Rectangle {
             }
         }
         RowLayout {
-            Layout.topMargin: 4
+            Layout.topMargin: card.low ? 0 : 4
             Layout.fillWidth: true
             spacing: 8
             Item { Layout.fillWidth: true }

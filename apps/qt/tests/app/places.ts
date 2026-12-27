@@ -235,6 +235,7 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
       writeFileSync(join(OUT, `${file}.json`), JSON.stringify(whole));
       app.picture(`places/${file}`);
       console.log(`TOLD ${name}`);
+      for (const one of await app.misfits()) console.log(`MISFIT ${name}: ${one}`);
     },
     missed(name, why) {
       console.log(`MISSED ${name}: ${why}`);

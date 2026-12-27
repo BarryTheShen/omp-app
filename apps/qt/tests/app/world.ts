@@ -45,6 +45,7 @@ export function world(options: {
         try {
           await check({ server, app });
           expect(app.complaints().slice(before)).toEqual([]);
+          if (app.ended === undefined) expect(await app.misfits()).toEqual([]);
         } catch (failure) {
           await keep(app, name).catch(() => undefined);
           throw failure;

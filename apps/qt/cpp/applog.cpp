@@ -4,6 +4,7 @@
 // At 1 MiB the file starts again, the one before kept as `<file>.1`.
 #include "applog.h"
 #include "clicks.h"
+#include "items.h"
 
 #include <QColor>
 #include <QCursor>
@@ -165,7 +166,6 @@ void install_app_log(rust::Str path)
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QRegularExpression>
 #include <QScreen>
 #include <QJsonArray>
 #include <QSet>
@@ -209,16 +209,6 @@ void moment(const char *kind, const QJsonObject &fields, qint64 ago)
 {
     const QByteArray json = QJsonDocument(fields).toJson(QJsonDocument::Compact);
     tellMoment(rust::Str(kind), rust::Str(json.constData(), static_cast<size_t>(json.size())), static_cast<double>(ago));
-}
-
-/** A QML type's name as written in QML: `ToolButton` for `ToolButton_QMLTYPE_12`, `Rectangle` for `QQuickRectangle`. */
-QString kindOf(const QObject *object)
-{
-    QString name = QString::fromUtf8(object->metaObject()->className());
-    name.remove(QRegularExpression(QStringLiteral("_QMLTYPE_\\d+$|_QML_\\d+$")));
-    if (name.startsWith(QStringLiteral("QQuick")))
-        name = name.mid(6);
-    return name;
 }
 
 /** A button, a tab, an entry of a menu: its words are the app's own. */
@@ -985,6 +975,13 @@ void note_jump(rust::Str name, double px, rust::Str screen)
                              {QStringLiteral("screen"), text(screen)}};
     probe("jump", fields);
     moment("jump", fields, 0);
+}
+
+void note_misfit(const QString &name, int px)
+{
+    const QJsonObject fields{{QStringLiteral("name"), name}, {QStringLiteral("px"), px}};
+    probe("misfit", fields);
+    moment("misfit", fields, 0);
 }
 
 void note_activity(rust::Str kind)

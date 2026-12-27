@@ -44,6 +44,14 @@ export interface Item {
 }
 
 export type Rect = Pick<Item, "x" | "y" | "w" | "h">;
+
+/** Something that does not fit: how it is wrong, where by the app's own files, by how much, and what it says. */
+interface Misfit {
+  readonly kind: string;
+  readonly place: string;
+  readonly px: number;
+  readonly words: string;
+}
 type Words = string | RegExp;
 
 /** Which item is meant: all that is given must fit. `says`: its text or its name. */
@@ -565,6 +573,20 @@ export class Desktop {
       last = now;
       await Bun.sleep(120);
     }
+  }
+
+  /** What does not fit on the screen, now and still a second later: the app's own look at itself (`cpp/misfits.cpp`). */
+  async misfits(): Promise<string[]> {
+    await this.settle(1_000);
+    const look = async (): Promise<string[]> => {
+      const { misfits = [] } = await this.#ask<{ misfits?: Misfit[] }>("fits");
+      return misfits.map(({ kind, place, px, words }) => `${kind}: ${place} (${px} px): ${words}`);
+    };
+    const first = await look();
+    if (first.length === 0) return [];
+    await Bun.sleep(1_000);
+    const second = new Set(await look());
+    return first.filter((one) => second.has(one));
   }
 
   /** The longest the window stood still since this was last asked, in ms. */
