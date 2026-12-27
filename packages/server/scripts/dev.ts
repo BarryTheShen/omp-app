@@ -590,7 +590,7 @@ export async function createCompositionServer(
   const agentChats = await ChatBook.open(join(agentStore.folder, "chats.txt"), (problem) =>
     logger.warn("agents.chat_book", { problem }),
   );
-  const sessionsRoot = join(agentDir, "sessions");
+  const sessionsRoot = harnesses.omp.root;
   const fence = new AgentsFence({
     store: agentStore,
     book: agentChats,
@@ -1008,12 +1008,17 @@ export async function createCompositionServer(
   }
   const sessionFileStore = createServerSessionFileStore({
     sessionsRoot,
+    others: harnesses.others,
     fenced: (bucket, chat) => fence.chat(bucket, chat),
     home: homeDir,
     appDataDir,
     chats: processRegistry,
-    // Another omp holds a chat by its lease: the store refuses to delete such a chat, and lists it as held.
-    leaseProbe,
+    // A chat that is open outside the app: the store refuses to delete it, and lists it as held.
+    leaseProbe: async (id, file) => {
+      const chat = { id: id as ThreadId, file: file as SessionFilePath };
+      const held = await harnesses.of(file).heldElsewhere(chat);
+      return held === "unknown" ? held : held === "yes";
+    },
     views: a0Runtime.views,
     firstPromptOf: (threadId) => a0Runtime.firstPromptOf(threadId),
     deleted: (id) => {
@@ -1726,7 +1731,7 @@ export async function createCompositionServer(
     path: join(appDataDir, "chat-index.dat"),
     before: join(appDataDir, "chat-index.sqlite"),
     chats: async () =>
-      (await sessionFileStore.listSessions({})).sessions.map(
+      (await sessionFileStore.listSessions({ harnesses: true })).sessions.map(
         (session): IndexedChat => ({
           threadId: session.id as IndexedChat["threadId"],
           sessionFile: session.sessionFile as IndexedChat["sessionFile"],
