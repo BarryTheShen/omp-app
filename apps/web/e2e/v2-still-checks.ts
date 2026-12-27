@@ -385,12 +385,16 @@ export function defineStillChecks(engine: string): void {
         });
         await page.waitForTimeout(2_500);
         const changes = await stopFilm(page);
-        for (const { at, by, why } of changes)
-          console.log(`STILL ${engine} ${at} ${by} | ${why.join(" ; ")}`);
-        const down = changes.filter((change) => change.by >= 1);
+        const told = ({ at, by, why }: Change): string => `${at} ms: ${by} px | ${why.join(" ; ")}`;
+        const down = changes.filter((change) => change.by >= 2);
         console.log(
           `STILL ${engine} total: ${changes.filter((change) => change.by <= -1).length} up, ${down.length} down, ${down.reduce((sum, change) => sum + change.by, 0)} px down`,
         );
+        expect(down.map(told), "lines that went down").toEqual([]);
+        expect(
+          changes.filter(({ why }) => why.some((one) => one.startsWith("gap"))).map(told),
+          "rows apart from one another, or over one another",
+        ).toEqual([]);
         expect(realApp.problems).toEqual([]);
       },
     );
@@ -460,8 +464,11 @@ export function defineStillChecks(engine: string): void {
         });
         const went = (during.at(-1) ?? 0) - (during[0] ?? 0);
         console.log(
-          `STILL ${engine} leaving: went ${went} of 480, back ${back.join(" ")}, then ${[...new Set(after)].join(" ")}`,
+          `STILL ${engine} leaving: went ${went} of 480, back ${back.join(" ")}, then ${[...new Set(after)].join(" ")}${Math.abs(went - 480) > 4 ? ` | ${during.join(" ")}` : ""}`,
         );
+        expect(back, "against the wheel").toEqual([]);
+        expect(Math.abs(went - 480), `went ${went} px of 480: ${during.join(" ")}`).toBeLessThan(5);
+        expect(Math.max(...after) - Math.min(...after), "at rest").toBeLessThan(2);
         expect(realApp.problems).toEqual([]);
       },
     );
@@ -491,9 +498,13 @@ export function defineStillChecks(engine: string): void {
         });
         await page.waitForTimeout(2_000);
         const other = chats.getByRole("button", { name: /^long_reply_probe/ });
+        const restless: string[] = [];
         const told = async (name: string): Promise<void> => {
-          for (const { at, why } of await stopFilm(page))
-            console.log(`STILL ${engine} ${name} ${at} | ${why.join(" ; ")}`);
+          for (const { at, why } of await stopFilm(page)) {
+            const line = `${name} ${at} | ${why.join(" ; ")}`;
+            console.log(`STILL ${engine} ${line}`);
+            if (/moved|gap|blank|grew|transcripts/.test(line)) restless.push(line);
+          }
         };
         for (const [name, button, words] of [
           ["first", saved, "worked answer 90:"],
@@ -525,6 +536,7 @@ export function defineStillChecks(engine: string): void {
         await saved.click();
         await page.waitForTimeout(3_500);
         await told("where it was left");
+        expect(restless, "frames in which an opened chat did not stand still").toEqual([]);
         expect(realApp.problems).toEqual([]);
       },
     );
@@ -570,10 +582,9 @@ export function defineStillChecks(engine: string): void {
           console.log(
             `STILL ${engine} ${name}: ${frames.length} frames, ${wrong.length} wrong, ${frames.reduce((sum, frame) => sum + frame.by, 0)} px, longest ${Math.max(0, ...frames.map((frame) => frame.ms))} ms`,
           );
-          for (const { at, by: moved, ms, wrong: what } of wrong.slice(0, 25))
-            console.log(`STILL ${engine} ${name} ${at} ${moved} ${ms}ms | ${what.join(" ; ")}`);
-          seen.push(...wrong.map((frame) => `${name}: ${frame.wrong.join(", ")}`));
+          seen.push(...wrong.map((frame) => `${name}, ${frame.at} ms: ${frame.wrong.join(", ")}`));
         }
+        expect(seen, "frames that showed the text wrong").toEqual([]);
         expect(realApp.problems).toEqual([]);
       },
     );

@@ -6,7 +6,7 @@
  *
  * It also watches for lines that go down all the same: no probe saw them, as no finger is on the list then.
  */
-import { EndRoom, type PlacedRow } from "../../ui/src/chat/endRoom";
+import { type Drawn, EndRoom, type PlacedRow } from "../../ui/src/chat/endRoom";
 import type { ListPlace } from "./swing";
 
 /** The chat's list, as far as its end goes. */
@@ -25,8 +25,8 @@ export interface EndedList {
 
 /** Between the last row and the message box. */
 const GAP = 12;
-/** What was laid out is on the screen by then. */
-const SHOWN_MS = 20;
+/** What was laid out this long before is on the screen: half the time until the next picture. */
+const SHOWN_MS = 8;
 /** The box or the chat's width changed this long before: the lines move with it. */
 const MOVED_MS = 1_000;
 /** The box empties this soon after its message was sent. */
@@ -43,7 +43,8 @@ export class EndSpace {
   readonly #hearers = new Set<() => void>();
   #px = 0;
   #box: number;
-  #timer: ReturnType<typeof setTimeout> | undefined;
+  /** The list as it was laid out last, for the next layout to go by once it has shown. */
+  #laid: (Drawn & { readonly at: number }) | null = null;
   /** Where the list stood at the last scroll event that was not the reader's. */
   #was: ListPlace | null = null;
   #movedAt = Number.NEGATIVE_INFINITY;
@@ -67,9 +68,10 @@ export class EndSpace {
   /** Rows were laid out, and do not show yet. Whether the foot changes with them: then it brings the end in view. */
   laidOut(): boolean {
     if (!this.#list.following()) return false;
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#shown(), SHOWN_MS);
-    return this.#draw();
+    this.#shown();
+    const drew = this.#draw();
+    this.#note();
+    return drew;
   }
 
   /** A message was sent from the box. */
@@ -82,15 +84,18 @@ export class EndSpace {
     const px = height - this.#box;
     if (px === 0) return;
     this.#movedAt = Date.now();
+    this.#shown();
     this.#box = height;
     if (px > 0) this.#room.give(px);
     else if (this.#list.following() && Date.now() - this.#sentAt < SENT_MS) this.#room.take(-px);
     if (!this.#draw()) this.#hear();
+    this.#note();
   }
 
   /** The chat takes another width: every row is laid out anew, and nothing of before holds for them. */
   wraps(): void {
     this.#movedAt = Date.now();
+    this.#laid = null;
     this.#room.clear();
   }
 
@@ -98,7 +103,7 @@ export class EndSpace {
   rests(below: number): void {
     const end = this.#end();
     if (this.#list.following() || end === null) return;
-    clearTimeout(this.#timer);
+    this.#laid = null;
     const view = this.#view();
     const top = end + this.#px - below - view;
     this.#room.drawn({ follows: false, room: this.#px, end, top, view, rows: [] });
@@ -118,10 +123,6 @@ export class EndSpace {
     if (this.#told.length >= MOST_A_MINUTE) return;
     this.#told = [...this.#told, now];
     this.#tell(px);
-  }
-
-  stop(): void {
-    clearTimeout(this.#timer);
   }
 
   /** Where the last row ends; null while it is not laid out. */
@@ -157,21 +158,28 @@ export class EndSpace {
     return this.#list.height() - this.#box - GAP;
   }
 
-  /** What was laid out last is on the screen: the next layout goes by it. */
+  /** The next layout goes by the last one, once that is on the screen. */
   #shown(): void {
+    const laid = this.#laid;
+    if (laid !== null && Date.now() - laid.at >= SHOWN_MS && this.#list.atEnd())
+      this.#room.drawn(laid);
+  }
+
+  /** Keeps the rows at the end as they are laid out now. */
+  #note(): void {
     const end = this.#end();
-    if (end === null || !this.#list.following() || !this.#list.atEnd()) return;
-    const rows = this.#list.rows();
+    if (end === null || !this.#list.following()) return;
+    const all = this.#list.rows();
     const view = this.#view();
     const top = end + this.#px - view;
-    const placed: PlacedRow[] = [];
-    for (let at = rows.length - 1; at >= 0; at--) {
-      const [row, layout] = [rows[at], this.#list.layout(at)];
+    const rows: PlacedRow[] = [];
+    for (let at = all.length - 1; at >= 0; at--) {
+      const [row, layout] = [all[at], this.#list.layout(at)];
       if (row === undefined || layout === undefined) break;
-      placed.push({ key: row.key, start: layout.y });
+      rows.push({ key: row.key, start: layout.y });
       if (layout.y < top) break;
     }
-    placed.reverse();
-    this.#room.drawn({ follows: true, room: this.#px, end, top, view, rows: placed });
+    rows.reverse();
+    this.#laid = { at: Date.now(), follows: true, room: this.#px, end, top, view, rows };
   }
 }

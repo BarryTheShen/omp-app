@@ -7,6 +7,17 @@ export interface PlacedRow {
   readonly start: number;
 }
 
+/** A list as it shows: `view` pixels of it from `top` on, its rows ending at `end` with `room` under them. */
+export interface Drawn {
+  /** Whether its reader follows the end. */
+  readonly follows: boolean;
+  readonly room: number;
+  readonly end: number;
+  readonly top: number;
+  readonly view: number;
+  readonly rows: readonly PlacedRow[];
+}
+
 /**
  * The room under a chat's last row. A chat's end gets shorter as often as longer while omp works: a command's output shuts
  * again as it ends, "thinking…" gives way to a reply, a call moves out of its reply into a group. A list that follows its
@@ -34,18 +45,11 @@ export class EndRoom {
   }
 
   /**
-   * The list was drawn with `room`, its rows ending at `end`, `view` pixels of it in view from `top` on. For a reader who
-   * follows, the `rows` in view are what the next layout goes by (on the way to the end they are far from it, and leave
-   * no room); one who is further up keeps only the room they can see, which goes as they scroll on.
+   * The list shows. For a reader who follows, the rows in view are what the next layout goes by (on the way to the end
+   * they are far from it, and leave no room); one who is further up keeps only the room they can see, which goes as they
+   * scroll on.
    */
-  drawn(at: {
-    readonly follows: boolean;
-    readonly room: number;
-    readonly end: number;
-    readonly top: number;
-    readonly view: number;
-    readonly rows: readonly PlacedRow[];
-  }): void {
+  drawn(at: Drawn): void {
     this.#most = Math.round(at.view / 2);
     if (!at.follows) {
       this.#seen = [];

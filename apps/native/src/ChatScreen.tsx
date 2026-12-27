@@ -757,7 +757,6 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [client, held],
   );
-  useEffect(() => () => end.stop(), [end]);
   /**
    * Back in a chat left away from its end: older windows are read until the row it was left at is in, then the list
    * goes to it and is held there until the rows around it are laid out (`heldPlace.ts`), without following the end.

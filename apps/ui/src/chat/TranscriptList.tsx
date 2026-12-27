@@ -188,6 +188,11 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 /** How long a wheel or a scroll key may go without scrolling before it counts as one at an edge, which moves nothing. */
 const NO_SCROLL_MS = 150;
 
+/** Whether the page says itself when a scroll has ended. */
+const TELLS_END = "onscrollend" in globalThis;
+/** A scroll that stood still for this long has ended without the page saying so: its list was hidden in the middle of it. */
+const NO_END_MS = 2_000;
+
 /**
  * Holds the list's position corrections while the reader scrolls with the wheel or the keys, and writes them once the
  * scroll has ended. A correction (for a row above the view measured for the first time) is a `scrollTop` write, and
@@ -197,8 +202,11 @@ const NO_SCROLL_MS = 150;
  * amount held, so the line being read stays put, and writes the whole amount in one paint once a write can land. The
  * reader's own scroll is one of those times here; the list's own writes (following new output, jumping to the end) are
  * not, and neither is a scroll that already ended. A wheel at an edge scrolls nothing: the hold ends after
- * `NO_SCROLL_MS`, and a render writes what it held. The hook is TanStack's own; should a new version drop it, the page
- * says so in the console (which fails every end-to-end spec) and scrolls as it did before.
+ * `NO_SCROLL_MS`, and a render writes what it held. The page itself says when a scroll has ended (`scrollend`): TanStack
+ * takes 150 ms without a scroll event for it, and a page that halted for longer in the middle of a scroll then wrote what
+ * it held and cut the rest of it off (up to 90 px of 400 in the desktop window's engine). The hook is TanStack's own;
+ * should a new version drop it, the page says so in the console (which fails every end-to-end spec) and scrolls as it did
+ * before.
  */
 function useHoldCorrectionsWhileReading(
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -246,15 +254,26 @@ function useHoldCorrectionsWhileReading(
         return;
       if (SCROLL_KEYS.has(event.key)) input();
     };
+    const onEnd = (): void => {
+      if (!reading || !moved) return;
+      window.clearTimeout(idle);
+      setReading(false);
+      render();
+    };
     const onScroll = (): void => {
-      if (reading) moved = true;
+      if (!reading) return;
+      moved = true;
+      if (!TELLS_END) return;
+      window.clearTimeout(idle);
+      idle = window.setTimeout(onEnd, NO_END_MS);
     };
     element.addEventListener("wheel", input, { passive: true });
     element.addEventListener("keydown", onKey);
     element.addEventListener("scroll", onScroll, { passive: true });
+    element.addEventListener("scrollend", onEnd);
     // TanStack asks before every correction and flush; a scroll that moved and then ended ends the hold.
     internals._canWriteScroll = () => {
-      if (reading && moved && !instance.isScrolling) setReading(false);
+      if (!TELLS_END && reading && moved && !instance.isScrolling) setReading(false);
       return canWrite() && !reading;
     };
     return () => {
@@ -263,6 +282,7 @@ function useHoldCorrectionsWhileReading(
       element.removeEventListener("wheel", input);
       element.removeEventListener("keydown", onKey);
       element.removeEventListener("scroll", onScroll);
+      element.removeEventListener("scrollend", onEnd);
       internals._canWriteScroll = canWrite;
     };
   }, [scrollRef, instance]);
@@ -297,30 +317,25 @@ interface LengthInternals {
   _getLayoutTotalSize?: () => number;
 }
 
-/** Runs `look` once a drawing of the list is on the screen; several renders before the page draws are one. */
-function useOnScreen(look: () => void): void {
+/**
+ * Runs `look` in each frame that shows the list drawn anew, once it is laid out, and never for a drawing that gave way to
+ * another before the page showed it. The page tells it by `beacon`, an empty element that takes another width with every
+ * drawing: a note taken a frame later missed the row that omp's next step took away within milliseconds.
+ */
+function useOnScreen(beacon: RefObject<HTMLElement | null>, look: () => void): void {
   const latest = useRef(look);
   latest.current = look;
-  const frames = useRef<MessagePort | null>(null);
-  const due = useRef(false);
+  const drawings = useRef(0);
   useLayoutEffect(() => {
-    // A message posted in a frame arrives once that frame is drawn.
-    const drawn = new MessageChannel();
-    drawn.port1.onmessage = () => {
-      due.current = false;
-      latest.current();
-    };
-    frames.current = drawn.port2;
-    return () => {
-      frames.current = null;
-      due.current = false;
-      drawn.port1.close();
-    };
-  }, []);
+    if (beacon.current === null) return;
+    const shown = new ResizeObserver(() => latest.current());
+    shown.observe(beacon.current);
+    return () => shown.disconnect();
+  }, [beacon]);
   useLayoutEffect(() => {
-    if (due.current) return;
-    due.current = true;
-    requestAnimationFrame(() => frames.current?.postMessage(null));
+    drawings.current = (drawings.current + 1) % 1_024;
+    // (A page lays out in 64ths of a pixel.)
+    if (beacon.current !== null) beacon.current.style.width = `${drawings.current / 32}px`;
   });
 }
 
@@ -986,7 +1001,8 @@ export function TranscriptList({
   useEffect(() => onFollows?.(follows), [onFollows, follows]);
   const noteEnd = useEndRoom(virtualizer, following, reader);
   const watchText = useStillness(scrollRef, virtualizer.elementsCache, following, reader, client);
-  useOnScreen(() => {
+  const beacon = useRef<HTMLDivElement>(null);
+  useOnScreen(beacon, () => {
     noteEnd();
     watchText();
   });
@@ -1290,6 +1306,7 @@ export function TranscriptList({
               </div>
             );
           })}
+          <div ref={beacon} aria-hidden className="invisible absolute top-0 left-0" />
         </div>
       </section>
       {outran && (
