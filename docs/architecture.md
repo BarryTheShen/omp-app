@@ -55,6 +55,7 @@ flowchart LR
 | `packages/client` | The browser's WebSocket client: typed ports, reconnects, resumed streams |
 | `packages/contracts` | Shared types and schemas: ports, frames, errors, the chat host's protocol |
 | `packages/embed` | The library a host page uses to show the chat in its panel |
+| `packages/markdown` | The Markdown reader a reply is drawn with, on the web and the iPhone app: omp's, copied; [`ORIGIN.md`](../packages/markdown/ORIGIN.md) records its source and its licence |
 | `packages/visuals` | A reply's figures, shared by the web and the iPhone app: finding the `mermaid`, `svg`, `ui` and `widget` fences, the charts under tables, and the language of the cards |
 | `packaging` | The Debian packages and their smoke tests |
 | `.github/workflows` | The six workflows: releases, the browser tests, the desktop checks, macOS and Windows, the iPhone app, and signing the Firefox extension ([testing.md](testing.md#what-ci-runs)) |

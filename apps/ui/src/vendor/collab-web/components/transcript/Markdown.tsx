@@ -10,8 +10,8 @@ import {
 	withoutOpenThreadId,
 	withThreadNames,
 } from "@omp-app/contracts";
-import type { MarkedExtension, RendererObject, Token, Tokens } from "@oh-my-pi/pi-utils/marked";
-import { Marked, Renderer } from "@oh-my-pi/pi-utils/marked";
+import type { MarkedExtension, RendererObject, Token, Tokens } from "@omp-app/markdown/marked";
+import { Marked, Renderer } from "@omp-app/markdown/marked";
 import {
 	chartSize,
 	chartSvg,
@@ -21,7 +21,7 @@ import {
 	type VisualFence,
 	WEB_CHART_COLORS,
 } from "@omp-app/visuals";
-import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
+import { listMayContinueAt } from "@omp-app/markdown/marked-list";
 import type { ComponentType, MouseEvent, ReactNode } from "react";
 import { createContext, memo, use, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { isFileHref, linkedFiles } from "./fileHref";
