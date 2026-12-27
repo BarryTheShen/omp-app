@@ -89,7 +89,8 @@ realTest(
         if (await back.isVisible()) await back.click();
         await expect(chatRow(page, LONG)).toBeVisible();
       };
-      await list();
+      if (phone) await list();
+      else await expect(chatRow(page, LONG)).toBeVisible({ timeout: 30_000 });
       await look("the chat list");
       await chatRow(page, LONG).click();
       await expect(page.getByRole("button", { name: /questions for you/ }).first()).toBeVisible({
@@ -114,9 +115,23 @@ realTest(
         timeout: 30_000,
       });
       await look("a thread");
+      // Every other panel beside the chat, the thread left open in Workbench.
+      const panels = phone
+        ? page.getByRole("tablist", { name: "Details" }).getByRole("tab")
+        : page.getByRole("navigation", { name: "Side panel" }).locator("button[aria-pressed]");
+      if (phone) await page.getByRole("button", { name: "Threads", exact: true }).click();
+      for (const panel of await panels.all()) {
+        const name = (await panel.getAttribute("aria-label")) ?? (await panel.innerText()).trim();
+        if (/^(Workbench|Dashboard)/.test(name)) continue;
+        await panel.click();
+        await look(`the panel ${name}`);
+      }
       await page.goto(page.url().replace(/[#?].*$/, ""));
-      await list();
-      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      if (phone) await list();
+      await page
+        .getByRole("button", { name: /^Dashboard(,|$)/ })
+        .first()
+        .click();
       const dashboard = page.locator('[data-tour="dashboard"]');
       await expect(dashboard).toBeVisible();
       for (const tab of await dashboard.getByRole("tab").all()) {

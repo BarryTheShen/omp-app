@@ -284,6 +284,8 @@ const within = (small: Control, large: Control): boolean =>
 
 /** How far `small` lies over the words of the row `large` it is in; null when they leave it room. */
 function overWords(small: Control, large: Control): number | null {
+  // Buttons that come over the end of a row's name while the pointer or the keys are on it, and go with them.
+  if (large.element.parentElement?.matches(":hover,:focus-within") === true) return null;
   const range = document.createRange();
   const walker = document.createTreeWalker(large.element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
