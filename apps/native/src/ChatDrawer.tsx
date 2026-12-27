@@ -211,7 +211,9 @@ const ChatDrawer = memo(function ChatDrawer({
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
   const firstJumps = useViewJumps(client, "chat-list-first", {
-    scrolling: () => scrolling.current,
+    // While they search, the list is what their words find: it moves with each letter.
+    scrolling: () => scrolling.current || searching,
+    of: searching ? "found" : "all",
   });
   const shownByTitle = new Set(
     items.flatMap((item) =>
