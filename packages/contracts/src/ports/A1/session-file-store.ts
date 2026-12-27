@@ -118,9 +118,11 @@ export const SessionListResult = z.strictObject({
 });
 export type SessionListResult = z.infer<typeof SessionListResult>;
 
+/** `harnesses`: also folders where only others' chats than omp's lie (`host.harnesses`). */
 export const SessionFolderListArgs = z.strictObject({
   cursor: Cursor.optional(),
   limit: z.int().min(1).max(100).optional(),
+  harnesses: z.boolean().optional(),
 });
 export type SessionFolderListArgs = z.infer<typeof SessionFolderListArgs>;
 

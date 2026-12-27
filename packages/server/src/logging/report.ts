@@ -1,5 +1,6 @@
 import { arch, platform, release } from "node:os";
 import { basename } from "node:path";
+import { CHAT_HOST_SOCKET_ARG } from "@omp-app/contracts/chat-host";
 import { readLogTail } from "./files";
 import { scrubText, truncate } from "./scrub";
 
@@ -60,7 +61,7 @@ export function buildDebugReport(options: DebugReportOptions): string {
 const OMP_COMMAND = /^omp(\.[cm]?[jt]s)?$/;
 
 /**
- * Whether a command word is the app's chat host, which runs every chat: the program the packages install
+ * Whether a command word is the app's chat host, which runs omp's chats: the program the packages install
  * (`chat-host`), or its entry from source (`src/chat-host/main.ts`).
  */
 function isChatHost(token: string): boolean {
@@ -68,15 +69,18 @@ function isChatHost(token: string): boolean {
 }
 
 /**
- * The omp processes that `ownerPid` started, from `ps -eo pid,ppid,rss,etime,args` output: the header, then each
- * process whose parent is `ownerPid` and whose command names omp or the app's chat host. Other processes are left out,
- * including those that only mention omp, omp-app or a chat's argument in their arguments, and omp processes that other
- * programs started.
+ * The omp processes of the server `ownerPid`, from `ps -eo pid,ppid,rss,etime,args` output: the header, then each process
+ * it started whose command names omp or the app's chat host, and each chat's program that outlives its server, whichever
+ * harness it is of and whichever server started it: it is told a socket in `hosts` (`hostsFolder`). Other processes are
+ * left out, including those that only mention omp, omp-app or a chat's argument in their arguments, and omp processes
+ * that other programs started.
  */
-export function ompProcessLines(psOutput: string, ownerPid: number): string[] {
+export function ompProcessLines(psOutput: string, ownerPid: number, hosts: string): string[] {
+  const socket = `${CHAT_HOST_SOCKET_ARG}=${hosts}`;
   const [header = "", ...rows] = psOutput.split("\n");
   const owned = rows.filter((line) => {
     const [, parent, , , ...command] = line.trim().split(/\s+/);
+    if (command.some((token) => token.startsWith(socket))) return true;
     return (
       Number(parent) === ownerPid &&
       command.some((token) => OMP_COMMAND.test(basename(token)) || isChatHost(token))
@@ -86,10 +90,10 @@ export function ompProcessLines(psOutput: string, ownerPid: number): string[] {
 }
 
 /**
- * The omp processes that `ownerPid` started (see `ompProcessLines`), or why they could not be listed. `ownerPid` is
- * the omp-app server's pid, and undefined when no server is running.
+ * The omp processes of the server `ownerPid` (see `ompProcessLines`), or why they could not be listed. It is undefined
+ * when no server is running.
  */
-export async function listProcesses(ownerPid: number | undefined): Promise<string> {
+export async function listProcesses(ownerPid: number | undefined, hosts: string): Promise<string> {
   if (ownerPid === undefined) return "(no omp-app server is running, so no omp process is listed)";
   try {
     const child = Bun.spawn(["ps", "-eo", "pid,ppid,rss,etime,args"], {
@@ -99,7 +103,7 @@ export async function listProcesses(ownerPid: number | undefined): Promise<strin
     const timer = setTimeout(() => child.kill(), 5_000);
     const output = await new Response(child.stdout).text();
     clearTimeout(timer);
-    const lines = ompProcessLines(output, ownerPid).map((line) => truncate(line, 240));
+    const lines = ompProcessLines(output, ownerPid, hosts).map((line) => truncate(line, 240));
     return lines.length > 1 ? lines.join("\n") : `(process ${ownerPid} has no omp process)`;
   } catch (error) {
     return `(could not list processes: ${error instanceof Error ? error.message : String(error)})`;
