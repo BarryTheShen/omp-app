@@ -257,11 +257,13 @@ export type ChatSessionEvent = z.infer<typeof ChatSessionEvent>;
 
 /**
  * Pauses or resumes every chat the server runs (omp's pause gate in each, as `/pause`), or only the running chats listed;
- * ready spare chats are left out.
+ * ready spare chats are left out. `harness`: only that one's chats, as an omp update pauses omp's (a server from before
+ * there were others refuses the field).
  */
 export const PauseAllArgs = z.strictObject({
   paused: z.boolean(),
   threadIds: z.array(ThreadId).max(500).optional(),
+  harness: HarnessId.optional(),
 });
 export type PauseAllArgs = z.infer<typeof PauseAllArgs>;
 /** How many running chats took it (a chat whose omp started before pause existed does not). */
@@ -298,7 +300,7 @@ export const SetUpdateHoldArgs = z.discriminatedUnion("action", [
 export type SetUpdateHoldArgs = z.infer<typeof SetUpdateHoldArgs>;
 
 /**
- * Each running chat's host, for an omp update's checks: the omp it was built from (null until its host has said), whether
+ * Each running omp chat's host, for an omp update's checks: the omp it was built from (null until its host has said), whether
  * it has settled and whether a reply runs now (each null when its host did not answer), whether it is paused, and
  * whether it moves to this server's omp once it settles. A chat that has not settled while no reply runs is kept busy by
  * a background job or a queued message, or has a prompt that is about to start: read it again to tell.
