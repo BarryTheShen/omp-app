@@ -1485,6 +1485,7 @@ export async function createCompositionServer(
     },
     busyOf: (threadId) => processRegistry.busyOf(threadId),
     abortTurn: (threadId, call) => a0Runtime.abortTurn(threadId, call),
+    cancelContinue: (threadId) => a0Runtime.cancelContinue(threadId),
     stopChat: (threadId, ownViews) => processRegistry.stop(threadId, ownViews),
   });
   const stopAgentsLimits = usageLimitStore.subscribe(() => void agents.jobs.fill());
