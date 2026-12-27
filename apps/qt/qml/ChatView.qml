@@ -1898,7 +1898,7 @@ Rectangle {
                     Layout.alignment: r.atLeft ? Qt.AlignLeft : Qt.AlignRight
                     visible: r.sent.text !== "" || r.sent.files.length > 0
                     Layout.preferredWidth: r.across ? r.widest
-                        : Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 1, figuresWidth, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
+                        : Math.min(r.widest, Math.max(Math.ceil(Math.max(wordsWidth.implicitWidth, words.implicitWidth)) + 1, figuresWidth, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
                     Layout.preferredHeight: bubbleColumn.implicitHeight + 2 * r.padY
                     radius: r.turn === "bubble" ? Theme.radius(12) : r.turn === "prompt" ? 3 : r.turn === "pill" ? 22
                         : r.turn === "messages" ? 20 : 0
@@ -1949,6 +1949,8 @@ Rectangle {
                             id: words
                             Layout.fillWidth: true
                             visible: r.sent.text !== ""
+                            // `wordsWidth` measures a code span without the room of its chip.
+                            ownWidth: r.sent.text.includes("`")
                             markdown: r.sent.text
                             knownIds: view.knownIds
                             folder: view.chatFolder

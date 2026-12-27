@@ -25,6 +25,16 @@ check("a message goes out, its reply comes, and the box is empty again", async (
   expect((await app.box()).focus).toBe(true);
 });
 
+check("a message with code words in it takes one line while there is room", async ({ app }) => {
+  await app.newChat();
+  const height = async (words: string, drawn: RegExp): Promise<number> => {
+    await app.say(words);
+    return (await app.still({ text: drawn, in: await app.transcript() })).h;
+  };
+  const plain = await height("hello there", /hello there/);
+  expect(await height("hello `a` or `b`", /hello\s+a\s+or\s+b/)).toBeLessThan(plain * 1.5);
+});
+
 check("Shift+Enter writes on in a new line; Enter sends all of it", async ({ app }) => {
   await app.newChat();
   app.type("first line");
