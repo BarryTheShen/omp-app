@@ -89,7 +89,7 @@ export function helperRows(
   );
 }
 
-/** The rows as they stand while the pointer is over the list: none comes, goes or moves, and each says what is so now. */
+/** The rows as they stand while the list holds still (`ListHold`): none comes, goes or moves; each says what is so now. */
 export function inPlace(
   shown: readonly KnownAgent[],
   next: readonly KnownAgent[],

@@ -47,8 +47,9 @@ import { dashboardLabel, useDashboardWaiting } from "../../ui/src/dashboard/wait
 import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { ListHold } from "../../ui/src/sidebar/listHold";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
-import { PointerOver, useHelperCounts } from "../../ui/src/sidebar/useHelpers";
+import { useHelperCounts } from "../../ui/src/sidebar/useHelpers";
 import { TO_ALL } from "../../ui/src/standing/toAll";
 import { useAgents } from "../../ui/src/standing/useAgents";
 import { hasToAll } from "../../ui/src/standing/useToAll";
@@ -210,7 +211,7 @@ function ListWait({ client, reading }: { client: AppClient; reading: boolean }) 
  */
 function useListedHelpers(told: ReadonlyMap<ThreadId, ChatHelpers>) {
   const [unfolded, fold] = useUnfoldedHelpers();
-  const [touched] = useState(() => new PointerOver());
+  const [touched] = useState(() => new ListHold());
   const [, drawAgain] = useReducer((times: number) => times + 1, 0);
   const list = useRef<FlashListRef<DrawerItem>>(null);
   const counts = useRef(told);

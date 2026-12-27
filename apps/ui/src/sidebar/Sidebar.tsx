@@ -99,10 +99,11 @@ import { WakeUpsDialog } from "../wakeUps/WakeUps";
 import { WAKE_UPS } from "../wakeUps/words";
 import { useFolded, useUnfoldedHelpers } from "./folding";
 import { type HelperOfChat, HelperRows, HelpersArrow, type HelpersHost } from "./HelperRows";
+import { ListHold } from "./listHold";
 import { snippet, useMeaningSearch } from "./meaning";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
-import { PointerOver, useHelperCounts } from "./useHelpers";
+import { useHelperCounts } from "./useHelpers";
 
 /** How long the pointer rests on a chat before it is read ahead. */
 const PREFETCH_REST_MS = 120;
@@ -282,7 +283,7 @@ export function Sidebar({
   const section = (label: string) => ({ folded: shut(label), onFold: () => fold(label) });
   const counts = useHelperCounts(client);
   const [unfolded, foldHelpers] = useUnfoldedHelpers();
-  const [pointer] = useState(() => new PointerOver());
+  const [hold] = useState(() => new ListHold());
   const waiting = new Set(
     running.filter((chat) => chat.state === "waiting").map((chat) => chat.threadId),
   );
@@ -466,7 +467,7 @@ export function Sidebar({
     counts,
     unfolded,
     onFold: foldHelpers,
-    pointer,
+    hold,
     shown: middle.helper,
     onOpen: (helper) => onHelper(chatOf(helper.chat), helper),
     onAll: (id) => onAllHelpers(chatOf(id)),
@@ -585,8 +586,10 @@ export function Sidebar({
         phone && "pt-[calc(0.5rem+var(--blur-band))]",
         hidden && "hidden",
       )}
-      onPointerEnter={(event) => pointer.set(event.pointerType === "mouse")}
-      onPointerLeave={() => pointer.set(false)}
+      onPointerMove={(event) => {
+        if (event.pointerType === "mouse") hold.moved();
+      }}
+      onPointerLeave={() => hold.set(false)}
       // A finger landing anywhere but on the open row shuts it, as a phone's lists do.
       onPointerDownCapture={(event) => {
         if (swiped === null) return;

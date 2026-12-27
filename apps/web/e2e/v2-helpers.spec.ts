@@ -68,8 +68,15 @@ realTest.describe("new UI helpers in the chat list", () => {
       await expect(first.getByText(/nested_steer_child: keep taking steps/).first()).toBeVisible();
       await first.getByRole("button", { name: "Its brief" }).click();
 
-      // The rows stand still for as long as the pointer is over the list, and say what is so.
-      await helper(page, "FirstProbe").hover();
+      // The rows stand still for as long as the mouse moves over the list, and say what is so.
+      const at = await helper(page, "FirstProbe").boundingBox();
+      let aims = true;
+      const aiming = (async () => {
+        for (let x = 20; aims; x = 41 - x) {
+          await page.mouse.move((at?.x ?? 0) + x, (at?.y ?? 0) + 8);
+          await page.waitForTimeout(200);
+        }
+      })().catch(() => undefined);
       const order = () => rows(page).getByRole("button").allInnerTexts();
       await write(page, "FirstProbe", "steer_probe: wrap up");
       await expect(first.getByText("Finished", { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -80,7 +87,9 @@ realTest.describe("new UI helpers in the chat list", () => {
         "FirstProbe",
         "SecondProbe",
       ]);
-      await first.getByRole("heading", { name: "FirstProbe" }).hover();
+      // A mouse that only lies there holds nothing up.
+      aims = false;
+      await aiming;
       await expect
         .poll(async () => (await order()).map((text) => text.split("\n")[0]).slice(0, 2))
         .toEqual(["SecondProbe", "FirstProbe"]);

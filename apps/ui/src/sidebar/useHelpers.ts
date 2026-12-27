@@ -14,6 +14,7 @@ import { HELPER_ROWS, helperRows, inPlace } from "../agents/helpers";
 import { useMinute } from "../panels/workbench/threads";
 import { useWaitProbe } from "../perf/waits";
 import { useStatusSection } from "../status/useStatus";
+import type { ListHold } from "./listHold";
 
 /**
  * How many helpers each chat has, as the server tells it: nothing is asked for them. None on a server from before them,
@@ -27,25 +28,6 @@ export function useHelperCounts(client: AppClient): ReadonlyMap<ThreadId, ChatHe
   }, [value]);
 }
 
-/** Whether a mouse is over the chat list. Its own store, so that only the rows that hold still for it draw again. */
-export class PointerOver {
-  #over = false;
-  readonly #listeners = new Set<() => void>();
-
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => void this.#listeners.delete(listener);
-  };
-
-  readonly get = (): boolean => this.#over;
-
-  readonly set = (over: boolean): void => {
-    if (over === this.#over) return;
-    this.#over = over;
-    for (const listener of this.#listeners) listener();
-  };
-}
-
 /**
  * The chat's unfolded rows: who works, followed for as long as they show, and those that ended last. `watched`: whether
  * somebody can see them (the phone's list stays drawn in its shut drawer); else nothing is followed or read.
@@ -53,7 +35,7 @@ export class PointerOver {
 export function useHelperRows(
   client: AppClient,
   { threadId, sessionFile, working, recent }: ChatHelpers,
-  pointer: PointerOver,
+  hold: ListHold,
   watched = true,
 ): {
   readonly rows: readonly KnownAgent[];
@@ -63,20 +45,21 @@ export function useHelperRows(
   readonly coming: number;
   readonly now: number;
 } {
-  const { value: live, live: told } = useStatusSection<readonly SubagentSnapshot[] | null>(
+  // Nothing until the server has said who works: null where no omp runs.
+  const { value: live } = useStatusSection<readonly SubagentSnapshot[] | null>(
     client,
     watched ? `chat:${threadId}` : null,
     "subagents",
   );
   const ended = useEnded(client, sessionFile, recent - working, watched);
   const now = Math.max(useMinute(), Date.now());
-  const over = useSyncExternalStore(pointer.subscribe, pointer.get);
+  const held = useSyncExternalStore(hold.subscribe, hold.get);
   const shown = useRef<readonly KnownAgent[]>([]);
-  const read = ended !== null && told;
+  const read = ended !== null && live !== undefined;
   const settled = useRef(false);
   const next = helperRows(live ?? [], ended?.agents ?? [], shown.current, { working, now });
-  // They hold still under a mouse once they are all there.
-  shown.current = over && settled.current ? inPlace(shown.current, next) : next;
+  // They hold still for a hand once they are all there.
+  shown.current = held && settled.current ? inPlace(shown.current, next) : next;
   settled.current ||= read;
   useWaitProbe(client, "chat list: helpers", watched && !read, "chat list");
   return {
