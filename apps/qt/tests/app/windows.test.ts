@@ -131,6 +131,22 @@ check(
   },
 );
 
+check("a file stays with the new chat it was opened in: the next one begins empty", async ({ app }) => {
+  await app.newChat();
+  await app.say("file_links");
+  const link = await app.one({ kind: "Rich", text: /^Full report/ }, 20_000);
+  await app.settle();
+  await app.press({ ...link, x: link.x + 8, w: 40, h: 18 });
+  await app.one({ text: /Words to read/ });
+  app.key("ctrl+o");
+  await app.one({ text: "What are we working on?" });
+  expect((await app.all({ text: /Words to read/ })).length).toBe(0);
+  app.key("alt+Left");
+  await app.one({ text: /Words to read/ });
+  await app.press({ name: "Close the file" });
+  await app.one({ kind: "Rich", text: /^Full report/ });
+});
+
 check(
   "New chat while the line is away, then the chat of before: a click opens that one",
   async ({ app, server }) => {

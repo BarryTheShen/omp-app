@@ -218,13 +218,21 @@ ApplicationWindow {
     // A file a link opened lies over what is shown, until it is closed; elsewhere it does not show, and back there it is
     // there again. While Files shows, a file of the folder it shows opens in its preview instead, under the tree; one that a
     // message was sent with is in the chat's own folder.
-    readonly property string here: onDashboard ? "dashboard" : onAgent ? "agent:" + place.id : session.fresh ? "new" : session.chatId
+    readonly property string here: onDashboard ? "dashboard" : onAgent ? "agent:" + place.id : session.chatId === "" ? "new" : session.chatId
     property string fileIn: ""
+    /** The id of the chat before `chatId`'s last change; "" for a new one that had none yet. */
+    property string chatWas: ""
     readonly property var viewed: Files.viewedFile(session.viewedFile)
     readonly property bool fileInPanel: panel === "files" && (viewed === null || viewed.folder === chatFolder)
     readonly property bool fileShown: fileIn !== "" && fileIn === here && !fileInPanel
     Connections {
         target: session
+        // A new chat gets its id, and another once its omp has started: the file over it is over the same chat still.
+        function onChatIdChanged() {
+            const id = session.chatId
+            if (session.fresh && id !== "" && root.fileIn === (root.chatWas || "new")) root.fileIn = id
+            root.chatWas = id
+        }
         function onViewedFileChanged() {
             const file = Files.viewedFile(session.viewedFile)
             if (file === null) root.fileIn = ""
