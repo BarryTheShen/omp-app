@@ -336,7 +336,10 @@ if (args.command === "debug-report") {
       version,
       now,
       omp: { path: omp.join(" "), version: probe.version },
-      processes: await listProcesses(running?.pid),
+      processes: await listProcesses(
+        running?.pid,
+        hostsFolder(appDataFolder(Bun.env, home), Bun.env),
+      ),
     }),
     { mode: 0o600 },
   );

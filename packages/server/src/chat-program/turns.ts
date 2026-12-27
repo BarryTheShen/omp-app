@@ -31,12 +31,9 @@ import { HostMethodError } from "./method-error";
 /** What a chat answers through its turns; its program adds the models and what more it has. */
 export const TURNS_METHODS = [
   "prompt",
-  "steer",
-  "follow_up",
   "abort",
   "abort_and_restore_queue",
   "remove_queued_message",
-  "promote_queued_message",
   "pause",
   "resume",
   "get_state",
@@ -88,8 +85,8 @@ export interface TurnsOptions {
 /** A message for the chat. */
 interface Said extends QueuedMessage {
   readonly queue: QueueName;
-  /** The request it came with, which is owed a result; none for `steer` and `follow_up`. */
-  readonly request?: string;
+  /** The request it came with, which is owed a result. */
+  readonly request: string;
 }
 
 interface OpenRun {
@@ -161,14 +158,6 @@ export class Turns {
       this.#take({ ...queued({ text, images }), queue, request: id }, begins);
       return { resultFollows: true };
     },
-    steer: async (message) => {
-      if (!isEmpty(message)) this.#take({ ...queued(message), queue: "steering" });
-      return {};
-    },
-    follow_up: async (message) => {
-      if (!isEmpty(message)) this.#take({ ...queued(message), queue: "followUp" });
-      return {};
-    },
     abort: async () => {
       await this.#stop();
       return {};
@@ -186,15 +175,6 @@ export class Turns {
       if (found === undefined) return { removed: false };
       this.#takeBack([found]);
       return { removed: true, ...queued(found) };
-    },
-    promote_queued_message: async ({ message }) => {
-      const found = this.#waiting.find(
-        ({ text, queue }) => text === message && queue === "followUp",
-      );
-      if (found === undefined) return { promoted: false };
-      const others = this.#waiting.filter((each) => each !== found);
-      this.#wait([...others, { ...found, queue: "steering" }]);
-      return { promoted: true };
     },
     pause: async () => {
       this.#setPaused(this.#pausedAt ?? Date.now());
@@ -482,8 +462,7 @@ const isEmpty = ({ text, images }: QueuedMessage): boolean => text.trim() === ""
 const queued = ({ text, images }: QueuedMessage): QueuedMessage =>
   images?.length ? { text, images } : { text };
 
-const requestsOf = (messages: readonly Said[]): string[] =>
-  messages.flatMap(({ request }) => request ?? []);
+const requestsOf = (messages: readonly Said[]): string[] => messages.map(({ request }) => request);
 
 /** What a person's message in the chat asked. */
 function questionOf({ content }: UserMessage): QueuedMessage {

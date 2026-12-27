@@ -77,6 +77,7 @@ async function rig(files: readonly string[], links: Readonly<Record<string, stri
 test("what omp goes by in a folder is known by its name", () => {
   for (const name of [
     ".omp",
+    ".pi",
     ".claude",
     ".agents",
     ".env",

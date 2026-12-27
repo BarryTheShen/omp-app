@@ -11,6 +11,7 @@ const DIRS = new Map<string, number>([
   ["/home/p/notes", 1000],
   ["/home/p/workspace/app", 1000],
   ["/home/p/.ssh", 1000],
+  ["/home/p/.pi/agent", 1000],
   ["/home/p/.config", 1000],
   ["/home/p/.config/chromium", 1000],
   ["/home/p/.config/nvim", 1000],
@@ -86,6 +87,10 @@ describe("folders an agent may ask for (PLAN §7d)", () => {
     });
     expect(await check("/home/p/keys")).toMatchObject({
       problem: expect.stringContaining("~/.ssh"),
+    });
+    // pi keeps its logins there.
+    expect(await check("/home/p/.pi/agent")).toMatchObject({
+      problem: expect.stringContaining("~/.pi"),
     });
     expect(await check("/home/p/.config/chromium")).toMatchObject({
       problem: expect.stringContaining("secrets"),

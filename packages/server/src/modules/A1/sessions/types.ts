@@ -168,6 +168,8 @@ export interface SessionListResult {
 export interface ListFoldersArgs {
   readonly cursor?: string;
   readonly limit?: number;
+  /** Folders with the chats of any harness, for who can tell these apart; without it with omp's. */
+  readonly harnesses?: boolean;
 }
 
 export interface SessionFoldersResult {
