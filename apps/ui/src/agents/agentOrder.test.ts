@@ -43,3 +43,25 @@ test("agents just read stand in the order they started, not in omp's order by na
   expect(ids(byStart(roster))).toBe("Build Check Audit");
   expect(ids(agentsInOrder(byStart(roster)))).toBe("Audit Build Check");
 });
+
+test("agents that started together stand as their call lists them, whichever report came last", () => {
+  const listed = (id: string, index: number, lastUpdate: number, durationMs: number) => ({
+    ...agent(id, "running", lastUpdate, durationMs),
+    index,
+  });
+  // One call's three, started at 10,000: the reports make 10,140, 9,980 and 10,060 of it.
+  const one = [
+    listed("Zoo", 0, 20_140, 10_000),
+    listed("Ant", 1, 19_980, 10_000),
+    listed("Bee", 2, 20_060, 10_000),
+  ];
+  expect(ids(byStart([one[2], one[0], one[1]] as SubagentSnapshot[]))).toBe("Zoo Ant Bee");
+  // Calls side by side have one agent each, all of them their first: by name.
+  const calls = [
+    agent("Probe10", "running", 19_900, 10_000),
+    agent("Probe2", "running", 20_200, 10_000),
+  ];
+  expect(ids(byStart(calls))).toBe("Probe2 Probe10");
+  // One that started later stands after them, whatever its place in its own call.
+  expect(ids(byStart([listed("Late", 0, 20_000, 6_000), ...one]))).toBe("Zoo Ant Bee Late");
+});
