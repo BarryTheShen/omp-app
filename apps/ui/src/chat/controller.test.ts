@@ -4,6 +4,7 @@ import {
   AppFailure,
   ChatSessionPort,
   type FolderPath,
+  type HarnessInfo,
   SessionFileStore,
   type ThreadId,
 } from "@omp-app/contracts";
@@ -12,6 +13,7 @@ import { ChatController } from "./controller";
 import { keepDraftsIn } from "./drafts";
 import { fakeKeeper } from "./fakeKeeper";
 import { firstPromptOf } from "./firstPrompts";
+import { noteHarnesses } from "./harness";
 import { forgetWindow, leftOf } from "./windowCache";
 
 // The browser's IndexedDB, as a map, emptied before each test.
@@ -42,8 +44,11 @@ function setUp(
   waiting: { ids: string[] } = { ids: [] },
   sessionFile: string | null = null,
   can: readonly string[] = [],
+  /** The harnesses the server names, and what it says to an open beyond the chat's id and file. */
+  server: { harnesses: HarnessInfo[]; open?: (args: object) => object } = { harnesses: [] },
 ) {
   const asked: string[] = [];
+  const opened: object[] = [];
   const resyncs = new Set<(event: ResyncEvent) => void>();
   const states = new Set<(event: { state: string }) => void>();
   const links = new Set<() => void>();
@@ -64,11 +69,17 @@ function setUp(
     live_events: { events: [] },
   };
   const chat = {
-    open: async ({ threadId, start }: { threadId?: ThreadId; start?: string }) => {
-      asked.push(start === "new" ? "open new" : "open");
+    open: async (args: { threadId?: ThreadId; start?: string }) => {
+      asked.push(args.start === "new" ? "open new" : "open");
+      opened.push(args);
       await chat.opens();
-      isThere(threadId);
-      return { threadId: start === "new" ? NEXT : THREAD, sessionFile };
+      isThere(args.threadId);
+      return {
+        threadId: args.start === "new" ? NEXT : THREAD,
+        sessionFile,
+        methods: [],
+        ...server.open?.(args),
+      };
     },
     opens: async (): Promise<void> => undefined,
     close: async () => {
@@ -118,6 +129,12 @@ function setUp(
         ? { transcripts: file.helpers.map((each) => ({ ...each, description: undefined })) }
         : { transcripts: file.helpers.slice(0, newest), total: file.helpers.length };
     },
+    /** The row a list has of the chat. */
+    row: {} as object,
+    readSessionRow: async () => {
+      asked.push("row");
+      return file.row;
+    },
     readEntryWindow: async (args: { leafId?: string; before?: string; since?: string }) => {
       const answer = file.read(args);
       await file.answers();
@@ -154,6 +171,9 @@ function setUp(
     noteSend: () => undefined,
     quietMs: () => 10_000,
     hasCapability: (key: string) => key === "host.window-since" || can.includes(key),
+    get harnesses() {
+      return server.harnesses;
+    },
     port: (port: unknown) =>
       port === ChatSessionPort ? chat : port === SessionFileStore ? file : empty,
     subscribe: async (port: unknown, _: string, by?: { onEvent?: typeof tell }) => {
@@ -202,6 +222,9 @@ function setUp(
     count: (method: string) => asked.filter((each) => each === method).length,
     /** The chat's program tells something. */
     tells: (event: object) => tell({ kind: "event", event }, 1),
+    /** What was asked of the server and of the chat's program, each once, and what the opens said. */
+    asked: () => [...new Set(asked)].sort(),
+    opened,
     shown: () => controller.store.getSnapshot().requests.map(({ id }) => id),
     eventsLost: () => {
       for (const listener of resyncs) listener({ stream: STREAM, reason: "gap" } as never);
@@ -807,6 +830,128 @@ describe("ChatController", () => {
     expect(count(`prompt ${NEXT}`)).toBe(1);
     expect(controller.held).toBe(true);
     await controller.dispose();
+  });
+
+  describe("on a server that runs others' chats than omp's", () => {
+    const OMP: HarnessInfo = { id: "omp", name: "omp", version: "19.8.14" };
+    /** A program that takes messages and lets its model be chosen, and has none of the app's other features. */
+    const ECHO: HarnessInfo = {
+      id: "echo",
+      name: "Echo",
+      version: null,
+      methods: ["prompt", "abort", "get_state", "get_available_models", "set_model"],
+    };
+    /** Names whose chat it is only to an app that asks so, as the server does. */
+    const runsBoth = () => ({
+      harnesses: [OMP, ECHO],
+      open: (args: object) =>
+        "harnesses" in args ? { harness: "echo", methods: ECHO.methods } : {},
+    });
+    afterEach(() => noteHarnesses([{ id: THREAD }]));
+
+    /** What was asked for by the time a chat is open. */
+    const askedAtOpening = async (server?: Parameters<typeof setUp>[3]) => {
+      const { controller, asked, opened } = setUp(undefined, null, [], server);
+      const before = controller.can("plan");
+      await controller.open();
+      await settle();
+      await controller.dispose();
+      return { before, after: controller.can("plan"), asked: asked(), opened };
+    };
+
+    test("a chat asks its program for nothing it does not answer, and shows so from the first frame", async () => {
+      const omps = await askedAtOpening();
+      expect(omps).toMatchObject({ before: true, after: true, opened: [{ threadId: THREAD }] });
+      noteHarnesses([{ id: THREAD, harness: "echo" }]);
+      const echos = await askedAtOpening(runsBoth());
+      expect(echos).toMatchObject({
+        before: false,
+        after: false,
+        opened: [{ threadId: THREAD, harnesses: true }],
+      });
+      expect(omps.asked.filter((each) => !echos.asked.includes(each))).toEqual([
+        "get_plan_mode",
+        "get_role_models",
+        "get_subagents",
+        "goal",
+        "set_ask_dialog",
+        "set_form_dialog",
+        "subagents:progress",
+      ]);
+      expect(echos.asked.filter((each) => !omps.asked.includes(each))).toEqual([]);
+    });
+
+    test("a chat no list has named yet is known by its own opening, before anything is asked of it", async () => {
+      noteHarnesses([{ id: THREAD, harness: "echo" }]);
+      const known = await askedAtOpening(runsBoth());
+      noteHarnesses([{ id: THREAD }]);
+      const opened = await askedAtOpening(runsBoth());
+      expect(opened).toMatchObject({ before: true, after: false, asked: known.asked });
+    });
+
+    test("one opened before this device knew of other harnesses is known by its row in the list", async () => {
+      const server = { ...runsBoth(), harnesses: [] as HarnessInfo[] };
+      const { controller, count, file, opened, opens } = setUp(undefined, null, [], server);
+      // The welcome comes while the open is on its way.
+      opens(async () => {
+        server.harnesses = [OMP, ECHO];
+      });
+      file.row = { id: THREAD, harness: "echo" };
+      await controller.open();
+      await settle();
+      expect(opened).toEqual([{ threadId: THREAD }]);
+      expect(count("row")).toBe(1);
+      expect([controller.harness, controller.can("plan")]).toEqual(["echo", false]);
+      await controller.dispose();
+    });
+
+    test("a server that went back to a release with omp alone is asked again without the word it refuses", async () => {
+      const server = {
+        harnesses: [OMP, ECHO],
+        open: (args: object) => {
+          server.harnesses = [];
+          if ("harnesses" in args)
+            throw new AppFailure({
+              code: "invalid_args",
+              message: "Unrecognized key: harnesses",
+              retryable: false,
+            });
+          return {};
+        },
+      };
+      const { controller, opened } = setUp(undefined, null, [], server);
+      await controller.open();
+      await settle();
+      expect(opened).toEqual([{ threadId: THREAD, harnesses: true }, { threadId: THREAD }]);
+      expect([controller.harness, controller.can("plan")]).toEqual([undefined, true]);
+      await controller.dispose();
+    });
+
+    test("an empty chat that is gone from the server begins again on its own program, not on omp", async () => {
+      const server = runsBoth();
+      let gone = false;
+      const { controller, linkDrops, opened } = setUp(undefined, "/chats/a.jsonl", [], {
+        ...server,
+        open: (args) => {
+          if (gone && "threadId" in args)
+            throw new AppFailure({ code: "not_found", message: "No such chat", retryable: false });
+          return server.open(args);
+        },
+      });
+      await controller.open();
+      await settle();
+      gone = true;
+      linkDrops();
+      await settle();
+      expect(opened.at(-1)).toEqual({
+        folderPath: "/work",
+        start: "new",
+        harness: "echo",
+        harnesses: true,
+      });
+      expect(controller.can("plan")).toBe(false);
+      await controller.dispose();
+    });
   });
 
   test("two spares shortly after each other: the first one's lost answer does not undo the second one's hold", async () => {

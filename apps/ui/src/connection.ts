@@ -10,7 +10,7 @@ import { dropFromAddress } from "./address";
 import { clientTags } from "./perf/frames";
 import { watchMisfits } from "./perf/misfits";
 import { watchSmoothness } from "./perf/smoothness";
-import { keepServerCan, keptServerCan } from "./serverCan";
+import { keepServerCan, keptHarnesses, keptServerCan } from "./serverCan";
 
 /** The build this page runs: its entry script's name, which the server knows the release of. */
 const RUNNING = import.meta.url.split("/").pop()?.split("?")[0] ?? "";
@@ -84,6 +84,7 @@ export function connect(token: string | null, device: string | null = null): App
     ...(device === null ? {} : { device }),
     clientName: "@omp-app/ui",
     knownCapabilities: keptServerCan(),
+    knownHarnesses: keptHarnesses(),
     wants: LIGHT_WANTS,
     clientVersion: RUNNING,
     // What the person waits for and notices, for the server's report, named by kind of page (`browser-gecko`,

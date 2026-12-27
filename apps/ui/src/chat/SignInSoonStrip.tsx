@@ -5,7 +5,8 @@ import { useSignInSoon } from "./signInSoon";
 
 /**
  * Over the message box: the sign-in the chat's model needs ends within days, and can be made again now, with nothing
- * stopped. `hidden` while the chat asks something, the sign-in's own page among it.
+ * stopped. `hidden` while the chat asks something, the sign-in's own page among it, and for a chat whose accounts are not
+ * omp's.
  */
 export const SignInSoonStrip = memo(function SignInSoonStrip({
   controller,

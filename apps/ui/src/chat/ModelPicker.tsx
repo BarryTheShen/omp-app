@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { KEYS, keycap } from "../keys/table";
-import { lastSeen } from "../lastSeen";
+import { type LastSeen, lastSeen } from "../lastSeen";
 import { whenLinkQuiet } from "../linkQuiet";
 import { menuSections, modelKey } from "../models/menu";
 import { useWaitProbe } from "../perf/waits";
@@ -55,19 +55,27 @@ const sameList = (shown: ListState, menu: MenuList): boolean =>
 const LIST_CURRENT_MS = 30 * 60_000;
 /** A list that has not come within this long says so: until then the menu shows the one of last time. */
 const CHECKING_AFTER_MS = 600;
-/** When the list was last read on a connection, and from which run of the server (an update brings new models). */
-const listRead = new WeakMap<
-  AppClient,
-  { readonly from: string | undefined; readonly at: number }
->();
+/** When a list was last read on a connection, and from which run of the server (an update brings new models). */
+interface ListRead {
+  readonly from: string | undefined;
+  readonly at: number;
+}
+const listsRead = new WeakMap<AppClient, Map<string | undefined, ListRead>>();
+
+/** Those of the lists read on `client`'s connection: omp's, and another harness's by its name. */
+function readOn(client: AppClient): Map<string | undefined, ListRead> {
+  const read = listsRead.get(client) ?? new Map<string | undefined, ListRead>();
+  listsRead.set(client, read);
+  return read;
+}
 
 /** The server's list, kept as the last one read. */
 async function readMenu(controller: ChatController): Promise<MenuList> {
-  const { client } = controller;
+  const { client, harness } = controller;
   const from = client.instanceId;
   const menu = await controller.modelMenu();
-  lastMenu.set(menu);
-  listRead.set(client, { from, at: Date.now() });
+  lastMenu(harness).set(menu);
+  readOn(client).set(harness, { from, at: Date.now() });
   return menu;
 }
 
@@ -90,17 +98,18 @@ const isModel = (value: unknown): value is ChatModel =>
     (key) => typeof (value as Record<string, unknown>)[key] === "string",
   );
 
-/** The menu's list as it was last read, also after a reload. */
-const lastMenu = lastSeen<MenuList>("model-menu", (stored) => {
-  if (typeof stored !== "object" || stored === null) return undefined;
-  const { models, recent } = stored as Record<string, unknown>;
-  return Array.isArray(models) &&
-    models.every(isModel) &&
-    Array.isArray(recent) &&
-    recent.every((key) => typeof key === "string")
-    ? { models, recent }
-    : undefined;
-});
+/** The menu's list as it was last read, also after a reload: omp's models, or those of another harness. */
+const lastMenu = (harness: string | undefined): LastSeen<MenuList> =>
+  lastSeen<MenuList>(harness === undefined ? "model-menu" : `model-menu.${harness}`, (stored) => {
+    if (typeof stored !== "object" || stored === null) return undefined;
+    const { models, recent } = stored as Record<string, unknown>;
+    return Array.isArray(models) &&
+      models.every(isModel) &&
+      Array.isArray(recent) &&
+      recent.every((key) => typeof key === "string")
+      ? { models, recent }
+      : undefined;
+  });
 
 /** An item's value: its section and its model, so a model listed twice (under Favorites and its provider) is two items. */
 const itemValue = (section: string, model: ChatModel): string => `${section}|${modelKey(model)}`;
@@ -161,7 +170,7 @@ export function ModelPicker({
   readonly onError: (failure: unknown) => void;
 }): ReactNode {
   const [list, setList] = useState<ListState>(() => {
-    const kept = lastMenu.get();
+    const kept = lastMenu(controller.harness).get();
     return kept === undefined ? { kind: "loading" } : { kind: "ready", ...kept };
   });
   /** The menu, opened just now, has the server's list; until then what it shows may be an older one. */
@@ -190,7 +199,7 @@ export function ModelPicker({
     setHighlighted("");
     let active = true;
     setAnswered(false);
-    const kept = lastMenu.get();
+    const kept = lastMenu(controller.harness).get();
     if (kept !== undefined) take(kept);
     const checking = setTimeout(() => setChecking(true), CHECKING_AFTER_MS);
     readMenu(controller)
@@ -227,8 +236,8 @@ export function ModelPicker({
   // Read ahead too, once the link is quiet: a menu opened days after the last time showed that day's list until the
   // answer came, 17 to 105 s over a slow link, and a search for the model in use found nothing (the owner, 2026-12-22).
   useEffect(() => {
-    const { client } = controller;
-    const read = listRead.get(client);
+    const { client, harness } = controller;
+    const read = readOn(client).get(harness);
     if (read?.from === client.instanceId && Date.now() - (read?.at ?? 0) < LIST_CURRENT_MS) return;
     return whenLinkQuiet(client, () => void readMenu(controller).catch(() => undefined));
   }, [controller]);
@@ -511,14 +520,16 @@ export function ModelPicker({
                 </>
               )}
             </p>
-            <button
-              type="button"
-              data-tour="model-roles-link"
-              className="shrink-0 rounded-sm px-1.5 py-1 text-t2 outline-none hover:bg-l2 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 tablet:min-h-11"
-              onClick={openPanel}
-            >
-              Roles and models…
-            </button>
+            {controller.can("roles") && (
+              <button
+                type="button"
+                data-tour="model-roles-link"
+                className="shrink-0 rounded-sm px-1.5 py-1 text-t2 outline-none hover:bg-l2 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 tablet:min-h-11"
+                onClick={openPanel}
+              >
+                Roles and models…
+              </button>
+            )}
           </div>
         </Command>
       </PopoverContent>
