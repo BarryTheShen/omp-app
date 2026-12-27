@@ -270,6 +270,86 @@ async function filmScroll(page: Page, up: boolean): Promise<void> {
   }, up);
 }
 
+/**
+ * Films a chat being opened, frame by frame until `stopFilm`: what the transcript shows, and each frame in which rows that
+ * stay move, do not lie right under one another, or leave the screen blank.
+ */
+async function filmOpening(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const start = performance.now();
+    const film = { changes: [] as unknown[], stop: false };
+    (window as unknown as { film: typeof film }).film = film;
+    type Place = { top: number; height: number; kind: string; words: string };
+    let before = new Map<string, Place>();
+    let said = "";
+    const look = (): void => {
+      const roots = [
+        ...document.querySelectorAll<HTMLElement>("section[aria-label='Transcript']"),
+      ].filter((one) => one.clientHeight > 0 && getComputedStyle(one).visibility !== "hidden");
+      const root = roots[0];
+      const now = new Map<string, Place>();
+      const why: string[] = [];
+      if (roots.length > 1) why.push(`${roots.length} transcripts`);
+      if (root === undefined) why.push("no transcript");
+      else {
+        const edge = root.getBoundingClientRect();
+        for (const row of root.querySelectorAll<HTMLElement>(".tl-item")) {
+          const box = row.getBoundingClientRect();
+          if (box.bottom <= edge.top || box.top >= edge.bottom) continue;
+          now.set(row.dataset.key ?? "", {
+            top: box.top - edge.top,
+            height: box.height,
+            kind: row.dataset.kind ?? "",
+            words: (row.textContent ?? "").replace(/\s+/g, " ").slice(0, 24),
+          });
+        }
+        const placed = [...now.values()].sort((a, b) => a.top - b.top);
+        placed.forEach((row, index) => {
+          const above = placed[index - 1];
+          const gap = above === undefined ? 0 : row.top - above.top - above.height;
+          if (Math.abs(gap) >= 1.5) why.push(`gap ${Math.round(gap)} over ${row.kind}`);
+        });
+        const [first, last] = [placed[0], placed.at(-1)];
+        if (first === undefined || last === undefined) why.push("no rows");
+        else {
+          if (first.top > 60) why.push(`blank ${Math.round(first.top)} on top`);
+          const under = edge.height - last.top - last.height;
+          if (under > 60) why.push(`blank ${Math.round(under)} below`);
+        }
+        const moved = [...now].flatMap(([key, row]) => {
+          const was = before.get(key);
+          return was === undefined ? [] : [Math.round(row.top - was.top)];
+        });
+        const by = moved[0] ?? 0;
+        if (Math.abs(by) >= 2) why.push(`moved ${by}`);
+        if (moved.some((one) => Math.abs(one - by) >= 2)) why.push("rows moved apart");
+        const grown = [...now].filter(([key, row]) => {
+          const was = before.get(key);
+          return was !== undefined && Math.abs(was.height - row.height) >= 2;
+        });
+        if (grown.length > 0)
+          why.push(
+            `grew: ${grown.map(([key, row]) => `${row.kind} ${Math.round(before.get(key)?.height ?? 0)}→${Math.round(row.height)}`).join(", ")}`,
+          );
+        const shown = `${now.size} rows from "${first?.words ?? ""}" to "${last?.words ?? ""}"`;
+        if (shown !== said) why.push(shown);
+        said = shown;
+      }
+      if (why.length > 0)
+        film.changes.push({ at: Math.round(performance.now() - start), by: 0, why });
+      before = now;
+    };
+    const drawn = new MessageChannel();
+    drawn.port1.onmessage = look;
+    const frame = (): void => {
+      if (film.stop) return;
+      drawn.port2.postMessage(0);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
 /** What the end of a working chat does with the lines above it, in `engine`. */
 export function defineStillChecks(engine: string): void {
   realTest.describe(`new UI: a working chat's end keeps still (${engine})`, () => {
@@ -311,6 +391,69 @@ export function defineStillChecks(engine: string): void {
         console.log(
           `STILL ${engine} total: ${changes.filter((change) => change.by <= -1).length} up, ${down.length} down, ${down.reduce((sum, change) => sum + change.by, 0)} px down`,
         );
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+  });
+
+  realTest.describe(`new UI: a chat as a person opens it (${engine})`, () => {
+    realTest.use({ seedEntries: { entries: WORKED } });
+
+    realTest(
+      "an opened chat stands still from the first frame that shows it",
+      async ({ realApp }, testInfo) => {
+        testInfo.setTimeout(240_000);
+        const page = await realApp.open({ path: "/" });
+        await page.setViewportSize({ width: 1745, height: 1028 });
+        const chats = page.getByRole("navigation", { name: "Chats" });
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        const saved = chats.getByRole("button", { name: /^worked question 1/ });
+        await expect(saved).toBeVisible({ timeout: 60_000 });
+        // A second chat, to go to and fro.
+        await startNewChat(page);
+        const box = page.getByRole("textbox", { name: "Message" });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await box.fill("long_reply_probe");
+        await box.press("Enter");
+        await expect(transcript.getByText("Paragraph 40 of a long reply.")).toBeVisible({
+          timeout: 60_000,
+        });
+        await page.waitForTimeout(2_000);
+        const other = chats.getByRole("button", { name: /^long_reply_probe/ });
+        const told = async (name: string): Promise<void> => {
+          for (const { at, why } of await stopFilm(page))
+            console.log(`STILL ${engine} ${name} ${at} | ${why.join(" ; ")}`);
+        };
+        for (const [name, button, words] of [
+          ["first", saved, "worked answer 90:"],
+          ["other", other, "Paragraph 40 of a long reply."],
+          ["again", saved, "worked answer 90:"],
+          ["other again", other, "Paragraph 40 of a long reply."],
+        ] as const) {
+          await filmOpening(page);
+          await button.click();
+          await expect(transcript.getByText(words)).toBeInViewport({ timeout: 60_000 });
+          await page.waitForTimeout(2_500);
+          await told(name);
+        }
+        // Left further up, a chat opens where its reader was.
+        await saved.click();
+        await expect(transcript.getByText("worked answer 90:")).toBeInViewport({ timeout: 60_000 });
+        await transcript.hover();
+        for (let step = 0; step < 20; step += 1) {
+          await page.mouse.wheel(0, -400);
+          await page.waitForTimeout(30);
+        }
+        await page.waitForTimeout(1_000);
+        await other.click();
+        await expect(transcript.getByText("Paragraph 40 of a long reply.")).toBeInViewport({
+          timeout: 60_000,
+        });
+        await page.waitForTimeout(1_000);
+        await filmOpening(page);
+        await saved.click();
+        await page.waitForTimeout(3_500);
+        await told("where it was left");
         expect(realApp.problems).toEqual([]);
       },
     );

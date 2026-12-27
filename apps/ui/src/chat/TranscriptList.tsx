@@ -384,10 +384,21 @@ function useEndRoom(
   return () => note.current();
 }
 
-/** A row's height as it stands: the page's own measure of it when it changed, else read now. */
-function rowHeight(row: Element, entry: ResizeObserverEntry | undefined): number {
+/**
+ * A row's height as it stands: the page's own measure of it when it changed, else read now. In a list that is hidden (a
+ * phone's chat list shown over it) no row has any: each keeps the height it had, for when the list shows again.
+ */
+function rowHeight(
+  row: Element,
+  entry: ResizeObserverEntry | undefined,
+  instance: Virtualizer<HTMLDivElement, Element>,
+): number {
   const measured = entry?.borderBoxSize[0]?.blockSize;
-  return measured === undefined ? (row as HTMLElement).offsetHeight : Math.round(measured);
+  const height = measured === undefined ? (row as HTMLElement).offsetHeight : Math.round(measured);
+  if (height > 0 || row.getClientRects().length > 0) return height;
+  const index = instance.indexFromElement(row);
+  const { getItemKey, estimateSize } = instance.options;
+  return instance.itemSizeCache.get(getItemKey(index)) ?? estimateSize(index);
 }
 
 /**
