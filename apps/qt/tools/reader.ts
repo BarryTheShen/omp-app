@@ -1,5 +1,5 @@
-// What the desktop app's reader (`core/src/previews.rs`) runs: the web's own reading of tables, notebooks and archives
-// (`apps/ui/src/panels/files`: `csv.ts`, `notebook.ts`, `archive.ts`), and their answers cut to what the window shows.
+// What the desktop app's reader (`core/src/previews.rs`) runs: the web's own reading of tables, JSON, notebooks and archives
+// (`apps/ui/src/panels/files`: `csv.ts`, `json.ts`, `notebook.ts`, `archive.ts`), and their answers cut to what the window shows.
 // Each answer's rows are pieces of JSON in JSON: the window reads a piece when it shows it.
 // `bun tools/reader-qt.ts` makes `core/src/previews/reader.js` from this file.
 import "./collator";
@@ -10,6 +10,7 @@ import {
   openAtFirst,
 } from "../../ui/src/panels/files/archive";
 import { type CsvTable, numbersOf, readCsv, sortRows } from "../../ui/src/panels/files/csv";
+import { foldedAtFirst, jsonLines, jsonlLines } from "../../ui/src/panels/files/json";
 import {
   fenced,
   markdownParts,
@@ -28,6 +29,8 @@ const OUTPUT_LETTERS = 100_000;
 const PIECE = 50;
 /** Up to this many letters a table's fields come as long as their tips are, of a longer one as long as their cells. */
 const LONG_TABLE = 2 * 1024 * 1024;
+/** A longer JSON text is only its source, as on the phone (`phoneViewer.ts`). */
+const JSON_LETTERS = 5_000_000;
 /** The longest page the window's web view takes (2 MB, as an address). */
 const PAGE_BYTES = 1_900_000;
 
@@ -114,6 +117,20 @@ const readers = {
     if (table === null) return [];
     const at = new Map(table.rows.map((row, index) => [row, index]));
     return sortRows(table, column, down).map((row) => at.get(row));
+  },
+  /** A JSON text's lines, and where its objects and lists begin, end, and which of them are folded at first. */
+  json(text: string, { each }: { readonly each: boolean }) {
+    const lines = text.length > JSON_LETTERS ? null : each ? jsonlLines(text) : jsonLines(text);
+    if (lines === null) return { unread: true };
+    const folded = foldedAtFirst(lines);
+    return {
+      count: lines.length,
+      piece: PIECE,
+      pieces: pieces(lines.map(({ depth, name, value, comma }) => [depth, name, value, comma])),
+      holders: lines.flatMap(({ ends, holds }, at) =>
+        ends === null ? [] : [[at, ends, holds, folded.has(at)]],
+      ),
+    };
   },
   notebook(text: string) {
     const notebook = readNotebook(text);

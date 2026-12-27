@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Desktop } from "./desktop";
 import { type Server, until } from "./server";
 import { world } from "./world";
@@ -162,3 +163,58 @@ check("a link the reader presses in a widget opens in their browser", async ({ a
   expect(await until("its page", () => opened()[before], 10_000)).toBe(at("pressed"));
   expect(asked).toEqual([]);
 });
+
+/** An HTML file that tells what it reaches, and presses its own link. */
+const reaching = (picture: string): string => `<!doctype html>
+<a id="link" href="${at("page-pressed")}" style="position:fixed;inset:0;display:block;background:#2a7">Press me</a>
+<script>
+  const tell = (what) => fetch("${at("page-")}" + what, { mode: "no-cors" });
+  const loads = (element, address, what) => {
+    element.onload = () => tell(what);
+    element.onerror = () => tell("no-" + what);
+    element.src = address;
+    document.body.append(element);
+  };
+  tell("ran");
+  fetch("${picture}").then(() => tell("file"), () => tell("no-file"));
+  loads(new Image(), "${picture}", "picture");
+  loads(document.createElement("script"), "qrc:/qt/qml/app/omp/desktop/qml/widgetlibs/three.js", "app");
+  try { parent.document.title; tell("parent"); } catch { tell("no-parent"); }
+  try { localStorage.a = 1; tell("storage"); } catch { tell("no-storage"); }
+  document.getElementById("link").click();
+  open("${at("page-window")}");
+</script>`;
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+check(
+  "an HTML file's page runs and has the network, and nothing of this computer or the app; its pressed link opens outside",
+  async ({ app, server }) => {
+    const picture = join(server.folder, "seen.png");
+    writeFileSync(picture, Buffer.from(PIXEL, "base64"));
+    writeFileSync(join(server.folder, "page.html"), reaching(pathToFileURL(picture).href));
+    asked.length = 0;
+    const before = opened().length;
+    await app.press({ kind: /RailButton|ToolButton/, name: /^Files/, top: true });
+    const panel = async () => await app.one({ id: "side-panel" });
+    await app.press(
+      await app.still({ in: await panel(), name: "page.html", kind: "Rectangle", at: 0 }),
+    );
+    const says = ["ran", "no-file", "no-picture", "no-app", "no-parent", "no-storage"];
+    const told = () => asked.map((path) => path.replace("/page-", "")).sort();
+    await until("what it reaches", () => told().length >= says.length || undefined, 30_000);
+    await Bun.sleep(2_000);
+    expect(told()).toEqual(says.sort());
+    expect(opened()).toHaveLength(before);
+    const page = await app.still({ in: await panel(), id: "html-page" });
+    app.picture("previews-page");
+    await app.press(page);
+    expect(await until("its page", () => opened()[before], 10_000)).toBe(at("page-pressed"));
+    // It still stands there, and is asked for no more than before.
+    await app.press(page);
+    expect(await until("its page again", () => opened()[before + 1], 10_000)).toBe(
+      at("page-pressed"),
+    );
+    expect(told()).toEqual(says);
+  },
+);

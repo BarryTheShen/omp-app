@@ -133,18 +133,21 @@ The version given is the package's; the app compares it with a newer release's t
   copy**, **Overwrite** or **Compare** (the disk's text beside yours, changed lines marked, **Save merged**), and
   deleted on disk, saving puts it back after asking; a change on disk reloads an unedited file and says so over an
   edited one; unsaved edits are kept on this computer and come back (**Drop them**); **Load all** for a text read to
-  its first 2 MB, **Wrap**, a picture **Fit** or at **100%**, Markdown as **Source** or **Rendered**; an HTML file as
-  its source, with **Share as a page** (its folder shared to the paired devices) and then **Open in browser** through a
+  its first 2 MB, **Wrap**, a picture **Fit** or at **100%** (HEIC and AVIF by KDE's plugins for Qt,
+  `kimageformat6-plugins`), Markdown as **Source** or **Rendered**; an HTML file as its page or its **Source**
+  (`HtmlPage.qml`: Qt's web view with nothing kept, the file in a frame without an origin; a link pressed in it opens in
+  the browser), with **Share as a page** (its folder shared to the paired devices) and then **Open in browser** through a
   one-time link; a PDF drawn by Qt PDF in pieces, only near what is in view, as wide as the panel or
   zoomed, its words marked with the mouse and copied, its links pressed (`PdfPage.qml`, `qml/pdfpages.mjs`); a Word,
   PowerPoint or Excel file as pages its server makes with LibreOffice (`host.file-pages`; an older server's as before), a
   workbook's sheets by name over them (`SheetRow.qml`), or the words why it has none (`NotShown.qml`); sound and video by
   Qt Multimedia, which pause out of sight and as a recording begins (`MediaPage.qml`); a CSV or TSV file as a table of its
   first 5,000 rows, in the order of the column pressed (`TablePage.qml`; one in UTF-16 or GB18030 is only shown), a
-  notebook's cells with their outputs (`NotebookPage.qml`: an output's HTML in Qt's web view with programs off), and what is
-  inside a ZIP, TAR or TAR.GZ (`ArchivePage.qml`, `host.file-archives`): `core/src/previews.rs` reads them on a thread of
+  notebook's cells with their outputs (`NotebookPage.qml`: an output's HTML in Qt's web view with programs off), what is
+  inside a ZIP, TAR or TAR.GZ (`ArchivePage.qml`, `host.file-archives`), and JSON as **Folds**, which open and shut, or as
+  its **Source** (`JsonPage.qml`; up to 5 million letters): `core/src/previews.rs` reads them on a thread of
   its own with the web's code, which `tools/reader-qt.ts` puts into `core/src/previews/reader.js`; run it again after
-  `csv.ts`, `notebook.ts` or `archive.ts` in `apps/ui/src/panels/files` change), **Ports** (the services
+  `csv.ts`, `notebook.ts`, `archive.ts` or `json.ts` in `apps/ui/src/panels/files` change), **Ports** (the services
   listening on the server's machine and the pages shared from it: the chats' services and the shared ones first, the
   others folded under **Other services on this machine**; **Share**, and for a shared one **Open** in the browser
   through a one-time link, **Copy link** and **Stop sharing**, with who opened it) and **Agent access**

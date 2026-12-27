@@ -268,6 +268,8 @@ check(
     const path = join(server.folder, "rows.json");
     const before = readFileSync(path, "utf8");
     await app.press(await file(app, "rows.json"));
+    // It opens as its folds.
+    await app.press(await inPanel(app, { text: "Source", kind: "PanelButton" }));
     await app.one(await inPanel(app, { text: /"id": 0/ }));
     const edit: Which = { name: "Edit rows.json" };
     const ms = await app.pause(async () => {

@@ -19,6 +19,17 @@ const longTable = (): string => {
     );
   return `${rows.join("\n")}\n`;
 };
+/** JSON of 2 MB less a little: 12,000 objects in a list. */
+const longJson = (): string =>
+  JSON.stringify(
+    Array.from({ length: 12_000 }, (_, id) => ({
+      id,
+      name: `chat ${id} of the long list`,
+      tags: ["a", "b"],
+      at: { x: 1.5, y: null },
+      words: 'said "so", and more of the same words to make it longer',
+    })),
+  );
 const cell = (kind: string, source: string, outputs: unknown[] = []): unknown => ({
   cell_type: kind,
   source,
@@ -53,6 +64,10 @@ const check = world({
       "people.csv": "Name;Balance\nAnna;1,5\nBob;12\nCarl;7\n",
       "long.csv": longTable(),
       "sales.ipynb": NOTEBOOK,
+      "settings.json": '{ "name": "One", "of": [1, {}], "ok": true }',
+      "broken.json": '{ "half": [1,\n',
+      "long.json": longJson(),
+      "torn.heic": "no picture",
     },
     env:
       OFFICE === ""
@@ -64,6 +79,7 @@ const check = world({
     before: async (server) => {
       copyFileSync(join(made("pdfs"), "letters.pdf"), join(server.folder, "paper.pdf"));
       copyFileSync(join(made("media"), "tone.wav"), join(server.folder, "tone.wav"));
+      copyFileSync(join(made("media"), "quarters.heic"), join(server.folder, "photo.heic"));
       // "北京,1" as a Chinese Windows writes it.
       writeFileSync(
         join(server.folder, "cities.csv"),
@@ -155,6 +171,54 @@ check(
   },
 );
 
+check("JSON folds, and a text that is none is its source", async ({ app }) => {
+  await open(app, "settings.json");
+  await app.press(await inPanel(app, { name: '"of": [' }));
+  await app.one(await inPanel(app, { name: '"of": [ 2 items ],' }));
+  app.picture("previews-json");
+  await app.press(await inPanel(app, { text: "Source", kind: "PanelButton" }));
+  await app.gone(await inPanel(app, { name: "settings.json, folds" }));
+  await app.press(await inPanel(app, { text: "Folds", kind: "PanelButton" }));
+  await app.one(await inPanel(app, { name: "settings.json, folds" }));
+  await open(app, "broken.json");
+  await app.one(await inPanel(app, { text: /"half": \[1,/ }));
+  expect(
+    await app.all(await inPanel(app, { text: /^(?:Folds|Source)$/, kind: "PanelButton" })),
+  ).toHaveLength(0);
+});
+
+check("2 MB of JSON open and fold without the window standing still", async ({ app }) => {
+  const still = await app.pause(async () => {
+    await open(app, "long.json");
+    await app.press(await inPanel(app, { name: "{ 5 keys },", at: 0 }), { withinMs: 60_000 });
+    await app.one(await inPanel(app, { name: '"name": "chat 0 of the long list",' }));
+    app.key("Home");
+    app.key("Left");
+    await app.one(await inPanel(app, { name: /^\[ 12.?000 items \]$/ }));
+    app.key("Right");
+    await app.one(await inPanel(app, { name: '"name": "chat 0 of the long list",' }));
+  });
+  expect(still).toBeLessThan(STILL_MS);
+});
+
+check(
+  "a phone camera's picture (HEIC) is drawn, and one that cannot be says so",
+  async ({ app }) => {
+    await open(app, "photo.heic");
+    await until("the picture", async () => {
+      const picture = await app.one(await inPanel(app, { id: "picture" }));
+      return picture.h === 120 || undefined;
+    });
+    app.picture("previews-heic");
+    await open(app, "torn.heic");
+    await app.one(
+      await inPanel(app, {
+        text: "This picture can't be drawn here: open it with the system's app.",
+      }),
+    );
+  },
+);
+
 check("a table that is not in UTF-8 says so, and is not edited", async ({ app }) => {
   await open(app, "cities.csv");
   await app.one(await inPanel(app, { text: "北京" }));
@@ -229,8 +293,9 @@ office("a file without pages says why, with the other ways to it", async ({ app 
     }),
     30_000,
   );
-  // Under the words, beside Download; the viewer's head has it for every file.
-  const ways = (text: string) => inPanel(app, { text, kind: "PanelButton" });
-  expect(await app.all(await ways("Open with the system's app"))).toHaveLength(2);
-  expect(await app.all(await ways("Download"))).toHaveLength(1);
+  // In words under why; the viewer's head has the same two as icons.
+  for (const way of ["Open with the system's app", "Download"]) {
+    expect(await app.all(await inPanel(app, { text: way, kind: "PanelButton" }))).toHaveLength(1);
+    expect(await app.all(await inPanel(app, { name: way, kind: "PanelButton" }))).toHaveLength(2);
+  }
 });
