@@ -67,6 +67,8 @@ const AGAIN: &[&str] = &[
     "A0.devices.shownCode",
     "A0.devices.answerCode",
     "A0.devices.hideCode",
+    "A0.devices.vouched",
+    "A0.devices.vouchFor",
     "A0.push.key",
     "A0.push.devices",
     "A0.push.subscribe",

@@ -197,7 +197,7 @@ The version given is the package's; the app compares it with a newer release's t
   updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
   did), **Search by meaning** (on or off, the embedding service, **Test**, how far the index is), **Devices**
   (requests to Allow or Deny, each with where it comes from, the devices paired, each with the omp-app it runs and what brings the newest, Rename
-  and Remove, **Pair a new device**: a code to scan, in whose place the device that scanned it then asks to be let in, or one
+  and Remove, one whose words do not count as yours yet with **It is mine** on a device that counts, **Pair a new device**: a code to scan, in whose place the device that scanned it then asks to be let in, or one
   to type), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
   `ThemesSection.qml`, `GroupToolsSection.qml`,
   `NotificationsSection.qml`, `ServerSection.qml`, `OmpSection.qml`, `MeaningSection.qml`, `DevicesSection.qml`, `ShowCode.qml`,

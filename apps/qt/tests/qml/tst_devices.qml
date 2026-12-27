@@ -16,6 +16,8 @@ Item {
         property int made: 0
         property var sent: []
         property var requests: []
+        property var paired: []
+        property var vouched: ({ mark: null, devices: [] })
         property string refuses: ""
         property string appVersion: ""
         property string presses: ""
@@ -32,7 +34,8 @@ Item {
             if (method === refuses) return portAnswered(tag, true, "Not now.")
             if (method === "showCode") made += 1
             if (method === "answerCode") state = { state: given.allow ? "allowed" : "denied", name: state.name }
-            const answer = method === "list" ? { devices: [], requests: requests, thisDeviceId: null }
+            const answer = method === "list" ? { devices: paired, requests: requests, thisDeviceId: paired.length > 0 ? paired[0].id : null }
+                : method === "vouched" ? vouched
                 : method === "showCode" ? { id: "code-" + made, link: "https://omp.example/#scan=SECRET" + made, expiresAt: "" }
                 : method === "newCode" ? { code: "ABCD2345", expiresAt: "", address: "https://omp.example" }
                 : method === "askedFrom" ? { requests: requests.map((request) => ({ id: request.id, place: "tailnet", machine: request.name })) }
@@ -41,8 +44,15 @@ Item {
         }
         function press(tag, change) {
             const one = JSON.parse(change)
+            pressed = tag
             sent = sent.concat([{ method: one.steps[0][1], args: one.steps[0][2] }])
             presses = JSON.stringify([{ kind: one.kind, on: one.on, makes: one.makes }])
+        }
+        /** The press on its way, and what the server says to it. */
+        property string pressed: ""
+        function settle(failed, answer) {
+            presses = ""
+            portAnswered(pressed, failed, answer)
         }
         function calls(method) { return sent.filter((call) => call.method === method).map((call) => call.args) }
     }
@@ -60,6 +70,8 @@ Item {
             session.sent = []
             session.made = 0
             session.refuses = ""
+            session.paired = []
+            session.presses = ""
             devices = section.createObject(window)
         }
         function cleanup() { if (devices !== null) devices.destroy() }
@@ -220,6 +232,55 @@ Item {
             session.presses = ""
             verify(shown("Deny")[0].enabled)
             session.requests = []
+        }
+        readonly property string notYet: "What is written on it does not count as your word yet"
+        function withDevices(counting) {
+            devices.destroy()
+            session.has = ["host.quotes"]
+            const device = (id, kind) => ({ id: id, name: id, kind: kind, pairedAt: "2026-12-26T10:00:00Z", lastSeenAt: null })
+            session.paired = [device("laptop", "desktop-app"), device("phone", "iphone-app"), device("browser", "browser-relay")]
+            session.vouched = { mark: "m1", devices: counting }
+            devices = section.createObject(window)
+        }
+        function test_aDeviceThatDoesNotCountIsSaidToBeYours() {
+            withDevices(["laptop"])
+            // The browser the app drives writes nothing of yours.
+            compare(all(devices, (item) => words(item).startsWith(notYet), []).length, 1)
+            verify(has(notYet + ": it was let in by a command on the app's computer."))
+            press("It is mine")
+            compare(session.calls("vouchFor"), [{ deviceId: "phone" }])
+            // From the press on, and back with why when it is refused.
+            verify(!has(notYet))
+            session.settle(true, "Not now.")
+            verify(has(notYet) && has("Not now."))
+            press("It is mine")
+            session.settle(false, JSON.stringify({ mark: "m1", devices: ["laptop", "phone"] }))
+            verify(!has(notYet) && !has("Not now."))
+            // Read again once there is another device, not with each reading of the list.
+            devices.read()
+            compare(session.calls("vouched").length, 1)
+            session.paired = session.paired.slice(0, 2)
+            devices.read()
+            compare(session.calls("vouched").length, 2)
+        }
+        function test_oneThatDoesNotCountItselfOnlySaysWhere() {
+            withDevices(["phone"])
+            verify(has(notYet + ". Say that it is yours on a device that counts."))
+            compare(shown("It is mine").length, 0)
+        }
+        function test_withoutAMarkEveryDeviceCounts() {
+            withDevices([])
+            verify(has(notYet))
+            session.vouched = { mark: null, devices: [] }
+            session.paired = session.paired.slice(0, 2)
+            devices.read()
+            verify(!has(notYet))
+            // An older server does not tell.
+            session.has = []
+            session.sent = []
+            session.paired = session.paired.slice(0, 1)
+            devices.read()
+            compare(session.calls("vouched").length, 0)
         }
         function test_anOlderServerHasOnlyTheCodeToType() {
             session.has = []

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import app.omp.desktop
 import "appwords.mjs" as Words
 import "pressed.mjs" as Pressed
+import "vendor/authority.mjs" as Q
 
 // Settings → App → Devices, as the web's `Devices.tsx`: the devices waiting to pair (Allow, Deny), the devices paired
 // (rename, remove; this one marked), and Pair a new device, a code to scan or to type (`ShowCode`; on a server without
@@ -22,6 +23,28 @@ ColumnLayout {
         if (overview !== null && id === overview.thisDeviceId && session.appVersion !== "")
             return { runs: session.appVersion, newer: session.appUpdate === "" ? null : { edition: session.appUpdate, by: "update" } }
         return runs.find((one) => one.deviceId === id) ?? null
+    }
+    /**
+     * The ids of the devices whose words count as your own (`A0.devices.vouched`), read as the number of devices changes;
+     * null while that is not known, and where no device is paired: the server's own page is yours then.
+     */
+    property var counting: null
+    readonly property int known: overview === null ? -1 : overview.devices.length
+    onKnownChanged: {
+        if (known >= 0 && session.serverHas("host.quotes"))
+            calls.call("A0.devices", "vouched", {}, (answer) => { devices.counting = answer.mark === null ? null : answer.devices }, () => {})
+    }
+    /** This device counts itself: only one that does can say of another that it is yours. */
+    readonly property bool vouches: counting !== null && overview !== null && counting.includes(overview.thisDeviceId)
+    /** Those said to be yours, from the press on. */
+    readonly property var said: Pressed.pressesOf(session.presses, "devices of yours").map((press) => press.on)
+    function counts(device) {
+        return counting === null || device.kind === "browser-relay" || counting.includes(device.id) || said.includes(device.id)
+    }
+    function vouchFor(id) {
+        problem = ""
+        calls.press({ kind: "devices of yours", on: id, makes: { counts: true }, steps: [["A0.devices", "vouchFor", { deviceId: id }]] },
+                    (answer) => { devices.counting = answer.devices }, (words) => { devices.problem = words })
     }
     /** A new device is being paired; put out of sight, that is over. */
     property bool pairing: false
@@ -244,6 +267,31 @@ ColumnLayout {
                                 color: deviceRow.runs !== null && deviceRow.runs.newer === null ? Theme.t3 : Theme.t2
                                 font.pixelSize: Theme.small
                                 wrapMode: Text.Wrap
+                            }
+                            // Beside its words where there is room, else under them.
+                            Flow {
+                                id: notCounted
+                                visible: !devices.counts(deviceRow.modelData)
+                                Layout.fillWidth: true
+                                Layout.topMargin: 2
+                                spacing: 8
+                                Label {
+                                    width: Math.min(implicitWidth, notCounted.width)
+                                    height: Math.max(implicitHeight, isMine.visible ? isMine.implicitHeight : 0)
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: devices.vouches ? Q.NOT_COUNTED.here : Q.NOT_COUNTED.elsewhere
+                                    color: Theme.t2
+                                    font.pixelSize: Theme.small
+                                    wrapMode: Text.Wrap
+                                }
+                                AppButton {
+                                    id: isMine
+                                    visible: devices.vouches
+                                    size: "xs"
+                                    variant: "outline"
+                                    text: "It is mine"
+                                    onClicked: devices.vouchFor(deviceRow.modelData.id)
+                                }
                             }
                         }
                         AppButton {
