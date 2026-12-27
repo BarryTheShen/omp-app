@@ -2,9 +2,9 @@ import { firstPromptTextOf, SessionFileStore } from "@omp-app/contracts";
 import { useEffect } from "react";
 import { titleOf } from "../sidebar/title";
 import type { ChatController } from "./controller";
-import { userText } from "./MessageActions";
 import { noteSavedTitles, useSavedTitle } from "./savedTitles";
 import type { ChatSnapshot } from "./store";
+import { userText } from "./userText";
 
 /** How much of a chat's name a window's tab and the lite view's header show. */
 const TITLE_CHARACTERS = 60;
