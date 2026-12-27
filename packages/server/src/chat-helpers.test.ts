@@ -92,12 +92,14 @@ test("an end counts for a day, and a chat without one is gone from the file too"
   expect(Object.keys(JSON.parse(await readFile(path, "utf8")).chats)).toEqual([other]);
 });
 
-test("a chat that goes on under another id takes those at work with it; what else a host may send changes nothing", async () => {
+test("a chat whose omp goes on to another session leaves its helpers behind, ended; what else a host may send changes nothing", async () => {
   const book = await (await kept()).open();
   book.onEvent(chat, file, said(["a"], [{ id: "b", at: Date.now() }]));
-  const moved = ThreadId.parse("chat-moved");
-  book.moved(chat, moved, SessionFilePath.parse("/sessions/-w/chat-moved.jsonl"));
-  expect(counts(book, moved)).toEqual([1, 1]);
+  book.left(chat);
+  // The host lets its helpers go as the session changes, and says so when the chat has its new id already.
+  const next = ThreadId.parse("chat-next");
+  book.onEvent(next, SessionFilePath.parse("/sessions/-w/chat-next.jsonl"), said([]));
+  expect(counts(book, next)).toBeNull();
   expect(counts(book)).toEqual([0, 2]);
   for (const event of [
     { type: "helpers", working: "a" },
@@ -106,4 +108,16 @@ test("a chat that goes on under another id takes those at work with it; what els
   ])
     book.onEvent(chat, file, event as unknown as ChatEvent);
   expect(counts(book)).toEqual([0, 2]);
+});
+
+test("a host that names a thousand new ends again and again does not grow the book: the latest stay", async () => {
+  const { open, clock } = await kept();
+  const book = await open();
+  for (let round = 0; round < 5; round += 1) {
+    clock.now += 1;
+    const ends = Array.from({ length: 1_000 }, (_, n) => ({ id: `${round}-${n}`, at: clock.now }));
+    book.onEvent(chat, file, said([], ends));
+  }
+  expect(counts(book)).toEqual([0, 1_000]);
+  expect([...book.endsOf(file).keys()].every((id) => id.startsWith("4-"))).toBe(true);
 });
