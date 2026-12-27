@@ -1,4 +1,5 @@
 import type { SessionFilePath, ThreadId, UsagePauseHold } from "@omp-app/contracts";
+import type { HelpersEvent } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../../logging";
 import type { ProviderAccountStoreService } from "../accounts";
 import type { AppLookStoreService } from "../app-look";
@@ -113,9 +114,7 @@ export interface A1PortContext {
     }[];
   };
   /** What the server knows of the helpers of a chat that ended in the last day (`ChatHelpersBook`), by their ids. */
-  readonly helperEnds?: (
-    sessionFile: string,
-  ) => ReadonlyMap<string, { readonly at: number; readonly name?: string | undefined }>;
+  readonly helperEnds?: (sessionFile: string) => ReadonlyMap<string, HelpersEvent["ended"][number]>;
   /** The session file of a chat that is open now. A new chat's file is named before omp writes it to disk. */
   readonly openSessionFile: (threadId: ThreadId) => SessionFilePath | undefined;
   /** The app's debug log; absent in tests and embeddings. */

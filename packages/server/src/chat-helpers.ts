@@ -23,7 +23,7 @@ const Kept = z.object({
     z.object({
       file: z.string().min(1),
       working: z.array(z.string()),
-      ended: z.array(z.object({ id: z.string(), at: z.number(), name: z.string().optional() })),
+      ended: HelpersEvent.shape.ended.element.array(),
     }),
   ),
 });

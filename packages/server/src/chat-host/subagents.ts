@@ -388,6 +388,7 @@ export class SubagentRoster {
       const end = {
         id: payload.id,
         at: Date.now(),
+        status: payload.status,
         ...(name === undefined ? {} : { name: name.slice(0, HELPER_NAME_MAX) }),
       };
       this.#ended.delete(payload.id);

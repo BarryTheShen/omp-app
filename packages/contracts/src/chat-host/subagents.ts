@@ -130,6 +130,8 @@ export const HelpersEvent = z.object({
         id: z.string().min(1).max(500),
         /** Epoch ms. */
         at: z.number(),
+        /** What it came to, which its transcript says later or not at all. */
+        status: z.enum(["completed", "failed", "aborted"]).optional(),
         /** Its description, which its transcript does not keep. */
         name: z.string().max(HELPER_NAME_MAX).optional(),
       }),

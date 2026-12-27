@@ -88,10 +88,19 @@ test("the newest subagents come with their start, and with the name and end thei
     endedAt,
     agent: "task",
   });
-  const said = { at: Date.parse("2026-10-07T02:10:00.000Z"), name: "Reading the files" };
+  const at = Date.parse("2026-10-07T02:10:00.000Z");
   const transcripts = [
     worker("Known", "2026-10-07T02:30:00.000Z"),
     worker("Other", "2026-10-07T02:20:00.000Z"),
+    // Their transcripts do not say yet that they ended: one its host has told of, one was cut off with its omp.
+    worker("Just", null),
+    worker("Cut", null),
+    worker("Works", null),
+  ];
+  const ends = [
+    { id: "Known", at, name: "Reading the files" },
+    { id: "Just", at, status: "completed" },
+    { id: "Cut", at },
   ];
   const { handlers } = createSessionFileStoreRegistration({
     sessionFileStore: {
@@ -102,7 +111,8 @@ test("the newest subagents come with their start, and with the name and end thei
         ...(newest === undefined ? {} : { total: 40 }),
       }),
     },
-    helperEnds: (file: string) => new Map(file === PARENT_PATH ? [["Known", said]] : []),
+    helperEnds: (file: string) =>
+      new Map(file === PARENT_PATH ? ends.map((end) => [end.id, end]) : []),
     publish: () => undefined,
     watchStreamActivity: () => () => undefined,
   } as unknown as A1PortContext);
@@ -112,12 +122,15 @@ test("the newest subagents come with their start, and with the name and end thei
         signal: new AbortController().signal,
       } as never),
     );
-  const newest = await list({ newest: 2 });
+  const newest = await list({ newest: 5 });
   const startedAt = "2026-10-07T02:00:00.000Z";
   expect(newest.total).toBe(40);
   expect(newest.transcripts).toMatchObject([
     { startedAt, endedAt: "2026-10-07T02:10:00.000Z", description: "Reading the files" },
     { startedAt, endedAt: "2026-10-07T02:20:00.000Z" },
+    { recordedStatus: "completed", endedAt: "2026-10-07T02:10:00.000Z" },
+    { recordedStatus: "aborted", endedAt: "2026-10-07T02:10:00.000Z" },
+    { status: "unknown", endedAt: null },
   ]);
   const whole = await list({});
   expect(Object.keys(whole)).toEqual(["sessionFile", "transcripts"]);
