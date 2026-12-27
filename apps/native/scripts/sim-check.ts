@@ -2055,6 +2055,30 @@ await step(
   },
 );
 
+await step(
+  "F22: a message to all is sent from the list and taken back, and an agent is allowed to send one",
+  async () => {
+    await agentMade("town-crier", "Town crier");
+    const hung = flow("f22-message-to-all");
+    const { broadcasts } = (await port("BroadcastsPort").list?.({})) as {
+      broadcasts: { text: string; takenBackAt: number | null }[];
+    };
+    const [sent] = broadcasts;
+    if (sent?.text !== "The office is **closed** on Friday." || sent.takenBackAt === null)
+      throw new Error(`${hung}the server has ${JSON.stringify(broadcasts)}`);
+    // The switch shows it at the tap, the server a moment later.
+    const allowed = async (): Promise<boolean> => {
+      const { agent } = (await port("AgentsPort").read?.({ id: "town-crier" })) as {
+        agent: { sends?: boolean };
+      };
+      return agent.sends === true;
+    };
+    for (const until = Date.now() + 10_000; !(await allowed()); await sleep(500))
+      if (Date.now() > until) throw new Error(`${hung}the agent may not send one`);
+    return hung;
+  },
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

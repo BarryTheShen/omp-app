@@ -13,7 +13,8 @@ export function EntryQuotes({
   onOpenChat,
 }: {
   quotes: readonly WorkThreadQuote[];
-  onOpenThread: (thread: WorkThreadId, entry: string | undefined) => void;
+  /** Absent where no thread can be opened from: what was said in one only stands there. */
+  onOpenThread?: (thread: WorkThreadId, entry: string | undefined) => void;
   onOpenChat: (chat: ThreadId) => void;
 }) {
   return (
@@ -25,9 +26,10 @@ export function EntryQuotes({
             // The places stand as they were given, and one may be given twice.
             // biome-ignore lint/suspicious/noArrayIndexKey: the list never changes its order
             key={index}
+            disabled={thread !== undefined && onOpenThread === undefined}
             accessibilityRole="button"
             onPress={() => {
-              if (thread !== undefined) onOpenThread(thread, entry);
+              if (thread !== undefined) onOpenThread?.(thread, entry);
               else if (chat !== undefined) onOpenChat(chat as ThreadId);
             }}
             style={({ pressed }) => [styles.quote, pressed && styles.pressed]}

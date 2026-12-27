@@ -143,6 +143,7 @@ export function AgentScreen({
               client={client}
               name={agent.name}
               can={agent.can}
+              sends={agent.sends === true}
               open={page.open}
               onChange={change}
             />
