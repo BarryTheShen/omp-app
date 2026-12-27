@@ -122,6 +122,7 @@ import { TitleMenu } from "./sidebar/TitleMenu";
 import { useChatList } from "./sidebar/useChatList";
 import { useRunningChats } from "./sidebar/useRunningChats";
 import { agentPlace } from "./standing/AgentPlace";
+import { MessageToAll } from "./standing/MessageToAll";
 import { isAgentFolder } from "./standing/useAgents";
 import { setTourReveal } from "./tour/runner";
 import { WhatsNewList } from "./tour/WhatsNewList";
@@ -521,6 +522,7 @@ function Shell({
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [whatsNew, setWhatsNew] = useState(false);
+  const [toAll, setToAll] = useState(false);
   /** The chat the goal dialog sets a goal for, while it is open. */
   const [goalFor, setGoalFor] = useState<ChatController | null>(null);
   const [settings, setSettings] = useState(openAgain === "settings");
@@ -872,6 +874,7 @@ function Shell({
                 onDelete={forget}
                 onSettings={showSettings}
                 onAgent={showAgent}
+                onToAll={() => setToAll(true)}
                 onDashboard={showDashboard}
                 dashboardWaiting={dashboardWaiting}
                 onAddTodo={addChatTodo}
@@ -1029,6 +1032,7 @@ function Shell({
                 onNewWindow={newWindow}
                 onInbox={showInbox}
                 onWhatsNew={showWhatsNew}
+                onToAll={() => setToAll(true)}
               />
               {desktopBridgeNow !== null && (
                 <AddServer
@@ -1046,6 +1050,12 @@ function Shell({
                 onFineTune={fineTune}
               />
               <GoalDialog controller={goalFor} onClose={() => setGoalFor(null)} />
+              <MessageToAll
+                client={client}
+                open={toAll}
+                onOpenChange={setToAll}
+                onChat={openChat}
+              />
               {settingsLoaded && (
                 <Boundary page="settings" onClose={() => setSettings(false)}>
                   <Suspense fallback={null}>

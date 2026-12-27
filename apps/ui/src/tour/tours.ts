@@ -5464,11 +5464,40 @@ const QUESTION_ROUND_TOUR: Tour = {
   ],
 };
 
+/** One message to all agents and chats (2027-01-01). */
+const TO_ALL_TOUR: Tour = {
+  id: "message-to-all",
+  title: "A message to all",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("to-all"),
+      title: "Tell everyone at once",
+      text: "The megaphone sends one message to all your agents, all your chats or both. It wakes nobody: a chat at work reads it at its next step, the others with their next turn.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "How long it counts",
+      text: "Two days, unless you choose otherwise. Under the box you see who has read each one, and <b>Take back</b> keeps it from everybody who has not. An agent sends one only if you allow it on its page.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-01-message-to-all",
+    when: "2026-12-27T19:19:00Z",
+    summary:
+      "One message to all your agents, all your chats or both: the megaphone in the chat list. It wakes nobody, says until when it counts, shows who has read it, and can be taken back.",
+    tours: [TO_ALL_TOUR],
+  },
   {
     id: "2026-12-29-question-round",
     when: "2026-12-27T19:18:00Z",

@@ -1,3 +1,4 @@
+import { splitAppNotice } from "@omp-app/contracts";
 import { fmtDuration } from "./format";
 
 /**
@@ -128,7 +129,24 @@ const APP_NOTICE_SOURCES: Readonly<Record<string, string>> = {
 	"chat-thread": "From another chat's agent",
 	job: "Agent's job",
 	restart: "omp was started again",
+	broadcast: "To all agents and chats",
 };
+
+/** The app's first line of a message to all (`broadcastWords`, the server's `broadcasts/words.ts`), over the words set in. */
+const TO_ALL =
+	/^(?:The user|The agent ("(?:[^"\\]|\\.)*")) sent this to (all [a-z ]+?) on [^(]+\([^)]+\)(?:, and it counts until ([^.]+))?\.[^\n]*\n\n/;
+
+/** omp-app: a message to all as the person reads it: whose it is, to whom and until when, then the words by themselves. */
+function toAll(text: string): Pick<NoticeView, "heading" | "body"> | null {
+	const said = TO_ALL.exec(text);
+	if (said === null) return null;
+	const [line, agent, whom, until] = said;
+	const from = agent === undefined ? "you" : String(JSON.parse(agent));
+	return {
+		heading: `From ${from} to ${whom}${until === undefined ? "" : `, until ${until}`}`,
+		body: text.slice(line.length).replace(/^ {2}/gm, ""),
+	};
+}
 
 export function describeNotice(customType: string, details: unknown, text: string): NoticeView {
 	const record = asRecord(details);
@@ -138,7 +156,10 @@ export function describeNotice(customType: string, details: unknown, text: strin
 		case "app-notice": {
 			// omp-app: a message put into the chat by something other than the person (`splitAppNotice`).
 			const source = said("source") ?? "";
-			return note(APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`, text);
+			// One that was left in the chat without a turn (`leave_notice`) comes in its block.
+			const words = splitAppNotice(text)?.text ?? text;
+			const all = source === "broadcast" ? toAll(words) : null;
+			return note(all?.heading ?? APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`, all?.body ?? words);
 		}
 		case "irc:incoming": {
 			const from = said("from");
