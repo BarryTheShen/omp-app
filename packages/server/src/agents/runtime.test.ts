@@ -30,6 +30,7 @@ afterEach(async () => {
 });
 
 test("no agent's page may name a port of the app's own", async () => {
+  await Bun.write(join(DATA, ".keep"), "");
   const dir = await mkdtemp(join(DATA, "agents-"));
   ends.push(() => removeTree(dir));
   const store = await AgentStore.open(dir, { appPorts: [9224] });
@@ -110,7 +111,10 @@ async function rig(root?: string) {
     outcome?: TaskDelivery;
     meanwhile?: () => Promise<void>;
     telling?: () => Promise<void>;
+    toAll?: readonly string[];
   } = {};
+  /** The chat each job began in that read the messages to all; null for one that did not begin. */
+  const began: (ThreadId | null)[] = [];
   /** What GitHub answers by the start of a path; nothing for any other. */
   const github = new Map<string, unknown>([["users/kim", { id: 7, login: "kim" }]]);
   const disk = { bytes: 500e9, free: 200e9 };
@@ -165,6 +169,7 @@ async function rig(root?: string) {
           }),
         ),
     },
+    toAll: () => ({ texts: next.toAll ?? [], end: (chat) => void began.push(chat) }),
     github: async (path) => {
       const answer = [...github].find(([start]) => path.startsWith(start))?.[1] ?? [];
       return { mark: null, body: JSON.stringify(answer) };
@@ -215,6 +220,7 @@ async function rig(root?: string) {
     github,
     disk,
     sealed,
+    began,
     endTurn: (chat: string) => turnEnded(ThreadId.parse(chat)),
   };
 }
@@ -288,6 +294,28 @@ describe("an agent at work", () => {
     await ask("give", { id: "scout", text: "Second", call: "c2" });
     await until((all) => all[0]?.chat === "chat-2");
     expect(started).toHaveLength(2);
+  });
+
+  test("a job reads the messages to all that count as it begins, before its notes; one that cannot begin has not", async () => {
+    const { ask, agents, until, begun, started, next, began, store } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    const note = { action: "add", text: "The boards are slow." } as const;
+    await store.notesOf("scout").change(note, { thread: null, call: "n1" });
+    next.toAll = ["The user sent this to all agents:\n\n  The office is closed."];
+    next.outcome = { outcome: "held" };
+    await ask("give", { id: "scout", text: "Look at the boards", call: "c1" });
+    await until((all) => all[0]?.problem != null);
+    expect(began).toEqual([null]);
+    delete next.outcome;
+    await agents.jobs.tick();
+    await begun();
+    expect(began.at(-1)).toBe(ThreadId.parse("chat-1"));
+    const words = started[0]?.text ?? "";
+    expect(words).toContain("\n\nThe user sent this to all agents:\n\n  The office is closed.\n\n");
+    expect(words.indexOf("The office is closed.")).toBeLessThan(
+      words.indexOf("The boards are slow."),
+    );
   });
 
   test("while the disk is short of room no job begins, and the job says why; it begins once there is", async () => {
