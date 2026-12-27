@@ -5,9 +5,8 @@ import { AppFailure, EntryId, lightEntry, undrawnEntry } from "@omp-app/contract
 import { withSecretPlaceholders } from "../../../omp-host/user-text";
 import { openChatFile } from "./chat-file";
 import { isJsonObject } from "./parser";
+import { cutText, OUTPUT_CUT_BYTES, readOfReply, withoutUnreadDetails } from "./tool-details";
 
-/** A tool output or bash output longer than this is shortened to its head and tail. */
-export const OUTPUT_CUT_BYTES = 64 * 1024;
 /** The serialized entries of one window: about 4 MB, well under the 5 MB first-frame goal. */
 export const DEFAULT_WINDOW_BYTES = 4 * 1024 * 1024;
 /** The largest saved picture a window carries: no card draws a bigger one. */
@@ -538,25 +537,6 @@ async function withIndex<T>(file: string, read: (index: FileIndex) => Promise<T>
   }
 }
 
-/** Shortens one long text to its head (three quarters of `limit`) and tail, with a note of how much was left out. */
-function cutText(
-  text: string,
-  limit: number,
-): { text: string; shownBytes: number; totalBytes: number } | undefined {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= limit) return undefined;
-  const headBytes = Math.floor((limit * 3) / 4);
-  const tailBytes = limit - headBytes;
-  const head = bytes.subarray(0, headBytes).toString("utf8");
-  const tail = bytes.subarray(bytes.length - tailBytes).toString("utf8");
-  const omitted = bytes.length - limit;
-  return {
-    text: `${head}\n… ${omitted} bytes left out (load the full output to see them) …\n${tail}`,
-    shownBytes: limit,
-    totalBytes: bytes.length,
-  };
-}
-
 /**
  * Shortens the text of a tool result or a bash execution that is over the cut limit (`limit` bytes). The message keeps
  * its place and identity; it gains `outputCut` with the bytes shown and the bytes in full.
@@ -595,33 +575,6 @@ export function cutOutputs(
   return { ...entry, message: { ...nextMessage, outputCut: { shownBytes, totalBytes } } };
 }
 
-/** Per tool: the `details` fields of its result that no card draws and that weigh most. */
-const UNREAD_TOOL_DETAILS: Readonly<Record<string, readonly string[]>> = {
-  // `trace`: the run's syntax tree with per-node timings: about 5 KB a command, 10 MB in a long chat's last 6,000
-  // entries. `changes`: a card per file the command changed, with its whole text; omp 19.4 wrote them uncapped (one
-  // test run: 1,000 files, 7 MB in one entry, a 14.6 MB window that held a cross-border link for a minute, Dec 19).
-  bash: ["trace", "changes"],
-  eval: ["changes"],
-  // The card draws `diff` and `perFileResults`; the texts are the call's own arguments again.
-  edit: ["newText", "oldText"],
-  read: ["displayContent"],
-};
-/** An assistant message's fields for omp's next request, never shown; a refused one holds that request whole. */
-const UNREAD_ASSISTANT_FIELDS = [
-  "inputTransformations",
-  "requestControls",
-  "contextSnapshot",
-  "providerPayload",
-  "fallbackCreditHandle",
-];
-
-/**
- * Leaves out what no page or phone draws, so a window holds only what is shown: thinking signatures and an assistant
- * message's request fields (omp's, for its next request), a compaction's carried data (its row shows the summary and the
- * tokens), and the heaviest unread fields of a tool's `details`. In a long chat they were about 70% of a window's bytes
- * (2026-12-03: 22.6 of 31.9 MB over its last 6,000 entries), which a phone on a relayed link waited seconds for. The
- * session file keeps them all; `readEntryOutput` still gives the whole entry.
- */
 /**
  * A person's message with the secret placeholders omp kept only in its chips back in its text (`withSecretPlaceholders`).
  */
@@ -714,20 +667,13 @@ function undrawn(entry: Record<string, unknown>, request: WindowRequest): boolea
   return request.light === true ? undrawnEntry(entry) : entry.type === "custom";
 }
 
-/** An assistant message without what omp keeps in it for its own next request. */
-export function readOfReply(message: Record<string, unknown>): Record<string, unknown> {
-  const next = { ...message };
-  for (const field of UNREAD_ASSISTANT_FIELDS) delete next[field];
-  if (Array.isArray(message.content))
-    next.content = message.content.map((part) => {
-      if (!isJsonObject(part) || part.type !== "thinking" || !("thinkingSignature" in part))
-        return part;
-      const { thinkingSignature: _signature, ...rest } = part;
-      return rest;
-    });
-  return next;
-}
-
+/**
+ * Leaves out what no page or phone draws, so a window holds only what is shown: thinking signatures and an assistant
+ * message's request fields (omp's, for its next request), a compaction's carried data (its row shows the summary and the
+ * tokens), and the heaviest unread fields of a tool's `details`. In a long chat they were about 70% of a window's bytes
+ * (2026-12-03: 22.6 of 31.9 MB over its last 6,000 entries), which a phone on a relayed link waited seconds for. The
+ * session file keeps them all; `readEntryOutput` still gives the whole entry.
+ */
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
   if (entry.type === "compaction") {
     if (!("details" in entry) && !("preserveData" in entry)) return entry;
@@ -742,59 +688,6 @@ export function leaveOutUnread(entry: Record<string, unknown>): Record<string, u
     return details === undefined ? entry : { ...entry, message: { ...message, details } };
   }
   return entry;
-}
-
-/**
- * A tool's `details` as a window or a running job's update carries them; undefined when nothing changes. Its unread fields are left out; an eval
- * cell's `statusEvents` too (each browser step with its whole script: 488 KB a step, 3 MB in one result, Nov 28); and a
- * bash run's command cards (`toolCommands`) are kept with any text in them over the output cut shortened as output is
- * (a card's nested result held 531 KB, Dec 17).
- */
-export function withoutUnreadDetails(
-  toolName: string,
-  details: unknown,
-): Record<string, unknown> | undefined {
-  if (!isJsonObject(details)) return undefined;
-  const unread = UNREAD_TOOL_DETAILS[toolName] ?? [];
-  let next: Record<string, unknown> | undefined;
-  const edit = (): Record<string, unknown> => {
-    next ??= { ...details };
-    return next;
-  };
-  for (const field of unread) if (field in details) delete edit()[field];
-  if (
-    Array.isArray(details.cells) &&
-    details.cells.some((cell) => isJsonObject(cell) && "statusEvents" in cell)
-  ) {
-    edit().cells = details.cells.map((cell) => {
-      if (!isJsonObject(cell) || !("statusEvents" in cell)) return cell;
-      const { statusEvents: _events, ...rest } = cell;
-      return rest;
-    });
-  }
-  if (Array.isArray(details.toolCommands)) {
-    const commands = withLongTextsCut(details.toolCommands);
-    if (commands !== details.toolCommands) edit().toolCommands = commands;
-  }
-  return next;
-}
-
-/** `value` with every text over the output cut shortened as output is; the same value when none is that long. */
-function withLongTextsCut(value: unknown): unknown {
-  if (typeof value === "string") return cutText(value, OUTPUT_CUT_BYTES)?.text ?? value;
-  if (Array.isArray(value)) {
-    const items = value.map(withLongTextsCut);
-    return items.some((item, index) => item !== value[index]) ? items : value;
-  }
-  if (!isJsonObject(value)) return value;
-  let next: Record<string, unknown> | undefined;
-  for (const [key, item] of Object.entries(value)) {
-    const shown = withLongTextsCut(item);
-    if (shown === item) continue;
-    next ??= { ...value };
-    next[key] = shown;
-  }
-  return next ?? value;
 }
 
 /**

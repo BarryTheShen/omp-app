@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { HostMethodError } from "../chat-program/method-error";
 import { pageMessages, selectEntries } from "./history";
-import { HostMethodError } from "./method-error";
 
 function codeOf(run: () => unknown): string | undefined {
   try {
