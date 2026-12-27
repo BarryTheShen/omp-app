@@ -1,0 +1,342 @@
+import { createAppClient, type WebSocketLike } from "@omp-app/client";
+import { ChatSessionPort, FolderPath } from "@omp-app/contracts";
+import type { Page } from "@playwright/test";
+import { chatList, chatRow, messageBox, shownChat, transcript, welcome } from "./middle";
+import { png } from "./png";
+import { codeToType, expect, type RealApp, realTest } from "./real-omp";
+
+/**
+ * Chats of another program than omp in the web app, beside the real omp's: the echo
+ * (`packages/server/test/harness-echo/`), which answers with the words it was sent and stands for every such program. No
+ * page has a button for a new one yet, so a test starts it by itself.
+ */
+const echoTest = realTest.extend<{ newEcho: () => Promise<string> }>({
+  newEcho: async ({ realApp }, use) => {
+    const clients: { dispose(): void }[] = [];
+    await use(async () => {
+      const { origin, token } = realApp;
+      const headers = { origin };
+      const client = createAppClient({
+        url: `${origin.replace(/^http/, "ws")}/ws`,
+        token,
+        webSocketFactory: (url) =>
+          new WebSocket(url, { headers } as unknown as string[]) as unknown as WebSocketLike,
+        reconnect: { maxAttempts: 1 },
+      });
+      clients.push(client);
+      const { threadId } = await client.port(ChatSessionPort).open({
+        folderPath: FolderPath.parse(realApp.folder),
+        start: "new",
+        harness: "echo",
+        harnesses: true,
+      });
+      return threadId;
+    });
+    for (const client of clients) client.dispose();
+  },
+});
+
+const MINUTE = 60_000;
+const model = (page: Page) => page.getByRole("button", { name: /^Model: / });
+const attached = (page: Page) =>
+  page.getByRole("list", { name: "Attachments" }).getByRole("listitem");
+const words = (name: string, count: number) =>
+  Array.from({ length: count }, (_, at) => `${name}-${at}`).join(" ");
+
+async function live(page: Page): Promise<void> {
+  await expect(messageBox(page)).toHaveAttribute("data-live", "true", { timeout: 2 * MINUTE });
+}
+
+/** Shows a chat in a page that is signed in. */
+async function show(page: Page, realApp: RealApp, chat: string): Promise<void> {
+  await page.goto(`${realApp.origin}/?opened=${chat}#chat=${chat}`);
+  await live(page);
+}
+
+async function open(realApp: RealApp, chat: string): Promise<Page> {
+  const page = await realApp.open({ path: "/" });
+  await show(page, realApp, chat);
+  return page;
+}
+
+async function send(page: Page, text: string, key = "Enter"): Promise<void> {
+  await messageBox(page).fill(text);
+  await messageBox(page).press(key);
+}
+
+const answered = (page: Page, text: string) =>
+  expect(transcript(page).getByText(text, { exact: true })).toBeVisible({ timeout: MINUTE });
+
+/** The echo then answers in capitals, which tell its words from the person's. */
+async function speakLoud(page: Page): Promise<void> {
+  await model(page).click();
+  await page.getByRole("option", { name: /^Loud echo/ }).click();
+  await expect(model(page)).toHaveAccessibleName("Model: Loud echo");
+}
+
+async function palette(page: Page, command: string): Promise<void> {
+  await page.keyboard.press("Control+k");
+  const search = page
+    .getByRole("dialog", { name: "Palette", exact: true })
+    .getByRole("combobox", { name: "Search the palette" });
+  await search.fill(command);
+  await search.press("Enter");
+}
+
+async function choose(page: Page, title: string, item: string): Promise<void> {
+  const row = chatList(page).getByRole("listitem").filter({ hasText: title });
+  await row.hover();
+  await row.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** What a chat's program does not answer was never asked of it. */
+const nothingRefused = (realApp: RealApp) =>
+  expect(
+    realApp
+      .log()
+      .split("\n")
+      .filter((line) => /cannot do that|unknown method/i.test(line)),
+  ).toEqual([]);
+
+realTest.describe("a chat of another program than omp", () => {
+  echoTest.setTimeout(5 * MINUTE);
+  echoTest.use({
+    echo: true,
+    serverEnv: { ECHO_WORD_MS: "25" },
+    seedWorkspace: { files: { "notes.txt": "milk and eggs" }, gitRepo: false },
+  });
+
+  echoTest(
+    "answers word by word, is stopped, asked again and paused, takes what waits for its turn, and uses its tool",
+    async ({ realApp, newEcho }) => {
+      const page = await open(realApp, await newEcho());
+      await expect(model(page)).toHaveAccessibleName("Model: Echo");
+      await speakLoud(page);
+      await send(page, "hello there");
+      await answered(page, "HELLO THERE");
+
+      await send(page, words("long", 400));
+      await expect(transcript(page)).toContainText("LONG-9 ", { timeout: MINUTE });
+      await page.getByRole("button", { name: "Stop", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: MINUTE });
+      await expect(transcript(page)).toContainText("LONG-9 ");
+      await expect(transcript(page)).not.toContainText("LONG-399");
+
+      await send(page, words("more", 400));
+      await expect(transcript(page)).toContainText("MORE-1 ", { timeout: MINUTE });
+      await send(page, "and then this", "Control+Enter");
+      const waiting = page.getByRole("list", { name: "Queued messages" });
+      await expect(waiting).toContainText("and then this");
+      await answered(page, "AND THEN THIS");
+      await expect(waiting).toHaveCount(0);
+      await expect(transcript(page)).toContainText("MORE-399");
+
+      await send(page, "fail the line broke");
+      const failure = page.getByRole("alert").filter({ hasText: "The request failed" });
+      await expect(failure).toContainText("the line broke", { timeout: MINUTE });
+      await failure.getByRole("button", { name: "Retry" }).click();
+      await answered(page, "FAIL THE LINE BROKE");
+
+      await palette(page, "Pause this chat");
+      const paused = page.locator('[data-tour="paused"]');
+      await expect(paused).toBeVisible();
+      await send(page, "after the pause");
+      await expect(waiting).toContainText("after the pause");
+      await paused.getByRole("button", { name: "Resume" }).click();
+      await answered(page, "AFTER THE PAUSE");
+      await expect(paused).toHaveCount(0);
+
+      await send(page, "read notes.txt");
+      await answered(page, "MILK AND EGGS");
+      await expect(
+        transcript(page)
+          .getByRole("button", { name: /notes\.txt/ })
+          .first(),
+      ).toBeVisible();
+      nothingRefused(realApp);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  echoTest(
+    "gets a picture, a file and a large paste sent along, which its tool opens",
+    async ({ realApp, newEcho }) => {
+      const page = await open(realApp, await newEcho());
+      const picker = page.getByLabel("Files to attach");
+      const red = png(64, 64, () => [200, 40, 40]);
+      await picker.setInputFiles({ name: "red.png", mimeType: "image/png", buffer: red });
+      await expect(attached(page)).toHaveCount(1);
+      await messageBox(page).press("Control+End");
+      await messageBox(page).pressSequentially("look");
+      await messageBox(page).press("Enter");
+      await answered(page, "(pictures: 1)");
+      const picture = transcript(page).getByRole("img", { name: "Image 1" });
+      await expect(picture).toBeVisible();
+      // Read back from the chat's file, which has only its hash.
+      await page.reload();
+      await expect(picture).toBeVisible({ timeout: MINUTE });
+      await live(page);
+
+      const list = Buffer.from("bread and butter");
+      await picker.setInputFiles({ name: "a list.txt", mimeType: "text/plain", buffer: list });
+      await expect(attached(page).filter({ hasText: "a list.txt" })).toContainText("16 B");
+      await send(page, "and this");
+      await answered(page, "bread and butter");
+      const sent = transcript(page).getByRole("list", { name: "Attached files" });
+      await expect(sent.getByRole("button", { name: "Open a list.txt" })).toBeVisible();
+
+      const pasted = `${"x".repeat(50_001)} the end of the paste`;
+      await messageBox(page).evaluate((element, text) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", text);
+        element.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+        );
+      }, pasted);
+      await expect(attached(page).filter({ hasText: "pasted-text.txt" })).toContainText("KB");
+      await messageBox(page).press("Enter");
+      await expect(transcript(page)).toContainText("the end of the paste", { timeout: MINUTE });
+
+      // The messages stand in the chat's file as they were sent: no path of the server's is read back.
+      await page.reload();
+      await expect(sent.getByRole("button", { name: "Open a list.txt" })).toBeVisible({
+        timeout: MINUTE,
+      });
+      await expect(sent.getByRole("button", { name: "Open pasted-text.txt" })).toBeVisible();
+      await expect(transcript(page)).not.toContainText("Attached files:");
+      nothingRefused(realApp);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  echoTest(
+    "is in the list of every device, goes on after a restart of the server, is renamed, found and deleted",
+    async ({ realApp, newEcho }) => {
+      // A paired page: its pairing outlasts the restart, where a launch link does not.
+      const owner = await realApp.open({ path: "/" });
+      const code = (await codeToType(owner)).replace("-", "");
+      const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
+      await expect(chatList(page)).toBeVisible({ timeout: MINUTE });
+      await owner.close();
+      await show(page, realApp, await newEcho());
+      await speakLoud(page);
+      await send(page, "hello there");
+      await answered(page, "HELLO THERE");
+
+      const other = await realApp.open({ path: "/" });
+      await chatRow(other, "hello there").click({ timeout: MINUTE });
+      await answered(other, "HELLO THERE");
+      await send(page, words("both", 300));
+      for (const each of [page, other])
+        await expect(transcript(each)).toContainText("BOTH-9 ", { timeout: MINUTE });
+      await expect(transcript(other)).toContainText("BOTH-299", { timeout: MINUTE });
+      await other.close();
+
+      await choose(page, "hello there", "Rename");
+      const field = chatList(page).getByRole("textbox", { name: "Chat title" });
+      await field.fill("My echo");
+      await field.press("Enter");
+      await expect(chatRow(page, "My echo")).not.toHaveAttribute("aria-busy", "true");
+
+      // Its program ends with the server here: the chat goes on from its file, on the model it had.
+      realApp.allowProblem(/WebSocket|401|403|expired|ERR_CONNECTION_REFUSED/i);
+      await realApp.restartServer();
+      await live(page);
+      await send(page, "after the restart");
+      await answered(page, "AFTER THE RESTART");
+      await page.reload();
+      await answered(page, "AFTER THE RESTART");
+      await live(page);
+      await expect(model(page)).toHaveAccessibleName("Model: Loud echo");
+
+      const search = chatList(page).getByRole("searchbox", { name: "Search chats" });
+      await search.fill("nothing of the kind");
+      await expect(chatRow(page, "My echo")).toHaveCount(0);
+      await search.fill("echo");
+      await expect(chatRow(page, "My echo")).toBeVisible();
+      await search.fill("");
+
+      await choose(page, "My echo", "Delete…");
+      const dialog = page.getByRole("alertdialog", { name: "Delete this chat?" });
+      await dialog.getByRole("button", { name: "Delete" }).click();
+      await expect(chatRow(page, "My echo")).toHaveCount(0, { timeout: MINUTE });
+      await expect(welcome(page)).toBeVisible({ timeout: MINUTE });
+      await page.reload();
+      await expect(welcome(page)).toBeVisible({ timeout: MINUTE });
+      await expect(chatRow(page, "My echo")).toHaveCount(0);
+      nothingRefused(realApp);
+    },
+  );
+
+  echoTest(
+    "begins again on its own program when nothing was said in it and the server ended",
+    async ({ realApp, newEcho }) => {
+      const owner = await realApp.open({ path: "/" });
+      const code = (await codeToType(owner)).replace("-", "");
+      const page = await realApp.open({ path: "/", hash: `#pair=${code}` });
+      await expect(chatList(page)).toBeVisible({ timeout: MINUTE });
+      await owner.close();
+      await show(page, realApp, await newEcho());
+      await expect(model(page)).toHaveAccessibleName("Model: Echo");
+      realApp.allowProblem(/WebSocket|401|403|expired|ERR_CONNECTION_REFUSED/i);
+      await realApp.restartServer();
+      await live(page);
+      await expect(model(page)).toHaveAccessibleName("Model: Echo");
+      await send(page, "hello there");
+      // The person's words and the echo's.
+      await expect(transcript(page).getByText("hello there", { exact: true })).toHaveCount(2, {
+        timeout: MINUTE,
+      });
+      nothingRefused(realApp);
+    },
+  );
+
+  echoTest(
+    "offers what its program does and nothing of omp's: its menus, panels and the palette",
+    async ({ realApp, newEcho }) => {
+      const page = await open(realApp, await newEcho());
+      await send(page, "hello there");
+      await expect(chatRow(page, "hello there")).toBeVisible({ timeout: MINUTE });
+
+      const offered: string[] = [];
+      const menus = shownChat(page).locator("[aria-haspopup]:visible:not([disabled])");
+      expect(await menus.count()).toBeGreaterThan(0);
+      const surface = page.locator(
+        ':is([role="menu"],[role="dialog"],[role="listbox"],[data-slot="popover-content"]):visible',
+      );
+      for (const menu of await menus.all()) {
+        offered.push((await menu.getAttribute("aria-label")) ?? (await menu.innerText()));
+        await menu.click();
+        await expect(surface.last()).toBeVisible();
+        offered.push(await surface.last().innerText());
+        await page.keyboard.press("Escape");
+        await expect(surface).toHaveCount(0);
+      }
+
+      // The dashboard is of all chats, and opens in the chat's place.
+      const rail = page
+        .getByRole("navigation", { name: "Side panel" })
+        .locator('button[aria-pressed]:not([aria-label="Dashboard"])');
+      const column = page.getByRole("complementary", { name: "Side panel" });
+      for (const button of await rail.all()) {
+        const name = (await button.getAttribute("aria-label")) ?? "";
+        await button.click();
+        await expect(column.getByRole("tabpanel", { name })).toBeVisible();
+        offered.push(name, await column.innerText());
+      }
+
+      await page.keyboard.press("Control+k");
+      const options = page.getByRole("dialog", { name: "Palette", exact: true });
+      await expect(options.getByRole("option", { name: /Pause this chat/ })).toBeVisible();
+      offered.push(...(await options.getByRole("option").allInnerTexts()));
+      await page.keyboard.press("Escape");
+
+      const omps =
+        /thinking|plan mode|goal|subagent|helper|a secret|pause at|budget|resets|model for |side question|^\/(compact|usage)/i;
+      expect(offered.filter((each) => omps.test(each))).toEqual([]);
+      nothingRefused(realApp);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+});
