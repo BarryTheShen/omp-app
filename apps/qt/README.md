@@ -204,6 +204,9 @@ The version given is the package's; the app compares it with a newer release's t
   `SharingSection.qml`, `DebugLogSection.qml`, `KeyList.qml`; their words in `qml/omp.mjs`, `qml/appwords.mjs` and
   `qml/look.mjs`, held to the web's by `tools/omp.test.ts`, `tools/appwords.test.ts` and `tools/look.test.ts`; the
   look kept here by `core/src/kept.rs`, the QR code from `core/src/qr.rs`).
+- **Your words** (`WordsNotice.qml`): a notice says when what the server checks your own words with is another than this
+  computer saw first (`host.quotes`, asked once for each link, after the rest). **I set it up anew** knows the new one from
+  then on, kept for each server in `words-marks.json` (`core/src/kept.rs`); **Dismiss** puts it away for this run.
 - **Models** (**Alt+M**, **Roles and models…** at the model menu's foot and in Settings → Model, or the palette):
   omp's model panel through the open chat, as the web's. **Roles**: every role (default, slow, smol, …, then the other
   kinds) with its model and thinking level; a picked role's models, its levels and **Clear role** (X), its model's

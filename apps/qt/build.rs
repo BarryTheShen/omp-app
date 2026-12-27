@@ -58,6 +58,7 @@ fn main() {
         QmlFile::from("qml/VoiceSettings.qml"),
         QmlFile::from("qml/SetupSection.qml"),
         QmlFile::from("qml/ConnectionBanner.qml"),
+        QmlFile::from("qml/WordsNotice.qml"),
         QmlFile::from("qml/connection.mjs"),
         QmlFile::from("qml/SettingRow.qml"),
         QmlFile::from("qml/SignInSection.qml"),

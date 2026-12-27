@@ -212,6 +212,9 @@ pub mod qobject {
         #[qproperty(QString, app_version, cxx_name = "appVersion")]
         #[qproperty(QString, app_update, cxx_name = "appUpdate")]
         #[qproperty(QString, update_problem, cxx_name = "updateProblem")]
+        /// What the server checks the person's own words with, when it is another than this computer knows: it was replaced
+        /// there. Empty while it is the same (`takeMark` knows the new one from then on).
+        #[qproperty(QString, other_mark, cxx_name = "otherMark")]
         /// The desktop app's package on its way while it updates (JSON `{received, total}`, `total` null when the
         /// release did not say), empty otherwise.
         #[qproperty(QString, app_update_progress, cxx_name = "appUpdateProgress")]
@@ -968,6 +971,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "tourDone"]
         fn tour_done(self: &Session, id: &QString) -> bool;
+
+        /// The person set the app up anew on the server's computer: what it checks their words with now is known here.
+        #[qinvokable]
+        #[cxx_name = "takeMark"]
+        fn take_mark(self: Pin<&mut Session>);
 
         /// Keeps a completed tour on this computer.
         #[qinvokable]
@@ -3722,6 +3730,7 @@ pub struct SessionRust {
     app_version: QString,
     app_update: QString,
     update_problem: QString,
+    other_mark: QString,
     app_update_progress: QString,
     server_updates: QString,
     server_update_progress: QString,
@@ -3980,6 +3989,8 @@ enum Change {
     /// The desktop app's download (JSON), the server's updates (JSON) and its update's download (JSON); empty for none.
     AppUpdateProgress(String),
     ServerUpdates(String),
+    /// What the server checks the person's words with, when it is another than known here; empty when it is not.
+    OtherMark(String),
     ServerUpdateProgress(String),
     /// The accounts' usage limits (JSON, `usageLimits`).
     UsageLimits(String),
@@ -4039,6 +4050,9 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
             match change {
                 Change::State(state) => session.as_mut().set_state(QString::from(state)),
                 Change::Server(origin) => {
+                    if session.server().to_string() != origin {
+                        session.as_mut().set_other_mark(QString::default());
+                    }
                     session.as_mut().set_server(QString::from(origin.as_str()));
                     session.as_mut().show_last();
                 }
@@ -4096,6 +4110,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     session.as_mut().access_failed(QString::from(tag.as_str()), QString::from(words.as_str()))
                 }
                 Change::AppUpdate(version) => session.as_mut().set_app_update(QString::from(version.as_str())),
+                Change::OtherMark(mark) => session.as_mut().set_other_mark(QString::from(mark.as_str())),
                 Change::UpdateProblem(words) => session.as_mut().set_update_problem(QString::from(words.as_str())),
                 Change::AppUpdateProgress(json) => session.as_mut().set_app_update_progress(QString::from(json.as_str())),
                 Change::ServerUpdates(json) => session.as_mut().set_server_updates(QString::from(json.as_str())),
@@ -4588,6 +4603,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             for (capability, stream, tell) in SETTINGS_TOLD {
                 runtime().spawn(follow_told(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), capability, stream, tell));
             }
+            runtime().spawn(look_at_mark(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
             crate::applog::tell(&saved.origin);
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
@@ -7985,6 +8001,14 @@ impl qobject::Session {
             .is_some_and(|path| omp_core::kept::tour_done(&path, &id.to_string()))
     }
 
+    pub fn take_mark(self: Pin<&mut Self>) {
+        let (server, mark) = (self.server().to_string(), self.other_mark().to_string());
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::WORDS_MARKS) {
+            omp_core::kept::keep_mark(&path, &server, &mark);
+        }
+        self.set_other_mark(QString::default());
+    }
+
     pub fn keep_tour_done(&self, id: &QString) {
         if let Some(path) = omp_core::kept::state_file(omp_core::kept::TOURS) {
             omp_core::kept::keep_tour_done(&path, &id.to_string());
@@ -10479,6 +10503,25 @@ fn updates_folder(version: &str) -> std::path::PathBuf {
 /// lost link with it, 0.12 MB each time the line was away.
 async fn rested(connection: &Connection, long: Duration) -> bool {
     tokio::time::timeout(long, connection.wait_ended()).await.is_err()
+}
+
+/// How long after a link opened what nobody waits for is asked.
+const AFTER_THE_REST: Duration = Duration::from_secs(5);
+
+/// Tells the window when what the server checks the person's words with was replaced since this computer saw it: by a new
+/// set-up there, or by a program that wants false words of theirs to pass. Asked once for each link, after everything else
+/// (the web's `useOtherMark`).
+async fn look_at_mark(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>, server: String) {
+    if !connection.has_capability("host.quotes") || !rested(&connection, AFTER_THE_REST).await {
+        return;
+    }
+    connection.when_none_waits().await;
+    let Ok(vouched) = connection.call(DEVICES_PORT, "vouched", json!({})).await else { return };
+    // None while no device is paired: the server's own page is the person's then.
+    let Some(mark) = vouched["mark"].as_str() else { return };
+    let Some(path) = omp_core::kept::state_file(omp_core::kept::WORDS_MARKS) else { return };
+    let other = omp_core::kept::is_other_mark(&path, &server, mark);
+    apply(&qt, &generation, mine, vec![Change::OtherMark(if other { mark.to_owned() } else { String::new() })]);
 }
 
 /// How often the server's updates are read again while the app stays connected (it looks on GitHub at most hourly).

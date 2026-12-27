@@ -528,6 +528,7 @@ ApplicationWindow {
     }
     // The link-loss banner stays out of brief network blips and offers the web app's recovery actions.
     ConnectionBanner {
+        id: connectionBanner
         anchors.top: parent.top
         anchors.topMargin: 12
         anchors.horizontalCenter: parent.horizontalCenter
@@ -539,6 +540,15 @@ ApplicationWindow {
             settingsSheet.tabId = "app"
             settingsSheet.open()
         }
+    }
+    // Under the banner's place, so that both can show at once.
+    WordsNotice {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 12 + (connectionBanner.visible ? connectionBanner.height + 8 : 0)
+        z: 999
+        width: Math.min(parent.width - 32, 560)
+        other: session.otherMark
+        onTaken: session.takeMark()
     }
     // Alt+M: the Models dialog (`ModelsDialog.qml`), each role's model, as the web's; it takes the open chat.
     Shortcut {

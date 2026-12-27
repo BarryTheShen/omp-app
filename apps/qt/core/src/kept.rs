@@ -337,6 +337,31 @@ fn change_looks(path: &Path, change: impl FnOnce(&mut Value)) {
     }
 }
 
+/// What each server checks the person's own words with, as this computer first saw it or they took it since:
+/// `{server: mark}`.
+pub const WORDS_MARKS: &str = "words-marks.json";
+
+/// Whether `mark` is another than the one known of `server`: it was replaced there. The first one seen is kept.
+pub fn is_other_mark(path: &Path, server: &str, mark: &str) -> bool {
+    match read(path)[server].as_str() {
+        Some(known) => known != mark,
+        None => {
+            keep_mark(path, server, mark);
+            false
+        }
+    }
+}
+
+/// Knows `mark` as the one `server` has from now on.
+pub fn keep_mark(path: &Path, server: &str, mark: &str) {
+    let mut kept = read(path);
+    if !kept.is_object() {
+        kept = json!({});
+    }
+    kept[server] = mark.into();
+    write(path, &kept);
+}
+
 /// Tours completed on this computer (`tours.json`).
 pub const TOURS: &str = "tours.json";
 
@@ -737,6 +762,25 @@ mod tests {
         assert!(expanded(&path, "/b").is_empty());
         keep_expanded(&path, "/b", &["x".into()]);
         assert_eq!(expanded(&path, "/b"), vec!["x"]);
+        settle();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_servers_first_mark_is_kept_silently_and_another_is_told_until_it_is_taken() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-marks-{}", std::process::id()));
+        let path = dir.join(WORDS_MARKS);
+        assert!(!is_other_mark(&path, "https://one", "m1"));
+        assert!(!is_other_mark(&path, "https://one", "m1"));
+        // Each server has its own.
+        assert!(!is_other_mark(&path, "https://two", "m2"));
+        // Told at every start until it is taken, and never known by being seen.
+        assert!(is_other_mark(&path, "https://one", "m3"));
+        assert!(is_other_mark(&path, "https://one", "m3"));
+        keep_mark(&path, "https://one", "m3");
+        assert!(!is_other_mark(&path, "https://one", "m3"));
+        assert!(is_other_mark(&path, "https://one", "m1"));
+        assert!(!is_other_mark(&path, "https://two", "m2"));
         settle();
         let _ = std::fs::remove_dir_all(dir);
     }
