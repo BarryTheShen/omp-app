@@ -304,6 +304,31 @@ describe("places in the browser's history", () => {
     expect(tab.session.getItem(PLACES_KEY)).not.toBeNull();
   });
 
+  test("at the first start after workspaces each tab goes on with its own, whichever is first", () => {
+    const words = (box: string) =>
+      JSON.stringify({
+        tabs: [
+          {
+            id: "1",
+            title: null,
+            layout: {
+              grid: { root: { type: "leaf", data: { id: "g", views: ["p"], activeView: "p" } } },
+              panels: { p: { params: { chat: box, target: { kind: "new" }, folder: FOLDER } } },
+              activeGroup: "g",
+            },
+          },
+        ],
+        active: "1",
+      });
+    const shared = storage();
+    const boxes = ["words-1", "words-2"].map((box) => {
+      const tab = new Tab(shared);
+      tab.session.setItem("omp-app.ui.workspace", words(box));
+      return tab.open().getSnapshot().fresh.key;
+    });
+    expect(boxes).toEqual(["words-1", "words-2"]);
+  });
+
   test("a sheet over the app closes on a step back, and the place stays", async () => {
     const tab = new Tab();
     const store = tab.open();

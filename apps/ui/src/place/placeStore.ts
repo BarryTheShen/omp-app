@@ -307,15 +307,15 @@ export class PlaceStore {
       return next;
     }
     if (here !== null) return { ...placesAt(here.place, newBox(folder)), steps: [here] };
+    // What this tab itself had with workspaces comes before what another tab, updated earlier, shows now.
+    const mine = fromWorkspaces(read(own, WORKSPACES_KEY), folder);
+    if (mine !== null) return this.#begin(mine);
     const last = readPlaces(read(shared, PLACES_KEY));
-    const old =
-      last === null
-        ? fromWorkspaces(read(own, WORKSPACES_KEY) ?? read(shared, WORKSPACES_KEY), folder)
-        : null;
     // A desktop window goes on where the last one ended, with its way back; a browser's new tab has none, as with any site.
     return this.#begin(
       last === null
-        ? (old ?? placesAt(NEW_CHAT, newBox(folder)))
+        ? (fromWorkspaces(read(shared, WORKSPACES_KEY), folder) ??
+            placesAt(NEW_CHAT, newBox(folder)))
         : this.#inDesktopWindow
           ? { ...last, steps: last.steps.slice(0, last.at + 1) }
           : { ...last, steps: [now(last)], at: 0 },
