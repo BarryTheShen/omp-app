@@ -208,14 +208,7 @@ export class DispatcherSession {
       this.#client = frame.client.name;
       this.#greets?.(this.#socket.id, frame.client);
       this.#wants = new Set(frame.wants);
-      this.#send({
-        type: "welcome",
-        protocol: APP_PROTOCOL,
-        instanceId: this.#welcome.instanceId,
-        serverVersion: this.#welcome.serverVersion,
-        omp: this.#welcome.omp,
-        capabilities: this.#welcome.capabilities,
-      });
+      this.#send(this.#welcome);
       return;
     }
 

@@ -96,6 +96,7 @@ function createWelcome() {
     serverVersion: "test",
     omp: null,
     capabilities: CapabilityMap.parse({}),
+    harnesses: [{ id: "omp", name: "omp", version: null }],
   });
 }
 
@@ -160,7 +161,11 @@ describe("A0.6 dispatcher", () => {
     const socket = createSocket("connection-1");
     const session = dispatcher.open(socket);
     hello(session);
-    expect(socket.frames[0]).toMatchObject({ type: "welcome", instanceId: "instance-1" });
+    expect(socket.frames[0]).toMatchObject({
+      type: "welcome",
+      instanceId: "instance-1",
+      harnesses: [{ id: "omp" }],
+    });
 
     session.receive(
       JSON.stringify({
