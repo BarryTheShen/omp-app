@@ -137,11 +137,11 @@ const TABLE = {
     group: "Transcript",
     label: "Show or hide thinking",
   },
-  agentHub: {
+  helper: {
     hotkey: "alt+a",
     scope: "pane",
     group: "Transcript",
-    label: "Open or close the Agent Hub",
+    label: "Show the chat's subagent, or go back to the chat",
   },
   planMode: {
     hotkey: "alt+shift+p",

@@ -4,7 +4,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
 /**
  * The new UI's Jobs panel (`apps/ui/src/panels/jobs`) on real omp and the fake model: commands sent to the background
  * (`run_background_job`, `run_quick_background`) are listed with omp's words, a click shows a job's command and output,
- * and Cancel job stops one; a subagent's job (`spawn_long_subagent`) opens the Agent Hub on it.
+ * and Cancel job stops one; a subagent's job (`spawn_long_subagent`) opens that subagent.
  */
 const panel = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
 const railButton = (page: Page, name: string) =>
@@ -59,7 +59,7 @@ realTest.describe("new UI Jobs panel", () => {
   );
 
   realTest(
-    "a job that ends shows Done with its exit code and output; a subagent's job opens the Agent Hub",
+    "a job that ends shows Done with its exit code and output; a subagent's job opens that subagent",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await railButton(page, "Jobs").click();
@@ -81,7 +81,7 @@ realTest.describe("new UI Jobs panel", () => {
       const task = jobs(page).getByRole("button", { name: /: task, running, / });
       await expect(task).toBeVisible({ timeout: 90_000 });
       await task.click();
-      await expect(page.getByRole("complementary", { name: "Agent Hub" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "LongProbe", exact: true })).toBeVisible();
 
       expect(realApp.problems).toEqual([]);
     },

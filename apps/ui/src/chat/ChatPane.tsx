@@ -11,7 +11,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { AgentHub } from "../agents/AgentHub";
 import { agentRuns } from "../agents/agentOrder";
 import { KEYS } from "../keys/table";
 import { LiteEdits } from "../lite/LiteEdits";
@@ -61,8 +60,8 @@ export interface ComposerRestore {
 
 /**
  * One chat: its transcript, what omp waits on, and the message box. Alt+O opens or folds every tool card and Alt+T
- * shows or hides every thinking block, anywhere in the pane; Alt+A opens or closes the Agent Hub, as does the agents
- * pill above the box, and a task card's agent opens it on that agent; Ctrl+P and Shift+Ctrl+P switch to the next or
+ * shows or hides every thinking block, anywhere in the pane; Alt+A shows the subagent that works, or the last one, in the
+ * chat's place, as does the agents pill above the box, and a task card's agent that agent; Ctrl+P and Shift+Ctrl+P switch to the next or
  * previous role's model, as in omp.
  */
 export function ChatPane({
@@ -122,22 +121,16 @@ export function ChatPane({
   const [editing, setEditing] = useState(false);
   const editingNow = useRef(false);
   const [folds, setFolds] = useState<Folds>(NO_FOLDS);
-  /** The Agent Hub, while it is open: the subagent shown, or null for the list alone (the side panel opens it too). */
-  const hub = useSyncExternalStore(controller.agentHub.subscribe, controller.agentHub.getSnapshot);
-  const root = useRef<HTMLDivElement | null>(null);
-  const openAgents = useCallback(() => controller.agentHub.open(), [controller]);
-  const closeAgents = useCallback(() => {
-    controller.agentHub.close();
-    // The caret goes back to where Alt+A or the pill took it from.
-    root.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
-  }, [controller]);
+  const openAgents = useCallback(() => controller.openHelper(), [controller]);
   // Task cards link the agents omp's roster knows; the ids change only when an agent comes or goes, not with progress.
   const agentIds = snapshot.agents.map((agent) => agent.id).join("\n");
+  // Of a chat with many only the newest were read: one that is not among them is found as it is opened.
+  const moreAgents = (snapshot.agentsUnread ?? 0) > 0;
   const host = useMemo<ToolRenderHost>(() => {
     const known = new Set(agentIds.split("\n"));
     return {
-      hasAgent: (id) => known.has(id),
-      openAgent: (id) => controller.agentHub.open(id),
+      hasAgent: (id) => moreAgents || known.has(id),
+      openAgent: (id) => controller.openHelper(id),
       attachedFiles: (files) => <FileChips files={files} folder={() => controller.localFolder()} />,
       // An HTML file the chat wrote, as a page of its own on the paired devices (#2836).
       pageShare: (path) => {
@@ -148,7 +141,7 @@ export function ChatPane({
         ) : null;
       },
     };
-  }, [agentIds, controller]);
+  }, [agentIds, moreAgents, controller]);
   const agentsRunning = snapshot.agents.filter(agentRuns).length;
   // What you sent, oldest first: the message box's Up and Down go through it, as omp's history does. A message's files,
   // and what was open in the app that embeds the panel, stay where they are: only what was typed comes back.
@@ -234,16 +227,9 @@ export function ChatPane({
       controller.modelHubToggle.toggle();
       return;
     }
-    if (
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.shiftKey &&
-      event.code === "KeyA"
-    ) {
+    if (matchesHotkey(event.nativeEvent, KEYS.helper.hotkey)) {
       event.preventDefault();
-      if (hub === null) openAgents();
-      else closeAgents();
+      openAgents();
       return;
     }
     // omp's plan mode, on or off; a refusal (work running, a goal active) is said in the transcript.
@@ -301,7 +287,7 @@ export function ChatPane({
   };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the pane's keys, from its message box or its transcript
-    <div ref={root} className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <FoldContext value={folds}>
         <WholeStepContext value={controller.wholeStep}>
           <WholeEntryContext value={wholeEntry}>
@@ -373,22 +359,13 @@ export function ChatPane({
         approval={approval}
         onHandle={keepComposer}
         agentsRunning={agentsRunning}
-        agentsTotal={snapshot.agents.length}
+        agentsTotal={snapshot.agents.length + (snapshot.agentsUnread ?? 0)}
         onOpenAgents={openAgents}
         todos={snapshot.todos}
         planMode={snapshot.planMode}
         goal={snapshot.goal}
         widgets={snapshot.widgets}
       />
-      {hub !== null && (
-        <AgentHub
-          controller={controller}
-          agents={snapshot.agents}
-          selected={hub.selected}
-          onSelect={(id) => controller.agentHub.open(id)}
-          onClose={closeAgents}
-        />
-      )}
       {/* omp's Alt+M: the Models dialog, opened by the key or the palette. */}
       <ModelHub controller={controller} />
     </div>
