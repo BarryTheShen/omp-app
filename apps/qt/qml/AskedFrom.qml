@@ -14,7 +14,7 @@ QtObject {
     function words(id) { return says ? known[id] ?? "" : null }
 
     onRequestsChanged: {
-        says = session.serverHas("host.asked-from")
+        says = session.serverCan.includes("host.asked-from")
         if (!says || requests.every((request) => known[request.id] !== undefined)) return
         calls.call("A0.devices", "askedFrom", {}, (answer) => {
             const next = {}

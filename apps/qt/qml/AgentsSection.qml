@@ -24,7 +24,7 @@ ColumnLayout {
             (words) => section.problem = "It was not saved: " + words)
     }
 
-    visible: listed !== null
+    readonly property bool shows: listed !== null
     spacing: 0
     Label {
         Layout.topMargin: 24

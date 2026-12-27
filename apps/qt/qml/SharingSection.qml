@@ -15,7 +15,7 @@ ColumnLayout {
 
     Component.onCompleted: calls.call("A0.shares", "settings", {}, (answer) => { sharing.autoShare = answer.autoShare }, () => {})
 
-    visible: autoShare !== null
+    readonly property bool shows: autoShare !== null
     spacing: 0
     Label {
         Layout.topMargin: 24

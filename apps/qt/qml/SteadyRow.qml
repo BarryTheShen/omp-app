@@ -7,11 +7,13 @@ Loader {
     required property int index
     required property SteadyList list
     readonly property bool goesInParts: true // its end, by `TakeDown` (cpp/pace.cpp)
+    /** It is built and has something to show: what is built says so with a `shows` of its own, and takes no room until then. */
+    readonly property bool shows: status === Loader.Ready && (item.shows ?? true)
 
     width: list.width - 2 * list.sides
     active: index >= list.first && index < list.last
     asynchronous: true
-    visible: status === Loader.Ready
+    visible: shows
     onLoaded: {
         // For good, wherever the list goes from here.
         active = true

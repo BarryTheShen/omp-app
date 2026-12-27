@@ -602,6 +602,12 @@ impl Connection {
         self.welcome.capabilities[key]["state"] == "available"
     }
 
+    /// Every capability the server's welcome said is available.
+    pub fn capabilities(&self) -> impl Iterator<Item = &str> {
+        let all = self.welcome.capabilities.as_object();
+        all.into_iter().flatten().filter(|(_, what)| what["state"] == "available").map(|(key, _)| key.as_str())
+    }
+
     pub fn unsubscribe(&self, stream: &str) {
         if self.shared.streams.lock().unwrap().remove(stream).is_some() {
             let _ = self.send(&ClientFrame::Unsubscribe { id: self.id(), stream: stream.into() });

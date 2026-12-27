@@ -120,7 +120,7 @@ Flickable {
             }
             if (making.status === Loader.Loading) Pace.build(list, Math.max(1, room - (Date.now() - began)))
             if (making === null || making.status === Loader.Loading) break
-            if (filling) tall += making.height + spacing
+            if (filling && making.shows) tall += making.height + spacing
             making = null
             if (tall >= height) filling = false
         } while (Date.now() - began < room)

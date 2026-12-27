@@ -25,6 +25,7 @@ Item {
                 list: steady
                 sourceComponent: Rectangle {
                     objectName: row.name
+                    readonly property bool shows: row.name !== window.empty
                     implicitHeight: row.tall
                     Component.onCompleted: window.built += 1
                 }
@@ -35,6 +36,8 @@ Item {
     property int built: 0
     /** How many rows were built when what the view shows was in. */
     property int shownWith: 0
+    /** The row with nothing to show. */
+    property string empty: ""
 
     TestCase {
         name: "SteadyList"
@@ -82,6 +85,18 @@ Item {
             compare(topOf(again, name), top)
             again.toEnd()
             compare(again.place(), null)
+        }
+
+        function test_aRowWithNothingToShowTakesNoRoomAndComesInItsPlace() {
+            window.empty = "row1"
+            const list = fill(6)
+            list.show(0)
+            whole(list)
+            const under = 20 + findChild(list, "row0").height + list.spacing
+            compare(topOf(list, "row2"), under)
+            window.empty = ""
+            compare(topOf(list, "row1"), under)
+            compare(topNow(list, "row2"), under + findChild(list, "row1").height + list.spacing)
         }
 
         function test_opensAtItsEnd() {

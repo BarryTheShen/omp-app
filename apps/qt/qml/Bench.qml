@@ -82,7 +82,7 @@ Item {
         }
     }
     /** The types as the counters take them (`T.toAnswer`): undefined while the server has yet to say them. */
-    readonly property var counted: types === null && all.length > 0 && session.serverHas("host.question-types") ? undefined : types
+    readonly property var counted: types === null && all.length > 0 && session.serverCan.includes("host.question-types") ? undefined : types
     /** The questions that go ahead by themselves (`T.clockOf`). */
     readonly property var clocks: {
         try {

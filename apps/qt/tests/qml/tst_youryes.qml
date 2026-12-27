@@ -15,7 +15,7 @@ Item {
         property var asked: []
         signal portAnswered(string tag, bool failed, string answer)
         signal yourYesChanged()
-        function serverHas(capability) { return has && capability === "host.your-yes" }
+        readonly property var serverCan: has ? ["host.your-yes"] : []
         function keptAnswer() { return kept }
         function portCall(tag, port, method, args) { asked = asked.concat([{ tag: tag, method: port + "." + method, args: JSON.parse(args) }]) }
         function answer(value) {
@@ -60,8 +60,10 @@ Item {
         function cleanup() { section.destroy() }
 
         function test_aChangedListIsSaved() {
-            verify(!section.visible)
+            verify(!section.shows)
             session.answer({ lines: ["Paying"], standard: standard, lost: false })
+            verify(section.shows)
+            compare(session.asked.length, 0)
             compare(field().text, "Paying")
             verify(!save().enabled)
             type("Paying\n\n  Deleting my files ")
@@ -136,14 +138,22 @@ Item {
             section.destroy()
             session.kept = JSON.stringify({ lines: ["Paying"], standard: standard, lost: false })
             section = made.createObject(window)
-            tryVerify(() => section.visible)
+            tryVerify(() => section.shows)
             compare(field().text, "Paying")
             section.destroy()
+            wait(1)
             session.has = false
             session.asked = []
+            session.kept = ""
+            held.said = null
             section = made.createObject(window)
-            verify(!section.visible)
+            verify(!section.shows)
             compare(session.asked.length, 0)
+            // Opened before the app was connected: it comes once the server said what it can.
+            session.has = true
+            compare(session.asked.length, 1)
+            session.answer({ lines: ["Paying"], standard: standard, lost: false })
+            verify(section.shows)
         }
         function test_tabGoesOnToSave() {
             session.answer({ lines: ["Paying"], standard: standard, lost: false })

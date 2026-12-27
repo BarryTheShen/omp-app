@@ -16,6 +16,8 @@ pub mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
     }
 
     extern "RustQt" {
@@ -81,8 +83,9 @@ pub mod qobject {
         /// Voice input's settings (`A1.speechToText` `settings`), followed from connect time as the web's
         /// `useVoiceSettings`, as JSON (the port's answer); empty before the first read or on a server without voice.
         #[qproperty(QString, speech_settings, cxx_name = "speechSettings")]
-        /// The server gives the folder of any chat, so a Workbench box takes files (`attachToBox`).
-        #[qproperty(bool, chat_folders, cxx_name = "chatFolders")]
+        /// What the server says it can do (its capabilities, as the contracts name them); while it is away, what it said
+        /// last. `host.chat-folder`: it gives the folder of any chat, so a Workbench box takes files (`attachToBox`).
+        #[qproperty(QStringList, server_can, cxx_name = "serverCan")]
         /// The chat's part of its provider's 5-hour window and its budget (`readUsageParts`), as JSON: `{shares,
         /// budget}` (`budget` a percent or null) or `{problem}`; empty before a read.
         #[qproperty(QString, usage_parts, cxx_name = "usageParts")]
@@ -1058,11 +1061,6 @@ pub mod qobject {
         #[cxx_name = "chatPortCall"]
         fn chat_port_call(self: Pin<&mut Session>, tag: &QString, port: &QString, method: &QString, args: &QString);
 
-        /// Whether the server says it can do this (a capability's name, as the contracts have it).
-        #[qinvokable]
-        #[cxx_name = "serverHas"]
-        fn server_has(self: &Session, capability: &QString) -> bool;
-
         /// What the server answered last to a page's question (JSON), kept on this computer: shown while it is asked
         /// again. Empty when it was never asked here, or is not one of those kept (`answers.rs`).
         #[qinvokable]
@@ -1747,7 +1745,7 @@ use base64::Engine;
 use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QStringList};
 use omp_core::again;
 use omp_core::answers;
 use omp_core::chat_link;
@@ -3754,7 +3752,7 @@ pub struct SessionRust {
     usage_limits: QString,
     secrets: QString,
     speech_settings: QString,
-    chat_folders: bool,
+    server_can: QStringList,
     usage_parts: QString,
     usage_said: QString,
     side_questions: QString,
@@ -3998,7 +3996,8 @@ enum Change {
     Secrets(String),
     /// Voice input's settings (JSON, `speechSettings`).
     SpeechSettings(String),
-    ChatFolders(bool),
+    /// What the server can do (`serverCan`).
+    ServerCan(Vec<String>),
 }
 
 /// One change to the open chat's properties.
@@ -4120,7 +4119,9 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::UsageLimits(json) => session.as_mut().set_usage_limits(QString::from(json.as_str())),
                 Change::Secrets(json) => session.as_mut().set_secrets(QString::from(json.as_str())),
                 Change::SpeechSettings(json) => session.as_mut().set_speech_settings(QString::from(json.as_str())),
-                Change::ChatFolders(given) => session.as_mut().set_chat_folders(given),
+                Change::ServerCan(names) => {
+                    session.as_mut().set_server_can(names.iter().map(|name| QString::from(name.as_str())).collect())
+                }
             }
         }
     });
@@ -4626,7 +4627,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             connection.close();
             return;
         }
-        let mut changes = vec![Change::Problem(String::new()), Change::ChatFolders(connection.has_capability("host.chat-folder"))];
+        let mut changes = vec![Change::Problem(String::new()), Change::ServerCan(connection.capabilities().map(str::to_owned).collect())];
         match next {
             Ok(FolderStart { folder, home, notice, launch }) => {
                 last.keep(LAUNCH_FOLDER, &json!(launch));
@@ -8110,10 +8111,6 @@ impl qobject::Session {
 
     pub fn chat_port_call(self: Pin<&mut Self>, tag: &QString, port: &QString, method: &QString, args: &QString) {
         self.call_port(tag, port, method, args, true);
-    }
-
-    pub fn server_has(&self, capability: &QString) -> bool {
-        self.rust().shared.connection().is_some_and(|connection| connection.has_capability(&capability.to_string()))
     }
 
     pub fn kept_answer(&self, port: &QString, method: &QString, args: &QString, for_chat: bool) -> QString {

@@ -28,7 +28,7 @@ Item {
         signal posted(string id, string thread, int ms)
         function threadsCall(tag, method, args) { sent = sent.concat([{ tag: tag, method: method, args: JSON.parse(args) }]) }
         function showThread() {}
-        function serverHas(capability) { return false }
+        property var serverCan: []
     }
     QtObject {
         id: calls

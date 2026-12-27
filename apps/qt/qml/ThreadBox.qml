@@ -31,7 +31,7 @@ MessageBox {
     waiting: waits ? "Sends once the files are uploaded" : ""
     pictures: holds.pictures
     files: holds.files
-    takesFiles: to !== "" && session.chatFolders
+    takesFiles: to !== "" && session.serverCan.includes("host.chat-folder")
     onKeptKeyChanged: {
         moveOn()
         waits = false

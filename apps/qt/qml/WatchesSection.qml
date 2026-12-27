@@ -15,7 +15,8 @@ ColumnLayout {
     readonly property var said: last.said
     readonly property var gone: Pressed.pressesOf(session.presses, "watches").map((press) => press.on)
     readonly property var watches: said === null ? [] : said.filter((watch) => !gone.includes(watch.name))
-    readonly property bool there: session.serverHas("host.watches")
+    readonly property bool there: session.serverCan.includes("host.watches")
+    readonly property bool shows: there && (said !== null || unread !== "")
     /** Why they could not be read; "" once they could. */
     property string unread: ""
     /** Why the last one was not stopped. */
@@ -35,11 +36,11 @@ ColumnLayout {
             (answer) => { if (answer !== null) section.last.said = answer.watches },
             (words) => section.problem = "“" + watch.about + "” was not stopped: " + words)
     }
-    Component.onCompleted: read()
+    // The page may be open before the app is connected.
+    onThereChanged: read()
     Connections { target: session; function onWatchesChanged() { section.read() } }
     Timer { interval: 60000; repeat: true; running: section.visible; onTriggered: section.now = Date.now() }
 
-    visible: there && (said !== null || unread !== "")
     spacing: 0
     WaitProbe { name: "settings: watches"; screen: "settings"; waiting: section.there && section.said === null && section.unread === "" }
     Label {

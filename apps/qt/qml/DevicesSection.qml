@@ -31,7 +31,7 @@ ColumnLayout {
     property var counting: null
     readonly property int known: overview === null ? -1 : overview.devices.length
     onKnownChanged: {
-        if (known >= 0 && session.serverHas("host.quotes"))
+        if (known >= 0 && session.serverCan.includes("host.quotes"))
             calls.call("A0.devices", "vouched", {}, (answer) => { devices.counting = answer.mark === null ? null : answer.devices }, () => {})
     }
     /** This device counts itself: only one that does can say of another that it is yours. */
@@ -86,19 +86,20 @@ ColumnLayout {
     }
     function pairNew() {
         problem = ""
-        if (pairing || session.serverHas("host.shown-codes")) {
+        if (pairing || session.serverCan.includes("host.shown-codes")) {
             code = null
             pairing = !pairing
             return
         }
         calls.call("A0.devices", "newCode", {}, (answer) => { devices.code = answer }, (words) => { devices.problem = words })
     }
-    Component.onCompleted: {
-        read()
-        // The list is whole without it.
-        if (session.serverHas("host.device-versions"))
-            calls.call("A0.devices", "versions", {}, (answer) => { devices.runs = answer.devices }, () => {})
+    /** The server says which version each runs; the list is whole without it. The page may be open before the app is connected. */
+    readonly property bool versioned: session.serverCan.includes("host.device-versions")
+    onVersionedChanged: readRuns()
+    function readRuns() {
+        if (versioned) calls.call("A0.devices", "versions", {}, (answer) => { devices.runs = answer.devices }, () => {})
     }
+    Component.onCompleted: read()
     Timer {
         interval: 3000
         repeat: true

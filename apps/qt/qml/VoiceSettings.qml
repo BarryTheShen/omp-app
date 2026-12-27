@@ -157,7 +157,7 @@ ColumnLayout {
     Component.onCompleted: read()
 
     spacing: 0
-    visible: settings !== null
+    readonly property bool shows: settings !== null
     Label {
         Layout.topMargin: 24
         text: "Voice input"

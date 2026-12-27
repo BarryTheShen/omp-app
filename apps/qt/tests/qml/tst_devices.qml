@@ -11,7 +11,7 @@ Item {
     // A server that answers at once: what the shown code came to is the test's to say.
     QtObject {
         id: session
-        property var has: []
+        property var serverCan: []
         property var state: ({ state: "shown" })
         property int made: 0
         property var sent: []
@@ -22,7 +22,6 @@ Item {
         property string appVersion: ""
         property string presses: ""
         signal portAnswered(string tag, bool failed, string answer)
-        function serverHas(capability) { return has.includes(capability) }
         function keptAnswer() { return "" }
         function qrRows(text) {
             const edge = "1".repeat(21)
@@ -65,7 +64,7 @@ Item {
         property var devices
 
         function init() {
-            session.has = ["host.shown-codes"]
+            session.serverCan = ["host.shown-codes"]
             session.state = { state: "shown" }
             session.sent = []
             session.made = 0
@@ -218,7 +217,7 @@ Item {
         function test_thoseThatAskSayFromWhereAndWaitForEachOther() {
             devices.destroy()
             session.requests = ["one", "two"].map((id) => ({ id: id, name: id, kind: "browser", code: "123456" }))
-            session.has = ["host.asked-from"]
+            session.serverCan = ["host.asked-from"]
             devices = section.createObject(window)
             tryVerify(() => shown("The server sees it come from two in your tailnet.").length === 1)
             waitForRendering(devices)
@@ -236,7 +235,7 @@ Item {
         readonly property string notYet: "What is written on it does not count as your word yet"
         function withDevices(counting) {
             devices.destroy()
-            session.has = ["host.quotes"]
+            session.serverCan = ["host.quotes"]
             const device = (id, kind) => ({ id: id, name: id, kind: kind, pairedAt: "2026-12-26T10:00:00Z", lastSeenAt: null })
             session.paired = [device("laptop", "desktop-app"), device("phone", "iphone-app"), device("browser", "browser-relay")]
             session.vouched = { mark: "m1", devices: counting }
@@ -276,14 +275,14 @@ Item {
             devices.read()
             verify(!has(notYet))
             // An older server does not tell.
-            session.has = []
+            session.serverCan = []
             session.sent = []
             session.paired = session.paired.slice(0, 1)
             devices.read()
             compare(session.calls("vouched").length, 0)
         }
         function test_anOlderServerHasOnlyTheCodeToType() {
-            session.has = []
+            session.serverCan = []
             press("Pair a new device")
             compare(session.made, 0)
             verify(has("ABCD-2345"))

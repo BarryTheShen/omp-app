@@ -10,13 +10,12 @@ Item {
     // A server whose answers to a press come when the test gives them.
     QtObject {
         id: session
-        property var has: []
+        property var serverCan: []
         property string pairingRequests: ""
         property string presses: ""
         property var sent: []
         property var told: []
         signal portAnswered(string tag, bool failed, string answer)
-        function serverHas(capability) { return has.includes(capability) }
         function keptAnswer() { return "" }
         function notify(title, body) { told = told.concat([body]) }
         function portCall(tag, port, method) {
@@ -41,7 +40,7 @@ Item {
         function asks(requests) { session.pairingRequests = JSON.stringify(requests) }
 
         function init() {
-            session.has = ["host.asked-from"]
+            session.serverCan = ["host.asked-from"]
             session.sent = []
             prompt.putAway = {}
         }
@@ -67,7 +66,7 @@ Item {
         }
 
         function test_oneAloneHasTheWholePrompt() {
-            session.has = []
+            session.serverCan = []
             asks(two.slice(0, 1))
             verify(prompt.opened)
             compare(prompt.contentItem.Accessible.name, "A device wants to pair")

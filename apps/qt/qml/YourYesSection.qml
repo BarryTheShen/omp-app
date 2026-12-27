@@ -14,8 +14,9 @@ ColumnLayout {
      * nothing is), past this line's being scrolled away.
      */
     required property QtObject last
-    readonly property bool there: session.serverHas("host.your-yes")
+    readonly property bool there: session.serverCan.includes("host.your-yes")
     readonly property var list: last.said
+    readonly property bool shows: there && list !== null
     readonly property string saved: list === null ? "" : list.lines.join("\n")
     readonly property string standard: list === null ? "" : list.standard.join("\n")
     readonly property string text: last.typed ?? saved
@@ -41,10 +42,10 @@ ColumnLayout {
             section.problem = "Not saved: " + words
         })
     }
-    Component.onCompleted: read()
+    // The page may be open before the app is connected.
+    onThereChanged: read()
     Connections { target: session; function onYourYesChanged() { section.read() } }
 
-    visible: there && list !== null
     spacing: 0
     WaitProbe { name: "settings: what needs your yes"; screen: "settings"; waiting: section.saving }
     Label {
