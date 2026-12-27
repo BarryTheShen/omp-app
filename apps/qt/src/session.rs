@@ -1547,6 +1547,11 @@ pub mod qobject {
         #[cxx_name = "noteWindowActive"]
         fn note_window_active(self: Pin<&mut Session>, active: bool);
 
+        /// A file lies over the open chat, or no longer does.
+        #[qinvokable]
+        #[cxx_name = "noteFileOver"]
+        fn note_file_over(self: Pin<&mut Session>, over: bool);
+
         /// One event of this computer's agent (JSON, as its `watch` stream tells it; a session's output as `text`).
         #[qsignal]
         #[cxx_name = "accessEvent"]
@@ -2118,6 +2123,8 @@ struct Shared {
     window_active: AtomicBool,
     /// The dashboard or an agent's page lies over the open chat: they are not seen.
     covered: AtomicBool,
+    /// A file does.
+    file_over: AtomicBool,
     /// It follows an agent's log only (`Session::start_log`).
     log_only: AtomicBool,
     /// The subagent log this session shows, if it is the Agent Hub's.
@@ -3624,6 +3631,11 @@ fn last_answer(server: &str, port: &str, method: &str, args: &Value) -> Option<V
 }
 
 impl Shared {
+    /// Something else lies over the open chat.
+    fn hides_chat(&self) -> bool {
+        self.covered.load(Ordering::SeqCst) || self.file_over.load(Ordering::SeqCst)
+    }
+
     fn connection(&self) -> Option<Arc<Connection>> {
         self.connection.lock().unwrap().clone()
     }
@@ -5647,7 +5659,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     }
                     dirty = true;
                     if let Some(attention) = attention.take(&event.payload) {
-                        if !shared.window_active.load(Ordering::SeqCst) || shared.covered.load(Ordering::SeqCst) {
+                        if !shared.window_active.load(Ordering::SeqCst) || shared.hides_chat() {
                             open_outcome(&qt, &shared, &thread_id, file.as_deref(), &attention);
                         }
                         let folder = if folder.is_empty() { shared.chat_folder() } else { folder.clone() };
@@ -9695,10 +9707,18 @@ impl qobject::Session {
         }
     }
 
+    pub fn note_file_over(self: Pin<&mut Self>, over: bool) {
+        let shared = self.handles().0;
+        shared.file_over.store(over, Ordering::SeqCst);
+        if shared.window_active.load(Ordering::SeqCst) {
+            self.inbox_seen();
+        }
+    }
+
     /// The chats in sight are seen: what they settled with leaves the inbox (a chat waiting for you stays until answered).
     fn inbox_seen(mut self: Pin<&mut Self>) {
         let shared = self.handles().0;
-        if shared.covered.load(Ordering::SeqCst) {
+        if shared.hides_chat() {
             return;
         }
         let sight = shared.chat_id();

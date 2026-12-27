@@ -240,6 +240,7 @@ ApplicationWindow {
         }
     }
     onFileShownChanged: {
+        session.noteFileOver(fileShown)
         if (chatView.keysTaken(false)) return
         if (fileShown) fileViewer.forceActiveFocus()
         else if (!overChat) chatView.focusBox()
