@@ -225,10 +225,10 @@ const saved = (pane: string, id: string, folder = FOLDER) => ({
   target: { kind: "existing", threadId: id, sessionFile: `/s/${id}.jsonl` },
   folder,
 });
-const unsent = (box: string) => ({
+const unsent = (box: string, folder = FOLDER) => ({
   chat: box,
-  target: { kind: "new", folder: FOLDER },
-  folder: FOLDER,
+  target: { kind: "new", folder },
+  folder,
 });
 const leaf = (group: string, views: readonly string[], active = views[0]) => ({
   type: "leaf",
@@ -285,6 +285,12 @@ describe("what a version with workspaces kept", () => {
     const later = takeLeft(places, "words-1");
     expect([later.fresh.key, later.left]).toEqual(["words-1", []]);
     expect(takeLeft(places, null).left).toEqual([]);
+  });
+
+  test("a new chat with words in it still begins in the folder it was begun in", () => {
+    const one = layout("g", row(leaf("g", ["p"])), [pane("p", unsent("words-1", OTHER))]);
+    const places = fromWorkspaces(old("w", { id: "w", title: null, layout: one }), FOLDER);
+    expect(places?.fresh).toEqual({ key: "words-1", folder: OTHER });
   });
 
   test("of a file or the side panel in front the chat beside it; the dashboard and an agent's page", () => {

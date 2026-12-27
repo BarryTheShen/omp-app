@@ -341,7 +341,7 @@ export function fromWorkspaces(raw: string | null, folder: FolderPath): Places |
   const others = tabs.filter((tab) => tab !== front);
   others.sort((a, b) => (Number(a.usedAt) || 0) - (Number(b.usedAt) || 0));
   const back: Place[] = [];
-  const left: string[] = [];
+  const left: NewBox[] = [];
   const take = (window: OldWindow): void => {
     if (window.place !== undefined) back.push(window.place);
     if (window.begun !== undefined) left.push(window.begun);
@@ -358,8 +358,8 @@ export function fromWorkspaces(raw: string | null, folder: FolderPath): Places |
   return {
     steps: ways.map((each, n) => ({ n, place: each })),
     at: ways.length - 1,
-    fresh: first === undefined ? newBox(folder) : { key: first, folder },
-    left,
+    fresh: first ?? newBox(folder),
+    left: left.map(({ key }) => key),
     gone: [],
   };
 }
@@ -367,8 +367,8 @@ export function fromWorkspaces(raw: string | null, folder: FolderPath): Places |
 interface OldWindow {
   readonly focused: boolean;
   readonly place?: Place;
-  /** A new chat: the name of its box. */
-  readonly begun?: string;
+  /** A new chat: its box, and the folder it was to begin in. */
+  readonly begun?: NewBox;
 }
 
 const isSomewhere = (window: OldWindow): boolean =>
@@ -392,7 +392,10 @@ function windowsOf(layout: unknown): readonly OldWindow[] {
 
 function inWindow(params: Record<string, unknown> | null): Omit<OldWindow, "focused"> {
   const target = record(params?.target);
-  if (target?.kind === "new" && typeof params?.chat === "string") return { begun: params.chat };
+  if (target?.kind === "new") {
+    const begun = readBox({ key: params?.chat, folder: params?.folder });
+    return begun === null ? {} : { begun };
+  }
   const place = readPlace(
     target?.kind === "existing"
       ? {
