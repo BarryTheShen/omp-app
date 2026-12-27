@@ -2,6 +2,7 @@ import {
   type SessionFile as ContractSessionFile,
   type SubagentTranscript as ContractSubagentTranscript,
   fittingNames,
+  OtherRunningChanged,
   SessionContinueChanged,
   SessionDeleteResult,
   type SessionEntryWindow,
@@ -76,11 +77,13 @@ function parentSessionPath(value: string | undefined): ContractSessionFile["pare
   return parsed.success ? parsed.data : null;
 }
 
-export function mapSession(file: InternalSessionFile): ContractSessionFile {
+/** `asks`: the app wants to hear whose chat it is; one that does not would refuse the answer. */
+export function mapSession(file: InternalSessionFile, asks?: boolean): ContractSessionFile {
   const title = file.title ?? null;
   return {
     id: file.id as ContractSessionFile["id"],
     sessionFile: file.sessionFile as ContractSessionFile["sessionFile"],
+    ...(asks === true && file.harness !== undefined ? { harness: file.harness } : {}),
     version: file.version,
     title,
     displayTitle: title === null ? null : sessionDisplayTitle(title),
@@ -101,8 +104,8 @@ export function mapSession(file: InternalSessionFile): ContractSessionFile {
 }
 
 /**
- * A chat's turn starting or settling changes what the list shows. The running-list event carries the process registry's
- * folder even before omp writes a session file; the file event then tells clients to re-read that file when it exists.
+ * A chat's turn starting or settling changes what the list shows. The running-list events carry the process registry's
+ * folder even before the chat has a file; the file event then tells clients to re-read that file when it exists.
  */
 function sessionTurnBindings(context: A1PortContext): readonly A1EventBinding[] {
   const busy = context.processBusy;
@@ -112,10 +115,26 @@ function sessionTurnBindings(context: A1PortContext): readonly A1EventBinding[] 
       event: "runningChanged",
       subscribe: (listener) =>
         busy.onBusyChange((threadId, isBusy) => {
+          if (busy.harnessOf(threadId) !== undefined) return;
           const payload = SessionRunningChanged.safeParse({
             folder: busy.folderOf(threadId),
             id: threadId,
             busy: isBusy,
+          });
+          if (payload.success) listener(payload.data);
+        }),
+    },
+    {
+      event: "otherRunningChanged",
+      subscribe: (listener) =>
+        busy.onBusyChange((threadId, isBusy) => {
+          const harness = busy.harnessOf(threadId);
+          if (harness === undefined) return;
+          const payload = OtherRunningChanged.safeParse({
+            folder: busy.folderOf(threadId),
+            id: threadId,
+            busy: isBusy,
+            harness,
           });
           if (payload.success) listener(payload.data);
         }),
@@ -288,6 +307,7 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
       listSessions: async (args, handlerContext) => {
         assertNotAborted(handlerContext);
         const { withPinned, withoutSubagents, ...page } = args;
+        const asks = args.harnesses;
         const result = await context.sessionFileStore.listSessions({
           ...page,
           ...(withPinned === true ? { also: await pinnedIds(context) } : {}),
@@ -298,7 +318,7 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
           files.flatMap((file) => {
             // One chat that does not fit the contract must not empty the whole list.
             const mapped = SessionFile.safeParse(
-              mapSession(withoutSubagents === true ? { ...file, subagents: [] } : file),
+              mapSession(withoutSubagents === true ? { ...file, subagents: [] } : file, asks),
             );
             if (mapped.success) return [mapped.data];
             skipped += 1;
@@ -315,9 +335,11 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
         return {
           sessions,
           nextCursor: result.nextCursor,
-          running: result.running.map(({ id }) => ({
+          // (Without `harnesses` the store lists omp's alone, which name none.)
+          running: result.running.map(({ id, harness }) => ({
             id: ThreadId.parse(id),
             folder: args.folder,
+            ...(harness === undefined ? {} : { harness }),
           })),
           ...(withPinned === true ? { pinned } : {}),
         };
@@ -346,11 +368,11 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
       },
       readSession: async (args, handlerContext) => {
         assertNotAborted(handlerContext);
-        return mapSession(await context.sessionFileStore.readSession(args));
+        return mapSession(await context.sessionFileStore.readSession(args), args.harnesses);
       },
       readSessionRow: async (args, handlerContext) => {
         assertNotAborted(handlerContext);
-        return mapSession(await context.sessionFileStore.readSessionRow(args));
+        return mapSession(await context.sessionFileStore.readSessionRow(args), args.harnesses);
       },
       listSubagents: async (args, handlerContext) => {
         assertNotAborted(handlerContext);

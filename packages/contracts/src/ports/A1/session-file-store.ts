@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { definePort } from "../../core/envelope";
+import { definePort, HarnessId } from "../../core/envelope";
 import { EntryId, FolderPath, SessionFilePath, ThreadId } from "../../core/ids";
 import { Cursor, Timestamp } from "./shared";
 
@@ -59,10 +59,12 @@ export const SubagentTranscript = z.strictObject({
 });
 export type SubagentTranscript = z.infer<typeof SubagentTranscript>;
 
-/** Header and bounded listing metadata from an omp JSONL session. */
+/** Header and bounded listing metadata of a chat's file. */
 export const SessionFile = z.strictObject({
   id: ThreadId,
   sessionFile: SessionFilePath,
+  /** Whose chat it is, for who asked (`harnesses` of the call); left out for omp's. */
+  harness: HarnessId.optional(),
   version: z.int().min(1).max(3).nullable(),
   title: z.string().nullable(),
   /** The title's own words, without omp's card icon and code; null for an untitled chat. The stored title is unchanged. */
@@ -93,11 +95,17 @@ export const SessionListArgs = z.strictObject({
   withoutSubagents: z.boolean().optional(),
   /** With a folder's first page, its pinned chats that are older than the page (`pinned`; `host.sessions-with-pinned`). */
   withPinned: z.boolean().optional(),
+  /** The chats of every harness, each other than omp's naming its own (`host.harnesses`); without it omp's alone. */
+  harnesses: z.boolean().optional(),
 });
 export type SessionListArgs = z.infer<typeof SessionListArgs>;
 
-/** A chat whose turn runs and that omp has not yet written a session file for. */
-export const RunningSession = z.strictObject({ id: ThreadId, folder: FolderPath });
+/** A chat whose turn runs and that has no file yet; `harness` as `SessionFile`'s. */
+export const RunningSession = z.strictObject({
+  id: ThreadId,
+  folder: FolderPath,
+  harness: HarnessId.optional(),
+});
 export type RunningSession = z.infer<typeof RunningSession>;
 
 export const SessionListResult = z.strictObject({
@@ -126,7 +134,11 @@ export const SessionFolderListResult = z.strictObject({
 });
 export type SessionFolderListResult = z.infer<typeof SessionFolderListResult>;
 
-export const SessionReadArgs = z.strictObject({ sessionFile: SessionFilePath });
+/** `harnesses`: the answer names the chat's harness (`host.harnesses`). */
+export const SessionReadArgs = z.strictObject({
+  sessionFile: SessionFilePath,
+  harnesses: z.boolean().optional(),
+});
 export type SessionReadArgs = z.infer<typeof SessionReadArgs>;
 
 /** `newest` (`host.helpers`): only so many transcripts, those written last, the newest first. */
@@ -298,6 +310,10 @@ export const SessionRunningChanged = z.strictObject({
   busy: z.boolean(),
 });
 export type SessionRunningChanged = z.infer<typeof SessionRunningChanged>;
+
+/** The same of a chat of another harness than omp (`host.harnesses`): an app that asks for none would take it for omp's. */
+export const OtherRunningChanged = SessionRunningChanged.extend({ harness: HarnessId });
+export type OtherRunningChanged = z.infer<typeof OtherRunningChanged>;
 
 /** A chat this server runs was paused (omp's `/pause`; `pausedAt`, epoch ms) or resumed, or its omp stopped (`null`). */
 export const SessionPauseChanged = z.strictObject({
@@ -509,9 +525,14 @@ export const SessionFileStore = definePort({
       payload: SessionFileChanged,
       capability: "host.session-files",
     },
+    /** omp's chats alone. */
     runningChanged: {
       payload: SessionRunningChanged,
       capability: "host.session-files",
+    },
+    otherRunningChanged: {
+      payload: OtherRunningChanged,
+      capability: "host.harnesses",
     },
     pauseChanged: {
       payload: SessionPauseChanged,

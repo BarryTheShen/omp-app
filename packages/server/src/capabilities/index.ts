@@ -136,6 +136,11 @@ export const DEFAULT_HOST_CAPABILITIES = [
    * `newest`.
    */
   "host.helpers",
+  /**
+   * Whose program runs a chat, omp's or another's: the welcome lists them (`WelcomeFrame.harnesses`), the list and an open
+   * name a chat's when asked (`harnesses: true`), and a new chat may be another's (`OpenThreadArgs.harness`).
+   */
+  "host.harnesses",
   /** One message to all agents, all chats or both (`A0.broadcasts`). */
   "host.broadcasts",
   /** Persistent agents: chats of the person's with a mark, which stand under Agents (`A0.persistentChats`). */

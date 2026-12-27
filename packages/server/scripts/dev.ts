@@ -665,9 +665,14 @@ export async function createCompositionServer(
       sessionFile: SessionFilePath.parse(file.sessionFile),
     };
   };
-  const latestThread: A0PortContext["latestThread"] = async (folderPath, _signal) => {
-    const listed = await sessionFileStore.listSessions({ folder: folderPath });
-    const newest = newestContinuableChat(listed.sessions);
+  const latestThread: A0PortContext["latestThread"] = async (folderPath, harness, _signal) => {
+    const listed = await sessionFileStore.listSessions({
+      folder: folderPath,
+      harnesses: harness !== undefined,
+    });
+    const newest = newestContinuableChat(
+      listed.sessions.filter((chat) => chat.harness === harness),
+    );
     if (newest === undefined) return undefined;
     return {
       threadId: ThreadId.parse(newest.id),
@@ -1975,6 +1980,15 @@ export async function createCompositionServer(
     serverVersion,
     omp,
     capabilities,
+    harnesses: [
+      { id: harnesses.omp.id, name: harnesses.omp.name, version: omp?.version ?? null },
+      ...harnesses.others.map(({ id, name, program }) => ({
+        id,
+        name,
+        version: program.version,
+        methods: [...program.methods],
+      })),
+    ],
     replay,
     uiRoot,
     uiFilesDir: join(appDataDir, "ui-files"),
