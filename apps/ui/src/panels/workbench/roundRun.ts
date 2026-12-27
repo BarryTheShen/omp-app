@@ -15,6 +15,7 @@ import type { HostDialogAnswer } from "@omp-app/contracts/chat-host";
 import { timedSend } from "../../perf/sends";
 import { changeKept } from "./kept";
 import { type Draft, keptDrafts, NO_DRAFTS, withoutAnswers } from "./keptForms";
+import { begunWith } from "./questionClocks";
 import { setQuestionType } from "./questionTypes";
 import {
   beginRound,
@@ -146,6 +147,7 @@ export class RoundRun {
   }
   #give(given: Given): void {
     this.#sendHeld();
+    this.#begun();
     this.#change((round) => give(round, given, Date.now()));
     if (this.#state.round?.held != null) this.#holding = setTimeout(this.#sendHeld, TAKE_BACK_MS);
   }
@@ -159,7 +161,15 @@ export class RoundRun {
     this.#change((round) => takeBack(round, note));
   }
 
+  /** The person began with a question: the one on the screen, or the one their words were said for. */
+  #begun(item = this.#state.round?.left[0]): void {
+    if (item?.kind !== "thread") return;
+    const { thread, ask, question } = item.asked;
+    begunWith(this.#client, { thread, ask, question: question.id }, item.clock);
+  }
+
   change(draft: Draft): void {
+    this.#begun();
     this.#change((round) => {
       const item = round.left[0];
       return item === undefined ? round : setDraft(round, item.key, draft);
@@ -170,6 +180,7 @@ export class RoundRun {
   addWords(item: ThreadItem, add: (draft: Draft) => Draft): boolean {
     const { round } = this.#state;
     if (round === null || !round.left.some(({ key }) => key === item.key)) return false;
+    this.#begun(round.left.find(({ key }) => key === item.key));
     this.#set(setDraft(round, item.key, add(round.drafts[item.key] ?? EMPTY_DRAFT)));
     if (this.#closed) this.#keepDrafts();
     return true;

@@ -36,6 +36,19 @@ export function waitForMe(client: AppClient, place: QuestionPlace): Promise<unkn
   );
 }
 
+/**
+ * The person began to answer a question: with a clock, it does not go ahead by itself any more. While an answer is written,
+ * or held to be taken back, its time would come, and the answer was dropped without a word.
+ */
+export function begunWith(
+  client: AppClient,
+  place: QuestionPlace,
+  clock: WorkThreadQuestionClock | null,
+): void {
+  // Without a line the answer itself says what becomes of it.
+  if (clock !== null) waitForMe(client, place).catch(() => undefined);
+}
+
 /** A question's clock; null for one that waits for the person. */
 export type ClockOf = (place: QuestionPlace) => WorkThreadQuestionClock | null;
 

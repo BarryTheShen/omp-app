@@ -46,7 +46,11 @@ import {
 } from "../../ui/src/panels/workbench/keptForms";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
-import { wentAhead } from "../../ui/src/panels/workbench/questionClocks";
+import {
+  begunWith,
+  useQuestionClocks,
+  wentAhead,
+} from "../../ui/src/panels/workbench/questionClocks";
 import {
   setQuestionType,
   typeOf,
@@ -731,6 +735,7 @@ function AskQuestions({
   const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
   const [kept, keep, forget] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
   const types = useQuestionTypes(client);
+  const clockOf = useQuestionClocks(client);
   const shown = useRef(key);
   shown.current = key;
   /** One question's answer is with the server: what was kept of it goes. */
@@ -762,7 +767,11 @@ function AskQuestions({
       type={typeOf(types, { thread: threadId, ask: ask.id, question: question.id })}
       answered={answered(question)}
       draft={kept[question.id] ?? null}
-      onDraft={(draft) => keep({ ...kept, [question.id]: draft })}
+      onDraft={(draft) => {
+        const place = { thread: threadId, ask: ask.id, question: question.id };
+        begunWith(client, place, clockOf(place));
+        keep({ ...kept, [question.id]: draft });
+      }}
       onSent={() => sentNow.current(key, question.id)}
     />
   ));

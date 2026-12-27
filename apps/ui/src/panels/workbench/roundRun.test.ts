@@ -35,6 +35,8 @@ const items = (...ids: string[]) =>
 function server() {
   const drafts = new Map<string, string>();
   const told: unknown[] = [];
+  /** The questions whose clock was stopped. */
+  const stopped: string[] = [];
   const state = { refuses: null as string | null, waits: ["a", "b", "c"] };
   const port = {
     get: async ({ scope }: { scope: { key: string } }) => {
@@ -59,6 +61,8 @@ function server() {
       if (state.refuses !== null) throw new Error(state.refuses);
       told.push([args.questionId, args.type]);
     },
+    stopQuestionClock: async ({ questionId }: { questionId: string }) =>
+      void stopped.push(questionId),
     waiting: async () => ({ questions: state.waits.map((id) => asked(id)) }),
   };
   const client = {
@@ -67,7 +71,7 @@ function server() {
     noteSend: () => undefined,
     noteTrace: () => undefined,
   } as unknown as AppClient;
-  return { client, drafts, told, state };
+  return { client, drafts, told, stopped, state };
 }
 const left = (run: RoundRun) =>
   run.getSnapshot().round?.left.map((item) => (item as ThreadItem).asked.question.id);
@@ -93,6 +97,38 @@ test("a tap shows as chosen, brings the next question, and goes once it can no l
   await wait(TAKE_BACK_MS);
   expect(told).toEqual([["a", { picked: ["Left"], skipped: false }]]);
   expect(run.getSnapshot().round?.held).toBeNull();
+});
+
+test("a question that goes ahead by itself waits from the first letter written, and from a tap on", async () => {
+  const { client, stopped } = server();
+  const clock = { at: 60_000, pick: "Left", undo: "Say so." };
+  const begin = () => {
+    const run = new RoundRun(client, () => undefined);
+    run.heard(
+      itemsOf(
+        [],
+        [asked("a"), asked("b")],
+        () => "decide",
+        0,
+        ({ question }) => (question === "a" ? clock : null),
+      ).answer.toReversed(),
+    );
+    return run;
+  };
+  const written = begin();
+  expect(left(written)?.[0]).toBe("a");
+  written.change({ ...EMPTY_DRAFT, typed: "N" });
+  await wait(0);
+  expect(stopped).toEqual(["a"]);
+  const tapped = begin();
+  tapped.choose("Right");
+  await wait(CHOSEN_MS);
+  // The answer is still held here, and could be taken back.
+  expect(stopped).toEqual(["a", "a"]);
+  // One without a time has nothing to stop.
+  tapped.change({ ...EMPTY_DRAFT, typed: "N" });
+  await wait(0);
+  expect(stopped).toEqual(["a", "a"]);
 });
 
 test("taken back it never went; the next answer sends the one before, and leaving sends the last", async () => {

@@ -110,7 +110,7 @@ import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture, uploadsOf } from "./pictures";
-import { useQuestionClocks, waitForMe, wentAhead } from "./questionClocks";
+import { begunWith, useQuestionClocks, waitForMe, wentAhead } from "./questionClocks";
 import {
   answerWords,
   setQuestionType,
@@ -2163,7 +2163,11 @@ export function AskCard({
             draft={drafts.get(record.questionId) as Draft}
             mark={markOf(record.questionId)}
             ahead={aheadOf(record.questionId)}
-            onChange={(draft) => keep({ ...kept, [record.questionId]: draft })}
+            onChange={(draft) => {
+              const place = { thread, ask: entry.id, question: record.questionId };
+              begunWith(client, place, clockOf(place));
+              keep({ ...kept, [record.questionId]: draft });
+            }}
             onEnter={() => undefined}
           />
         ))}
