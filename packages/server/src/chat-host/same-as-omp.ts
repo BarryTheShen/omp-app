@@ -165,17 +165,12 @@ export type Compared = [
 
 // The door
 
-type MessageEventType = "message_start" | "message_update" | "message_end";
-
 /**
  * What omp sends, as the app's own: the kinds, roles and parts compared above, and those the app does not know, which go
  * out as they are for the apps to pass over. Changes nothing.
  */
-export function known(
-  event: Exclude<OmpEvent, { type: MessageEventType }>,
-): Exclude<SessionEvent, { type: MessageEventType }>;
+export function known(event: OmpEvent): SessionEvent;
 export function known(message: OmpMessage): ChatMessage;
-export function known(piece: OmpReplyEvent): AssistantMessageEvent;
 export function known(entries: readonly OmpEntry[]): readonly SessionEntry[];
 export function known(sent: unknown): unknown {
   return sent;
