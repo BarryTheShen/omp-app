@@ -27,6 +27,7 @@ import { LiteContext } from "../lite/LiteContext";
 import { useDrawn, useRowDrawn } from "../perf/drawn";
 import { type TopState, useFollowTrace, useHoldTrace, useTopTrace } from "../perf/followTrace";
 import { noteScrollWrite } from "../perf/scrollTrace";
+import { useStillness } from "../perf/stillness";
 import { useWaitProbe } from "../perf/waits";
 import { usePhone } from "../phone";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";
@@ -37,6 +38,7 @@ import {
 } from "../vendor/collab-web/components/transcript/Transcript";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
+import { EndRoom } from "./endRoom";
 import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import { MessageActions, userText } from "./MessageActions";
@@ -132,6 +134,12 @@ export function movesView(
 /** How near the end still counts as at the end: the list then follows new output. */
 const AT_END_PX = 80;
 
+/**
+ * How far a reader's scroll up goes before it leaves the end. A touchpad's goes 2 to 12 px at a time: with `AT_END_PX` for
+ * it too, one of less than 80 px was taken back a second later, 150 px in one step (the owner's desktop, Dec 25).
+ */
+const LEAVES_PX = 24;
+
 /** The band at the top of a chat's transcript: Loading earlier messages, Try again, or the chat's beginning. */
 const EDGE_PX = 44;
 
@@ -180,6 +188,11 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 /** How long a wheel or a scroll key may go without scrolling before it counts as one at an edge, which moves nothing. */
 const NO_SCROLL_MS = 150;
 
+/** Whether the page says itself when a scroll has ended. */
+const TELLS_END = "onscrollend" in globalThis;
+/** A scroll that stood still for this long has ended without the page saying so: its list was hidden in the middle of it. */
+const NO_END_MS = 2_000;
+
 /**
  * Holds the list's position corrections while the reader scrolls with the wheel or the keys, and writes them once the
  * scroll has ended. A correction (for a row above the view measured for the first time) is a `scrollTop` write, and
@@ -189,8 +202,11 @@ const NO_SCROLL_MS = 150;
  * amount held, so the line being read stays put, and writes the whole amount in one paint once a write can land. The
  * reader's own scroll is one of those times here; the list's own writes (following new output, jumping to the end) are
  * not, and neither is a scroll that already ended. A wheel at an edge scrolls nothing: the hold ends after
- * `NO_SCROLL_MS`, and a render writes what it held. The hook is TanStack's own; should a new version drop it, the page
- * says so in the console (which fails every end-to-end spec) and scrolls as it did before.
+ * `NO_SCROLL_MS`, and a render writes what it held. The page itself says when a scroll has ended (`scrollend`): TanStack
+ * takes 150 ms without a scroll event for it, and a page that halted for longer in the middle of a scroll then wrote what
+ * it held and cut the rest of it off (up to 90 px of 400 in the desktop window's engine). The hook is TanStack's own;
+ * should a new version drop it, the page says so in the console (which fails every end-to-end spec) and scrolls as it did
+ * before.
  */
 function useHoldCorrectionsWhileReading(
   scrollRef: RefObject<HTMLDivElement | null>,
@@ -238,15 +254,26 @@ function useHoldCorrectionsWhileReading(
         return;
       if (SCROLL_KEYS.has(event.key)) input();
     };
+    const onEnd = (): void => {
+      if (!reading || !moved) return;
+      window.clearTimeout(idle);
+      setReading(false);
+      render();
+    };
     const onScroll = (): void => {
-      if (reading) moved = true;
+      if (!reading) return;
+      moved = true;
+      if (!TELLS_END) return;
+      window.clearTimeout(idle);
+      idle = window.setTimeout(onEnd, NO_END_MS);
     };
     element.addEventListener("wheel", input, { passive: true });
     element.addEventListener("keydown", onKey);
     element.addEventListener("scroll", onScroll, { passive: true });
+    element.addEventListener("scrollend", onEnd);
     // TanStack asks before every correction and flush; a scroll that moved and then ended ends the hold.
     internals._canWriteScroll = () => {
-      if (reading && moved && !instance.isScrolling) setReading(false);
+      if (!TELLS_END && reading && moved && !instance.isScrolling) setReading(false);
       return canWrite() && !reading;
     };
     return () => {
@@ -255,6 +282,7 @@ function useHoldCorrectionsWhileReading(
       element.removeEventListener("wheel", input);
       element.removeEventListener("keydown", onKey);
       element.removeEventListener("scroll", onScroll);
+      element.removeEventListener("scrollend", onEnd);
       internals._canWriteScroll = canWrite;
     };
   }, [scrollRef, instance]);
@@ -262,12 +290,13 @@ function useHoldCorrectionsWhileReading(
 }
 
 /**
- * Keeps a reader who is at the end at the end when the list gets shorter (the working row and the box grow as the chat
- * goes live): the list follows output that grows, not a view that shrinks.
+ * Keeps a reader who follows the end at it when the list gets shorter (the working row and the box grow as the chat goes
+ * live): the list follows output that grows, not a view that shrinks.
  */
 function useStayAtEndWhenShorter(
   scrollRef: RefObject<HTMLDivElement | null>,
   instance: Virtualizer<HTMLDivElement, Element>,
+  following: RefObject<boolean>,
 ): void {
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -276,12 +305,153 @@ function useStayAtEndWhenShorter(
     const observer = new ResizeObserver(() => {
       const before = height;
       height = element.clientHeight;
-      if (height >= before) return;
+      if (height >= before || !following.current) return;
       if (element.scrollHeight - element.scrollTop - before <= AT_END_PX) instance.scrollToEnd();
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scrollRef, instance]);
+  }, [scrollRef, instance, following]);
+}
+
+/** The list's own count of its whole length, which its following, its writes and the page's scroll range go by. */
+interface LengthInternals {
+  _getLayoutTotalSize?: () => number;
+}
+
+/** How far under its place the beacon stands: deeper in the page than any part of a row. */
+const BEACON_DEPTH = 64;
+
+/**
+ * Runs `look` in each frame that shows the list drawn anew, once it is laid out, and never for a drawing that gave way to
+ * another before the page showed it. The page tells it by the size of an empty element in `place` that takes another
+ * width with every drawing: a note taken a frame later missed the row that omp's next step took away within
+ * milliseconds. The element stands deep, as a page tells of sizes changed while it tells of others only when they are
+ * deeper than those, and else says that its round never ended.
+ */
+function useOnScreen(place: RefObject<HTMLElement | null>, look: () => void): void {
+  const latest = useRef(look);
+  latest.current = look;
+  const beacon = useRef<HTMLElement | null>(null);
+  const drawings = useRef(0);
+  useLayoutEffect(() => {
+    if (place.current === null) return;
+    let deep = place.current;
+    for (let depth = 0; depth < BEACON_DEPTH; depth += 1)
+      deep = deep.appendChild(document.createElement("div"));
+    beacon.current = deep;
+    const shown = new ResizeObserver(() => latest.current());
+    shown.observe(deep);
+    return () => {
+      shown.disconnect();
+      place.current?.replaceChildren();
+      beacon.current = null;
+    };
+  }, [place]);
+  useLayoutEffect(() => {
+    drawings.current = (drawings.current + 1) % 1_024;
+    // (A page lays out in 64ths of a pixel.)
+    if (beacon.current !== null) beacon.current.style.width = `${drawings.current / 32}px`;
+  });
+}
+
+/**
+ * Keeps what a chat's end loses as room for the next rows (`EndRoom`), for a reader at it or a little above: the list
+ * counts it as part of its length, so whatever goes by the end stays where it is. The count is TanStack's own; should a
+ * new version drop it, the page says so in the console (which fails every end-to-end spec) and the lines go up and down
+ * again. Returns what notes the list as it is on the screen: a row that came and went between two frames was never
+ * there. Not while a scroll has yet to leave the end: how far it went counts from the end, room and all.
+ */
+function useEndRoom(
+  instance: Virtualizer<HTMLDivElement, Element>,
+  following: RefObject<boolean>,
+  reader: RefObject<ReaderScroll>,
+): () => void {
+  const [room] = useState(() => new EndRoom());
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  const note = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    const element = instance.scrollElement;
+    const internals = instance as unknown as LengthInternals;
+    const length = internals._getLayoutTotalSize;
+    if (typeof length !== "function") {
+      console.error("TanStack Virtual has no _getLayoutTotalSize: a working chat's lines jump.");
+      return;
+    }
+    // From the end: the rows the room goes by are the last ones.
+    const startOf = (key: VirtualItem["key"]): number | undefined => {
+      const rows = instance.measurementsCache;
+      for (let index = rows.length - 1; index >= 0; index -= 1)
+        if (rows[index]?.key === key) return rows[index]?.start;
+      return undefined;
+    };
+    internals._getLayoutTotalSize = () => {
+      const end = length();
+      return end + room.roomFor(end, startOf);
+    };
+    note.current = () => {
+      if (element === null || element.clientHeight === 0) return;
+      if (following.current && scrolls(reader.current)) return;
+      const end = length();
+      room.drawn({
+        room: room.roomFor(end, startOf),
+        end,
+        top: element.scrollTop,
+        view: element.clientHeight,
+        rows: instance.getVirtualItems(),
+      });
+    };
+    // A view that gets shorter (the message box grows a line) takes the room before it moves the lines.
+    let [width, view] = [element?.clientWidth ?? 0, element?.clientHeight ?? 0];
+    const resized = new ResizeObserver(() => {
+      const before = { width, view };
+      [width, view] = [element?.clientWidth ?? 0, element?.clientHeight ?? 0];
+      if (view === 0) return;
+      const wrapped = width !== before.width;
+      if (wrapped) room.clear();
+      if (!following.current) return;
+      if (!wrapped && (view >= before.view || !room.give(before.view - view))) return;
+      flushSync(redraw);
+      instance.scrollToEnd();
+    });
+    if (element !== null) resized.observe(element);
+    return () => {
+      resized.disconnect();
+      internals._getLayoutTotalSize = length;
+    };
+  }, [instance, room, following, reader]);
+  return () => note.current();
+}
+
+/**
+ * A row's height as it stands: the page's own measure of it when it changed, else read now. In a list that is hidden (a
+ * phone's chat list shown over it) no row has any: each keeps the height it had, for when the list shows again.
+ */
+function rowHeight(
+  row: Element,
+  entry: ResizeObserverEntry | undefined,
+  instance: Virtualizer<HTMLDivElement, Element>,
+): number {
+  const measured = entry?.borderBoxSize[0]?.blockSize;
+  const height = measured === undefined ? (row as HTMLElement).offsetHeight : Math.round(measured);
+  if (height > 0 || row.getClientRects().length > 0) return height;
+  const index = instance.indexFromElement(row);
+  const { getItemKey, estimateSize } = instance.options;
+  return instance.itemSizeCache.get(getItemKey(index)) ?? estimateSize(index);
+}
+
+/**
+ * Measures the rows just drawn whose height is not the one the list has, before they show. TanStack leaves that to the
+ * page's own notice of it, and does without while the list moves itself to the end: the rows were then placed by their
+ * old heights for a frame, a new one by a guess, and put right in the next. On film (Dec 27), the lines above went 30 to
+ * 60 px up and down again with most steps omp took, and up in two moves with each line of a reply.
+ */
+function measureDrawn(instance: Virtualizer<HTMLDivElement, Element>): void {
+  const scrolling = instance.isScrolling;
+  instance.isScrolling = false;
+  for (const [key, row] of instance.elementsCache)
+    if (row.isConnected && (row as HTMLElement).offsetHeight !== instance.itemSizeCache.get(key))
+      instance.measureElement(row);
+  instance.isScrolling = scrolling;
 }
 
 /**
@@ -488,6 +658,18 @@ function settleBounce(
 /** How long after the reader's wheel, touch, scroll key or scrollbar press a scroll still counts as the reader's. */
 const READER_SCROLL_MS = 1_000;
 
+/** The reader's own scroll: when it last moved or began (`performance.now()`), and whether it goes up, from the end. */
+interface ReaderScroll {
+  at: number;
+  up: boolean;
+}
+
+/** Whether the reader scrolls now. */
+const scrolls = (reader: ReaderScroll): boolean => performance.now() - reader.at < READER_SCROLL_MS;
+
+/** The keys of `SCROLL_KEYS` that go up. */
+const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
+
 /** Where the reader was in each chat of this tab, for going back to it (`place`). */
 const places = new ReadingPlaces(() => sessionStorage);
 
@@ -505,37 +687,37 @@ const GOING_MS = 1_000;
  * at the moment output arrives, and that distance is wrong while rows grew and their new height is not measured yet: in
  * the desktop window, without the focus, the view was left 100 to 240 px short for good, with no input. So after every
  * render, a reader who follows and is not at the end itself is taken there, unless the reader's own scroll is under
- * way. Near the end (`AT_END_PX`) decides only whether a reader's scroll follows: a view short of the end
+ * way; and TanStack's is off for one who does not (`scrollEndThreshold`). Near the end (`AT_END_PX`) decides only whether a reader's scroll follows: a view short of the end
  * by less stayed short for a whole reply (30 px, when a message's copy shown as it was sent and the working line gave
- * way to omp's copy and the reply in one render, which TanStack does not take for new output). Returns `follow`, which
- * starts following (Jump to latest), whether the reader follows, for the trace, and the same as state, for Jump to
- * latest: it is offered only to a reader who does not follow (#2821).
+ * way to omp's copy and the reply in one render, which TanStack does not take for new output). A scroll up leaves the
+ * end sooner than one down comes back to it (`LEAVES_PX`). Returns `follow`, which starts following (Jump to latest), and
+ * whether the reader follows, as state, for Jump to latest: it is offered only to a reader who does not (#2821).
  */
 function useFollowLatest(
   scrollRef: RefObject<HTMLDivElement | null>,
   instance: Virtualizer<HTMLDivElement, Element>,
-  /** False for a chat opened at the place the reader left it, above its end. */
-  startFollowing: boolean,
+  /** Whether the reader follows, as the list's other parts read it; false at first for a chat opened above its end. */
+  following: RefObject<boolean>,
+  reader: RefObject<ReaderScroll>,
 ): {
   readonly follow: () => void;
-  readonly following: RefObject<boolean>;
   readonly follows: boolean;
   /** Whether the reader has scrolled since the list was shown. */
   readonly scrolled: RefObject<boolean>;
-  /** When the reader last scrolled or began to (`performance.now()`). */
-  readonly lastReader: RefObject<number>;
 } {
-  const following = useRef(startFollowing);
   // While a reader follows, output arriving leaves the end for one render, and the view is taken back after it.
-  const [follows, setFollows] = useState(startFollowing);
-  const lastReader = useRef(Number.NEGATIVE_INFINITY);
+  const [follows, setFollows] = useState(following.current);
   const scrolled = useRef(false);
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (element === null) return;
-    const input = (): void => {
-      lastReader.current = performance.now();
+    const input = (up: boolean): void => {
+      reader.current = { at: performance.now(), up };
     };
+    const onWheel = (event: WheelEvent): void => input(event.deltaY < 0);
+    const onTouch = (): void => input(false);
+    // Which way a finger goes, the scroll itself tells: until then it may go up.
+    const onDrag = (): void => input(true);
     const onKey = (event: KeyboardEvent): void => {
       const target = event.target;
       if (
@@ -543,56 +725,65 @@ function useFollowLatest(
         (target.isContentEditable || target.closest("input, textarea") !== null)
       )
         return;
-      if (SCROLL_KEYS.has(event.key)) input();
+      if (SCROLL_KEYS.has(event.key)) input(UP_KEYS.has(event.key));
     };
     // A press on the scrollbar (outside the content box) can drag the view; a press on the content cannot.
     const onPointer = (event: PointerEvent): void => {
-      if (event.offsetX > element.clientWidth || event.offsetY > element.clientHeight) input();
+      if (event.offsetX > element.clientWidth || event.offsetY > element.clientHeight) input(true);
     };
     // A scroll soon after the reader's input is the reader's, and so is the rest of that scroll (a fling glides on). A
     // list hidden (`display: none`, a phone's chat list shown over it) ends the reader's scroll: its position drops to 0
     // with no height, and shown again the list moves itself, and either, read as the reader's within a second of a
     // wheel, put a reader who had just scrolled up back to following the end (#152).
+    let top = element.scrollTop;
     const onScroll = (): void => {
+      const before = top;
+      top = element.scrollTop;
       if (element.clientHeight === 0) {
-        lastReader.current = Number.NEGATIVE_INFINITY;
+        reader.current.at = Number.NEGATIVE_INFINITY;
         return;
       }
-      if (performance.now() - lastReader.current > READER_SCROLL_MS) return;
-      lastReader.current = performance.now();
+      if (!scrolls(reader.current)) return;
+      reader.current = {
+        at: performance.now(),
+        up: top === before ? reader.current.up : top < before,
+      };
       scrolled.current = true;
       following.current =
-        element.scrollHeight - element.scrollTop - element.clientHeight <= AT_END_PX;
+        element.scrollHeight - top - element.clientHeight <=
+        (reader.current.up ? LEAVES_PX : AT_END_PX);
       setFollows(following.current);
     };
     const hidden = new ResizeObserver(() => {
-      if (element.clientHeight === 0) lastReader.current = Number.NEGATIVE_INFINITY;
+      if (element.clientHeight === 0) reader.current.at = Number.NEGATIVE_INFINITY;
     });
     hidden.observe(element);
     const passive = { passive: true } as const;
-    element.addEventListener("wheel", input, passive);
-    element.addEventListener("touchstart", input, passive);
-    element.addEventListener("touchmove", input, passive);
+    element.addEventListener("wheel", onWheel, passive);
+    element.addEventListener("touchstart", onTouch, passive);
+    element.addEventListener("touchmove", onDrag, passive);
     element.addEventListener("keydown", onKey);
     element.addEventListener("pointerdown", onPointer, passive);
     element.addEventListener("scroll", onScroll, passive);
     return () => {
-      element.removeEventListener("wheel", input);
-      element.removeEventListener("touchstart", input);
-      element.removeEventListener("touchmove", input);
+      element.removeEventListener("wheel", onWheel);
+      element.removeEventListener("touchstart", onTouch);
+      element.removeEventListener("touchmove", onDrag);
       element.removeEventListener("keydown", onKey);
       element.removeEventListener("pointerdown", onPointer);
       element.removeEventListener("scroll", onScroll);
       hidden.disconnect();
     };
-  }, [scrollRef]);
+  }, [scrollRef, reader, following]);
 
   // After every render: rows added or measured, the box resized, a scroll ended.
   useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (!following.current || element === null) return;
+    if (element === null || element.clientHeight === 0) return;
+    if (scrolls(reader.current)) return;
+    measureDrawn(instance);
+    if (!following.current) return;
     if (element.scrollHeight - element.scrollTop - element.clientHeight <= 1) return;
-    if (performance.now() - lastReader.current < READER_SCROLL_MS) return;
     instance.scrollToEnd();
   });
 
@@ -600,7 +791,7 @@ function useFollowLatest(
     following.current = true;
     setFollows(true);
   };
-  return { follow, following, follows, scrolled, lastReader };
+  return { follow, follows, scrolled };
 }
 
 /**
@@ -728,14 +919,20 @@ export function TranscriptList({
     front.current = firstKey;
   }
   const [, redraw] = useReducer((count: number) => count + 1, 0);
+  const reader = useRef<ReaderScroll>({ at: Number.NEGATIVE_INFINITY, up: false });
+  // Not for a chat opened at the place the reader left it.
+  const following = useRef(kept === undefined);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: firstHeight,
     getItemKey: (index) => rows[index]?.key ?? index,
     anchorTo: "end",
-    followOnAppend: true,
-    scrollEndThreshold: AT_END_PX,
+    // Not while the reader leaves the end: until their scroll has gone `scrollEndThreshold` px, each new row took them back
+    // to it, and in WebKit ended the scroll (two wheel steps of 3,000 px up went nowhere while omp wrote, Dec 27).
+    followOnAppend: following.current && !(reader.current.up && scrolls(reader.current)),
+    // Whoever does not follow is nowhere at the end for it: within `AT_END_PX` it moved their lines with all omp wrote.
+    scrollEndThreshold: following.current ? AT_END_PX : -1,
     overscan: 6,
     ...(kept?.sizes === undefined ? {} : { initialMeasurementsCache: kept.sizes }),
     rangeExtractor: (range) => {
@@ -750,6 +947,7 @@ export function TranscriptList({
     },
     paddingStart: headRoom + spare.current,
     paddingEnd: 16,
+    measureElement: rowHeight,
     // Each write is noted for the scroll trace, which tells a jump the list wrote from one the browser made, and which
     // writer: a row's correction (`adjustments`) or a move to a place.
     scrollToFn: (offset, options, instance) => {
@@ -807,14 +1005,17 @@ export function TranscriptList({
       );
   }, [virtualizer]);
   const holding = useHoldCorrectionsWhileReading(scrollRef, virtualizer);
-  useStayAtEndWhenShorter(scrollRef, virtualizer);
-  const { follow, following, follows, scrolled, lastReader } = useFollowLatest(
-    scrollRef,
-    virtualizer,
-    kept === undefined,
-  );
+  useStayAtEndWhenShorter(scrollRef, virtualizer, following);
+  const { follow, follows, scrolled } = useFollowLatest(scrollRef, virtualizer, following, reader);
   useEffect(() => onFollows?.(follows), [onFollows, follows]);
-  const atEnd = virtualizer.isAtEnd();
+  const noteEnd = useEndRoom(virtualizer, following, reader);
+  const watchText = useStillness(scrollRef, virtualizer.elementsCache, following, reader, client);
+  const beaconPlace = useRef<HTMLDivElement>(null);
+  useOnScreen(beaconPlace, () => {
+    noteEnd();
+    watchText();
+  });
+  const atEnd = virtualizer.isAtEnd(AT_END_PX);
   useFollowTrace(scrollRef, virtualizer, {
     atEnd,
     rows: rows.length,
@@ -877,7 +1078,7 @@ export function TranscriptList({
   useLayoutEffect(() => {
     const last = gone.current;
     if (last === null) return;
-    const over = performance.now() - last.at > GOING_MS || lastReader.current > last.at;
+    const over = performance.now() - last.at > GOING_MS || reader.current.at > last.at;
     if (following.current || over) gone.current = null;
     else goTo(last.place);
   }, [oldestRow]);
@@ -1114,6 +1315,7 @@ export function TranscriptList({
               </div>
             );
           })}
+          <div ref={beaconPlace} aria-hidden className="invisible absolute top-0 left-0" />
         </div>
       </section>
       {outran && (

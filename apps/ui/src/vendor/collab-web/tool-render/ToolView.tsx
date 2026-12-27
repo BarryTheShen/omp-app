@@ -104,10 +104,11 @@ const commandResult = (record: ToolCommandRecord): ToolResultLike => ({
 });
 
 /**
- * omp-app: how long a running tool's output must have been there before its box shows. A tool that prints and ends at
- * once flashed the box (up to its 160 px) for a frame or two, and a view following the chat's end jumped down and back.
+ * omp-app: how long a running tool's output must have been there before its box shows. A tool that prints and ends soon
+ * flashed the box (up to its 160 px): a step of a working chat takes about a second, and with 300 ms here its card still
+ * opened and shut at most of them (Dec 27).
  */
-const PARTIAL_DELAY_MS = 300;
+const PARTIAL_DELAY_MS = 2_000;
 
 /** omp-app: true once `on` has stayed true for `delayMs`; false again as soon as it turns false. */
 function useShownAfter(on: boolean, delayMs: number): boolean {

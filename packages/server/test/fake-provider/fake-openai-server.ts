@@ -12,7 +12,8 @@ type ToolCall = { tool: string; args: Record<string, unknown>; id?: string };
 type Reply =
   | { text: string; thinking?: string; streamed?: boolean; streamFailure?: string }
   | (ToolCall & { thinking?: string })
-  | { tools: readonly ToolCall[]; thinking?: string }
+  /** `said`: words before the calls, in the same message. `streamed`: all of it in pieces, a little apart. */
+  | { tools: readonly ToolCall[]; thinking?: string; said?: string; streamed?: boolean }
   | { failure: string }
   /** A retryable provider error for the retry-notice e2e. */
   | { retryableFailure: string }
@@ -36,6 +37,31 @@ function toolCallsOf(
  */
 const LOOP_STEPS = 60;
 const LOOP_STEP_SLEEP = 0.2;
+/**
+ * `like_real_work`: a turn that goes as a real model's do, each message with a thought, some words, its calls, or all
+ * three, sent in pieces: a call alone, more calls with nothing said between them, two at once, one that prints much, one
+ * that fails, one that prints and runs on. What comes and goes at the chat's end meanwhile is what a spec films.
+ */
+const REAL_WORK: readonly { thinking?: string; said?: string; commands: readonly string[] }[] = [
+  {
+    thinking: "The person wants the two files compared. I should look at what is there first.",
+    said: "Let me look at the files first.",
+    commands: ["ls /usr/bin | head -8; sleep 0.7"],
+  },
+  { thinking: "Now the second one.", commands: ["sleep 0.5; echo two"] },
+  { commands: ["sleep 0.3; echo three"] },
+  {
+    said: "Both are there. The second one has a line too many, which I take out now; then I run the checks once more, as the first run stopped half way.",
+    commands: ["sleep 0.9; seq 1 40"],
+  },
+  { thinking: "Two checks, side by side.", commands: ["sleep 0.5; echo a", "sleep 1.1; echo b"] },
+  { said: "One check failed.", commands: ["sleep 0.3; echo no; exit 1"] },
+  { thinking: "The path was wrong.", commands: ["sleep 0.6; echo mended"] },
+  { said: "This one takes longer.", commands: ["echo started; sleep 2.8; seq 1 12"] },
+  { said: "Once more, to be sure.", commands: ["sleep 0.4; echo good"] },
+];
+const REAL_WORK_ANSWER =
+  "Both files are the same now.\n\n- The line too many is gone.\n- Every check passes.\n\nThe first run had stopped at a wrong path.";
 const LONG_PROVIDER_ERROR = "The fake provider rejected this request. ".repeat(60);
 /** `plan_propose`'s plan: its slug names the file (`local://fix-the-login-plan.md`) and is what it submits. */
 const PLAN_SLUG = "fix-the-login";
@@ -500,6 +526,21 @@ function reply(request: Request): Reply {
         id: `call_loop_${done}`,
       };
     return { text: "loop finished" };
+  }
+  if (lastUser >= 0 && text(messages[lastUser]?.content).includes("like_real_work")) {
+    const round = messages.slice(lastUser + 1).filter((one) => one.role === "assistant").length;
+    const work = REAL_WORK[round];
+    if (work === undefined) return { text: REAL_WORK_ANSWER, streamed: true };
+    const { commands, ...words } = work;
+    return {
+      ...words,
+      tools: commands.map((command, at) => ({
+        tool: "bash",
+        args: { command },
+        id: `call_real_${round}_${at}`,
+      })),
+      streamed: true,
+    };
   }
   // `spawn_steps_subagent`'s child: one tool call of two seconds per round, so its progress moves while it runs. Here,
   // before the replies to a tool's result, as `long_loop`: those would end it after its first step.
@@ -1215,7 +1256,7 @@ function reply(request: Request): Reply {
   if (prompt.includes("streaming_output_tool"))
     return {
       tool: "bash",
-      args: { command: "seq 1 5; sleep 2; echo stream-done" },
+      args: { command: "seq 1 5; sleep 3.5; echo stream-done" },
       thinking: "I should run it.",
     };
   if (prompt.includes("read_long_probe"))
@@ -1405,7 +1446,20 @@ const server = Bun.serve({
     // A reply flagged `streamed` (the `stream_code` and `stream_reasoning` keywords) is sent in pieces, its reasoning
     // too, a little apart.
     const streamFailure = "text" in value ? value.streamFailure : undefined;
-    const inPieces = "text" in value && (value.streamed === true || streamFailure !== undefined);
+    const inPieces =
+      ("streamed" in value && value.streamed === true) || streamFailure !== undefined;
+    /** A call's own pieces: its name first, then what it is called with. */
+    const callDeltas = (call: ToolCall, index: number): readonly object[] => {
+      const id = call.id ?? `call_${call.tool}`;
+      const args = JSON.stringify(call.args);
+      const named = { index, id, type: "function" };
+      if (!inPieces) return [{ ...named, function: { name: call.tool, arguments: args } }];
+      return [
+        { ...named, function: { name: call.tool, arguments: "" } },
+        ...contentDeltas(args, true).map((piece) => ({ index, function: { arguments: piece } })),
+      ];
+    };
+    const said = "text" in value ? value.text : "said" in value ? value.said : undefined;
     const chunks = [
       ...(value.thinking === undefined
         ? []
@@ -1413,30 +1467,20 @@ const server = Bun.serve({
             ...base,
             choices: [{ index: 0, delta: { reasoning_content: reasoning }, finish_reason: null }],
           }))),
-      ...("text" in value
-        ? contentDeltas(value.text, inPieces).map((content) => ({
+      ...(said === undefined
+        ? []
+        : contentDeltas(said, inPieces).map((content) => ({
             ...base,
             choices: [{ index: 0, delta: { content }, finish_reason: null }],
-          }))
-        : toolCallsOf(value).map((call, index) => ({
-            ...base,
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    {
-                      index,
-                      id: call.id ?? `call_${call.tool}`,
-                      type: "function",
-                      function: { name: call.tool, arguments: JSON.stringify(call.args) },
-                    },
-                  ],
-                },
-                finish_reason: null,
-              },
-            ],
           }))),
+      ...("text" in value
+        ? []
+        : toolCallsOf(value).flatMap((call, index) =>
+            callDeltas(call, index).map((delta) => ({
+              ...base,
+              choices: [{ index: 0, delta: { tool_calls: [delta] }, finish_reason: null }],
+            })),
+          )),
       {
         ...base,
         choices: [{ index: 0, delta: {}, finish_reason: "text" in value ? "stop" : "tool_calls" }],
