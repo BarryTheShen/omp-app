@@ -26,6 +26,7 @@ import { writesDone } from "../../modules/A1/fs/atomic-file";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { type OmpProcess, type OmpProcessEvent, OmpProcessRegistry } from "../../process";
 import { EventReplayHub } from "../../replay";
+import { ompStandIn } from "../../test-fixtures/harnesses";
 import { type A0PortContext, type A0Runtime, createA0Runtime } from "./index";
 import { WaitingMessages } from "./waiting-messages";
 
@@ -587,14 +588,14 @@ class Server {
       createProcess: () => new Link(this, null),
       timer: never,
     });
-    const chat = { threadId, folderPath: folder, sessionFile, args: ["--resume", sessionFile] };
+    const chat = { threadId, folderPath: folder, sessionFile, goesOn: sessionFile };
     const context: A0PortContext = {
       processRegistry: this.registry,
       replay: new EventReplayHub(),
       capabilities: {},
       resolveThread: async () => chat,
       newestCopy: async () => undefined,
-      externalOmp: async () => "none",
+      harnesses: ompStandIn(),
       latestThread: async () => undefined,
       sessionFileExists: async () => true,
       serverInfo: {

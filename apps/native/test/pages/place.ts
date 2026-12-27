@@ -25,6 +25,7 @@ import {
   LINK_BEAT_LOOK_MS,
   LinkBeat,
   OmpProcessRegistry,
+  ompStandIn,
   PacedLink,
   readEntryWindow,
 } from "./server";
@@ -171,7 +172,7 @@ export class Server {
       threadId: place.threadId,
       folderPath: place.folder,
       sessionFile: place.file.path,
-      args: ["--resume", place.file.path],
+      goesOn: place.file.path,
     };
     const context = {
       processRegistry: new OmpProcessRegistry({
@@ -184,7 +185,7 @@ export class Server {
       capabilities: {},
       resolveThread: async () => chat,
       newestCopy: async () => undefined,
-      externalOmp: async () => "none",
+      harnesses: ompStandIn(),
       latestThread: async () => undefined,
       sessionFileExists: async () => true,
       serverInfo: {
