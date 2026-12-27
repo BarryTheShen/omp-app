@@ -198,6 +198,9 @@ export class WorkCopies {
         const loose = await this.#loose(job, before.base);
         if (loose.length > 0)
           problem = `${someOf(loose)} could not be committed. It stays in the job's copy: \`${copy}\`.`;
+        const apart = await this.#apart(job, before.base);
+        if (apart.length > 0)
+          problem = `${problem === null ? "" : `${problem} `}Only what is checked out comes over: the commits on the branch ${someOf(apart)} of the job's copy did not, and stay there: \`${copy}\`.`;
       } catch (error) {
         problem = `What this job committed could not be brought into ${basename(before.repo)}: ${reasonOf(error)} It stays in the job's copy: \`${copy}\`.`;
       }
@@ -302,6 +305,13 @@ export class WorkCopies {
       .map(([, path]) => path ?? "")
       .filter((path) => existsSync(join(copy, path, ".git")));
     return [...new Set([...left.split("\0"), ...repositories])].filter((path) => path !== "");
+  }
+
+  /** The other branches the job made commits on, which what is checked out does not hold. */
+  async #apart(job: Job, base: string): Promise<readonly string[]> {
+    const beside = ["--no-merged=HEAD", `--no-merged=${base}`, "refs/heads"];
+    const names = await this.#must(job, ["for-each-ref", "--format=%(refname:short)", ...beside]);
+    return names.split("\n").filter((name) => name !== "");
   }
 
   async #bring(job: Job, kept: Kept): Promise<string | null> {

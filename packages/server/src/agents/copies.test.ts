@@ -304,6 +304,27 @@ describe("a job's own copy of a repository", () => {
     expect(await readFile(join(path, "app/app.txt"), "utf8")).toBe("app\n");
   });
 
+  test("a copy with commits on another branch of the job's stays, and its thread hears of which", async () => {
+    const { project, agent, copies, path } = await rig();
+    await copies.make(agent, job);
+    await git(path, ["checkout", "-q", "-b", "fix/other"]);
+    const other = await commit(path, "b.txt", "other\n", "Other");
+    await git(path, ["checkout", "-q", BRANCH]);
+    await commit(path, "a.txt", "better\n", "Better");
+    const said = await copies.bring(job, false);
+    expect(said).toContain(`1 commit is on the branch \`${BRANCH}\` of project.`);
+    expect(said).toContain("on the branch `fix/other` of the job's copy");
+    expect(await copies.bring(job, true)).toBeNull();
+    expect(await git(path, ["rev-parse", "fix/other"])).toBe(other);
+    // Once they are in what is checked out, it goes as any other.
+    await git(path, ["merge", "-q", "--no-edit", "fix/other"]);
+    expect(await copies.bring(job, true)).toContain("are on the branch");
+    expect(existsSync(path)).toBe(false);
+    expect(await git(project, ["branch", "--contains", other, "--format=%(refname:short)"])).toBe(
+      BRANCH,
+    );
+  });
+
   test("a file's name stays inside the quotes of the sentence that names it, and is cut when long", async () => {
     const { agent, copies, path } = await rig();
     await copies.make(agent, job);
