@@ -14,6 +14,7 @@ import {
   FolderPath,
   PERSISTENT_CHATS_SECTION,
   PersistentChatsPort,
+  HELPERS_SECTION,
   RunningChatsPort,
   SessionFile,
   type SessionFileChanged,
@@ -80,6 +81,7 @@ import {
   probeOmpPatiently,
   unhealthyAfterFailedChecks,
 } from "../src/capabilities/omp-version";
+import { ChatHelpersBook } from "../src/chat-helpers";
 import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
 import {
   createMachineNames,
@@ -661,6 +663,8 @@ export async function createCompositionServer(
   // Each chat's part of its provider's 5-hour window (#14), from its replies and these reads. This listener comes before
   // the usage pause's, so a read reaches the parts before the pause judges the chats' budgets by them.
   const usageShares = await UsageShares.open(join(appDataDir, "usage-shares.json"), { logger });
+  // The chats' helpers of the last day, for the chat list: their hosts say who works, and forget those that ended.
+  const helpers = await ChatHelpersBook.open(join(appDataDir, "helpers.json"), { logger });
   let limits: UsageLimitsResult | undefined;
   usageLimitStore.subscribe((result) => {
     limits = lastGood(limits, result);
@@ -853,6 +857,7 @@ export async function createCompositionServer(
     usagePauseFile: join(appDataDir, "usage-pause.json"),
     usagePauseExtrasFile: join(appDataDir, "usage-pause-extras.json"),
     usageShares,
+    helpers,
     usageLimits: usageLimitStore,
     usagePace: () => usageReadings.pace(),
     admitChat: (folder, chat) =>
@@ -1186,6 +1191,7 @@ export async function createCompositionServer(
     processTitles: processRegistry,
     processContinue: a0Runtime.continuing,
     processUsagePause: a0Runtime.usagePauses,
+    helperEnds: (sessionFile) => helpers.endsOf(sessionFile),
     configStore,
     checkpointStore,
     draftStore,
@@ -1339,6 +1345,12 @@ export async function createCompositionServer(
         read: persistent.list,
         watch: (_threadId, changed) =>
           replay.subscribe(streamKey(PersistentChatsPort.name, "changed"), () => changed()),
+      },
+      {
+        name: HELPERS_SECTION,
+        scope: "app",
+        read: async () => helpers.list(),
+        watch: (_threadId, changed) => helpers.subscribe(changed),
       },
       ...(["app", "threads"] as const).map((scope) => ({
         name: WORK_THREAD_ETAS_SECTION,
@@ -1949,6 +1961,7 @@ export async function createCompositionServer(
             await processRegistry.closeAll();
           }
         } finally {
+          await helpers.close();
           await sessionFileStore.close();
           urlCatalog.dispose();
           extensionCatalog.dispose();

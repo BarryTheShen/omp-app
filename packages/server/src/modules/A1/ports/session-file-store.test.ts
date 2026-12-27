@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SessionSubagentsResult } from "@omp-app/contracts";
 import type { A1PortContext } from "./context";
 import { createSessionFileStoreRegistration } from "./session-file-store";
 
@@ -72,6 +73,57 @@ function lister(sessions: readonly unknown[], older: readonly { id: string }[] =
   };
   return { call, warnings };
 }
+
+test("the newest subagents come with their start, and with the name and end their chat's host said; a whole list as older apps know it", async () => {
+  const worker = (agentId: string, endedAt: string | null) => ({
+    key: agentId,
+    agentId,
+    parent: null,
+    sessionFile: `/home/u/.omp/agent/sessions/-w/parent/${agentId}.jsonl`,
+    header: { type: "session", id: agentId, cwd: "/w", timestamp: "2026-10-07T02:00:00.000Z" },
+    leafId: null,
+    entryCount: 1,
+    aborted: false,
+    status: endedAt === null ? "unknown" : "completed",
+    endedAt,
+    agent: "task",
+  });
+  const said = { at: Date.parse("2026-10-07T02:10:00.000Z"), name: "Reading the files" };
+  const transcripts = [
+    worker("Known", "2026-10-07T02:30:00.000Z"),
+    worker("Other", "2026-10-07T02:20:00.000Z"),
+  ];
+  const { handlers } = createSessionFileStoreRegistration({
+    sessionFileStore: {
+      onBackground: () => () => undefined,
+      listSubagents: async ({ newest }: { newest?: number }) => ({
+        sessionFile: PARENT_PATH,
+        transcripts,
+        ...(newest === undefined ? {} : { total: 40 }),
+      }),
+    },
+    helperEnds: (file: string) => new Map(file === PARENT_PATH ? [["Known", said]] : []),
+    publish: () => undefined,
+    watchStreamActivity: () => () => undefined,
+  } as unknown as A1PortContext);
+  const list = async (args: object) =>
+    SessionSubagentsResult.parse(
+      await handlers.listSubagents?.({ sessionFile: PARENT_PATH, ...args }, {
+        signal: new AbortController().signal,
+      } as never),
+    );
+  const newest = await list({ newest: 2 });
+  const startedAt = "2026-10-07T02:00:00.000Z";
+  expect(newest.total).toBe(40);
+  expect(newest.transcripts).toMatchObject([
+    { startedAt, endedAt: "2026-10-07T02:10:00.000Z", description: "Reading the files" },
+    { startedAt, endedAt: "2026-10-07T02:20:00.000Z" },
+  ]);
+  const whole = await list({});
+  expect(Object.keys(whole)).toEqual(["sessionFile", "transcripts"]);
+  expect(Object.keys(whole.transcripts[0] ?? {})).not.toContain("startedAt");
+  expect(Object.keys(whole.transcripts[0] ?? {})).not.toContain("description");
+});
 
 describe("listing sessions", () => {
   test("a fork whose parent is a session id is listed, with no parent (omp writes an id, not a path)", async () => {

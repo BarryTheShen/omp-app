@@ -41,6 +41,7 @@ const RUN_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
   "login",
   "mcp_reauth",
   "steer_subagent",
+  "wake_subagent",
 ]);
 
 /** A new message id (Hermes has no `crypto.randomUUID`). */

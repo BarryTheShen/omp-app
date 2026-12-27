@@ -126,6 +126,11 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.moments-log",
   /** Agents: each gets jobs, and each job is a fresh chat with a Workbench thread (`A0.agents`). */
   "host.agents",
+  /**
+   * The chats' helpers in the chat list: the status hub's section `helpers`, and `A1.sessionFileStore.listSubagents` with
+   * `newest`.
+   */
+  "host.helpers",
   /** One message to all agents, all chats or both (`A0.broadcasts`). */
   "host.broadcasts",
   /** Persistent agents: chats of the person's with a mark, which stand under Agents (`A0.persistentChats`). */

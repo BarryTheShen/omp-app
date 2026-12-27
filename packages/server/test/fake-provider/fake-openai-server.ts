@@ -822,6 +822,20 @@ function reply(request: Request): Reply {
       },
       thinking: "I should start a worker that waits for a steer.",
     };
+  // Two such workers at once; each ends on a steer of its own.
+  if (prompt.includes("spawn_two_steerable"))
+    return {
+      tools: ["FirstProbe", "SecondProbe"].map((name) => ({
+        tool: "task",
+        args: {
+          name,
+          agent: "task",
+          task: "nested_steer_child: keep taking steps until a steer arrives from the parent, then yield.",
+          solutionSpace: "one tiny task: wait for a steer and return a short summary",
+        },
+        id: `call_${name}`,
+      })),
+    };
   if (prompt.includes("spawn_subagent"))
     return {
       tool: "task",

@@ -1357,6 +1357,11 @@ export interface ChatHostMethodMap {
   };
   /** Sends the app's message to a running subagent, answered once it is accepted; runs in the background. */
   readonly steer_subagent: { readonly params: SteerSubagentParams; readonly result: EmptyParams };
+  /**
+   * The same for a subagent that has ended: omp restores it from its transcript and it goes on with the message. One that
+   * runs gets it as `steer_subagent` gives it.
+   */
+  readonly wake_subagent: { readonly params: SteerSubagentParams; readonly result: EmptyParams };
   /** Refuses new subagents whose model is on a held provider, with the hold's sentence (#108); replaces the last set. */
   readonly set_provider_holds: {
     readonly params: SetProviderHoldsParams;
@@ -1568,6 +1573,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   get_subagent_messages: SubagentMessagesParams,
   cancel_subagent: SubagentIdParams,
   steer_subagent: SteerSubagentParams,
+  wake_subagent: SteerSubagentParams,
   set_provider_holds: SetProviderHoldsParams,
   leave_notice: LeaveNoticeParams,
   summarise_when_quiet: SummariseWhenQuietParams,

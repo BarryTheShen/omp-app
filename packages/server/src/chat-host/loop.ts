@@ -132,7 +132,13 @@ import type { ChatSession } from "./session-factory";
 import { SettleWatcher } from "./settle";
 import { SignIn } from "./sign-in";
 import { signedOutHint } from "./signed-out";
-import { cancelSubagent, readSubagentTranscript, SubagentRoster, steerSubagent } from "./subagents";
+import {
+  cancelSubagent,
+  readSubagentTranscript,
+  SubagentRoster,
+  steerSubagent,
+  wakeSubagent,
+} from "./subagents";
 import { nameUntitledChat } from "./title";
 import { HostRequests, HostUIContext } from "./ui-context";
 import { Waiting } from "./waiting";
@@ -178,6 +184,7 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "host_tool_update",
   // A subagent's answer to a message can take a step; omp answers it outside the command order too.
   "steer_subagent",
+  "wake_subagent",
   // A live session connects before it answers; omp starts it outside the command order too.
   "live_start",
   // omp's cancel of a side question is synchronous and must overtake a `btw` still starting or a long command.
@@ -1016,6 +1023,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       }
       for (const event of events.live()) emit(event);
       for (const event of ui.shown()) emit(event);
+      subagents.replayHelpers();
       requests.resend();
       return {};
     },
@@ -1027,6 +1035,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     }),
     steer_subagent: async ({ subagentId, message }) => {
       await steerSubagent(subagents, subagentId, message, log);
+      return {};
+    },
+    wake_subagent: async ({ subagentId, message }) => {
+      await wakeSubagent(subagents, session.sessionFile, subagentId, message, log);
       return {};
     },
     set_provider_holds: async ({ holds }) => {

@@ -53,6 +53,9 @@ export const SubagentTranscript = z.strictObject({
   reason: z.string().min(1).optional(),
   /** The outcome omp recorded for this worker in its parent's session (its `<task-result status>`); absent when none is recorded. */
   recordedStatus: z.enum(["completed", "failed", "aborted"]).optional(),
+  /** When it started, and its description if the server still knows it: only in an answer to `newest`. */
+  startedAt: Timestamp.optional(),
+  description: z.string().optional(),
 });
 export type SubagentTranscript = z.infer<typeof SubagentTranscript>;
 
@@ -122,9 +125,18 @@ export type SessionFolderListResult = z.infer<typeof SessionFolderListResult>;
 export const SessionReadArgs = z.strictObject({ sessionFile: SessionFilePath });
 export type SessionReadArgs = z.infer<typeof SessionReadArgs>;
 
+/** `newest` (`host.helpers`): only so many transcripts, those written last, the newest first. */
+export const SubagentListArgs = z.strictObject({
+  sessionFile: SessionFilePath,
+  newest: z.int().min(1).max(100).optional(),
+});
+export type SubagentListArgs = z.infer<typeof SubagentListArgs>;
+
 export const SessionSubagentsResult = z.strictObject({
   sessionFile: SessionFilePath,
   transcripts: z.array(SubagentTranscript),
+  /** How many there are in all: only in an answer to `newest`. */
+  total: z.int().nonnegative().optional(),
 });
 export type SessionSubagentsResult = z.infer<typeof SessionSubagentsResult>;
 
@@ -431,7 +443,7 @@ export const SessionFileStore = definePort({
       capability: "host.session-files",
     },
     listSubagents: {
-      args: SessionReadArgs,
+      args: SubagentListArgs,
       result: SessionSubagentsResult,
       capability: "host.session-files",
     },

@@ -8,7 +8,7 @@ import {
   TASK_SUBAGENT_PROGRESS_CHANNEL,
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import type { SubagentEvent } from "@omp-app/contracts/chat-host";
+import type { HelpersEvent, SubagentEvent } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import type { StreamTimer } from "./events";
 import {
@@ -83,8 +83,14 @@ function fakeTimer() {
 
 function roster(timer?: StreamTimer) {
   const bus = new EventBus();
-  const events: SubagentEvent[] = [];
-  return { bus, events, roster: new SubagentRoster(bus, (event) => events.push(event), timer) };
+  /** What the apps get, and what the server alone is told. */
+  const events: Exclude<SubagentEvent, HelpersEvent>[] = [];
+  const helpers: HelpersEvent[] = [];
+  const emit = (event: SubagentEvent): void => {
+    if (event.type === "helpers") helpers.push(event);
+    else events.push(event);
+  };
+  return { bus, events, helpers, roster: new SubagentRoster(bus, emit, timer) };
 }
 
 const progressOut = (events: SubagentEvent[]) =>
@@ -240,6 +246,38 @@ describe("the subagent roster", () => {
     expect(events).toEqual([
       { type: "subagent_spend", provider: "openai-codex", cost: 0.25, tokens: 4_000 },
     ]);
+  });
+
+  test("the server is told who works at each start and end with no app listening, and one that attaches the ends of before", () => {
+    const { bus, helpers, roster: subagents } = roster();
+    subagents.replayHelpers();
+    expect(helpers).toEqual([]);
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", "/sessions/a.jsonl"));
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("b", "/sessions/b.jsonl"));
+    bus.emit(TASK_SUBAGENT_PROGRESS_CHANNEL, progress("a"));
+    // omp says a start once more when a subagent's run begins anew.
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", "/sessions/a.jsonl"));
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, ended("a", "/sessions/a.jsonl"));
+    const end = { id: "a", at: expect.any(Number), name: "Reading the files" };
+    expect(helpers).toEqual([
+      { type: "helpers", working: ["a"], ended: [] },
+      { type: "helpers", working: ["a", "b"], ended: [] },
+      { type: "helpers", working: ["b"], ended: [end] },
+    ]);
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, ended("b", "/sessions/b.jsonl"));
+    subagents.replayHelpers();
+    expect(helpers.at(-1)).toEqual({
+      type: "helpers",
+      working: [],
+      ended: [end, { id: "b", at: expect.any(Number) }],
+    });
+    // Woken: it works again, under the name it had.
+    bus.emit(TASK_SUBAGENT_LIFECYCLE_CHANNEL, started("a", "/sessions/a.jsonl"));
+    expect(subagents.list()).toMatchObject([{ id: "a", description: "Reading the files" }]);
+    subagents.replayHelpers();
+    expect(helpers.at(-1)).toMatchObject({ working: ["a"], ended: [{ id: "b" }] });
+    subagents.clear();
+    expect(helpers.at(-1)).toEqual({ type: "helpers", working: [], ended: [] });
   });
 
   test("after a session change the old subagents are gone, and their late progress is dropped", () => {

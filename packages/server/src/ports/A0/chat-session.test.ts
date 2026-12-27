@@ -21,6 +21,7 @@ import {
   type UsageLimitsResult,
 } from "@omp-app/contracts";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
+import { ChatHelpersBook } from "../../chat-helpers";
 import type { Logger } from "../../logging";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { newestCopy } from "../../modules/A1/sessions/continuation";
@@ -4985,6 +4986,43 @@ describe("the chat session runtime: what an omp update relies on", () => {
     expect(paramsOf(created[1], "pause")).toEqual([]);
     expect(paramsOf(created[1], "prompt")).toEqual([{ text: "after the crash" }]);
     await runtimeContext.processRegistry.closeAll();
+  });
+
+  test("a chat's helpers are counted for the list and reach no app; its omp's end, a stop as much as a crash, ends them", async () => {
+    const root = await mkdtemp(join(tmpdir(), "omp-helpers-"));
+    const helpers = await ChatHelpersBook.open(join(root, "helpers.json"));
+    const created: FakeChatHost[] = [];
+    const runtimeContext = { ...context(created), helpers };
+    const handlers = handlersFor(runtimeContext);
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const process = created[0];
+    if (process === undefined) throw new Error("missing fake host");
+    const row = { threadId: authorityThread, sessionFile: authorityFile };
+    // A host from before says nothing of them.
+    process.emitEvent({ type: "agent_start" });
+    expect(helpers.list()).toEqual([]);
+    process.emitEvent({ type: "helpers", working: ["a", "b"], ended: [] });
+    process.emitEvent({ type: "helpers", working: ["b"], ended: [{ id: "a", at: Date.now() }] });
+    expect(helpers.list()).toEqual([{ ...row, working: 1, recent: 2 }]);
+    expect(JSON.stringify(replayed(runtimeContext, authorityThread))).not.toContain("helpers");
+
+    // One the person woke works while the chat itself has settled: its omp is not stopped under it.
+    const settled = async () =>
+      (await getHandler(handlers, "chatHosts")({}, call("one"))) as object;
+    expect(await settled()).toMatchObject({ chats: [{ settled: false }] });
+    process.emitEvent({ type: "helpers", working: [], ended: [{ id: "b", at: Date.now() }] });
+    expect(await settled()).toMatchObject({ chats: [{ settled: true }] });
+    process.emitEvent({ type: "helpers", working: ["b"], ended: [] });
+
+    process.crash();
+    expect(helpers.list()).toEqual([{ ...row, working: 0, recent: 2 }]);
+    await getHandler(handlers, "request")(request(authorityThread, "get_state"), call("one"));
+    created.at(-1)?.emitEvent({ type: "helpers", working: ["c"], ended: [] });
+    expect(helpers.list()).toEqual([{ ...row, working: 1, recent: 3 }]);
+    await runtimeContext.processRegistry.stop(authorityThread, 1);
+    expect(helpers.list()).toEqual([{ ...row, working: 0, recent: 3 }]);
+    await helpers.close();
+    await removeTree(root);
   });
 
   test("chatHosts lists a chat once it knows its own id, not while it opens", async () => {

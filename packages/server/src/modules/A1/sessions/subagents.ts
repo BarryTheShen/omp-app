@@ -143,103 +143,183 @@ async function factsOf(
   return read.facts;
 }
 
-async function walkSubagentDirectory(context: WalkContext): Promise<void> {
+/** A folder of workers' transcripts: the workers of one parent. */
+interface WorkerFolder {
+  readonly root: string;
+  /** Its real path: with a file's name, a transcript's key in the cache. */
+  readonly realRoot: string;
+  readonly parentKey: string | null;
+  readonly files: ReadonlySet<string>;
+  readonly folders: ReadonlySet<string>;
+}
+
+const unreadableFolder = (root: string): ParseWarning => ({
+  code: "subagent_read_error",
+  message: "Unable to read subagent directory",
+  sessionFile: root,
+});
+
+const workerIdOf = (name: string): string => name.slice(0, -".jsonl".length);
+const workerKeyOf = ({ parentKey }: WorkerFolder, name: string): string =>
+  parentKey === null ? workerIdOf(name) : `${parentKey}/${workerIdOf(name)}`;
+
+/** The folder's names; undefined when it is not there, cannot be read or holds no worker. */
+async function workerFolder(
+  root: string,
+  parentKey: string | null,
+  warnings: ParseWarning[],
+): Promise<WorkerFolder | undefined> {
   let entries: Dirent[];
   try {
-    entries = await fs.readdir(context.root, { withFileTypes: true });
+    entries = await fs.readdir(root, { withFileTypes: true });
   } catch (error) {
     const code =
       typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-    if (code === "ENOENT" || code === "ENOTDIR") return;
-    context.warnings.push({
-      code: "subagent_read_error",
-      message: "Unable to read subagent directory",
-      sessionFile: context.root,
-    });
-    return;
+    if (code !== "ENOENT" && code !== "ENOTDIR") warnings.push(unreadableFolder(root));
+    return undefined;
   }
-
   const files = entries
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name)
     .sort();
-  if (!files.some(isCollectedTranscriptName)) return;
-  const childDirectories = new Set(
-    entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
-  );
-  // A transcript's cache key is its real path: this folder's real path joined with the file's name.
-  const realRoot = await realpathOf(context.root);
+  if (!files.some(isCollectedTranscriptName)) return undefined;
+  const realRoot = await realpathOf(root);
   if (realRoot === undefined) {
-    context.warnings.push({
+    warnings.push(unreadableFolder(root));
+    return undefined;
+  }
+  const folders = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  return { root, realRoot, parentKey, files: new Set(files), folders: new Set(folders) };
+}
+
+/** One worker as its transcript, its abort marker and its parent's records tell it; undefined for a file with no header. */
+async function workerIn(
+  folder: WorkerFolder,
+  name: string,
+  outcomes: ReadonlyMap<string, RecordedWorkerStatus>,
+  cache: SubagentScanCache,
+  warnings: ParseWarning[],
+): Promise<SubagentTranscript | undefined> {
+  const agentId = workerIdOf(name);
+  const sessionFile = path.join(folder.root, name);
+  let facts: TranscriptFacts;
+  try {
+    facts = await factsOf(cache, path.join(folder.realRoot, name), sessionFile);
+  } catch {
+    warnings.push({
       code: "subagent_read_error",
-      message: "Unable to read subagent directory",
-      sessionFile: context.root,
-    });
-    return;
-  }
-  const outcomes = await outcomesOf(`${context.root}.jsonl`, context.cache);
-
-  for (const name of files) {
-    if (!isCollectedTranscriptName(name)) continue;
-    const agentId = name.slice(0, -".jsonl".length);
-    const key = context.parentKey ? `${context.parentKey}/${agentId}` : agentId;
-    const sessionFile = path.join(context.root, name);
-    let facts: TranscriptFacts;
-    try {
-      facts = await factsOf(context.cache, path.join(realRoot, name), sessionFile);
-    } catch {
-      context.warnings.push({
-        code: "subagent_read_error",
-        message: "Unable to read subagent transcript",
-        sessionFile,
-      });
-      continue;
-    }
-    const transcriptWarnings: ParseWarning[] = facts.warnings.map((item) => ({
-      ...item,
+      message: "Unable to read subagent transcript",
       sessionFile,
-    }));
-    if (facts.header !== undefined) {
-      const aborted = files.includes(tombstoneName(name));
-      const recordedStatus = outcomes.get(agentId);
-      const status = finalStatusOf(facts, aborted);
-      const endedAt =
-        status === "unknown" && recordedStatus === undefined
-          ? null
-          : await lastWrittenAt(endingFiles(sessionFile));
-      const reason =
-        status === "failed" ? workerFailureReason(facts.assistantError ?? undefined) : undefined;
-      context.output.push({
-        key,
-        agentId,
-        parent: context.parentKey,
-        sessionFile,
-        path: sessionFile,
-        id: facts.header.id,
-        header: facts.header,
-        entryCount: facts.entryCount,
-        leafId: facts.leafId,
-        aborted,
-        status,
-        endedAt,
-        agent: facts.agent,
-        ...(reason === undefined ? {} : { reason }),
-        ...(recordedStatus === undefined ? {} : { recordedStatus }),
-        parseWarnings: transcriptWarnings,
-      });
-    }
-    context.warnings.push(...transcriptWarnings);
-
-    if (childDirectories.has(agentId)) {
-      await walkSubagentDirectory({
-        root: path.join(context.root, agentId),
-        parentKey: key,
-        output: context.output,
-        warnings: context.warnings,
-        cache: context.cache,
-      });
-    }
+    });
+    return undefined;
   }
+  const parseWarnings: ParseWarning[] = facts.warnings.map((item) => ({ ...item, sessionFile }));
+  warnings.push(...parseWarnings);
+  if (facts.header === undefined) return undefined;
+  const aborted = folder.files.has(tombstoneName(name));
+  const recordedStatus = outcomes.get(agentId);
+  const status = finalStatusOf(facts, aborted);
+  const endedAt =
+    status === "unknown" && recordedStatus === undefined
+      ? null
+      : await lastWrittenAt(endingFiles(sessionFile));
+  const reason =
+    status === "failed" ? workerFailureReason(facts.assistantError ?? undefined) : undefined;
+  return {
+    key: workerKeyOf(folder, name),
+    agentId,
+    parent: folder.parentKey,
+    sessionFile,
+    path: sessionFile,
+    id: facts.header.id,
+    header: facts.header,
+    entryCount: facts.entryCount,
+    leafId: facts.leafId,
+    aborted,
+    status,
+    endedAt,
+    agent: facts.agent,
+    ...(reason === undefined ? {} : { reason }),
+    ...(recordedStatus === undefined ? {} : { recordedStatus }),
+    parseWarnings,
+  };
+}
+
+async function walkSubagentDirectory(context: WalkContext): Promise<void> {
+  const { root, parentKey, output, warnings, cache } = context;
+  const folder = await workerFolder(root, parentKey, warnings);
+  if (folder === undefined) return;
+  const outcomes = await outcomesOf(`${root}.jsonl`, cache);
+  for (const name of folder.files) {
+    if (!isCollectedTranscriptName(name)) continue;
+    const worker = await workerIn(folder, name, outcomes, cache, warnings);
+    if (worker !== undefined) output.push(worker);
+    if (folder.folders.has(workerIdOf(name)))
+      await walkSubagentDirectory({
+        ...context,
+        root: path.join(root, workerIdOf(name)),
+        parentKey: workerKeyOf(folder, name),
+      });
+  }
+}
+
+/** A transcript that is there, and when it was written last. */
+interface WrittenWorker {
+  readonly folder: WorkerFolder;
+  readonly name: string;
+  readonly at: number;
+}
+
+/** Every worker below `root`, by its files' names and times alone. */
+async function workersBelow(root: string, parentKey: string | null): Promise<WrittenWorker[]> {
+  const folder = await workerFolder(root, parentKey, []);
+  if (folder === undefined) return [];
+  const found = await Promise.all(
+    [...folder.files].filter(isCollectedTranscriptName).map(async (name) => {
+      const id = workerIdOf(name);
+      const [info, below] = await Promise.all([
+        fs.stat(path.join(root, name)).catch(() => undefined),
+        folder.folders.has(id)
+          ? workersBelow(path.join(root, id), workerKeyOf(folder, name))
+          : undefined,
+      ]);
+      return [
+        ...(info === undefined ? [] : [{ folder, name, at: info.mtimeMs }]),
+        ...(below ?? []),
+      ];
+    }),
+  );
+  return found.flat();
+}
+
+/**
+ * The `newest` workers of a chat, by when their transcripts were last written, the latest first, and how many it has:
+ * only those are read, however many hundred there are.
+ */
+export async function newestSubagentTranscripts(
+  sessionFile: string,
+  newest: number,
+  leaseOf?: WorkerLeaseProbe,
+  cache: SubagentScanCache = sharedSubagentScanCache,
+): Promise<{ readonly subagents: readonly SubagentTranscript[]; readonly total: number }> {
+  if (!sessionFile.endsWith(".jsonl")) return { subagents: [], total: 0 };
+  await cache.ready();
+  const all = await workersBelow(sessionFile.slice(0, -".jsonl".length), null);
+  const latest = all.sort((a, b) => b.at - a.at).slice(0, newest);
+  const outcomes = new Map(
+    await Promise.all(
+      [...new Set(latest.map(({ folder }) => folder))].map(
+        async (folder) => [folder, await outcomesOf(`${folder.root}.jsonl`, cache)] as const,
+      ),
+    ),
+  );
+  const read = await Promise.all(
+    latest.map(async ({ folder, name }) => {
+      const worker = await workerIn(folder, name, outcomes.get(folder) ?? new Map(), cache, []);
+      return worker === undefined || leaseOf === undefined ? worker : settled(worker, leaseOf);
+    }),
+  );
+  return { subagents: read.filter((worker) => worker !== undefined), total: all.length };
 }
 
 /**

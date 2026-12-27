@@ -33,7 +33,11 @@ import {
   type SubagentPage,
   subagentTranscriptPath,
 } from "./subagent-read";
-import { collectSubagentTranscripts, type WorkerLeaseProbe } from "./subagents";
+import {
+  collectSubagentTranscripts,
+  newestSubagentTranscripts,
+  type WorkerLeaseProbe,
+} from "./subagents";
 import { readSessionHeader, type SessionSummary, summarizeSessionFile } from "./summary";
 import {
   type FileIdentity,
@@ -51,6 +55,7 @@ import type {
   FencedChat,
   ListFoldersArgs,
   ListSessionsArgs,
+  ListSubagentsArgs,
   ParseWarning,
   ReadSessionArgs,
   SessionFile,
@@ -1093,13 +1098,22 @@ export class SessionFileStore {
   }
 
   /** Read only nested subagent transcripts beside one parent session. */
-  async listSubagents(args: ReadSessionArgs | string): Promise<SubagentListResult> {
+  async listSubagents(args: ListSubagentsArgs | string): Promise<SubagentListResult> {
     const sessionFile = normalizeSessionFile(typeof args === "string" ? args : args.sessionFile);
     try {
       await fs.stat(sessionFile);
     } catch (error) {
       if (isMissing(error)) throw appFailure("not_found", "Session file was not found", false);
       throw appFailure("permission", "Unable to read omp session file", true, error);
+    }
+    if (typeof args !== "string" && args.newest !== undefined) {
+      const { subagents, total } = await newestSubagentTranscripts(
+        sessionFile,
+        args.newest,
+        this.#workerLease(),
+        this.#subagentScans,
+      );
+      return { sessionFile, transcripts: subagents, total };
     }
     const collection = await collectSubagentTranscripts(
       sessionFile,

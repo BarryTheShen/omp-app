@@ -45,6 +45,25 @@ function mapSubagent(transcript: InternalSubagentTranscript): ContractSubagentTr
 }
 
 /**
+ * One of the newest: with when it started, its description, and when it ended as its chat's host said it. A transcript
+ * does not keep the description, and is written once more minutes after the end, as omp puts the subagent away.
+ */
+function mapNewest(
+  transcript: InternalSubagentTranscript,
+  end: { readonly at: number; readonly name?: string | undefined } | undefined,
+): ContractSubagentTranscript {
+  const startedAt = Date.parse(transcript.header?.timestamp ?? "");
+  return {
+    ...mapSubagent(transcript),
+    ...(end === undefined || transcript.endedAt === null
+      ? {}
+      : { endedAt: new Date(end.at).toISOString() }),
+    ...(Number.isFinite(startedAt) ? { startedAt: new Date(startedAt).toISOString() } : {}),
+    ...(end?.name === undefined ? {} : { description: end.name }),
+  };
+}
+
+/**
  * omp writes a fork's `parentSession` as a session id (for example `01a11405-b2e2-...`), and older
  * versions wrote the parent's file path. The contract holds a path: anything else is no parent
  * rather than a reason to refuse the whole list.
@@ -316,9 +335,14 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
       listSubagents: async (args, handlerContext) => {
         assertNotAborted(handlerContext);
         const result = await context.sessionFileStore.listSubagents(args);
+        const sessionFile = result.sessionFile as ContractSessionFile["sessionFile"];
+        if (result.total === undefined)
+          return { sessionFile, transcripts: result.transcripts.map(mapSubagent) };
+        const ends = context.helperEnds?.(args.sessionFile);
         return {
-          sessionFile: result.sessionFile as ContractSessionFile["sessionFile"],
-          transcripts: result.transcripts.map(mapSubagent),
+          sessionFile,
+          transcripts: result.transcripts.map((each) => mapNewest(each, ends?.get(each.agentId))),
+          total: result.total,
         };
       },
       readSubagent: async (args, handlerContext) => {

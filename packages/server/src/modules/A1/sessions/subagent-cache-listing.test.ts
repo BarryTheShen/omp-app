@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { removeTree } from "../fs/remove-tree";
 import { SUBAGENT_CACHE_FILE, SubagentScanCache } from "./subagent-cache";
 import {
   collectSubagentTranscripts,
+  newestSubagentTranscripts,
   type SubagentCollection,
   type WorkerLeaseProbe,
 } from "./subagents";
@@ -282,6 +283,40 @@ describe("subagent listing through the cache", () => {
       agent: "scout",
       entryCount: 21,
     });
+  });
+
+  test("the newest workers come alone, a nested one among them, as the whole listing has them, and no other is read", async () => {
+    const tree = await makeTree();
+    const order = ["Nested/Child", "Failed", "Unknown", "Done", "Nested"];
+    for (const [at, key] of order.entries()) {
+      const time = new Date(Date.now() + 60_000 - at * 1_000);
+      await utimes(path.join(tree.workers, `${key}.jsonl`), time, time);
+    }
+    const whole = await uncachedOf(tree.chat, async () => "free");
+    const read = new Set<string>();
+    const cache = new SubagentScanCache({
+      onError: (error) => {
+        throw error;
+      },
+      schedule: () => () => undefined,
+      onRead: (file) => read.add(file),
+    });
+    const { subagents, total } = await newestSubagentTranscripts(
+      tree.chat,
+      3,
+      async () => "free",
+      cache,
+    );
+    expect(subagents).toEqual(order.slice(0, 3).map((key) => workerOf(whole, key)));
+    // Every transcript there is, the one with no header too.
+    expect(total).toBe(9);
+    expect([...read].sort()).toEqual(
+      [
+        tree.chat,
+        path.join(tree.workers, "Nested.jsonl"),
+        ...order.slice(0, 3).map((key) => path.join(tree.workers, `${key}.jsonl`)),
+      ].sort(),
+    );
   });
 
   test("a worker that runs is read on from where the last listing stopped", async () => {
