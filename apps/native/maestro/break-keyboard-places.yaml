@@ -71,7 +71,8 @@ appId: app.ompapp.native
     timeout: 5000
 - waitForAnimationToEnd
 - takeScreenshot: close-thread-pulled
-- tapOn: "Your answer"
+# (iOS reads a field's name and what stands in it while it is empty.)
+- tapOn: "Your answer.*"
 - extendedWaitUntil:
     visible: "Hide keyboard"
     timeout: 10000
