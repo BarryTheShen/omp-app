@@ -1,4 +1,4 @@
-// Made by apps/qt/tools/reader-qt.ts from apps/ui/src/panels/files (csv.ts, notebook.ts, archive.ts): do not edit.
+// Made by apps/qt/tools/reader-qt.ts from apps/ui/src/panels/files (csv.ts, json.ts, notebook.ts, archive.ts): do not edit.
 (() => {
   var MARKS = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
   function keyOf(text) {
@@ -197,6 +197,73 @@
       return sign * words.compare(a.word, b.word);
     }).map(({ row }) => row);
   }
+  var TOKEN = /"[^"\\]*(?:\\[\s\S][^"\\]*)*"|[{}[\],:]|[^\s{}[\],:"]+/g;
+  function jsonLines(text) {
+    try {
+      JSON.parse(text);
+    } catch {
+      return null;
+    }
+    const lines = [];
+    const open = [];
+    let name = null;
+    const add = (value) => {
+      lines.push({ depth: open.length, name, value, comma: false, ends: null, holds: 0 });
+      name = null;
+    };
+    for (const [token] of text.matchAll(TOKEN)) {
+      const last = lines.at(-1);
+      if (token === "{" || token === "[") {
+        add(token);
+        open.push(lines.length - 1);
+      } else if (token === "}" || token === "]") {
+        const begun = open.pop() ?? 0;
+        const first = lines[begun];
+        if (first === undefined)
+          return null;
+        if (begun === lines.length - 1)
+          first.value += token;
+        else {
+          first.ends = lines.length;
+          first.holds += 1;
+          add(token);
+        }
+      } else if (token === ",") {
+        if (last !== undefined)
+          last.comma = true;
+        const around = lines[open.at(-1) ?? -1];
+        if (around !== undefined)
+          around.holds += 1;
+      } else if (token === ":")
+        name = lines.pop()?.value ?? null;
+      else
+        add(token);
+    }
+    return lines;
+  }
+  function jsonlLines(text) {
+    const all = [];
+    for (const line of text.split(`
+`)) {
+      if (line.trim() === "")
+        continue;
+      const from = all.length;
+      const own = jsonLines(line);
+      if (own === null)
+        all.push({ depth: 0, name: null, value: line, comma: false, ends: null, holds: 0 });
+      else
+        for (const each of own)
+          all.push(each.ends === null ? each : { ...each, ends: each.ends + from });
+    }
+    return all;
+  }
+  var OPEN_LINES = 300;
+  function foldedAtFirst(lines) {
+    if (lines.length <= OPEN_LINES)
+      return new Set;
+    const outermost = lines[0]?.ends === lines.length - 1 ? 0 : -1;
+    return new Set(lines.flatMap(({ ends }, at) => ends !== null && at !== outermost ? [at] : []));
+  }
   function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
@@ -340,6 +407,7 @@ ${fence}`;
   var OUTPUT_LETTERS = 1e5;
   var PIECE = 50;
   var LONG_TABLE = 2 * 1024 * 1024;
+  var JSON_LETTERS = 5000000;
   var PAGE_BYTES = 1900000;
   var table = null;
   var pieces = (rows) => {
@@ -407,6 +475,18 @@ ${fence}`;
         return [];
       const at = new Map(table.rows.map((row, index) => [row, index]));
       return sortRows(table, column, down).map((row) => at.get(row));
+    },
+    json(text, { each }) {
+      const lines = text.length > JSON_LETTERS ? null : each ? jsonlLines(text) : jsonLines(text);
+      if (lines === null)
+        return { unread: true };
+      const folded = foldedAtFirst(lines);
+      return {
+        count: lines.length,
+        piece: PIECE,
+        pieces: pieces(lines.map(({ depth, name, value, comma }) => [depth, name, value, comma])),
+        holders: lines.flatMap(({ ends, holds }, at) => ends === null ? [] : [[at, ends, holds, folded.has(at)]])
+      };
     },
     notebook(text) {
       const notebook = readNotebook(text);

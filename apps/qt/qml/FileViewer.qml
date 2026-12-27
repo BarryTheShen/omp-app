@@ -13,8 +13,9 @@ import "mdblocks.mjs" as Md
 
 // The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
 // rendered or as source, text in the theme's code colours, a picture fitted or at 100%, a PDF's pages, a Word, PowerPoint or
-// Excel file as the pages its server makes of it, sound and video with their controls, a CSV or TSV file as a table, a
-// notebook's cells, what is inside an archive, or for any other file the words that it cannot be shown here. Text is edited
+// Excel file as the pages its server makes of it, sound and video with their controls, a CSV or TSV file as a table, JSON
+// that folds, an HTML file's page, a notebook's cells, what is inside an archive, or for any other file the words that it
+// cannot be shown here. Text is edited
 // and saved against the hash it was opened with: a conflict stops and asks (Discard mine, Save as copy, Overwrite,
 // Compare); a change on disk reloads an unedited file in place and puts a banner over an edited one; unsaved edits are kept
 // on this computer and come back. Open with the system's app saves it here and opens it there; Close puts the viewer away.
@@ -30,20 +31,25 @@ Rectangle {
     readonly property var file: session === null ? null : Files.viewedFile(session.viewedFile)
     readonly property bool ready: file !== null && file.state === "shown"
     readonly property string kind: ready ? file.viewer : ""
-    readonly property bool textual: kind === "text" || kind === "html" || otherView !== ""
+    readonly property bool textual: kind === "text" || otherView !== ""
     /** The view a text has beside its source, by the name of its button; "" for none. */
-    readonly property string otherView: kind === "markdown" ? "Rendered" : kind === "table" ? "Table" : kind === "notebook" ? "Notebook" : ""
-    /** What is in a table, a notebook or an archive, as the session read it; null until then. */
+    readonly property string otherView: kind === "markdown" || kind === "html" ? "Rendered" : kind === "table" ? "Table"
+        : kind === "json" ? "Folds" : kind === "notebook" ? "Notebook" : ""
+    /** Its other view is of what the session read in it (`parts`). */
+    readonly property bool parted: kind === "table" || kind === "json" || kind === "notebook"
+    /** What is in a table, a JSON file, a notebook or an archive, as the session read it; null until then. */
     readonly property var parts: session === null || session.viewedParts === "" ? null : JSON.parse(session.viewedParts)
     /** A message's file: only to look at. */
     readonly property bool readOnly: file !== null && file.readOnly === true
     readonly property bool editable: ready && file.editable === true
-    readonly property bool showsSource: kind === "text" || kind === "html" || (otherView !== "" && !rendered)
+    readonly property bool showsSource: kind === "text" || (otherView !== "" && !rendered)
     readonly property string place: file === null ? "" : file.folder + "\u0000" + file.path
     /** The server is making the pages of an Office file. */
     readonly property bool making: file !== null && file.making === true
     /** Why this file is not shown here, for one that would be; "" for none. */
     readonly property string unshown: {
+        if (kind === "image")
+            return shown.item?.status === Image.Error ? "This picture can't be drawn here: open it with the system's app." : ""
         const failed = drawn.none || (drawn.view !== null && drawn.view.failed)
         if (kind === "pdf") return failed ? "This PDF can't be drawn here: open it with the system's app." : ""
         if (kind === "audio" || kind === "video")
@@ -155,11 +161,13 @@ Rectangle {
         }
         return Seg.codeHtml(parts, text, colours)
     }
-    /** The text its other view is of (a table, a notebook), which the session reads anew once it was edited. */
+    /** The text its other view is of (`parted`), which the session reads anew once it was edited. */
     property string viewed: ""
     onRenderedChanged: takeOtherView()
+    /** Which of its two views a file showed last is how it opens the next time. */
+    function keepsSource(kind) { return kind === "table" || kind === "json" }
     function takeOtherView() {
-        if (!ready || (kind !== "table" && kind !== "notebook")) return
+        if (!ready || !parted) return
         if (!rendered) {
             // One that is only looked at came without its words.
             if (file.text !== undefined || mine !== "") return
@@ -246,7 +254,7 @@ Rectangle {
         read = false
         if (at !== loadedPlace) {
             editing = false
-            rendered = shown.viewer !== "table" || !session.keptAsSource(shown.folder, shown.path)
+            rendered = !keepsSource(shown.viewer) || !session.keptAsSource(shown.folder, shown.path)
             status = (shown.foreign ?? null) !== null ? "This file is in " + shown.foreign + ", not UTF-8: it is shown, but not edited here."
                 : putAway === "" ? "" : "Your unsaved edits to " + putAway + " are kept: they come back when you open it."
             putAway = ""
@@ -258,10 +266,10 @@ Rectangle {
             updatedOnLoad = false
             status = "Updated"
         }
-        if (["text", "markdown", "html", "table", "notebook"].indexOf(shown.viewer) === -1 || typeof shown.text !== "string") {
+        if (["text", "markdown", "html", "table", "json", "notebook"].indexOf(shown.viewer) === -1 || typeof shown.text !== "string") {
             baseHash = shown.hash ?? ""
             banner = ""
-            // The words of a table or notebook that is only looked at come when its source is asked for.
+            // The words of a table, JSON or notebook that is only looked at come when its source is asked for.
             baseText = ""
             setMine("")
             Qt.callLater(takeOtherView)
@@ -491,7 +499,7 @@ Rectangle {
                     visible: viewer.otherView !== ""
                     text: viewer.rendered ? "Source" : viewer.otherView
                     onClicked: {
-                        if (viewer.kind === "table") viewer.session.keepAsSource(viewer.file.folder, viewer.file.path, viewer.rendered)
+                        if (viewer.keepsSource(viewer.kind)) viewer.session.keepAsSource(viewer.file.folder, viewer.file.path, viewer.rendered)
                         viewer.rendered = !viewer.rendered
                     }
                 }
@@ -870,7 +878,8 @@ Rectangle {
             SmoothScroll {}
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: (viewer.showsSource || viewer.kind === "markdown" || viewer.kind === "image") && !(viewer.showsSource && viewer.editing)
+            visible: (viewer.showsSource || viewer.kind === "image" || (viewer.kind === "markdown" && viewer.rendered))
+                && !(viewer.showsSource && viewer.editing) && viewer.unshown === ""
             clip: true
             /** The room about what it shows (the web's `.tr-root` about a rendered page): by what is there, not by the file.
              *  As a file closed, a long page became wider and all its words were laid out once more before they went. */
@@ -1000,7 +1009,7 @@ Rectangle {
             }
             onLoaded: if (viewer.activeFocus) item.forceActiveFocus()
         }
-        // A table, a notebook or what is inside an archive.
+        // A table, JSON, a notebook or what is inside an archive.
         Loader {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -1008,7 +1017,18 @@ Rectangle {
             active: which !== null && viewer.parts !== null && viewer.unshown === ""
             sourceComponent: which
             readonly property Component which: viewer.kind === "archive" ? archiveFile : viewer.showsSource ? null
-                : viewer.kind === "table" ? tableFile : viewer.kind === "notebook" ? notebookFile : null
+                : viewer.kind === "table" ? tableFile : viewer.kind === "json" ? jsonFile : viewer.kind === "notebook" ? notebookFile : null
+        }
+        // An HTML file's page, loaded by its file's name: the web engine starts only when one shows.
+        Loader {
+            readonly property bool wanted: viewer.kind === "html" && !viewer.showsSource
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: wanted
+            onWantedChanged: {
+                if (wanted) setSource("HtmlPage.qml", { name: viewer.file.name, source: Qt.binding(() => viewer.mine) })
+                else source = ""
+            }
         }
         NotShown {
             Layout.fillWidth: true
@@ -1067,6 +1087,10 @@ Rectangle {
     Component {
         id: tableFile
         TablePage { session: viewer.session; name: viewer.file?.name ?? ""; parts: viewer.parts; whole: viewer.file?.cut !== true }
+    }
+    Component {
+        id: jsonFile
+        JsonPage { session: viewer.session; name: viewer.file?.name ?? ""; parts: viewer.parts; colours: viewer.colours }
     }
     Component {
         id: notebookFile
@@ -1141,6 +1165,7 @@ Rectangle {
     Component {
         id: pictureFile
         Image {
+            objectName: "picture"
             source: viewer.file.image ?? ""
             fillMode: Image.PreserveAspectFit
             horizontalAlignment: Image.AlignLeft

@@ -29,7 +29,7 @@ pub const CHUNK_BYTES: u64 = 512 * 1024;
 pub enum Viewer {
     Text,
     Markdown,
-    /// Its source, as text; a page of its own through a share (no web engine here to draw it).
+    /// Drawn by Qt's web view, its source beside it.
     Html,
     Image,
     /// Drawn by Qt PDF from a copy kept on this computer.
@@ -37,8 +37,9 @@ pub enum Viewer {
     /// Played by Qt Multimedia from a copy kept on this computer.
     Audio,
     Video,
-    /// Text whose rows and cells the web's own code reads (`previews.rs`), its source beside it.
+    /// Text whose rows, folds and cells the web's own code reads (`previews.rs`), its source beside it.
     Table,
+    Json,
     Notebook,
     /// Shown here as nothing: saved and opened with the system's app.
     Other,
@@ -64,6 +65,8 @@ const IMAGE_TYPES: &[&str] = &[
     "image/webp",
     "image/avif",
     "image/bmp",
+    "image/heic",
+    "image/heif",
     "image/x-icon",
     "image/svg+xml",
 ];
@@ -111,8 +114,11 @@ pub fn choose(media_type: &str, size: u64) -> Choice {
 
 /// Which viewer shows the file at `path` (`choosePanelViewer`), of those that are not made pages of or listed.
 pub fn choose_for(path: &str, media_type: &str, size: u64) -> Choice {
-    let choice = choose(media_type, size);
-    match ending_of(path).as_str() {
+    let ending = ending_of(path);
+    // An older server has no name for what a phone's camera writes.
+    let choice = choose(if matches!(ending.as_str(), "heic" | "heif") { "image/heic" } else { media_type }, size);
+    match ending.as_str() {
+        "json" | "jsonl" | "ndjson" if choice.viewer == Viewer::Text => Choice { viewer: Viewer::Json, ..choice },
         "csv" | "tsv" if choice.viewer == Viewer::Text => Choice { viewer: Viewer::Table, ..choice },
         // A part of a notebook cannot be read: one longer than can be edited is read whole too.
         "ipynb" if choice.viewer == Viewer::Text => Choice { viewer: Viewer::Notebook, partial: false, ..choice },
@@ -149,7 +155,7 @@ pub fn is_archive(path: &str) -> bool {
 /// a PDF, sound and video all of it; nothing for the system's app.
 pub fn read_length(choice: Choice, size: u64, all: bool) -> u64 {
     match choice.viewer {
-        Viewer::Text | Viewer::Markdown | Viewer::Table if choice.partial && !all => size.min(TEXT_READ_BYTES),
+        Viewer::Text | Viewer::Markdown | Viewer::Table | Viewer::Json if choice.partial && !all => size.min(TEXT_READ_BYTES),
         Viewer::Other => 0,
         _ => size,
     }
@@ -499,7 +505,7 @@ where
             json!({ "viewer": "table", "size": size, "hash": hash, "text": text, "cut": cut, "foreign": foreign,
                 "editable": choice.editable && !cut && foreign.is_none() })
         }
-        Viewer::Text | Viewer::Markdown | Viewer::Html | Viewer::Notebook => {
+        Viewer::Text | Viewer::Markdown | Viewer::Html | Viewer::Json | Viewer::Notebook => {
             let Some(text) = decode_text(&bytes, bytes.len() as u64 >= size) else { return Ok(other()) };
             let cut = (bytes.len() as u64) < size;
             // Only a file read whole is edited: a save writes the whole file.
@@ -511,6 +517,7 @@ where
             } else {
                 let viewer = match choice.viewer {
                     Viewer::Html => "html",
+                    Viewer::Json => "json",
                     Viewer::Notebook => "notebook",
                     _ => "text",
                 };

@@ -133,6 +133,8 @@ fn main() {
         QmlFile::from("qml/TablePage.qml"),
         QmlFile::from("qml/NotebookPage.qml"),
         QmlFile::from("qml/ArchivePage.qml"),
+        QmlFile::from("qml/JsonPage.qml"),
+        QmlFile::from("qml/HtmlPage.qml"),
         QmlFile::from("qml/AppSlider.qml"),
         QmlFile::from("qml/SheetRow.qml"),
         QmlFile::from("qml/NotShown.qml"),

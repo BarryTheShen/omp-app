@@ -1,4 +1,4 @@
-//! What a table (CSV, TSV), a notebook and an archive hold, for the viewer: read as the web app reads them, by the web's
+//! What a table (CSV, TSV), JSON, a notebook and an archive hold, for the viewer: read as the web app reads them, by the web's
 //! own code (`previews/reader.js`, made by `tools/reader-qt.ts`), in a QuickJS engine on a thread of its own. The window
 //! never waits for it, and gets only what it shows: the first 5,000 rows of a table, its fields cut to their cells.
 
@@ -21,6 +21,8 @@ const MEMORY: usize = 512 * 1024 * 1024;
 /// An archive may have hundreds of folders in one another, a notebook's outputs as many lists.
 const STACK: usize = 8 * 1024 * 1024;
 const NOT_READ: &str = "it could not be read";
+/// What it says of a text that is not what its file's name says.
+pub const UNREAD: &str = r#"{"unread":true}"#;
 
 struct Job {
     what: &'static str,
@@ -75,6 +77,13 @@ impl Reader {
     /// Where the rows of the table it read stand in the file, in the order of one column.
     pub async fn order(&self, column: i32, down: bool) -> Result<String, String> {
         self.read("order", "".into(), json!({ "column": column, "down": down })).await
+    }
+
+    /// The lines of a JSON text, and which of them begin an object or a list (`json.ts`); of a file with a value on each of
+    /// its lines the lines of all of them.
+    pub async fn json(&self, path: &str, text: Arc<str>) -> Result<String, String> {
+        let each = matches!(files::ending_of(path).as_str(), "jsonl" | "ndjson");
+        self.read("json", text, json!({ "each": each })).await
     }
 
     /// A notebook's cells; their pictures are kept under `cache` for the window to draw.
@@ -171,6 +180,21 @@ mod tests {
     }
 
     #[test]
+    fn json_is_read_as_lines_that_fold() {
+        let read = |path: &str, text: &str| -> Value { serde_json::from_str(&block(Reader::default().json(path, text.into())).unwrap()).unwrap() };
+        let json = read("a.json", r#"{ "big": 12345678901234567890, "of": [1, {}], "none": [] }"#);
+        assert_eq!(json["count"], 8);
+        assert_eq!(json["holders"], json!([[0, 7, 3, false], [2, 5, 2, false]]));
+        assert_eq!(json["pieces"][0], concat!(
+            r#"[[0,null,"{",false],[1,"\"big\"","12345678901234567890",true],[1,"\"of\"","[",false],[2,null,"1",true],"#,
+            r#"[2,null,"{}",false],[1,null,"]",true],[1,"\"none\"","[]",false],[0,null,"}",false]]"#));
+        assert_eq!(read("a.json", "{ \"a\": 1").to_string(), UNREAD);
+        // Each line by itself, and one that was cut as it stands.
+        let lines = read("a.jsonl", "{\"a\":1}\n\n[2]\n{\"b\":");
+        assert_eq!((&lines["count"], &lines["holders"]), (&json!(7), &json!([[0, 2, 1, false], [3, 5, 1, false]])));
+    }
+
+    #[test]
     fn a_notebooks_pictures_are_kept_as_files() {
         let folder = std::env::temp_dir().join(format!("omp-previews-{}", std::process::id()));
         let text = json!({ "metadata": { "kernelspec": { "language": "python" } }, "nbformat": 4, "cells": [
@@ -191,7 +215,7 @@ mod tests {
         assert_eq!(std::fs::read(kept(0)).unwrap(), b"hello");
         assert_eq!(std::fs::read_to_string(kept(1)).unwrap(), "<svg>\u{e9}</svg>");
         std::fs::remove_dir_all(folder).unwrap();
-        assert_eq!(block(Reader::default().notebook("{}".into(), None)).unwrap(), r#"{"unread":true}"#);
+        assert_eq!(block(Reader::default().notebook("{}".into(), None)).unwrap(), UNREAD);
     }
 
     #[test]
@@ -236,5 +260,23 @@ mod tests {
         let first: Arc<str> = text[..2 * 1024 * 1024].into();
         block(reader.table("a.csv", first, true)).unwrap();
         println!("its first 2 MB in {:?}", at.elapsed());
+    }
+
+    /// `cargo test --release -- --ignored --nocapture long_json`: what 2 and 5 MB of JSON take.
+    #[test]
+    #[ignore = "a measurement"]
+    fn a_long_json_in_time() {
+        for megabytes in [0.2, 2.0, 5.0] {
+            let mut text = String::from("[");
+            let mut row = 0;
+            while (text.len() as f64) < megabytes * 1e6 - 200.0 {
+                text += &format!(r#"{}{{"id":{row},"name":"chat {row}","tags":["a","b"],"at":{{"x":1.5,"y":null}},"words":"said \"so\" and more"}}"#, if row == 0 { "" } else { "," });
+                row += 1;
+            }
+            text.push(']');
+            let at = std::time::Instant::now();
+            let read = block(Reader::default().json("a.json", text.as_str().into())).unwrap();
+            println!("{} bytes read in {:?}, {} bytes for the window", text.len(), at.elapsed(), read.len());
+        }
     }
 }

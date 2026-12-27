@@ -37,15 +37,15 @@ pub mod qobject {
         /// The chat list's folded sections, by name (JSON list), kept on this computer.
         #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
         /// The file a link opened in the viewer (`omp_core::files`), as JSON: `{state: "reading"|"shown"|"failed",
-        /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"audio"|"video"|"table"|"notebook"|
-        /// "archive"|"other", size, text?, from?, image?, pdf?, media?, cut?, foreign?, making?, sheets?, why?, readOnly?,
-        /// error?}`; empty when none is open. A table's and a notebook's text is in it only when it can be edited
-        /// (`viewedText`).
+        /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"audio"|"video"|"table"|"json"|
+        /// "notebook"|"archive"|"other", size, text?, from?, image?, pdf?, media?, cut?, foreign?, making?, sheets?, why?,
+        /// readOnly?, error?}`; empty when none is open. A table's, a JSON file's and a notebook's text is in it only when it
+        /// can be edited (`viewedText`).
         #[qproperty(QString, viewed_file, cxx_name = "viewedFile")]
         /// The colours of the source it shows (`omp_core::files::colouring`), as JSON; empty for none, and until they are
         /// there: a long source's come after its words.
         #[qproperty(QString, viewed_colours, cxx_name = "viewedColours")]
-        /// What is in the table, notebook or archive it shows (`omp_core::previews`, `tools/reader.ts`), as JSON; empty for
+        /// What is in the table, JSON, notebook or archive it shows (`omp_core::previews`, `tools/reader.ts`), as JSON; empty for
         /// any other file.
         #[qproperty(QString, viewed_parts, cxx_name = "viewedParts")]
         /// What the line above the message box shows, and the toast (`omp_core::chat::Status`), as JSON:
@@ -1286,7 +1286,7 @@ pub mod qobject {
         #[cxx_name = "viewedText"]
         fn viewed_text(self: &Session) -> QString;
 
-        /// Reads the table or notebook on the screen as `text` has it, edited here; `viewedParts` is then of that.
+        /// Reads the table, JSON or notebook on the screen as `text` has it, edited here; `viewedParts` is then of that.
         #[qinvokable]
         #[cxx_name = "previewAgain"]
         fn preview_again(self: Pin<&mut Session>, text: &QString);
@@ -1791,7 +1791,7 @@ use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf, OlderAsked};
 use omp_core::outbox::{self, Outbox, Outgoing};
 use omp_core::pressed::{self, Pressed};
-use omp_core::previews::Reader;
+use omp_core::previews::{Reader, UNREAD};
 use omp_core::on_their_way::{Joined, OnTheirWay};
 use omp_core::owed::Look;
 use omp_core::times::SendLost;
@@ -2368,7 +2368,7 @@ fn makes_pages(connection: &Connection, path: &str) -> bool {
     files::office(path).is_some() && connection.has_capability(files::HAS_PAGES)
 }
 
-/// The table, notebook or archive on the screen, as it was read (`omp_core::previews`).
+/// The table, JSON, notebook or archive on the screen, as it was read (`omp_core::previews`).
 struct Preview {
     /// It holds the table, for its order.
     reader: Arc<Reader>,
@@ -2381,12 +2381,12 @@ struct Preview {
 impl Preview {
     /// `cut`: the text is only the file's first part.
     async fn of(reader: Arc<Reader>, path: &str, text: Arc<str>, cut: bool) -> Preview {
-        let read = if files::ending_of(path) == "ipynb" {
-            reader.notebook(Arc::clone(&text), files::cache_dir().as_deref()).await
-        } else {
-            reader.table(path, Arc::clone(&text), cut).await
+        let read = match files::ending_of(path).as_str() {
+            "ipynb" => reader.notebook(Arc::clone(&text), files::cache_dir().as_deref()).await,
+            "json" | "jsonl" | "ndjson" => reader.json(path, Arc::clone(&text)).await,
+            _ => reader.table(path, Arc::clone(&text), cut).await,
         };
-        Preview { reader, path: path.to_owned(), text, parts: read.unwrap_or_else(|_| r#"{"unread":true}"#.to_owned()) }
+        Preview { reader, path: path.to_owned(), text, parts: read.unwrap_or_else(|_| UNREAD.to_owned()) }
     }
 }
 
@@ -2409,14 +2409,21 @@ where
                 }
             }
             let mut preview = None;
-            if matches!(fields.get("viewer").and_then(Value::as_str), Some("table" | "notebook")) {
+            if matches!(fields.get("viewer").and_then(Value::as_str), Some("table" | "json" | "notebook")) {
                 let cut = fields.get("cut").and_then(Value::as_bool) == Some(true);
                 // The window needs the words themselves only to edit them.
                 let text: Arc<str> = match if editable { fields.get("text").cloned() } else { fields.remove("text") } {
                     Some(Value::String(text)) => text.into(),
                     _ => "".into(),
                 };
-                preview = Some(Preview::of(Arc::default(), path, text, cut).await);
+                let read = Preview::of(Arc::default(), path, text, cut).await;
+                // JSON that is none, or only the first part of it, is its text.
+                if fields["viewer"] == "json" && read.parts == UNREAD {
+                    fields.insert("viewer".into(), json!("text"));
+                    fields.insert("text".into(), json!(&*read.text));
+                } else {
+                    preview = Some(read);
+                }
             }
             (Value::Object(fields), preview)
         }
@@ -2432,7 +2439,7 @@ async fn show_viewed<F>(qt: &Qt, opened: &Arc<AtomicU64>, mine: u64, path: &str,
 where
     F: FnOnce(Pin<&mut qobject::Session>, Value, &str) + Send + 'static,
 {
-    let source = matches!(fields["viewer"].as_str(), Some("text" | "html")).then(|| fields["text"].as_str().unwrap_or_default().to_owned());
+    let source = matches!(fields["viewer"].as_str(), Some("text" | "html" | "json")).then(|| fields["text"].as_str().unwrap_or_default().to_owned());
     let mut colouring = source.map(|text| {
         let path = path.to_owned();
         tokio::task::spawn_blocking(move || files::colouring(&text, &path).map(|colours| colours.to_string()).unwrap_or_default())
