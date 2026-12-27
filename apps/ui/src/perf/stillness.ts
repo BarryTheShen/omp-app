@@ -115,7 +115,7 @@ function rowsSeen(element: HTMLElement, drawn: ReadonlyMap<unknown, Element>): S
 }
 
 /**
- * Tells of a text that went down under a reader who follows (`following`, `lastReader`: when they last scrolled), as a
+ * Tells of a text that went down under a reader who follows (`following`, `reader`: when they last scrolled), as a
  * `jump` of the device and in the server's log with the rows that changed. `drawn` are the list's rows by key. Returns the
  * look at the list, to be called once each drawing of it is on the screen.
  */
@@ -123,7 +123,7 @@ export function useStillness(
   scrollRef: RefObject<HTMLElement | null>,
   drawn: ReadonlyMap<unknown, Element>,
   following: RefObject<boolean>,
-  lastReader: RefObject<number>,
+  reader: RefObject<{ readonly at: number }>,
   client: Pick<AppClient, "noteEvent">,
 ): () => void {
   const last = useRef<{ readonly rows: readonly SeenRow[]; readonly view: number } | null>(null);
@@ -136,7 +136,7 @@ export function useStillness(
       element === null ||
       element.clientHeight === 0 ||
       !following.current ||
-      now - Math.max(lastReader.current, hand) < HAND_MS
+      now - Math.max(reader.current.at, hand) < HAND_MS
     ) {
       last.current = null;
       return;

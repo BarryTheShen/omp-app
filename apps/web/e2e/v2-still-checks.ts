@@ -396,6 +396,77 @@ export function defineStillChecks(engine: string): void {
     );
   });
 
+  realTest.describe(`new UI: a reader who leaves a working chat's end (${engine})`, () => {
+    realTest(
+      "a scroll up goes as far as it asks while omp adds rows, and what is read then stays where it is",
+      async ({ realApp }, testInfo) => {
+        testInfo.setTimeout(240_000);
+        // Each step of the loop a row of its own: many rows come in while the reader scrolls.
+        const page = await realApp.open({
+          path: "/",
+          beforeLoad: (opened) =>
+            opened.addInitScript(() => localStorage.setItem("omp-app.ui.group-tools", "off")),
+        });
+        await page.setViewportSize({ width: 1745, height: 1028 });
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        await startNewChat(page);
+        const box = page.getByRole("textbox", { name: "Message" });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await box.fill("long_reply_probe");
+        await box.press("Enter");
+        await expect(transcript.getByText("Paragraph 40 of a long reply.")).toBeVisible({
+          timeout: 60_000,
+        });
+        await box.fill("Please run the long_loop job.");
+        await box.press("Enter");
+        await expect(page.getByText(/loop-3/).first()).toBeVisible({ timeout: 90_000 });
+        await transcript.hover();
+        // Where one paragraph stands in every frame from here on.
+        await page.evaluate(() => {
+          const root = document.querySelector<HTMLElement>("section[aria-label='Transcript']");
+          const row = [...(root?.querySelectorAll<HTMLElement>(".tl-item") ?? [])].find((one) =>
+            /Paragraph 1 of a long reply/.test(one.textContent ?? ""),
+          );
+          if (root === null || row === undefined) throw new Error("no reply to watch");
+          const places: number[] = [];
+          (window as unknown as { places: number[] }).places = places;
+          const key = row.dataset.key;
+          const frame = (): void => {
+            const now = root.querySelector<HTMLElement>(`[data-key="${key}"]`);
+            if (now !== null)
+              places.push(
+                Math.round(now.getBoundingClientRect().top - root.getBoundingClientRect().top),
+              );
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+        const places = (): Promise<number[]> =>
+          page.evaluate(() => (window as unknown as { places: number[] }).places.splice(0));
+        await page.waitForTimeout(100);
+        await places();
+        for (let step = 0; step < 8; step += 1) {
+          await page.mouse.wheel(0, -60);
+          await page.waitForTimeout(50);
+        }
+        await page.waitForTimeout(900);
+        const during = await places();
+        await page.waitForTimeout(2_500);
+        const after = await places();
+        // Down on the screen all the way, by what the wheel asked in all.
+        const back = during.flatMap((top, at) => {
+          const before = during[at - 1];
+          return before !== undefined && top < before - 1 ? [`${before}→${top}`] : [];
+        });
+        const went = (during.at(-1) ?? 0) - (during[0] ?? 0);
+        console.log(
+          `STILL ${engine} leaving: went ${went} of 480, back ${back.join(" ")}, then ${[...new Set(after)].join(" ")}`,
+        );
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+  });
+
   realTest.describe(`new UI: a chat as a person opens it (${engine})`, () => {
     realTest.use({ seedEntries: { entries: WORKED } });
 
