@@ -126,6 +126,9 @@ test(
     expect(await ask(threadId, "get_subagents", {})).toEqual({ subagents: [] });
     expect(await ask(threadId, "get_plan_mode", {})).toEqual({ enabled: false, available: false });
     expect(await ask(threadId, "goal", { op: "get" })).toEqual({ goal: null, state: null });
+    // No question of its agent's comes as a card, whatever the app can draw.
+    for (const method of ["set_ask_dialog", "set_form_dialog"] as const)
+      expect(await ask(threadId, method, { enabled: true })).toEqual({ enabled: false });
     // A side panel offers its tools to each chat it shows: this one takes none of them.
     const panel = { registrationOwner: "panel" };
     const tools = [{ name: "page", description: "The page", parameters: {} }];

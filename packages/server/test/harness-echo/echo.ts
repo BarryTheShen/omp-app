@@ -2,7 +2,8 @@
  * A harness that answers with the words it was sent, one by one: it stands in for every harness but omp in the tests of
  * the server and of the apps. Its chats run on `src/chat-program/`, as a real one's do.
  *
- * - `read <file>` reads the file with a tool first, and answers with what is in it.
+ * - `read <file>` reads the file with a tool first, and answers with what is in it. So does a message files came with.
+ * - It says how many pictures came.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
 import { resolve } from "node:path";
@@ -61,6 +62,13 @@ export function echoChat({ frame, file }: OpenChat): HarnessedChat {
   };
 }
 
+/** The files a message came with, as their list names them (`src/chat-program/sent-files.ts`), or the one to read. */
+function filesOf(text: string): string[] {
+  const sent = [...text.matchAll(/^- `(.+)` \(.+\)$/gm)];
+  const named = sent.length > 0 ? sent : [...text.matchAll(/^read (.+)$/g)];
+  return named.map(([, path = ""]) => path);
+}
+
 class Answer {
   readonly #run: Run;
   readonly #model: ChatModel;
@@ -78,9 +86,14 @@ class Answer {
   async give(): Promise<void> {
     await this.#step();
     for (let asked = this.#asked.shift(); asked !== undefined; asked = this.#asked.shift()) {
-      const [, word, rest = ""] = /^(read|fail) (.+)$/s.exec(asked.text) ?? [];
-      if (word === "fail" && !this.#run.again) return this.#fail(rest);
-      await this.#say(word === "read" ? await this.#read(rest) : asked.text);
+      const { text, images = [] } = asked;
+      const [, reason] = /^fail (.+)$/s.exec(text) ?? [];
+      if (reason !== undefined && !this.#run.again) return this.#fail(reason);
+      const said: string[] = [];
+      for (const file of filesOf(text)) said.push(await this.#read(file));
+      if (said.length === 0) said.push(text);
+      if (images.length > 0) said.push(`(pictures: ${images.length})`);
+      await this.#say(said.join("\n\n"));
       await this.#step();
     }
   }
