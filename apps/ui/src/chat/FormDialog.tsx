@@ -270,6 +270,7 @@ export function FormDialog({
           {(dialog.cards ?? []).length > 0 && (
             <section aria-label="Cards" className="flex flex-col gap-2">
               {(dialog.cards ?? []).map((card, cardIndex) => (
+                // biome-ignore lint/a11y/useSemanticElements: a fieldset's own border and legend stand in the way
                 <div
                   // biome-ignore lint/suspicious/noArrayIndexKey: a form's cards never move
                   key={cardIndex}
