@@ -672,7 +672,11 @@ export async function createCompositionServer(
     words: {
       holds: (thread, entry) => usersWords.holds(thread, entry),
       // What the user sent to all counts as said in each chat that has it.
-      inChat: async (chat) => [...(await usersWords.inChat(chat)), ...broadcastBook.saidIn(chat)],
+      inChat: async (chat) => {
+        const typed = await usersWords.inChat(chat);
+        const toAll = broadcastBook.saidIn(chat);
+        return { newest: (fits) => typed.newest(fits) ?? toAll.newest(fits) };
+      },
     },
     titleOf: (threadId) => chatTitle(threadId),
   });

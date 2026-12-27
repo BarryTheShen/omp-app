@@ -15,7 +15,7 @@ import {
   WorkThreadQuote,
 } from "@omp-app/contracts";
 import { z } from "zod";
-import type { Said } from "../authority/said";
+import type { SaidIn } from "../authority/said";
 import type { Seal } from "../authority/seal";
 import type { Logger } from "../logging";
 import { readKeptList, writeKept } from "../modules/A1/fs";
@@ -141,13 +141,14 @@ export class BroadcastBook {
   }
 
   /** The user's own that this chat has, as words they said in it: it may quote them. */
-  saidIn(chat: ThreadId): Said[] {
-    return this.#all
+  saidIn(chat: ThreadId): SaidIn {
+    const theirs = this.#all
       .filter(
         ({ by, chats, jobs }) =>
           by.kind === "person" && (chats.includes(chat) || jobs.includes(chat)),
       )
       .map(({ at, text }) => ({ at, words: text }));
+    return { newest: (fits) => theirs.findLast(fits) };
   }
 
   /** Keeps a new one; one sent again under its `call` is the first. */
