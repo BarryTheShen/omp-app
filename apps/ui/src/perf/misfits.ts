@@ -326,6 +326,37 @@ export function* misfits(root: Element = document.body): Generator<undefined, Mi
   if (wide > 1) found.push({ kind: "off", element: page, place: "the page", px: Math.round(wide) });
 
   const around = new Map<Element, Around>();
+  /** What `element` stands in, and what it hands on to what is in it. */
+  const enter = (element: Element, style: CSSStyleDeclaration, rect: DOMRect) => {
+    const fixed = style.position === "fixed";
+    const holder =
+      style.position === "absolute" ? (element as HTMLElement).offsetParent : element.parentElement;
+    const given = fixed ? view : ((holder === null ? undefined : around.get(holder)) ?? view);
+    const { frame } = given;
+    const rollsX = style.overflowX === "auto" || style.overflowX === "scroll";
+    const rollsY = style.overflowY === "auto" || style.overflowY === "scroll";
+    around.set(element, {
+      frame:
+        style.overflowX === "visible" && style.overflowY === "visible"
+          ? frame
+          : {
+              left: inner(frame.left, rect.left, rollsX, false),
+              right: inner(frame.right, rect.right, rollsX, true),
+              top: inner(frame.top, rect.top, rollsY, false),
+              bottom: inner(frame.bottom, rect.bottom, rollsY, true),
+            },
+      floats: fixed || style.position === "sticky" ? element : given.floats,
+      scrolls: rollsX || rollsY ? element : given.scrolls,
+    });
+    return given;
+  };
+  // Of a part looked at alone, what it stands in clips and scrolls it all the same.
+  const holders: Element[] = [];
+  if (root !== document.body)
+    for (let up = root.parentElement; up !== null && up !== page; up = up.parentElement)
+      holders.unshift(up);
+  for (const each of holders) enter(each, getComputedStyle(each), each.getBoundingClientRect());
+
   const looked = new Set<Element>();
   const controls: Control[] = [];
   const stack: Element[] = [root];
@@ -341,12 +372,8 @@ export function* misfits(root: Element = document.body): Generator<undefined, Mi
     // Kept for screen readers alone.
     if (!sized && clips) continue;
 
-    const fixed = style.position === "fixed";
-    const holder =
-      style.position === "absolute" ? (element as HTMLElement).offsetParent : element.parentElement;
-    const given = fixed ? view : ((holder === null ? undefined : around.get(holder)) ?? view);
+    const given = enter(element, style, rect);
     const { frame } = given;
-    const floats = fixed || style.position === "sticky" ? element : given.floats;
     // Wholly above or below what there is to see: what scrolls there shows it, and a fold has its own way to the rest.
     // Past the window's own end nothing leads to it.
     if (
@@ -357,22 +384,6 @@ export function* misfits(root: Element = document.body): Generator<undefined, Mi
         : frame.bottom.open || !frame.bottom.window)
     )
       continue;
-    const rollsX = style.overflowX === "auto" || style.overflowX === "scroll";
-    const rollsY = style.overflowY === "auto" || style.overflowY === "scroll";
-    const seen: Around = {
-      frame: clips
-        ? {
-            left: inner(frame.left, rect.left, rollsX, false),
-            right: inner(frame.right, rect.right, rollsX, true),
-            top: inner(frame.top, rect.top, rollsY, false),
-            bottom: inner(frame.bottom, rect.bottom, rollsY, true),
-          }
-        : frame,
-      floats,
-      scrolls: rollsX || rollsY ? element : given.scrolls,
-    };
-    around.set(element, seen);
-
     if (sized && element.matches(CONTROL)) {
       const past = Math.max(rect.right - frame.right.at, frame.left.at - rect.left);
       const beyond =
@@ -401,7 +412,7 @@ export function* misfits(root: Element = document.body): Generator<undefined, Mi
           right: Math.min(rect.right, frame.right.at),
           top: Math.max(rect.top, frame.top.at),
           bottom: Math.min(rect.bottom, frame.bottom.at),
-          floats,
+          floats: around.get(element)?.floats ?? null,
           scrolls: given.scrolls,
         });
     }

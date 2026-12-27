@@ -8,7 +8,7 @@ import { expect, realTest, sendPrompt, startNewChat, waitForFiniteAnimations } f
  * window, a choice that shows nothing), a mark-up character shown as it is, and what Esc does not close.
  */
 const SURFACES =
-  ':is([role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[data-slot="popover-content"]):visible';
+  ':is([role="menu"],[role="dialog"],[role="alertdialog"],[data-slot="select-content"],[data-slot="popover-content"]):visible';
 const TRIGGERS =
   ':is([aria-haspopup],[data-slot$="-trigger"],button[aria-expanded]):visible:not([disabled],[aria-disabled="true"],[role="menuitem"])';
 /** Of the choices of one place (Settings has 200), the first few are opened: they are one component. */
@@ -39,7 +39,10 @@ function misfits(surface: Locator): Promise<string[]> {
     const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
       const words = text.nodeValue ?? "";
-      if (/`[^`]+`/.test(words) && text.parentElement?.closest("pre,code,textarea,script") == null)
+      if (
+        /(?<!`)`[^`]+`(?!`)/.test(words) &&
+        text.parentElement?.closest("pre,code,textarea,script") == null
+      )
         found.add(`a mark-up character shown as it is: ${words.trim().slice(0, 60)}`);
     }
     return [...found];
@@ -70,7 +73,12 @@ for (const [device, width, height] of [
       const dialogs = page.locator(':is([role="dialog"],[role="alertdialog"]):visible');
       const look = async (place: string, surface: Locator) => {
         await waitForFiniteAnimations(page);
-        for (const each of await misfits(surface)) found.push(`${place}: ${each}`);
+        const wrong = await misfits(surface);
+        if (wrong.length === 0) return;
+        found.push(...wrong.map((each) => `${place}: ${each}`));
+        await page.screenshot({
+          path: `../../.data/screenshots/misfit-${width}-${place.replace(/\W+/g, "-").slice(-80)}.png`,
+        });
       };
       /** Esc, until only `left` surfaces are open. */
       const close = async (place: string, left: number) => {
@@ -188,6 +196,9 @@ for (const [device, width, height] of [
         await look("the chat list", whole);
         await openAll("the chat list", whole, 1);
       } else {
+        // Beside the panel, a narrower window has no room for the list.
+        const show = page.getByRole("button", { name: "Show the chat list" });
+        if (await show.isVisible()) await show.click();
         // A row has its menu only under the pointer.
         const row = list
           .getByRole("listitem")
