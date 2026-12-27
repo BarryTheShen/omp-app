@@ -4,7 +4,7 @@
  */
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { GOAL_SAID } from "../../ui/src/goal/goalSaid";
+import { goalSaid } from "../../ui/src/goal/goalSaid";
 import { fmtDuration, fmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
 import type { NativeChat } from "./chat";
 import { useChatPart } from "./inView";
@@ -33,7 +33,7 @@ export function GoalCard({ chat }: { chat: NativeChat }) {
   return (
     <View style={styles.card} accessibilityLabel="Goal">
       <Text style={styles.objective}>{goal.objective}</Text>
-      <Fact name="State" value={GOAL_SAID[goal.status]} />
+      <Fact name="State" value={goalSaid(goal)} />
       <Fact
         name="Tokens"
         value={`${fmtTokens(goal.tokensUsed)}${goal.tokenBudget === undefined ? "" : ` of ${fmtTokens(goal.tokenBudget)}`}`}

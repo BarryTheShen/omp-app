@@ -1,4 +1,4 @@
-import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@omp-app/contracts/chat";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { withAppNotice } from "@omp-app/contracts";

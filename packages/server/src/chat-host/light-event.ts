@@ -35,10 +35,8 @@ export function lightEvent(event: ChatEvent): ChatEvent {
       const last = event.messages.findLast((message) => message.role === "assistant");
       return { ...event, messages: last === undefined ? [] : [{ ...last, content: [] }] };
     }
-    case "auto_compaction_end": {
-      const { result: _result, ...rest } = event;
-      return { ...rest, result: undefined };
-    }
+    case "auto_compaction_end":
+      return { ...event, result: undefined } as ChatEvent;
     case "turn_end":
       return {
         ...event,

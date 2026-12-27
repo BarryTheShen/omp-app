@@ -3,7 +3,6 @@
  * bridges do (18.12.6 `modes/rpc/host-tools.ts`, `host-uris.ts`). A call, read or write is a request from the host; the
  * server may send a call's progress first (`host_tool_update`), then answers with omp's own result.
  */
-import type { AgentToolResult, ToolLoadMode } from "@oh-my-pi/pi-agent-core";
 import { z } from "zod";
 
 /** A tool the app runs, as omp's `RpcHostToolDefinition`; the host checks names and descriptions as omp does. */
@@ -14,9 +13,7 @@ export const HostToolDefinition = z.object({
   /** The tool's parameters as a JSON Schema object. */
   parameters: z.record(z.string(), z.unknown()),
   hidden: z.boolean().optional(),
-  loadMode: z.enum(["essential", "discoverable"]).optional() satisfies z.ZodType<
-    ToolLoadMode | undefined
-  >,
+  loadMode: z.enum(["essential", "discoverable"]).optional(),
   /** Whether the tool may read `skill://` content. */
   readsSkillUris: z.boolean().optional(),
 });
@@ -69,7 +66,7 @@ export const ToolCallAnswer = z.object({
   content: ToolResultContent,
   details: z.unknown().optional(),
   isError: z.boolean().optional(),
-}) satisfies z.ZodType<AgentToolResult<unknown>>;
+});
 export type ToolCallAnswer = z.infer<typeof ToolCallAnswer>;
 
 /** A call's progress, sent by the server before it answers the call. */
