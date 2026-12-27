@@ -73,7 +73,9 @@ import { chooseRow, type MenuRow } from "./boxMenu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { SightContext } from "./inView";
+import { KeyboardKey, useOwnKeyboardKey } from "./KeyboardKey";
 import { boxHome, useKeyboardRoom } from "./keyboard";
+import { useKeysPull } from "./keyboardPull";
 import { useLatest } from "./latest";
 import { QuickPanel } from "./QuickPanel";
 import { SidewaysScroll } from "./sideSwipeScroll";
@@ -357,6 +359,8 @@ export function MessageBox({
   // plus `UNDER`, with no step when the keyboard is announced (`keyboard.ts`).
   const bottomInset = boxHome(insets.bottom);
   const room = useKeyboardRoom(bottomInset, UNDER, below);
+  const keysPull = useKeysPull();
+  useOwnKeyboardKey();
   const jumps = useBoxJumps(client, kind, room.under, panelHeight);
   const menuOpen = menu.trigger !== null;
   useEffect(() => {
@@ -644,6 +648,8 @@ export function MessageBox({
 
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
+      {/* A chat's stands over its cards, too (`ChatScreen`). */}
+      {kind === "chat" ? null : <KeyboardKey bottom="100%" />}
       <InKeyboardsPlace.Provider value={panel !== null}>{top}</InKeyboardsPlace.Provider>
       <RecordingElsewhere client={client} owner={voiceOwner} />
       {sendsOnceThere ? (
@@ -800,7 +806,7 @@ export function MessageBox({
             />
           </View>
         ) : (
-          <View style={styles.bar}>
+          <View style={styles.bar} {...keysPull}>
             {place === null ? null : (
               <Pressable
                 accessibilityRole="button"

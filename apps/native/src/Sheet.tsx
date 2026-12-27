@@ -8,6 +8,7 @@
  */
 import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { KeyboardKeyPlace } from "./KeyboardKey";
 import { colors } from "./theme";
 
 export interface SheetKey {
@@ -35,7 +36,9 @@ export function Sheet({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View style={styles.sheet}>{children}</View>
+      <View style={styles.sheet}>
+        <KeyboardKeyPlace>{children}</KeyboardKeyPlace>
+      </View>
     </Modal>
   );
 }

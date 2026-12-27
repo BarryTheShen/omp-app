@@ -1,0 +1,83 @@
+# Break it: the key that closes the keyboard, wherever else there is a field: in Workbench, a sheet, a thread (the text
+# pulled down onto the box, too), at a question's own field. THREAD is the title of a thread with a question that takes
+# words.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*${THREAD}.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn:
+    id: "workbench-message"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: close-workbench
+- tapOn: "Hide keyboard"
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 5000
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+- tapOn: "Details .optional.*"
+- waitForAnimationToEnd
+- takeScreenshot: close-sheet
+- tapOn: "Hide keyboard"
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 5000
+- tapOn: "Cancel"
+- waitForAnimationToEnd
+- tapOn: "${THREAD}.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- tapOn:
+    id: "thread-reply"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: close-thread
+- tapOn: "Hide keyboard"
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 5000
+- waitForAnimationToEnd
+- tapOn:
+    id: "thread-reply"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+- waitForAnimationToEnd
+- swipe:
+    start: "50%,30%"
+    end: "50%,58%"
+    duration: 500
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: close-thread-pulled
+- tapOn: "Your answer"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: close-answer
+- tapOn: "Hide keyboard"
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 5000

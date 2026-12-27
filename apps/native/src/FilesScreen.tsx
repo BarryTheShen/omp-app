@@ -432,6 +432,8 @@ export function FilesScreen({
           // Read from the top: a file added above shows, rather than the rows on screen held in place.
           maintainVisibleContentPosition={{ disabled: true }}
           keyExtractor={(entry) => entry.name}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

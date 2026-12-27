@@ -77,6 +77,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
       style={styles.screen}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       automaticallyAdjustKeyboardInsets
     >
       <Section title="Model in use">

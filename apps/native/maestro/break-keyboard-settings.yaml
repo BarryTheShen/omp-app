@@ -1,0 +1,31 @@
+# Break it: the key that closes the keyboard, over a form of Settings.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Tools.*"
+    timeout: 20000
+- tapOn: "Tools.*"
+- extendedWaitUntil:
+    visible: "Add a server"
+    timeout: 20000
+- tapOn: "Add a server"
+- tapOn:
+    id: "mcp-name"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: close-settings
+- tapOn: "Hide keyboard"
+- extendedWaitUntil:
+    notVisible: "Hide keyboard"
+    timeout: 5000
+- waitForAnimationToEnd
+- takeScreenshot: close-settings-closed

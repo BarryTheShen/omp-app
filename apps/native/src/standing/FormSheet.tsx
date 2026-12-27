@@ -49,6 +49,7 @@ export function FormSheet({
         automaticallyAdjustsScrollIndicatorInsets={false}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={[styles.fields, { paddingBottom: insets.bottom + 24 }]}
       >
         {children}

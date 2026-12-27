@@ -30,6 +30,7 @@ import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { Icon, type IconName } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
 import { useWatched } from "./inView";
+import { useOwnKeyboardKey } from "./KeyboardKey";
 import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
 import { colors } from "./theme";
 
@@ -369,6 +370,7 @@ export function LiveView({
   const box = useRef(room.current);
   const [page, setPage] = useState(box.current);
   const keyboardUp = useRef(Keyboard.isVisible());
+  useOwnKeyboardKey();
   const [covered, setCovered] = useState(keyboardUp.current);
   /** How much of the page's height shows, and where it was tapped last. */
   const [seen, setSeen] = useState(0);

@@ -26,6 +26,7 @@ import { FilesScreen } from "./FilesScreen";
 import type { Place } from "./goTo";
 import { SightContext } from "./inView";
 import { KeyboardArea } from "./KeyboardArea";
+import { KeyboardKeyPlace } from "./KeyboardKey";
 import { gutterOf } from "./layout";
 import { type PanePlace, PanePlaceContext } from "./panePlace";
 import { QuestionRound } from "./QuestionRound";
@@ -535,7 +536,7 @@ function Page({
               {status}
             </Text>
           )}
-          {children}
+          <KeyboardKeyPlace>{children}</KeyboardKeyPlace>
         </PanePlaceContext.Provider>
       </KeyboardArea>
     </SightContext.Provider>

@@ -190,6 +190,7 @@ function Card({
         style={styles.scroll}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         {body}
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}

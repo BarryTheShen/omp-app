@@ -44,7 +44,7 @@ import {
   View,
 } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
-import Animated from "react-native-reanimated";
+import Animated, { useDerivedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
@@ -81,7 +81,9 @@ import { setFocusedChat } from "./focusedChat";
 import { Held } from "./held";
 import { HeldPlace } from "./heldPlace";
 import { SightContext, useChatPart, useInSight, useThreads } from "./inView";
+import { KeyboardKey } from "./KeyboardKey";
 import { useKeyboardRoom } from "./keyboard";
+import { BoxEdgeContext } from "./keyboardPull";
 import { laidOutLately } from "./laidOut";
 import { useLatest } from "./latest";
 import { CHAT_HEAD, gutterOf } from "./layout";
@@ -903,6 +905,11 @@ export const ChatScreen = memo(function ChatScreen({
   useTourAction(tourName("open-workbench", front), () => showDetails("workbench"));
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(96);
+  /** Where the box begins in the window while the keyboard is up: text pulled down onto it closes the keyboard. */
+  const boxEdge = useDerivedValue(() => {
+    const keyboard = keyboardRoom.height.value;
+    return keyboard > 0 ? windowHeight - keyboard - boxHeight : 0;
+  }, [windowHeight, boxHeight]);
   // The box grew or shrank (its text, or a row above it came or went): the end again, so its last row is not under it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new height of the box is the cue
   useEffect(() => {
@@ -1302,36 +1309,44 @@ export const ChatScreen = memo(function ChatScreen({
                               {/* The list and the box move up with the keyboard; the box stays right above it. */}
                               <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
                                 <View style={styles.listArea}>
-                                  <PanelSwipeContext.Provider value={panel.openSwipe}>
-                                    <GestureDetector gesture={panel.openSwipe}>
-                                      <View style={styles.swipeArea}>
-                                        {problem !== null && rows.length === 0 ? (
-                                          <View style={[styles.center, { paddingTop: topHeight }]}>
-                                            <Text style={styles.problem}>{problem}</Text>
-                                            <Pressable
-                                              accessibilityRole="button"
-                                              onPress={retry}
-                                              hitSlop={10}
+                                  <BoxEdgeContext.Provider value={boxEdge}>
+                                    <PanelSwipeContext.Provider value={panel.openSwipe}>
+                                      <GestureDetector gesture={panel.openSwipe}>
+                                        <View style={styles.swipeArea}>
+                                          {problem !== null && rows.length === 0 ? (
+                                            <View
+                                              style={[styles.center, { paddingTop: topHeight }]}
                                             >
-                                              <Text style={styles.retry}>Retry</Text>
-                                            </Pressable>
-                                          </View>
-                                        ) : snapshot.phase === "connecting" &&
-                                          rows.length === 0 &&
-                                          target.kind === "existing" ? (
-                                          <View style={[styles.center, { paddingTop: topHeight }]}>
-                                            <ActivityIndicator color={colors.muted} />
-                                          </View>
-                                        ) : rows.length === 0 && target.kind === "new" ? (
-                                          <View style={[styles.center, { paddingTop: topHeight }]}>
-                                            <Text style={styles.hello}>What should omp do?</Text>
-                                          </View>
-                                        ) : (
-                                          transcriptView
-                                        )}
-                                      </View>
-                                    </GestureDetector>
-                                  </PanelSwipeContext.Provider>
+                                              <Text style={styles.problem}>{problem}</Text>
+                                              <Pressable
+                                                accessibilityRole="button"
+                                                onPress={retry}
+                                                hitSlop={10}
+                                              >
+                                                <Text style={styles.retry}>Retry</Text>
+                                              </Pressable>
+                                            </View>
+                                          ) : snapshot.phase === "connecting" &&
+                                            rows.length === 0 &&
+                                            target.kind === "existing" ? (
+                                            <View
+                                              style={[styles.center, { paddingTop: topHeight }]}
+                                            >
+                                              <ActivityIndicator color={colors.muted} />
+                                            </View>
+                                          ) : rows.length === 0 && target.kind === "new" ? (
+                                            <View
+                                              style={[styles.center, { paddingTop: topHeight }]}
+                                            >
+                                              <Text style={styles.hello}>What should omp do?</Text>
+                                            </View>
+                                          ) : (
+                                            transcriptView
+                                          )}
+                                        </View>
+                                      </GestureDetector>
+                                    </PanelSwipeContext.Provider>
+                                  </BoxEdgeContext.Provider>
                                   <ChatThumb
                                     ref={thumb}
                                     top={topHeight}
@@ -1357,6 +1372,8 @@ export const ChatScreen = memo(function ChatScreen({
                                       </Glass>
                                     </Pressable>
                                   ) : null}
+                                  {/* The details over the chat have their own. */}
+                                  {details === null ? <KeyboardKey bottom={boxHeight} /> : null}
                                   {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
               frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
                                   {several ? (

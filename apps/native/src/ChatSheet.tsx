@@ -288,6 +288,7 @@ function ModelPicker({
             item.kind === "role" ? `role:${item.role.role}` : `${key(item.model)}-${index}`
           }
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           stickySectionHeadersEnabled={false}
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
           ListEmptyComponent={

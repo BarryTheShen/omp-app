@@ -47,6 +47,7 @@ import { goInFiles, useFilesPlace } from "./filesPlace";
 import { GoalCard } from "./GoalCard";
 import { SightContext, useChatPart } from "./inView";
 import { JobsTab } from "./JobsTab";
+import { KeyboardKeyPlace } from "./KeyboardKey";
 import { PanelTabBar } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
 import { type DetailsTab, tabOf } from "./panelTabs";
@@ -131,6 +132,7 @@ export const DetailsPanel = memo(function DetailsPanel({
         bodies.set(id, view);
       }}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       contentContainerStyle={styles.body}
     >
       {content}
@@ -280,7 +282,9 @@ export const DetailsPanel = memo(function DetailsPanel({
           if (id === tab || !drawn.has(id)) drawn.set(id, module(id));
           return (
             <View key={id} style={id === tab ? styles.fill : styles.hidden}>
-              <SightContext.Provider value={sightOf(id)}>{drawn.get(id)}</SightContext.Provider>
+              <SightContext.Provider value={sightOf(id)}>
+                <KeyboardKeyPlace inner>{drawn.get(id)}</KeyboardKeyPlace>
+              </SightContext.Provider>
             </View>
           );
         })}

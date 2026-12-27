@@ -1996,6 +1996,25 @@ await step("the keyboard over the message box and the drawer's search", () =>
   recorded("keyboard", async () => flow("break-keyboard")),
 );
 
+await step(
+  "the keyboard closes in a chat: its key, a tap on a message, the text pulled onto the box, a swipe over the box's keys",
+  () => recorded("keyboard-close", async () => flow("break-keyboard-close")),
+);
+
+await step("the keyboard's key in Workbench, a sheet, a thread and at a question", () =>
+  recorded("keyboard-places", async () => {
+    const title = "Words for a field";
+    await threadThatAsks(title, [
+      { id: "name", type: "tell", question: "What should it be called?" },
+    ]);
+    return flow("break-keyboard-places", { THREAD: title });
+  }),
+);
+
+await step("the keyboard's key in Settings", () =>
+  recorded("keyboard-settings", async () => flow("break-keyboard-settings")),
+);
+
 await step("eight fast edge swipes and picks: no crash, the last chat shows", () =>
   recorded("swipes", async () => flow("break-swipes")),
 );

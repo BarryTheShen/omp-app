@@ -16,6 +16,7 @@ import {
   forwardRef,
   type ReactNode,
   type RefObject,
+  useCallback,
   useContext,
   useMemo,
   useRef,
@@ -24,10 +25,14 @@ import { ScrollView, type ScrollViewProps } from "react-native";
 import { Gesture, GestureDetector, type LegacyPanGesture } from "react-native-gesture-handler";
 import Animated, {
   makeMutable,
+  measure,
   type SharedValue,
   useAnimatedProps,
+  useAnimatedRef,
   useSharedValue,
 } from "react-native-reanimated";
+import { useKeyboardHeight } from "./KeyboardArea";
+import { BoxEdgeContext, useTextPull } from "./keyboardPull";
 import { noTrack, type SwipeTrack, sideStep, trackFrom } from "./sideSwipe";
 
 export interface SideSwipeScroll {
@@ -132,33 +137,82 @@ export function useSwipeTrack(): SharedValue<SwipeTrack> {
 
 /**
  * The transcript's scroll view (FlashList's `renderScrollComponent`): its scroll runs alongside the side swipes, and
- * stops while one holds the touch.
+ * stops while one holds the touch. Its text pulled down onto the message box closes the keyboard (`keyboardPull.ts`).
  */
 export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
   function TranscriptScroll(props, ref) {
     const side = useSideSwipeScroll();
     const panelPan = useContext(PanelSwipeContext);
     const drawerPan = side?.drawerPan.current ?? null;
-    const scroll = useMemo(() => {
-      const swipes = [drawerPan, panelPan].filter((pan) => pan !== null);
-      return swipes.length === 0
-        ? null
-        : Gesture.Native().simultaneousWithExternalGesture(...swipes);
-    }, [drawerPan, panelPan]);
+    const boxEdge = useContext(BoxEdgeContext);
+    const edge = useCallback(() => {
+      "worklet";
+      return boxEdge?.value ?? 0;
+    }, [boxEdge]);
+    const closing = useTextPull(edge);
+    const scroll = useMemo(
+      () =>
+        closing(
+          Gesture.Native().simultaneousWithExternalGesture(
+            ...[drawerPan, panelPan].filter((pan) => pan !== null),
+          ),
+        ),
+      [drawerPan, panelPan, closing],
+    );
     const enabled = props.scrollEnabled ?? true;
     const taken = side?.taken;
     const animatedProps = useAnimatedProps(() => ({
       scrollEnabled: enabled && !(taken?.value ?? false),
     }));
-    const view = (
-      <Animated.ScrollView {...props} ref={ref as never} animatedProps={animatedProps} />
+    return (
+      <GestureDetector gesture={scroll}>
+        <Animated.ScrollView {...props} ref={ref as never} animatedProps={animatedProps} />
+      </GestureDetector>
     );
-    return scroll === null ? view : <GestureDetector gesture={scroll}>{view}</GestureDetector>;
   },
 );
 
 /** The swipe that shuts the panel something is in (`RightPanel` gives it); null outside one. */
 export const ShutSwipeContext = createContext<LegacyPanGesture | null>(null);
+
+/**
+ * A scroll view that ends at a message box, a thread's or a question's (FlashList's `renderScrollComponent`, too): its
+ * text pulled down onto the box closes the keyboard (`keyboardPull.ts`).
+ */
+export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
+  function OverBoxScroll(props, ref) {
+    const shut = useContext(ShutSwipeContext);
+    const keyboard = useKeyboardHeight();
+    const view = useAnimatedRef<Animated.ScrollView>();
+    const edge = useCallback(() => {
+      "worklet";
+      const place = keyboard.value > 0 ? measure(view) : null;
+      return place === null ? 0 : place.pageY + place.height;
+    }, [keyboard, view]);
+    const closing = useTextPull(edge);
+    const scroll = useMemo(
+      () =>
+        closing(
+          Gesture.Native().simultaneousWithExternalGesture(...[shut].filter((pan) => pan !== null)),
+        ),
+      [shut, closing],
+    );
+    const keep = useCallback(
+      (shown: Animated.ScrollView | null) => {
+        view(shown);
+        const outer = shown as unknown as ScrollView | null;
+        if (typeof ref === "function") ref(outer);
+        else if (ref !== null) ref.current = outer;
+      },
+      [view, ref],
+    );
+    return (
+      <GestureDetector gesture={scroll}>
+        <Animated.ScrollView {...props} ref={keep} />
+      </GestureDetector>
+    );
+  },
+);
 
 /**
  * A row that scrolls sideways (the newest photos, a message's chips). In a panel that a swipe right shuts, its own

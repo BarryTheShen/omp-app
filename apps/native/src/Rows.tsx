@@ -14,6 +14,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   Linking,
   Pressable,
   ScrollView,
@@ -71,6 +72,12 @@ import { styleLook, webLookOf } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
 import { KnownThreadsContext, linkThreadIds } from "./threadIds";
+
+/**
+ * A tap on a message puts the keyboard away, as one beside the messages does. A message takes the touch for its menu, so
+ * the list heard of no tap on it, and nearly all of the screen over the keyboard is messages.
+ */
+const closeKeyboard = () => Keyboard.dismiss();
 
 /** What Select Text does: the chat screen shows the message's text in a sheet to pick part of it. */
 export const SelectTextContext = createContext<(text: string) => void>(() => {});
@@ -540,6 +547,7 @@ function Reply({
       accessible={false}
       style={styles.reply}
       disabled={words === ""}
+      onPress={closeKeyboard}
       onLongPress={() => openMessageMenu(words, selectText)}
       delayLongPress={LONG_PRESS_MS}
     >
@@ -678,6 +686,7 @@ function UserMessage({
       <Pressable
         accessible={false}
         style={[styles.user, look.user]}
+        onPress={closeKeyboard}
         onLongPress={() => openMessageMenu(text, selectText, onEdit)}
         delayLongPress={LONG_PRESS_MS}
       >

@@ -7,15 +7,7 @@ import type { AppClient } from "@omp-app/client";
 import type { WorkThreadQuestion, WorkThreadQuestionType } from "@omp-app/contracts";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import {
   type Draft,
@@ -28,6 +20,7 @@ import type { RoundRun, RunState } from "../../ui/src/panels/workbench/roundRun"
 import { Icon } from "./chrome";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { Md } from "./Rows";
+import { OverBoxScroll } from "./sideSwipeScroll";
 import { spokenAt } from "./spoken";
 import { TypeMark } from "./TypeMark";
 import { colors, translucent } from "./theme";
@@ -142,7 +135,7 @@ export function RoundQuestion({
 
   return (
     <>
-      <ScrollView
+      <OverBoxScroll
         automaticallyAdjustsScrollIndicatorInsets={false}
         style={styles.scroll}
         contentContainerStyle={styles.content}
@@ -198,7 +191,7 @@ export function RoundQuestion({
             />
           </View>
         )}
-      </ScrollView>
+      </OverBoxScroll>
       {writing || noting ? (
         <MessageBox
           ref={box}

@@ -27,3 +27,16 @@ export function heightUnder(covered: boolean, now: number, was: number): number 
   "worklet";
   return covered ? Math.min(now, was) : now;
 }
+
+/** A finger that went less far down than this is not pulling: it scrolls a line, or its tap slipped. */
+const PULL_PT = 20;
+
+/** Whether a finger that came down at `from` and is at `now` has pulled the text onto the box that begins at `edge`. */
+export function pulledOnto(edge: number, from: number, now: number): boolean {
+  "worklet";
+  return now >= edge && now - from >= PULL_PT;
+}
+
+/** Whether a finger that moved this far swipes down, and not to a side. */
+export const pulledDown = (dx: number, dy: number): boolean =>
+  dy >= PULL_PT && dy > 2 * Math.abs(dx);

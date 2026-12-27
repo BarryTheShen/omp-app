@@ -69,6 +69,9 @@ Devices too; the app says so.
   lines between them are dragged. What does not fit after turning the iPad is hidden, not closed. Settings has its sections
   at the left and the chosen one at the right; where that needs more room, it covers the details, then the chat list, until
   you go back.
+- **The keyboard goes** when you tap the text above it, pull that text down onto the message box, or swipe down over the
+  box's own keys. While it is up a small key stands over the box at the right, which closes it, too; forms and sheets have
+  the same key over the keyboard, and close it as you scroll. What you typed stays.
 - **After you leave it** the app stays connected for 10 minutes, so coming back finds your chats current. Settings → App →
   **Stay connected** has Off, 10 min, 30 min and Always. iOS stops an app a few seconds after it leaves the screen unless
   it plays sound, so the app plays silence for that time.

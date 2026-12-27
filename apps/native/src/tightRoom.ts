@@ -1,4 +1,4 @@
-/** Whether little is left of a chat: the keyboard is up, or a panel of the message box stands in its place. */
+/** Whether the keyboard is up, and whether little is left of a chat: that, or a panel of the message box in its place. */
 import { createContext, useContext, useEffect, useState } from "react";
 import { Keyboard, useWindowDimensions } from "react-native";
 
@@ -15,15 +15,14 @@ const KEYBOARD = 150;
  */
 const ON_ITS_WAY_MS = 80;
 
-export function useTightRoom(): boolean {
-  const panel = useContext(InKeyboardsPlace);
-  const { height } = useWindowDimensions();
-  const [keyboard, setKeyboard] = useState(() => (Keyboard.metrics()?.height ?? 0) > KEYBOARD);
+/** Whether a keyboard is up, told `after` it starts to come or to go. */
+export function useKeyboardUp(after = 0): boolean {
+  const [up, setUp] = useState(() => (Keyboard.metrics()?.height ?? 0) > KEYBOARD);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const goes = (up: boolean) => {
+    const goes = (now: boolean) => {
       clearTimeout(timer);
-      timer = setTimeout(() => setKeyboard(up), ON_ITS_WAY_MS);
+      timer = setTimeout(() => setUp(now), after);
     };
     const watches = [
       Keyboard.addListener("keyboardWillShow", ({ endCoordinates }) =>
@@ -35,6 +34,13 @@ export function useTightRoom(): boolean {
       clearTimeout(timer);
       for (const watch of watches) watch.remove();
     };
-  }, []);
+  }, [after]);
+  return up;
+}
+
+export function useTightRoom(): boolean {
+  const panel = useContext(InKeyboardsPlace);
+  const { height } = useWindowDimensions();
+  const keyboard = useKeyboardUp(ON_ITS_WAY_MS);
   return height < TALL && (keyboard || panel);
 }

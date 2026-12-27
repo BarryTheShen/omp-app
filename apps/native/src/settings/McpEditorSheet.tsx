@@ -203,6 +203,7 @@ export function McpEditorSheet({
         automaticallyAdjustsScrollIndicatorInsets={false}
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
         <Text style={kit.muted}>

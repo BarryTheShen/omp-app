@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { heightUnder, trueHeight } from "../src/keyboardRules";
+import { heightUnder, pulledDown, pulledOnto, trueHeight } from "../src/keyboardRules";
 
 const [OPENING, OPEN, CLOSING, CLOSED] = [1, 2, 3, 4];
 
@@ -44,4 +44,24 @@ test("under another page a chat goes down with its own keyboard and never up for
   });
   expect(under).toEqual([200, 0, 0, 0]);
   expect(heightUnder(false, 328, was)).toBe(328);
+});
+
+test("the text pulled down onto the box closes the keyboard, and scrolling above it does not", () => {
+  // The box begins at 436 pt and the keyboard at 526, as on a phone 852 pt tall.
+  const box = 436;
+  expect(pulledOnto(box, 300, 435)).toBe(false);
+  expect(pulledOnto(box, 300, 436)).toBe(true);
+  // Beside the box, where the text shows past its corners: a tap that slips a little is no pull.
+  expect(pulledOnto(box, 440, 450)).toBe(false);
+  expect(pulledOnto(box, 440, 460)).toBe(true);
+  // Up again from there is a scroll.
+  expect(pulledOnto(box, 500, 440)).toBe(false);
+});
+
+test("a swipe down over the box's keys closes it, one to a side or a tap that slips does not", () => {
+  expect(pulledDown(3, 24)).toBe(true);
+  expect(pulledDown(0, 12)).toBe(false);
+  expect(pulledDown(30, 24)).toBe(false);
+  expect(pulledDown(-30, 24)).toBe(false);
+  expect(pulledDown(0, -40)).toBe(false);
 });

@@ -76,6 +76,7 @@ import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
 import { Md } from "./Rows";
 import { SentFiles } from "./SentFiles";
+import { OverBoxScroll } from "./sideSwipeScroll";
 import { useSwingWatch } from "./swing";
 import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
@@ -386,6 +387,7 @@ export function ThreadScreen({
               initialScrollIndexParams={standingAt() === -1 ? AT_END : undefined}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
+              renderScrollComponent={OverBoxScroll}
               ListHeaderComponent={
                 readSummary === null && problem !== null ? (
                   <Pressable
