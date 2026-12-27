@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { UiEvent } from "@omp-app/contracts/chat-host";
-import { HostRequests, HostUIContext } from "./ui-context";
+import { HostRequests } from "../chat-program/requests";
+import { HostUIContext } from "./ui-context";
 
 /** A UI context whose requests are kept for the test to answer. */
 function harness() {

@@ -1,7 +1,7 @@
 /**
  * A chat host started to outlive the server (D2, `D2-step1-plan.md`): in its own systemd user scope when the user's
  * service manager is there, so stopping or restarting the server's service stops no host, else in a session of its own.
- * The server reaches it over its Unix socket (`chat-host/socket.ts`) instead of pipes. Its output goes to
+ * The server reaches it over its Unix socket (`chat-program/socket.ts`) instead of pipes. Its output goes to
  * `<socket>.log`, whose tail stands in for the stderr a piped host gives. `release` lets go of a host without ending
  * it; `stop` ends it, as for a piped host.
  */

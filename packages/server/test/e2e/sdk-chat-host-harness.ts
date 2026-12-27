@@ -14,7 +14,7 @@ import {
   type ChatEvent,
   type PromptResultEvent,
 } from "@omp-app/contracts/chat-host";
-import { ChatHostClient } from "../../src/chat-host/client";
+import { ChatHostClient } from "../../src/chat-program/client";
 import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { type OmpProcess, spawnOmpProcess } from "../../src/process/omp-process";
 
