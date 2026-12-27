@@ -140,6 +140,11 @@ export interface UsagePauseDeps {
   readonly chats?: () => readonly ThreadId[];
   /** Whether a chat is an agent's (`agents/`): the person's go on before it. */
   readonly isAgents?: (threadId: ThreadId) => boolean;
+  /**
+   * Whether the readings are of the accounts a chat spends: omp's chats, and all when absent. Another harness may be
+   * signed in to the same provider with another account, so the clock alone holds its chats.
+   */
+  readonly isMetered?: (threadId: ThreadId) => boolean;
   /** The time zone of the rules' hours: the server's own unless given. */
   readonly timeZone?: string;
   readonly logger?: Logger;
@@ -653,7 +658,8 @@ export class UsagePause {
 
   /**
    * The conditions the chat is watched for: its mark's, its budget's, and each enabled rule's that reaches it, on
-   * `providerId` when given (without it, a rule for one provider counts, so the provider is asked).
+   * `providerId` when given (without it, a rule for one provider counts, so the provider is asked). Of a chat the readings
+   * say nothing about, a rule's hours.
    */
   #conditionsOf(
     threadId: ThreadId,
@@ -662,6 +668,11 @@ export class UsagePause {
     const mark = this.#marks.get(threadId);
     const budget = this.#budgets.get(threadId);
     const none = { fiveHourAt: null, weeklyAt: null, paceAt: null, hours: null } as const;
+    const rules = [...this.#rules.values()].filter((rule) =>
+      this.#ruleApplies(rule, threadId, providerId),
+    );
+    if (this.#deps.isMetered?.(threadId) === false)
+      return rules.map(({ id, hours }) => ({ rule: id, conditions: { ...none, hours } }));
     return [
       ...(mark === undefined
         ? []
@@ -669,9 +680,7 @@ export class UsagePause {
       ...(budget === undefined
         ? []
         : [{ rule: USAGE_BUDGET_HOLD_RULE, conditions: { ...none, shareAt: budget.percent } }]),
-      ...[...this.#rules.values()]
-        .filter((rule) => this.#ruleApplies(rule, threadId, providerId))
-        .map((rule) => ({ rule: rule.id, conditions: rule })),
+      ...rules.map((rule) => ({ rule: rule.id, conditions: rule })),
     ];
   }
 
