@@ -76,6 +76,7 @@ import { Glass, Icon } from "./chrome";
 import { serverOrigin } from "./connection";
 import { DetailsPanel } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
+import { EndSpace } from "./endSpace";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
 import { Held } from "./held";
@@ -135,6 +136,8 @@ const FOLLOW_AT_LEAST = 120;
 /** A row counts as on screen when any of it is: the first row peeking under the top bar still means room above it. */
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 const AT_END = { toEnd: true } as const;
+/** The message box's height until it is laid out. */
+const BOX_HEIGHT = 96;
 const FROM_THE_END = { startRenderingFromBottom: true } as const;
 const keyOfRow = (row: TranscriptRow): string => row.key;
 // A reply is one kind of row from its first word on: of another kind once saved, the list would make its view anew.
@@ -623,6 +626,7 @@ export const ChatScreen = memo(function ChatScreen({
     following.current =
       contentSize.height - (contentOffset.y + layoutMeasurement.height) <
       Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
+    end.rests(contentSize.height - (contentOffset.y + layoutMeasurement.height));
     scrollFrames.rested();
     reading.rests();
     keepPlace();
@@ -727,6 +731,32 @@ export const ChatScreen = memo(function ChatScreen({
     [client, pinEnd, reading, swing],
   );
   useEffect(() => () => held.letGo(), [held]);
+  /** The list's foot: room for the box that floats over it, and for what the chat's end lost while omp works. */
+  const end = useMemo(
+    () =>
+      new EndSpace(
+        {
+          rows: () => list.current?.props.data ?? [],
+          layout: (row) => list.current?.getLayout(row),
+          height: () => list.current?.getWindowSize().height ?? 0,
+          following: () => following.current,
+          atEnd: () => {
+            const { offset, content, view } = metrics.current;
+            return !dragging.current && !held.held && offset + view >= content - 2;
+          },
+        },
+        BOX_HEIGHT,
+        (px) => {
+          client.noteEvent({ type: "jump", name: "the text at a chat's end", px });
+          client.noteTrace({
+            marks: { down_px: px, rows: rowsNow.current.length },
+            gaps: [],
+            supported: ["text-down", "native"],
+          });
+        },
+      ),
+    [client, held],
+  );
   /**
    * Back in a chat left away from its end: older windows are read until the row it was left at is in, then the list
    * goes to it and is held there until the rows around it are laid out (`heldPlace.ts`), without following the end.
@@ -776,7 +806,8 @@ export const ChatScreen = memo(function ChatScreen({
     setPlacing(false);
     held.letGo();
     following.current = true;
-  }, [held]);
+    end.sent();
+  }, [held, end]);
   /**
    * The chat got wider or narrower (the iPad turned, a column came or went, a line was dragged), or the room above its
    * first row did (`headRoom`: the iPad turned with this column as wide as before): its rows take other heights and
@@ -791,6 +822,7 @@ export const ChatScreen = memo(function ChatScreen({
   const headRoom = topHeight + windowHeight;
   const drawnSize = useRef({ width, headRoom });
   const resizing = drawnSize.current.width !== width || drawnSize.current.headRoom !== headRoom;
+  if (drawnSize.current.width !== width) end.wraps();
   if (resizing && !held.held && !following.current) {
     const shown = list.current;
     const at = shown?.computeVisibleIndices().startIndex ?? -1;
@@ -902,13 +934,7 @@ export const ChatScreen = memo(function ChatScreen({
   // The Workbench tour opens the panel on Workbench first.
   useTourAction(tourName("open-workbench", front), () => showDetails("workbench"));
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
-  const [boxHeight, setBoxHeight] = useState(96);
-  // The box grew or shrank (its text, or a row above it came or went): the end again, so its last row is not under it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each new height of the box is the cue
-  useEffect(() => {
-    const timer = setTimeout(pinEnd, 50);
-    return () => clearTimeout(timer);
-  }, [boxHeight, pinEnd]);
+  const [boxHeight, setBoxHeight] = useState(BOX_HEIGHT);
   // The rows and the box keep the reading width in the middle of a wide chat.
   const gutter = wide ? gutterOf(width) : 0;
   // The chat's own scroll thumb (`chatThumb.tsx`): iOS's bar is off on the transcript, as its place jumped with each
@@ -1098,7 +1124,8 @@ export const ChatScreen = memo(function ChatScreen({
     chat.noteDrawn(rows.length);
     if (loaded) stepDone("rows");
     else reading.changed();
-    pinEnd();
+    // (A foot that changes with them brings the end in view itself, once it has its new height.)
+    if (!end.laidOut()) pinEnd();
     if (!loaded) return;
     laidOutAt.current = Date.now();
     setLaidOut(true);
@@ -1131,7 +1158,10 @@ export const ChatScreen = memo(function ChatScreen({
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
-    if (!placing) swing.moved(nativeEvent, dragging.current);
+    if (!placing) {
+      swing.moved(nativeEvent, dragging.current);
+      end.scrolled(nativeEvent, dragging.current);
+    }
     metrics.current = {
       offset: contentOffset.y,
       content: contentSize.height,
@@ -1246,7 +1276,7 @@ export const ChatScreen = memo(function ChatScreen({
             )}
           </View>
         }
-        ListFooterComponent={<View style={{ height: boxHeight + 12 }} />}
+        ListFooterComponent={<ListFoot end={end} onDrawn={pinEnd} />}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
       />
@@ -1260,7 +1290,8 @@ export const ChatScreen = memo(function ChatScreen({
       headHeight,
       olderLoad,
       beginning,
-      boxHeight,
+      end,
+      pinEnd,
       drawRow,
       settling,
       fillList,
@@ -1393,9 +1424,10 @@ export const ChatScreen = memo(function ChatScreen({
                                   <View
                                     style={[styles.bottom, { left: gutter, right: gutter }]}
                                     pointerEvents="box-none"
-                                    onLayout={(event) =>
-                                      setBoxHeight(event.nativeEvent.layout.height)
-                                    }
+                                    onLayout={({ nativeEvent }) => {
+                                      end.box(nativeEvent.layout.height);
+                                      setBoxHeight(nativeEvent.layout.height);
+                                    }}
                                   >
                                     {snapshot.toast === null ? null : (
                                       <ToastLine
@@ -1525,6 +1557,15 @@ export const ChatScreen = memo(function ChatScreen({
     </SelectTextContext.Provider>
   );
 });
+
+/** The list's foot (`EndSpace`); a part of its own, so its new height draws nothing else. */
+function ListFoot({ end, onDrawn }: { end: EndSpace; onDrawn: () => void }) {
+  const height = useSyncExternalStore(end.subscribe, end.foot);
+  // The end in view before its new height shows: apart, the lines would go down and up again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new height is the cue
+  useLayoutEffect(onDrawn, [height]);
+  return <View style={{ height }} />;
+}
 
 /** The waits of a chat its person looks at, told as they end; a part of its own, so nothing is drawn for them. */
 function ChatWaits({

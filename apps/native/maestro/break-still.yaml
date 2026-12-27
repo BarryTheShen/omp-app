@@ -1,0 +1,28 @@
+# Break it: a turn as a real model's goes, with a thought, words and calls in turns, over a long reply that fills the
+# screen. The video (`video-still.mp4`) shows whether the lines above the end only go up.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "long_reply_probe"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Paragraph 40 of a long reply.*"
+    timeout: 90000
+- waitForAnimationToEnd
+- tapOn:
+    id: "message-box"
+# (Several lines: the box empties and gets lower as the message goes into the chat.)
+- inputText: "like_real_work, and this message goes on over several lines of the box, which gets lower as it is sent"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Both files are the same now.*"
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: still-done
