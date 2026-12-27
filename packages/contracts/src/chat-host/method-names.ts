@@ -75,6 +75,7 @@ export const CHAT_HOST_METHOD_NAMES = [
   "cancel_subagent",
   "steer_subagent",
   "set_provider_holds",
+  "leave_notice",
   "get_jobs",
   "inspect_job",
   "cancel_job",
