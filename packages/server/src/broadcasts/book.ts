@@ -249,6 +249,7 @@ export class BroadcastBook {
 /** One as the apps read it. */
 function shown({
   id,
+  call,
   by,
   text,
   quotes,
@@ -261,6 +262,7 @@ function shown({
 }: KeptBroadcast): Broadcast {
   return {
     id,
+    call,
     by,
     text,
     quotes,

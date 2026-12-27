@@ -40,6 +40,8 @@ import type { PlaceStore } from "../place/placeStore";
 import { setSetupOpen } from "../setup/open";
 import { snippet, useMeaningSearch } from "../sidebar/meaning";
 import { type ChatList, searchableChats } from "../sidebar/useChatList";
+import { TO_ALL } from "../standing/toAll";
+import { hasToAll } from "../standing/useToAll";
 import { setSystemTheme, setThemeChoice, setThemeMode } from "../theme/theme";
 import { THEMES } from "../theme/themes";
 import { useTours } from "../tour/data";
@@ -214,6 +216,7 @@ export function Palette({
   onNewWindow,
   onInbox,
   onWhatsNew,
+  onToAll,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -238,6 +241,8 @@ export function Palette({
   readonly onInbox: () => void;
   /** Opens the What's new list: every update and its tours. */
   readonly onWhatsNew: () => void;
+  /** Opens the message to all agents and chats. */
+  readonly onToAll: () => void;
 }): ReactNode {
   const [scope, setScope] = useState<Scope>("All");
   const [query, setQuery] = useState("");
@@ -401,6 +406,17 @@ export function Palette({
         detail: "A few questions, then the settings that fit",
         run: () => close(() => setSetupOpen(true)),
       },
+      ...(hasToAll(client)
+        ? [
+            {
+              key: "app:toAll",
+              group: "Commands" as const,
+              label: `${TO_ALL.title}…`,
+              detail: "Your agents and chats read it",
+              run: () => close(onToAll),
+            },
+          ]
+        : []),
       ...chatModes(controller, close, onSetGoal),
       ...([true, false] as const).map((paused) => ({
         key: paused ? "chats:pauseAll" : "chats:resumeAll",
