@@ -1455,8 +1455,9 @@ export class ChatSessionPortRuntime {
           ...steps,
         });
     };
-    // A new chat in a folder with one ready takes it: no omp to start, no wait (#2760).
-    if ("start" in args && args.start === "new") {
+    // A new chat in a folder with one ready takes it: no omp to start, no wait (#2760). Only omp's are kept ready.
+    const harness = "start" in args ? this.#context.harnesses.asked(args.harness) : undefined;
+    if ("start" in args && args.start === "new" && harness === undefined) {
       await this.#refuseWhenUnable({});
       const taken = await this.#takeSpare(args.folderPath, call, step, count);
       if (taken !== undefined) {
@@ -1535,9 +1536,10 @@ export class ChatSessionPortRuntime {
       }
     }
     // The next new chat in this folder is made ready now.
-    if ("start" in args && args.start === "new") this.#prepareSpare(entry.bootstrap.folderPath);
+    if ("start" in args && args.start === "new" && harness === undefined)
+      this.#prepareSpare(entry.bootstrap.folderPath);
     slow(existing === undefined ? "started" : "joined", entry.bootstrap.threadId);
-    return this.#openResult(entry);
+    return this.#openResult(entry, args.harnesses);
   }
 
   /**
@@ -3165,22 +3167,31 @@ export class ChatSessionPortRuntime {
         harness: this.#context.harnesses.idOf(sessionFile),
       };
     }
-    if (args.start === "new") return this.#provisionalBootstrap(args.folderPath);
+    const { folderPath } = args;
+    const harness = this.#context.harnesses.asked(args.harness);
+    if (args.start === "new") return this.#provisionalBootstrap(folderPath, { harness });
     // omp's --continue opens the folder's newest chat but says which only once it runs, when it has begun to write it.
     // So the chat is found first: one this server already runs is refused, and no process starts.
-    const latest = await this.#context.latestThread(args.folderPath, signal);
+    const latest = await this.#context.latestThread(folderPath, harness, signal);
     if (latest !== undefined) {
       await this.#context.processRegistry.whenGone(latest.threadId, "opened");
       if (this.#context.processRegistry.has(latest.threadId)) throw chatOpenElsewhere();
     }
-    return this.#provisionalBootstrap(args.folderPath, "newest");
+    if (harness === undefined) return this.#provisionalBootstrap(folderPath, { goesOn: "newest" });
+    // Another harness's program is told which file it goes on with.
+    return latest === undefined
+      ? this.#provisionalBootstrap(folderPath, { harness })
+      : { ...latest, folderPath, goesOn: latest.sessionFile, harness };
   }
 
   /** A chat before its own id is known: keyed by a provisional id that `#rekey` replaces, as A0's RPC runtime keys it. */
-  #provisionalBootstrap(folderPath: FolderPath, goesOn?: "newest"): ThreadBootstrap {
+  #provisionalBootstrap(
+    folderPath: FolderPath,
+    how: Pick<ThreadBootstrap, "goesOn" | "harness"> = {},
+  ): ThreadBootstrap {
     const threadId = ThreadId.parse(`provisional-${crypto.randomUUID()}`);
     const sessionFile = SessionFilePath.parse(join(folderPath, ".omp", `${threadId}.jsonl`));
-    return { threadId, folderPath, sessionFile, goesOn };
+    return { threadId, folderPath, sessionFile, ...how };
   }
 
   /** The harness that runs a chat. */
@@ -4486,11 +4497,14 @@ export class ChatSessionPortRuntime {
     }
   }
 
-  #openResult(entry: ChatEntry): ChatOpenResult {
+  /** `asks`: the app wants to hear whose chat it is; one that does not would refuse the answer. */
+  #openResult(entry: ChatEntry, asks?: boolean): ChatOpenResult {
+    const { threadId, sessionFile, harness } = entry.bootstrap;
     return {
-      threadId: entry.bootstrap.threadId,
-      sessionFile: entry.bootstrap.sessionFile,
+      threadId,
+      sessionFile,
       methods: [...entry.methods],
+      ...(asks === true && harness !== undefined ? { harness } : {}),
     };
   }
 

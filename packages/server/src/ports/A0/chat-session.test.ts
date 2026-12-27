@@ -22,7 +22,7 @@ import {
 } from "@omp-app/contracts";
 import { CHAT_HOST_METHODS, type ChatHostHello } from "@omp-app/contracts/chat-host";
 import { ChatHelpersBook } from "../../chat-helpers";
-import type { ChatStart } from "../../harness/harness";
+import { type ChatStart, Harnesses } from "../../harness/harness";
 import { ompArguments } from "../../harness/omp";
 import type { Logger } from "../../logging";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
@@ -30,7 +30,7 @@ import { newestCopy } from "../../modules/A1/sessions/continuation";
 import { type OmpProcess, type OmpProcessEvent, OmpProcessRegistry } from "../../process";
 import type { PortHandlerContext as ServerPortHandlerContext } from "../../registry/ports";
 import { EventReplayHub } from "../../replay";
-import { ompStandIn } from "../../test-fixtures/harnesses";
+import { harnessStandIn, ompStandIn } from "../../test-fixtures/harnesses";
 import { type A0PortContext, createA0Runtime, type ThreadBootstrap } from "./index";
 
 /** A `/…` path as an absolute path where the tests run: on Windows under `C:\`, as `path.join` there would make `\…`. */
@@ -1645,6 +1645,76 @@ describe("the chat session runtime: opening a chat", () => {
     await getHandler(handlers, "open")({ folderPath: folder, start: "latest" }, call("one"));
     expect(created).toHaveLength(1);
     expect(created[0]?.args).toEqual(["--continue"]);
+  });
+
+  describe("a chat of another harness", () => {
+    const opened = async (
+      args: Record<string, unknown>,
+      overrides: Partial<A0PortContext> = {},
+    ): Promise<{ created: FakeChatHost[]; answer: unknown }> => {
+      const created: FakeChatHost[] = [];
+      const handlers = handlersFor({
+        ...context(created),
+        harnesses: new Harnesses(harnessStandIn("omp"), [harnessStandIn("echo")]),
+        ...overrides,
+      });
+      const answer = await getHandler(handlers, "open")({ folderPath: folder, ...args }, call("a"));
+      await ticks(20);
+      return { created, answer };
+    };
+
+    test("is started on that one, and named to an app that asks alone", async () => {
+      const asked = await opened({ start: "new", harness: "echo", harnesses: true });
+      expect(asked.created.map(({ harness }) => harness)).toEqual(["echo"]);
+      expect(asked.answer).toMatchObject({ threadId: authorityThread, harness: "echo" });
+      // An app from before would refuse an answer with a field it does not know.
+      expect((await opened({ start: "new", harness: "echo" })).answer).not.toHaveProperty(
+        "harness",
+      );
+    });
+
+    test("omp's own is named by leaving it out", async () => {
+      for (const args of [{}, { harness: "omp" }]) {
+        const { created, answer } = await opened({ start: "new", ...args, harnesses: true });
+        expect(created.map(({ harness }) => harness)).toEqual([undefined]);
+        expect(answer).not.toHaveProperty("harness");
+      }
+    });
+
+    test("takes no new chat of omp's kept ready, and has none made", async () => {
+      const ready = { newChatsReady: true, spareTimer: firingTimer() };
+      const { created } = await opened({ start: "new", harness: "echo" }, ready);
+      // omp's, which the launch folder has ready from the start on, stays for the next new chat of omp's.
+      expect(created.map(({ harness, status }) => [harness, status])).toEqual([
+        [undefined, "running"],
+        ["echo", "running"],
+      ]);
+    });
+
+    test("the newest one is that harness's, and its program is told which file it is", async () => {
+      const looked: (string | undefined)[] = [];
+      const { created } = await opened(
+        { start: "latest", harness: "echo" },
+        {
+          latestThread: async (_folder, harness) => {
+            looked.push(harness);
+            return { threadId: authorityThread, sessionFile: authorityFile };
+          },
+        },
+      );
+      expect(looked).toEqual(["echo"]);
+      expect(created[0]).toMatchObject({ harness: "echo", threadId: authorityThread });
+      expect(created[0]?.args).toEqual(["--resume", authorityFile]);
+      // With none there it is a new one.
+      const fresh = await opened({ start: "latest", harness: "echo" });
+      expect(fresh.created[0]?.args).toEqual([]);
+    });
+
+    test("one this server does not have is refused in words", async () => {
+      await expect(opened({ start: "new", harness: "other" })).rejects.toMatchObject({
+        appError: { code: "invalid_args", message: expect.stringContaining('no "other"') },
+      });
+    });
   });
 
   test("refuses a host that opened another chat than the one asked for, and stops it", async () => {
