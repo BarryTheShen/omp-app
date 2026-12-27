@@ -4,3 +4,6 @@
  * so `packages/server/src/omp-host/omp-version.test.ts` keeps the two equal.
  */
 export const OMP_FLOOR_VERSION = "19.9.1";
+
+/** How the server says that omp did not start, in every place that does. */
+export const OMP_DID_NOT_START = "omp could not start";
