@@ -5,7 +5,7 @@
  * It ends once the server closes the link or hands it a signal: what runs is stopped then, and stands in the chat's file
  * as far as it came.
  */
-import type { ChatHostHello } from "@omp-app/contracts/chat-host";
+import type { ChatHostHello, ChatHostMethod } from "@omp-app/contracts/chat-host";
 import { ChatFile } from "./chat-file";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { openLink } from "./link";
@@ -15,6 +15,10 @@ import { Turns, type TurnsOptions } from "./turns";
 export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state"> {
   /** What it answers beside its turns: its models, and what more it has. */
   readonly methods: ChatMethods;
+  /** Those of them that may take long, and what ends one: they are answered whatever else still is. */
+  readonly outsideTheOrder?: readonly ChatHostMethod[];
+  /** Ends what of it runs beside the turns, as the chat ends. */
+  readonly close?: () => Promise<void>;
 }
 
 /** The chat, as its harness has it. */
@@ -24,8 +28,12 @@ export interface OpenChat {
   readonly file: () => ChatFile;
 }
 
+/** What a chat's program is, as its server knows it (`Harness.program`). */
+export type ProgramIdentity = Required<Pick<ChatHostHello, "harness" | "version">> &
+  Pick<ChatHostHello, "features">;
+
 export async function runProgram(
-  who: Required<Pick<ChatHostHello, "harness" | "version">>,
+  who: ProgramIdentity,
   harnessed: (chat: OpenChat) => HarnessedChat,
 ): Promise<never> {
   const opened = await openLink(process.argv.slice(2), () => process.exit(1));
@@ -43,7 +51,13 @@ export async function runProgram(
       });
     const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed);
     const file = saved === undefined ? begin() : ChatFile.open(saved, failed);
-    const { answer, state, methods } = harnessed({ frame, file: () => turns.file });
+    const {
+      answer,
+      state,
+      methods,
+      outsideTheOrder = [],
+      close,
+    } = harnessed({ frame, file: () => turns.file });
     const turns = new Turns({ frame, file, another: begin, answer, state });
     frame.introduce({ ...turns.methods, ...methods }, () => ({
       ...who,
@@ -53,8 +67,10 @@ export async function runProgram(
     for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, link.stopInput);
     await frame.serve({
       // A page or a server that joins is shown what is live at once, whatever else is being answered.
-      outsideTheOrder: new Set(["replay_live", "live_events"]),
-      close: () => turns.close(),
+      outsideTheOrder: new Set<ChatHostMethod>(["replay_live", "live_events", ...outsideTheOrder]),
+      close: async () => {
+        await Promise.all([turns.close(), close?.()]);
+      },
     });
     stopHandback();
   } catch (error) {
