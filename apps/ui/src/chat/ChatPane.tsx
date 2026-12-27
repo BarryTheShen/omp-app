@@ -153,7 +153,9 @@ export function ChatPane({
   );
   const waiting = snapshot.requests[0];
   const approval = waiting?.method === "ui.approve" ? waiting.id : null;
-  const canEdit = !snapshot.working && snapshot.phase === "live" && !editing;
+  const { lacks } = snapshot;
+  const canEdit =
+    !snapshot.working && snapshot.phase === "live" && !editing && !lacks.has("rewind");
   const actions = useMemo<RowActions>(
     () => ({
       // omp's own `/retry`: the last failed turn, again.
@@ -161,7 +163,7 @@ export function ChatPane({
       continuesAt: snapshot.continuesAt,
       onDontContinue: () => controller.cancelContinue(),
       onSwitchModel: () => setModelPickerOpen(true),
-      onSignIn: (name) => controller.signBackIn(name),
+      ...(lacks.has("signIn") ? {} : { onSignIn: (name) => controller.signBackIn(name) }),
       isSignInMissing: (what) => controller.isSignInMissing(what),
       onStopShell: () => controller.stopShell(),
       onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
@@ -191,7 +193,7 @@ export function ChatPane({
       },
       canEdit,
     }),
-    [controller, canEdit, snapshot.continuesAt],
+    [controller, canEdit, lacks, snapshot.continuesAt],
   );
   /** The message box's handle: the lite view's suggestions are sent through it, as Enter sends. */
   const composer = useRef<ComposerHandle | null>(null);
@@ -219,13 +221,14 @@ export function ChatPane({
       !event.ctrlKey &&
       !event.metaKey &&
       !event.shiftKey &&
-      event.code === "KeyM"
+      event.code === "KeyM" &&
+      !lacks.has("roles")
     ) {
       event.preventDefault();
       controller.modelHubToggle.toggle();
       return;
     }
-    if (matchesHotkey(event.nativeEvent, KEYS.helper.hotkey)) {
+    if (matchesHotkey(event.nativeEvent, KEYS.helper.hotkey) && !lacks.has("subagents")) {
       event.preventDefault();
       openAgents();
       return;
@@ -253,11 +256,13 @@ export function ChatPane({
     }
     // omp's Ctrl+P and Shift+Ctrl+P (⌘ too on an Apple device): the next or previous role's model (smol, default, slow,
     // as omp's roles are set), as the key table has them.
-    const role = matchesHotkey(event.nativeEvent, KEYS.nextRole.hotkey)
-      ? "forward"
-      : matchesHotkey(event.nativeEvent, KEYS.previousRole.hotkey)
-        ? "backward"
-        : null;
+    const role = lacks.has("roles")
+      ? null
+      : matchesHotkey(event.nativeEvent, KEYS.nextRole.hotkey)
+        ? "forward"
+        : matchesHotkey(event.nativeEvent, KEYS.previousRole.hotkey)
+          ? "backward"
+          : null;
     if (role !== null) {
       event.preventDefault();
       controller
@@ -314,7 +319,7 @@ export function ChatPane({
       <SignInSoonStrip
         controller={controller}
         provider={(model ?? kept?.model)?.provider}
-        hidden={snapshot.requests.length > 0}
+        hidden={snapshot.requests.length > 0 || lacks.has("signIn")}
       />
       <HostRequests controller={controller} requests={snapshot.requests} />
       {/* The lite view has no Questions panel: the questions asked without waiting show here, as omp's requests do. */}
@@ -328,6 +333,7 @@ export function ChatPane({
       )}
       <Composer
         controller={controller}
+        lacks={lacks}
         working={snapshot.working}
         pausedAt={snapshot.pausedAt}
         held={snapshot.held}

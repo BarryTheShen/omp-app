@@ -12,6 +12,7 @@ import {
 import { browserCopies } from "../chat/prefetch";
 import { follow } from "../follow";
 import { whenLinkQuiet } from "../linkQuiet";
+import { followRunning } from "./followRunning";
 
 /** After a return to the page the list's chats are looked at again, unless they were this short a time ago. */
 const RECENT_MS = 60_000;
@@ -74,7 +75,7 @@ export function useCopiesCurrent(
         if (change.kind === "removed") grown.remove(change.id);
         else grown.add(change);
       }),
-      follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
+      followRunning(client, (change) => {
         if (change.busy) return;
         clearTimeout(ended);
         ended = setTimeout(() => {
