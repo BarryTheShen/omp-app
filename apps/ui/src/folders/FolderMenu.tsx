@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { naming } from "../chat/harness";
 import { folderName, shownFolder } from "./folder";
 import { OpenFolder } from "./OpenFolder";
 import type { FolderChoice } from "./useFolder";
@@ -43,7 +44,7 @@ export function FolderMenu({
           if (!open) return;
           client
             .port(SessionFileStore)
-            .listFolders({ limit: LISTED })
+            .listFolders({ limit: LISTED, ...naming(client) })
             .then(
               (result) => setFolders(result.folders),
               () => setFolders([]),

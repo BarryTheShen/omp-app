@@ -35,6 +35,5 @@ export function echoHarness(server: {
         ({ mtimeMs }) => mtimeMs,
         () => null,
       ),
-    setUpAt: async () => 0,
   };
 }
