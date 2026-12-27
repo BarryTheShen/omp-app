@@ -11,16 +11,20 @@ import { type TouchedElement, touchedName, touchedPlace } from "./touched";
  * app's recording (`recorder.ts`), which says what the app did around each, and how long they use the app is counted
  * here: in front of them. Crashes are told already (`diagnostics.ts`), scrolls where they are drawn (`scrollFrames.ts`),
  * text that moves by itself in the chat (`readingPlace.ts`).
- * The box calls `smoothKey`, the app's root view `smoothTap`, the navigator `smoothScreen`.
+ * The box calls `smoothKey`, the app's root view `smoothTap` and `smoothMoves`, the navigator `smoothScreen`.
  */
 
 const TICK_MS = 100;
+/** How far a finger moves at most in a tap (points): past that iOS scrolls what is under it. */
+const TAP_PT = 10;
 
 let current: AppClient | undefined;
 let smooth: Smoothness | undefined;
 let framing = false;
 /** The screen on show, for a rage tap's name: a bare "tap" left open where the finger kept trying (2026-12-21). */
 let screen = "";
+/** Where the finger went down last, until it moved away from there. */
+let down: { readonly x: number; readonly y: number } | null = null;
 
 /** Starts counting (once), telling the client the app connected with last: a server switch makes a new one. */
 export function watchSmoothness(client: AppClient): void {
@@ -84,6 +88,7 @@ export function smoothScreen(name: string): void {
 /** A finger went down at `x`, `y` on `on` (the root view's capture, which takes nothing from the touch). */
 export function smoothTap(x: number, y: number, on?: TouchedElement | null): void {
   if (smooth === undefined) return;
+  down = { x, y };
   const named = touchedName(on);
   const place = touchedPlace(x, y, Dimensions.get("window"));
   noteStep(`tap ${named ?? place}`);
@@ -95,8 +100,16 @@ export function smoothTap(x: number, y: number, on?: TouchedElement | null): voi
   );
 }
 
-/** The finger scrolls a list: it was no tap. */
+/** The finger is at `x`, `y` now (the root view's, so on every screen): away from where it went down, it was no tap. */
+export function smoothMoves(x: number, y: number): void {
+  if (down !== null && Math.hypot(x - down.x, y - down.y) > TAP_PT) smoothScrolls();
+}
+
+/** The finger scrolls or swipes, and was no tap: quick flicks down a thread were told as taps nothing answered. */
 export function smoothScrolls(): void {
+  // Said once for each finger: the chat's list tells it too, as it begins to scroll.
+  if (down === null) return;
+  down = null;
   noteStep("finger scrolls");
   smooth?.dragged();
 }

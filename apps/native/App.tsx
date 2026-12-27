@@ -18,7 +18,7 @@ import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { useReloading } from "./src/reload";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
-import { smoothTap } from "./src/smoothness";
+import { smoothMoves, smoothScrolls, smoothTap } from "./src/smoothness";
 import { clockStyle, colors, themeMode } from "./src/theme";
 import { touchedElement } from "./src/touched";
 import { useThemeSync } from "./src/useThemeSync";
@@ -99,6 +99,9 @@ export default function App() {
         smoothTap(pageX, pageY, touchedElement(event));
         return false;
       }}
+      onTouchMove={({ nativeEvent }) => smoothMoves(nativeEvent.pageX, nativeEvent.pageY)}
+      // A swipe back or the drawer's took the finger over.
+      onTouchCancel={smoothScrolls}
     >
       <SafeAreaProvider>
         {server === undefined || server === null ? (
