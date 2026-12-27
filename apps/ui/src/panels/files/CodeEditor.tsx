@@ -7,6 +7,8 @@ import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import {
   bracketMatching,
+  foldGutter,
+  foldKeymap,
   HighlightStyle,
   indentOnInput,
   syntaxHighlighting,
@@ -79,6 +81,19 @@ const THEME = EditorView.theme({
   "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--panel)", color: "var(--t1)" },
   ".cm-scroller": { fontFamily: "var(--font-mono, ui-monospace, monospace)" },
   ".cm-gutters": { backgroundColor: "var(--panel)", color: "var(--t3)", border: "none" },
+  ".cm-foldGutter .cm-gutterElement": {
+    minWidth: "18px",
+    textAlign: "center",
+    cursor: "pointer",
+  },
+  ".cm-foldGutter .cm-gutterElement:hover": { color: "var(--t1)" },
+  ".cm-foldPlaceholder": {
+    margin: "0 2px",
+    padding: "0 6px",
+    border: "none",
+    backgroundColor: "var(--l2)",
+    color: "var(--t2)",
+  },
   ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--l1)" },
   ".cm-cursor": { borderLeftColor: "var(--t1)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
@@ -142,6 +157,7 @@ export default function CodeEditor({
         doc: value,
         extensions: [
           lineNumbers(),
+          foldGutter(),
           history(),
           drawSelection(),
           highlightActiveLine(),
@@ -161,6 +177,7 @@ export default function CodeEditor({
             ...defaultKeymap,
             ...historyKeymap,
             ...searchKeymap,
+            ...foldKeymap,
             indentWithTab,
           ]),
           languageFor(path),

@@ -11,19 +11,13 @@ import {
   markdownParts,
   type NotebookCell,
   type NotebookOutput,
+  OUTPUT_LETTERS,
+  outputPage,
   readNotebook,
 } from "./notebook";
 
-/** As much of one output's text as is shown. */
-const OUTPUT_LETTERS = 100_000;
 /** The height an output's frame begins with, and never goes below. */
 const FRAME_PX = 120;
-/** Goes before an output's HTML in its frame: none of its programs run, and tables look as they do in the app. */
-const FRAME_HEAD = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'"><style>
-:where(body){font-size:13px}
-:where(table){border-collapse:collapse;border:0}
-:where(th,td){padding:4px 10px;border:0;border-bottom:1px solid var(--omp-border);text-align:right}
-</style>`;
 
 /** A Jupyter notebook: its cells, with what their last run gave under them. Nothing in it runs. */
 export function NotebookView({
@@ -121,7 +115,7 @@ function Output({ output }: { readonly output: NotebookOutput }): ReactNode {
   if (output.kind === "html")
     return (
       <Widget
-        source={FRAME_HEAD + output.text}
+        source={outputPage(output.text)}
         reserved={FRAME_PX}
         title="Output"
         streaming={false}

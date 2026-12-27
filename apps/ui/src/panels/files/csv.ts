@@ -136,3 +136,38 @@ export function sortRows(table: CsvTable, column: number, down: boolean): CsvTab
     })
     .map(({ row }) => row);
 }
+
+/** As much of a field as its cell holds: one field may be megabytes long. */
+export const CELL_LETTERS = 300;
+/** A column is as wide as the longest of its first fields, within these. */
+const MEASURED_ROWS = 100;
+const LETTER_PX = 7.5;
+export const MIN_COLUMN_PX = 64;
+const MAX_COLUMN_PX = 320;
+
+/** How a column of a table is drawn. */
+export interface CsvColumn {
+  readonly width: number;
+  /** All its fields are numbers: they stand at the right, digit under digit. */
+  readonly numbers: boolean;
+}
+
+export function columnsOf(table: CsvTable): readonly CsvColumn[] {
+  const sample = table.rows.slice(0, MEASURED_ROWS);
+  return Array.from({ length: table.columns }, (_, column) => {
+    // A letter of Chinese is as wide as two others.
+    const widthOf = (field = "") =>
+      field.slice(0, CELL_LETTERS).replace(/[\u2e80-\uffff]/g, "xx").length;
+    const longest = Math.max(
+      // Room for the arrow of a sorted column.
+      widthOf(table.head[column]) + 2,
+      ...sample.map((row) => widthOf(row[column])),
+    );
+    const numberIn = numbersOf(table, sample, column);
+    const filled = sample.filter((row) => (row[column] ?? "").trim() !== "");
+    return {
+      width: Math.min(MAX_COLUMN_PX, Math.max(MIN_COLUMN_PX, longest * LETTER_PX + 24)),
+      numbers: filled.length > 0 && filled.every((row) => numberIn(row) !== null),
+    };
+  });
+}
