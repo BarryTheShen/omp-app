@@ -46,11 +46,15 @@ export class PointerOver {
   };
 }
 
-/** The chat's unfolded rows: who works, followed for as long as they show, and those that ended last. */
+/**
+ * The chat's unfolded rows: who works, followed for as long as they show, and those that ended last. `watched`: whether
+ * somebody can see them (the phone's list stays drawn in its shut drawer); else nothing is followed or read.
+ */
 export function useHelperRows(
   client: AppClient,
   { threadId, sessionFile, working, recent }: ChatHelpers,
   pointer: PointerOver,
+  watched = true,
 ): {
   readonly rows: readonly KnownAgent[];
   /** How many helpers the chat ever had; null until read. */
@@ -61,10 +65,10 @@ export function useHelperRows(
 } {
   const { value: live, live: told } = useStatusSection<readonly SubagentSnapshot[] | null>(
     client,
-    `chat:${threadId}`,
+    watched ? `chat:${threadId}` : null,
     "subagents",
   );
-  const ended = useEnded(client, sessionFile, recent - working);
+  const ended = useEnded(client, sessionFile, recent - working, watched);
   const now = Math.max(useMinute(), Date.now());
   const over = useSyncExternalStore(pointer.subscribe, pointer.get);
   const shown = useRef<readonly KnownAgent[]>([]);
@@ -74,7 +78,7 @@ export function useHelperRows(
   // They hold still under a mouse once they are all there.
   shown.current = over && settled.current ? inPlace(shown.current, next) : next;
   settled.current ||= read;
-  useWaitProbe(client, "chat list: helpers", !read, "chat list");
+  useWaitProbe(client, "chat list: helpers", watched && !read, "chat list");
   return {
     rows: shown.current,
     total: ended?.total ?? null,
@@ -89,10 +93,16 @@ interface Ended {
 }
 
 /** The newest ended ones, read as the rows unfold and again as their number (`count`) changes. */
-function useEnded(client: AppClient, sessionFile: SessionFilePath, count: number): Ended | null {
+function useEnded(
+  client: AppClient,
+  sessionFile: SessionFilePath,
+  count: number,
+  watched: boolean,
+): Ended | null {
   const [ended, setEnded] = useState<Ended | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another count is what asks for them again
   useEffect(() => {
+    if (!watched) return;
     let active = true;
     client
       .port(SessionFileStore)
@@ -113,6 +123,6 @@ function useEnded(client: AppClient, sessionFile: SessionFilePath, count: number
     return () => {
       active = false;
     };
-  }, [client, sessionFile, count]);
+  }, [client, sessionFile, count, watched]);
   return ended;
 }
