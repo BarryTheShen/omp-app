@@ -75,6 +75,7 @@ import { MessageToAllSheet } from "./standing/MessageToAllSheet";
 import { NewAgentSheet } from "./standing/NewAgentSheet";
 import { colors } from "./theme";
 import { TourTarget } from "./tours/targets";
+import { useNameLines } from "./typeSize";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
 
@@ -736,6 +737,7 @@ const ChatLine = memo(function ChatLine({
 }) {
   const folder = row.elsewhere?.slice(row.elsewhere.lastIndexOf("/") + 1) ?? null;
   const under = [folder, helpers].filter((part) => part !== null).join(" · ");
+  const nameLines = useNameLines();
   return (
     <ChatSwipe
       pinned={row.pinned}
@@ -757,7 +759,7 @@ const ChatLine = memo(function ChatLine({
         >
           {beside ? <View style={styles.openBeside} /> : null}
           <View style={styles.rowText}>
-            <Text style={styles.title} numberOfLines={1}>
+            <Text style={styles.title} numberOfLines={nameLines}>
               {row.title}
             </Text>
             {under === "" ? null : (
@@ -795,6 +797,7 @@ function ByMeaning({
   onOpen: (threadId: ThreadId, folder: FolderPath) => void;
   onSettings: () => void;
 }) {
+  const nameLines = useNameLines();
   if (search.kind === "idle") return null;
   if (search.kind === "searching") return <Text style={styles.empty}>Searching by meaning…</Text>;
   if (search.kind === "off")
@@ -822,7 +825,7 @@ function ByMeaning({
           onPress={() => onOpen(match.threadId, match.folder)}
           style={({ pressed }) => [styles.meaningRow, pressed && styles.pressed]}
         >
-          <Text style={styles.title} numberOfLines={1}>
+          <Text style={styles.title} numberOfLines={nameLines}>
             {match.title === "" ? "Untitled chat" : match.title}
           </Text>
           <Text style={styles.passage} numberOfLines={2}>
@@ -877,7 +880,9 @@ function ChatSwipe({
             style={[styles.action, styles.actionPin]}
           >
             <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
-            <Text style={styles.actionText}>{pinned ? "Unpin" : "Pin"}</Text>
+            <Text style={styles.actionText} maxFontSizeMultiplier={1.6}>
+              {pinned ? "Unpin" : "Pin"}
+            </Text>
           </Pressable>
           {deletable ? (
             <Pressable
@@ -889,7 +894,9 @@ function ChatSwipe({
               style={[styles.action, styles.actionDelete]}
             >
               <Icon name="trash" size={16} color={colors.onAccent} />
-              <Text style={styles.actionText}>Delete</Text>
+              <Text style={styles.actionText} maxFontSizeMultiplier={1.6}>
+                Delete
+              </Text>
             </Pressable>
           ) : null}
         </View>
