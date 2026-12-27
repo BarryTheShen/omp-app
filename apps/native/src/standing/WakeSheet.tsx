@@ -66,6 +66,7 @@ export function WakeSheet({
     <FormSheet
       title={WAKE_TITLES[kind]}
       deed={wake === undefined ? "Add" : "Save"}
+      typed={changed}
       onCancel={() => {
         setChanged(null);
         onClose();

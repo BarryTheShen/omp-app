@@ -11,6 +11,7 @@ export function FormSheet({
   deed,
   busy = false,
   problem = null,
+  typed,
   onDeed,
   onCancel,
   onPulled = onCancel,
@@ -23,6 +24,8 @@ export function FormSheet({
   busy?: boolean;
   /** Why the server refused it. */
   problem?: string | null;
+  /** What stands in the fields, another value with each change: what was missing is said until then. */
+  typed: unknown;
   /** Does it, or gives back in words what is missing. */
   onDeed: () => string | null;
   onCancel: () => void;
@@ -30,19 +33,32 @@ export function FormSheet({
   onPulled?: () => void;
   children: ReactNode;
 }) {
-  const [missing, setMissing] = useState<string | null>(null);
+  const [missing, setMissing] = useState<{ words: string; typed: unknown } | null>(null);
   const insets = useSafeAreaInsets();
-  const said = missing ?? problem;
+  const said = missing !== null && Object.is(missing.typed, typed) ? missing.words : problem;
+  // Its line stays, empty: the fields do not move at the first letter typed.
+  const line = said ?? missing?.words ?? null;
   return (
     <Sheet onClose={onPulled}>
       <SheetHead
         title={title}
         left={{ label: "Cancel", onPress: onCancel }}
-        right={{ label: deed, disabled: busy, onPress: () => setMissing(onDeed()) }}
+        right={{
+          label: deed,
+          disabled: busy,
+          onPress: () => {
+            const words = onDeed();
+            setMissing(words === null ? null : { words, typed });
+          },
+        }}
       />
-      {said === null ? null : (
-        <Text style={[kit.problem, styles.said]} accessibilityRole="alert">
-          {said}
+      {line === null ? null : (
+        <Text
+          style={[kit.problem, styles.said, said === null && styles.empty]}
+          accessibilityRole="alert"
+          accessibilityElementsHidden={said === null}
+        >
+          {line}
         </Text>
       )}
       <ScrollView
@@ -72,5 +88,6 @@ export function sendForm(work: Promise<void>, again: () => void): void {
 
 const styles = StyleSheet.create({
   said: { paddingHorizontal: 16, paddingTop: 12 },
+  empty: { opacity: 0 },
   fields: { padding: 16, gap: 18 },
 });
