@@ -64,7 +64,8 @@ export interface Run {
   readonly emit: (event: RunEvent) => void;
   /**
    * To be asked before each step of the run, a request to the model or a tool: holds the run while the chat is paused, and
-   * gives what was said to it since, which the chat shows by then. Fails once the run is stopped.
+   * gives what was said to it since, which the chat shows by then; before a tool nothing, as a message between a tool's call
+   * and its result is no history a model takes. Fails once the run is stopped.
    */
   readonly step: () => Promise<readonly QueuedMessage[]>;
 }
@@ -354,7 +355,9 @@ export class Turns {
     while (this.#pausedAt !== null && !signal.aborted)
       await new Promise<void>((resolve) => this.#held.push(resolve));
     signal.throwIfAborted();
-    const sent = this.#waiting.filter(({ queue }) => queue === "steering");
+    const sent = owesResults(run.messages)
+      ? []
+      : this.#waiting.filter(({ queue }) => queue === "steering");
     if (sent.length === 0) return [];
     this.#wait(this.#waiting.filter((each) => !sent.includes(each)));
     run.requests.push(...requestsOf(sent));
@@ -462,6 +465,15 @@ const queued = ({ text, images }: QueuedMessage): QueuedMessage =>
   images?.length ? { text, images } : { text };
 
 const requestsOf = (messages: readonly Said[]): string[] => messages.map(({ request }) => request);
+
+/** Whether a tool that the last reply calls has no result yet. */
+function owesResults(messages: readonly ChatMessage[]): boolean {
+  const at = messages.findLastIndex(({ role }) => role === "assistant");
+  const reply = messages[at];
+  if (reply?.role !== "assistant") return false;
+  const calls = reply.content.filter(({ type }) => type === "toolCall").length;
+  return messages.slice(at + 1).filter(({ role }) => role === "toolResult").length < calls;
+}
 
 /** What a person's message in the chat asked. */
 function questionOf({ content }: UserMessage): QueuedMessage {
