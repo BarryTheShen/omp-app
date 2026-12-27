@@ -4,43 +4,31 @@ import { expect, realTest, sendPrompt, startNewChat, waitForFiniteAnimations } f
 /**
  * Everything a button opens, and every page of Settings and of the dashboard, on a phone and on a computer: each is
  * opened, measured and closed again. Menus are found by what their buttons say of themselves, so a new one is looked at
- * without a line here. What it finds: words cut or past an edge, words squeezed into a column of a word or two a line, a
- * control over another, a choice that shows nothing, a mark-up character shown as it is, and what Esc does not close.
+ * without a line here. What it finds: what does not fit (words cut or squeezed, a control over another or out of the
+ * window, a choice that shows nothing), a mark-up character shown as it is, and what Esc does not close.
  */
 const SURFACES =
-  ':is([role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[data-slot="popover-content"]):visible';
+  ':is([role="menu"],[role="dialog"],[role="alertdialog"],[data-slot="select-content"],[data-slot="popover-content"]):visible';
 const TRIGGERS =
   ':is([aria-haspopup],[data-slot$="-trigger"],button[aria-expanded]):visible:not([disabled],[aria-disabled="true"],[role="menuitem"])';
 /** Of the choices of one place (Settings has 200), the first few are opened: they are one component. */
 const CHOICES_OPENED = 3;
 
-/** What does not fit in `surface`. */
+/** What does not fit in `surface`: what the app's own look finds (`apps/ui/src/perf/misfits.ts`), and a few things more. */
 function misfits(surface: Locator): Promise<string[]> {
   return surface.evaluate((root) => {
-    const found = new Set<string>();
-    const say = (element: Element) => {
-      const label = element.getAttribute("aria-label");
-      const words = (element.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
-      return `<${element.tagName.toLowerCase()}${label === null ? "" : ` "${label}"`}> ${words}`;
-    };
-    const overflow = (element: Element, axis: "X" | "Y") =>
-      getComputedStyle(element)[`overflow${axis}`];
-    /** The part of `element` its scrolling and clipping parents leave to see, and whether one scrolls sideways. */
-    const seen = (element: Element) => {
-      const { left, right, top, bottom } = element.getBoundingClientRect();
-      const box = { left, right, top, bottom, sideways: false };
-      for (let up = element.parentElement; up !== null; up = up.parentElement) {
-        const [x, y] = [overflow(up, "X"), overflow(up, "Y")];
-        if (x === "visible" && y === "visible") continue;
-        const edge = up.getBoundingClientRect();
-        if (x === "auto" || x === "scroll") box.sideways ||= up.scrollWidth > up.clientWidth;
-        box.left = Math.max(box.left, edge.left);
-        box.right = Math.min(box.right, edge.right);
-        box.top = Math.max(box.top, edge.top);
-        box.bottom = Math.min(box.bottom, edge.bottom);
+    const app = (
+      window as unknown as {
+        __ompMisfits: {
+          now(root: Element): { kind: string; place: string; px: number; words: string }[];
+        };
       }
-      return box;
-    };
+    ).__ompMisfits;
+    const found = new Set(
+      app
+        .now(root)
+        .map(({ kind, place, px, words }) => `${kind}: ${place} (${px} px): ${words.slice(0, 60)}`),
+    );
     const wide = document.documentElement.scrollWidth - innerWidth;
     if (wide > 0) found.add(`the page is ${wide} px wider than the window`);
     const box = root.getBoundingClientRect();
@@ -48,61 +36,24 @@ function misfits(surface: Locator): Promise<string[]> {
       found.add(`it goes past the window's side: ${box.left} to ${box.right} of ${innerWidth}`);
     if (root !== document.body && (box.top < -1 || box.bottom > innerHeight + 1))
       found.add(`it goes past the window's height: ${box.top} to ${box.bottom} of ${innerHeight}`);
-
-    const controls: { element: HTMLElement; box: ReturnType<typeof seen> }[] = [];
-    for (const element of root.querySelectorAll<HTMLElement>("*")) {
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      if (rect.width < 2 || rect.height < 2 || style.visibility === "hidden") continue;
-      if (style.opacity === "0" || element.closest('.sr-only,[aria-hidden="true"],svg') !== null)
-        continue;
-      const part = seen(element);
-      if (part.right - part.left < 2 || part.bottom - part.top < 2) continue;
-      const words = [...element.childNodes]
-        .filter((node) => node.nodeType === Node.TEXT_NODE)
-        .map((node) => node.textContent ?? "")
-        .join("")
-        .trim();
-      const control = element.matches("button,a[href],input,select,textarea,[role=switch]");
-      if (control) controls.push({ element, box: part });
-      if (element.matches('[data-slot="select-trigger"]') && element.innerText.trim() === "")
-        found.add(`a choice that shows nothing: ${say(element)}`);
-      if (words === "") continue;
-      if (!part.sideways && (rect.right > part.right + 1 || rect.left < part.left - 1))
-        found.add(`words cut at an edge (${rect.left} to ${rect.right}): ${say(element)}`);
-      if (style.overflowX === "hidden" && style.textOverflow !== "ellipsis") {
-        if (element.scrollWidth > element.clientWidth + 1)
-          found.add(`words cut at the side: ${say(element)}`);
-      }
-      if (style.overflowY === "hidden" && style.webkitLineClamp === "none") {
-        if (element.scrollHeight > element.clientHeight + 2)
-          found.add(`words cut below: ${say(element)}`);
-      }
-      if (/`[^`]+`/.test(words) && element.closest("pre,code,textarea") === null)
-        found.add(`a mark-up character shown as it is: ${say(element)}`);
-      if (style.display !== "inline" && rect.width < 130) {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        const lines = new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
-        if (lines > 4) found.add(`words in a column ${rect.width} px wide: ${say(element)}`);
-      }
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text !== null; text = texts.nextNode()) {
+      const words = text.nodeValue ?? "";
+      if (
+        /(?<!`)`[^`]+`(?!`)/.test(words) &&
+        text.parentElement?.closest("pre,code,textarea,script") == null
+      )
+        found.add(`a mark-up character shown as it is: ${words.trim().slice(0, 60)}`);
     }
-    for (const [at, one] of controls.entries())
-      for (const other of controls.slice(at + 1)) {
-        if (one.element.contains(other.element) || other.element.contains(one.element)) continue;
-        const across =
-          Math.min(one.box.right, other.box.right) - Math.max(one.box.left, other.box.left);
-        const down =
-          Math.min(one.box.bottom, other.box.bottom) - Math.max(one.box.top, other.box.top);
-        if (across > 3 && down > 3)
-          found.add(`one control over another: ${say(one.element)} and ${say(other.element)}`);
-      }
     return [...found];
   });
 }
 
 for (const [device, width, height] of [
+  ["the smallest phone", 320, 568],
   ["a phone", 390, 844],
+  ["a phone on its side", 844, 390],
+  ["a tablet", 768, 1024],
   ["a computer", 1280, 800],
 ] as const)
   realTest(
@@ -110,10 +61,11 @@ for (const [device, width, height] of [
     async ({ realApp, browser }) => {
       realTest.setTimeout(420_000);
       const phone = width < 640;
+      const touch = width < 1_000;
       const context = await browser.newContext({
         viewport: { width, height },
-        hasTouch: phone,
-        isMobile: phone,
+        hasTouch: touch,
+        isMobile: touch,
       });
       const page = await realApp.open({ path: "/", context });
       const found: string[] = [];
@@ -122,7 +74,12 @@ for (const [device, width, height] of [
       const dialogs = page.locator(':is([role="dialog"],[role="alertdialog"]):visible');
       const look = async (place: string, surface: Locator) => {
         await waitForFiniteAnimations(page);
-        for (const each of await misfits(surface)) found.push(`${place}: ${each}`);
+        const wrong = await misfits(surface);
+        if (wrong.length === 0) return;
+        found.push(...wrong.map((each) => `${place}: ${each}`));
+        await page.screenshot({
+          path: `../../.data/screenshots/misfit-${width}-${place.replace(/\W+/g, "-").slice(-80)}.png`,
+        });
       };
       /** Esc, until only `left` surfaces are open. */
       const close = async (place: string, left: number) => {
@@ -240,6 +197,9 @@ for (const [device, width, height] of [
         await look("the chat list", whole);
         await openAll("the chat list", whole, 1);
       } else {
+        // Beside the panel, a narrower window has no room for the list.
+        const show = page.getByRole("button", { name: "Show the chat list" });
+        if (await show.isVisible()) await show.click();
         // A row has its menu only under the pointer.
         const row = list
           .getByRole("listitem")
