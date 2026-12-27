@@ -5,7 +5,7 @@
  * by way of a file elsewhere.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { removeTree } from "../modules/A1/fs/remove-tree";
@@ -94,7 +94,8 @@ let planted = "";
 const plant = (path: string, code: string): Promise<number> =>
   Bun.write(join(planted, path), `${code}\n`);
 beforeAll(async () => {
-  planted = await mkdtemp(join(tmpdir(), "omp-in-its-place-"));
+  // The folder itself: on macOS the way to it is a link, and an import is found by where it lies.
+  planted = await realpath(await mkdtemp(join(tmpdir(), "omp-in-its-place-")));
 });
 afterAll(() => removeTree(planted));
 
