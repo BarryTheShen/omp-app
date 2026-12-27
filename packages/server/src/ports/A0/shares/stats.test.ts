@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,15 @@ console.log("Dashboard available at: http://127.0.0.1:" + server.port);
 setInterval(() => console.log("still here"), 20);
 `;
 
+/** A stand-in that opens its page as omp does, with the system's openers. */
+const OPENS = `
+const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("stats page") });
+const page = "http://127.0.0.1:" + server.port;
+for (const opener of ["open", "xdg-open"]) await Bun.spawn([opener, page]).exited;
+console.log("Dashboard available at: " + page);
+setInterval(() => console.log("still here"), 20);
+`;
+
 const started: OmpStats[] = [];
 let directory = "";
 
@@ -45,7 +55,8 @@ async function standIn(source: string): Promise<OmpStats> {
   await writeFile(script, source);
   const stats = new OmpStats({
     command: [process.execPath, script],
-    env: { PATH: process.env.PATH ?? "" },
+    env: { PATH: `${directory}:${process.env.PATH ?? ""}` },
+    folder: join(directory, "stats-bin"),
     startMs: 10_000,
   });
   started.push(stats);
@@ -82,6 +93,16 @@ describe("omp's statistics page (#2836 D6)", () => {
       if (!gone) await Bun.sleep(50);
     }
     expect(gone).toBe(true);
+  }, 20_000);
+
+  test("its page opens in no browser by itself", async () => {
+    const stats = await standIn(OPENS);
+    for (const opener of ["open", "xdg-open"])
+      await writeFile(join(directory, opener), `#!/bin/sh\necho "$1" >> ${directory}/opened\n`, {
+        mode: 0o755,
+      });
+    await stats.start();
+    expect(existsSync(join(directory, "opened"))).toBe(false);
   }, 20_000);
 
   test("an omp that ends before naming a page is a failure to start", async () => {
