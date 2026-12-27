@@ -45,7 +45,7 @@ import {
   type SubagentSubscriptionLevel,
   type SubagentTranscript,
 } from "@omp-app/contracts/chat-host";
-import { REAL_TIMER, type StreamTimer } from "./events";
+import { REAL_TIMER, type StreamTimer } from "../chat-program/events";
 
 /** How many finished subagents' transcripts stay readable, as in omp. */
 const REMEMBERED_TRANSCRIPTS = 256;
