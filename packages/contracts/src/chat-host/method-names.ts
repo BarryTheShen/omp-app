@@ -74,6 +74,7 @@ export const CHAT_HOST_METHOD_NAMES = [
   "get_subagent_messages",
   "cancel_subagent",
   "steer_subagent",
+  "wake_subagent",
   "set_provider_holds",
   "leave_notice",
   "summarise_when_quiet",
