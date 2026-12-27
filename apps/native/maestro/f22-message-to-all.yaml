@@ -25,6 +25,7 @@ appId: app.ompapp.native
 - tapOn:
     id: "to-all-text"
 - inputText: "The office is **closed** on Friday."
+- assertNotVisible: "Write what they should know."
 - takeScreenshot: f22-to-all
 - tapOn: "Send"
 - extendedWaitUntil:
@@ -54,9 +55,9 @@ appId: app.ompapp.native
     element: "Send a message to all agents and chats"
     direction: DOWN
     centerElement: true
-# Its words, then its switch.
+# The switch, not its label: the two are named alike.
 - tapOn:
     text: "Send a message to all agents and chats"
-    index: 1
+    rightOf: "Send a message to all agents and chats"
 - waitForAnimationToEnd
 - takeScreenshot: f22-may-send
