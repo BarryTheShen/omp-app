@@ -43,15 +43,11 @@ export function quoted(from: string, text: string, room: number): string {
 
 /** A moment as a person reads it, in their zone: `Sat, Dec 26, 09:00`. */
 export function timeIn(zone: string, at: number): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(at);
+  // The day and the time each by itself: what stands between them differs by the system ("Dec 26 at 09:00" on macOS).
+  const words = (parts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, ...parts }).format(at);
+  const day = words({ weekday: "short", month: "short", day: "numeric" });
+  return `${day}, ${words({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
 }
 
 /** What gave a job, in a sentence of the notice. */

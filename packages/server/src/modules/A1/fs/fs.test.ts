@@ -120,8 +120,12 @@ describe("atomic files", () => {
     await writeFileAtomic(path, "0");
     let saving = true;
     const readers = Array.from({ length: 4 }, async () => {
-      // On Windows a reader can find no file at all just as another takes its place.
-      while (saving) await readFile(path, "utf8").catch(() => undefined);
+      while (saving) {
+        // On Windows a reader can find no file at all just as another takes its place.
+        await readFile(path, "utf8").catch(() => undefined);
+        // Four that never rest leave Windows no moment in which nobody has the file open.
+        await Bun.sleep(1);
+      }
     });
     for (let round = 1; round <= 100; round += 1) await writeFileAtomic(path, String(round));
     saving = false;

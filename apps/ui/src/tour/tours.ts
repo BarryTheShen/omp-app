@@ -5471,42 +5471,42 @@ const QUESTION_ROUND_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2026-12-29-question-round",
-    when: "2026-12-26T19:04:00Z",
+    when: "2026-12-27T19:18:00Z",
     summary:
       "Go through a chat's questions one at a time, from the chat: the amber number above its message box, or the button on top of its Workbench. A click answers and brings the next. The dashboard does it for every chat, in the browser now too, not only on the iPhone.",
     tours: [QUESTION_ROUND_TOUR],
   },
   {
     id: "2026-12-27-file-previews",
-    when: "2026-12-26T19:03:00Z",
+    when: "2026-12-27T19:17:00Z",
     summary:
       "In the browser and the desktop window, the Files panel shows more kinds of files: Word, PowerPoint and Excel files as pages, CSV files as tables you can sort, Jupyter notebooks with their results, and what is inside a ZIP or TAR.",
     tours: [FILE_PREVIEWS_TOUR],
   },
   {
     id: "2026-12-30-watches",
-    when: "2026-12-26T19:02:00Z",
+    when: "2026-12-27T19:16:00Z",
     summary:
       "Watches: when a chat leaves something running that looks after a page, a certificate or a download, it goes on after the chat's turn and after a restart, and tells its thread. Settings → App → Watches lists them all, each with Stop.",
     tours: [WATCHES_TOUR],
   },
   {
     id: "2026-12-30-question-clocks",
-    when: "2026-12-26T19:01:00Z",
+    when: "2026-12-27T19:15:00Z",
     summary:
       "A small question that can be taken back need not hold up the work: its chat may give it a time, and goes ahead with what it recommends if you say nothing until then. Wait for me keeps it until you answer.",
     tours: [QUESTION_CLOCKS_TOUR],
   },
   {
     id: "2026-12-30-agent-repository",
-    when: "2026-12-26T19:00:00Z",
+    when: "2026-12-27T19:14:00Z",
     summary:
       "An agent can work on a git repository: each of its jobs gets a copy of its own, and what it commits comes back into your repository as a branch.",
     tours: [AGENT_REPOSITORY_TOUR],
   },
   {
     id: "2026-12-29-your-yes",
-    when: "2026-12-26T18:58:00Z",
+    when: "2026-12-27T19:13:00Z",
     summary:
       "Whose word counts: a chat that passes on what you said shows your own words on a card, looked up by the app, and a press goes to where you said them. What needs your yes, in Settings → App, lists what chats and agents ask you about first; only you can change it.",
     tours: [YOUR_YES_TOUR],

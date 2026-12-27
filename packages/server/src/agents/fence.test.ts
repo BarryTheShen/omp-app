@@ -95,7 +95,9 @@ async function rig() {
 const MINE = ThreadId.parse("01a2ae91-81d2-770f-9245-6e92063aaaf3");
 const JOB = ThreadId.parse("01a2ae91-81d2-770f-9245-000000000001");
 
-describe("what the server believes of agents' chats", () => {
+// Agents work behind a wall that only Linux has.
+const onLinux = describe.skipIf(process.platform === "win32");
+onLinux("what the server believes of agents' chats", () => {
   test("a file an agent wrote in the name of the person's chat is no chat: not listed, not opened, not read", async () => {
     const { work, sessions, file, listed, scout } = await rig();
     const real = await file(work, MINE);

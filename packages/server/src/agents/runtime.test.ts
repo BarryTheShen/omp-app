@@ -309,6 +309,8 @@ describe("an agent at work", () => {
   });
 
   test("what the person writes in the thread before its chat is there goes to that chat", async () => {
+    // Agents work behind a wall that only Linux has; what follows names a file as it does.
+    if (process.platform === "win32") return;
     const { ask, agents, store, threads, until, begun, told, started, next } = await rig();
     await ask("save", { agent: scout, revision: null });
     await agents.start();
@@ -770,6 +772,7 @@ describe("an agent at work", () => {
   });
 
   test("a job of an agent with a repository works in a copy of it; its thread says where its commits are, and going on it has the copy again", async () => {
+    if (process.platform === "win32") return;
     const { dir, ask, agents, clock, begun, until, store, started, threads, told, settled, left } =
       await rig();
     const project = join(dir, "project");

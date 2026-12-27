@@ -197,7 +197,7 @@ describe("the Files port through the production server (#2782)", () => {
     const none = client.port(PasteFileStore).folder({ threadId: ThreadId.parse("chat-none") });
     expect(await codeOf(none)).toBe("not_found");
     client.dispose();
-  });
+  }, 60_000);
 
   // The stand-ins are for Linux, where LibreOffice is started.
   test.skipIf(process.platform !== "linux")(

@@ -73,7 +73,9 @@ describe("what is inside an archive", () => {
 
   test("a TAR and a TAR.GZ of every format: names, long ones too, sizes and times", async () => {
     const files = { "a.txt": "12345", "docs/数据.csv": "x".repeat(3_000), [LONG]: "long" };
-    for (const format of ["gnu", "pax", "ustar"]) {
+    // macOS and Windows bring another tar, which calls it otherwise.
+    const gnu = process.platform === "linux" ? "gnu" : "gnutar";
+    for (const format of [gnu, "pax", "ustar"]) {
       const names = format === "ustar" ? { "a.txt": "12345", "docs/b.csv": "x" } : files;
       const tar = await tarOf(names, `--format=${format}`);
       const entries = Object.entries(names).map(([path, content]) => ({

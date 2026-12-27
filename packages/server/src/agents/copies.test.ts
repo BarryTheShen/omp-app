@@ -77,7 +77,9 @@ async function rig(options: { readonly mostBytes?: number } = {}) {
 
 const log = (folder: string, of: string) => git(folder, ["log", "--format=%an %ae %s", of]);
 
-describe("a job's own copy of a repository", () => {
+// Agents work behind a wall that only Linux has.
+const onLinux = describe.skipIf(process.platform === "win32");
+onLinux("a job's own copy of a repository", () => {
   test("is the last commit of what is checked out there, and nothing else the repository holds", async () => {
     const { project, base, agent, copies, path } = await rig();
     await git(project, ["checkout", "-q", "-b", "private"]);

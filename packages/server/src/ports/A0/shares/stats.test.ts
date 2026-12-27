@@ -96,6 +96,8 @@ describe("omp's statistics page (#2836 D6)", () => {
   }, 20_000);
 
   test("its page opens in no browser by itself", async () => {
+    // What it would open one with is a shell script here.
+    if (process.platform === "win32") return;
     const stats = await standIn(OPENS);
     for (const opener of ["open", "xdg-open"])
       await writeFile(join(directory, opener), `#!/bin/sh\necho "$1" >> ${directory}/opened\n`, {

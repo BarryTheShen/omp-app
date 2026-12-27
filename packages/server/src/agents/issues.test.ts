@@ -116,7 +116,9 @@ function watchOf(
   return { clock, opened, commented, changed, watch, kept };
 }
 
-test("a page of long issues, 5 MB of them, is read whole", async () => {
+// Its stand-in for `gh` is a shell script.
+const scripted = test.skipIf(process.platform === "win32");
+scripted("a page of long issues, 5 MB of them, is read whole", async () => {
   const data = join(import.meta.dir, "../../../../.data");
   await Bun.write(join(data, ".keep"), "");
   const dir = await mkdtemp(join(data, "gh-"));

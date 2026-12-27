@@ -20,7 +20,10 @@ async function folder(files: readonly string[], links: Readonly<Record<string, s
   return root;
 }
 
-test("what omp starts programs from is for reading, in the folder and below it", async () => {
+// A wall is Linux's: its places are written as Linux writes them.
+const linux = test.skipIf(process.platform === "win32");
+
+linux("what omp starts programs from is for reading, in the folder and below it", async () => {
   const root = await folder([
     ".omp/extensions/a.ts",
     "one/.mcp.json",
@@ -32,7 +35,7 @@ test("what omp starts programs from is for reading, in the folder and below it",
   expect(found.sort()).toEqual([".omp", "one/.mcp.json", "one/two/three/.claude"]);
 });
 
-test("a folder is changed when an agent may change it, one around it or one in it", async () => {
+linux("a folder is changed when an agent may change it, one around it or one in it", async () => {
   const root = await folder(["work/app/a.txt", "other/b.txt"]);
   const changed = [join(root, "work/app")];
   for (const at of ["work", "work/app", "work/app/deeper", ""])
@@ -89,7 +92,7 @@ describe.skipIf(process.platform === "win32")("the ways to what a person named",
   });
 });
 
-test("what stands behind a wall is told apart by its disk and its folder there", () => {
+linux("what stands behind a wall is told apart by its disk and its folder there", () => {
   const outside = [
     "28 1 8:2 / / rw - ext4 /dev/sda2 rw",
     "40 28 8:17 /@home /home rw shared:20 - btrfs /dev/sdb1 rw",

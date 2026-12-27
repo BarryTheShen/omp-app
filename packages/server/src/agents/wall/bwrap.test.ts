@@ -210,6 +210,8 @@ describe("the wall", () => {
 });
 
 test("a program outside the system's folders brings its libraries, never the folder with its settings", async () => {
+  // Behind a wall, which only Linux has: Windows parts the folders of a PATH otherwise.
+  if (process.platform === "win32") return;
   await Bun.write(join(DATA, ".keep"), "");
   const home = await mkdtemp(join(DATA, "path-"));
   roots.push(home);
