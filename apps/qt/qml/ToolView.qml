@@ -15,10 +15,12 @@ ColumnLayout {
     property var holder
     readonly property var drawn: call ? Tools.viewOf(call) : Tools.viewOf({ name: "", args: {}, state: "done", result: null })
     readonly property bool open: holder !== null && holder !== undefined && !!call && holder.callOpen(call.id)
-    // What it printed so far shows 300 ms after it first printed (`holder.partialSince`, kept by the chat view, since a
-    // running call's card is drawn anew whenever its row changes); gone, it hides at once.
+    // What it printed so far shows 2 s after it first printed, as the web's (`holder.partialSince`, kept by the chat view,
+    // since a running call's card is drawn anew whenever its row changes); gone, it hides at once. A step of a working
+    // chat takes about a second: with 300 ms its card opened and shut at most of them.
     readonly property bool hasPartial: drawn.partial !== ""
     property bool partialShown: false
+    readonly property int partialMs: 2000
     function syncPartial() {
         partialDelay.stop()
         if (!hasPartial || !holder) {
@@ -26,9 +28,9 @@ ColumnLayout {
             return
         }
         const waited = Date.now() - holder.partialSince(call.id)
-        partialShown = waited >= 300
+        partialShown = waited >= partialMs
         if (!partialShown) {
-            partialDelay.interval = 300 - waited
+            partialDelay.interval = partialMs - waited
             partialDelay.start()
         }
     }
@@ -145,11 +147,11 @@ ColumnLayout {
                 }
             }
 
-            // What a running tool printed so far, once it has been there 300 ms (a tool that prints and ends at once
+            // What a running tool printed so far, once it has been there `partialMs` (a tool that prints and ends soon
             // would flash it): its last lines, at most 160 px, following its end.
             Timer {
                 id: partialDelay
-                interval: 300
+                interval: tool.partialMs
                 onTriggered: tool.partialShown = tool.hasPartial
             }
             Rectangle {

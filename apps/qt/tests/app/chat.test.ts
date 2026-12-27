@@ -81,6 +81,34 @@ check("the lines of a chat at work only go up", async ({ app }) => {
   expect(went).toEqual([]);
 });
 
+// A reader a little above the end, as a touchpad or the bar leaves them: an end that got shorter than what they saw took
+// their lines down with it.
+check(
+  "a little above the end of a chat at work, what one reads stays where it is",
+  async ({ app }) => {
+    await app.newChat();
+    await app.say("long_reply_probe");
+    await app.one({ text: /Paragraph 40/, in: await app.transcript() }, 20_000);
+    await app.say("streaming_output_tool");
+    // Its box is there after two seconds, and gone as the command ends.
+    await app.one({ text: /1\s+2\s+3\s+4\s+5/, in: await app.transcript() }, 20_000);
+    const place = await app.transcript();
+    const read = async (): Promise<number> =>
+      Math.round((await app.one({ text: /Paragraph 40/, in: place })).y);
+    const [end, { x, y, w, h }] = [await read(), place];
+    app.drag([x + w - 4, y + h - 16], [x + w - 4, y + h - 22]);
+    const seen = [await read()];
+    while ((await app.all({ id: "send-button", name: "Send" })).length === 0) {
+      seen.push(await read());
+      await Bun.sleep(40);
+    }
+    await Bun.sleep(500);
+    seen.push(await read());
+    expect((seen[0] ?? end) - end).toBeGreaterThan(8);
+    expect(Math.max(...seen) - Math.min(...seen)).toBeLessThan(2);
+  },
+);
+
 check("a message queued while it works waits over the box, then goes", async ({ app }) => {
   await app.newChat();
   await app.say("slow_tool");

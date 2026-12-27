@@ -9,8 +9,6 @@ export interface PlacedRow {
 
 /** A list as it shows: `view` pixels of it from `top` on, its rows ending at `end` with `room` under them. */
 export interface Drawn {
-  /** Whether its reader follows the end. */
-  readonly follows: boolean;
   readonly room: number;
   readonly end: number;
   readonly top: number;
@@ -26,12 +24,13 @@ export interface Drawn {
  * goes up, as new ones come in.
  *
  * The room is worked out anew for each layout, from where the rows in view stood at the last draw (`drawn`): it is what
- * keeps the first of them that is still there as far above the view's bottom as it was, at least.
+ * keeps the first of them that is still there as far above the foot of what the reader saw as it was, at least. So it
+ * holds for one who has gone a little up from the end, too: a chat that ended above that foot took their lines down.
  */
 export class EndRoom {
   #room = 0;
   #most = 0;
-  /** The rows in view at the last draw, the one to go by first, each with how far under its top the list went on in view. */
+  /** The rows in view at the last draw, the one to go by first, each with how far under its top the view's foot was. */
   #seen: readonly { readonly key: Key; readonly toBottom: number }[] = [];
 
   /** The room for a layout that ends at `end` without it; `startOf`: where a row starts, undefined for one that is gone. */
@@ -44,27 +43,20 @@ export class EndRoom {
     return 0;
   }
 
-  /**
-   * The list shows. For a reader who follows, the rows in view are what the next layout goes by (on the way to the end
-   * they are far from it, and leave no room); one who is further up keeps only the room they can see, which goes as they
-   * scroll on.
-   */
+  /** The list shows, and the next layout goes by it. A view far from the end has no part in it: no room is left there. */
   drawn(at: Drawn): void {
     this.#most = Math.round(at.view / 2);
-    if (!at.follows) {
-      this.#seen = [];
-      this.#room = Math.min(at.room, Math.max(0, Math.round(at.top + at.view - at.end)));
-      return;
-    }
-    this.#room = at.room;
     // A chat shorter than the view ends above the view's bottom.
-    const bottom = Math.min(at.top + at.view, at.end + at.room);
+    const foot = Math.min(at.top + at.view, at.end + at.room);
+    this.#room = Math.max(0, Math.round(foot - at.end));
+    this.#seen = [];
+    if (at.end - foot > this.#most) return;
     // A row that starts above the view may change in the part above it: it is gone by only with no other row in view.
     const inView = at.rows.filter((row) => row.start >= at.top && row.start < at.top + at.view);
     const across = at.rows.findLast((row) => row.start < at.top);
     this.#seen = [...inView, ...(across === undefined ? [] : [across])].map((row) => ({
       key: row.key,
-      toBottom: Math.round(bottom - row.start),
+      toBottom: Math.round(foot - row.start),
     }));
   }
 

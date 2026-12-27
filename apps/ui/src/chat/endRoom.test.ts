@@ -26,7 +26,7 @@ class Chat {
     const { rows, end, startOf } = this.#layout(heights);
     const room = this.room.roomFor(end, startOf);
     const top = Math.max(0, end + room - view);
-    this.room.drawn({ follows: true, room, end, top, view, rows });
+    this.room.drawn({ room, end, top, view, rows });
     this.#heights = heights;
     this.#top = top;
     return (startOf(watched) ?? 0) - top - before;
@@ -92,7 +92,7 @@ describe("the room under a chat's end", () => {
       { key: "old", start: 1_000 },
       { key: "older", start: 1_500 },
     ];
-    room.drawn({ follows: true, room: 0, end: 9_000, top: 900, view: VIEW, rows });
+    room.drawn({ room: 0, end: 9_000, top: 900, view: VIEW, rows });
     expect(room.roomFor(8_600, (key) => rows.find((row) => row.key === key)?.start)).toBe(0);
   });
 
@@ -110,11 +110,25 @@ describe("the room under a chat's end", () => {
     const room = new EndRoom();
     const rows = [{ key: "reply", start: 0 }];
     const startOf = () => 0;
-    room.drawn({ follows: true, room: 0, end: 960, top: 160, view: VIEW, rows });
+    room.drawn({ room: 0, end: 960, top: 160, view: VIEW, rows });
     expect(room.roomFor(900, startOf)).toBe(60);
-    room.drawn({ follows: false, room: 60, end: 900, top: 130, view: VIEW, rows });
+    room.drawn({ room: 60, end: 900, top: 130, view: VIEW, rows });
     expect(room.roomFor(900, startOf)).toBe(30);
-    room.drawn({ follows: false, room: 30, end: 900, top: 0, view: VIEW, rows });
+    room.drawn({ room: 30, end: 900, top: 0, view: VIEW, rows });
     expect(room.roomFor(900, startOf)).toBe(0);
+  });
+
+  test("keeps the lines of a reader a little above the end, however much the end loses", () => {
+    const room = new EndRoom();
+    const rows = [
+      { key: "reply", start: 400 },
+      { key: "call", start: 900 },
+    ];
+    const startOf = (key: unknown) => rows.find((row) => row.key === key)?.start;
+    // 40 px up from an end at 1,300.
+    room.drawn({ room: 0, end: 1_300, top: 460, view: VIEW, rows });
+    // The command's output opens under what they see, and shuts again: the chat ends at their foot, not above it.
+    expect(room.roomFor(1_500, startOf)).toBe(0);
+    expect(room.roomFor(1_100, startOf)).toBe(160);
   });
 });

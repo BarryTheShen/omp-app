@@ -144,8 +144,8 @@ Rectangle {
         openThinking = ({})
         foldThinking = ({ open: !foldThinking.open, epoch: foldThinking.epoch + 1 })
     }
-    // When each running call first printed something, by call id: its card shows that 300 ms later, and is drawn anew
-    // whenever its row changes, so the time is kept here.
+    // When each running call first printed something, by call id: its card shows that a while later (`ToolView`), and is
+    // drawn anew whenever its row changes, so the time is kept here.
     property var partialSeen: ({})
     function partialSince(id) {
         if (partialSeen[id] === undefined)
@@ -1021,23 +1021,28 @@ Rectangle {
             property var rewrapAnchor: null
             property bool rewrapping: false
             onMovementEnded: follow = atYEnd
-            /** Near enough the end to follow it, as the web's `AT_END_PX`: a reply that grows by a line in the frame a
-             *  scroll ends leaves the view a line short of an exact end. */
-            function nearEnd() { return originY + contentHeight - (contentY + height) <= 80 }
-            /** A scroll that settled: near the end takes it (and goes there); it never lets go of it. */
+            /** Within `px` of the end. */
+            function nearEnd(px) { return originY + contentHeight - (contentY + height) <= px }
+            /** A scroll that settled: near the end takes it (and goes there); it never lets go of it. Down, near is the
+             *  web's `AT_END_PX`: a reply that grows by a line in the frame a scroll ends leaves the view a line short of
+             *  an exact end. Up it is `LEAVES_PX`: with as much, a touchpad's scroll of less was taken back. */
             function settled() {
-                if (follow || !nearEnd()) return
+                if (follow || !nearEnd(view.goesUp ? 24 : 80)) return
                 follow = true
                 positionViewAtEnd()
             }
-            // What the end loses while its reader follows it (a "thinking…" that gives way to a reply, a call that joins its
-            // group) stays as room under the last row for the next ones, so the lines above only go up, as new ones come
-            // in (`endroom.mjs`). It is worked out as the rows are laid out, before they show; the footer holds it.
+            // What the end loses (a "thinking…" that gives way to a reply, a call that joins its group) stays as room under
+            // the last row for the next ones, so the lines above only go up, as new ones come in, and stay for a reader a
+            // little above the end (`endroom.mjs`). It is worked out as the rows are laid out, before they show; the footer
+            // holds it.
             readonly property var ends: EndRoom.endRoom()
             property real room: 0
             /** The next frame shows the rows otherwise than the last one did. */
             property bool anew: false
             property bool keeping: false
+            /** The rows end higher than in the last frame. */
+            property bool shorter: false
+            property real lengthWas: 0
             property real heightWas: 0
             /** Where a row starts; undefined for one that is gone, or too far from the view to be made. */
             function startOf(key) {
@@ -1048,7 +1053,7 @@ Rectangle {
             function keepEnd() {
                 anew = true
                 // The room's own change lays the rows out and comes back here.
-                if (keeping || !follow || footerItem === null) return
+                if (keeping || footerItem === null) return
                 keeping = true
                 room = view.filling ? 0 : Math.round(ends.roomFor(footerItem.y, startOf))
                 keeping = false
@@ -1067,20 +1072,30 @@ Rectangle {
                 const y = Math.max(originY - topMargin, footerItem.y + footerItem.height - height)
                 if (Math.abs(contentY - y) >= 1) contentY = y
             }
+            /** The lines of a reader a little above the end stand where they stood, too: the list took them down with an end
+             *  that got shorter than what they see. */
+            function stayPut() {
+                if (follow || !shorter || wheel.moves || bar.pressed || rewrapping) return
+                const y = ends.topFor(startOf)
+                if (y !== undefined && y - contentY >= 1) contentY = y
+            }
+            /** Whether the end is in the view, or less than half of it further down: a reader further up has no part in it. */
+            function partInEnd() { return footerItem !== null && footerItem.y - contentY - height <= height / 2 }
             /** Called in the frame that shows the rows, once they are laid out: what the next layout goes by. */
             function noteEnd() {
                 anew = false
+                shorter = false
                 if (footerItem === null || height <= 0) return
                 const rows = []
-                for (let index = count - 1; index >= 0; index--) {
+                for (let index = partInEnd() ? count - 1 : -1; index >= 0; index--) {
                     const item = itemAtIndex(index)
                     if (item === null) break
                     rows.unshift({ key: view.heldKeys[index], start: item.y })
                     if (item.y < contentY) break
                 }
-                ends.drawn({ follows: follow, room: room, end: footerItem.y, top: contentY, view: height, rows: rows })
+                ends.drawn({ room: room, end: footerItem.y, top: contentY, view: height, rows: rows })
                 // A reader further up keeps only the room they see.
-                if (!follow && room > 0) room = ends.roomFor(0, startOf)
+                if (!follow && room > 0) room = ends.roomFor(footerItem.y, startOf)
                 watchLines(rows)
             }
             Connections {
@@ -1089,6 +1104,7 @@ Rectangle {
                 function onAfterAnimating() {
                     transcript.keepEnd()
                     transcript.stayAtEnd()
+                    transcript.stayPut()
                     transcript.noteEnd()
                 }
             }
@@ -1108,7 +1124,7 @@ Rectangle {
                 }
             }
             onContentYChanged: {
-                if (follow) anew = true
+                if (follow || partInEnd()) anew = true
                 if (bar.pressed)
                     follow = atYEnd
                 else if (!follow)
@@ -1158,6 +1174,8 @@ Rectangle {
             // takes its reading place while its rows arrive (`sync`), after these were asked for.
             function toEnd() { if (follow) positionViewAtEnd() }
             onContentHeightChanged: {
+                if (contentHeight < lengthWas) shorter = true
+                lengthWas = contentHeight
                 keepEnd()
                 if (follow) Qt.callLater(toEnd)
                 else if (rewrapping) rewrapSoon.restart()
@@ -1198,6 +1216,7 @@ Rectangle {
             // reply had just grown, read as not at the end, and the view stopped following (the owner's stutter,
             // 2026-12-11).
             SmoothScroll {
+                id: wheel
                 parent: transcript
                 anchors.fill: parent
                 z: 10
@@ -1436,7 +1455,7 @@ Rectangle {
                 id: jumpToLatest
                 parent: transcript
                 z: 11
-                visible: rowsModel.count > 0 && !transcript.atYEnd && !transcript.follow
+                visible: rowsModel.count > 0 && !transcript.follow && !transcript.nearEnd(80)
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 12
                 anchors.horizontalCenter: parent.horizontalCenter

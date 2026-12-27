@@ -50,9 +50,9 @@ test("the room is the web's, whatever the rows do", () => {
       const startOf = (key: unknown) => placed.find((row) => row.key === key)?.start;
       const room = webs.roomFor(end, startOf);
       expect(ours.roomFor(end, startOf)).toBe(room);
-      const follows = next(12) !== 0;
-      const top = Math.max(0, end + room - view - (follows ? 0 : next(300)));
-      const drawn = { follows, room, end, top, view, rows: placed };
+      // (One draw in twelve the reader has gone up.)
+      const top = Math.max(0, end + room - view - (next(12) !== 0 ? 0 : next(600)));
+      const drawn = { room, end, top, view, rows: placed };
       ours.drawn(drawn);
       webs.drawn(drawn);
     }
