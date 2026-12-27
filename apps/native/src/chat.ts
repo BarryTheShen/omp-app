@@ -67,10 +67,9 @@ import {
   type SearchEngines,
   type SearchTest,
   type SignedOut,
-  type SubagentSnapshot,
   ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
-import { endedAgent } from "../../ui/src/agents/endedAgent";
+import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { expandMentions } from "../../ui/src/chat/mentionLabels";
@@ -815,6 +814,18 @@ export class NativeChat {
   /** Sends a message to a running subagent; resolves once omp has taken it. */
   async steerSubagent(subagentId: string, message: string): Promise<void> {
     await this.#request("steer_subagent", { subagentId, message });
+  }
+
+  /** Whether a subagent that has finished takes a message, which wakes it. */
+  get wakesSubagents(): boolean {
+    return this.client.hasCapability("omp.cmd.wake_subagent");
+  }
+
+  /** Sends a message to a subagent that has finished, which goes on with it; resolves once omp has taken it. */
+  async wakeSubagent(subagentId: string, message: string): Promise<void> {
+    await this.#request("wake_subagent", { subagentId, message }).catch((failure: unknown) => {
+      throw wakeFailure(failure);
+    });
   }
 
   /** omp's model hub for this chat: its roles with the model each resolves to, the models, the presets. */
@@ -1677,22 +1688,40 @@ export class NativeChat {
     ]);
     if (this.#disposed) return;
     const live = new Set(subagents.map((agent) => agent.id));
-    this.store.setAgents([...ended.filter((agent) => !live.has(agent.id)), ...subagents]);
+    const before = ended.agents.filter((agent) => !live.has(agent.id));
+    this.store.setAgents([...before, ...subagents], ended.unread);
   }
 
-  /** The subagents whose transcripts beside the chat's file record an end; none before omp has written the file. */
-  async #endedAgents(): Promise<SubagentSnapshot[]> {
-    const sessionFile = this.#sessionFile;
-    if (sessionFile === null) return [];
-    try {
-      const { transcripts } = await this.client
-        .port(SessionFileStore)
-        .listSubagents({ sessionFile: SessionFilePath.parse(sessionFile) });
-      return transcripts.flatMap(endedAgent);
-    } catch (failure) {
-      if (failure instanceof AppFailure && failure.appError.code === "not_found") return [];
-      throw failure;
-    }
+  /** The newest ones that ended and how many more there are, until all are wanted (`readAllAgents`). */
+  #endedAgents() {
+    const file = this.#sessionFile;
+    return readEnded(
+      this.client,
+      file === null ? null : SessionFilePath.parse(file),
+      this.#allAgents,
+    );
+  }
+
+  /** Every ended agent is wanted: the list of them was opened, or an old one was. */
+  #allAgents = false;
+
+  /** Reads the ended agents that were left out, once, and again with each later read. */
+  readAllAgents(): void {
+    if (this.#allAgents || this.#threadId === null) return;
+    this.#allAgents = true;
+    if (this.store.getSnapshot().agentsUnread === 0) return;
+    this.#endedAgents().then(
+      ({ agents, unread }) => {
+        if (this.#disposed) return;
+        const known = this.store.getSnapshot().agents;
+        const ids = new Set(known.map(({ id }) => id));
+        this.store.setAgents([...agents.filter(({ id }) => !ids.has(id)), ...known], unread);
+      },
+      () => {
+        // Asked again when they are next wanted.
+        this.#allAgents = false;
+      },
+    );
   }
 
   #request<M extends ChatHostMethod>(
