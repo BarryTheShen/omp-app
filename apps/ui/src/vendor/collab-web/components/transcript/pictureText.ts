@@ -14,7 +14,7 @@ export interface TextPicture {
 }
 
 const PICTURE = String.raw`!\[([^\]\n]*)\]\((<[^>\n]+>|[^()\s]+)((?:\s+"[^"\n]*")?)\)`;
-/** The kinds that are drawn (HEIC in Safari and on the phone only; elsewhere its link shows). */
+/** The kinds that are drawn. */
 const DRAWN = /\.(png|jpe?g|gif|webp|heic|heif|bmp|avif)$/i;
 const plain = (href: string): string => (href.startsWith("<") ? href.slice(1, -1) : href);
 

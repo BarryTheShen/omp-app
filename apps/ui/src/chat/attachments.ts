@@ -1,4 +1,5 @@
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
+import { givesBackWhatIsDrawn } from "../canvas";
 
 /** The image types omp's models read. */
 export const IMAGE_TYPES: readonly string[] = [
@@ -80,16 +81,6 @@ async function lightCopy(file: Blob, bitmap: ImageBitmap): Promise<Picture | und
   const copy = await canvas.convertToBlob({ type: "image/webp", quality: COPY_QUALITY });
   // A browser that cannot write WebP (Safari) gives a PNG.
   return copy.type === "image/webp" && copy.size < file.size / 2 ? { file: copy, size } : undefined;
-}
-
-/** A browser that hides its canvas from fingerprinting (Firefox's `resistFingerprinting`) gives back noise for a picture. */
-function givesBackWhatIsDrawn(pen: OffscreenCanvasRenderingContext2D): boolean {
-  const drawn = [12, 120, 228];
-  pen.fillStyle = `rgb(${drawn.join(",")})`;
-  pen.fillRect(0, 0, 1, 1);
-  const read = pen.getImageData(0, 0, 1, 1).data;
-  pen.clearRect(0, 0, 1, 1);
-  return drawn.every((colour, index) => Math.abs(colour - (read[index] ?? 0)) <= 4);
 }
 
 function toBase64(bytes: Uint8Array): string {
