@@ -101,7 +101,7 @@ export class ChatFrame {
    */
   introduce(
     methods: ChatMethods,
-    about: () => Pick<ChatHostHello, "ompVersion" | "features" | "session">,
+    about: () => Omit<ChatHostHello, "kind" | "protocol" | "methods" | "pid">,
   ): void {
     this.#methods = methods;
     const names = CHAT_HOST_METHODS.filter((method) => methods[method] !== undefined);

@@ -98,7 +98,7 @@ import {
   liteFrameAncestors,
   parseFrameAncestors,
 } from "../src/frame-ancestors";
-import { Harnesses } from "../src/harness/harness";
+import { type Harness, Harnesses } from "../src/harness/harness";
 import { ompHarness } from "../src/harness/omp";
 import { openLaunchHistory } from "../src/launch-history";
 import {
@@ -252,6 +252,11 @@ export interface CompositionServerOptions {
    */
   readonly ompBin?: string;
   readonly ompArgs?: readonly string[];
+  /** Test seam: harnesses beside omp; no build of the app has one. */
+  readonly harnesses?: (server: {
+    readonly appDataDir: string;
+    readonly homeDir: string;
+  }) => readonly Harness[];
   /**
    * The chat host compiled to one program (`scripts/build-chat-host.ts`: the app's entry with omp's command line, built
    * from the pinned package), which runs every chat. Default: `OMP_APP_CHAT_HOST_BIN`; without either, the chat host's
@@ -378,7 +383,6 @@ export async function createCompositionServer(
   // D2: chats in hosts that outlive the server, when `OMP_APP_DETACHED_HOSTS=1` (off by default). Each app data folder
   // (each server, real or a test's) has its own folder of host sockets.
   const detachedHosts = env.OMP_APP_DETACHED_HOSTS === "1";
-  const hostsDir = hostsFolder(appDataDir, env);
   const newChatsReady = options.newChatsReady ?? env.OMP_APP_NEW_CHATS_READY === "1";
   const systemdScope = detachedHosts && systemdUserScopes(env);
   if (systemdScope)
@@ -584,6 +588,7 @@ export async function createCompositionServer(
         };
       },
     }),
+    options.harnesses?.({ appDataDir, homeDir }),
   );
   // What a chat may hold that its session file does not: an unsent draft, a message queued for it, a usage mark or budget.
   // Set once those stores exist; until then (the hosts an earlier server left are taken over first) a chat counts as
@@ -630,14 +635,12 @@ export async function createCompositionServer(
       const { threadId, folder, goesOn } = chat;
       const agent = fence.starting(folder, goesOn === "newest" ? undefined : goesOn);
       if (agent === undefined) agentStore.stays.clear(folder);
-      const harness = harnesses.named(chat.harness);
-      if (harness === undefined) throw new Error(`no harness ${chat.harness}`);
-      const start = { threadId, folder, program: () => harness.start(chat) };
+      const start = { threadId, folder, program: () => harnesses.start(chat) };
       if (!detachedHosts) return logOmpProcess(spawnOmpProcess(start), logger);
       return logOmpProcess(
         spawnDetachedOmpProcess({
           ...start,
-          hostsDir,
+          hostsDir: hostsFolder(appDataDir, env, chat.harness),
           systemdScope,
           ...(agent === undefined
             ? {}
@@ -1022,26 +1025,31 @@ export async function createCompositionServer(
   // through the restart goes on here. A host on another omp or an older build of the app is restarted on this one between
   // turns (`restartsWhenSettled`); one on another protocol finishes its turn and hands its chat back.
   const closing = new AbortController();
-  if (detachedHosts) {
+  const takeOver = async (harness?: Harness): Promise<void> => {
+    const whose = harness === undefined ? {} : { harness: harness.id };
     const found = await adoptRunningHosts({
-      hostsDir,
+      hostsDir: hostsFolder(appDataDir, env, harness?.id),
       protocol: CHAT_HOST_PROTOCOL_VERSION,
       closing: closing.signal,
       adopt: (process, hello) => {
         fence.found(hello.session);
         a0Runtime.adopt(logOmpProcess(process, logger), hello, {
-          restartWhenSettled: restartsWhenSettled(hello, harnesses.omp.program),
+          restartWhenSettled: restartsWhenSettled(hello, (harness ?? harnesses.omp).program),
         });
       },
       handingBack: (threadId) => a0Runtime.handingBack(threadId),
       onFailed: (threadId, error) =>
         logger.warn("omp.host_adopt_failed", {
           threadId,
+          ...whose,
           error: error instanceof Error ? error.message : String(error),
         }),
     });
-    if (found.adopted + found.handedBack + found.silent > 0) logger.info("omp.hosts_found", found);
-  }
+    if (found.adopted + found.handedBack + found.silent > 0)
+      logger.info("omp.hosts_found", { ...found, ...whose });
+  };
+  if (detachedHosts)
+    await Promise.all([takeOver(), ...harnesses.others.map((harness) => takeOver(harness))]);
   const sessionFileStore = createServerSessionFileStore({
     sessionsRoot,
     others: harnesses.others,
