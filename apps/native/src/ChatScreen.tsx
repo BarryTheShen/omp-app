@@ -111,6 +111,7 @@ import {
   SelectTextContext,
   ShellStopContext,
 } from "./Rows";
+import { ReaderHand } from "./readerHand";
 import { ReadingPlace } from "./readingPlace";
 import {
   type KeptPlace,
@@ -476,8 +477,7 @@ export const ChatScreen = memo(function ChatScreen({
   const laidOutAt = useRef(0);
   /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
   const [laidOut, setLaidOut] = useState(false);
-  /** From the reader's finger down until their scroll comes to rest (its momentum included). */
-  const dragging = useRef(false);
+  const [hand] = useState(() => new ReaderHand());
   /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
   const metrics = useRef({ offset: 0, content: 0, view: 0 });
   /** The rows' height as last laid out: a scroll event comes only with the next move. */
@@ -601,12 +601,12 @@ export const ChatScreen = memo(function ChatScreen({
     const room = shown.getFirstItemOffset();
     const first = shown.getLayout(0);
     const offset = shown.getAbsoluteLastScrollOffset();
-    const atEnd = following.current && !dragging.current;
+    const atEnd = following.current && !hand.moves;
     const reach = atEnd ? 0 : 2 * shown.getWindowSize().height;
     const firstBottom = first === undefined ? null : room + first.y + first.height;
     const fill = start === 0 || (firstBottom !== null && firstBottom > offset - reach);
     if (fill) void chat.loadOlder(linkSpeed.pick(FILL_WINDOW_BYTES, SLOW_FILL_WINDOW_BYTES));
-  }, [chat, settling]);
+  }, [chat, settling, hand]);
   useEffect(() => {
     if (snapshot.olderLoad !== "idle") return;
     const laidOut = setTimeout(fillList, SETTLE_MS);
@@ -618,16 +618,16 @@ export const ChatScreen = memo(function ChatScreen({
     // What moves for it moves by their own hand (a long one shut near the chat's end takes the text down with it).
     reading.moves();
     setTimeout(() => {
-      if (!dragging.current) reading.rests();
+      if (!hand.moves) reading.rests();
     }, 2 * SETTLE_MS);
-  }, [reading]);
+  }, [reading, hand]);
   const settledAt = (nativeEvent: {
     contentSize: { height: number };
     contentOffset: { y: number };
     layoutMeasurement: { height: number };
   }) => {
     const { contentSize, contentOffset, layoutMeasurement } = nativeEvent;
-    dragging.current = false;
+    hand.rests();
     // (A tap on the clock moves the list without a finger on it.)
     held.letGo();
     following.current =
@@ -691,7 +691,7 @@ export const ChatScreen = memo(function ChatScreen({
    * phone, 2026-12-10: following, at rest, 8 pins). The content's height already counts every row.
    */
   const pinEnd = useCallback(() => {
-    if (!following.current || dragging.current) return;
+    if (!following.current || hand.moves) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
     swing.put("end");
@@ -699,7 +699,7 @@ export const ChatScreen = memo(function ChatScreen({
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
     });
-  }, [swing]);
+  }, [swing, hand]);
   pinned.current = pinEnd;
   /** Where the list is held while its rows are laid out: the place the chat was left at, or the text being read. */
   const held = useMemo(
@@ -749,7 +749,7 @@ export const ChatScreen = memo(function ChatScreen({
           following: () => following.current,
           atEnd: () => {
             const { offset, content, view } = metrics.current;
-            return !dragging.current && !held.held && offset + view >= content - 2;
+            return !hand.moves && !held.held && offset + view >= content - 2;
           },
         },
         BOX_HEIGHT,
@@ -762,7 +762,7 @@ export const ChatScreen = memo(function ChatScreen({
           });
         },
       ),
-    [client, held],
+    [client, held, hand],
   );
   // What stays empty under the last line of a chat at rest, just opened or done with a turn, is there until the next
   // one: a lot of it goes to the server's log.
@@ -1192,8 +1192,8 @@ export const ChatScreen = memo(function ChatScreen({
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
     if (!placing) {
-      swing.moved(nativeEvent, dragging.current);
-      end.scrolled(nativeEvent, dragging.current);
+      swing.moved(nativeEvent, hand.moves);
+      end.scrolled(nativeEvent, hand.moves);
     }
     metrics.current = {
       offset: contentOffset.y,
@@ -1207,7 +1207,7 @@ export const ChatScreen = memo(function ChatScreen({
     setAway(below > layoutMeasurement.height);
   });
   const dragBegan = useLatest(() => {
-    dragging.current = true;
+    hand.pulls();
     wantedPlace.current = null;
     held.letGo();
     scrollFrames.began();
@@ -1215,10 +1215,10 @@ export const ChatScreen = memo(function ChatScreen({
   });
   // A drag let go without a flick rests here; a flick rests at its momentum's end.
   const dragEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) settledAt(nativeEvent);
+    if (hand.letGo(nativeEvent.velocity?.y)) settledAt(nativeEvent);
   });
   const momentumEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (dragging.current) settledAt(nativeEvent);
+    if (hand.momentumEnded()) settledAt(nativeEvent);
   });
   const wentToTop = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
     settledAt(nativeEvent),

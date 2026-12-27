@@ -61,6 +61,8 @@ appId: app.ompapp.native
           end: "560, 600"
           duration: 250
 - takeScreenshot: ipad-streaming
+# The long chat stays where the finger took it, its end far below: the app's own scroll to the end took it back there.
+- assertNotVisible: "(?s)Answer 100\\..*"
 - swipe:
     start: "1100, 700"
     end: "1100, 300"

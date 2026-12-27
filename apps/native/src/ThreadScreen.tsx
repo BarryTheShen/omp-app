@@ -75,6 +75,7 @@ import { useLatest } from "./latest";
 import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
 import { Md } from "./Rows";
+import { ReaderHand } from "./readerHand";
 import { SentFiles } from "./SentFiles";
 import { OverBoxScroll } from "./sideSwipeScroll";
 import { useSwingWatch } from "./swing";
@@ -223,14 +224,14 @@ export function ThreadScreen({
   }
   /** That entry's place in the list; -1: the end. */
   const standingAt = (): number => shown.findIndex((entry) => entry.id === standsOn.current);
-  /** From the reader's finger down until their scroll comes to rest: nothing else moves the list then. */
-  const dragged = useRef(false);
+  /** While the reader moves the list, nothing else does. */
+  const [hand] = useState(() => new ReaderHand());
   const swing = useSwingWatch(client, "thread");
   const scrollView = () =>
     listRef.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null | undefined;
   const stand = () => {
     const list = listRef.current;
-    if (dragged.current || !stays.current || standsOn.current === "here") return;
+    if (hand.moves || !stays.current || standsOn.current === "here") return;
     if (list === null || shown.length === 0) return;
     const at = standingAt();
     const place = at === -1 ? undefined : list.getLayout(at);
@@ -250,7 +251,7 @@ export function ThreadScreen({
     });
   };
   const goTo = (place: WorkThreadEntry["id"] | "end") => {
-    dragged.current = false;
+    hand.rests();
     stays.current = true;
     standsOn.current = place;
     stand();
@@ -270,7 +271,7 @@ export function ThreadScreen({
     const now = (scrollView()?.getBoundingClientRect().bottom ?? 0) + (awayShown ? AWAY_ROOM : 0);
     const higher = foot.current - now;
     foot.current = now;
-    if (dragged.current || !stays.current) return;
+    if (hand.moves || !stays.current) return;
     const typing = TextInput.State.currentlyFocusedInput() !== null;
     if (higher > 0 && typing && standingAt() !== -1) standsOn.current = "here";
     if (standsOn.current !== "here") stand();
@@ -344,24 +345,24 @@ export function ThreadScreen({
               automaticallyAdjustsScrollIndicatorInsets={false}
               data={shown}
               onScrollBeginDrag={() => {
-                dragged.current = true;
+                hand.pulls();
                 stays.current = false;
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
-                swing.moved(nativeEvent, dragged.current);
+                swing.moved(nativeEvent, hand.moves);
                 lookForWaiting();
-                if (!dragged.current) return;
+                if (!hand.moves) return;
                 const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
                 const below = contentSize.height - contentOffset.y - layoutMeasurement.height;
                 stays.current = below < AT_END_WITHIN;
                 standsOn.current = "end";
               }}
               onScrollEndDrag={({ nativeEvent }) => {
-                if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) dragged.current = false;
+                hand.letGo(nativeEvent.velocity?.y);
               }}
               onMomentumScrollEnd={() => {
-                dragged.current = false;
+                hand.momentumEnded();
               }}
               onContentSizeChange={() => {
                 stand();
