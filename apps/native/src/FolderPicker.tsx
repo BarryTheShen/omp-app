@@ -13,11 +13,13 @@ import { showSheet } from "./actionSheet";
 import { Icon } from "./chrome";
 import { FolderSheet } from "./FolderSheet";
 import { colors } from "./theme";
+import { useNameLines } from "./typeSize";
 import type { ChatList } from "./useChatList";
 
 export function FolderPicker({ client, list }: { client: AppClient; list: ChatList }) {
   const { folder, home, notice } = list;
   const [opening, setOpening] = useState(false);
+  const nameLines = useNameLines();
   if (folder === null) return null;
 
   const pick = () => {
@@ -53,7 +55,7 @@ export function FolderPicker({ client, list }: { client: AppClient; list: ChatLi
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         <Icon name="folder" size={16} color={colors.muted} />
-        <Text style={styles.name} numberOfLines={1}>
+        <Text style={styles.name} numberOfLines={nameLines}>
           {folderName(folder, home)}
         </Text>
         <Icon name="chevron.up.chevron.down" size={12} color={colors.muted} />
