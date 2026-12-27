@@ -15,7 +15,7 @@ import {
   type UiWidgetEvent,
 } from "../../chat-host/protocol";
 import type { PortCallOptions, PortClient, PortHandlers } from "../../core/envelope";
-import { definePort, StreamKey, streamKey } from "../../core/envelope";
+import { definePort, HarnessId, StreamKey, streamKey } from "../../core/envelope";
 import { AppError } from "../../core/errors";
 import { FolderPath, SessionFilePath, ThreadId } from "../../core/ids";
 import { UsageActivityEntry, UsagePauseHold, UsagePauseReason } from "../A1/session-file-store";
@@ -29,11 +29,19 @@ export const ModelChoice = z
   .strict();
 export type ModelChoice = z.infer<typeof ModelChoice>;
 
+/** The answer names the chat's harness (`host.harnesses`); an app that does not ask would refuse the field. */
+const harnesses = z.boolean().optional();
+
 /** Open an existing thread, create a fresh thread, or resume the newest thread in a folder. */
 export const OpenThreadArgs = z.union([
-  z.object({ threadId: ThreadId, model: ModelChoice.optional() }).strict(),
-  z.object({ folderPath: FolderPath, start: z.literal("new") }).strict(),
-  z.object({ folderPath: FolderPath, start: z.literal("latest") }).strict(),
+  z.strictObject({ threadId: ThreadId, model: ModelChoice.optional(), harnesses }),
+  /** `harness`: whose chat it is to be (`WelcomeFrame.harnesses`); without it omp's. */
+  z.strictObject({
+    folderPath: FolderPath,
+    start: z.enum(["new", "latest"]),
+    harness: HarnessId.optional(),
+    harnesses,
+  }),
 ]);
 export type OpenThreadArgs = z.infer<typeof OpenThreadArgs>;
 
@@ -107,6 +115,8 @@ export const ChatOpenResult = z.strictObject({
   sessionFile: SessionFilePath,
   /** The methods this chat's host answers (`hello.methods`): what the chat can do, in place of the RPC probe. */
   methods: z.array(z.string()),
+  /** Whose chat it is, for who asked (`OpenThreadArgs.harnesses`); left out for omp's. */
+  harness: HarnessId.optional(),
 });
 export type ChatOpenResult = z.infer<typeof ChatOpenResult>;
 
