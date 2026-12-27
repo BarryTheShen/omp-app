@@ -19,7 +19,7 @@ const PADDING = 12;
 const WIDEST = 20_000;
 
 /** A run's colour: the theme's code colour for its role, the text's own when the theme has none (an older kept theme). */
-function runColor(role: SyntaxRole | null): string {
+export function runColor(role: SyntaxRole | null): string {
   if (role === null) return colors.text;
   const name =
     role === "addition" ? "--ok-ink" : role === "deletion" ? "--bad-ink" : `--syn-${role}`;

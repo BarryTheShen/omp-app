@@ -14,8 +14,8 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { problemWords } from "../../ui/src/dashboard/problems";
 import { keepReading } from "../../ui/src/follow";
-import type { ViewerChoice } from "../../ui/src/panels/files/viewer";
 import { isUnknownPort } from "./panelReads";
+import type { PhoneKind } from "./phoneViewer";
 
 /** A server that shares: one from before shares lists none, one without an address for them cannot. */
 export const canShare = (list: SharesList | null): list is SharesList =>
@@ -29,7 +29,7 @@ const pageOf = (list: SharesList, folder: FolderPath, path: WorkspaceRelativePat
 /** What an open file offers: nothing, Share as a page, or the share it has. */
 export function pageOffer(
   list: SharesList | null,
-  kind: ViewerChoice["kind"],
+  kind: PhoneKind,
   folder: FolderPath,
   path: WorkspaceRelativePath,
 ): "none" | "share" | Share {
