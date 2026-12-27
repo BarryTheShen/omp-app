@@ -543,10 +543,14 @@ describe("SessionFileStore", () => {
         tempRoot: path.join(root, "tmp"),
         turnOf: (sessionId) => (sessionId === "saved" ? "running" : undefined),
         runningIn: (folder) =>
-          folder === cwd ? ["saved", "first-reply"] : folder === other ? ["elsewhere"] : [],
+          folder === cwd
+            ? [{ id: "saved" }, { id: "first-reply" }]
+            : folder === other
+              ? [{ id: "elsewhere" }]
+              : [],
       });
       const first = await store.listSessions({ folder: cwd, limit: 1 });
-      expect(first.running).toEqual(["first-reply"]);
+      expect(first.running).toEqual([{ id: "first-reply" }]);
       expect(first.nextCursor).not.toBeNull();
       // A later page does not repeat the running chats. Both pages together list the two files, the chat with a file
       // with its turn: only the chat with no file is reported as running.
@@ -560,7 +564,7 @@ describe("SessionFileStore", () => {
       expect(listed.map((session) => session.id).sort()).toEqual(["older", "saved"]);
       expect(listed.find((session) => session.id === "saved")?.turn).toBe("running");
       // Another folder reports its own running chats.
-      expect((await store.listSessions({ folder: other })).running).toEqual(["elsewhere"]);
+      expect((await store.listSessions({ folder: other })).running).toEqual([{ id: "elsewhere" }]);
     } finally {
       await removeRoot(root);
     }
