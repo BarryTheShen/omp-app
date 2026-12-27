@@ -94,9 +94,9 @@ import {
   type ShellRunResult,
 } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
-import { ChatHostClient, ChatHostRequestError } from "../../chat-host/client";
-import { lightEvent } from "../../chat-host/light-event";
 import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-host/work-threads";
+import { ChatHostClient, ChatHostRequestError } from "../../chat-program/client";
+import { lightEvent } from "../../chat-program/light-event";
 import {
   type CommandPromptFuture,
   type CommandPromptOutcome,

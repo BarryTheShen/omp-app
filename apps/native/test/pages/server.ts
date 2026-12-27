@@ -6,7 +6,7 @@ import type { ServerFrame, StreamKey } from "@omp-app/contracts";
 
 type Json = Record<string, unknown>;
 
-/** `chat-host/events.ts`: what the chat host makes of omp's own events. */
+/** `chat-program/events.ts`: what a chat's program tells of a run. */
 export interface SessionEventStream {
   setOptions(options: Json): void;
   forward(event: Json): void;
@@ -57,7 +57,7 @@ const load = async <Parts>(path: string): Promise<Parts> =>
 
 export const { SessionEventStream } = await load<{
   SessionEventStream: new (emit: (event: unknown) => void) => SessionEventStream;
-}>("chat-host/events");
+}>("chat-program/events");
 export const { createA0Runtime } = await load<{ createA0Runtime(context: unknown): A0Runtime }>(
   "ports/A0",
 );
