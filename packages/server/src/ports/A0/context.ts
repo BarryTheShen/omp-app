@@ -116,11 +116,12 @@ export interface A0PortContext {
     threadId: ThreadId,
   ) => Promise<SessionCopy | undefined>;
   /**
-   * The chat omp's `--continue` opens in a folder, found before omp starts: omp says which chat it opened only once it
-   * runs. Undefined when the folder has no chat to continue.
+   * The newest chat of a harness in a folder (omp's: the one its `--continue` opens), found before its program starts:
+   * omp says which chat it opened only once it runs. Undefined when the folder has no chat to continue.
    */
   readonly latestThread: (
     folderPath: FolderPath,
+    harness: ChatStart["harness"],
     signal: AbortSignalLike,
   ) => Promise<{ readonly threadId: ThreadId; readonly sessionFile: SessionFilePath } | undefined>;
   /**
