@@ -5,7 +5,7 @@
  * `round.ts`, what goes to the server and when `roundRun.ts`; here is what one sees.
  *
  * It covers everything, on an iPad the columns too, and has pages of its own: a question's thread opens over it, and
- * closing the thread comes back to the same question.
+ * closing the thread comes back to the same question. The dashboard asks every chat's questions, a chat only its own.
  */
 import type { AppClient } from "@omp-app/client";
 import type {
@@ -57,8 +57,8 @@ import {
   startingAt,
 } from "../../ui/src/panels/workbench/round";
 import { RoundRun } from "../../ui/src/panels/workbench/roundRun";
-import { useWaitingItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useWaitingOf } from "./chatAsks";
 import { Icon } from "./chrome";
 import { FileScreen } from "./FileScreen";
 import { useThreads } from "./inView";
@@ -86,12 +86,15 @@ const Stack = createNativeStackNavigator<Pages>();
 
 export function QuestionRound({
   client,
+  chat,
   toDo,
   onClose,
   onToDo,
   onOpenChat,
 }: {
   client: AppClient;
+  /** Only this chat's questions; absent: every chat's. */
+  chat?: ThreadId | undefined;
   /** Only what the person has to do themselves, from this one on (its key); absent: what they can answer. */
   toDo?: string | undefined;
   onClose: () => void;
@@ -125,6 +128,7 @@ export function QuestionRound({
             <RoundScreen
               client={client}
               run={run}
+              chat={chat}
               toDo={toDo}
               onClose={onClose}
               onToDo={onToDo}
@@ -182,6 +186,7 @@ export function QuestionRound({
 function RoundScreen({
   client,
   run,
+  chat,
   toDo,
   onClose,
   onToDo,
@@ -190,6 +195,7 @@ function RoundScreen({
 }: {
   client: AppClient;
   run: RoundRun;
+  chat: ThreadId | undefined;
   toDo: string | undefined;
   onClose: () => void;
   onToDo: () => void;
@@ -197,7 +203,7 @@ function RoundScreen({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const waiting = useWaitingItems(client);
+  const waiting = useWaitingOf(client, chat);
   const toDoAsked = useToDoAsked();
   const items = useMemo(() => {
     if (waiting === null) return null;
@@ -248,6 +254,7 @@ function RoundScreen({
               <RoundEnd
                 key={round.endedAt}
                 round={round}
+                oneChat={chat !== undefined}
                 toDo={toDo === undefined && !toDoAsked ? (waiting?.toDo.length ?? 0) : 0}
                 onToDo={onToDo}
                 onDone={onClose}

@@ -1,6 +1,14 @@
-import type { WaitingQuestion, WorkThreadEntry, WorkThreadSummary } from "@omp-app/contracts";
+import type {
+  OpenQuestionsChat,
+  ThreadId,
+  WaitingQuestion,
+  WorkThreadEntry,
+  WorkThreadShares,
+  WorkThreadSummary,
+} from "@omp-app/contracts";
 import { expect, test } from "vitest";
-import { withWaitingChange } from "./waitingQuestions";
+import { itemsOf } from "./round";
+import { waitingIn, withWaitingChange } from "./waitingQuestions";
 
 const NOW = 1_000;
 const asked = (thread: string, id: string, more: Partial<WaitingQuestion> = {}): WaitingQuestion =>
@@ -75,4 +83,27 @@ test("a closed thread takes its own along; a new title is shown", () => {
   expect([ids(closed.questions), closed.sure]).toEqual([["c"], true]);
   const renamed = withWaitingChange(held, change("two", 1, undefined, { title: "New name" }), NOW);
   expect(renamed.questions.map(({ title }) => title)).toEqual(["one", "one", "New name"]);
+});
+
+test("one chat's questions: its own threads', those shared with it, and what stops it; no other chat's", () => {
+  const chats = ["chat-a", "chat-b"].map((threadId) => ({
+    threadId,
+    folder: null,
+    title: threadId,
+    requests: [{ id: "7", method: "ui.confirm", params: { title: "Go?", message: "" } }],
+  })) as unknown as OpenQuestionsChat[];
+  const of = (chat: string) => ({ chat: chat as ThreadId });
+  const every = itemsOf(
+    chats,
+    [asked("one", "a"), asked("two", "b", of("chat-b")), asked("both", "c", of("chat-b"))],
+    ({ question }) => (question.id === "a" ? "do" : "decide"),
+    NOW,
+  );
+  const shares = { both: { with: ["chat-a"], steps: {} } } as unknown as WorkThreadShares;
+  const keys = (chat: string) => {
+    const { answer, toDo } = waitingIn(chat as ThreadId, every, shares);
+    return [answer, toDo].map((items) => items.map(({ key }) => key));
+  };
+  expect(keys("chat-a")).toEqual([["omp:chat-a:7", "both:e2:c"], ["one:e2:a"]]);
+  expect(keys("chat-b")).toEqual([["omp:chat-b:7", "two:e2:b", "both:e2:c"], []]);
 });

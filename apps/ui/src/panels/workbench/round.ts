@@ -15,7 +15,7 @@ import type {
 } from "@omp-app/contracts";
 import { isOmpQuestion, type OmpQuestionRequest } from "@omp-app/contracts/chat-host";
 import type { Draft } from "./keptForms";
-import { QUESTION_TYPES, typeName } from "./questionTypes";
+import { QUESTION_TYPES, type QuestionCounts, typeName } from "./questionTypes";
 
 /** A question asked in a thread: it is answered here, or put away until later. */
 export interface ThreadItem {
@@ -325,27 +325,43 @@ export function startingAt(items: readonly ThreadItem[], key: string): readonly 
 }
 export const thingsToDo = (many: number): string => `${count(many, "thing")} to do yourself`;
 
-/** The button that opens a round of `items`, with how many of each kind there are. */
-export function offerWords(items: readonly RoundItem[]): {
+/** What the button that opens a round says. */
+export interface Offer {
   readonly title: string;
+  /** What they are, and from how many chats; empty when there is nothing to say of them. */
   readonly from: string;
-} {
+}
+/** "2 to decide, 1 to tell". */
+const kindWords = (counts: QuestionCounts): readonly string[] =>
+  QUESTION_TYPES.flatMap(({ type }) => (counts[type] === 0 ? [] : [`${counts[type]} to ${type}`]));
+
+/** The button that opens a round of `items`. */
+export function offerWords(items: readonly RoundItem[]): Offer {
   const sorted = items.some((item) => item.kind === "thread" && item.type !== null);
-  const kinds = QUESTION_TYPES.flatMap(({ type }) => {
-    // omp's own question is one to decide: it stops its chat for it.
-    const those = items.filter(
-      (item) => (item.kind === "omp" ? "decide" : (item.type ?? "decide")) === type,
-    ).length;
-    return !sorted || those === 0 ? [] : [`${those} to ${type}`];
-  });
+  const counts = { decide: 0, tell: 0, do: 0 };
+  // omp's own question is one to decide: it stops its chat for it.
+  for (const item of items) counts[item.kind === "omp" ? "decide" : (item.type ?? "decide")] += 1;
   return {
     title: `Answer ${count(items.length, "question")}`,
-    from: [...kinds, chatsOf(items)].join(", "),
+    from: [...(sorted ? kindWords(counts) : []), chatsOf(items)].join(", "),
   };
 }
 
-/** What the end says. `cheer`: at least one was answered. */
-export function endWords(round: Round): {
+/** The button that opens a round of one chat's questions; null with none. `sorted`: the server says what they need. */
+export function chatOffer(counts: QuestionCounts, sorted: boolean): Offer | null {
+  const many = counts.decide + counts.tell + counts.do;
+  if (many === 0) return null;
+  return {
+    title: `Answer ${count(many, "question")}`,
+    from: sorted ? kindWords(counts).join(", ") : "",
+  };
+}
+
+/** What the end says. `cheer`: at least one was answered; `oneChat`: the round was one chat's, which goes without saying. */
+export function endWords(
+  round: Round,
+  oneChat = false,
+): {
   readonly cheer: boolean;
   readonly title: string;
   readonly line: string | null;
@@ -358,12 +374,11 @@ export function endWords(round: Round): {
   const took =
     ended - round.startedAt < 60_000 ? "in under a minute" : `in ${count(minutes, "minute")}`;
   const cheer = answered.length > 0;
+  const from = oneChat ? "" : ` ${chatsOf(answered.map(({ item }) => item))}`;
   return {
     cheer,
     title: cheer ? "All done" : "Nothing left for now",
-    line: cheer
-      ? `${count(answered.length, "question")} ${chatsOf(answered.map(({ item }) => item))}, ${took}`
-      : null,
+    line: cheer ? `${count(answered.length, "question")}${from}, ${took}` : null,
     away: awayWords(untils, ended),
   };
 }

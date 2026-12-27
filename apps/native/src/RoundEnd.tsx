@@ -24,17 +24,20 @@ const WARM = ["#ffb35c", "#ff8a65", "#ffd76a"];
 
 export function RoundEnd({
   round,
+  oneChat,
   toDo,
   onToDo,
   onDone,
 }: {
   round: Round;
+  /** It asked one chat's questions. */
+  oneChat: boolean;
   /** How many things the person has to do themselves are left. */
   toDo: number;
   onToDo: () => void;
   onDone: () => void;
 }) {
-  const { cheer, title, line, away } = endWords(round);
+  const { cheer, title, line, away } = endWords(round, oneChat);
   const ring = useSharedValue(0);
   useEffect(() => {
     if (!cheer) return;

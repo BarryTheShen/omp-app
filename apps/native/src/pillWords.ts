@@ -1,14 +1,17 @@
 /**
- * What the pills above the message box say in the room they have (`ChatPills`). Until when the chat is paused, the tasks
- * done and how many subagents there are always stand whole and on one line; words give way to them, one after another:
- * "subagents", "Paused" (its sign says it), how many messages wait (they stand under the row) and the task in hand, which
- * is cut short before that. Where even so there is too little room, in a very narrow pane, the row takes a second line.
+ * What the pills above the message box say in the room they have (`ChatPills`). How many questions wait for the person,
+ * until when the chat is paused, the tasks done and how many subagents there are always stand whole and on one line; words
+ * give way to them, one after another: "subagents", "questions" and "Paused" (their signs say it), how many messages wait
+ * (they stand under the row) and the task in hand, which is cut short before that. Where even so there is too little room,
+ * in a very narrow pane, the row takes a second line.
  *
  * It was the to-do list's pill that gave all the room, and its count broke over two lines (the owner, Dec 27, 2026).
  */
 
 /** What there is to say. */
 export interface PillsSaid {
+  /** "5 questions", and "5" for the same. */
+  readonly asks: { readonly whole: string; readonly count: string } | null;
   /** "until 10:11 PM" or "12:34", and "· 3 wait". */
   readonly pause: { readonly clock: string; readonly waits: string | null } | null;
   /** "0/24", and the task in hand. */
@@ -23,6 +26,7 @@ export interface PillsForm {
   readonly waits: boolean;
   readonly task: boolean;
   readonly subagents: boolean;
+  readonly questions: boolean;
   /** The pills go on in a second line. */
   readonly wraps: boolean;
 }
@@ -38,14 +42,17 @@ export const PILL_GAP = 6;
 /** Fewer letters of a task say nothing of it. */
 const TASK_LETTERS = 8;
 
-const ALL: Omit<PillsForm, "wraps"> = { paused: true, waits: true, task: true, subagents: true };
-const FORMS = [
+type Words = Omit<PillsForm, "wraps">;
+const ALL: Words = { paused: true, waits: true, task: true, subagents: true, questions: true };
+/** The order in which they give way. */
+const LEAVE = ["subagents", "questions", "paused", "waits", "task"] as const;
+const FORMS: readonly Words[] = [
   ALL,
-  { ...ALL, subagents: false },
-  { ...ALL, subagents: false, paused: false },
-  { ...ALL, subagents: false, paused: false, waits: false },
-  { subagents: false, paused: false, waits: false, task: false },
-] as const;
+  ...LEAVE.map((_, at) => ({
+    ...ALL,
+    ...Object.fromEntries(LEAVE.slice(0, at + 1).map((word) => [word, false])),
+  })),
+];
 
 const wordWidth = (said: string): number =>
   [...said].reduce((sum, letter) => sum + (THIN.test(letter) ? THIN_LETTER : LETTER), 0);
@@ -58,9 +65,10 @@ export const pillWidth = (words: readonly (string | null)[], scale: number): num
 
 /** What the pills say in a row of `room` points. */
 export function pillsForm(said: PillsSaid, room: number, scale: number): PillsForm {
-  const { pause, todos, agents } = said;
-  const width = (form: (typeof FORMS)[number]): number => {
+  const { asks, pause, todos, agents } = said;
+  const width = (form: Words): number => {
     const pills = [
+      asks && [form.questions ? asks.whole : asks.count],
       pause && [form.paused ? "Paused" : null, pause.clock, form.waits ? pause.waits : null],
       todos && [todos.count, form.task ? (todos.task?.slice(0, TASK_LETTERS) ?? null) : null],
       agents && [form.subagents ? agents.whole : agents.count],
@@ -68,5 +76,5 @@ export function pillsForm(said: PillsSaid, room: number, scale: number): PillsFo
     return pills.reduce((sum, pill) => sum + PILL_GAP + pillWidth(pill, scale), -PILL_GAP);
   };
   const form = FORMS.find((each) => width(each) <= room);
-  return { ...(form ?? FORMS[FORMS.length - 1] ?? ALL), wraps: form === undefined };
+  return { ...(form ?? FORMS.at(-1) ?? ALL), wraps: form === undefined };
 }

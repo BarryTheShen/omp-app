@@ -520,6 +520,11 @@ export function Navigator({
         folder: pane == null ? null : folderOf(pane),
       });
     },
+    // (`navigate`: a second tap finds it open.)
+    openAsks: (chat, what) => {
+      if (what === "toDo") chatsRoute.current?.navigate("ToDo", { chat });
+      else chatsRoute.current?.navigate("Questions", { chat });
+    },
     openChat: (threadId) => showChat(threadId),
     openRoles: () => {
       if (!wide) return over("SettingsRoles", undefined);
@@ -956,6 +961,7 @@ export function Navigator({
                     onOpenThread={(thread) => {
                       if (current !== null) host.openThread(current.key, thread);
                     }}
+                    onAsks={host.openAsks}
                     onOpenFile={host.openFile}
                     onOpenWide={(folder, path) => over("File", { folder, path })}
                     onOpenChat={host.openChat}

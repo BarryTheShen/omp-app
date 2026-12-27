@@ -60,10 +60,13 @@ export type Screens = {
   Dashboard: DrawerOpened;
   /** An agent's page. */
   Agent: { readonly id: AgentId; readonly fromDrawer?: true };
-  /** Every question that waits, one at a time, over everything; `toDo`: those to do yourself, from this one on. */
-  Questions: { readonly toDo?: string } | undefined;
-  /** What the person has to do themselves, in a list. */
-  ToDo: undefined;
+  /**
+   * Every question that waits, one at a time, over everything; `chat`: only that one's; `toDo`: those to do yourself, from
+   * this one on.
+   */
+  Questions: { readonly toDo?: string; readonly chat?: ThreadId } | undefined;
+  /** What the person has to do themselves, in a list; `chat`: only that one's. */
+  ToDo: { readonly chat?: ThreadId } | undefined;
   /** `open`: the page at the right in a wide window, where none of those below is a screen of its own (`place.ts`). */
   Settings: { readonly open?: OpenSettings; readonly fromDrawer?: true } | undefined;
   SettingsTab: { readonly tabId: string; readonly title: string; readonly fromDrawer?: true };
@@ -116,6 +119,10 @@ function drawerOpenedListeners({
     },
   };
 }
+
+/** The questions of one chat, or with none named every chat's. */
+const ofChat = (chat: ThreadId | undefined): { readonly chat?: ThreadId } =>
+  chat === undefined ? {} : { chat };
 
 const Stack = createNativeStackNavigator<Screens>();
 
@@ -184,6 +191,11 @@ export const Pages = memo(function Pages({
                   chatId: route.params.chatId,
                   folder: route.params.folder,
                 })
+              }
+              onAsks={(chat, what) =>
+                what === "toDo"
+                  ? navigation.navigate("ToDo", { chat })
+                  : navigation.navigate("Questions", { chat })
               }
             />
           </Page>
@@ -324,11 +336,12 @@ export const Pages = memo(function Pages({
           <PanePlaceContext.Provider value={null}>
             <QuestionRound
               client={client}
+              chat={route.params?.chat}
               toDo={route.params?.toDo}
               onClose={() => navigation.goBack()}
               onToDo={() => {
                 navigation.goBack();
-                navigation.navigate("ToDo");
+                navigation.navigate("ToDo", ofChat(route.params?.chat));
               }}
               onOpenChat={(threadId) => {
                 onOpenChat(threadId);
@@ -340,17 +353,20 @@ export const Pages = memo(function Pages({
       </Stack.Screen>
       <Stack.Screen
         name="ToDo"
-        options={{
+        options={({ route }) => ({
           title: "To do yourself",
-          headerBackTitle: "Dashboard",
+          headerBackTitle: route.params?.chat === undefined ? "Dashboard" : "Chat",
           fullScreenGestureEnabled: true,
-        }}
+        })}
       >
-        {({ navigation }) => (
+        {({ route, navigation }) => (
           <Page>
             <ToDoScreen
               client={client}
-              onOpen={(toDo) => navigation.navigate("Questions", { toDo })}
+              chat={route.params?.chat}
+              onOpen={(toDo) =>
+                navigation.navigate("Questions", { toDo, ...ofChat(route.params?.chat) })
+              }
             />
           </Page>
         )}

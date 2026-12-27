@@ -7,7 +7,7 @@ import type {
 } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import { chatName, chatsToShare, isOf, NO_SHARES, sharedWith, withWords } from "./shares";
-import { type ListState, newIn, waitsIn } from "./threads";
+import { asksIn, type ListState, newIn, waitsIn } from "./threads";
 
 const [app, research, mail] = ["app", "research", "mail"] as ThreadId[] as [
   ThreadId,
@@ -42,6 +42,21 @@ describe("a thread two chats work in", () => {
       [app, research, mail, null].map((chat) => waitsIn(chat, state, toAnswer));
     expect(waits(({ unanswered }) => unanswered > 0)).toEqual([2, 1, 0, 0]);
     expect(waits(({ id, unanswered }) => unanswered > 0 && id !== "both")).toEqual([1, 0, 0, 0]);
+  });
+
+  test("has its questions counted in each, by what they need; a closed one's wait for nobody", () => {
+    const threads = [
+      thread("both", app, { unanswered: 2 }),
+      thread("alone", app, { unanswered: 1 }),
+      thread("done", app, { unanswered: 4, state: "closed" }),
+    ];
+    const state = { list: { threads, mainChat: null }, missing: false, shares } as ListState;
+    const types = { both: { "e2/a": "tell", "e2/b": "do" } } as const;
+    expect([app, research, mail].map((chat) => asksIn(chat, state, types))).toEqual([
+      { decide: 1, tell: 1, do: 1 },
+      { decide: 0, tell: 1, do: 1 },
+      { decide: 0, tell: 0, do: 0 },
+    ]);
   });
 
   test("names the other chats wherever it is listed, the one that owns it first", () => {

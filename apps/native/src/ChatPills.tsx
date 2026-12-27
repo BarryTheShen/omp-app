@@ -13,8 +13,10 @@ import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import { pauseClock } from "../../ui/src/chat/pauseClock";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { heldUntil, holdReason } from "../../ui/src/chat/usagePause";
+import { answerWords } from "../../ui/src/panels/workbench/questionTypes";
 import { currentTask, finished } from "../../ui/src/todos/progress";
 import type { NativeChat } from "./chat";
+import { useAsked, useChatAsks } from "./chatAsks";
 import { Glass, Icon } from "./chrome";
 import { useChatPart } from "./inView";
 import { PILL_GAP, pillsForm } from "./pillWords";
@@ -24,20 +26,23 @@ import { colors } from "./theme";
 export const PILL_TYPE_MOST = 1.6;
 
 /**
- * Above the message box while the chat is paused, omp keeps a to-do list or the chat has subagents, as the web app's row
- * there on a computer (`TodoPill`, `AgentsPill`): the pause, the tasks done with the one in hand, and the agents running.
- * A tap on the last two opens the details on Progress or Subagents. Each pill is frosted, so it reads over the reply
+ * Above the message box while the chat has questions for the person, is paused, omp keeps a to-do list or the chat has
+ * subagents, as the web app's row there on a computer (`TodoPill`, `AgentsPill`): how many questions, the pause, the tasks
+ * done with the one in hand, and the agents running. A tap on the questions asks them one at a time (`QuestionRound`), one
+ * on the last two opens the details on Progress or Subagents. Each pill is frosted, so it reads over the reply
  * behind it. They follow the chat themselves: each step of a running agent drew the whole message box under them (about
  * 18 ms on the owner's phone, Dec 24). `room`: the row's width, for what they say in it (`pillWords.ts`).
  */
 export const ChatPills = memo(function ChatPills({
   chat,
   room,
+  onAsks,
   onTodos,
   onAgents,
 }: {
   chat: NativeChat;
   room: number;
+  onAsks: () => void;
   onTodos: () => void;
   onAgents: () => void;
 }) {
@@ -46,8 +51,10 @@ export const ChatPills = memo(function ChatPills({
   const pausedAt = useChatPart(chat.store, (snapshot) => snapshot.pausedAt);
   const waits = useChatPart(chat.store, (snapshot) => snapshot.held.length);
   const pause = useChatPart(chat.store, (snapshot) => snapshot.usagePause);
+  const asks = useQuestionsToAsk(chat);
   const { fontScale } = useWindowDimensions();
-  if (!hasPills({ todos: phases, agents, pausedAt })) return null;
+  if (asks === 0 && !holdsPills({ todos: phases, agents, pausedAt })) return null;
+  const questions = answerWords(asks);
   const tasks = phases.flatMap((phase) => phase.tasks);
   const done = tasks.filter(finished).length;
   const now = currentTask(phases);
@@ -61,6 +68,7 @@ export const ChatPills = memo(function ChatPills({
   const few = some ? `${running} of ${agents.length}` : String(agents.length);
   const form = pillsForm(
     {
+      asks: questions === null ? null : { whole: questions, count: String(asks) },
       pause:
         pausedAt === null
           ? null
@@ -77,6 +85,20 @@ export const ChatPills = memo(function ChatPills({
   const cut = now !== null && form.task;
   return (
     <View style={[styles.row, form.wraps && styles.wraps]}>
+      {questions === null ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${questions} for you`}
+          accessibilityHint="Asks them one at a time"
+          onPress={onAsks}
+          style={({ pressed }) => pressed && styles.pressed}
+        >
+          <Glass style={styles.pill}>
+            <Icon name="questionmark.bubble.fill" size={13} color={colors.warning} />
+            <Said style={styles.asks}>{form.questions ? questions : String(asks)}</Said>
+          </Glass>
+        </Pressable>
+      )}
       {pausedAt === null ? null : (
         <PausedPill
           chat={chat}
@@ -131,8 +153,20 @@ function Said({ style, children }: { style: TextStyle; children: string }) {
   );
 }
 
+/** How many questions of this chat's a tap on their pill asks. */
+function useQuestionsToAsk(chat: NativeChat): number {
+  // A new chat has its id once its first message went.
+  const { decide, tell, do: toDo } = useAsked(useChatAsks(chat.client, () => chat.threadId));
+  return decide + tell + toDo;
+}
+
 /** Whether the chat has anything for its pills to say. */
-export const hasPills = ({
+export function useHasPills(chat: NativeChat): boolean {
+  const holds = useChatPart(chat.store, holdsPills);
+  return useQuestionsToAsk(chat) > 0 || holds;
+}
+
+const holdsPills = ({
   todos,
   agents,
   pausedAt,
@@ -241,6 +275,7 @@ const styles = StyleSheet.create({
   },
   count: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   paused: { color: colors.text, fontSize: 13, fontWeight: "600" },
+  asks: { color: colors.text, fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"] },
   text: { flexShrink: 1, color: colors.muted, fontSize: 13 },
   live: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   pressed: { opacity: 0.6 },

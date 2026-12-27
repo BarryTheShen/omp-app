@@ -1189,7 +1189,7 @@ await step(
 );
 
 await step(
-  "Workbench: every question that waits, one at a time: picked, written, skipped, put away, and the end; what is to do yourself apart, until it is said to need something else",
+  "Workbench: every question that waits, one at a time, a chat's own from the chat: picked, written, skipped, put away, and the end; what is to do yourself apart, until it is said to need something else",
   async () => {
     const title = "One at a time";
     const id = await threadThatAsks(title, [
@@ -1236,7 +1236,19 @@ await step(
         multi: false,
       },
     ]);
-    const hung = flow("wb-round");
+    // Another chat's question is among the dashboard's, not among this chat's.
+    const other = await threadThatAsks("Another chat's", [
+      {
+        id: "other",
+        type: "decide",
+        question: "Is this another chat's?",
+        options: [{ label: "It is" }],
+        multi: false,
+      },
+    ]);
+    const hungChat = flow("wb-round-chat");
+    await port("WorkThreadsPort").setState?.({ id: other, state: "closed" });
+    const hung = hungChat + flow("wb-round");
     const read = (await port("WorkThreadsPort").read?.({ id })) as {
       entries: {
         type: string;
@@ -2313,6 +2325,18 @@ await step(
 await step(
   "iPad: the chat list's search finds a tab of the side panel and a page of the settings, and goes there",
   async () => flow("ipad-search"),
+);
+
+await step(
+  "iPad: a chat's own questions are asked one at a time over every column, from the row above its box",
+  async () => {
+    const options = [{ label: "This one" }, { label: "That one" }];
+    await threadThatAsks("Asked on the iPad", [
+      { id: "first", type: "decide", question: "Which one first?", options, multi: false },
+      { id: "then", type: "decide", question: "Which one then?", options, multi: false },
+    ]);
+    return flow("ipad-asks");
+  },
 );
 
 await step(

@@ -2,8 +2,9 @@
  * One chat's Workbench, as the omp app's: its threads on Open and Closed tabs (open ones that wait on you first), each
  * marked by its kind and lit amber when it waits on you or in the accent with news, how far its work is and its
  * sub-threads under it; a search (words, or kind:bug tag:ios is:waiting, which the Filter menu writes); New thread; and
- * a box at the foot that opens a thread from what is typed. On the dashboard (no chat): every chat's threads under the
- * chat's name with Open chat, a menu to show one chat, and the day's briefing on top.
+ * a box at the foot that opens a thread from what is typed. On top the button that asks the chat's questions one at a time
+ * (`AnswerQuestions`). On the dashboard (no chat): every chat's threads under the chat's name with Open chat, a menu to
+ * show one chat, and the day's briefing on top.
  */
 
 import type { AppClient } from "@omp-app/client";
@@ -27,10 +28,12 @@ import { chatFolder, threadOpened } from "../../ui/src/panels/workbench/messages
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   answerWords,
+  sortsQuestions,
   toDoWords,
   useQuestionTypes,
   waitsFor,
 } from "../../ui/src/panels/workbench/questionTypes";
+import { chatOffer } from "../../ui/src/panels/workbench/round";
 import {
   emptyQuery,
   hasFilter,
@@ -66,7 +69,9 @@ import {
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { showSheet } from "./actionSheet";
+import { type OpenAsks, useAsked, useChatAsks } from "./chatAsks";
 import { Icon } from "./chrome";
+import { AnswerQuestions } from "./dashboard/AnswerQuestions";
 import { useFocusedChat } from "./focusedChat";
 import { useMinutes, useThreads } from "./inView";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
@@ -98,12 +103,15 @@ export function WorkbenchScreen({
   client,
   chatId,
   onOpen,
+  onAsks,
   onOpenChat,
 }: {
   client: AppClient;
   /** The chat whose Workbench this is; null for every chat's (the dashboard). */
   chatId: ThreadId | null;
   onOpen: (thread: WorkThreadSummary) => void;
+  /** To the chat's questions (`Asks`); the dashboard has a button of its own to every chat's. */
+  onAsks?: OpenAsks;
   /** Open chat, beside a chat's name on the dashboard. */
   onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
@@ -429,7 +437,9 @@ export function WorkbenchScreen({
           ListHeaderComponent={
             every ? (
               <Briefing briefing={list.briefing} only={only === undefined ? null : nameOf(only)} />
-            ) : null
+            ) : onAsks === undefined || tab === "Closed" || !emptyQuery(query) ? null : (
+              <ChatQuestions client={client} chat={chatId} onAsks={onAsks} />
+            )
           }
           ListEmptyComponent={
             <Text style={styles.empty}>
@@ -519,6 +529,32 @@ export function WorkbenchScreen({
         </>
       )}
     </Animated.View>
+  );
+}
+
+/** The button to the chat's questions, on top of its threads; nothing with none. */
+function ChatQuestions({
+  client,
+  chat,
+  onAsks,
+}: {
+  client: AppClient;
+  chat: ThreadId;
+  onAsks: OpenAsks;
+}) {
+  const counts = useChatAsks(client, () => chat);
+  const offer = chatOffer(useAsked(counts), sortsQuestions(client));
+  const toDo = counts?.do ?? 0;
+  if (offer === null && toDo === 0) return null;
+  return (
+    <View style={styles.asks}>
+      <AnswerQuestions
+        offer={offer}
+        toDo={toDo}
+        onOpen={() => onAsks(chat, "answer")}
+        onToDo={() => onAsks(chat, "toDo")}
+      />
+    </View>
   );
 }
 
@@ -720,6 +756,7 @@ function Briefing({
 }
 
 const styles = StyleSheet.create({
+  asks: { paddingBottom: 12 },
   screen: { flex: 1 },
   listArea: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },

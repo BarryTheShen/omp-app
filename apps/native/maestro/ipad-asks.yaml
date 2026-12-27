@@ -1,0 +1,32 @@
+# A chat's own questions on an iPad on its side: the amber pill above the chat's box asks them over the list, the chat and
+# the panel, and closing them comes back to the three (sim-check.ts made the chat).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: ".*Asked on the iPad.*"
+    timeout: 60000
+- tapOn: ".*Asked on the iPad.*"
+- extendedWaitUntil:
+    visible: "2 questions for you"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-asks
+- tapOn: "2 questions for you"
+- extendedWaitUntil:
+    visible: "1 of 2"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-asks-first
+- tapOn: "This one"
+- extendedWaitUntil:
+    visible: "2 of 2"
+    timeout: 10000
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "1 question for you"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-asks-after

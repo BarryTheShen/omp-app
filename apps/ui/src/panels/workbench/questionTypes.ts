@@ -108,14 +108,28 @@ export const typeOf = (
   { thread, ask, question }: QuestionPlace,
 ): WorkThreadQuestionType | null => types?.[thread]?.[questionTypeKey(ask, question)] ?? null;
 
-/** How many of a thread's questions the person can answer, and how many things they have to do themselves. */
-export function waitsFor(
+/** How many questions there are of each type. */
+export type QuestionCounts = Readonly<Record<WorkThreadQuestionType, number>>;
+
+/** How many of a thread's questions wait, of each type; one without a type yet is to decide. */
+export function asksOf(
   { id, unanswered }: Pick<WorkThreadSummary, "id" | "unanswered">,
   types: WorkThreadQuestionTypes | null,
+): QuestionCounts {
+  const those = Object.values(types?.[id] ?? {});
+  // The count comes with the thread, the types a moment later: together they are never more than wait.
+  const toDo = Math.min(unanswered, those.filter((type) => type === "do").length);
+  const tell = Math.min(unanswered - toDo, those.filter((type) => type === "tell").length);
+  return { decide: unanswered - toDo - tell, tell, do: toDo };
+}
+
+/** How many of a thread's questions the person can answer, and how many things they have to do themselves. */
+export function waitsFor(
+  thread: Pick<WorkThreadSummary, "id" | "unanswered">,
+  types: WorkThreadQuestionTypes | null,
 ): { readonly answer: number; readonly toDo: number } {
-  const toDo = Object.values(types?.[id] ?? {}).filter((type) => type === "do").length;
-  // The count comes with the thread, the types a moment later.
-  return { answer: Math.max(0, unanswered - toDo), toDo: Math.min(unanswered, toDo) };
+  const { decide, tell, do: toDo } = asksOf(thread, types);
+  return { answer: decide + tell, toDo };
 }
 
 /** Says of a thread whether it holds something the person can answer. */

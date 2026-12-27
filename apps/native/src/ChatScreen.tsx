@@ -69,6 +69,7 @@ import { ChatTop } from "./ChatTop";
 import { Composer, type Mention } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat, SLOW_FILL_WINDOW_BYTES } from "./chat";
 import { chatActions } from "./chatActions";
+import type { OpenAsks } from "./chatAsks";
 import { chatCache } from "./chatCache";
 import { useChatName } from "./chatName";
 import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
@@ -201,6 +202,8 @@ export interface ChatHost {
   readonly openFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   /** A Workbench thread (from the details' Workbench tab, or a link). */
   readonly openThread: (key: string, thread: ThreadToOpen) => void;
+  /** The chat's questions, from the row above its box and from its Workbench. */
+  readonly openAsks: OpenAsks;
   /** Another chat (from the details' Agent access tab). */
   readonly openChat: (threadId: ThreadId) => void;
   /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
@@ -1132,11 +1135,20 @@ export const ChatScreen = memo(function ChatScreen({
   const showQuestions = useCallback(() => showDetails("questions"), [showDetails]);
   const showTodos = useCallback(() => showDetails("progress"), [showDetails]);
   const showAgents = useCallback(() => showDetails("agents"), [showDetails]);
+  const showAsks = useCallback(() => {
+    if (chat.threadId !== null) host.openAsks(chat.threadId, "answer");
+  }, [chat, host]);
   const pills = useCallback(
     (room: number) => (
-      <ChatPills chat={chat} room={room} onTodos={showTodos} onAgents={showAgents} />
+      <ChatPills
+        chat={chat}
+        room={room}
+        onAsks={showAsks}
+        onTodos={showTodos}
+        onAgents={showAgents}
+      />
     ),
-    [chat, showTodos, showAgents],
+    [chat, showAsks, showTodos, showAgents],
   );
 
   // The list is handed the same functions from one draw to the next, and is drawn again only for what it shows
@@ -1553,6 +1565,7 @@ export const ChatScreen = memo(function ChatScreen({
                     onTab={setDetails}
                     onClose={shutDetails}
                     onOpenThread={openThread}
+                    onAsks={host.openAsks}
                     onOpenFile={host.openFile}
                     onOpenChat={host.openChat}
                     agentAsk={agentAsk}

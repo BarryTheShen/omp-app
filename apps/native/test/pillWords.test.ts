@@ -9,7 +9,10 @@ const NARROW = 284;
 const paused = { clock: "until 10:11 PM", waits: null };
 const agents = { whole: "368 subagents", count: "368" };
 
+const asks = { whole: "12 questions", count: "12" };
+
 const said = (over: Partial<PillsSaid> = {}): PillsSaid => ({
+  asks: null,
   pause: paused,
   todos: { count: "0/24", task: null },
   agents,
@@ -23,6 +26,7 @@ test("two pills say everything", () => {
     waits: true,
     task: true,
     subagents: true,
+    questions: true,
     wraps: false,
   });
 });
@@ -40,6 +44,13 @@ test("then Paused beside its sign, then how many messages wait, then the task in
   expect(form(440)).toMatchObject({ paused: false, waits: true, task: true });
   expect(form(ROOM)).toMatchObject({ paused: false, waits: false, task: true });
   expect(form(320)).toMatchObject({ waits: false, task: false, wraps: false });
+});
+
+test("the questions stand beside everything else as their number, and with their word where there is room", () => {
+  expect(pillsForm(said({ asks }), ROOM, 1)).toMatchObject({ questions: false, wraps: false });
+  const alone = said({ asks, pause: null, todos: null });
+  expect(pillsForm(alone, ROOM, 1)).toMatchObject({ questions: true, subagents: true });
+  expect(pillsForm(alone, 210, 1)).toMatchObject({ questions: true, subagents: false });
 });
 
 test("a row too narrow for the counts alone takes a second line", () => {

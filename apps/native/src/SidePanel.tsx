@@ -13,6 +13,7 @@ import type {
 import { type ComponentProps, useMemo, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import type { NativeChat } from "./chat";
+import type { OpenAsks } from "./chatAsks";
 import { DetailsPanel } from "./DetailsPanel";
 import { useFocusedChat } from "./focusedChat";
 import { useChatPart } from "./inView";
@@ -51,6 +52,7 @@ export function SidePanel({
   onTab,
   onClose,
   onOpenThread,
+  onAsks,
   onOpenFile,
   onOpenWide,
   onOpenChat,
@@ -65,6 +67,7 @@ export function SidePanel({
   onTab: (tab: DetailsTab) => void;
   onClose: () => void;
   onOpenThread: (thread: WorkThreadSummary) => void;
+  onAsks: OpenAsks;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   /** A file over the whole window. */
   onOpenWide: (folder: FolderPath, path: WorkspaceRelativePath) => void;
@@ -89,6 +92,7 @@ export function SidePanel({
             onTab={onTab}
             onClose={onClose}
             onOpenThread={onOpenThread}
+            onAsks={onAsks}
             onOpenFile={onOpenFile}
             onOpenWide={onOpenWide}
             onOpenChat={onOpenChat}

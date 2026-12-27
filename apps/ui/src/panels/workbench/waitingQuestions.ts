@@ -5,16 +5,19 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  type ThreadId,
   WAITING_WORDS_MAX,
   type WaitingQuestion,
   type WorkThreadQuestionType,
+  type WorkThreadShares,
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import { useOpenQuestions } from "../../dashboard/openQuestions";
 import { follow } from "../../follow";
 import { sortsQuestions, typeOf, useQuestionTypes } from "./questionTypes";
-import { isAway, itemsOf, threadKey, type WaitingItems } from "./round";
+import { isAway, itemsOf, type RoundItem, threadKey, type WaitingItems } from "./round";
+import { isOf } from "./shares";
 import type { ThreadChange } from "./threads";
 
 /**
@@ -90,6 +93,19 @@ export function withWaitingChange(
           );
         });
   return { questions, sure };
+}
+
+/** What of it waits in one chat's Workbench, its own threads and those shared with it, and what stops the chat. */
+export function waitingIn(
+  chat: ThreadId,
+  { answer, toDo }: WaitingItems,
+  shares: WorkThreadShares,
+): WaitingItems {
+  const here = (item: RoundItem): boolean =>
+    item.kind === "omp"
+      ? item.chat === chat
+      : isOf({ id: item.asked.thread, owner: item.chat }, chat, shares);
+  return { answer: answer.filter(here), toDo: toDo.filter(here) };
 }
 
 /** One connection's waiting questions, shared by the dashboard's button and the round. */

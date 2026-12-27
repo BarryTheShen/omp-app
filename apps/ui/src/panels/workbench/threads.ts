@@ -6,6 +6,7 @@ import {
   type WorkThreadEntry,
   type WorkThreadId,
   WorkThreadList,
+  type WorkThreadQuestionTypes,
   WorkThreadShares,
   type WorkThreadSummary,
   WorkThreadsPort,
@@ -22,7 +23,7 @@ import { slowLink } from "../../slowLink";
 import { followStatusSection } from "../../status/feed";
 import { formBack, postBack, renameKept } from "./kept";
 import { entryOf, isStandIn, messagesOnTheWay, Outbox, threadsOnTheWay } from "./outbox";
-import type { ToAnswer } from "./questionTypes";
+import { asksOf, type QuestionCounts, type ToAnswer } from "./questionTypes";
 import { isOf, NO_SHARES } from "./shares";
 import { editsOnTheWay, withEdits } from "./threadEdits";
 
@@ -70,6 +71,23 @@ export const waitsIn = (
     ? 0
     : (list?.threads ?? []).filter((thread) => isOf(thread, here, shares) && toAnswer(thread))
         .length;
+
+/** How many questions of a chat's open threads wait, of each type. */
+export function asksIn(
+  here: string,
+  { list, shares }: ListState,
+  types: WorkThreadQuestionTypes | null,
+): QuestionCounts {
+  const counts = { decide: 0, tell: 0, do: 0 };
+  for (const thread of list?.threads ?? []) {
+    if (!isOpen(thread) || !isOf(thread, here, shares)) continue;
+    const asks = asksOf(thread, types);
+    counts.decide += asks.decide;
+    counts.tell += asks.tell;
+    counts.do += asks.do;
+  }
+  return counts;
+}
 
 /**
  * What of a chat waits on you, as its Workbench counts it everywhere (the side panel's button, the phone's Details):

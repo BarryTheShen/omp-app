@@ -8,6 +8,7 @@ import {
   answerOf,
   askedNow,
   beginRound,
+  chatOffer,
   EMPTY_DRAFT,
   endWords,
   follow,
@@ -99,6 +100,18 @@ describe("the order", () => {
     expect(offerWords(askedNow({ answer, toDo }, true)).from).toBe(
       "2 to decide, 1 to tell, 1 to do, from 2 chats",
     );
+  });
+
+  test("one chat's are offered by their number and what they need, without the chat", () => {
+    expect(chatOffer({ decide: 2, tell: 1, do: 0 }, true)).toEqual({
+      title: "Answer 3 questions",
+      from: "2 to decide, 1 to tell",
+    });
+    expect(chatOffer({ decide: 1, tell: 0, do: 0 }, false)).toEqual({
+      title: "Answer 1 question",
+      from: "",
+    });
+    expect(chatOffer({ decide: 0, tell: 0, do: 0 }, true)).toBeNull();
   });
 
   test("a thing to do opened in its list comes first, the others after it in the list's order", () => {
@@ -242,10 +255,10 @@ describe("what the end says", () => {
     });
   });
 
-  test("a quick one", () => {
-    expect(endWords(give(beginRound(items("a"), NOW), picked("Left"), NOW + 5_000)).line).toBe(
-      "1 question from 1 chat, in under a minute",
-    );
+  test("a quick one, and one of a single chat's questions", () => {
+    const round = give(beginRound(items("a"), NOW), picked("Left"), NOW + 5_000);
+    expect(endWords(round).line).toBe("1 question from 1 chat, in under a minute");
+    expect(endWords(round, true).line).toBe("1 question, in under a minute");
   });
 });
 

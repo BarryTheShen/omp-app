@@ -8,10 +8,9 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useLate } from "../../ui/src/late";
-import { hasPills, PILL_TYPE_MOST } from "./ChatPills";
+import { PILL_TYPE_MOST, useHasPills } from "./ChatPills";
 import type { NativeChat } from "./chat";
 import { Glass, Icon } from "./chrome";
-import { useChatPart } from "./inView";
 import { BOX_SIDE } from "./MessageBox";
 import { PILL_GAP, pillWidth } from "./pillWords";
 import { queuedMessages } from "./queued";
@@ -48,7 +47,7 @@ export function RowsAbove({
   const { width, fontScale } = useWindowDimensions();
   // As wide as the screen less the box's sides until it is laid out: in a pane of a wide screen it is less.
   const [row, setRow] = useState(width - 2 * BOX_SIDE);
-  const pilled = useChatPart(chat.store, hasPills);
+  const pilled = useHasPills(chat);
   const [asked, setAsked] = useState(false);
   useEffect(() => {
     if (!tight) setAsked(false);

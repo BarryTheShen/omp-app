@@ -12,6 +12,7 @@ import type {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { askedNow, offerWords } from "../../ui/src/panels/workbench/round";
 import { useWaitingItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { AnswerQuestions } from "./dashboard/AnswerQuestions";
@@ -26,6 +27,7 @@ import { UsagePart } from "./dashboard/UsagePart";
 import { useThreads } from "./inView";
 import { useTabRow } from "./tabRow";
 import { colors } from "./theme";
+import { useToDoAsked } from "./toDoAsked";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
 const PARTS = [
@@ -63,7 +65,16 @@ export function DashboardScreen({
   const running = useRunningChats(client);
   const list = useThreads(client, (threads) => threads.list);
   const waiting = useWaitingItems(client);
-  const asks = <AnswerQuestions waiting={waiting} onOpen={onAnswer} onToDo={onToDo} />;
+  const toDoAsked = useToDoAsked();
+  const items = waiting === null ? [] : askedNow(waiting, toDoAsked);
+  const asks = (
+    <AnswerQuestions
+      offer={items.length === 0 ? null : offerWords(items)}
+      toDo={waiting?.toDo.length ?? 0}
+      onOpen={onAnswer}
+      onToDo={onToDo}
+    />
+  );
   return (
     <View style={styles.screen}>
       <ScrollView

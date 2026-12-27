@@ -1,53 +1,47 @@
 /**
- * The dashboard's button to every question that waits, one at a time (`QuestionRound.tsx`), and under it the way to what
- * the person has to do themselves first (`ToDoScreen.tsx`); nothing with none waiting.
+ * The button to the questions that wait, one at a time (`QuestionRound.tsx`): every chat's on the dashboard, one chat's in
+ * its Workbench. Under it the way to what the person has to do themselves first (`ToDoScreen.tsx`); nothing with none
+ * waiting.
  */
 import { Pressable, StyleSheet, Text } from "react-native";
-import {
-  askedNow,
-  offerWords,
-  thingsToDo,
-  type WaitingItems,
-} from "../../../ui/src/panels/workbench/round";
+import { type Offer, thingsToDo } from "../../../ui/src/panels/workbench/round";
 import { Icon } from "../chrome";
 import { colors } from "../theme";
-import { useToDoAsked } from "../toDoAsked";
 
 export function AnswerQuestions({
-  waiting,
+  offer,
+  toDo,
   onOpen,
   onToDo,
 }: {
-  /** What waits (`useWaitingItems`); null while it is not known, and on a server that cannot say. */
-  waiting: WaitingItems | null;
+  /** Null with nothing to answer. */
+  offer: Offer | null;
+  /** How many things the person has to do themselves. */
+  toDo: number;
   onOpen: () => void;
   onToDo: () => void;
 }) {
-  const toDoAsked = useToDoAsked();
-  if (waiting === null) return null;
-  const items = askedNow(waiting, toDoAsked);
-  const { title, from } = offerWords(items);
   return (
     <>
-      {items.length === 0 ? null : (
+      {offer === null ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityHint={from}
+          accessibilityLabel={offer.title}
+          accessibilityHint={offer.from}
           onPress={onOpen}
           style={({ pressed }) => [styles.button, pressed && styles.pressed]}
         >
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.from}>{from}</Text>
+          <Text style={styles.title}>{offer.title}</Text>
+          {offer.from === "" ? null : <Text style={styles.from}>{offer.from}</Text>}
         </Pressable>
       )}
-      {waiting.toDo.length === 0 ? null : (
+      {toDo === 0 ? null : (
         <Pressable
           accessibilityRole="button"
           onPress={onToDo}
           style={({ pressed }) => [styles.toDo, pressed && styles.pressed]}
         >
-          <Text style={styles.toDoText}>{thingsToDo(waiting.toDo.length)}</Text>
+          <Text style={styles.toDoText}>{thingsToDo(toDo)}</Text>
           <Icon name="chevron.right" size={12} color={colors.muted} />
         </Pressable>
       )}

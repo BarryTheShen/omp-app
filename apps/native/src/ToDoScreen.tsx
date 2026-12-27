@@ -1,28 +1,32 @@
 /**
  * What the chats ask that the person has to do something for first (run, test, sign in, plug in), in a list of its own:
  * a round of questions leaves them out, as they cannot be answered on the way. A tap opens one on the same screen, the
- * others after it. The switch on top asks them in the round too.
+ * others after it. The switch on top asks them in the round too. Every chat's from the dashboard, one chat's from there.
  */
 import type { AppClient } from "@omp-app/client";
+import type { ThreadId } from "@omp-app/contracts";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ThreadItem } from "../../ui/src/panels/workbench/round";
 import { sinceText } from "../../ui/src/panels/workbench/threads";
-import { useWaitingItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { AppSwitch } from "./AppSwitch";
+import { useWaitingOf } from "./chatAsks";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
 import { setToDoAsked, useToDoAsked } from "./toDoAsked";
 
 export function ToDoScreen({
   client,
+  chat,
   onOpen,
 }: {
   client: AppClient;
+  /** Only this chat's; absent: every chat's. */
+  chat?: ThreadId | undefined;
   /** One of them, by its key (`threadKey`). */
   onOpen: (key: string) => void;
 }) {
-  const waiting = useWaitingItems(client);
+  const waiting = useWaitingOf(client, chat);
   const asked = useToDoAsked();
   useWaitProbe(client, "questions: to do yourself", waiting === null, "questions");
   return (

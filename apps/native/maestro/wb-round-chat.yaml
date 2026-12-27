@@ -1,0 +1,57 @@
+# A chat's own questions, one at a time, from the chat: the amber pill above its message box counts them and asks them over
+# the chat, and so does the button on top of its Workbench. Another chat asks something too (sim-check.ts): it is not among
+# them. Nothing is answered here; the next flow (wb-round) goes through them.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: ".*One at a time.*"
+    timeout: 20000
+- tapOn: ".*One at a time.*"
+- extendedWaitUntil:
+    visible: "4 questions for you"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: round-chat
+- tapOn: "4 questions for you"
+- extendedWaitUntil:
+    visible: "1 of 4"
+    timeout: 20000
+- assertVisible: "Which way first\\?"
+- waitForAnimationToEnd
+- takeScreenshot: round-chat-first
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "4 questions for you"
+    timeout: 10000
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Answer 4 questions"
+    timeout: 20000
+- assertVisible: "1 thing to do yourself.*"
+- waitForAnimationToEnd
+- takeScreenshot: round-chat-workbench
+- tapOn: "1 thing to do yourself.*"
+- extendedWaitUntil:
+    visible: "Does it ring on your own phone\\?"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: round-chat-to-do
+- tapOn: "Chat"
+- extendedWaitUntil:
+    visible: "Answer 4 questions"
+    timeout: 10000
+- tapOn: "Answer 4 questions"
+- extendedWaitUntil:
+    visible: "1 of 4"
+    timeout: 20000
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "Answer 4 questions"
+    timeout: 10000

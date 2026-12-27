@@ -39,6 +39,7 @@ import { AccessTab } from "./AccessTab";
 import { AgentView, agentName } from "./AgentView";
 import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
+import type { OpenAsks } from "./chatAsks";
 import { Icon, type IconName } from "./chrome";
 import { barOrder, keepBarOrder } from "./detailsTab";
 import { FilePane, FilesSplit } from "./FilePane";
@@ -66,6 +67,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   onTab,
   onClose,
   onOpenThread,
+  onAsks,
   onOpenFile,
   onOpenWide = null,
   onOpenChat,
@@ -82,6 +84,8 @@ export const DetailsPanel = memo(function DetailsPanel({
   onClose: () => void;
   /** A Workbench thread, opened over the chat. */
   onOpenThread: (thread: WorkThreadSummary) => void;
+  /** To the chat's questions, from the top of its Workbench. */
+  onAsks: OpenAsks;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   /** In a wide window a file opens under its folder's list, and this puts it over the whole window; null elsewhere. */
   onOpenWide?: ((folder: FolderPath, path: WorkspaceRelativePath) => void) | null;
@@ -152,7 +156,12 @@ export const DetailsPanel = memo(function DetailsPanel({
             This chat's Workbench opens once it has its first reply.
           </Text>
         ) : (
-          <WorkbenchScreen client={client} chatId={threadId} onOpen={onOpenThread} />
+          <WorkbenchScreen
+            client={client}
+            chatId={threadId}
+            onOpen={onOpenThread}
+            onAsks={onAsks}
+          />
         );
       case "files":
         return folder === null ? (
