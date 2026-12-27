@@ -10,8 +10,8 @@ import {
   BROADCAST_TEXT_MAX,
 } from "@omp-app/contracts";
 import { BROADCAST_TOOL, BroadcastRequest } from "@omp-app/contracts/chat-host";
+import type { HostRequests } from "../chat-program/requests";
 import { appToolDefinition, askServer } from "./tool-definition";
-import type { HostRequests } from "./ui-context";
 import { QUOTES } from "./work-threads";
 
 const describe = (who: string): string =>

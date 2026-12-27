@@ -1025,7 +1025,7 @@ export class Omp {
       this.#answer(id, known);
       return;
     }
-    // Nor is one that is still on its way taken twice (`chat-host/send-once.ts`).
+    // Nor is one that is still on its way taken twice (`chat-program/send-once.ts`).
     const asking = sendId === null ? undefined : this.#asking.get(sendId);
     if (asking !== undefined) {
       asking.push(id);

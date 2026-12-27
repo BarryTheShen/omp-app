@@ -3,13 +3,13 @@
  *
  * In order:
  * 1. the link to the server is taken before anything else can use it: stdin and stdout (omp claims stdin the same way
- *    before its extensions load, `main.ts:1835`; stdout goes to the protocol, `output.ts`), or with
- *    `--app-host-socket=<path>` a Unix socket the server connects to (D2, `socket.ts`), so the chat can outlive the
- *    server;
+ *    before its extensions load, `main.ts:1835`; stdout goes to the protocol, `chat-program/output.ts`), or with
+ *    `--app-host-socket=<path>` a Unix socket the server connects to (D2, `chat-program/socket.ts`), so the chat can
+ *    outlive the server;
  * 2. the session is built from the chat's launch flags (`session-factory.ts`); a chat that cannot start exits 1 with the
  *    reason on stderr, which the server shows;
  * 3. the loop runs (`loop.ts`) until the server closes stdin, or an extension shuts the chat down; on a socket, until the
- *    chat is handed back (`handback.ts`) when the server has been gone for a while;
+ *    chat is handed back (`chat-program/handback.ts`) when the server has been gone for a while;
  * 4. the session is disposed, the last lines are written, and the process exits 0.
  *
  * A signal (SIGTERM from the server's stop, SIGINT, SIGHUP) ends the process the way omp's own RPC mode does: omp's
@@ -23,14 +23,14 @@ import { isSessionSettled } from "@oh-my-pi/pi-coding-agent/session/session-sett
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { CHAT_HOST_SOCKET_ARG } from "@omp-app/contracts/chat-host/args";
+import { startHandback } from "../chat-program/handback";
+import { linesOf } from "../chat-program/input";
+import { type LineWriter, takeOverStdout } from "../chat-program/output";
+import { type HostSocket, openHostSocket } from "../chat-program/socket";
 import { openWaysOut } from "./behind-wall";
-import { startHandback } from "./handback";
-import { linesOf } from "./input";
 import { boundChatReads } from "./long-chats";
 import { runChatLoop } from "./loop";
-import { type LineWriter, takeOverStdout } from "./output";
 import { createChatSession } from "./session-factory";
-import { type HostSocket, openHostSocket } from "./socket";
 
 /** How long a host on a socket waits for its server's first connection before it gives up. */
 const FIRST_CONNECTION_MS = 60_000;
@@ -53,7 +53,7 @@ function socketOf(args: readonly string[]): {
 
 /**
  * `OMP_APP_HANDBACK_MS`: how long a host on a socket waits for its server to come back before it hands the chat back.
- * Tests set it; otherwise two minutes (`handback.ts`).
+ * Tests set it; otherwise two minutes (`chat-program/handback.ts`).
  */
 function handbackWait(): { readonly waitMs?: number } {
   const value = Number(process.env.OMP_APP_HANDBACK_MS);
