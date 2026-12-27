@@ -21,6 +21,7 @@ function reader() {
   const said: { ids: string[]; reading: boolean }[] = [];
   const client = {
     hasCapability: () => true,
+    harnesses: [],
     port: () => ({
       listSessions: (args: { cursor?: string }) =>
         new Promise<SessionListResult>((resolve, reject) => {

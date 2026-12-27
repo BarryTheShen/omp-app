@@ -3,10 +3,11 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatController } from "../chat/controller";
+import { useLacks } from "../chat/useLacks";
 import { dashboardLabel } from "../dashboard/waiting";
 import { KEYS, keycap } from "../keys/table";
 import { hidePanel, showPanel, usePanelState } from "./panel-state";
-import { PANELS } from "./registry";
+import { panelsOf } from "./registry";
 import { type ListState, litColor, litOf, newIn } from "./workbench/threads";
 
 /**
@@ -38,6 +39,7 @@ export function PanelRail({
   // Its threads with something new since you read them: the button's icon lights up for them (in the accent), as it
   // does amber while something waits on you there (the count says how much).
   const workbenchNew = newIn(chat?.threadId ?? null, workThreads);
+  const lacks = useLacks(chat);
   return (
     <nav
       aria-label="Side panel"
@@ -46,7 +48,7 @@ export function PanelRail({
       // buttons held the row (and the message box with it) under the keyboard (#2824). It scrolls instead.
       className="flex min-h-0 flex-col items-center gap-1 overflow-y-auto pt-1.5 [scrollbar-width:none]"
     >
-      {PANELS.map((item) => {
+      {panelsOf(lacks).map((item) => {
         const shown = open && item.id === panel;
         const count = item.id === "workbench" ? workbenchWaiting : 0;
         const lit = litOf(count > 0, item.id === "workbench" && workbenchNew > 0);
