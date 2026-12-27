@@ -75,7 +75,11 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
 - **Previews:** iOS shows a PDF, a document of Word, PowerPoint, Excel, Pages, Numbers or Keynote, a camera's picture,
   sound and video by itself, as Safari does (`src/Preview.tsx`). It shows one from a file, so each comes to the phone
   whole first (`src/previews.ts`): at once up to 16 MB, a longer one with **Show**, up to 100 MB. The last twelve stay
-  in the cache. A link in a document opens outside the app.
+  in the cache. A link in a document opens outside the app. OpenDocument, which iOS does not draw, comes as the pages
+  the server makes of it. The app draws the others itself, beside their source (`src/phoneViewer.ts` says which):
+  tables (`TablePane.tsx`), notebooks (`NotebookPane.tsx`), JSON that folds (`JsonPane.tsx`), what is in an archive
+  (`ArchivePane.tsx`); a web page and an SVG are in a page of ours, where they reach nothing of the app
+  (`FramedPage.tsx`, `src/framed.ts`).
 - **Pictures in text:** a picture of the chat's folder that a reply, a thread or a note names by its path, alone on its
   line (`![The new page](docs/look.png)`), shows in the text (`src/PictureView.tsx`); a tap opens its file. It comes over
   a connection of its own and stays on the phone, so it is there at once the next time. A picture from elsewhere, or one

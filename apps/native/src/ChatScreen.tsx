@@ -6,6 +6,7 @@
  * (`layout.ts`) the chat is a column of its own width: the chat list and its details are columns beside it, and with
  * another chat beside it, it has a header with its name and a cross.
  */
+
 import { type AppClient, timed } from "@omp-app/client";
 import {
   type FolderPath,
@@ -51,6 +52,7 @@ import { chatIsGone } from "../../ui/src/chat/openFailure";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
+import { chatFolder } from "../../ui/src/panels/workbench/messages";
 import { useToAnswer } from "../../ui/src/panels/workbench/questionTypes";
 import {
   litOf,
@@ -126,6 +128,7 @@ import {
   readingPlaceOf,
   rowOfPlace,
 } from "./readingPlaces";
+import { opensSent, SentPlace } from "./SentFiles";
 import { Sheet, SheetHead } from "./Sheet";
 import { SignInSoonStrip } from "./SignInSoonStrip";
 import { useScrollFrames } from "./scrollFrames";
@@ -1162,6 +1165,12 @@ export const ChatScreen = memo(function ChatScreen({
   const workWaiting = useThreads(client, (threads) => waitsIn(here, threads, toAnswer), sight);
   const workNew = useThreads(client, (threads) => newIn(here, threads) > 0, sight);
   const workLit = litOf(workWaiting > 0, workNew);
+  // A tap on a file that a message brought opens it.
+  const canFile = client.hasCapability("host.chat-folder");
+  const openSent = useMemo(
+    () => (canFile ? opensSent(chatFolder(client, here), host.openFile) : undefined),
+    [client, here, canFile, host.openFile],
+  );
   // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).
   const openThread = useCallback(
     (thread: ThreadToOpen) => host.openThread(paneKey, thread),
@@ -1477,280 +1486,286 @@ export const ChatScreen = memo(function ChatScreen({
   return (
     <SelectTextContext.Provider value={setSelecting}>
       <LinkPlace client={client} folder={folder} onOpenFile={host.openFile}>
-        <ChatWaits
-          client={client}
-          sight={sight}
-          reached={reached}
-          opening={
-            opening ? (rows.length === 0 ? "first" : snapshot.landed ? null : "newest") : null
-          }
-          nothingNew={snapshot.landed === 0 && !snapshot.working && snapshot.stream === null}
-          older={olderLoad === "loading"}
-        />
-        <ThreadLinks onOpenThread={openLinkedThread}>
-          <KnownThreadsContext.Provider value={knownThreads}>
-            <EditContext.Provider value={canEdit ? edit : null}>
-              <FailureContext.Provider value={failureActions}>
-                <ShellStopContext.Provider value={stopShell}>
-                  <NoticeActionsContext.Provider value={noticeActions}>
-                    <AgentsContext.Provider value={agentLinks}>
-                      <WholeStepContext.Provider value={chat.wholeStep}>
-                        <WholeEntryContext.Provider value={wholeEntry}>
-                          <ReaderToggleContext.Provider value={readerToggled}>
-                            <SightContext.Provider value={sight}>
-                              {/* The list and the box move up with the keyboard; the box stays right above it. */}
-                              <Animated.View
-                                style={[styles.screen, keyboardRoom.screenStyle]}
-                                onTouchStart={touched}
-                              >
-                                <View style={styles.listArea}>
-                                  <BoxEdgeContext.Provider value={boxEdge}>
-                                    <PanelSwipeContext.Provider value={panel.openSwipe}>
-                                      <GestureDetector gesture={panel.openSwipe}>
-                                        <View style={styles.swipeArea}>
-                                          {problem !== null && rows.length === 0 ? (
-                                            <View
-                                              style={[styles.center, { paddingTop: topHeight }]}
-                                            >
-                                              <Text style={styles.problem}>{problem}</Text>
-                                              <Pressable
-                                                accessibilityRole="button"
-                                                onPress={retry}
-                                                hitSlop={10}
+        <SentPlace.Provider value={openSent}>
+          <ChatWaits
+            client={client}
+            sight={sight}
+            reached={reached}
+            opening={
+              opening ? (rows.length === 0 ? "first" : snapshot.landed ? null : "newest") : null
+            }
+            nothingNew={snapshot.landed === 0 && !snapshot.working && snapshot.stream === null}
+            older={olderLoad === "loading"}
+          />
+          <ThreadLinks onOpenThread={openLinkedThread}>
+            <KnownThreadsContext.Provider value={knownThreads}>
+              <EditContext.Provider value={canEdit ? edit : null}>
+                <FailureContext.Provider value={failureActions}>
+                  <ShellStopContext.Provider value={stopShell}>
+                    <NoticeActionsContext.Provider value={noticeActions}>
+                      <AgentsContext.Provider value={agentLinks}>
+                        <WholeStepContext.Provider value={chat.wholeStep}>
+                          <WholeEntryContext.Provider value={wholeEntry}>
+                            <ReaderToggleContext.Provider value={readerToggled}>
+                              <SightContext.Provider value={sight}>
+                                {/* The list and the box move up with the keyboard; the box stays right above it. */}
+                                <Animated.View
+                                  style={[styles.screen, keyboardRoom.screenStyle]}
+                                  onTouchStart={touched}
+                                >
+                                  <View style={styles.listArea}>
+                                    <BoxEdgeContext.Provider value={boxEdge}>
+                                      <PanelSwipeContext.Provider value={panel.openSwipe}>
+                                        <GestureDetector gesture={panel.openSwipe}>
+                                          <View style={styles.swipeArea}>
+                                            {problem !== null && rows.length === 0 ? (
+                                              <View
+                                                style={[styles.center, { paddingTop: topHeight }]}
                                               >
-                                                <Text style={styles.retry}>Retry</Text>
-                                              </Pressable>
-                                            </View>
-                                          ) : snapshot.phase === "connecting" &&
-                                            rows.length === 0 &&
-                                            target.kind === "existing" ? (
-                                            <View
-                                              style={[styles.center, { paddingTop: topHeight }]}
-                                            >
-                                              <ActivityIndicator color={colors.muted} />
-                                            </View>
-                                          ) : rows.length === 0 && target.kind === "new" ? (
-                                            <View
-                                              style={[styles.center, { paddingTop: topHeight }]}
-                                            >
-                                              <Text style={styles.hello}>What should omp do?</Text>
-                                            </View>
-                                          ) : (
-                                            transcriptView
-                                          )}
-                                        </View>
-                                      </GestureDetector>
-                                    </PanelSwipeContext.Provider>
-                                  </BoxEdgeContext.Provider>
-                                  <ChatThumb
-                                    ref={thumb}
-                                    top={topHeight}
-                                    bottom={boxHeight + 10}
-                                    client={client}
-                                  />
-                                  {away ? (
-                                    <Pressable
-                                      accessibilityRole="button"
-                                      accessibilityLabel="Jump to latest"
-                                      onPress={() => {
-                                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                                        held.letGo();
-                                        following.current = true;
-                                        reading.moves();
-                                        jumping.current = true;
-                                        // (Its type does not say so: a promise, kept once the last row is reached.)
-                                        const way: unknown = list.current?.scrollToEnd({
-                                          animated: true,
-                                        });
-                                        void Promise.resolve(way).then(() =>
-                                          setTimeout(() => {
-                                            jumping.current = false;
-                                            reading.rests();
-                                            pinEnd();
-                                          }, JUMPED_MS),
-                                        );
-                                      }}
-                                      style={[styles.jump, { bottom: boxHeight + 10 }]}
-                                    >
-                                      <Glass style={styles.jumpGlass}>
-                                        <Icon name="arrow.down" size={16} />
-                                      </Glass>
-                                    </Pressable>
-                                  ) : null}
-                                  {/* The details over the chat have their own. */}
-                                  {details === null ? <KeyboardKey bottom={boxHeight} /> : null}
-                                  {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
-              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
-                                  {several ? (
-                                    <PaneHead
-                                      words={
-                                        reconnecting
-                                          ? `${status ?? ""} Tap to retry`
-                                          : (status ?? title)
-                                      }
-                                      title={title}
-                                      front={front}
-                                      badge={detailsBadge}
-                                      onChats={listButton ? host.showChats : null}
-                                      onName={pressName}
-                                      onDetails={pressDetails}
-                                      onClose={pressClose}
-                                    />
-                                  ) : (
-                                    <ChatTop
+                                                <Text style={styles.problem}>{problem}</Text>
+                                                <Pressable
+                                                  accessibilityRole="button"
+                                                  onPress={retry}
+                                                  hitSlop={10}
+                                                >
+                                                  <Text style={styles.retry}>Retry</Text>
+                                                </Pressable>
+                                              </View>
+                                            ) : snapshot.phase === "connecting" &&
+                                              rows.length === 0 &&
+                                              target.kind === "existing" ? (
+                                              <View
+                                                style={[styles.center, { paddingTop: topHeight }]}
+                                              >
+                                                <ActivityIndicator color={colors.muted} />
+                                              </View>
+                                            ) : rows.length === 0 && target.kind === "new" ? (
+                                              <View
+                                                style={[styles.center, { paddingTop: topHeight }]}
+                                              >
+                                                <Text style={styles.hello}>
+                                                  What should omp do?
+                                                </Text>
+                                              </View>
+                                            ) : (
+                                              transcriptView
+                                            )}
+                                          </View>
+                                        </GestureDetector>
+                                      </PanelSwipeContext.Provider>
+                                    </BoxEdgeContext.Provider>
+                                    <ChatThumb
+                                      ref={thumb}
+                                      top={topHeight}
+                                      bottom={boxHeight + 10}
                                       client={client}
-                                      title={title}
-                                      status={status}
-                                      reconnecting={reconnecting}
-                                      front={front}
-                                      wide={wide}
-                                      listButton={listButton}
-                                      badge={detailsBadge}
-                                      onChats={host.showChats}
-                                      onName={pressName}
-                                      onDetails={pressDetails}
-                                      onNew={host.newChat}
                                     />
-                                  )}
-                                  <View
-                                    style={[styles.bottom, { left: gutter, right: gutter }]}
-                                    pointerEvents="box-none"
-                                    onLayout={({ nativeEvent }) => {
-                                      end.box(nativeEvent.layout.height);
-                                      setBoxHeight(nativeEvent.layout.height);
-                                    }}
-                                  >
-                                    {snapshot.toast === null ? null : (
-                                      <ToastLine
-                                        toast={snapshot.toast}
-                                        onDone={(id) => chat.store.dismissToast(id)}
-                                      />
-                                    )}
-                                    {snapshot.proposal !== null ? (
-                                      <PlanCard
-                                        key={snapshot.proposal.planFilePath}
-                                        chat={chat}
-                                        proposal={snapshot.proposal}
-                                      />
-                                    ) : snapshot.requests[0] === undefined ? null : (
-                                      <QuestionCard
-                                        client={client}
-                                        chat={chat.threadId ?? ""}
-                                        onAnswer={(id, answer) => chat.answer(id, answer)}
-                                        request={snapshot.requests[0]}
-                                      />
-                                    )}
-                                    {problem !== null && rows.length > 0 ? (
+                                    {away ? (
                                       <Pressable
                                         accessibilityRole="button"
-                                        onPress={retry}
-                                        style={styles.banner}
+                                        accessibilityLabel="Jump to latest"
+                                        onPress={() => {
+                                          void Haptics.impactAsync(
+                                            Haptics.ImpactFeedbackStyle.Light,
+                                          );
+                                          held.letGo();
+                                          following.current = true;
+                                          reading.moves();
+                                          jumping.current = true;
+                                          // (Its type does not say so: a promise, kept once the last row is reached.)
+                                          const way: unknown = list.current?.scrollToEnd({
+                                            animated: true,
+                                          });
+                                          void Promise.resolve(way).then(() =>
+                                            setTimeout(() => {
+                                              jumping.current = false;
+                                              reading.rests();
+                                              pinEnd();
+                                            }, JUMPED_MS),
+                                          );
+                                        }}
+                                        style={[styles.jump, { bottom: boxHeight + 10 }]}
                                       >
-                                        <Text style={styles.bannerText} numberOfLines={2}>
-                                          {problem} Tap to retry.
-                                        </Text>
+                                        <Glass style={styles.jumpGlass}>
+                                          <Icon name="arrow.down" size={16} />
+                                        </Glass>
                                       </Pressable>
                                     ) : null}
-                                    <SignInSoonStrip
-                                      chat={chat}
-                                      provider={snapshot.model?.provider}
-                                      hidden={
-                                        snapshot.requests.length > 0 || snapshot.proposal !== null
-                                      }
-                                    />
-                                    {asksKind ? (
-                                      <TourTarget name={tourName("new-chat-kind", front)}>
-                                        <NewChatKind chat={chat} />
-                                      </TourTarget>
-                                    ) : null}
-                                    <TourTarget name={tourName("message-box", front)}>
-                                      <Composer
-                                        client={client}
-                                        chat={chat}
+                                    {/* The details over the chat have their own. */}
+                                    {details === null ? <KeyboardKey bottom={boxHeight} /> : null}
+                                    {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
+              frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
+                                    {several ? (
+                                      <PaneHead
+                                        words={
+                                          reconnecting
+                                            ? `${status ?? ""} Tap to retry`
+                                            : (status ?? title)
+                                        }
                                         title={title}
-                                        working={snapshot.working}
-                                        queue={snapshot.queue}
-                                        going={snapshot.going}
-                                        stopping={snapshot.stopping}
-                                        draft={draft}
-                                        onDraft={keepTyped}
-                                        onSending={sending}
-                                        model={snapshot.model}
-                                        thinking={snapshot.thinkingLevel}
-                                        planMode={snapshot.planMode}
-                                        mention={mention}
-                                        sheetAsked={sheetAsked}
-                                        pausedAt={snapshot.pausedAt}
-                                        sent={sent}
-                                        onBtw={showQuestions}
-                                        onRoles={host.openRoles}
-                                        gutter={gutter}
-                                        pills={pills}
+                                        front={front}
+                                        badge={detailsBadge}
+                                        onChats={listButton ? host.showChats : null}
+                                        onName={pressName}
+                                        onDetails={pressDetails}
+                                        onClose={pressClose}
                                       />
-                                    </TourTarget>
+                                    ) : (
+                                      <ChatTop
+                                        client={client}
+                                        title={title}
+                                        status={status}
+                                        reconnecting={reconnecting}
+                                        front={front}
+                                        wide={wide}
+                                        listButton={listButton}
+                                        badge={detailsBadge}
+                                        onChats={host.showChats}
+                                        onName={pressName}
+                                        onDetails={pressDetails}
+                                        onNew={host.newChat}
+                                      />
+                                    )}
+                                    <View
+                                      style={[styles.bottom, { left: gutter, right: gutter }]}
+                                      pointerEvents="box-none"
+                                      onLayout={({ nativeEvent }) => {
+                                        end.box(nativeEvent.layout.height);
+                                        setBoxHeight(nativeEvent.layout.height);
+                                      }}
+                                    >
+                                      {snapshot.toast === null ? null : (
+                                        <ToastLine
+                                          toast={snapshot.toast}
+                                          onDone={(id) => chat.store.dismissToast(id)}
+                                        />
+                                      )}
+                                      {snapshot.proposal !== null ? (
+                                        <PlanCard
+                                          key={snapshot.proposal.planFilePath}
+                                          chat={chat}
+                                          proposal={snapshot.proposal}
+                                        />
+                                      ) : snapshot.requests[0] === undefined ? null : (
+                                        <QuestionCard
+                                          client={client}
+                                          chat={chat.threadId ?? ""}
+                                          onAnswer={(id, answer) => chat.answer(id, answer)}
+                                          request={snapshot.requests[0]}
+                                        />
+                                      )}
+                                      {problem !== null && rows.length > 0 ? (
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          onPress={retry}
+                                          style={styles.banner}
+                                        >
+                                          <Text style={styles.bannerText} numberOfLines={2}>
+                                            {problem} Tap to retry.
+                                          </Text>
+                                        </Pressable>
+                                      ) : null}
+                                      <SignInSoonStrip
+                                        chat={chat}
+                                        provider={snapshot.model?.provider}
+                                        hidden={
+                                          snapshot.requests.length > 0 || snapshot.proposal !== null
+                                        }
+                                      />
+                                      {asksKind ? (
+                                        <TourTarget name={tourName("new-chat-kind", front)}>
+                                          <NewChatKind chat={chat} />
+                                        </TourTarget>
+                                      ) : null}
+                                      <TourTarget name={tourName("message-box", front)}>
+                                        <Composer
+                                          client={client}
+                                          chat={chat}
+                                          title={title}
+                                          working={snapshot.working}
+                                          queue={snapshot.queue}
+                                          going={snapshot.going}
+                                          stopping={snapshot.stopping}
+                                          draft={draft}
+                                          onDraft={keepTyped}
+                                          onSending={sending}
+                                          model={snapshot.model}
+                                          thinking={snapshot.thinkingLevel}
+                                          planMode={snapshot.planMode}
+                                          mention={mention}
+                                          sheetAsked={sheetAsked}
+                                          pausedAt={snapshot.pausedAt}
+                                          sent={sent}
+                                          onBtw={showQuestions}
+                                          onRoles={host.openRoles}
+                                          gutter={gutter}
+                                          pills={pills}
+                                        />
+                                      </TourTarget>
+                                    </View>
                                   </View>
-                                </View>
-                              </Animated.View>
-                            </SightContext.Provider>
-                          </ReaderToggleContext.Provider>
-                        </WholeEntryContext.Provider>
-                      </WholeStepContext.Provider>
-                    </AgentsContext.Provider>
-                  </NoticeActionsContext.Provider>
-                </ShellStopContext.Provider>
-              </FailureContext.Provider>
-            </EditContext.Provider>
-            {wide ? null : (
-              <RightPanel
-                state={panel}
-                open={details !== null}
-                onClose={shutDetails}
-                onCovers={underDetails}
-                closeLabel="Back to the chat"
-              >
-                <SightContext.Provider value={paneSight}>
-                  <DetailsPanel
-                    client={client}
-                    chat={chat}
-                    threadId={here}
-                    folder={folder}
-                    tab={details ?? firstTab}
-                    onTab={setDetails}
-                    onClose={shutDetails}
-                    onOpenThread={openThread}
-                    onAsks={host.openAsks}
-                    onOpenFile={host.openFile}
-                    onOpenChat={host.openChat}
-                    onOpenHelper={openHelper}
-                  />
-                </SightContext.Provider>
-              </RightPanel>
-            )}
-            <PopMenu
-              open={menuOpen}
-              top={insets.top + (several ? CHAT_HEAD + 4 : 54)}
-              title={menuTitle}
-              items={menuItems}
-              onClose={() => setMenuOpen(false)}
-            />
-            <WakeUpsSheet client={client} chat={waking} onClose={() => setWaking(null)} />
-            {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
-            <Sheet visible={selecting !== null} onClose={() => setSelecting(null)}>
-              <SheetHead
-                title="Select text"
-                right={{ label: "Done", onPress: () => setSelecting(null) }}
+                                </Animated.View>
+                              </SightContext.Provider>
+                            </ReaderToggleContext.Provider>
+                          </WholeEntryContext.Provider>
+                        </WholeStepContext.Provider>
+                      </AgentsContext.Provider>
+                    </NoticeActionsContext.Provider>
+                  </ShellStopContext.Provider>
+                </FailureContext.Provider>
+              </EditContext.Provider>
+              {wide ? null : (
+                <RightPanel
+                  state={panel}
+                  open={details !== null}
+                  onClose={shutDetails}
+                  onCovers={underDetails}
+                  closeLabel="Back to the chat"
+                >
+                  <SightContext.Provider value={paneSight}>
+                    <DetailsPanel
+                      client={client}
+                      chat={chat}
+                      threadId={here}
+                      folder={folder}
+                      tab={details ?? firstTab}
+                      onTab={setDetails}
+                      onClose={shutDetails}
+                      onOpenThread={openThread}
+                      onAsks={host.openAsks}
+                      onOpenFile={host.openFile}
+                      onOpenChat={host.openChat}
+                      onOpenHelper={openHelper}
+                    />
+                  </SightContext.Provider>
+                </RightPanel>
+              )}
+              <PopMenu
+                open={menuOpen}
+                top={insets.top + (several ? CHAT_HEAD + 4 : 54)}
+                title={menuTitle}
+                items={menuItems}
+                onClose={() => setMenuOpen(false)}
               />
-              <ScrollView
-                automaticallyAdjustsScrollIndicatorInsets={false}
-                contentContainerStyle={styles.sheetBody}
-              >
-                <Text selectable style={styles.sheetText}>
-                  {selecting ?? ""}
-                </Text>
-              </ScrollView>
-            </Sheet>
-          </KnownThreadsContext.Provider>
-        </ThreadLinks>
+              <WakeUpsSheet client={client} chat={waking} onClose={() => setWaking(null)} />
+              {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
+              <Sheet visible={selecting !== null} onClose={() => setSelecting(null)}>
+                <SheetHead
+                  title="Select text"
+                  right={{ label: "Done", onPress: () => setSelecting(null) }}
+                />
+                <ScrollView
+                  automaticallyAdjustsScrollIndicatorInsets={false}
+                  contentContainerStyle={styles.sheetBody}
+                >
+                  <Text selectable style={styles.sheetText}>
+                    {selecting ?? ""}
+                  </Text>
+                </ScrollView>
+              </Sheet>
+            </KnownThreadsContext.Provider>
+          </ThreadLinks>
+        </SentPlace.Provider>
       </LinkPlace>
     </SelectTextContext.Provider>
   );

@@ -10,7 +10,7 @@ import {
   type SentFile,
   splitAttached,
   type ThreadId,
-  WorkspaceRelativePath,
+  type WorkspaceRelativePath,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadImageUpload,
@@ -23,7 +23,6 @@ import { useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   Pressable,
   type ScrollViewInstance,
   StyleSheet,
@@ -86,7 +85,7 @@ import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
 import { Md } from "./Rows";
 import { ReaderHand } from "./readerHand";
-import { SentFiles } from "./SentFiles";
+import { opensSent, SentFiles } from "./SentFiles";
 import { OverBoxScroll } from "./sideSwipeScroll";
 import { useSwingWatch } from "./swing";
 import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
@@ -204,18 +203,7 @@ export function ThreadScreen({
   const canFile = client.hasCapability("host.chat-folder");
   // biome-ignore lint/correctness/useExhaustiveDependencies: another server may answer for its folders after an update
   const localFolder = useMemo(() => chatFolder(client, files), [client, files, canFile]);
-  const openSent =
-    localFolder === undefined
-      ? undefined
-      : (name: string) =>
-          localFolder().then(
-            (where) => onOpenFile(where, WorkspaceRelativePath.parse(name)),
-            (failure: unknown) =>
-              Alert.alert(
-                `Could not open ${name}`,
-                failure instanceof Error ? failure.message : String(failure),
-              ),
-          );
+  const openSent = opensSent(localFolder, onOpenFile);
   const sent = useMemo(() => sentIn(entries), [entries]);
   const send = useLatest(async (text: string, images: WorkThreadImageUpload[]) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
@@ -331,7 +319,7 @@ export function ThreadScreen({
     if (thread !== id) openLinkedThread(thread, entry);
     else if (entry !== undefined) goTo(standsAt(entries, entry));
   });
-  const openNamed = useLatest((name: string) => void openSent?.(name));
+  const openNamed = useLatest((name: string) => openSent?.(name));
   const onOpenSent = openSent === undefined ? undefined : openNamed;
   const renderEntry = useCallback(
     ({ item }: { item: WorkThreadEntry }) => {

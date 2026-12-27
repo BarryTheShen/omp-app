@@ -1,12 +1,13 @@
 /**
  * A file of a chat's folder, over the screen, as the omp app's viewer shows it on a phone (`apps/ui/src/panels/files/
- * FileViewer.tsx`, same limits: `viewer.ts`). Text and code in a fixed-width face (Wrap), Markdown rendered (its links
- * open from its own folder) or as source, pictures to fit or at full size; text up to 2 MB is editable and saved over
- * the version read only, so a file an agent changed meanwhile is never overwritten without asking; a longer text shows
- * its first 2 MB (Load all). What iOS shows by itself (PDF, Word, PowerPoint, Excel, sound, video; `previews.ts`), it
- * shows here. Anything else shows its name, size and time, and Share hands it to iOS (Save to Files, another app). An
- * HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at once, or waits
- * while you edit.
+ * FileViewer.tsx`, same limits: `viewer.ts`). Text and code in a fixed-width face (Wrap); Markdown (its links open from
+ * its own folder), a web page, an SVG, a table, a notebook and JSON as what they are, or as their source; pictures to fit
+ * or at full size; the names inside an archive. Text up to 2 MB is editable and saved over the version read only, so a
+ * file an agent changed meanwhile is never overwritten without asking; a longer text shows its first 2 MB (Load all).
+ * What iOS shows by itself (PDF, Word, PowerPoint, Excel, sound, video; `previews.ts`), it shows here, and OpenDocument
+ * as the pages the server makes of it. Anything else shows its name, size and time, and Share hands it to iOS (Save to
+ * Files, another app). An HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk
+ * shows at once, or waits while you edit.
  */
 
 import type { AppClient } from "@omp-app/client";
@@ -19,7 +20,7 @@ import {
 } from "@omp-app/contracts";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -35,14 +36,16 @@ import {
 } from "react-native";
 import { baseName, childPath, conflictCopyName, parentOf } from "../../ui/src/panels/files/names";
 import { isWhole, openedFiles } from "../../ui/src/panels/files/openedFiles";
-import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/panels/files/viewer";
+import { chooseViewer, isTabbed, TEXT_EDIT_BYTES } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { ArchivePane } from "./ArchivePane";
 import { showSheet } from "./actionSheet";
 import { sizeText } from "./attachments";
 import { CodeView } from "./CodeView";
 import { serverOrigin } from "./connection";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
+import { FramedPage } from "./FramedPage";
 import {
   boxAfterRead,
   dropEdit,
@@ -52,17 +55,21 @@ import {
   markUnsaved,
 } from "./fileEdits";
 import { type FileHere, failureText, readFile, writeBytes } from "./fileTransfer";
+import { JsonPane } from "./JsonPane";
 import { keepFile, keptFile } from "./keptFiles";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
+import { NotebookPane } from "./NotebookPane";
 import { Preview, type Previewed, usePreview } from "./Preview";
 import { pageOffer, sharePage, stopShare, useShares } from "./pageShares";
 import { sayFailure } from "./panelReads";
+import { isText, jsonOf, OTHER_VIEWS, type PhoneChoice, phoneViewer } from "./phoneViewer";
 import { pictureFile } from "./pictures";
 import { bringPreview, isPreviewed, previewHere, previewKept } from "./previews";
 import { Md } from "./Rows";
 import { SharedRow } from "./SharedRow";
 import { Sheet, SheetHead } from "./Sheet";
+import { TablePane } from "./TablePane";
 import { colors, webLook } from "./theme";
 import { useToTop } from "./toTop";
 import { decodeText, encodeUtf8 } from "./utf8";
@@ -77,9 +84,9 @@ const GONE: WorkspaceStatResult = {
   hash: null,
   mediaType: "text/plain",
 };
-const TEXT: ViewerChoice = chooseViewer("text/plain", 0);
+const TEXT: PhoneChoice = chooseViewer("text/plain", 0);
 /** None of the app's own viewers. */
-const NONE: ViewerChoice = { kind: "other", editable: false, partial: false, sniff: false };
+const NONE: PhoneChoice = { kind: "other", editable: false, partial: false, sniff: false };
 
 type Shown =
   | { readonly kind: "loading" }
@@ -87,7 +94,7 @@ type Shown =
   | {
       readonly kind: "open";
       readonly stat: WorkspaceStatResult;
-      readonly choice: ViewerChoice;
+      readonly choice: PhoneChoice;
       /** The file's text (its first 2 MB when `partial`); null for a file that is not text. */
       readonly text: string | null;
       /** A picture as a data address. */
@@ -97,17 +104,11 @@ type Shown =
       readonly partial: boolean;
     };
 
-/** What a file shows as: SVG is text here (iOS draws no SVG in an image), anything else as the web app chooses. */
-function viewerFor(mediaType: string, size: number): ViewerChoice {
-  const type = mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
-  return chooseViewer(type === "image/svg+xml" ? "application/xml" : mediaType, size);
-}
-
 interface FileProps {
   client: AppClient;
   folder: FolderPath;
   path: WorkspaceRelativePath;
-  /** A link in a Markdown file: another file of the folder. */
+  /** A link in its text: another file of the folder. */
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }
 
@@ -176,9 +177,7 @@ export function FileContent({
   const [busy, setBusy] = useState(false);
   const download = useDownloadToShare(client, folder);
   const preview = usePreview(client, folder, path, shown.kind === "open" ? shown.preview : null);
-  const kind = shown.kind === "open" ? shown.choice.kind : "other";
-  const [shares, readShares] = useShares(client, kind === "html");
-  const page = pageOffer(shares, kind, folder, path);
+  const read = shown.kind === "open" ? shown.choice.kind : "other";
   // Compare: the disk's text and the hash a merge is saved against (null: the file is gone), and the merge so far.
   const [merging, setMerging] = useState<{
     readonly disk: string;
@@ -187,6 +186,14 @@ export function FileContent({
     readonly merged: string;
   } | null>(null);
   const text = shown.kind === "open" ? shown.text : null;
+  const lines = useMemo(
+    () => (read === "json" && text !== null ? jsonOf(path, text) : null),
+    [read, path, text],
+  );
+  // JSON that cannot be read is its text.
+  const kind = read === "json" && lines === null ? "text" : read;
+  const [shares, readShares] = useShares(client, kind === "html");
+  const page = pageOffer(shares, kind, folder, path);
   const dirty = draft !== null && draft !== text;
   const givenUp = useRef(false);
   useEffect(() => {
@@ -220,7 +227,7 @@ export function FileContent({
           setShown({ kind: "failed", message: `${path} is not a file.` });
           return;
         }
-        let choice = viewerFor(stat.mediaType, stat.size);
+        let choice = phoneViewer(client, path, stat);
         let read: string | null = file.text ?? null;
         let image: string | null = null;
         let previewed: Previewed | null = null;
@@ -233,8 +240,12 @@ export function FileContent({
           const here = isWhole(file)
             ? await bringPreview(client, origin, folder, path, file)
             : (file.uri ?? previewHere(origin, folder, path, stat));
-          previewed = { stat, uri: here };
-        } else if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
+          previewed = { stat, uri: here, pages: false };
+        } else if (choice.kind === "pages") {
+          read = null;
+          const here = file.uri ?? previewHere(serverOrigin(), folder, path, stat);
+          previewed = { stat, uri: here, pages: true };
+        } else if (isText(choice.kind)) {
           if (!isWhole(file)) {
             const parts = await readFile(
               client,
@@ -496,10 +507,10 @@ export function FileContent({
   function share(): void {
     if (shown.kind !== "open") return;
     const { stat, image } = shown;
-    // A picture or a preview on the screen is on the phone whole.
+    // A picture or a preview on the screen is on the phone whole; of one shown as pages, only those are.
     const here: FileHere | null =
       image === null
-        ? preview.uri === null
+        ? preview.uri === null || shown.preview?.pages === true
           ? openedFiles(client).kept(folder, path)
           : { stat, uri: preview.uri }
         : image.startsWith("data:")
@@ -537,17 +548,27 @@ export function FileContent({
     );
 
   const { choice, stat } = shown;
+  /** Of what is folded and unfolded in it, nothing is known once it changed. */
+  const version = `${stat.modifiedMs} ${stat.size}`;
   const textual = text !== null;
   const editing = draft !== null;
+  /** The word for its other view, which is on the screen while `rendered`. */
+  const other = textual && !editing ? OTHER_VIEWS[kind] : undefined;
+  const asOther = other !== undefined && rendered;
+  const linked = (content: ReactNode) => (
+    <LinkPlace client={client} folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
+      {content}
+    </LinkPlace>
+  );
   return (
     <View style={styles.screen}>
       <View style={styles.bar}>
-        {textual && !(choice.kind === "markdown" && rendered && !editing) ? (
+        {textual && !asOther ? (
           <Button label="Wrap" on={wrap} onPress={() => setWrap(!wrap)} />
         ) : null}
-        {choice.kind === "markdown" && !editing ? (
-          <Button label={rendered ? "Source" : "Rendered"} onPress={() => setRendered(!rendered)} />
-        ) : null}
+        {other === undefined ? null : (
+          <Button label={rendered ? "Source" : other} onPress={() => setRendered(!rendered)} />
+        )}
         {choice.kind === "image" ? (
           <Button label={fit ? "100%" : "Fit"} onPress={() => setFit(!fit)} />
         ) : null}
@@ -619,22 +640,34 @@ export function FileContent({
           smartInsertDelete={false}
           textAlignVertical="top"
         />
-      ) : choice.kind === "markdown" && rendered && text !== null ? (
-        <LinkPlace client={client} folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
-          <ScrollView
-            automaticallyAdjustsScrollIndicatorInsets={false}
-            scrollsToTop={atTop}
-            contentContainerStyle={styles.page}
-          >
-            <Md text={text} />
-          </ScrollView>
-        </LinkPlace>
+      ) : asOther && text !== null ? (
+        kind === "markdown" ? (
+          linked(
+            <ScrollView
+              automaticallyAdjustsScrollIndicatorInsets={false}
+              scrollsToTop={atTop}
+              contentContainerStyle={styles.page}
+            >
+              <Md text={text} />
+            </ScrollView>,
+          )
+        ) : kind === "notebook" ? (
+          linked(<NotebookPane text={text} />)
+        ) : kind === "table" ? (
+          <TablePane text={text} tabs={isTabbed(path)} complete={!shown.partial} name={name} />
+        ) : lines !== null ? (
+          <JsonPane key={version} lines={lines} name={name} />
+        ) : (
+          <FramedPage kind={kind === "drawing" ? "drawing" : "html"} text={text} />
+        )
       ) : text !== null ? (
         <CodeView text={text} wrap={wrap} name={name} />
       ) : shown.image !== null ? (
         <ImageView uri={shown.image} fit={fit} name={name} />
       ) : preview.uri !== null ? (
         <Preview uri={preview.uri} />
+      ) : kind === "archive" ? (
+        <ArchivePane key={version} client={client} folder={folder} path={path} />
       ) : (
         <View style={styles.page}>
           <Fact label="Name" value={name} />

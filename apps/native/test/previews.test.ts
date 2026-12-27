@@ -1,11 +1,19 @@
 /** Files that iOS shows by itself, brought to the phone (`previews`). */
 import { beforeEach, expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath, WorkspaceStatResult } from "@omp-app/contracts";
+import {
+  type FolderPath,
+  MAX_FILE_CHUNK_BYTES,
+  type WorkspacePagesResult,
+  type WorkspaceRelativePath,
+  type WorkspaceStatResult,
+} from "@omp-app/contracts";
 import { files, phone } from "./fakeFiles";
 import "./fakeReactNative";
 
-const { bringPreview, isPreviewed, previewHere, previewKept } = await import("../src/previews");
+const { bringPage, bringPages, bringPreview, isPreviewed, previewHere, previewKept } = await import(
+  "../src/previews"
+);
 
 const [origin, folder] = ["https://a.test", "/chat" as FolderPath];
 const at = (path: string) => path as WorkspaceRelativePath;
@@ -20,11 +28,18 @@ const stat = (more: Partial<WorkspaceStatResult> = {}): WorkspaceStatResult => (
 });
 /** A server whose links bring `bytes`; `asked` counts them. */
 const links = { asked: 0 };
+/** What it says of a file's pages, and their bytes. */
+const pages = { made: null as unknown as WorkspacePagesResult, pdf: Buffer.alloc(0) };
 const client = {
   port: () => ({
     downloadLink: async () => {
       links.asked++;
       return { path: "/download/1", name: "../../../over", size: 4 };
+    },
+    pages: async () => pages.made,
+    readPages: async ({ offset, length }: { offset: number; length: number }) => {
+      if (offset + length > pages.pdf.length) throw new Error("past the end");
+      return { bytes: pages.pdf.subarray(offset, offset + length).toString("base64") };
     },
   }),
 } as unknown as AppClient;
@@ -97,4 +112,36 @@ test("the twelve that came last stay", async () => {
   const here = (one: number) => previewKept(origin, folder, at(`${one}.docx`)) !== null;
   expect([0, 1, 2].some(here)).toBe(false);
   expect(Array.from({ length: 12 }, (_, one) => one + 3).every(here)).toBe(true);
+});
+
+test("the pages the server makes of a file are a PDF here, read part by part, once", async () => {
+  const letter = at("notes/letter.odt");
+  pages.pdf = Buffer.from(`%PDF-${"é".repeat(MAX_FILE_CHUNK_BYTES)}`, "latin1");
+  pages.made = { state: "ready", pages: `${"a".repeat(64)}-00000000`, size: pages.pdf.length };
+  const steps: number[] = [];
+  const uri = await bringPages(client, origin, folder, letter, { stat: stat() }, (got) =>
+    steps.push(got),
+  );
+  expect(uri).toEndWith(".pdf");
+  expect(held(uri) === pages.pdf.toString("latin1")).toBe(true);
+  expect(steps).toEqual([0, MAX_FILE_CHUNK_BYTES]);
+  // It is there the next time, also as it was shown last.
+  pages.made = { state: "failed", reason: "unreadable" };
+  expect(await bringPages(client, origin, folder, letter, { stat: stat() })).toBe(uri);
+  expect(previewKept(origin, folder, letter)?.uri).toBe(uri);
+  // A changed one is asked for anew, and what the server says of it is told.
+  const changed = { stat: stat({ hash: "cd34" }) };
+  await expect(bringPages(client, origin, folder, letter, changed)).rejects.toThrow("damaged");
+  expect(previewHere(origin, folder, letter, changed.stat)).toBeNull();
+});
+
+test("a page of ours is another file for other words, and no file of a folder", async () => {
+  const [one, same, other] = [
+    await bringPage("<p>1"),
+    await bringPage("<p>1"),
+    await bringPage("<p>2"),
+  ];
+  expect(one).toEndWith(".html");
+  expect(held(one)).toBe("<p>1");
+  expect([same === one, other === one]).toEqual([true, false]);
 });

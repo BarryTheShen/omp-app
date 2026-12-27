@@ -18,7 +18,9 @@ import {
   type PairingClaimed,
   type PairingCodeEntered,
   readScanLink,
+  withAttached,
 } from "@omp-app/contracts";
+import { zipOf } from "../../../packages/server/test/fixtures/zip";
 import { sendScan } from "../../ui/src/pairing/scan";
 import {
   type Line,
@@ -1718,6 +1720,86 @@ await step(
     } finally {
       await elsewhere.stop(true);
     }
+  },
+);
+
+await step(
+  "F11: a table, a notebook, JSON, an archive, an SVG and a web page show as what they are; so does a file a message brought",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const kinds = join(info.launchFolder, "kinds");
+    const [drawn, coloured, plotted]: Rgb[] = [
+      [40, 88, 200],
+      [200, 100, 40],
+      [25, 165, 91],
+    ];
+    const png = plainPng(600, 200, plotted as Rgb, true).toString("base64");
+    const files: Record<string, string | Buffer> = {
+      "numbers.csv": `Town,People,Words\nSome-town,30,"Inland, and flat"\nFew-town,4,By the sea\nBig-town,200,\n`,
+      "trip.ipynb": JSON.stringify({
+        nbformat: 4,
+        metadata: { language_info: { name: "python" } },
+        cells: [
+          { cell_type: "markdown", source: "# A trip\n\nFrom **A** to B." },
+          {
+            cell_type: "code",
+            execution_count: 3,
+            source: "go('A', 'B')",
+            outputs: [
+              { output_type: "stream", text: "went from A to B\n" },
+              { output_type: "display_data", data: { "image/png": png } },
+              {
+                output_type: "execute_result",
+                data: { "text/html": "<table><tr><th>km</th></tr><tr><td>12</td></tr></table>" },
+              },
+            ],
+          },
+        ],
+      }),
+      "data.json": '{"first":{"inner":"inner words"},"list":[1,2.50,true]}',
+      "bundle.zip": zipOf([["inside/deep.txt", "deep"]]),
+      "letter.odt": zipOf([["mimetype", "application/vnd.oasis.opendocument.text"]]),
+      "drawing.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="rgb(${drawn})"/></svg>`,
+      // Its colour comes from its program.
+      "coloured.html": `<!doctype html><p>Coloured by a program<script>document.documentElement.style.background = "rgb(${coloured})"</script>`,
+    };
+    await mkdir(kinds, { recursive: true });
+    for (const [name, content] of Object.entries(files))
+      await writeFile(join(kinds, name), content);
+    let said = flow("f11-kinds");
+    const shares: string[] = [];
+    for (const [file, colour] of [
+      ["drawing.svg", drawn],
+      ["coloured.html", coloured],
+    ] as [string, Rgb][]) {
+      said += flow("f11-paper", { FILE: file });
+      const shot = join(OUT, `f11-shown-${file}.png`);
+      let share = 0;
+      for (const until = Date.now() + 20_000; share < 0.2 && Date.now() < until; ) {
+        await sleep(1_000);
+        spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", shot]);
+        share = shareOf(await pictureOf(shot), colour);
+      }
+      if (share < 0.2)
+        throw new Error(`${said}${file} is not drawn: ${Math.round(share * 100)} % of its colour`);
+      shares.push(`${file} ${Math.round(share * 100)} %`);
+    }
+    // The file of a message is in its chat's own folder, not in the project's.
+    const chat = (await port("ChatSessionPort").open?.({
+      folderPath: info.launchFolder,
+      start: "new",
+    })) as { threadId: string };
+    const own = (await port("PasteFileStore").folder?.({ threadId: chat.threadId })) as {
+      folder: string;
+    };
+    await mkdir(own.folder, { recursive: true });
+    await writeFile(join(own.folder, "kept.csv"), "Kept,In\nthis,chat\n");
+    await port("ChatSessionPort").request?.({
+      threadId: chat.threadId,
+      method: "prompt",
+      params: { text: withAttached("a table with it", [{ name: "kept.csv", size: "18 B" }]) },
+    });
+    return `${said}${shares.join(", ")}${flow("f11-sent")}`;
   },
 );
 
