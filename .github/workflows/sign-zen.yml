@@ -59,7 +59,7 @@ jobs:
             --pattern "omp-app-zen_${VERSION}_unsigned.zip" --pattern SHA256SUMS
           grep " omp-app-zen_${VERSION}_unsigned.zip\$" SHA256SUMS | sha256sum -c -
           mkdir unsigned && unzip -q "omp-app-zen_${VERSION}_unsigned.zip" -d unsigned
-          (cd "$GITHUB_WORKSPACE" && bun install --frozen-lockfile --cwd packaging/web-ext)
+          (cd "$GITHUB_WORKSPACE" && bash .github/install.sh --cwd packaging/web-ext)
           # The repository's source at the release goes along with the signing, for Mozilla's review.
           (cd "$GITHUB_WORKSPACE" && git archive --format=zip -o "$RUNNER_TEMP/zen-source.zip" HEAD)
           "$GITHUB_WORKSPACE/packaging/web-ext/node_modules/.bin/web-ext" sign --channel unlisted \
