@@ -17,10 +17,14 @@ export function appDataFolder(env: Env, homeDir: string): string {
   return resolve(env.OMP_APP_DATA_DIR ?? join(agentDir, "app"));
 }
 
-/** The folder of the host sockets of the server whose data folder is `appDataDir`. */
-export function hostsFolder(appDataDir: string, env: Env): string {
+/**
+ * The folder of the host sockets of the server whose data folder is `appDataDir`: of omp's chats, or of the `harness` that
+ * is named. A server that does not know a harness never looks where its chats run.
+ */
+export function hostsFolder(appDataDir: string, env: Env, harness?: string): string {
   const id = new Bun.CryptoHasher("sha256").update(appDataDir).digest("hex").slice(0, 12);
-  return join(env.XDG_RUNTIME_DIR ?? tmpdir(), `omp-app-hosts-${id}`);
+  const whose = harness === undefined ? "" : `-${harness}`;
+  return join(env.XDG_RUNTIME_DIR ?? tmpdir(), `omp-app-hosts-${id}${whose}`);
 }
 
 /**

@@ -1023,8 +1023,9 @@ describe("OmpProcessRegistry", () => {
             [b, 9 * hour],
             [c, 2 * hour],
           ].map(([thread, unusedMs]) => {
-            const process = new StubProcess(options(thread as ThreadId, "/workspace/cap"));
-            registry.adopt(thread as ThreadId, "/workspace/cap", process, unusedMs as number);
+            const chat = options(thread as ThreadId, "/workspace/cap");
+            const process = new StubProcess(chat);
+            registry.adopt(chat, process, unusedMs as number);
             return [thread as ThreadId, process];
           }),
         );
