@@ -6,7 +6,7 @@
 
 use crate::attention::Attention;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A chat the inbox names: its title, and where it lives, to open it again.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +32,9 @@ pub struct Entry {
 pub struct Inbox {
     waiting: BTreeMap<String, Entry>,
     settled: BTreeMap<String, Entry>,
+    /// The chats whose run ended while they were open, as their own events said. The running chats say it once more, a
+    /// moment later: by then another chat can be open, and it looked like a turn that had ended out of view.
+    ended_open: BTreeSet<String>,
 }
 
 impl Inbox {
@@ -60,6 +63,21 @@ impl Inbox {
             Attention::Unstarted(reason) => ("unstarted", reason.clone()),
         };
         self.settled.insert(chat.thread_id.clone(), Entry { chat: chat.clone(), state, reason, at });
+    }
+
+    /// The open chat's run ended (`true`), or a run of it begins.
+    pub fn open_chat_ended(&mut self, thread_id: &str, ended: bool) {
+        if ended {
+            self.ended_open.insert(thread_id.to_owned());
+        } else {
+            self.ended_open.remove(thread_id);
+        }
+    }
+
+    /// Takes out of what changed in the running chats (`after`, as they are now) the turns that ended in the open chat.
+    pub fn leave_out_open(&mut self, changes: &mut Transitions, after: &[Running]) {
+        changes.done.retain(|chat| !self.ended_open.contains(&chat.chat.thread_id));
+        self.ended_open.retain(|id| after.iter().any(|chat| chat.chat.thread_id == *id && chat.state == "working"));
     }
 
     /// You looked at the chat: what it settled with goes; a chat waiting for you stays until it is answered.
@@ -268,6 +286,28 @@ mod tests {
         let same = transitions(&after, &after, &[]);
         assert_eq!(same.waiting, vec![(chat("d", "d"), true)]);
         assert!(same.done.is_empty());
+    }
+
+    #[test]
+    fn a_turn_that_ended_in_the_open_chat_is_no_news_once_another_is_open() {
+        let mut inbox = Inbox::default();
+        let done = |inbox: &mut Inbox, before: &str, after: &str| {
+            let after = [running("a", after)];
+            let mut changes = transitions(&[running("a", before)], &after, &["b".to_owned()]);
+            inbox.leave_out_open(&mut changes, &after);
+            changes.done.len()
+        };
+        inbox.open_chat_ended("a", true);
+        // The first read is one from before the end.
+        assert_eq!(done(&mut inbox, "working", "working"), 0);
+        assert_eq!(done(&mut inbox, "working", "idle"), 0);
+        // Its next turn ends out of view.
+        assert_eq!(done(&mut inbox, "idle", "working"), 0);
+        assert_eq!(done(&mut inbox, "working", "idle"), 1);
+        // And one that began while it was open.
+        inbox.open_chat_ended("a", true);
+        inbox.open_chat_ended("a", false);
+        assert_eq!(done(&mut inbox, "working", "idle"), 1);
     }
 
     #[test]

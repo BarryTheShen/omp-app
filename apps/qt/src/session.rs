@@ -5630,6 +5630,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         }
                     }
                     if event.payload["event"]["type"] == "agent_start" {
+                        shared.inbox.lock().unwrap().open_chat_ended(&thread_id, false);
                         send_notices(&qt, &shared, &thread_id, file.as_deref());
                     }
                     asks.apply(&event.payload);
@@ -5658,6 +5659,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         _ => {}
                     }
                     dirty = true;
+                    if attention.ends(&event.payload) {
+                        shared.inbox.lock().unwrap().open_chat_ended(&thread_id, true);
+                    }
                     if let Some(attention) = attention.take(&event.payload) {
                         if !shared.window_active.load(Ordering::SeqCst) || shared.hides_chat() {
                             open_outcome(&qt, &shared, &thread_id, file.as_deref(), &attention);
@@ -11415,6 +11419,7 @@ fn take_running(qt: &Qt, shared: &Arc<Shared>, connection: &Arc<Connection>, lis
     let mut changed = false;
     {
         let mut rows = shared.inbox.lock().unwrap();
+        rows.leave_out_open(&mut changes, &after);
         for (chat, waiting) in &changes.waiting {
             let was = before.as_deref().unwrap_or(&[]).iter().any(|known| known.chat.thread_id == chat.thread_id && known.state == "waiting");
             changed |= rows.set_waiting(chat, *waiting, at);

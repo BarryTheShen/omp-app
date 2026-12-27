@@ -61,7 +61,9 @@ ColumnLayout {
             // What was typed for the agent before is that one's still: Alt+← left it without leaving the field.
             onAgentIdChanged: {
                 const taken = field.text.trim() === shown ? {} : A.limitOf(modelData, field.text)
-                if (taken.fields !== undefined) limits.agents.change((as) => A.withFields(as, taken.fields), () => {}, undefined, whose)
+                // Once the page is the other agent's: a change to it on the way there is one that Qt takes for a loop.
+                if (taken.fields !== undefined) Qt.callLater((agents, agent) =>
+                    agents.change((as) => A.withFields(as, taken.fields), () => {}, undefined, agent), limits.agents, whose)
                 show()
             }
             function show() {

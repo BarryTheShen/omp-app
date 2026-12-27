@@ -34,6 +34,18 @@ pub struct AttentionTracker {
 }
 
 impl AttentionTracker {
+    /// Whether the chat's run ends with this event, however it does: one the person stopped too, of which `take` says
+    /// nothing. Asked before `take`.
+    pub fn ends(&self, payload: &Value) -> bool {
+        let event = &payload["event"];
+        match (payload["kind"].as_str(), event["type"].as_str()) {
+            (Some("process"), _) => matches!(payload["status"].as_str(), Some("exited" | "error")),
+            (Some("event"), Some("agent_end")) => !self.retrying && event["isTerminal"] != false,
+            (Some("event"), Some("session_settled")) => true,
+            _ => false,
+        }
+    }
+
     /// One live event's payload (`{kind: "event" | "process", …}`); what the run settled with, or None.
     pub fn take(&mut self, payload: &Value) -> Option<Attention> {
         if payload["kind"] == "process" {
@@ -134,6 +146,18 @@ mod tests {
         assert_eq!(tracker.take(&end(vec![reply("error", Some("overloaded"))], None)), None);
         tracker.take(&event(json!({ "type": "auto_retry_end", "success": true, "attempt": 1 })));
         assert_eq!(tracker.take(&end(vec![reply("stop", None)], None)), Some(Attention::Done));
+    }
+
+    #[test]
+    fn a_run_ends_with_its_last_event_also_when_nothing_is_said_of_it() {
+        let mut tracker = AttentionTracker::default();
+        assert!(tracker.ends(&end(vec![reply("aborted", None)], None)));
+        assert!(!tracker.ends(&end(vec![reply("stop", None)], Some(false))));
+        assert!(tracker.ends(&event(json!({ "type": "session_settled" }))));
+        assert!(tracker.ends(&process("exited", None)));
+        assert!(!tracker.ends(&process("ready", None)));
+        tracker.take(&event(json!({ "type": "auto_retry_start", "attempt": 1, "maxAttempts": 3 })));
+        assert!(!tracker.ends(&end(vec![reply("error", Some("overloaded"))], None)));
     }
 
     #[test]
