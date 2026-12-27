@@ -369,12 +369,12 @@ describe("OmpProcessRegistry", () => {
     const elsewhere = ThreadId.parse("thread-elsewhere");
     registry.acquire(options(busy, "/workspace/one"));
     registry.acquire(options(idle, "/workspace/one"));
-    registry.acquire(options(elsewhere, "/workspace/two"));
+    registry.acquire({ ...options(elsewhere, "/workspace/two"), harness: "echo" });
     registry.setBusy(busy, true);
     registry.setBusy(elsewhere, true);
 
-    expect(registry.busyIn("/workspace/one")).toEqual([busy]);
-    expect(registry.busyIn("/workspace/two")).toEqual([elsewhere]);
+    expect(registry.busyIn("/workspace/one")).toEqual([{ id: busy, harness: undefined }]);
+    expect(registry.busyIn("/workspace/two")).toEqual([{ id: elsewhere, harness: "echo" }]);
     expect(registry.busyIn("/workspace/three")).toEqual([]);
   });
 
