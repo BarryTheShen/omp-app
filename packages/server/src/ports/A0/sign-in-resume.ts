@@ -22,7 +22,7 @@ export interface SignInResumeDeps extends MarksFile<SignedOutChat> {
   readonly now: () => number;
   readonly timer: ProcessTimer;
   /** When somebody last signed in to a provider, of the sign-ins it still has; null while nobody is. */
-  readonly signedInAt: (provider: string) => number | null;
+  readonly signedInAt: (provider: string) => Promise<number | null>;
   /** The provider of the model a chat is on now; null while its omp does not say, or is not there. */
   readonly providerOf: (threadId: ThreadId) => Promise<string | null>;
   /** Runs the chat's failed turn again, as Retry does; `paused`: the reader paused it, by what was last heard of it. */
@@ -124,7 +124,7 @@ export class SignInResume {
 
   async #look(): Promise<void> {
     for (const [threadId, chat] of [...this.#stopped]) {
-      const since = this.#deps.signedInAt(chat.provider);
+      const since = await this.#deps.signedInAt(chat.provider);
       if (since === null || since <= chat.at || this.#deps.now() - since < SIGN_IN_SETTLE_MS)
         continue;
       const provider = await this.#deps.providerOf(threadId);

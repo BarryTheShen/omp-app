@@ -1,6 +1,3 @@
-import { readFile, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
 import type {
   AppError,
   FolderPath,
@@ -10,32 +7,19 @@ import type {
 } from "@omp-app/contracts";
 import { AppFailure, checkScrubbed, OmpProcessId as OmpProcessIdSchema } from "@omp-app/contracts";
 import type { LineDuplex } from "../chat-program/client";
-import { ensureAppDataDir } from "../modules/A1/fs/app-data";
-import { writeFileAtomic } from "../modules/A1/fs/atomic-file";
+import type { ChatProgram } from "../harness/harness";
 
 const DEFAULT_TERMINATION_GRACE_MS = 5_000;
 const DEFAULT_MAX_STDERR_BYTES = 16 * 1024;
 const DEFAULT_MAX_PENDING_CHUNK_BYTES = 1024 * 1024;
 
-/** App-owned policy keeps omp chats from silently spending saved provider resets. */
-const USAGE_RESET_POLICY = `codexResets:
-  autoRedeem: no
-claudeResets:
-  autoRedeem: no
-`;
-const USAGE_RESET_POLICY_FILE = "omp-app-usage-reset-policy.yml";
-
-export interface OmpProcessOptions {
+export interface SpawnOmpProcessOptions {
   /** For attribution and logging only; never parsed or matched against omp's own session id. */
   readonly threadId: ThreadId;
-  /** The chat's folder; omp's cwd. */
+  /** The chat's folder; its program's cwd. */
   readonly folder: FolderPath;
-  /** The home folder the server runs under; defaults to the operating system's home. */
-  readonly homeDir?: string;
-  /** The chat's own arguments, after the chat command's (for example `--resume <id>`). */
-  readonly args?: readonly string[];
-  /** Merged over the current process environment; a key set to `undefined` is removed. */
-  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** What starts the chat, asked of its harness as the process starts (`Harness.start`). */
+  readonly program: () => Promise<ChatProgram>;
   /** Bound on the retained stderr tail. Default 16 KiB. */
   readonly maxStderrBytes?: number;
   /** Grace period between SIGTERM and SIGKILL. Default 5000 ms. */
@@ -44,14 +28,6 @@ export interface OmpProcessOptions {
   readonly timer?: ProcessTimer;
   /** Injectable for deterministic tests; defaults to `Bun.spawn`. */
   readonly spawn?: typeof Bun.spawn;
-}
-
-export interface SpawnOmpProcessOptions extends OmpProcessOptions {
-  /**
-   * The program and leading arguments that start the chat: the chat host's `chat` command, built by the app
-   * (`chatHostCommand()` in `omp-host/chat-command.ts`), or a test's stand-in.
-   */
-  readonly chatCommand: readonly string[];
 }
 
 export interface OmpProcessEvent {
@@ -158,10 +134,7 @@ function crashFailure(
 class SpawnedOmpProcess implements OmpProcess {
   readonly threadId: ThreadId;
   readonly folder: FolderPath;
-  readonly #chatCommand: readonly string[];
-  readonly #args: readonly string[];
-  readonly #homeDir: string;
-  readonly #envOverrides: Readonly<Record<string, string | undefined>>;
+  readonly #program: () => Promise<ChatProgram>;
   readonly #maxStderrBytes: number;
   readonly #terminationGraceMs: number;
   readonly #timer: ProcessTimer;
@@ -189,10 +162,7 @@ class SpawnedOmpProcess implements OmpProcess {
   constructor(options: SpawnOmpProcessOptions) {
     this.threadId = options.threadId;
     this.folder = options.folder;
-    this.#chatCommand = options.chatCommand;
-    this.#args = options.args ?? [];
-    this.#homeDir = options.homeDir ?? homedir();
-    this.#envOverrides = options.env ?? {};
+    this.#program = options.program;
     this.#maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES;
     this.#terminationGraceMs = options.terminationGraceMs ?? DEFAULT_TERMINATION_GRACE_MS;
     this.#timer = options.timer ?? defaultTimer();
@@ -287,11 +257,10 @@ class SpawnedOmpProcess implements OmpProcess {
     this.#setStatus("starting");
     let child: OmpSubprocess;
     try {
-      const env = await this.#buildEnv();
-      const homeArgs = await homeFolderArguments(this.folder, this.#homeDir);
-      child = this.#spawn([...this.#chatCommand, ...homeArgs, ...this.#args], {
+      const { command, args, env } = await this.#program();
+      child = this.#spawn([...command, ...args], {
         cwd: this.folder,
-        env,
+        env: chatEnvironment(env),
         stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",
@@ -417,14 +386,6 @@ class SpawnedOmpProcess implements OmpProcess {
     }
   }
 
-  #buildEnv(): Promise<Record<string, string>> {
-    return buildChatEnv({
-      overrides: this.#envOverrides,
-      homeDir: this.#homeDir,
-      folder: this.folder,
-    });
-  }
-
   #setStatus(status: ProcessStatus): void {
     this.#status = status;
     this.#emit({ status });
@@ -455,59 +416,18 @@ const SERVER_ONLY_VARIABLES = [
 ] as const;
 
 /**
- * The environment a chat starts with: the server's, the chat's overrides on top (a key set to `undefined` is removed),
- * without the server's own switches, and the app's usage-reset policy added to omp's config files.
+ * The environment a chat starts with: the server's, its own on top (a key set to `undefined` is removed), without the
+ * server's own switches.
  */
-export async function buildChatEnv(options: {
-  readonly overrides: Readonly<Record<string, string | undefined>>;
-  readonly homeDir: string;
-  readonly folder: string;
-}): Promise<Record<string, string>> {
+export function chatEnvironment(own: ChatProgram["env"]): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(Bun.env)) {
+  for (const [key, value] of Object.entries({ ...Bun.env, ...own }))
     if (value !== undefined) env[key] = value;
-  }
-  for (const [key, value] of Object.entries(options.overrides)) {
-    if (value === undefined) delete env[key];
-    else env[key] = value;
-  }
   for (const key of SERVER_ONLY_VARIABLES) delete env[key];
-  const appData = await ensureAppDataDir({ env, homeDir: options.homeDir, cwd: options.folder });
-  const policyPath = join(appData, USAGE_RESET_POLICY_FILE);
-  let current: string | undefined;
-  try {
-    current = await readFile(policyPath, "utf8");
-  } catch {
-    // A missing policy is written below; other failures are reported by the atomic write.
-  }
-  if (current !== USAGE_RESET_POLICY) await writeFileAtomic(policyPath, USAGE_RESET_POLICY);
-  const configuredFiles = env.PI_CONFIG_FILES?.split(delimiter).filter(Boolean) ?? [];
-  env.PI_CONFIG_FILES = [...configuredFiles, policyPath].join(delimiter);
   return env;
 }
 
-/** Spawns a fresh chat process: the chat command, then the chat's arguments. */
+/** Spawns a fresh chat process. */
 export function spawnOmpProcess(options: SpawnOmpProcessOptions): OmpProcess {
   return new SpawnedOmpProcess(options);
-}
-
-/**
- * omp moves itself to `/tmp` when it starts in the home folder, so a chat opened there was saved in
- * another folder (issue 1143). `--allow-home` keeps omp in the folder the chat names. It is passed for
- * the home folder itself only, compared by real path; a subfolder or any other folder starts as before.
- */
-export async function homeFolderArguments(
-  folder: string,
-  homeDir: string,
-): Promise<readonly string[]> {
-  const [chat, home] = await Promise.all([realPathOrResolved(folder), realPathOrResolved(homeDir)]);
-  return chat === home ? ["--allow-home"] : [];
-}
-
-async function realPathOrResolved(path: string): Promise<string> {
-  try {
-    return await realpath(path);
-  } catch {
-    return resolve(path);
-  }
 }

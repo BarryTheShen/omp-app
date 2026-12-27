@@ -23,12 +23,12 @@ import {
   parseHostLine,
 } from "@omp-app/contracts/chat-host";
 import { refusedBeside, WallFile, type WallSpec } from "../agents/wall/spec";
+import type { ChatProgram, Harness } from "../harness/harness";
 import { writeFileAtomic } from "../modules/A1/fs/atomic-file";
 import { type HostFiles, hostFiles, hostsIn, removeHostFiles } from "./host-files";
 import { hostsFolderIsPrivate } from "./hosts-folder";
 import {
-  buildChatEnv,
-  homeFolderArguments,
+  chatEnvironment,
   type OmpProcess,
   type OmpProcessEvent,
   type OmpProcessListener,
@@ -88,16 +88,9 @@ export async function limitAllChats(): Promise<boolean> {
   }
 }
 
-/** The chat's file its omp loads; undefined for a new chat. */
-export function resumedFile(args: readonly string[]): string | undefined {
-  const at = args.indexOf("--resume");
-  return at === -1 ? undefined : args[at + 1];
-}
-
-/** The size of the chat's file its omp loads; 0 for a new chat. */
-async function resumedBytes(args: readonly string[]): Promise<number> {
-  const file = resumedFile(args);
-  if (file === undefined) return 0;
+/** The size of the chat's file its program loads; 0 for a new chat. */
+async function loadedBytes(file: ChatProgram["file"]): Promise<number> {
+  if (file === null) return 0;
   return stat(file).then(
     ({ size }) => size,
     () => 0,
@@ -284,7 +277,7 @@ class DetachedOmpProcess implements OmpProcess {
         const attached = new DetachedOmpProcess({
           threadId: ThreadId.parse(hello.session.id),
           folder: FolderPath.parse(hello.session.cwd),
-          chatCommand: [],
+          program: () => Promise.reject(new Error("it runs already")),
           hostsDir: "",
           systemdScope: false,
           ...(wall === undefined ? {} : { wall }),
@@ -349,7 +342,6 @@ class DetachedOmpProcess implements OmpProcess {
   async #launch(): Promise<void> {
     this.#setStatus("starting");
     const options = this.#options;
-    const homeDir = options.homeDir ?? (Bun.env.HOME as string);
     const processId = OmpProcessIdSchema.parse(crypto.randomUUID());
     this.#processId = processId;
     await mkdir(options.hostsDir, { recursive: true, mode: 0o700 });
@@ -363,27 +355,18 @@ class DetachedOmpProcess implements OmpProcess {
     this.#files = files;
     let child: Bun.Subprocess;
     try {
-      const env = await buildChatEnv({
-        overrides: options.env ?? {},
-        homeDir,
-        folder: this.folder,
-      });
-      const chat = [
-        ...options.chatCommand,
-        `${CHAT_HOST_SOCKET_ARG}=${files.socket}`,
-        ...(await homeFolderArguments(this.folder, homeDir)),
-        ...(options.args ?? []),
-      ];
+      const program = await options.program();
+      const chat = [...program.command, `${CHAT_HOST_SOCKET_ARG}=${files.socket}`, ...program.args];
       const command =
         files.walled === null
           ? chat
-          : [...options.chatCommand.slice(0, -1), CHAT_HOST_WALL_ARG, files.walled.file, ...chat];
+          : [...program.command.slice(0, -1), CHAT_HOST_WALL_ARG, files.walled.file, ...chat];
       if (files.walled !== null) {
         const known = this.threadId.startsWith("provisional-") ? {} : { chat: this.threadId };
         const said = JSON.stringify({ ...wall, run: files.walled.folder, ...known });
         await writeFile(files.walled.file, said, { mode: 0o600 });
       }
-      this.#memoryMax = options.memoryMax ?? chatMemoryMax(await resumedBytes(options.args ?? []));
+      this.#memoryMax = options.memoryMax ?? chatMemoryMax(await loadedBytes(program.file));
       const launcher = options.systemdScope
         ? [
             "systemd-run",
@@ -407,7 +390,7 @@ class DetachedOmpProcess implements OmpProcess {
         child = (options.spawn ?? Bun.spawn)([...launcher, ...command], {
           // Bun reads a `.env` and a `bunfig.toml` where a program starts: a keeper never starts where an agent writes.
           cwd: files.walled === null ? this.folder : options.hostsDir,
-          env,
+          env: chatEnvironment(program.env),
           stdin: "ignore",
           stdout: log,
           stderr: log,
@@ -735,23 +718,19 @@ export function spawnDetachedOmpProcess(options: DetachedOmpProcessOptions): Omp
 
 /**
  * Whether a host an earlier server left running is restarted on this server's build once its chat settles (D2): it runs
- * another omp, or an older build of the app, which answers fewer of the methods this server's own host answers (its
- * check's evidence; with none, only omp's version is compared) or lacks one of its features (`CHAT_HOST_FEATURES`). A
- * newer host answering more is kept.
+ * another release of its harness, or an older build of the app, which answers fewer of the methods this server's own
+ * program for it answers (its check's evidence; with none, only the release is compared) or lacks one of its features
+ * (`CHAT_HOST_FEATURES`). A newer host answering more is kept.
  */
 export function restartsWhenSettled(
   hello: Pick<ChatHostHello, "ompVersion" | "methods" | "features">,
-  own: {
-    readonly ompVersion: string;
-    readonly methods: ReadonlySet<string>;
-    readonly features: ReadonlySet<string>;
-  },
+  own: Harness["program"],
 ): boolean {
-  if (hello.ompVersion !== own.ompVersion) return true;
+  if (hello.ompVersion !== own.version) return true;
   const answered = new Set<string>(hello.methods);
-  if ([...own.methods].some((method) => !answered.has(method))) return true;
+  if (own.methods.some((method) => !answered.has(method))) return true;
   const able = new Set<string>(hello.features ?? []);
-  return [...own.features].some((feature) => !able.has(feature));
+  return own.features.some((feature) => !able.has(feature));
 }
 
 /** A host that said nothing as the server started is asked again this often, for so long. */

@@ -307,9 +307,9 @@ test("a chat may take a third of the computer's memory up to 8 GB, or what it ne
 
 describe("which adopted hosts are restarted between turns", () => {
   const own = {
-    ompVersion: "18.12.6",
-    methods: new Set(["prompt", "get_state", "get_jobs"]),
-    features: new Set(["message_host"]),
+    version: "18.12.6",
+    methods: ["prompt", "get_state", "get_jobs"],
+    features: ["message_host"],
   };
   const current = { ompVersion: "18.12.6", features: ["message_host"] };
 
@@ -347,11 +347,7 @@ describe("which adopted hosts are restarted between turns", () => {
         own,
       ),
     ).toBe(false);
-    const unchecked = {
-      ompVersion: "18.12.6",
-      methods: new Set<string>(),
-      features: new Set<string>(),
-    };
+    const unchecked = { version: "18.12.6", methods: [], features: [] };
     expect(restartsWhenSettled({ ompVersion: "18.12.6", methods: ["prompt"] }, unchecked)).toBe(
       false,
     );

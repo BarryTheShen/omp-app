@@ -68,7 +68,7 @@ function setup(
     save: async ({ chats }) => {
       world.saved = chats.size;
     },
-    signedInAt: () => world.signedInAt,
+    signedInAt: async () => world.signedInAt,
     providerOf: async () => world.provider,
     resume: async (threadId, paused) => {
       resumed.push(threadId);
