@@ -1,13 +1,7 @@
-import {
-  discoverRelayEndpoints,
-  publishRelayEndpoint,
-} from "@oh-my-pi/pi-coding-agent/tools/browser/relay/discovery";
-import {
-  type RelayServer,
-  startRelayServer,
-} from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
 import { closeCode } from "../connection-rules";
 import type { Logger } from "../logging";
+import { discoverRelayEndpoints, publishRelayEndpoint } from "../omp-host/relay-discovery";
+import { type RelayServer, startRelayServer } from "../omp-host/relay-server";
 import { RemoteRelay } from "./remote-relay";
 
 /** The port omp's relay extension connects to unless its options say another, and where omp's chats look for it. */
