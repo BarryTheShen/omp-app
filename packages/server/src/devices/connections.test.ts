@@ -6,7 +6,9 @@ test("a connection that closed before its message was taken is still its device'
   connections.add("sends", "phone", () => {});
   connections.remove("sends");
   expect(connections.deviceOf("sends")).toBe("phone");
+  // Taken off the list of devices later on, it does not count any more either.
   expect(connections.closeDevice("phone")).toBe(0);
+  expect(connections.deviceOf("sends")).toBeNull();
 
   connections.add("thrown out", "old phone", () => {});
   expect(connections.closeDevice("old phone")).toBe(1);

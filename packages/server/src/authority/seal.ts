@@ -208,7 +208,11 @@ export class Seal {
 
   /** The seal on `text`; throws while it is closed (`whenOpen`). */
   sign(text: string): string {
-    if (this.#signs === null) throw new Error("The seal is not open.");
+    // A device from before the update that is the first to connect after a restart: it has no lock of the seal's yet.
+    if (this.#signs === null)
+      throw new Error(
+        "Open the app once on another of your devices, one you have used since the last update. Then try again.",
+      );
     return sign(null, Buffer.from(text), this.#signs.key).toString("base64url");
   }
 

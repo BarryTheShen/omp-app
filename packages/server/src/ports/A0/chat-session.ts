@@ -2366,12 +2366,13 @@ export class ChatSessionPortRuntime {
    */
   async #restartIfSettled(entry: ChatEntry): Promise<void> {
     if (entry.restartWhenSettled !== true) return;
-    if (!(await this.#isSettled(entry.bootstrap.threadId).catch(() => false))) return;
-    if (entry.restartWhenSettled !== true || this.#entries.get(entry.bootstrap.threadId) !== entry)
-      return;
-    entry.restartWhenSettled = false;
     const { threadId, sessionFile } = entry.bootstrap;
-    if (!(await this.#hasSessionFile(sessionFile))) {
+    const saved = await this.#hasSessionFile(sessionFile);
+    // Asked last, with nothing to wait for after it: a message sent meanwhile would end with the omp it went to.
+    if (!(await this.#isSettled(threadId).catch(() => false))) return;
+    if (entry.restartWhenSettled !== true || this.#entries.get(threadId) !== entry) return;
+    entry.restartWhenSettled = false;
+    if (!saved) {
       const registry = this.#context.processRegistry;
       if (registry.watched(threadId)) {
         entry.restartWhenSettled = true;

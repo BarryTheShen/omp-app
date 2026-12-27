@@ -45,8 +45,16 @@ export function begunWith(
   place: QuestionPlace,
   clock: WorkThreadQuestionClock | null,
 ): void {
+  // Asked once, not with every letter until the server's word is here.
+  if (
+    clock === null ||
+    stopsOf(client)
+      .getSnapshot()
+      .some(({ on }) => on === keyOf(place))
+  )
+    return;
   // Without a line the answer itself says what becomes of it.
-  if (clock !== null) waitForMe(client, place).catch(() => undefined);
+  waitForMe(client, place).catch(() => undefined);
 }
 
 /** A question's clock; null for one that waits for the person. */

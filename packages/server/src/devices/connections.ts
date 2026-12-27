@@ -37,6 +37,8 @@ export class DeviceConnections {
 
   /** Closes every connection of a device, as a refused sign-in closes one; returns how many. */
   closeDevice(deviceId: string): number {
+    for (const [connectionId, device] of [...this.#closed])
+      if (device === deviceId) this.#closed.delete(connectionId);
     let closed = 0;
     for (const [connectionId, connection] of [...this.#connections]) {
       if (connection.deviceId !== deviceId) continue;
