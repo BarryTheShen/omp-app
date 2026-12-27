@@ -192,7 +192,11 @@ export interface CreateAppClientOptions {
    * asks for things; knowing nothing, it asked the way the oldest servers take it, whole windows included.
    */
   readonly knownCapabilities?: readonly CapabilityKey[];
-  /** The harnesses it named then (`AppClient.harnesses`), kept likewise. */
+  /**
+   * The harnesses it named then (`AppClient.harnesses`), kept likewise; none kept: an empty list. For an app that knows
+   * what to do with others' chats than omp's. One that gives nothing here is told of no harness, and so asks for omp's
+   * chats alone.
+   */
   readonly knownHarnesses?: readonly HarnessInfo[];
   /**
    * Asks the server something tiny beside the link (`PING_PATH`), settling once it answered: timed while a call waits,
@@ -231,7 +235,8 @@ export interface AppClient {
   readonly capabilityKeys: readonly CapabilityKey[];
   /**
    * The harnesses the server runs chats with, omp first, as its last welcome named them; before the link's first welcome
-   * what the app kept (`knownHarnesses`). Empty where the server names none: its chats are omp's.
+   * what the app kept (`knownHarnesses`). Empty where the server names none, as its chats are omp's, and in an app that
+   * knows of omp's alone.
    */
   readonly harnesses: readonly HarnessInfo[];
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void;
@@ -1746,7 +1751,7 @@ class AppClientImpl implements AppClient {
       previousInstanceId !== undefined && previousInstanceId !== frame.instanceId;
     this._instanceId = frame.instanceId;
     this.capabilities = availableIn(frame.capabilities);
-    this._harnesses = frame.harnesses ?? [];
+    if (this.options.knownHarnesses !== undefined) this._harnesses = frame.harnesses ?? [];
     this.welcomeReceived = true;
     const another = this.everOpen;
     this.everOpen = true;
