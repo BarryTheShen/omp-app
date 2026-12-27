@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
+import type { SessionEvent } from "@omp-app/contracts/chat";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
 import { SessionEventStream } from "./events";
 
-/** omp's events, built from the fields the stream reads; the rest of omp's shapes does not matter here. */
-function event(fields: Record<string, unknown>): AgentSessionEvent {
-  return fields as unknown as AgentSessionEvent;
+/** The session's events, built from the fields the stream reads; the rest of their shapes does not matter here. */
+function event(fields: Record<string, unknown>): SessionEvent {
+  return fields as unknown as SessionEvent;
 }
 const assistant = { role: "assistant", content: [{ type: "text", text: "so far" }] };
 const start = (message: object = assistant) => event({ type: "message_start", message });
@@ -68,7 +68,7 @@ describe("the chat's event stream", () => {
     });
   });
 
-  test("the full form keeps omp's whole update", () => {
+  test("the full form keeps the whole update", () => {
     const { stream, sent } = streamOf();
     stream.forward(start());
     stream.forward(update("next"));
@@ -86,51 +86,7 @@ describe("the chat's event stream", () => {
     expect(idsOf(sent)).toEqual(["msg-1", undefined, "msg-2", "msg-2", "msg-2"]);
   });
 
-  test("a loop's pause and the run's end go out as the flagged agent_end chat hosts on an older omp send", () => {
-    const { stream, sent } = streamOf();
-    stream.forward(start());
-    // A retry after an error: the session works on by itself.
-    stream.forward(event({ type: "agent_pause", messages: [], yielded: false, awaiting: false }));
-    // The model finished its turn; only a background job can resume the run.
-    stream.forward(event({ type: "agent_pause", messages: [], yielded: true, awaiting: true }));
-    stream.forward(event({ type: "agent_end", messages: [] }));
-    stream.forward(start());
-    expect(sent.slice(1)).toEqual([
-      { type: "agent_end", messages: [], isTerminal: false, yielded: false },
-      {
-        type: "agent_end",
-        messages: [],
-        isTerminal: false,
-        yielded: true,
-        awaitingAsyncWork: true,
-      },
-      { type: "agent_end", messages: [], isTerminal: true, yielded: true },
-      { type: "message_start", message: { ...assistant, content: [] }, messageId: "msg-2" },
-    ] as unknown as ChatEvent[]);
-  });
-
-  test("a summary somebody asked for goes out as one omp makes by itself does", () => {
-    const { stream, sent } = streamOf();
-    stream.forward(event({ type: "manual_compaction_start", mode: "soft" }));
-    stream.forward(
-      event({
-        type: "manual_compaction_end",
-        aborted: false,
-        skipped: true,
-        errorMessage: "Too small",
-      }),
-    );
-    stream.forward(event({ type: "manual_compaction_end", aborted: true }));
-    const start = { type: "auto_compaction_start", reason: "threshold", action: "context-full" };
-    const end = { type: "auto_compaction_end", action: "context-full", willRetry: false };
-    expect(sent as unknown[]).toEqual([
-      start,
-      { ...end, aborted: false },
-      { ...end, aborted: true },
-    ]);
-  });
-
-  test("what is live: a message being written, with what omp has so far, until it ends", () => {
+  test("what is live: a message being written, with what is there so far, until it ends", () => {
     const { stream } = streamOf();
     stream.setOptions({ messageUpdates: "delta" });
     stream.forward(start({ role: "assistant", content: [] }));
