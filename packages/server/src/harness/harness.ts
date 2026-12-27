@@ -78,6 +78,11 @@ export class Harnesses {
     return id === undefined ? this.omp : this.others.find((harness) => harness.id === id);
   }
 
+  /** An id an app sent, as a chat names it: undefined for omp's, named or left out. */
+  asked(id: string | undefined): string | undefined {
+    return id === this.omp.id ? undefined : id;
+  }
+
   /** What starts a chat, as its harness says. What the server's own environment tells omp reaches omp's programs alone. */
   async start(chat: ChatStart): Promise<ChatProgram> {
     const harness = this.named(chat.harness);
