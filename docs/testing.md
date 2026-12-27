@@ -36,7 +36,10 @@ OMP_APP_REAL_OMP=1 bun test packages/server/test/e2e/sdk-chat-host.test.ts
 - `packages/server/test/e2e/real-omp.test.ts` composes the whole server (`createCompositionServer` in `packages/server/scripts/dev.ts`) and drives a chat through the app's client.
 - `packages/server/test/e2e/sdk-chat-host-*.test.ts` test the chat host alone, through `ChatHostClient`, with the harness in `sdk-chat-host-harness.ts`: a fresh home and agent folder per chat, the fake model, and the host run from source and, when `OMP_APP_CHAT_HOST_BIN` names one, compiled too. `sdk-chat-host-tui.test.ts` also needs `tmux` and `script`.
 - `packages/server/test/e2e/d2-detached-hosts.test.ts` covers hosts that outlive the server.
+
 - Every test starts the fake model with `bun`, so `bun` must be on the path.
+
+Chats of a harness other than omp have such a test that needs no omp and runs with the unit tests: `packages/server/src/harness/echo.test.ts`, a whole server with the echo (`packages/server/test/harness-echo/`), which answers with the words it was sent.
 
 ### The fake model provider
 
