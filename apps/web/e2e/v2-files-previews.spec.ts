@@ -1,8 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { zipOf } from "../../../packages/server/test/fixtures/zip";
 import { openFiles, row } from "./files-panel";
 import { APP_ROOT, expect, realTest } from "./real-omp";
@@ -324,6 +324,61 @@ realTest.describe("new UI: previews in the Files panel", () => {
       await row(page, "cut.tar.gz").click();
       await expect(viewer(page, "cut.tar.gz").getByRole("alert")).toContainText(
         "What is inside cannot be listed: this archive is damaged, or a part of it is missing.",
+      );
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a phone camera's picture (HEIC) is drawn, by itself and in a text, and Download gives the file",
+    async ({ realApp }) => {
+      const heic = join(import.meta.dirname, "quarters.heic");
+      await copyFile(heic, join(realApp.folder, "photo.heic"));
+      await writeFile(join(realApp.folder, "torn.heic"), "no picture");
+      await writeFile(join(realApp.folder, "notes.md"), "Seen today:\n\n![A photo](photo.heic)\n");
+      const page = await realApp.open({ path: "/" });
+      await openFiles(page);
+      /** The colour in the middle of each of its quarters. */
+      const quarters = (picture: Locator) =>
+        picture.evaluate((image: HTMLImageElement) => {
+          const canvas = document.createElement("canvas");
+          const [width, height] = [image.naturalWidth, image.naturalHeight];
+          Object.assign(canvas, { width, height });
+          const pen = canvas.getContext("2d");
+          pen?.drawImage(image, 0, 0);
+          return [0.25, 0.75].flatMap((down) =>
+            [0.25, 0.75].map((across) => {
+              const { data } = pen?.getImageData(width * across, height * down, 1, 1) ?? {};
+              return [...(data ?? [])].slice(0, 3);
+            }),
+          );
+        });
+      const near = (read: number[][]) =>
+        [
+          [200, 30, 30],
+          [30, 160, 60],
+          [40, 70, 200],
+          [230, 190, 40],
+        ].every((colour, at) =>
+          colour.every((one, of) => Math.abs(one - (read[at]?.[of] ?? 0)) < 8),
+        );
+
+      await row(page, "photo.heic").click();
+      const picture = viewer(page, "photo.heic").getByRole("img", { name: "photo.heic" });
+      await expect(picture).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => near(await quarters(picture))).toBe(true);
+      const saved = page.waitForEvent("download");
+      await viewer(page, "photo.heic").getByRole("button", { name: "Download" }).click();
+      expect(await readFile(await (await saved).path())).toEqual(await readFile(heic));
+
+      await row(page, "notes.md").click();
+      const inText = viewer(page, "notes.md").getByRole("img", { name: "A photo" });
+      await expect(inText).toBeVisible({ timeout: 30_000 });
+      await expect.poll(async () => near(await quarters(inText))).toBe(true);
+
+      await row(page, "torn.heic").click();
+      await expect(viewer(page, "torn.heic").getByRole("status")).toContainText(
+        "This picture can't be drawn here",
       );
       expect(realApp.problems).toEqual([]);
     },
