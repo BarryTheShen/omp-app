@@ -145,8 +145,11 @@ describe.skipIf(!HOSTS_BUN)("the way out", () => {
       onRefused: ({ host, port }) => refused.push(`${host}:${port}`),
     });
     ends.push(() => way.close());
-    // As behind the wall: programs know a port, which leads to the socket.
-    const port = 40_000 + Math.floor(Math.random() * 9_000);
+    // As behind the wall: programs know a port, which leads to the socket. (One the system just had free: a port picked
+    // by chance was another program's on GitHub, Dec 27.)
+    const free = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+    const port = free.port;
+    free.stop(true);
     lead({ hostname: "127.0.0.1", port }, { unix: path });
     const get = (url: string, init: RequestInit = {}) =>
       fetch(url, { ...init, proxy: `http://127.0.0.1:${port}` });
