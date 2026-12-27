@@ -1537,7 +1537,7 @@ function leafState(session: AgentSession): {
   readonly leafAtEnd: boolean;
 } {
   const leafId = session.sessionManager.getLeafId();
-  const last = session.sessionManager.getEntries().at(-1);
+  const last = session.sessionManager.getEntriesView().at(-1);
   const end = last?.activeLeafId === undefined ? last?.id : last.activeLeafId;
   return { leafId, leafAtEnd: leafId === (end ?? null) };
 }
