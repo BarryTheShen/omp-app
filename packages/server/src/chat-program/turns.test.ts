@@ -61,7 +61,12 @@ function chat(answer: (run: Run) => Promise<void>) {
   };
   /** What the events say, in a word or two each. */
   const told = (): string[] => program.events().flatMap(inWords);
-  return { ...program, state, told, turns: turns as unknown as Turns };
+  /** Waits until nothing was told for 30 ms. */
+  const quiet = async (): Promise<void> => {
+    for (let told = -1; told !== program.events().length; await Bun.sleep(30))
+      told = program.events().length;
+  };
+  return { ...program, state, told, quiet, turns: turns as unknown as Turns };
 }
 
 const textOf = (message: ChatMessage): string =>
@@ -99,7 +104,7 @@ test("a message begins a run: it shows, then the reply, the end, the prompt's re
     say(run, reply(`you said ${run.messages[0]?.text}`));
   });
   await at.ask("1", "prompt", { text: "hello", images: [PICTURE] });
-  await Bun.sleep(5);
+  await at.quiet();
   expect(at.told()).toEqual([
     "begins",
     "user hello [image]",
@@ -125,9 +130,9 @@ test("a file sent along is named to the harness by its path, also as it is tried
   });
   const text = withAttached("look", [{ name: "list.txt", size: "4 B" }]);
   await at.ask("1", "prompt", { text });
-  await Bun.sleep(5);
+  await at.quiet();
   await at.ask("2", "prompt", { text: "/retry" });
-  await Bun.sleep(5);
+  await at.quiet();
   const { path } = at.turns.file;
   const given = withFilePaths(text, path);
   expect(given).toContain(join(path.replace(/\.jsonl$/, ""), "local", "list.txt"));
@@ -159,7 +164,7 @@ test("what comes while a run goes on waits for its next step or for its end, and
     },
   });
   first.finish();
-  await Bun.sleep(5);
+  await at.quiet();
   expect(at.told()).toEqual([
     "begins",
     "user one",
@@ -192,7 +197,7 @@ test("a stop ends the reply where it stood, and the first that waits begins the 
   await at.ask("1", "prompt", { text: "one" });
   await at.ask("2", "prompt", { text: "two", streamingBehavior: "followUp" });
   await at.ask("3", "abort");
-  await Bun.sleep(5);
+  await at.quiet();
   expect(at.answerTo("3")).toMatchObject({ ok: true });
   expect(at.told()).toEqual([
     "begins",
@@ -211,6 +216,54 @@ test("a stop ends the reply where it stood, and the first that waits begins the 
   ]);
 });
 
+test("what comes as a tool is about to run waits until every tool of the reply has its result", async () => {
+  const called = held();
+  const asked: string[][] = [];
+  const result = (toolCallId: string): ChatMessage => ({
+    role: "toolResult",
+    toolCallId,
+    toolName: "read",
+    content: [{ type: "text", text: `of ${toolCallId}` }],
+    isError: false,
+    timestamp: 0,
+  });
+  const at = chat(async (run) => {
+    const next = async (): Promise<void> => {
+      asked.push((await run.step()).map(({ text }) => text));
+    };
+    await next();
+    const calls = ["a", "b"].map((id) => ({
+      type: "toolCall" as const,
+      id,
+      name: "read",
+      arguments: {},
+    }));
+    say(run, reply("", { content: calls, stopReason: "toolUse" }));
+    await called.wait;
+    for (const { id } of calls) {
+      await next();
+      const message = result(id);
+      run.emit({ type: "message_start", message });
+      run.emit({ type: "message_end", message });
+    }
+    await next();
+    say(run, reply("done"));
+  });
+  await at.ask("1", "prompt", { text: "look" });
+  await at.ask("2", "prompt", { text: "faster", streamingBehavior: "steer" });
+  called.finish();
+  await at.quiet();
+  expect(asked).toEqual([[], [], [], ["faster"]]);
+  expect(at.turns.file.messages.map(textOf)).toEqual([
+    "look",
+    "[toolCall] [toolCall]",
+    "of a",
+    "of b",
+    "faster",
+    "done",
+  ]);
+});
+
 test("a stop that takes back what waits hands it over, and one message can be taken back", async () => {
   const at = chat(async (run) => {
     await new Promise<void>((resolve) => run.signal.addEventListener("abort", () => resolve()));
@@ -225,10 +278,10 @@ test("a stop that takes back what waits hands it over, and one message can be ta
     { removed: false },
     { removed: true, text: "four" },
   ]);
-  await Bun.sleep(5);
+  await at.quiet();
   expect(at.told().slice(-2)).toEqual(["waits: three, two", "4 aborted"]);
   await at.ask("7", "abort_and_restore_queue");
-  await Bun.sleep(5);
+  await at.quiet();
   expect(at.answerTo("7")?.result).toEqual({
     steering: [{ text: "three" }],
     followUp: [{ text: "two", images: [PICTURE] }],
@@ -259,7 +312,7 @@ test("a pause holds a run before its next step, and what comes to a chat at rest
   expect(at.turns.idle).toBe(false);
   expect(at.answerTo("4")?.result).toEqual({ pausedAt: paused.pausedAt });
   await at.ask("5", "resume");
-  await Bun.sleep(5);
+  await at.quiet();
   expect(at.told()).toEqual([
     "paused",
     "waits: one",
@@ -287,7 +340,7 @@ test("a pause holds a run before its next step, and what comes to a chat at rest
   await broken.ask("3", "prompt", { text: "/retry" });
   expect((await broken.state()).isStreaming).toBe(true);
   await broken.ask("4", "abort");
-  await Bun.sleep(5);
+  await at.quiet();
   expect(broken.told().slice(-5)).toEqual([
     "begins",
     "assistant aborted",
@@ -307,7 +360,7 @@ test("another try asks the last request again; after a whole reply there is noth
   });
   await at.ask("0", "prompt", { text: "/retry" });
   await at.ask("1", "prompt", { text: "one", images: [PICTURE] });
-  await Bun.sleep(5);
+  await at.quiet();
   // A failure the harness had no reply for stands in the chat as one.
   expect(at.turns.file.messages.at(-1)).toMatchObject({
     role: "assistant",
@@ -325,7 +378,7 @@ test("another try asks the last request again; after a whole reply there is noth
     sessionSettled: true,
   });
   await at.ask("2", "prompt", { text: "/retry" });
-  await Bun.sleep(5);
+  await at.quiet();
   await at.ask("3", "prompt", { text: "/retry" });
   const asked = [{ text: "one", images: [PICTURE] }];
   expect(runs).toEqual([
