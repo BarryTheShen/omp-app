@@ -7135,8 +7135,8 @@ impl qobject::Session {
         self.show_file(folder, path, viewed["readOnly"] == true, all, true);
     }
 
-    /// Reads a file for the viewer, only to look at when `read_only` (a message's file): `all` of a long text; `quiet` keeps what is shown until it is read, and when it could
-    /// not be, which `filesActed` says ("reload").
+    /// Reads a file for the viewer, only to look at when `read_only` (a message's file): `all` of a long text; `quiet`
+    /// keeps what is shown until it is read, and when it could not be, which `filesActed` says ("reload").
     fn show_file(mut self: Pin<&mut Self>, folder: String, path: String, read_only: bool, all: bool, quiet: bool) {
         let opened = Arc::clone(&self.rust().file_generation);
         let mine = opened.fetch_add(1, Ordering::SeqCst) + 1;

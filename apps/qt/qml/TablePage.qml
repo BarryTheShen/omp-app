@@ -252,10 +252,10 @@ Item {
         readonly property bool more: sheet.columns > 0 && sheet.shown.total > sheet.shown.count
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         visible: more
-        height: more ? words.height + 13 : 0
+        height: more ? rows.height + 13 : 0
         Rectangle { width: parent.width; height: 1; color: Theme.l2 }
         Label {
-            id: words
+            id: rows
             x: 12
             y: 7
             width: parent.width - 24

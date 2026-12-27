@@ -14,10 +14,10 @@ import "mdblocks.mjs" as Md
 // The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
 // rendered or as source, text in the theme's code colours, a picture fitted or at 100%, a PDF's pages, a Word, PowerPoint or
 // Excel file as the pages its server makes of it, sound and video with their controls, a CSV or TSV file as a table, a
-// notebook's cells, what is inside an archive, or for any other file the words that it cannot be shown here. Text is edited and saved against the hash it was opened with: a conflict stops and asks
-// (Discard mine, Save as copy, Overwrite, Compare); a change on disk reloads an unedited file in place and puts a banner
-// over an edited one; unsaved edits are kept on this computer and come back. Open with the system's app saves it here
-// and opens it there; Close puts the viewer away.
+// notebook's cells, what is inside an archive, or for any other file the words that it cannot be shown here. Text is edited
+// and saved against the hash it was opened with: a conflict stops and asks (Discard mine, Save as copy, Overwrite,
+// Compare); a change on disk reloads an unedited file in place and puts a banner over an edited one; unsaved edits are kept
+// on this computer and come back. Open with the system's app saves it here and opens it there; Close puts the viewer away.
 Rectangle {
     id: viewer
     required property var session

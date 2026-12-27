@@ -2,7 +2,8 @@
 //! file links and Files panel open its viewer. Which viewer is the web's choice (`panels/files/viewer.ts`): text
 //! editable up to 2 MiB, read-only to 20 MiB (the first 2 MiB, then Load all); a PDF, sound and video play and draw from a
 //! copy on this computer, and a Word, PowerPoint or Excel file from the pages its server makes of it; HTML shows as its
-//! source; what is in a table, a notebook or an archive is read by `previews.rs`. A file this viewer cannot show is saved on this computer and opened there.
+//! source; what is in a table, a notebook or an archive is read by `previews.rs`. A file this viewer cannot show is saved
+//! on this computer and opened there.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -119,8 +120,8 @@ pub fn choose_for(path: &str, media_type: &str, size: u64) -> Choice {
     }
 }
 
-/// The files that open as pages (Office's, and TIFF), by the end of their names; of a workbook each sheet is one page. The contract's
-/// lists (`tools/previews.test.ts` holds them to it).
+/// The files that open as pages (Office's, and TIFF), by the end of their names; of a workbook each sheet is one page.
+/// They are the contract's lists (`tools/previews.test.ts` holds them to it).
 const SHEET_ENDINGS: &[&str] = &["xls", "xlsx", "xlsm", "ods"];
 const PAGE_ENDINGS: &[&str] = &["doc", "docx", "odt", "rtf", "ppt", "pptx", "odp", "tif", "tiff"];
 
