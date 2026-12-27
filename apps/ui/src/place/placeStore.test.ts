@@ -122,6 +122,24 @@ describe("places in the browser's history", () => {
     expect(shown(store)).toBe("a");
   });
 
+  test("a helper leads to its chat: a step back when it was opened there, else a step on", async () => {
+    const tab = new Tab();
+    const store = tab.open();
+    const helper = { kind: "helper", id: "Reader", file: null, chat: chat("a") } as const;
+    store.go({ place: chat("a") });
+    store.go({ place: helper });
+    store.toChat();
+    await settled();
+    expect([shown(store), tab.at]).toEqual(["a", 1]);
+    store.go({ place: chat("b") });
+    store.go({ place: helper });
+    store.toChat();
+    await settled();
+    expect([shown(store), tab.at]).toEqual(["a", 4]);
+    await tab.press(-1);
+    expect(shown(store)).toBe("helper");
+  });
+
   test("a deleted chat's entry is passed over; at the end of the way the page stays where it is", async () => {
     const tab = new Tab();
     const store = tab.open();
