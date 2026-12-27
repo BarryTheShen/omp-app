@@ -941,7 +941,8 @@ function Shell({
                       onClick={() => showList(true)}
                     >
                       <ChevronLeft />
-                      Chats
+                      {/* On the narrowest phones the chat's name needs the room more. */}
+                      <span className="max-[359px]:hidden">Chats</span>
                       {waitsElsewhere && (
                         <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
                       )}
