@@ -135,12 +135,31 @@ export const WAKE_UPS_TOUR: PhoneTour = {
   ],
 };
 
+export const HELPERS_TOUR: PhoneTour = {
+  id: "phone-helpers",
+  title: "A chat's helpers",
+  steps: [
+    {
+      target: null,
+      before: "open-chats",
+      title: "Helpers stand under their chat",
+      text: "A chat that had helpers (omp's subagents) at work in the last day says how many: “3 helpers, 2 working”. The arrow at the end of its row shows them, each with what it does and for how long.",
+    },
+    {
+      target: null,
+      title: "Open one like a chat",
+      text: "Tap one for what it was told and what it does as it does it, with Stop while it works. The box at the bottom goes to that helper alone, and wakes one that has finished. Its chat's name at the top leads to the chat.",
+    },
+  ],
+};
+
 export const PHONE_TOURS: readonly PhoneTour[] = [
   BASICS_TOUR,
   WORKBENCH_TOUR,
   AGENTS_TOUR,
   TO_ALL_TOUR,
   WAKE_UPS_TOUR,
+  HELPERS_TOUR,
 ];
 
 /** The phone tours that show what an update of What's new brought (by the update's id). */
@@ -148,6 +167,7 @@ export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {
   "2026-12-30-persistent-agents": [AGENTS_TOUR.id],
   "2026-12-30-message-to-all": [TO_ALL_TOUR.id],
   "2026-12-31-wake-ups": [WAKE_UPS_TOUR.id],
+  "2027-01-02-helpers-in-the-list": [HELPERS_TOUR.id],
 };
 
 export function phoneTour(id: string): PhoneTour | undefined {

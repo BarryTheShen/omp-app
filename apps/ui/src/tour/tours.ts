@@ -5529,7 +5529,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-helpers-in-the-list",
     when: "2026-12-30T20:20:00Z",
     summary:
-      "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. A click opens one in the middle like a chat: read along, write to it, stop it, or wake a finished one with a message.",
+      "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message.",
     tours: [HELPERS_TOUR],
   },
   {

@@ -80,6 +80,7 @@ import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
 import { Glass, Icon } from "./chrome";
 import { serverOrigin } from "./connection";
 import { DetailsPanel } from "./DetailsPanel";
+import { onDetailsAsked } from "./detailsAsked";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { EndSpace } from "./endSpace";
 import { type FailureActions, FailureContext } from "./FailureStrip";
@@ -245,11 +246,13 @@ export interface ChatHost {
    * 2026-12-02).
    */
   readonly detailsOver: (open: boolean) => void;
-  /** In a wide window: the side panel on `tab`, with a subagent to show there; shut if it is open on this chat (`toggle`). */
+  /** In a wide window: the side panel on `tab`; shut if it is open on this chat (`toggle`). */
   readonly showPanel: (
     key: string,
-    ask: { readonly tab: DetailsTab; readonly agent?: string; readonly toggle?: true },
+    ask: { readonly tab: DetailsTab; readonly toggle?: true },
   ) => void;
+  /** One of the chat's subagents, on a screen over it. */
+  readonly openHelper: (key: string, id: string) => void;
 }
 
 export interface ChatScreenProps {
@@ -973,10 +976,6 @@ export const ChatScreen = memo(function ChatScreen({
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
   const [details, setDetails] = useState<DetailsTab | null>(null);
-  // A subagent a tool step's row asked to show: the details panel opens on Subagents with it.
-  const [agentAsk, setAgentAsk] = useState<{ readonly id: string; readonly at: number } | null>(
-    null,
-  );
   useEffect(() => {
     host.detailsOver(details !== null);
     // The panel's tab bar is at its foot, where the keyboard of the box under it would sit: it goes down as the panel
@@ -989,16 +988,21 @@ export const ChatScreen = memo(function ChatScreen({
     if (wide) setDetails(null);
   }, [wide]);
   const showDetails = useCallback(
-    (tab: DetailsTab, agent?: string) => {
-      if (wide) {
-        host.showPanel(paneKey, { tab, ...(agent === undefined ? {} : { agent }) });
-        return;
-      }
-      setDetails(tab);
-      if (agent !== undefined) setAgentAsk({ id: agent, at: Date.now() });
+    (tab: DetailsTab) => {
+      if (wide) host.showPanel(paneKey, { tab });
+      else setDetails(tab);
     },
     [wide, host, paneKey],
   );
+  // The chat list's "All 12" opens them on Subagents, and a helper's screen that leads back here shuts them.
+  const askedFor = chat.threadId;
+  useEffect(() => {
+    if (askedFor === null) return;
+    return onDetailsAsked(askedFor, (tab) => {
+      if (tab !== null) showDetails(tab);
+      else setDetails(null);
+    });
+  }, [askedFor, showDetails]);
   // The details open on Progress while omp keeps a todo list or the chat has no subagents, else on those. (No pill under
   // the top bar says how far: that room is the transcript's, asked for on 2026-12-02.)
   const tasks = snapshot.todos.flatMap((phase) => phase.tasks);
@@ -1173,12 +1177,13 @@ export const ChatScreen = memo(function ChatScreen({
           : null,
     [workLit, workWaiting],
   );
+  const openHelper = useCallback((id: string) => host.openHelper(paneKey, id), [host, paneKey]);
   const agentLinks = useMemo(
     () => ({
       ids: agentIds,
-      open: (id: string) => showDetails("agents", id),
+      open: openHelper,
     }),
-    [agentIds, showDetails],
+    [agentIds, openHelper],
   );
   const noticeActions = useMemo(
     () => ({
@@ -1716,7 +1721,7 @@ export const ChatScreen = memo(function ChatScreen({
                     onAsks={host.openAsks}
                     onOpenFile={host.openFile}
                     onOpenChat={host.openChat}
-                    agentAsk={agentAsk}
+                    onOpenHelper={openHelper}
                   />
                 </SightContext.Provider>
               </RightPanel>

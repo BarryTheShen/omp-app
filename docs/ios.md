@@ -62,6 +62,8 @@ Devices too; the app says so.
 - **The chat list and the details** come in from the sides: the list with a swipe from the left, the details (the web
   app's side panel) with one that starts at the screen's right edge. The first four parts of the details sit in the bar at
   their foot; **More** holds the rest, and **Edit** orders them.
+- **A chat's helpers** (omp's subagents) stand under it in the list: the arrow at the end of its row unfolds them, and one
+  opens as a screen of its own, with its log, **Stop** and a box to write to it ([Using it](using.md#subagents)).
 - **A row opens on its actions with a swipe:** a chat's on Pin and Delete (to the right), a Workbench thread's on Pin and
   Close (to the left).
 - **On an iPad, or in any window at least 700 pt wide,** the chat list, one to three chats and the details of the chat in

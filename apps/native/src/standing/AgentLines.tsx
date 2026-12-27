@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { AgentMark, JobChat } from "../../../ui/src/standing/words";
 import { Icon } from "../chrome";
+import { HelpersArrow } from "../HelperLines";
 import { colors } from "../theme";
 
 /**
@@ -58,29 +59,44 @@ export const JobLine = memo(function JobLine({
   mark,
   label,
   current,
+  helpers,
+  unfolded,
   onOpen,
+  onHelpers,
 }: JobChat & {
   /** The chat in front. */
   current: boolean;
+  /** "3 helpers, 2 working"; null: it had none lately. */
+  helpers: string | null;
+  /** They show under it. */
+  unfolded: boolean;
   onOpen: (chat: ThreadId, folder: FolderPath) => void;
+  onHelpers: (chat: ThreadId) => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={() => onOpen(chat, folder)}
-      style={({ pressed }) => [
-        styles.row,
-        styles.job,
-        current && styles.current,
-        pressed && styles.pressed,
-      ]}
-    >
-      <Text style={[styles.words, styles.title]} numberOfLines={1}>
-        {title}
-      </Text>
-      <AgentSign mark={mark} />
-    </Pressable>
+    <View style={[styles.job, current && styles.current]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={helpers === null ? label : `${label}, ${helpers}`}
+        onPress={() => onOpen(chat, folder)}
+        style={({ pressed }) => [styles.row, styles.jobRow, pressed && styles.pressed]}
+      >
+        <View style={styles.words}>
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
+          </Text>
+          {helpers === null ? null : (
+            <Text style={styles.line} numberOfLines={1}>
+              {helpers}
+            </Text>
+          )}
+        </View>
+        <AgentSign mark={mark} />
+      </Pressable>
+      {helpers === null ? null : (
+        <HelpersArrow said={helpers} open={unfolded} onFold={() => onHelpers(chat)} />
+      )}
+    </View>
   );
 });
 
@@ -103,7 +119,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 10,
   },
-  job: { paddingLeft: 24 },
+  job: { flexDirection: "row", alignItems: "center", borderRadius: 10 },
+  jobRow: { flex: 1, paddingLeft: 24 },
   current: { backgroundColor: colors.surface },
   pressed: { backgroundColor: colors.surface, opacity: 0.8 },
   words: { flex: 1, gap: 1 },

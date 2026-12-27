@@ -148,11 +148,13 @@ The first button. **This chat** shows how full its context is (its tokens out of
 
 ### Subagents
 
-A chat can hand parts of its work to helpers, omp's subagents. In the chat list a chat that had some at work in the last day says how many under its title ("3 helpers, 2 working"), and the arrow at the end of its row shows them under it: up to eight, those that work first, each with what it does now or what it came to ("Finished", "Failed", "Stopped") and for how long. A helper's own helper has its name before it ("Read the logs › Scan"). They are folded at first, and the list keeps per chat in this browser which are shown. While the pointer is over the list no helper's row comes, goes or moves. A chat whose omp is still from before an update of the app shows them once it is renewed.
+A chat can hand parts of its work to helpers, omp's subagents. In the chat list a chat that had some at work in the last day says how many under its title ("3 helpers, 2 working"), and the arrow at the end of its row shows them under it: up to eight, those that work first, each with what it does now or what it came to ("Finished", "Failed", "Stopped") and for how long. A helper's own helper has its name before it ("Read the logs › Scan"). They are folded at first, and each browser or phone keeps per chat which are shown. While the pointer is over the list, or a finger is on it, no helper's row comes, goes or moves. A chat whose omp is still from before an update of the app shows them once it is renewed.
 
 A click opens a helper in the middle, like a chat: its brief at the top, its steps below as it takes them, its state, how long it has worked, its tools, tokens, cost and model, and **Stop** while it works. The box at the bottom writes to it alone; one that has finished wakes up with your message and goes on. Its chat's name at the top leads back, and so do Esc, Alt+A and Back. The side panel stays its chat's: a helper has no threads, files or to-dos of its own. What it did stays readable for as long as its chat is there.
 
 **Subagents** in the side panel lists all of the chat's, with their kind, state and what each does now: those that run on top, the one started last first, and the ones that ended under them. **All** under the rows of the chat list opens it. A click there, on a subagent in a task's card or on one under Jobs opens the same view; Alt+A from the message box, or the button above it ("N subagents running"), opens the one that works, or the last one.
+
+In the iPhone app a helper is a screen of its own, opened from the chat list, from **Subagents** or **Jobs** in the chat's details, or from a task's step. The chat's name at the top leads to its chat, which need not be the one you came from; a swipe to the right goes back to what was on the screen before. A helper of another chat shows its log at once, and takes your message once its chat is open.
 
 ### Progress, goals and the to-do list
 
@@ -360,7 +362,7 @@ Tours are click-through lessons that point at the real parts of the app. Those t
 - **The palette** lists every tour as "Tour: <name>" with its length.
 - **What's new** lists every update of the app, newest first, with the tours each brought: open it with the sparkles button at the foot of the chat list, "What's new" in the palette, or, on a phone, Settings → App → What's new. A tour you took says **Taken**, and **Take the tour** starts any of them again.
 - **After an update,** a card at the foot of the chat list names the new tours: **Take the tours** shows them one after another, **Later** puts the card away and **All updates** opens the list. On a first visit it offers the basics only.
-- **The iPhone app** has tours of its own, which light up a part of the screen with a few words and **Next**: **The basics** (the chats list, a new chat, the chat's menu, the message box, model and thinking, the details panel), **Workbench on the phone**, **Agents on the phone** and **A message to all**. They are at the top of What's new, which shows by itself once: the first time, offering the basics, and after the app updates, with the updates since marked **New**. The web's tours are named there, to take in a browser.
+- **The iPhone app** has tours of its own, which light up a part of the screen with a few words and **Next**: **The basics** (the chats list, a new chat, the chat's menu, the message box, model and thinking, the details panel), **Workbench on the phone**, **Agents on the phone**, **A message to all** and **A chat's helpers**. They are at the top of What's new, which shows by itself once: the first time, offering the basics, and after the app updates, with the updates since marked **New**. The web's tours are named there, to take in a browser.
 
 ## The phone and tablet layout
 

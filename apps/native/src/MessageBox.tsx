@@ -1,6 +1,6 @@
 /**
- * The message box, one for the whole app: a chat's (`Composer`), a thread's and Workbench's (`ThreadBox`), an agent's
- * (`AgentView`). A floating card as in the ChatGPT and Claude apps: the text on top, its keys in a row under it, in the
+ * The message box, one for the whole app: a chat's (`Composer`), a thread's and Workbench's (`ThreadBox`), a helper's
+ * (`HelperScreen`). A floating card as in the ChatGPT and Claude apps: the text on top, its keys in a row under it, in the
  * same places everywhere: ＋ at the left; the mic, ⚡ and ↑ at the right. Photos and files (＋) show above the text; a file
  * uploads at once, and Send waits for it. ＋'s panel, ⚡'s and the big voice display open in the keyboard's place, so the
  * box stays where it is. What a message is for, and what else a box has, is its owner's (the props).

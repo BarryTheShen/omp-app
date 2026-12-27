@@ -48,6 +48,7 @@ export const ChatPills = memo(function ChatPills({
 }) {
   const phases = useChatPart(chat.store, ({ todos }) => todos);
   const agents = useChatPart(chat.store, (snapshot) => snapshot.agents);
+  const unread = useChatPart(chat.store, (snapshot) => snapshot.agentsUnread) ?? 0;
   const pausedAt = useChatPart(chat.store, (snapshot) => snapshot.pausedAt);
   const waits = useChatPart(chat.store, (snapshot) => snapshot.held.length);
   const pause = useChatPart(chat.store, (snapshot) => snapshot.usagePause);
@@ -63,9 +64,10 @@ export const ChatPills = memo(function ChatPills({
   const until = hold === null ? null : heldUntil(hold);
   const waiting = waits === 0 ? null : `· ${waits} ${waits === 1 ? "waits" : "wait"}`;
   const count = `${done}/${tasks.length}`;
-  const whole = agentsSaid(running, agents.length);
-  const some = running > 0 && running < agents.length;
-  const few = some ? `${running} of ${agents.length}` : String(agents.length);
+  // The older ones that are not read here count as well.
+  const helpers = agents.length + unread;
+  const whole = agentsSaid(running, helpers);
+  const few = running > 0 && running < helpers ? `${running} of ${helpers}` : String(helpers);
   const form = pillsForm(
     {
       asks: questions === null ? null : { whole: questions, count: String(asks) },

@@ -2160,6 +2160,22 @@ await step(
   },
 );
 
+await step(
+  "F22: a chat's helpers stand under it in the list; one opens, takes a message and leads to its chat, the other is stopped",
+  async () => {
+    const hung = flow("f22-helpers");
+    const status = (await port("StatusPort").read?.({ scope: "app" })) as {
+      sections: { helpers?: { working: number; recent: number }[] };
+    };
+    const counts = (status.sections.helpers ?? []).map(
+      ({ working, recent }) => `${working} of ${recent}`,
+    );
+    if (!counts.includes("0 of 2"))
+      throw new Error(`${hung}the server counts at work: ${counts.join(", ") || "none"}`);
+    return hung;
+  },
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>

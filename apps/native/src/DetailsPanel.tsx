@@ -26,10 +26,10 @@ import { Pressable, type ScrollViewInstance, StyleSheet, Text, View } from "reac
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
+import { doingNow, helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
 import { AccessTab } from "./AccessTab";
-import { AgentView, agentName } from "./AgentView";
 import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
 import type { OpenAsks } from "./chatAsks";
@@ -67,7 +67,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   onOpenFile,
   onOpenWide = null,
   onOpenChat,
-  agentAsk = null,
+  onOpenHelper,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -87,19 +87,18 @@ export const DetailsPanel = memo(function DetailsPanel({
   onOpenWide?: ((folder: FolderPath, path: WorkspaceRelativePath) => void) | null;
   /** Another chat (one an agent-access command ran from). */
   onOpenChat: (threadId: ThreadId) => void;
-  /** A subagent asked to show (a tool step's row): its view opens, once per ask. */
-  agentAsk?: { readonly id: string; readonly at: number } | null;
+  /** One of the chat's subagents, on a screen of its own. */
+  onOpenHelper: (id: string) => void;
 }) {
   const insets = useSafeAreaInsets();
   const atTop = useToTop();
-  // The subagent its tab shows in full (its Agent Hub view), by id; null for the list.
-  const [agentId, setAgentId] = useState<string | null>(null);
-  useEffect(() => {
-    if (agentAsk !== null) setAgentId(agentAsk.id);
-  }, [agentAsk]);
   const { dir, open } = useFilesPlace(folder);
   const agents = useChatPart(chat.store, ({ agents }) => agents);
-  const agent = tab === "agents" ? agents.find((each) => each.id === agentId) : undefined;
+  const unread = useChatPart(chat.store, ({ agentsUnread }) => agentsUnread);
+  // The chat reads its newest ones as it opens; their list is of all.
+  useEffect(() => {
+    if (tab === "agents" && unread !== null) chat.readAllAgents();
+  }, [tab, unread, chat]);
   const [order, setOrder] = useState(barOrder);
   // The module open before this one: the title goes back to it. And every module opened, kept drawn.
   const [previous, setPrevious] = useState<DetailsTab | null>(null);
@@ -143,11 +142,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   const module = (id: DetailsTab): ReactNode => {
     switch (id) {
       case "agents":
-        return agent !== undefined ? (
-          <AgentView chat={chat} agent={agent} onBack={() => setAgentId(null)} />
-        ) : (
-          body(id, <Subagents agents={agents} onOpen={setAgentId} />)
-        );
+        return body(id, <Subagents agents={agents} unread={unread ?? 0} onOpen={onOpenHelper} />);
       case "workbench":
         return threadId === null ? (
           <Text style={[styles.empty, styles.pad]}>
@@ -218,16 +213,7 @@ export const DetailsPanel = memo(function DetailsPanel({
       case "progress":
         return body(id, <Progress chat={chat} />);
       case "jobs":
-        return body(
-          id,
-          <JobsTab
-            chat={chat}
-            onAgent={(each) => {
-              setAgentId(each);
-              onTab("agents");
-            }}
-          />,
-        );
+        return body(id, <JobsTab chat={chat} onAgent={onOpenHelper} />);
       case "questions":
         return body(id, <QuestionsTab chat={chat} />);
       case "usage":
@@ -414,20 +400,23 @@ function Progress({ chat }: { chat: NativeChat }) {
   );
 }
 
-/** Each of omp's subagent states: the word the Agent Hub shows, and the colour of its dot. */
-const AGENT: Record<SubagentSnapshot["status"], { said: string; dot: string }> = {
-  pending: { said: "pending", dot: colors.accent },
-  running: { said: "running", dot: colors.accent },
-  completed: { said: "completed", dot: "#6fbf73" },
-  failed: { said: "failed", dot: colors.danger },
-  aborted: { said: "aborted", dot: colors.warning },
+/** The colour of the dot of each of omp's subagent states. */
+const DOT: Record<SubagentSnapshot["status"], string> = {
+  pending: colors.accent,
+  running: colors.accent,
+  completed: "#6fbf73",
+  failed: colors.danger,
+  aborted: colors.warning,
 };
 
 function Subagents({
   agents,
+  unread,
   onOpen,
 }: {
   agents: readonly SubagentSnapshot[];
+  /** How many more the chat has, still to be read. */
+  unread: number;
   onOpen: (agentId: string) => void;
 }) {
   if (agents.length === 0)
@@ -439,30 +428,30 @@ function Subagents({
       </Section>
     );
   return (
-    <Section title="Subagents" aside={agentsSaid(agents.filter(agentRuns).length, agents.length)}>
+    <Section
+      title="Subagents"
+      aside={agentsSaid(agents.filter(agentRuns).length, agents.length + unread)}
+    >
       {agents.map((agent) => {
-        const status = AGENT[agent.status];
-        // What it does now, as omp reports it: its current tool's intent, else its last intent.
-        const now = agentRuns(agent)
-          ? (agent.progress?.currentToolIntent ?? agent.progress?.lastIntent)
-          : undefined;
-        const name = agentName(agent);
+        const said = STATE_WORDS[agent.status];
+        const now = agentRuns(agent) ? doingNow(agent) : undefined;
+        const name = helperName(agent.id, agents);
         return (
           <Pressable
             key={agent.id}
             accessibilityRole="button"
             onPress={() => onOpen(agent.id)}
             style={({ pressed }) => [styles.agent, pressed && styles.pressed]}
-            accessibilityLabel={`${name}: ${agent.agent}, ${status.said}${now === undefined ? "" : `, ${now}`}`}
+            accessibilityLabel={`${name}: ${agent.agent}, ${said}${now === undefined ? "" : `, ${now}`}`}
           >
             <View style={styles.row}>
-              <View style={[styles.dot, { backgroundColor: status.dot }]} />
+              <View style={[styles.dot, { backgroundColor: DOT[agent.status] }]} />
               <Text style={[styles.text, styles.grow]} numberOfLines={1}>
                 {name}
               </Text>
             </View>
             <Text style={styles.agentLine} numberOfLines={1}>
-              {agent.agent} · {status.said}
+              {agent.agent} · {said}
               {now === undefined ? "" : ` · ${now}`}
             </Text>
           </Pressable>

@@ -10,9 +10,16 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import type { AgentId, AgentRow, ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
+import type {
+  AgentId,
+  AgentRow,
+  ChatHelpers,
+  ChatSearchMatch,
+  FolderPath,
+  ThreadId,
+} from "@omp-app/contracts";
 import { useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
-import { FlashList } from "@shopify/flash-list";
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import {
   memo,
@@ -20,6 +27,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -34,11 +42,13 @@ import {
 } from "react-native";
 import Animated, { runOnJS, useAnimatedReaction } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HELPER_ROWS, helpersSaid } from "../../ui/src/agents/helpers";
 import { dashboardLabel, useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
+import { PointerOver, useHelperCounts } from "../../ui/src/sidebar/useHelpers";
 import { TO_ALL } from "../../ui/src/standing/toAll";
 import { useAgents } from "../../ui/src/standing/useAgents";
 import { hasToAll } from "../../ui/src/standing/useToAll";
@@ -48,10 +58,13 @@ import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
-import { drawerItems, noChats } from "./drawerItems";
+import { type DrawerItem, drawerItems, helpersKey, noChats } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
-import { useFolded } from "./foldedSections";
+import { useFolded, useUnfoldedHelpers } from "./foldedSections";
 import { type Place, placesFound } from "./goTo";
+import { HelperLines, HelpersArrow } from "./HelperLines";
+import type { HelperPlace } from "./HelperScreen";
+import { type HelpersOf, helperRooms } from "./helperRooms";
 import { InboxSheet } from "./InboxSheet";
 import { SightContext, useInSight, useMinutes, usePart } from "./inView";
 import { useLatest } from "./latest";
@@ -92,6 +105,10 @@ export interface ChatListCalls {
   readonly onDashboard: () => void;
   /** An agent's page. */
   readonly onAgent: (id: AgentId) => void;
+  /** One of a chat's helpers. */
+  readonly onHelper: (helper: HelperPlace) => void;
+  /** A chat with its details at the list of all its helpers. */
+  readonly onAllHelpers: (threadId: ThreadId, folder: FolderPath | null) => void;
   /** A chat by its id: an inbox row, a match by meaning. */
   readonly onOpenChatId: (threadId: ThreadId, folder?: FolderPath) => void;
   readonly onSettings: () => void;
@@ -112,6 +129,8 @@ interface ChatDrawerProps {
   readonly list: ChatList;
   /** The server's agents that work job by job, in the order they were made. */
   readonly agents: readonly AgentRow[];
+  /** How many helpers each chat had in the last day; none on a server from before them. */
+  readonly helpers: ReadonlyMap<ThreadId, ChatHelpers>;
   readonly currentId: string | null;
   readonly calls: ChatListCalls;
   /** As a column of a wide window; null in the drawer. */
@@ -124,8 +143,14 @@ interface ChatDrawerProps {
 }
 
 /** The chats as a column of a wide window. */
-export function ChatColumn(props: Omit<ChatDrawerProps, "agents">) {
-  return <ChatDrawer {...props} agents={useAgents(props.client).agents} />;
+export function ChatColumn(props: Omit<ChatDrawerProps, "agents" | "helpers">) {
+  return (
+    <ChatDrawer
+      {...props}
+      agents={useAgents(props.client).agents}
+      helpers={useHelperCounts(props.client)}
+    />
+  );
 }
 
 /**
@@ -133,9 +158,10 @@ export function ChatColumn(props: Omit<ChatDrawerProps, "agents">) {
  * again as a finger begins to pull it in or ☰ opens it: it was drawn for every thread that changed and with every chat
  * opened from it, unseen (Dec 24). From the tap that shuts it on, it only slides away.
  */
-export function SlidingChats(props: Omit<ChatDrawerProps, "column" | "agents">) {
+export function SlidingChats(props: Omit<ChatDrawerProps, "column" | "agents" | "helpers">) {
   // Followed here, around the list: one that changes draws nothing in a shut drawer.
   const { agents } = useAgents(props.client);
+  const helpers = useHelperCounts(props.client);
   const open = useDrawerStatus() === "open";
   const progress = useDrawerProgress();
   const [pulled, setPulled] = useState(false);
@@ -167,7 +193,7 @@ export function SlidingChats(props: Omit<ChatDrawerProps, "column" | "agents">) 
   }, [open]);
   const drawn = useRef<ReactElement | null>(null);
   if (seen || drawn.current === null)
-    drawn.current = <ChatDrawer {...props} agents={agents} column={null} />;
+    drawn.current = <ChatDrawer {...props} agents={agents} helpers={helpers} column={null} />;
   return <SightContext.Provider value={sight}>{drawn.current}</SightContext.Provider>;
 }
 
@@ -177,15 +203,78 @@ function ListWait({ client, reading }: { client: AppClient; reading: boolean }) 
   return null;
 }
 
+/**
+ * The chats' helpers as the list shows them. While a finger is on the list, or it still runs from one, every count, row
+ * and room stays what it was, so nothing moves under the finger; and a block that begins above the view keeps its room
+ * until it is seen from its top, so what is read below it stays where it is.
+ */
+function useListedHelpers(told: ReadonlyMap<ThreadId, ChatHelpers>) {
+  const [unfolded, fold] = useUnfoldedHelpers();
+  const [touched] = useState(() => new PointerOver());
+  const [, drawAgain] = useReducer((times: number) => times + 1, 0);
+  const list = useRef<FlashListRef<DrawerItem>>(null);
+  const counts = useRef(told);
+  const rooms = useRef<ReadonlyMap<string, number>>(new Map());
+  /** The items as last drawn, by which the list knows its places. */
+  const drawn = useRef<readonly DrawerItem[]>([]);
+  if (!touched.get()) counts.current = told;
+  const helpers = counts.current;
+  const wanted = new Map(
+    [...helpers.values()].flatMap(({ threadId, recent }) =>
+      unfolded.has(threadId) ? [[threadId as string, Math.min(HELPER_ROWS, recent)] as const] : [],
+    ),
+  );
+  rooms.current = helperRooms(rooms.current, wanted, (chat) => {
+    const at = drawn.current.findIndex(({ key }) => key === helpersKey(chat));
+    const top = at === -1 ? undefined : list.current?.getLayout(at)?.y;
+    return top !== undefined && top < (list.current?.getAbsoluteLastScrollOffset() ?? 0);
+  });
+  const waits = useRef(false);
+  waits.current =
+    helpers !== told || [...wanted].some(([chat, rows]) => rooms.current.get(chat) !== rows);
+  const rests = useLatest(() => {
+    touched.set(false);
+    if (waits.current) drawAgain();
+  });
+  // A finger that shut the list was not seen to leave it.
+  const seen = useInSight();
+  useEffect(() => {
+    if (!seen) rests();
+  }, [seen, rests]);
+  return {
+    list,
+    drawn,
+    touched,
+    rests,
+    fold,
+    said: (chat: ThreadId): string | null => {
+      const count = helpers.get(chat);
+      return count === undefined ? null : helpersSaid(count.working, count.recent);
+    },
+    /** Those unfolded, each with the room it has. */
+    under: new Map(
+      [...rooms.current].flatMap(([id, room]) => {
+        const chat = helpers.get(id as ThreadId);
+        return chat === undefined ? [] : [[id, { chat, room }] as const];
+      }),
+    ),
+  };
+}
+
 const ChatDrawer = memo(function ChatDrawer({
   client,
   list,
   agents,
+  helpers: told,
   column,
   currentId,
   calls,
 }: ChatDrawerProps) {
   const { onOpen, onNew, onServer, onDashboard, onAgent, onOpenChatId, onSettings, onGo } = calls;
+  const { onHelper, onAllHelpers } = calls;
+  const allHelpers = useLatest(({ chat, folder }: HelpersOf) =>
+    onAllHelpers(chat.threadId, folder ?? list.folder),
+  );
   const insets = useSafeAreaInsets();
   const atTop = useToTop();
   useDrawn("chat list");
@@ -202,7 +291,9 @@ const ChatDrawer = memo(function ChatDrawer({
   const [problem, setProblem] = useState<string | null>(null);
   const [folded, fold] = useFolded();
   const open = column?.openIds ?? new Set(currentId === null ? [] : [currentId]);
-  const items = drawerItems(list, agents, query, folded, open);
+  const helpers = useListedHelpers(told);
+  const items = drawerItems(list, agents, query, folded, open, helpers.under);
+  helpers.drawn.current = items;
   // A search looks through the chats older than the list's too: read as it starts.
   const searching = query.trim() !== "";
   const { readOlder } = list;
@@ -213,6 +304,11 @@ const ChatDrawer = memo(function ChatDrawer({
   const places = placesFound(query, column !== null);
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
+  const finger = useRef(false);
+  /** The finger left the list, or the list came to rest. */
+  const mayRest = () => {
+    if (!finger.current && !scrolling.current) helpers.rests();
+  };
   const firstJumps = useViewJumps(client, "chat-list-first", {
     // While they search, the list is what their words find: it moves with each letter.
     scrolling: () => scrolling.current || searching,
@@ -327,7 +423,21 @@ const ChatDrawer = memo(function ChatDrawer({
           {problem}
         </Text>
       )}
-      <View style={styles.list}>
+      <View
+        style={styles.list}
+        onTouchStart={() => {
+          finger.current = true;
+          helpers.touched.set(true);
+        }}
+        onTouchEnd={({ nativeEvent }) => {
+          finger.current = nativeEvent.touches.length > 0;
+          mayRest();
+        }}
+        onTouchCancel={() => {
+          finger.current = false;
+          mayRest();
+        }}
+      >
         {!list.loaded ? (
           <View style={styles.center}>
             {list.problem === null ? (
@@ -338,6 +448,7 @@ const ChatDrawer = memo(function ChatDrawer({
           </View>
         ) : (
           <FlashList
+            ref={helpers.list}
             renderScrollComponent={PanelScroll}
             automaticallyAdjustsScrollIndicatorInsets={false}
             scrollsToTop={atTop}
@@ -374,12 +485,16 @@ const ChatDrawer = memo(function ChatDrawer({
             }
             onScrollBeginDrag={() => {
               scrolling.current = true;
+              helpers.touched.set(true);
             }}
             onScrollEndDrag={({ nativeEvent }) => {
+              finger.current = false;
               if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) scrolling.current = false;
+              mayRest();
             }}
             onMomentumScrollEnd={() => {
               scrolling.current = false;
+              mayRest();
             }}
             renderItem={({ item, index }) => {
               const drawn = ((): ReactElement | null => {
@@ -450,7 +565,23 @@ const ChatDrawer = memo(function ChatDrawer({
                     <JobLine
                       {...item.job}
                       current={item.job.chat === currentId}
+                      helpers={helpers.said(item.job.chat)}
+                      unfolded={helpers.under.has(item.job.chat)}
                       onOpen={onOpenChatId}
+                      onHelpers={helpers.fold}
+                    />
+                  );
+                if (item.kind === "helpers")
+                  return (
+                    <HelperLines
+                      // One chat's rows are not another's as the list uses its views again.
+                      key={item.key}
+                      client={client}
+                      of={item.of}
+                      room={item.room}
+                      touched={helpers.touched}
+                      onOpen={onHelper}
+                      onAll={allHelpers}
                     />
                   );
                 const { row } = item;
@@ -463,7 +594,10 @@ const ChatDrawer = memo(function ChatDrawer({
                     beside={
                       column !== null && column.openIds.size > 1 && column.openIds.has(row.id)
                     }
+                    helpers={helpers.said(row.id)}
+                    unfolded={helpers.under.has(row.id)}
                     onOpen={onOpen}
+                    onHelpers={helpers.fold}
                     onMenu={openMenu}
                     onPin={togglePin}
                     onDelete={askDelete}
@@ -566,7 +700,10 @@ const ChatLine = memo(function ChatLine({
   when,
   current,
   beside,
+  helpers,
+  unfolded,
   onOpen,
+  onHelpers,
   onMenu,
   onPin,
   onDelete,
@@ -578,11 +715,18 @@ const ChatLine = memo(function ChatLine({
   current: boolean;
   /** It is one of several open now. */
   beside: boolean;
+  /** "3 helpers, 2 working"; null: it had none lately. */
+  helpers: string | null;
+  /** They show under it. */
+  unfolded: boolean;
   onOpen: (row: ChatRow) => void;
+  onHelpers: (chat: ThreadId) => void;
   onMenu: (row: ChatRow, anchor: number | null) => void;
   onPin: (row: ChatRow) => void;
   onDelete: (row: ChatRow) => void;
 }) {
+  const folder = row.elsewhere?.slice(row.elsewhere.lastIndexOf("/") + 1) ?? null;
+  const under = [folder, helpers].filter((part) => part !== null).join(" · ");
   return (
     <ChatSwipe
       pinned={row.persistent ? null : row.pinned}
@@ -590,35 +734,40 @@ const ChatLine = memo(function ChatLine({
       onPin={() => onPin(row)}
       onDelete={() => onDelete(row)}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={[row.title, row.mark === null ? when : MARK_WORDS[row.mark]]
-          .filter((part) => part !== null)
-          .join(", ")}
-        accessibilityHint={`Swipe right for ${row.persistent ? "Delete" : "Pin and Delete"}; touch and hold for the chat's menu`}
-        onPress={() => onOpen(row)}
-        onLongPress={({ nativeEvent }) => onMenu(row, Number(nativeEvent.target) || null)}
-        delayLongPress={350}
-        style={({ pressed }) => [styles.row, current && styles.current, pressed && styles.pressed]}
-      >
-        {beside ? <View style={styles.openBeside} /> : null}
-        <View style={styles.rowText}>
-          <Text style={styles.title} numberOfLines={1}>
-            {row.title}
-          </Text>
-          {row.elsewhere === null ? null : (
-            <Text style={styles.folder} numberOfLines={1}>
-              {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
+      <View style={[styles.line, current && styles.current]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[row.title, row.mark === null ? when : MARK_WORDS[row.mark], helpers]
+            .filter((part) => part !== null)
+            .join(", ")}
+          accessibilityHint={`Swipe right for ${row.persistent ? "Delete" : "Pin and Delete"}; touch and hold for the chat's menu`}
+          onPress={() => onOpen(row)}
+          onLongPress={({ nativeEvent }) => onMenu(row, Number(nativeEvent.target) || null)}
+          delayLongPress={350}
+          style={({ pressed }) => [styles.row, styles.grow, pressed && styles.pressed]}
+        >
+          {beside ? <View style={styles.openBeside} /> : null}
+          <View style={styles.rowText}>
+            <Text style={styles.title} numberOfLines={1}>
+              {row.title}
+            </Text>
+            {under === "" ? null : (
+              <Text style={styles.folder} numberOfLines={1}>
+                {under}
+              </Text>
+            )}
+          </View>
+          <Mark mark={row.mark} />
+          {when === null ? null : (
+            <Text style={styles.when} maxFontSizeMultiplier={1.6}>
+              {when}
             </Text>
           )}
-        </View>
-        <Mark mark={row.mark} />
-        {when === null ? null : (
-          <Text style={styles.when} maxFontSizeMultiplier={1.6}>
-            {when}
-          </Text>
+        </Pressable>
+        {helpers === null ? null : (
+          <HelpersArrow said={helpers} open={unfolded} onFold={() => onHelpers(row.id)} />
         )}
-      </Pressable>
+      </View>
     </ChatSwipe>
   );
 });
@@ -841,6 +990,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 10,
   },
+  /** A chat's row with the arrow of its helpers. */
+  line: { flexDirection: "row", alignItems: "center", borderRadius: 10 },
   current: { backgroundColor: colors.surface },
   pressed: { backgroundColor: colors.surface, opacity: 0.8 },
   rowText: { flex: 1, gap: 1 },
