@@ -4,6 +4,7 @@ import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { expect, it } from "vitest";
 import { testPage } from "../testPage";
 import type { ChatController } from "./controller";
+import { ChatStore } from "./store";
 import { useComposerMenu } from "./useComposerMenu";
 
 const LINKS = new Map<string, string>();
@@ -24,6 +25,7 @@ it("lists the commands omp has now each time it opens, also after they could not
   const controller = {
     client: { hasCapability: () => false } as unknown as AppClient,
     folder: "/tmp/of-this-test",
+    store: new ChatStore(),
     commands: () => commands(),
   } as unknown as ChatController;
   const { page, draw } = await testPage(<Menu controller={controller} text="/" />);

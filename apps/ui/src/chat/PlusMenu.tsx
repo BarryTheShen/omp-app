@@ -37,8 +37,8 @@ export function PlusMenu({
   readonly closed: boolean;
   /** Opens the device's picker; within the tap, as iOS asks. */
   readonly onAttach: () => void;
-  /** Opens "Add a secret", whose placeholder goes into the message. */
-  readonly onAddSecret: () => void;
+  /** Opens "Add a secret", whose placeholder goes into the message; none where nothing would put the value back. */
+  readonly onAddSecret?: (() => void) | undefined;
   /** Opens the quick panel in the keyboard's place. */
   readonly onQuickPrompts: () => void;
   /** Pause or Resume: shown while omp works or the chat is paused. */
@@ -91,12 +91,14 @@ export function PlusMenu({
           disabled={closed}
           onPress={act(onAttach)}
         />
-        <Row
-          label="Secret"
-          icon={<KeyRound />}
-          tour={tour ? "add-secret" : undefined}
-          onPress={act(onAddSecret)}
-        />
+        {onAddSecret !== undefined && (
+          <Row
+            label="Secret"
+            icon={<KeyRound />}
+            tour={tour ? "add-secret" : undefined}
+            onPress={act(onAddSecret)}
+          />
+        )}
         <Row label="Quick prompts" icon={<Zap />} onPress={act(onQuickPrompts)} />
         {voice !== undefined && (
           <>

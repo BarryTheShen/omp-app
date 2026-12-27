@@ -12,13 +12,16 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { noteListed } from "../chat/chatsToMention";
 import { readFirstPrompts } from "../chat/firstPrompts";
+import { noteHarnesses } from "../chat/harness";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { afterOutage, follow } from "../follow";
 import { FOLDERS_KEPT, lastSeen, lastSeenOf } from "../lastSeen";
 import { pressedSet } from "../pressed";
 import { keepSameList, keepSameSet } from "../same";
+import { asItCan } from "../serverCan";
 import { useGone, usePresses } from "../useAtPress";
+import { followRunning } from "./followRunning";
 import { heardMeanwhile } from "./heardMeanwhile";
 import { inOrder } from "./inOrder";
 import { chatsOf, endedFirst, firstPageArgs } from "./listArgs";
@@ -42,6 +45,7 @@ const keptChats = lastSeenOf<readonly SessionFile[]>("chats", FOLDERS_KEPT, (sto
     if (!parsed.success) return undefined;
     sessions.push(parsed.data);
   }
+  noteHarnesses(sessions);
   return sessions;
 });
 
@@ -168,16 +172,18 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       const isNewest = begins();
       void readPaused().catch(() => undefined);
       void readContinuing().catch(() => undefined);
-      const asked = firstPageArgs(client);
+      const words = () => firstPageArgs(client);
+      const asked = JSON.stringify(words());
       const since = turns.asks();
-      const listed = await client
-        .port(SessionFileStore)
-        .listSessions({ folder, limit: LIMIT, ...asked });
+      const listed = await asItCan(words, (args) =>
+        client.port(SessionFileStore).listSessions({ folder, limit: LIMIT, ...args }),
+      );
       if (!active || !isNewest()) return;
       // Asked before the server had said what it can do (a first visit): once more, for the pinned ones.
-      if (asked.withPinned !== firstPageArgs(client).withPinned) soon();
+      if (asked !== JSON.stringify(words())) soon();
       listedNow.current = listed.sessions;
       const rows = chatsOf(listed).map((session) => ({ ...session, subagents: [] }));
+      noteHarnesses([...rows, ...(listed.running ?? [])]);
       keptChats(folder).set(rows);
       noteListed(rows);
       setSessions((current) => keepSameList(current, rows));
@@ -222,7 +228,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
         });
         if (change.folder === folder) soon();
       }),
-      follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
+      followRunning(client, (change) => {
         if (change.folder !== folder) return;
         turns.hears(change.id, change.busy);
         if (!change.busy) setSessions((current) => endedFirst(current, change.id));

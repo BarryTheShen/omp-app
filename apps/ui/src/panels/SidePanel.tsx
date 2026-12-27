@@ -1,11 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
+import { useLacks } from "../chat/useLacks";
 import { LinkPlace } from "../links/LinkEngine";
 import { ColumnEdge, PANEL_COLUMN } from "../sidebar/ColumnEdge";
 import { SIDE_PANEL_PX, usePanelWidth } from "../sidebar/size";
-import { PANELS, type PanelContext } from "./registry";
-
-/** A panel by its id; the first panel for an id no panel has (one an older version kept). */
-export const panelOf = (id: string) => PANELS.find((item) => item.id === id) ?? PANELS[0];
+import { type PanelContext, panelOf } from "./registry";
 
 /**
  * The side panel at the right of the middle: one panel at a time (Usage, Subagents, Progress, Jobs, Questions, Files, Ports,
@@ -21,7 +19,7 @@ export function SidePanel({
   readonly host: PanelContext;
 }): ReactNode {
   const { width, resize } = usePanelWidth();
-  const shown = panelOf(panel);
+  const shown = panelOf(panel, useLacks(host.chat));
   if (shown === undefined) return null;
   return (
     <aside

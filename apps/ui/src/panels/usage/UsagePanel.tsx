@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController, ChatUsage } from "../../chat/controller";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
+import { useLacks } from "../../chat/useLacks";
 import { oldReadingAt, useLimits } from "../../dashboard/limits";
 import { ownLastSeenOf } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
@@ -902,21 +903,25 @@ export function UsagePanel({
   readonly client: AppClient;
   readonly chat: ChatController | null;
 }): ReactNode {
+  const lacks = useLacks(chat);
+  const limits = chat !== null && !lacks.has("limits");
   return (
     <div className="flex flex-col divide-y divide-l2">
-      <Section title="This chat">
-        {chat === null ? (
-          <p className="text-[0.8125rem] text-t3">Open a chat to see its usage.</p>
-        ) : (
-          <ChatUsageSection key={chat.threadId ?? "new"} chat={chat} client={client} />
-        )}
-      </Section>
-      {chat !== null && (
+      {!lacks.has("statistics") && (
+        <Section title="This chat">
+          {chat === null ? (
+            <p className="text-[0.8125rem] text-t3">Open a chat to see its usage.</p>
+          ) : (
+            <ChatUsageSection key={chat.threadId ?? "new"} chat={chat} client={client} />
+          )}
+        </Section>
+      )}
+      {limits && (
         <Section title="Pause at the limit">
           <UsagePauseSection key={chat.threadId ?? "new"} chat={chat} />
         </Section>
       )}
-      {chat !== null && (
+      {limits && (
         <Section title="Its own budget">
           <UsageBudgetSection key={chat.threadId ?? "new"} client={client} chat={chat} />
         </Section>
