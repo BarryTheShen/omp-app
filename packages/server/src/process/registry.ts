@@ -426,6 +426,11 @@ export class OmpProcessRegistry {
     return this.#entries.get(threadId)?.folder;
   }
 
+  /** Whose program runs a thread (`ChatStart.harness`). */
+  harnessOf(threadId: ThreadId): string | undefined {
+    return this.#entries.get(threadId)?.harness;
+  }
+
   /** The threads whose turn runs now in a folder, and whose program each has, in the order their processes were started. */
   busyIn(
     folder: string,
