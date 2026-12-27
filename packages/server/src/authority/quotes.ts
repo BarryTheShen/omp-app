@@ -15,7 +15,7 @@ import { z } from "zod";
 import { readKept, writeKept } from "../modules/A1/fs";
 import { type WorkThreadRead, WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { setIn, titled } from "../threads/words";
-import { isUsersWords, type Said, type UsersWords } from "./said";
+import { isUsersWords, type Said, type SaidIn, type UsersWords } from "./said";
 
 const FILE = "quotes.json";
 /** How many one post carries. */
@@ -154,7 +154,7 @@ export class Quotes {
         const chat = ThreadId.parse(place.chat === "this" ? by : place.chat);
         if (own !== undefined && chat !== by)
           throw new WorkThreadRefused('quotes: an agent quotes from its own chat ("this") only.');
-        const said = (await this.#options.words.inChat(chat)).find(({ words }) =>
+        const said = (await this.#options.words.inChat(chat)).newest(({ words }) =>
           names(words, place.words),
         );
         if (said === undefined)
@@ -181,8 +181,8 @@ export class Quotes {
 
   /** The quotes of a thread, by the entry they stand under; looked up anew, so what is shown is always the user's. */
   async of(thread: WorkThreadId): Promise<Record<string, WorkThreadQuote[]>> {
-    const chats = new Map<ThreadId, Promise<Said[]>>();
-    const saidIn = (chat: ThreadId): Promise<Said[]> => {
+    const chats = new Map<ThreadId, Promise<SaidIn>>();
+    const saidIn = (chat: ThreadId): Promise<SaidIn> => {
       const said = chats.get(chat) ?? this.#options.words.inChat(chat);
       chats.set(chat, said);
       return said;
@@ -203,7 +203,7 @@ export class Quotes {
           );
           continue;
         }
-        const said = (await saidIn(place.chat)).find(
+        const said = (await saidIn(place.chat)).newest(
           ({ at, words }) => at === place.at && names(words, place.words),
         );
         quotes.push(
