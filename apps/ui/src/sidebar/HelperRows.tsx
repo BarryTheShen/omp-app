@@ -6,7 +6,8 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentRuns } from "../agents/agentOrder";
 import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../agents/helpers";
-import { type PointerOver, useHelperRows } from "./useHelpers";
+import type { ListHold } from "./listHold";
+import { useHelperRows } from "./useHelpers";
 
 /** One of a chat's helpers, as the list opens it. */
 export interface HelperOfChat {
@@ -22,7 +23,7 @@ export interface HelpersHost {
   /** The chats whose helpers show under them. */
   readonly unfolded: ReadonlySet<string>;
   readonly onFold: (chat: ThreadId) => void;
-  readonly pointer: PointerOver;
+  readonly hold: ListHold;
   /** The helper in the middle of the window. */
   readonly shown: Pick<HelperOfChat, "chat" | "id"> | null;
   readonly onOpen: (helper: HelperOfChat) => void;
@@ -75,7 +76,7 @@ export function HelperRows({
   /** The chat's. */
   readonly title: string;
 }): ReactNode {
-  const { rows, total, coming, now } = useHelperRows(host.client, chat, host.pointer);
+  const { rows, total, coming, now } = useHelperRows(host.client, chat, host.hold);
   return (
     <li>
       <ul aria-label={`Helpers of ${title}`}>
