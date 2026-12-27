@@ -1,12 +1,12 @@
-import type { GoalAnswer } from "@omp-app/contracts/chat-host";
+import { type Goal, type KnownWord, lookUp } from "@omp-app/contracts/chat";
 
-export type Goal = NonNullable<GoalAnswer["goal"]>;
-
-/** omp's goal states, as the app says them. */
-export const GOAL_SAID = {
+const SAID: Record<KnownWord<Goal["status"]>, string> = {
   active: "Working on it",
   paused: "Paused",
   "budget-limited": "Out of budget",
   complete: "Done",
   dropped: "Dropped",
-} as const satisfies Record<Goal["status"], string>;
+};
+
+/** How a goal stands, as the app says it. */
+export const goalSaid = ({ status }: Goal): string => lookUp(SAID, status, status);

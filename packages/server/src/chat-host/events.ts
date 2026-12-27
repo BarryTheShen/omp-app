@@ -16,12 +16,13 @@
  *
  * A summary somebody asked for (`/compact`) goes out as one omp makes by itself, which every page shows, with its Stop.
  */
-import type { AssistantMessageEvent } from "@oh-my-pi/pi-ai";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import { toWireEvent, type WireAgentEnd } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
+import type { AssistantMessageEvent } from "@omp-app/contracts/chat";
 import type { ChatEvent, DeltaMessageUpdate, EventOptions } from "@omp-app/contracts/chat-host";
 import { withSecretPlaceholders } from "../omp-host/user-text";
 import { lightEvent } from "./light-event";
+import { known } from "./same-as-omp";
 
 type MessageStart = Extract<AgentSessionEvent, { type: "message_start" }>;
 type ToolStart = Extract<AgentSessionEvent, { type: "tool_execution_start" }>;
@@ -121,7 +122,7 @@ export class SessionEventStream {
         // time omp says it began, it can hold some of them already; they showed, went as their block began, and came
         // again (a reply gone for a fifth of a second on a busy machine, 2026-12-28).
         const begun = message.role === "assistant" ? { ...message, content: [] } : message;
-        this.#emit({ ...event, message: begun, messageId });
+        this.#emit({ ...event, message: known(begun), messageId });
         return;
       }
       case "message_update": {
@@ -135,18 +136,23 @@ export class SessionEventStream {
           this.#emit({
             type: "message_update",
             messageId,
-            message: { role: event.message.role },
-            assistantMessageEvent: withoutPartial(event.assistantMessageEvent),
+            message: { role: known(event.message).role },
+            assistantMessageEvent: withoutPartial(known(event.assistantMessageEvent)),
           });
         } else {
-          this.#emit({ ...event, messageId });
+          this.#emit({
+            ...event,
+            message: known(event.message),
+            assistantMessageEvent: known(event.assistantMessageEvent),
+            messageId,
+          });
         }
         return;
       }
       case "message_end": {
         const messageId = this.#open.pop() ?? this.#mintId();
         this.#messages.delete(messageId);
-        this.#emit({ ...event, message: withSecretPlaceholders(event.message), messageId });
+        this.#emit({ ...event, message: known(withSecretPlaceholders(event.message)), messageId });
         return;
       }
       case "tool_execution_start":
@@ -168,7 +174,7 @@ export class SessionEventStream {
         this.#messages.clear();
         this.#tools.clear();
         this.#stopPacing(undefined, true);
-        this.#emit(toWireEvent(event) as WireAgentEnd);
+        this.#emit(known(toWireEvent(event) as WireAgentEnd));
         return;
       case "manual_compaction_start":
         this.#emit({ type: "auto_compaction_start", reason: "threshold", action: "context-full" });
@@ -183,7 +189,7 @@ export class SessionEventStream {
         });
         return;
       default:
-        this.#emit(event);
+        this.#emit(known(event));
     }
   }
 
@@ -194,7 +200,9 @@ export class SessionEventStream {
   live(): readonly ChatEvent[] {
     const messages = this.#open.flatMap((messageId): ChatEvent[] => {
       const message = this.#messages.get(messageId);
-      return message === undefined ? [] : [{ type: "message_start", message, messageId }];
+      return message === undefined
+        ? []
+        : [{ type: "message_start", message: known(message), messageId }];
     });
     return [...messages, ...this.#tools.values()];
   }

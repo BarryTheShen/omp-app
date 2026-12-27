@@ -1,4 +1,4 @@
-import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
+import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
 import { signedOutWords } from "@omp-app/contracts/chat-host";
 import { describe, expect, test } from "vitest";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
@@ -445,7 +445,7 @@ describe("groupToolRuns", () => {
     const first = rows[1];
     expect(
       first?.kind === "entry" && first.entry.type === "message"
-        ? first.entry.message.content
+        ? (first.entry.message as AssistantMessage).content
         : null,
     ).toEqual([said("Checking.")]);
     expect(rows[3]).toBe(plain[3]);
@@ -544,7 +544,7 @@ describe("groupToolRuns", () => {
     const after = rows[2];
     expect(
       after?.kind === "entry" && after.entry.type === "message"
-        ? after.entry.message.content
+        ? (after.entry.message as AssistantMessage).content
         : null,
     ).toEqual([said("After.")]);
   });

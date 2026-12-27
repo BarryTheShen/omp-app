@@ -7,22 +7,32 @@
  * - from the server: `request`.
  *
  * Every request gets exactly one response with its `id`. Events are numbered `seq` = 1, 2, 3, … in the order the host
- * wrote them, and the line keeps that order with the responses. omp's own objects (session events, models, images) keep
- * omp's shapes: the server and the host type them from omp's SDK, so this file holds only the envelope, the method names
- * and the app's own payloads.
+ * wrote them, and the line keeps that order with the responses. A chat's own things (its messages, events, model, to-dos)
+ * have the app's types (`../chat`), so this file holds only the envelope, the method names and the app's own payloads.
  */
 
-import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
-import type { AssistantMessageEvent } from "@oh-my-pi/pi-ai";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
-import type { BtwHistoryRecord } from "@oh-my-pi/pi-coding-agent/session/btw-history-model";
-import type { WireSessionEvent } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
-import type { Goal } from "@oh-my-pi/pi-coding-agent/tools/details/goal";
-import type { TodoStatus } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
-import type { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
 import { z } from "zod";
+import type { SessionEntry } from "../chat/entries";
+import type { AssistantMessageEvent, SessionEvent } from "../chat/events";
+import type { ChatMessage, ImageContent } from "../chat/messages";
+import type { Said } from "../chat/said";
+import {
+  type BtwHistoryRecord,
+  type ChatModel,
+  CONFIGURED_THINKING_LEVELS,
+  type ConfiguredThinkingLevel,
+  type ContextUsage,
+  type Goal,
+  INTERRUPT_MODES,
+  type InterruptMode,
+  QUEUE_MODES,
+  type QueueMode,
+  type QueueSnapshot,
+  type SessionStats,
+  type ThinkingLevel,
+  TODO_STATUSES,
+  type TodoPhase,
+} from "../chat/state";
 import { APP_NOTICE_SOURCE_PATTERN, APP_NOTICE_TEXT_MAX } from "../core/app-notice";
 import { type ParseResult, parseJson } from "../core/errors";
 import { MESSAGE_HOST_PATTERN } from "../core/message-host";
@@ -48,12 +58,6 @@ import {
   SubagentSubscriptionParams,
   type SubagentTranscript,
 } from "./subagents";
-
-/**
- * omp's session, for the types of its own objects in the protocol (the model, todos, usage, statistics). Type-only:
- * nothing of omp runs where this file is imported.
- */
-type Session = AgentSession;
 
 export * from "./agent-notes";
 export { CHAT_HOST_CHAT_ARG, CHAT_HOST_SOCKET_ARG, CHAT_HOST_WALL_ARG } from "./args";
@@ -321,13 +325,13 @@ export interface PauseState {
  * is absent, as in omp's JSON.
  */
 export interface ChatHostState {
-  readonly model?: NonNullable<Session["model"]>;
-  readonly thinkingLevel?: NonNullable<Session["thinkingLevel"]>;
+  readonly model?: ChatModel;
+  readonly thinkingLevel?: ThinkingLevel;
   readonly isStreaming: boolean;
   readonly isCompacting: boolean;
-  readonly steeringMode: Session["steeringMode"];
-  readonly followUpMode: Session["followUpMode"];
-  readonly interruptMode: Session["interruptMode"];
+  readonly steeringMode: QueueMode;
+  readonly followUpMode: QueueMode;
+  readonly interruptMode: InterruptMode;
   readonly sessionId: string;
   /** Absent for a chat that is not saved. */
   readonly sessionFile?: string;
@@ -339,28 +343,27 @@ export interface ChatHostState {
   readonly hasPendingAsyncWork: boolean;
   /** Idle, nothing queued or admitted, nothing pending (omp's settle predicate). */
   readonly isSettled: boolean;
-  /** omp's queue (its texts), and the pictures each queued message carries where any does (`QueuedImages`). */
-  readonly queuedMessages: ReturnType<Session["getQueuedMessages"]> & {
-    readonly images?: QueuedImages;
-  };
-  readonly todoPhases: ReturnType<Session["getTodoPhases"]>;
+  /** The texts that wait, and the pictures each carries where any does (`QueuedImages`). */
+  readonly queuedMessages: QueueSnapshot & { readonly images?: QueuedImages };
+  readonly todoPhases: readonly TodoPhase[];
   readonly fastModeEnabled: boolean;
   readonly fastModeActive: boolean;
-  readonly tokensPerSecond: ReturnType<typeof calculateTokensPerSecond>;
+  /** How fast the last reply came; null when there is nothing to measure. */
+  readonly tokensPerSecond: number | null;
   readonly slowModeSupported: boolean;
   readonly slowModeEnabled: boolean;
-  readonly slowModeScope?: NonNullable<ReturnType<Session["getSlowModeScope"]>>;
-  readonly usageLimit?: NonNullable<ReturnType<Session["getUsageLimitState"]>>;
-  readonly contextUsage?: NonNullable<ReturnType<Session["getContextUsage"]>>;
-  /** null when the chat has no goal. */
-  readonly goal: NonNullable<ReturnType<Session["getGoalModeState"]>> | null;
+  readonly slowModeScope?: Said<"session" | "global">;
+  readonly usageLimit?: unknown;
+  readonly contextUsage?: ContextUsage;
+  /** null when the chat has no goal; `enabled`: the chat works toward it now. */
+  readonly goal: { readonly enabled: boolean; readonly goal: Goal } | null;
   /** The app's field, not omp's: when the chat's pause began (epoch ms); absent while it runs. */
   readonly pausedAt?: number;
   /**
    * The entry omp continues from (its leaf; null before the first entry). Absent from a chat host of before it (an
    * update found the chat running).
    */
-  readonly leafId?: LeafId;
+  readonly leafId?: string | null;
   /** The file's end says the same leaf: false after an Edit moved it back, until the next turn writes on from it. */
   readonly leafAtEnd?: boolean;
 }
@@ -370,7 +373,7 @@ export interface ChatHostState {
  * the tools. Asked for on its own, not with the chat's state: the prompt alone was 161 KB, sent with every open.
  */
 export interface SessionDump {
-  readonly systemPrompt: Session["systemPrompt"];
+  readonly systemPrompt: readonly string[];
   readonly tools: readonly ChatHostToolDescriptor[];
 }
 
@@ -411,24 +414,7 @@ export interface RoleModel {
   readonly thinkingLevel: string | null;
 }
 
-/**
- * The thinking levels omp's session takes (`ConfiguredThinkingLevel`: omp's `ThinkingLevel` and `auto`), by name. The
- * mapped type makes a level omp adds or drops fail the typecheck here.
- */
-const THINKING_LEVELS: { readonly [Level in `${ConfiguredThinkingLevel}`]: Level } = {
-  inherit: "inherit",
-  off: "off",
-  minimal: "minimal",
-  low: "low",
-  medium: "medium",
-  high: "high",
-  xhigh: "xhigh",
-  max: "max",
-  persistent: "persistent",
-  auto: "auto",
-};
-
-export const ThinkingLevelParams = z.object({ level: z.enum(THINKING_LEVELS) });
+export const ThinkingLevelParams = z.object({ level: z.enum(CONFIGURED_THINKING_LEVELS) });
 export type ThinkingLevelParams = z.infer<typeof ThinkingLevelParams>;
 
 /** Where a role's setting is kept when omp's `modelRoleStorage` is `project`: omp's `ModelRoleSelectionScope`. */
@@ -439,7 +425,7 @@ export const AssignModelRoleParams = z.object({
   provider: z.string().min(1),
   modelId: z.string().min(1),
   role: z.string().min(1),
-  thinkingLevel: z.enum(THINKING_LEVELS).optional(),
+  thinkingLevel: z.enum(CONFIGURED_THINKING_LEVELS).optional(),
   scope: ModelRoleScope.optional(),
 });
 export type AssignModelRoleParams = z.infer<typeof AssignModelRoleParams>;
@@ -619,26 +605,9 @@ export interface ModelMenu {
 export const EnabledParams = z.object({ enabled: z.boolean() });
 export type EnabledParams = z.infer<typeof EnabledParams>;
 
-/**
- * omp's queue modes (how many queued messages one delivery takes) and interrupt modes, by name. The mapped types make a
- * mode omp adds or drops fail the typecheck here.
- */
-const STEERING_MODES: { readonly [Mode in Session["steeringMode"]]: Mode } = {
-  all: "all",
-  "one-at-a-time": "one-at-a-time",
-};
-const FOLLOW_UP_MODES: { readonly [Mode in Session["followUpMode"]]: Mode } = {
-  all: "all",
-  "one-at-a-time": "one-at-a-time",
-};
-const INTERRUPT_MODES: { readonly [Mode in Session["interruptMode"]]: Mode } = {
-  immediate: "immediate",
-  wait: "wait",
-};
-
-export const SteeringModeParams = z.object({ mode: z.enum(STEERING_MODES) });
+export const SteeringModeParams = z.object({ mode: z.enum(QUEUE_MODES) });
 export type SteeringModeParams = z.infer<typeof SteeringModeParams>;
-export const FollowUpModeParams = z.object({ mode: z.enum(FOLLOW_UP_MODES) });
+export const FollowUpModeParams = z.object({ mode: z.enum(QUEUE_MODES) });
 export type FollowUpModeParams = z.infer<typeof FollowUpModeParams>;
 export const InterruptModeParams = z.object({ mode: z.enum(INTERRUPT_MODES) });
 export type InterruptModeParams = z.infer<typeof InterruptModeParams>;
@@ -801,15 +770,7 @@ export type SearchTest =
   | { readonly ok: true; readonly ms: number; readonly results: number }
   | { readonly ok: false; readonly ms: number; readonly message: string };
 
-/** omp's todo statuses (`TodoStatus`); as with the levels, a status omp adds or drops fails the typecheck here. */
-const TODO_STATUSES: { readonly [Status in TodoStatus]: Status } = {
-  pending: "pending",
-  in_progress: "in_progress",
-  completed: "completed",
-  abandoned: "abandoned",
-};
-
-/** omp's todo list (`TodoPhase`, `TodoItem`), as the user edits it. */
+/** The to-do list (`TodoPhase`), as the user edits it. */
 export const SetTodosParams = z.object({
   phases: z.array(
     z.object({
@@ -849,12 +810,8 @@ export type EntryParams = z.infer<typeof EntryParams>;
 export const ForkParams = z.object({ entryId: z.string().min(1).optional() });
 export type ForkParams = z.infer<typeof ForkParams>;
 
-/** The session's entries and its live leaf (`get_entries`, `get_tree`). */
-type SessionManagerOf = Session["sessionManager"];
-type LeafId = ReturnType<SessionManagerOf["getLeafId"]>;
-
 export interface MessagesPage {
-  readonly messages: Session["messages"];
+  readonly messages: readonly ChatMessage[];
   /** Absent on the last page. */
   readonly nextCursor?: string;
   readonly totalMessages: number;
@@ -865,9 +822,9 @@ export interface NavigateTreeResult {
   readonly cancelled: boolean;
   /** A rewound prompt's text and images, for the composer. */
   readonly editorText?: string;
-  readonly editorImages?: NonNullable<Awaited<ReturnType<Session["navigateTree"]>>["editorImages"]>;
+  readonly editorImages?: readonly ImageContent[];
   /** The leaf after the move. */
-  readonly leafId: LeafId;
+  readonly leafId: string | null;
 }
 
 /** omp's two queues of messages sent while a reply streams. */
@@ -1033,12 +990,12 @@ export interface ChatHostMethodMap {
   readonly python: { readonly params: PythonParams; readonly result: ShellRunResult };
   readonly set_model: {
     readonly params: SetModelParams;
-    readonly result: NonNullable<Session["model"]>;
+    readonly result: ChatModel;
   };
   /** Waits for omp's background model refresh first. */
   readonly get_available_models: {
     readonly params: EmptyParams;
-    readonly result: { readonly models: ReturnType<Session["getAvailableModels"]> };
+    readonly result: { readonly models: readonly ChatModel[] };
   };
   /**
    * omp's `/btw` (the chat host's `BtwController`, a port of omp's own): a side question about the chat (or a follow-up in topic `recordId`), answered
@@ -1180,7 +1137,7 @@ export interface ChatHostMethodMap {
   readonly cycle_thinking_level: {
     readonly params: EmptyParams;
     readonly result: {
-      readonly level: NonNullable<ReturnType<Session["cycleThinkingLevel"]>>;
+      readonly level: ConfiguredThinkingLevel;
     } | null;
   };
   /** `off` and the live model's own levels (omp's `auto` and `inherit` are not listed, as in omp). */
@@ -1198,13 +1155,13 @@ export interface ChatHostMethodMap {
   };
   readonly compact: {
     readonly params: CustomInstructionsParams;
-    readonly result: Awaited<ReturnType<Session["compact"]>>;
+    readonly result: unknown;
   };
   readonly set_auto_compaction: { readonly params: EnabledParams; readonly result: EmptyParams };
   readonly set_session_name: { readonly params: SessionNameParams; readonly result: EmptyParams };
   readonly get_session_stats: {
     readonly params: EmptyParams;
-    readonly result: ReturnType<Session["getSessionStats"]>;
+    readonly result: SessionStats;
   };
   readonly export_html: {
     readonly params: ExportHtmlParams;
@@ -1221,20 +1178,20 @@ export interface ChatHostMethodMap {
   };
   readonly set_todos: {
     readonly params: SetTodosParams;
-    readonly result: { readonly todoPhases: ReturnType<Session["getTodoPhases"]> };
+    readonly result: { readonly todoPhases: readonly TodoPhase[] };
   };
   readonly get_entries: {
     readonly params: EntriesParams;
     readonly result: {
-      readonly entries: ReturnType<SessionManagerOf["getEntries"]>;
-      readonly leafId: LeafId;
+      readonly entries: readonly SessionEntry[];
+      readonly leafId: string | null;
     };
   };
   readonly get_tree: {
     readonly params: EmptyParams;
     readonly result: {
-      readonly tree: ReturnType<SessionManagerOf["getTree"]>;
-      readonly leafId: LeafId;
+      readonly tree: readonly unknown[];
+      readonly leafId: string | null;
     };
   };
   /** Refused while a reply streams or a compaction runs. */
@@ -1245,7 +1202,9 @@ export interface ChatHostMethodMap {
   /** The user prompts a branch can start from. */
   readonly get_branch_messages: {
     readonly params: EmptyParams;
-    readonly result: { readonly messages: ReturnType<Session["getUserMessagesForBranching"]> };
+    readonly result: {
+      readonly messages: readonly { readonly entryId: string; readonly text: string }[];
+    };
   };
   readonly new_session: {
     readonly params: NewSessionParams;
@@ -1508,7 +1467,7 @@ export type GoalParams = z.infer<typeof GoalParams>;
 /** The chat's goal and goal-mode state after the operation; null without a goal. */
 export interface GoalAnswer {
   readonly goal: Goal | null;
-  readonly state: NonNullable<ReturnType<Session["getGoalModeState"]>> | null;
+  readonly state: ChatHostState["goal"];
 }
 export type ChatHostMethod = keyof ChatHostMethodMap;
 
@@ -1726,30 +1685,25 @@ export interface PauseChangedEvent {
 }
 
 type MessageEventType = "message_start" | "message_update" | "message_end";
-type MessageEvent = Extract<AgentSessionEvent, { readonly type: MessageEventType }>;
-type MessageUpdate = Extract<AgentSessionEvent, { readonly type: "message_update" }>;
+type MessageEvent = Extract<SessionEvent, { readonly type: MessageEventType }>;
 
 /** An event without the field `K`, member by member. */
 type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-/** A message's start, update or end with its id (`msg-1`, `msg-2`, …, as omp's own protocol hosts give them). */
+/** A message's start, update or end with its id (`msg-1`, `msg-2`, …). */
 export type StampedMessageEvent = MessageEvent & { readonly messageId: string };
 
 /** A `message_update` in the `delta` form: the increment only, without the message so far and the `partial`. */
 export interface DeltaMessageUpdate {
   readonly type: "message_update";
   readonly messageId: string;
-  readonly message: { readonly role: MessageUpdate["message"]["role"] };
+  readonly message: { readonly role: ChatMessage["role"] };
   readonly assistantMessageEvent: OmitEach<AssistantMessageEvent, "partial">;
 }
 
-/**
- * Every event the chat host writes: omp's session events, and the app's own. A stopped model loop is omp's wire
- * `agent_end` (`isTerminal`, `yielded`, `awaitingAsyncWork`; omp 18.21 `session/loop-end-wire.ts`), as chat hosts on an
- * older omp send it too.
- */
+/** Every event the chat host writes that the app knows: the session's, and the app's own. */
 export type ChatEvent =
-  | Exclude<WireSessionEvent, { readonly type: MessageEventType }>
+  | Exclude<SessionEvent, { readonly type: MessageEventType }>
   | StampedMessageEvent
   | DeltaMessageUpdate
   | PromptResultEvent
@@ -1777,7 +1731,7 @@ export type ChatEvent =
  */
 export interface LeafChangedEvent {
   readonly type: "leaf_changed";
-  readonly leafId: LeafId;
+  readonly leafId: string | null;
   /** The leaf is the file's last entry (an Edit of nothing later, or the newest turn). */
   readonly atEnd: boolean;
 }
