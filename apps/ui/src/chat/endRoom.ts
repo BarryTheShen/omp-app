@@ -1,6 +1,5 @@
-import type { VirtualItem } from "@tanstack/react-virtual";
-
-type Key = VirtualItem["key"];
+/** A row's name in the list, as TanStack Virtual (web) and FlashList (the phone) have it. */
+type Key = string | number | bigint;
 
 /** A row of the list where it lies in it: the pixels from the list's start to the row's. */
 export interface PlacedRow {
@@ -69,6 +68,14 @@ export class EndRoom {
   clear(): void {
     this.#room = 0;
     this.#seen = [];
+  }
+
+  /** The view got `px` taller as new rows came in (a sent message empties its box): room for them, not lines going down. */
+  take(px: number): void {
+    const taken = Math.min(px, this.#most - this.#room);
+    if (taken <= 0) return;
+    this.#room += taken;
+    this.#seen = this.#seen.map(({ key, toBottom }) => ({ key, toBottom: toBottom + taken }));
   }
 
   /** The view got `px` shorter: takes that off the room, as far as it goes, and says whether there was any. */

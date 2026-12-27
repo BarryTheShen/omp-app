@@ -134,6 +134,12 @@ export function movesView(
 /** How near the end still counts as at the end: the list then follows new output. */
 const AT_END_PX = 80;
 
+/**
+ * How far a reader's scroll up goes before it leaves the end. A touchpad's goes 2 to 12 px at a time: with `AT_END_PX` for
+ * it too, one of less than 80 px was taken back a second later, 150 px in one step (the owner's desktop, Dec 25).
+ */
+const LEAVES_PX = 24;
+
 /** The band at the top of a chat's transcript: Loading earlier messages, Try again, or the chat's beginning. */
 const EDGE_PX = 44;
 
@@ -654,7 +660,8 @@ const GOING_MS = 1_000;
  * render, a reader who follows and is not at the end itself is taken there, unless the reader's own scroll is under
  * way. Near the end (`AT_END_PX`) decides only whether a reader's scroll follows: a view short of the end
  * by less stayed short for a whole reply (30 px, when a message's copy shown as it was sent and the working line gave
- * way to omp's copy and the reply in one render, which TanStack does not take for new output). Returns `follow`, which
+ * way to omp's copy and the reply in one render, which TanStack does not take for new output). A scroll up leaves the
+ * end sooner than one down comes back to it (`LEAVES_PX`). Returns `follow`, which
  * starts following (Jump to latest), whether the reader follows, for the trace, and the same as state, for Jump to
  * latest: it is offered only to a reader who does not follow (#2821).
  */
@@ -702,16 +709,23 @@ function useFollowLatest(
     // list hidden (`display: none`, a phone's chat list shown over it) ends the reader's scroll: its position drops to 0
     // with no height, and shown again the list moves itself, and either, read as the reader's within a second of a
     // wheel, put a reader who had just scrolled up back to following the end (#152).
+    let top = element.scrollTop;
     const onScroll = (): void => {
+      const before = top;
+      top = element.scrollTop;
       if (element.clientHeight === 0) {
         reader.current.at = Number.NEGATIVE_INFINITY;
         return;
       }
       if (!scrolls(reader.current)) return;
-      reader.current.at = performance.now();
+      reader.current = {
+        at: performance.now(),
+        up: top === before ? reader.current.up : top < before,
+      };
       scrolled.current = true;
       following.current =
-        element.scrollHeight - element.scrollTop - element.clientHeight <= AT_END_PX;
+        element.scrollHeight - top - element.clientHeight <=
+        (reader.current.up ? LEAVES_PX : AT_END_PX);
       setFollows(following.current);
     };
     const hidden = new ResizeObserver(() => {
