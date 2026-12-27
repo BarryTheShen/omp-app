@@ -424,6 +424,19 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("an app that says nothing of harnesses is told of none: it would not know what to do with their chats", async () => {
+    const server = new FakeServer();
+    server.harnesses = [{ id: "echo", name: "Echo", version: null, methods: ["prompt"] }];
+    const client = createAppClient({
+      url: "ws://localhost/ws",
+      webSocketFactory: server.connectFactory(),
+      timers: immediateTimers,
+    });
+    await client.port(AppPort).health({});
+    expect(client.harnesses).toEqual([]);
+    client.dispose();
+  });
+
   test("a panel's key goes in the socket's protocols, at every connection, never in the address", async () => {
     const server = new FakeServer();
     const key = "aB3_-".repeat(8).concat("xyz");
