@@ -7,7 +7,7 @@
  * relay's socket addresses name the proxy; a socket gets a channel of its own (`/browser-relay?channel=<id>`) joined to
  * a socket on the relay. No `Origin` goes to the relay: omp's relay takes its CDP clients only without one.
  */
-import { discoverRelayEndpoints } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/discovery";
+import { discoverRelayEndpoints } from "../omp-host/relay-discovery";
 
 /** How often the published relays are read; a browser that starts is linked within this time. */
 const LOOK_MS = 2_000;

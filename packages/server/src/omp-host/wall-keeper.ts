@@ -20,12 +20,11 @@ import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { discoverAuthStorage } from "@oh-my-pi/pi-coding-agent/sdk";
 import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
-import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
-import { beginStay } from "../stays";
-import { dollarsAllowed } from "../store";
-import { modelsBehindWall, wallArguments } from "./bwrap";
-import { Purse } from "./purse";
-import { lead } from "./relay";
+import { beginStay } from "../agents/stays";
+import { dollarsAllowed } from "../agents/store";
+import { modelsBehindWall, wallArguments } from "../agents/wall/bwrap";
+import { Purse } from "../agents/wall/purse";
+import { lead } from "../agents/wall/relay";
 import {
   LOGIN_SOCKET,
   MEANT_FILE,
@@ -35,8 +34,9 @@ import {
   SEARCH_ENGINES,
   socketOfPort,
   WallFile,
-} from "./spec";
-import { openWayOut } from "./way-out";
+} from "../agents/wall/spec";
+import { openWayOut } from "../agents/wall/way-out";
+import { writeFileAtomic } from "../modules/A1/fs/atomic-file";
 
 /** What the omp behind the wall asks its model's way out for; the gateway's other pages tell of the accounts. */
 const GATEWAY_PATHS: readonly string[] = ["/v1/pi/stream", "/v1/pi/models"];

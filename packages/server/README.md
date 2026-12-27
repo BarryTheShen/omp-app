@@ -17,6 +17,7 @@ The package is private and has no build step: scripts and sources run on Bun. Ho
 | `src/registry/ports.ts` | The port registry |
 | `src/chat-host/` | The chat host program on omp's SDK (`main.ts` is its entry; `loop.ts` answers the server's requests) |
 | `src/chat-program/` | What a chat's program is built on, without omp: the frame that answers the server (`frame.ts`), the chat's events (`events.ts`), its link to the server (`socket.ts`, `input.ts`, `output.ts`), what it asks the server (`requests.ts`), handing the chat back, and the server's end of the link (`client.ts`) |
+| `src/omp-host/` | What else of the server is omp's: its commands (`chat-command.ts`), the wall around an agent's chat (`wall-keeper.ts`), and every other line that takes something from omp's packages. Outside this folder and `src/chat-host/` nothing of the server names them |
 | `src/process/` | Starting chat hosts, one per chat (`registry.ts`), and hosts that outlive the server (`detached-process.ts`) |
 | `src/ports/A0/` | The handlers of the server's live ports: chats, running chats, devices, shares, the app's browser, app info |
 | `src/modules/A1/` | The stores and gateways behind the `A1` ports: session files, config, drafts, checkpoints, rules, and more |
