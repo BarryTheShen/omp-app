@@ -317,21 +317,35 @@ interface LengthInternals {
   _getLayoutTotalSize?: () => number;
 }
 
+/** How far under its place the beacon stands: deeper in the page than any part of a row. */
+const BEACON_DEPTH = 64;
+
 /**
  * Runs `look` in each frame that shows the list drawn anew, once it is laid out, and never for a drawing that gave way to
- * another before the page showed it. The page tells it by `beacon`, an empty element that takes another width with every
- * drawing: a note taken a frame later missed the row that omp's next step took away within milliseconds.
+ * another before the page showed it. The page tells it by the size of an empty element in `place` that takes another
+ * width with every drawing: a note taken a frame later missed the row that omp's next step took away within
+ * milliseconds. The element stands deep, as a page tells of sizes changed while it tells of others only when they are
+ * deeper than those, and else says that its round never ended.
  */
-function useOnScreen(beacon: RefObject<HTMLElement | null>, look: () => void): void {
+function useOnScreen(place: RefObject<HTMLElement | null>, look: () => void): void {
   const latest = useRef(look);
   latest.current = look;
+  const beacon = useRef<HTMLElement | null>(null);
   const drawings = useRef(0);
   useLayoutEffect(() => {
-    if (beacon.current === null) return;
+    if (place.current === null) return;
+    let deep = place.current;
+    for (let depth = 0; depth < BEACON_DEPTH; depth += 1)
+      deep = deep.appendChild(document.createElement("div"));
+    beacon.current = deep;
     const shown = new ResizeObserver(() => latest.current());
-    shown.observe(beacon.current);
-    return () => shown.disconnect();
-  }, [beacon]);
+    shown.observe(deep);
+    return () => {
+      shown.disconnect();
+      place.current?.replaceChildren();
+      beacon.current = null;
+    };
+  }, [place]);
   useLayoutEffect(() => {
     drawings.current = (drawings.current + 1) % 1_024;
     // (A page lays out in 64ths of a pixel.)
@@ -1001,8 +1015,8 @@ export function TranscriptList({
   useEffect(() => onFollows?.(follows), [onFollows, follows]);
   const noteEnd = useEndRoom(virtualizer, following, reader);
   const watchText = useStillness(scrollRef, virtualizer.elementsCache, following, reader, client);
-  const beacon = useRef<HTMLDivElement>(null);
-  useOnScreen(beacon, () => {
+  const beaconPlace = useRef<HTMLDivElement>(null);
+  useOnScreen(beaconPlace, () => {
     noteEnd();
     watchText();
   });
@@ -1306,7 +1320,7 @@ export function TranscriptList({
               </div>
             );
           })}
-          <div ref={beacon} aria-hidden className="invisible absolute top-0 left-0" />
+          <div ref={beaconPlace} aria-hidden className="invisible absolute top-0 left-0" />
         </div>
       </section>
       {outran && (
