@@ -80,9 +80,6 @@ realTest(
           path: `../../.data/screenshots/worst-${width}-${where.replace(/\W+/g, "-")}.png`,
         });
       };
-      const chats = page.getByRole("button", { name: "Chats", exact: true });
-      if (phone) await chats.click();
-      await page.screenshot({ path: `../../.data/screenshots/worst-${width}-at-first.png` });
       await expect(chatRow(page, LONG)).toBeVisible({ timeout: 30_000 });
       await look("the chat list");
       await chatRow(page, LONG).click();
@@ -109,7 +106,6 @@ realTest(
       });
       await look("a thread");
       await page.goto(page.url().replace(/[#?].*$/, ""));
-      if (phone) await chats.click();
       await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
       const dashboard = page.locator('[data-tour="dashboard"]');
       await expect(dashboard).toBeVisible();
