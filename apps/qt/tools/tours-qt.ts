@@ -19,7 +19,7 @@ const TOUR_NAMES: Record<string, true> = {
   "settings-tab-providers": true, "setting-rows": true, "side-panel": true,
   "side-panel-rail": true, "style": true, "terminal-fold": true, "theme": true, "theme-gallery": true, "thinking": true,
   "todos": true, "transcript": true, "usage-budget": true, "usage-pause": true, "voice-input": true, "watches": true,
-  "whats-new-button": true, "whats-new-list": true, "workbench-panel": true,
+  "whats-new-button": true, "whats-new-list": true, "workbench-panel": true, "your-yes": true,
 };
 
 // These are the objectNames actually installed in Qt QML. Names not present here remain visible in the generated source

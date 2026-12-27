@@ -12,6 +12,11 @@ var APP_SECTIONS = [
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
   { id: "agents", title: "Agents", words: "jobs at work at once at the same time limit" },
   {
+    id: "your-yes",
+    title: "What needs your yes",
+    words: "permission approve allow ask first authority money delete list chats agents"
+  },
+  {
     id: "watches",
     title: "Watches",
     words: "watch programs that go on keep running background stop looks after"

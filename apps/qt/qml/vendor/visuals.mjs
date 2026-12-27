@@ -69,6 +69,21 @@ function uiComponentsNamed(source) {
 function isUiHandle(value) {
   return typeof value === "object" && value !== null && typeof value.$handle === "number";
 }
+var TREE_ELEMENTS_MAX = 5000;
+var TREE_LEVELS_MAX = 64;
+function isUiTree(value) {
+  let left = TREE_ELEMENTS_MAX;
+  const isTree = (part, level) => {
+    if (typeof part === "string")
+      return true;
+    if (typeof part !== "object" || part === null || level > TREE_LEVELS_MAX)
+      return false;
+    left -= 1;
+    const { type, props, children } = part;
+    return left >= 0 && typeof type === "string" && typeof props === "object" && props !== null && Array.isArray(children) && children.every((child) => isTree(child, level + 1));
+  };
+  return isTree(value, 1);
+}
 function uiTreeSize(tree) {
   if (typeof tree === "string")
     return 0;
@@ -699,6 +714,17 @@ function mermaidConfig(theme) {
   return {
     startOnLoad: false,
     securityLevel: "strict",
+    secure: [
+      "secure",
+      "securityLevel",
+      "startOnLoad",
+      "maxTextSize",
+      "suppressErrorRendering",
+      "maxEdges",
+      "themeCSS",
+      "fontFamily",
+      "altFontFamily"
+    ],
     suppressErrorRendering: true,
     maxTextSize: 1e5,
     htmlLabels: false,
@@ -1474,6 +1500,7 @@ export {
   plainMath,
   mermaidHasType,
   mermaidConfig,
+  isUiTree,
   isUiHandle,
   isUiComponent,
   fixMermaidRoot,

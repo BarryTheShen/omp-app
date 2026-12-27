@@ -12,10 +12,11 @@ const utils = dirname(require.resolve("@oh-my-pi/pi-utils/package.json", { paths
 const work = mkdtempSync(join(tmpdir(), "marked-qt-"));
 try {
 	cpSync(join(utils, "src/marked"), join(work, "marked"), { recursive: true });
-	cpSync(join(utils, "src/math-delimiters.ts"), join(work, "math-delimiters.ts"));
+	for (const beside of ["math-delimiters.ts", "ansi-escape.ts"]) cpSync(join(utils, "src", beside), join(work, beside));
 	const sources = [
 		...readdirSync(join(work, "marked")).map((name) => join(work, "marked", name)),
 		join(work, "math-delimiters.ts"),
+		join(work, "ansi-escape.ts"),
 	];
 	// Private fields and methods (`#name`) become plain ones (`__p_name`): lowered for ES2017 they are WeakMaps and
 	// WeakSets, and Qt's compiled JavaScript crashed in them (QV4::Value::sameValueZero, in the inline closers' WeakSet,
@@ -60,26 +61,32 @@ class KeyedCache {
 }
 `;
 	// Qt's regular expressions read no Unicode property escapes (`/[\p{L}\p{N}]/u` matched nothing there, so `snake_case`
-	// came out as emphasis): the sources' letter-or-digit test becomes the same set spelled as ranges of the Basic
-	// Multilingual Plane, which is all it ever tests (one UTF-16 unit before or after a delimiter).
-	const alnum = /[\p{L}\p{N}]/u;
-	let ranges = "";
-	for (let at = 0; at <= 0xffff; at++) {
-		if (!alnum.test(String.fromCharCode(at))) continue;
-		let end = at;
-		while (end < 0xffff && alnum.test(String.fromCharCode(end + 1))) end++;
-		const hex = (n: number) => `\\u${n.toString(16).padStart(4, "0")}`;
-		ranges += end === at ? hex(at) : `${hex(at)}-${hex(end)}`;
-		at = end;
-	}
+	// came out as emphasis): each set of them becomes the same spelled as ranges of the Basic Multilingual Plane, which is
+	// all the emphasis test ever sees (one UTF-16 unit before or after a delimiter), and all but a few old scripts' words.
+	const rangesOf = (set: RegExp): string => {
+		let ranges = "";
+		for (let at = 0; at <= 0xffff; at++) {
+			if (!set.test(String.fromCharCode(at))) continue;
+			let end = at;
+			while (end < 0xffff && set.test(String.fromCharCode(end + 1))) end++;
+			const hex = (n: number) => `\\u${n.toString(16).padStart(4, "0")}`;
+			ranges += end === at ? hex(at) : `${hex(at)}-${hex(end)}`;
+			at = end;
+		}
+		return ranges;
+	};
 	// The caches keyed by a parse's context (`new WeakMap`) keep their value on the key itself instead: Qt's WeakMap is
 	// where its compiled JavaScript crashed. A key is a parse's own object, gone with the parse.
 	code = code.replace(/new WeakMap\b/g, "new KeyedCache");
 	if (/\bWeak(Map|Set)\b/.test(code)) throw new Error("WeakMap/WeakSet still in the build (private fields?): update marked-qt.ts");
-	const escapes = code.split("/[\\p{L}\\p{N}]/u").length - 1;
-	if (escapes === 0 || /\\p\{/.test(code.split("/[\\p{L}\\p{N}]/u").join(""))) throw new Error("the sources' Unicode escapes changed: update marked-qt.ts");
-	code = code.split("/[\\p{L}\\p{N}]/u").join("LETTER_OR_DIGIT");
-	const letters = `const LETTER_OR_DIGIT = /[${ranges}]/;\n`;
+	const replaced = (from: string, to: string): void => {
+		if (!code.includes(from)) throw new Error(`the sources' ${from} is gone: update marked-qt.ts`);
+		code = code.split(from).join(to);
+	};
+	replaced("/[\\p{L}\\p{N}]/u", "LETTER_OR_DIGIT");
+	replaced("\\p{Alphabetic}", `[${rangesOf(/\p{Alphabetic}/u)}]`);
+	if (/\\p\{/.test(code)) throw new Error("another Unicode property escape is in the build: update marked-qt.ts");
+	const letters = `const LETTER_OR_DIGIT = /[${rangesOf(/[\p{L}\p{N}]/u)}]/;\n`;
 	const out = join(import.meta.dir, "../qml/vendor/marked.mjs");
 	mkdirSync(dirname(out), { recursive: true });
 	writeFileSync(out, polyfills + letters + code);

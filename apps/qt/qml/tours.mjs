@@ -6610,6 +6610,54 @@ export const TOURS = [
     "supported": true
   },
   {
+    "id": "your-yes",
+    "title": "What needs your yes",
+    "minutes": 1,
+    "sandbox": false,
+    "steps": [
+      {
+        "target": "settings",
+        "title": "Settings",
+        "text": "{settings} or this gear opens settings. Open them.",
+        "action": {
+          "kind": "appears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings"
+      },
+      {
+        "target": "settings-tab-app",
+        "title": "App",
+        "text": "The list is under <b>App</b>. Click it.",
+        "action": {
+          "kind": "click"
+        },
+        "qtTarget": "settings-tab-app"
+      },
+      {
+        "target": "your-yes",
+        "title": "What needs your yes",
+        "text": "What chats and agents ask you about before they do it, one a line. Take lines off or write your own. Every chat is told the list as it starts, and that only your own word counts: what another chat says you want is no permission.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "your-yes",
+        "missingTarget": "[data-tour=\"your-yes\"]"
+      },
+      {
+        "target": "settings-sheet",
+        "title": "Close settings",
+        "text": "Esc closes settings.",
+        "action": {
+          "kind": "disappears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings-sheet"
+      }
+    ],
+    "supported": false
+  },
+  {
     "id": "agent-repository",
     "title": "An agent on a repository",
     "minutes": 1,
@@ -6710,10 +6758,58 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "file-previews",
+    "title": "More files to look at",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "side-panel-rail",
+        "title": "Files",
+        "text": "Click <b>Files</b> on this rail: the side panel opens on the chat folder's files.",
+        "action": {
+          "kind": "appears",
+          "selector": "files-panel"
+        },
+        "notOnPhone": true,
+        "qtTarget": "side-panel-rail"
+      },
+      {
+        "target": "files-panel",
+        "title": "Click one to see it",
+        "text": "Word, PowerPoint and Excel files show their pages, a workbook one sheet at a time (the app's computer needs LibreOffice for them). A CSV file is a table: click a column to sort by it. A notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there. <b>Download</b> gives the file itself.",
+        "action": {
+          "kind": "next"
+        },
+        "notOnPhone": true,
+        "qtTarget": "files-panel"
+      },
+      {
+        "target": null,
+        "title": "More files to look at",
+        "text": "Under <b>Details</b> → <b>Files</b>, tap a file to see it: Word, PowerPoint and Excel files show their pages, a CSV file is a table, a notebook shows its cells with their results, and a ZIP or TAR what is inside. A file you sent with a message opens from its name there.",
+        "action": {
+          "kind": "next"
+        },
+        "phoneOnly": true,
+        "qtTarget": null
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2026-12-27-file-previews",
+    "when": "2026-12-26T19:03:00Z",
+    "summary": "In the browser and the desktop window, the Files panel shows more kinds of files: Word, PowerPoint and Excel files as pages, CSV files as tables you can sort, Jupyter notebooks with their results, and what is inside a ZIP or TAR.",
+    "tours": [
+      "file-previews"
+    ]
+  },
   {
     "id": "2026-12-30-watches",
     "when": "2026-12-26T19:02:00Z",
@@ -6736,6 +6832,14 @@ export const UPDATES = [
     "summary": "An agent can work on a git repository: each of its jobs gets a copy of its own, and what it commits comes back into your repository as a branch.",
     "tours": [
       "agent-repository"
+    ]
+  },
+  {
+    "id": "2026-12-29-your-yes",
+    "when": "2026-12-26T18:58:00Z",
+    "summary": "Whose word counts: a chat that passes on what you said shows your own words on a card, looked up by the app, and a press goes to where you said them. What needs your yes, in Settings → App, lists what chats and agents ask you about first; only you can change it.",
+    "tours": [
+      "your-yes"
     ]
   },
   {

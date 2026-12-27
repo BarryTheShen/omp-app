@@ -17,7 +17,72 @@ class KeyedCache {
 	delete(owner) { return delete owner[this.key]; }
 }
 const LETTER_OR_DIGIT = /[\u0030-\u0039\u0041-\u005a\u0061-\u007a\u00aa\u00b2-\u00b3\u00b5\u00b9-\u00ba\u00bc-\u00be\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02c1\u02c6-\u02d1\u02e0-\u02e4\u02ec\u02ee\u0370-\u0374\u0376-\u0377\u037a-\u037d\u037f\u0386\u0388-\u038a\u038c\u038e-\u03a1\u03a3-\u03f5\u03f7-\u0481\u048a-\u052f\u0531-\u0556\u0559\u0560-\u0588\u05d0-\u05ea\u05ef-\u05f2\u0620-\u064a\u0660-\u0669\u066e-\u066f\u0671-\u06d3\u06d5\u06e5-\u06e6\u06ee-\u06fc\u06ff\u0710\u0712-\u072f\u074d-\u07a5\u07b1\u07c0-\u07ea\u07f4-\u07f5\u07fa\u0800-\u0815\u081a\u0824\u0828\u0840-\u0858\u0860-\u086a\u0870-\u0887\u0889-\u088f\u08a0-\u08c9\u0904-\u0939\u093d\u0950\u0958-\u0961\u0966-\u096f\u0971-\u0980\u0985-\u098c\u098f-\u0990\u0993-\u09a8\u09aa-\u09b0\u09b2\u09b6-\u09b9\u09bd\u09ce\u09dc-\u09dd\u09df-\u09e1\u09e6-\u09f1\u09f4-\u09f9\u09fc\u0a05-\u0a0a\u0a0f-\u0a10\u0a13-\u0a28\u0a2a-\u0a30\u0a32-\u0a33\u0a35-\u0a36\u0a38-\u0a39\u0a59-\u0a5c\u0a5e\u0a66-\u0a6f\u0a72-\u0a74\u0a85-\u0a8d\u0a8f-\u0a91\u0a93-\u0aa8\u0aaa-\u0ab0\u0ab2-\u0ab3\u0ab5-\u0ab9\u0abd\u0ad0\u0ae0-\u0ae1\u0ae6-\u0aef\u0af9\u0b05-\u0b0c\u0b0f-\u0b10\u0b13-\u0b28\u0b2a-\u0b30\u0b32-\u0b33\u0b35-\u0b39\u0b3d\u0b5c-\u0b5d\u0b5f-\u0b61\u0b66-\u0b6f\u0b71-\u0b77\u0b83\u0b85-\u0b8a\u0b8e-\u0b90\u0b92-\u0b95\u0b99-\u0b9a\u0b9c\u0b9e-\u0b9f\u0ba3-\u0ba4\u0ba8-\u0baa\u0bae-\u0bb9\u0bd0\u0be6-\u0bf2\u0c05-\u0c0c\u0c0e-\u0c10\u0c12-\u0c28\u0c2a-\u0c39\u0c3d\u0c58-\u0c5a\u0c5c-\u0c5d\u0c60-\u0c61\u0c66-\u0c6f\u0c78-\u0c7e\u0c80\u0c85-\u0c8c\u0c8e-\u0c90\u0c92-\u0ca8\u0caa-\u0cb3\u0cb5-\u0cb9\u0cbd\u0cdc-\u0cde\u0ce0-\u0ce1\u0ce6-\u0cef\u0cf1-\u0cf2\u0d04-\u0d0c\u0d0e-\u0d10\u0d12-\u0d3a\u0d3d\u0d4e\u0d54-\u0d56\u0d58-\u0d61\u0d66-\u0d78\u0d7a-\u0d7f\u0d85-\u0d96\u0d9a-\u0db1\u0db3-\u0dbb\u0dbd\u0dc0-\u0dc6\u0de6-\u0def\u0e01-\u0e30\u0e32-\u0e33\u0e40-\u0e46\u0e50-\u0e59\u0e81-\u0e82\u0e84\u0e86-\u0e8a\u0e8c-\u0ea3\u0ea5\u0ea7-\u0eb0\u0eb2-\u0eb3\u0ebd\u0ec0-\u0ec4\u0ec6\u0ed0-\u0ed9\u0edc-\u0edf\u0f00\u0f20-\u0f33\u0f40-\u0f47\u0f49-\u0f6c\u0f88-\u0f8c\u1000-\u102a\u103f-\u1049\u1050-\u1055\u105a-\u105d\u1061\u1065-\u1066\u106e-\u1070\u1075-\u1081\u108e\u1090-\u1099\u10a0-\u10c5\u10c7\u10cd\u10d0-\u10fa\u10fc-\u1248\u124a-\u124d\u1250-\u1256\u1258\u125a-\u125d\u1260-\u1288\u128a-\u128d\u1290-\u12b0\u12b2-\u12b5\u12b8-\u12be\u12c0\u12c2-\u12c5\u12c8-\u12d6\u12d8-\u1310\u1312-\u1315\u1318-\u135a\u1369-\u137c\u1380-\u138f\u13a0-\u13f5\u13f8-\u13fd\u1401-\u166c\u166f-\u167f\u1681-\u169a\u16a0-\u16ea\u16ee-\u16f8\u1700-\u1711\u171f-\u1731\u1740-\u1751\u1760-\u176c\u176e-\u1770\u1780-\u17b3\u17d7\u17dc\u17e0-\u17e9\u17f0-\u17f9\u1810-\u1819\u1820-\u1878\u1880-\u1884\u1887-\u18a8\u18aa\u18b0-\u18f5\u1900-\u191e\u1946-\u196d\u1970-\u1974\u1980-\u19ab\u19b0-\u19c9\u19d0-\u19da\u1a00-\u1a16\u1a20-\u1a54\u1a80-\u1a89\u1a90-\u1a99\u1aa7\u1b05-\u1b33\u1b45-\u1b4c\u1b50-\u1b59\u1b83-\u1ba0\u1bae-\u1be5\u1c00-\u1c23\u1c40-\u1c49\u1c4d-\u1c7d\u1c80-\u1c8a\u1c90-\u1cba\u1cbd-\u1cbf\u1ce9-\u1cec\u1cee-\u1cf3\u1cf5-\u1cf6\u1cfa\u1d00-\u1dbf\u1e00-\u1f15\u1f18-\u1f1d\u1f20-\u1f45\u1f48-\u1f4d\u1f50-\u1f57\u1f59\u1f5b\u1f5d\u1f5f-\u1f7d\u1f80-\u1fb4\u1fb6-\u1fbc\u1fbe\u1fc2-\u1fc4\u1fc6-\u1fcc\u1fd0-\u1fd3\u1fd6-\u1fdb\u1fe0-\u1fec\u1ff2-\u1ff4\u1ff6-\u1ffc\u2070-\u2071\u2074-\u2079\u207f-\u2089\u2090-\u209c\u2102\u2107\u210a-\u2113\u2115\u2119-\u211d\u2124\u2126\u2128\u212a-\u212d\u212f-\u2139\u213c-\u213f\u2145-\u2149\u214e\u2150-\u2189\u2460-\u249b\u24ea-\u24ff\u2776-\u2793\u2c00-\u2ce4\u2ceb-\u2cee\u2cf2-\u2cf3\u2cfd\u2d00-\u2d25\u2d27\u2d2d\u2d30-\u2d67\u2d6f\u2d80-\u2d96\u2da0-\u2da6\u2da8-\u2dae\u2db0-\u2db6\u2db8-\u2dbe\u2dc0-\u2dc6\u2dc8-\u2dce\u2dd0-\u2dd6\u2dd8-\u2dde\u2e2f\u3005-\u3007\u3021-\u3029\u3031-\u3035\u3038-\u303c\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3105-\u312f\u3131-\u318e\u3192-\u3195\u31a0-\u31bf\u31f0-\u31ff\u3220-\u3229\u3248-\u324f\u3251-\u325f\u3280-\u3289\u32b1-\u32bf\u3400-\u4dbf\u4e00-\ua48c\ua4d0-\ua4fd\ua500-\ua60c\ua610-\ua62b\ua640-\ua66e\ua67f-\ua69d\ua6a0-\ua6ef\ua717-\ua71f\ua722-\ua788\ua78b-\ua7dc\ua7f1-\ua801\ua803-\ua805\ua807-\ua80a\ua80c-\ua822\ua830-\ua835\ua840-\ua873\ua882-\ua8b3\ua8d0-\ua8d9\ua8f2-\ua8f7\ua8fb\ua8fd-\ua8fe\ua900-\ua925\ua930-\ua946\ua960-\ua97c\ua984-\ua9b2\ua9cf-\ua9d9\ua9e0-\ua9e4\ua9e6-\ua9fe\uaa00-\uaa28\uaa40-\uaa42\uaa44-\uaa4b\uaa50-\uaa59\uaa60-\uaa76\uaa7a\uaa7e-\uaaaf\uaab1\uaab5-\uaab6\uaab9-\uaabd\uaac0\uaac2\uaadb-\uaadd\uaae0-\uaaea\uaaf2-\uaaf4\uab01-\uab06\uab09-\uab0e\uab11-\uab16\uab20-\uab26\uab28-\uab2e\uab30-\uab5a\uab5c-\uab69\uab70-\uabe2\uabf0-\uabf9\uac00-\ud7a3\ud7b0-\ud7c6\ud7cb-\ud7fb\uf900-\ufa6d\ufa70-\ufad9\ufb00-\ufb06\ufb13-\ufb17\ufb1d\ufb1f-\ufb28\ufb2a-\ufb36\ufb38-\ufb3c\ufb3e\ufb40-\ufb41\ufb43-\ufb44\ufb46-\ufbb1\ufbd3-\ufd3d\ufd50-\ufd8f\ufd92-\ufdc7\ufdf0-\ufdfb\ufe70-\ufe74\ufe76-\ufefc\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\uff66-\uffbe\uffc2-\uffc7\uffca-\uffcf\uffd2-\uffd7\uffda-\uffdc]/;
-// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/marked/inline-closers.js
+// ../../../../../../../../../tmp/marked-qt-6Vmiqy/out/ansi-escape.js
+var ESC = 27;
+var BEL = 7;
+var BACKSLASH = 92;
+function escapeLength(text, at) {
+  if (text.charCodeAt(at) !== ESC)
+    return 0;
+  const kind = text.charCodeAt(at + 1);
+  switch (kind) {
+    case 91:
+      return csiLength(text, at);
+    case 93:
+    case 95:
+    case 88:
+    case 94:
+      return stringLength(text, at, true);
+    case 80:
+      return stringLength(text, at, false);
+    default: {
+      if (Number.isNaN(kind))
+        return 0;
+      let i = at + 1;
+      while (i < text.length && isIntermediate(text.charCodeAt(i)))
+        i++;
+      const final = text.charCodeAt(i);
+      return final >= 48 && final <= 126 ? i + 1 - at : 0;
+    }
+  }
+}
+function isIntermediate(code) {
+  return code >= 32 && code <= 47;
+}
+function csiLength(text, at) {
+  let i = at + 2;
+  while (i < text.length) {
+    const code = text.charCodeAt(i);
+    if (code >= 48 && code <= 63)
+      i++;
+    else
+      break;
+  }
+  while (i < text.length && isIntermediate(text.charCodeAt(i)))
+    i++;
+  const final = text.charCodeAt(i);
+  return final >= 64 && final <= 126 ? i + 1 - at : 0;
+}
+function stringLength(text, at, bel) {
+  for (let i = at + 2;i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (bel && code === BEL)
+      return i + 1 - at;
+    if (code !== ESC)
+      continue;
+    const next = text.charCodeAt(i + 1);
+    if (next === BACKSLASH)
+      return i + 2 - at;
+    if (next === ESC && !bel) {
+      i++;
+      continue;
+    }
+    return 0;
+  }
+  return 0;
+}
+
+// ../../../../../../../../../tmp/marked-qt-6Vmiqy/out/marked/inline-closers.js
 var PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
 function escapedAt(src, index) {
   let at = index - 1;
@@ -128,7 +193,7 @@ class SpaceOrAngle {
 
 class BracketDepths {
   constructor(src, open, close, skipped) {
-    var _a, _b;
+    var _a, _b, _c;
     this.__p_closers = new ClosersByDepth;
     this.__p_all = [];
     const depth = new Int32Array(src.length + 1);
@@ -145,7 +210,7 @@ class BracketDepths {
       }
       depth[i] = level;
       const code = src.charCodeAt(i);
-      if (code === 92) {
+      if (code === 92 && PUNCTUATION.test((_c = src[i + 1]) !== null && _c !== undefined ? _c : "")) {
         depth[++i] = level;
       } else if (code === open) {
         level++;
@@ -280,12 +345,20 @@ class CloserIndexes {
     const spans = new Spans;
     const runs = this.codeRuns;
     const spaceOrAngle = new SpaceOrAngle(src);
-    const special = /[\\`<[\]]/g;
+    const special = /[\x1b\\`<[\]]/g;
     let openBrackets = 0;
     for (let match = special.exec(src);match; match = special.exec(src)) {
       const at = match.index;
       let end = at + 1;
       switch (src.charCodeAt(at)) {
+        case 27: {
+          const len = escapeLength(src, at);
+          if (len > 0) {
+            end = at + len;
+            spans.add(at, end);
+          }
+          break;
+        }
         case 92:
           if (PUNCTUATION.test((_a = src[at + 1]) !== null && _a !== undefined ? _a : ""))
             end = at + 2;
@@ -477,7 +550,7 @@ class InlineClosers {
   }
 }
 
-// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/marked/inline-text.js
+// ../../../../../../../../../tmp/marked-qt-6Vmiqy/out/marked/inline-text.js
 var TOKEN_START_CHAR = /[\\`<[!*_~\n]/g;
 var BARE_URL_SCHEME = /https?:\/\/|ftp:\/\/|www\./gi;
 var DOTTED_DOMAIN = /[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/iy;
@@ -674,7 +747,7 @@ class TextRun {
   }
 }
 
-// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/marked/core.js
+// ../../../../../../../../../tmp/marked-qt-6Vmiqy/out/marked/core.js
 function isKnownToken(token) {
   switch (token.type) {
     case "blockquote":
@@ -1105,7 +1178,15 @@ function isSetextUnderline(line) {
   const ch = line.charCodeAt(indent);
   return (ch === 61 || ch === 45) && /^ {0,3}(?:=+|-+)[ \t]*(?:\n|$)$/.test(line);
 }
-function isBlockStart(lines, index) {
+function extensionStartsAt(lexer, line) {
+  var _a;
+  for (const extension of lexer.extensions.block) {
+    if (((_a = extension.start) === null || _a === undefined ? undefined : _a.call({ lexer }, line)) === 0)
+      return true;
+  }
+  return false;
+}
+function isBlockStart(lines, index, lexer) {
   var _a;
   const line = (_a = lines[index]) !== null && _a !== undefined ? _a : "";
   if (line === `
@@ -1150,7 +1231,29 @@ function isBlockStart(lines, index) {
     if (line.includes("|") && next.includes("-") && splitTableRow(next).every((c) => /^:?-{1,}:?$/.test(c)))
       return true;
   }
-  return false;
+  return lexer.extensions.block.length > 0 && extensionStartsAt(lexer, line);
+}
+function scanBlockquote(lines, index, lexer) {
+  let raw = "";
+  let text = "";
+  let i = index;
+  while (i < lines.length) {
+    const next = lines[i];
+    if (isBlockquote(next)) {
+      raw += next;
+      text += next.replace(/^ {0,3}>[ \t]?/, "");
+      i++;
+      continue;
+    }
+    if (!isBlankNewline(next) && !isBlockStart(lines, i, lexer)) {
+      raw += next;
+      text += next;
+      i++;
+      continue;
+    }
+    break;
+  }
+  return { raw, text: stripFinalNewline(text), end: i };
 }
 function lineArray(src) {
   const len = src.length;
@@ -1238,7 +1341,7 @@ function parseList(lines, index, lexer) {
     while (cursor < lines.length) {
       const next = lines[cursor];
       const indent = /^ */.exec(next)[0].length;
-      if (!/^\s*\n?$/.test(next) && indent <= first[1].length && isBlockStart(lines, cursor))
+      if (!/^\s*\n?$/.test(next) && indent <= first[1].length && isBlockStart(lines, cursor, lexer))
         break;
       if (!/^\s/.test(next) && !/^\n$/.test(next))
         break;
@@ -1418,26 +1521,14 @@ ${raw2}`;
         continue;
       }
     } else if (ch === 62) {
-      let raw2 = "";
-      let text2 = "";
-      while (i < lines.length) {
-        const next = lines[i];
-        if (isBlockquote(next)) {
-          raw2 += next;
-          text2 += next.replace(/^ {0,3}>[ \t]?/, "");
-          i++;
-          continue;
-        }
-        if (!isBlankNewline(next) && !isBlockStart(lines, i)) {
-          raw2 += next;
-          text2 += next;
-          i++;
-          continue;
-        }
-        break;
-      }
-      text2 = stripFinalNewline(text2);
-      output.push({ type: "blockquote", raw: raw2, tokens: lexer.blockTokens(text2, []), text: text2 });
+      const quote = scanBlockquote(lines, i, lexer);
+      i = quote.end;
+      output.push({
+        type: "blockquote",
+        raw: quote.raw,
+        tokens: lexer.blockTokens(quote.text, []),
+        text: quote.text
+      });
       continue;
     } else if (ch === 60) {
       if (isHtmlStart(line)) {
@@ -1523,7 +1614,7 @@ ${raw2}`;
       const next = lines[i];
       const blank = isBlankLine(next);
       const indented = !blank && leadingSpacesUpTo4(next) === 4;
-      if (indented ? prevBlankish : isBlockStart(lines, i))
+      if (indented ? prevBlankish : isBlockStart(lines, i, lexer))
         break;
       prevBlankish = blank;
       raw += next;
@@ -1896,12 +1987,12 @@ function mergeExtensions(current, additions) {
   return registry;
 }
 function walkTokenTree(tokens, callback, registry) {
-  var _a;
   const values = [];
   for (const token of tokens) {
     values.push(callback(token));
     const children = [];
-    if ("tokens" in token && token.tokens)
+    const childKeys = registry.childTokens[token.type];
+    if (!childKeys && "tokens" in token && token.tokens)
       children.push(token.tokens);
     if (isKnownToken(token)) {
       if (token.type === "list")
@@ -1915,7 +2006,7 @@ function walkTokenTree(tokens, callback, registry) {
             children.push(cell.tokens);
       }
     }
-    for (const key of (_a = registry.childTokens[token.type]) !== null && _a !== undefined ? _a : []) {
+    for (const key of childKeys !== null && childKeys !== undefined ? childKeys : []) {
       const value = Reflect.get(token, key);
       if (Array.isArray(value))
         children.push(value);
@@ -1996,7 +2087,7 @@ class Marked {
 var shared = new Marked;
 var lexer = Lexer.lex;
 var parser = Parser.parse;
-// ../../../../../../../../../tmp/marked-qt-j1UjXr/out/math-delimiters.js
+// ../../../../../../../../../tmp/marked-qt-6Vmiqy/out/math-delimiters.js
 var MATH_BLOCK_DOLLAR = / {0,3}\$\$[ \t]*\r?\n([\s\S]+?)\r?\n {0,3}\$\$[ \t]*(?:\r?\n|$)/y;
 var MATH_BLOCK_BRACKET = / {0,3}\\\[[ \t]*\r?\n([\s\S]+?)\r?\n {0,3}\\\][ \t]*(?:\r?\n|$)/y;
 function mathStartIndex(source, from = 0) {
@@ -2091,7 +2182,22 @@ function spanOf(source, opener, bodyStart, closeAt) {
   const body = source.slice(bodyStart, closeAt);
   if (opener === "$$" && body.trim() === "")
     return;
+  if ((opener === "$" || opener === "$$") && isWords(body))
+    return;
   return { opener, display: opener === "$$" || opener === "\\[", end: closeAt + opener.length, body };
+}
+var WORD = /^[!-/:-@[-`{-~]*[\u0041-\u005a\u0061-\u007a\u00aa\u00b5\u00ba\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02c1\u02c6-\u02d1\u02e0-\u02e4\u02ec\u02ee\u0345\u0363-\u0374\u0376-\u0377\u037a-\u037d\u037f\u0386\u0388-\u038a\u038c\u038e-\u03a1\u03a3-\u03f5\u03f7-\u0481\u048a-\u052f\u0531-\u0556\u0559\u0560-\u0588\u05b0-\u05bd\u05bf\u05c1-\u05c2\u05c4-\u05c5\u05c7\u05d0-\u05ea\u05ef-\u05f2\u0610-\u061a\u0620-\u0657\u0659-\u065f\u066e-\u06d3\u06d5-\u06dc\u06e1-\u06e8\u06ed-\u06ef\u06fa-\u06fc\u06ff\u0710-\u073f\u074d-\u07b1\u07ca-\u07ea\u07f4-\u07f5\u07fa\u0800-\u0817\u081a-\u082c\u0840-\u0858\u0860-\u086a\u0870-\u0887\u0889-\u088f\u0897\u08a0-\u08c9\u08d4-\u08df\u08e3-\u08e9\u08f0-\u093b\u093d-\u094c\u094e-\u0950\u0955-\u0963\u0971-\u0983\u0985-\u098c\u098f-\u0990\u0993-\u09a8\u09aa-\u09b0\u09b2\u09b6-\u09b9\u09bd-\u09c4\u09c7-\u09c8\u09cb-\u09cc\u09ce\u09d7\u09dc-\u09dd\u09df-\u09e3\u09f0-\u09f1\u09fc\u0a01-\u0a03\u0a05-\u0a0a\u0a0f-\u0a10\u0a13-\u0a28\u0a2a-\u0a30\u0a32-\u0a33\u0a35-\u0a36\u0a38-\u0a39\u0a3e-\u0a42\u0a47-\u0a48\u0a4b-\u0a4c\u0a51\u0a59-\u0a5c\u0a5e\u0a70-\u0a75\u0a81-\u0a83\u0a85-\u0a8d\u0a8f-\u0a91\u0a93-\u0aa8\u0aaa-\u0ab0\u0ab2-\u0ab3\u0ab5-\u0ab9\u0abd-\u0ac5\u0ac7-\u0ac9\u0acb-\u0acc\u0ad0\u0ae0-\u0ae3\u0af9-\u0afc\u0b01-\u0b03\u0b05-\u0b0c\u0b0f-\u0b10\u0b13-\u0b28\u0b2a-\u0b30\u0b32-\u0b33\u0b35-\u0b39\u0b3d-\u0b44\u0b47-\u0b48\u0b4b-\u0b4c\u0b56-\u0b57\u0b5c-\u0b5d\u0b5f-\u0b63\u0b71\u0b82-\u0b83\u0b85-\u0b8a\u0b8e-\u0b90\u0b92-\u0b95\u0b99-\u0b9a\u0b9c\u0b9e-\u0b9f\u0ba3-\u0ba4\u0ba8-\u0baa\u0bae-\u0bb9\u0bbe-\u0bc2\u0bc6-\u0bc8\u0bca-\u0bcc\u0bd0\u0bd7\u0c00-\u0c0c\u0c0e-\u0c10\u0c12-\u0c28\u0c2a-\u0c39\u0c3d-\u0c44\u0c46-\u0c48\u0c4a-\u0c4c\u0c55-\u0c56\u0c58-\u0c5a\u0c5c-\u0c5d\u0c60-\u0c63\u0c80-\u0c83\u0c85-\u0c8c\u0c8e-\u0c90\u0c92-\u0ca8\u0caa-\u0cb3\u0cb5-\u0cb9\u0cbd-\u0cc4\u0cc6-\u0cc8\u0cca-\u0ccc\u0cd5-\u0cd6\u0cdc-\u0cde\u0ce0-\u0ce3\u0cf1-\u0cf3\u0d00-\u0d0c\u0d0e-\u0d10\u0d12-\u0d3a\u0d3d-\u0d44\u0d46-\u0d48\u0d4a-\u0d4c\u0d4e\u0d54-\u0d57\u0d5f-\u0d63\u0d7a-\u0d7f\u0d81-\u0d83\u0d85-\u0d96\u0d9a-\u0db1\u0db3-\u0dbb\u0dbd\u0dc0-\u0dc6\u0dcf-\u0dd4\u0dd6\u0dd8-\u0ddf\u0df2-\u0df3\u0e01-\u0e3a\u0e40-\u0e46\u0e4d\u0e81-\u0e82\u0e84\u0e86-\u0e8a\u0e8c-\u0ea3\u0ea5\u0ea7-\u0eb9\u0ebb-\u0ebd\u0ec0-\u0ec4\u0ec6\u0ecd\u0edc-\u0edf\u0f00\u0f40-\u0f47\u0f49-\u0f6c\u0f71-\u0f83\u0f88-\u0f97\u0f99-\u0fbc\u1000-\u1036\u1038\u103b-\u103f\u1050-\u108f\u109a-\u109d\u10a0-\u10c5\u10c7\u10cd\u10d0-\u10fa\u10fc-\u1248\u124a-\u124d\u1250-\u1256\u1258\u125a-\u125d\u1260-\u1288\u128a-\u128d\u1290-\u12b0\u12b2-\u12b5\u12b8-\u12be\u12c0\u12c2-\u12c5\u12c8-\u12d6\u12d8-\u1310\u1312-\u1315\u1318-\u135a\u1380-\u138f\u13a0-\u13f5\u13f8-\u13fd\u1401-\u166c\u166f-\u167f\u1681-\u169a\u16a0-\u16ea\u16ee-\u16f8\u1700-\u1713\u171f-\u1733\u1740-\u1753\u1760-\u176c\u176e-\u1770\u1772-\u1773\u1780-\u17b3\u17b6-\u17c8\u17d7\u17dc\u1820-\u1878\u1880-\u18aa\u18b0-\u18f5\u1900-\u191e\u1920-\u192b\u1930-\u1938\u1950-\u196d\u1970-\u1974\u1980-\u19ab\u19b0-\u19c9\u1a00-\u1a1b\u1a20-\u1a5e\u1a61-\u1a74\u1aa7\u1abf-\u1ac0\u1acc-\u1ace\u1b00-\u1b33\u1b35-\u1b43\u1b45-\u1b4c\u1b80-\u1ba9\u1bac-\u1baf\u1bba-\u1be5\u1be7-\u1bf1\u1c00-\u1c36\u1c4d-\u1c4f\u1c5a-\u1c7d\u1c80-\u1c8a\u1c90-\u1cba\u1cbd-\u1cbf\u1ce9-\u1cec\u1cee-\u1cf3\u1cf5-\u1cf6\u1cfa\u1d00-\u1dbf\u1dd3-\u1df4\u1e00-\u1f15\u1f18-\u1f1d\u1f20-\u1f45\u1f48-\u1f4d\u1f50-\u1f57\u1f59\u1f5b\u1f5d\u1f5f-\u1f7d\u1f80-\u1fb4\u1fb6-\u1fbc\u1fbe\u1fc2-\u1fc4\u1fc6-\u1fcc\u1fd0-\u1fd3\u1fd6-\u1fdb\u1fe0-\u1fec\u1ff2-\u1ff4\u1ff6-\u1ffc\u2071\u207f\u2090-\u209c\u2102\u2107\u210a-\u2113\u2115\u2119-\u211d\u2124\u2126\u2128\u212a-\u212d\u212f-\u2139\u213c-\u213f\u2145-\u2149\u214e\u2160-\u2188\u24b6-\u24e9\u2c00-\u2ce4\u2ceb-\u2cee\u2cf2-\u2cf3\u2d00-\u2d25\u2d27\u2d2d\u2d30-\u2d67\u2d6f\u2d80-\u2d96\u2da0-\u2da6\u2da8-\u2dae\u2db0-\u2db6\u2db8-\u2dbe\u2dc0-\u2dc6\u2dc8-\u2dce\u2dd0-\u2dd6\u2dd8-\u2dde\u2de0-\u2dff\u2e2f\u3005-\u3007\u3021-\u3029\u3031-\u3035\u3038-\u303c\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3105-\u312f\u3131-\u318e\u31a0-\u31bf\u31f0-\u31ff\u3400-\u4dbf\u4e00-\ua48c\ua4d0-\ua4fd\ua500-\ua60c\ua610-\ua61f\ua62a-\ua62b\ua640-\ua66e\ua674-\ua67b\ua67f-\ua6ef\ua717-\ua71f\ua722-\ua788\ua78b-\ua7dc\ua7f1-\ua805\ua807-\ua827\ua840-\ua873\ua880-\ua8c3\ua8c5\ua8f2-\ua8f7\ua8fb\ua8fd-\ua8ff\ua90a-\ua92a\ua930-\ua952\ua960-\ua97c\ua980-\ua9b2\ua9b4-\ua9bf\ua9cf\ua9e0-\ua9ef\ua9fa-\ua9fe\uaa00-\uaa36\uaa40-\uaa4d\uaa60-\uaa76\uaa7a-\uaabe\uaac0\uaac2\uaadb-\uaadd\uaae0-\uaaef\uaaf2-\uaaf5\uab01-\uab06\uab09-\uab0e\uab11-\uab16\uab20-\uab26\uab28-\uab2e\uab30-\uab5a\uab5c-\uab69\uab70-\uabea\uac00-\ud7a3\ud7b0-\ud7c6\ud7cb-\ud7fb\uf900-\ufa6d\ufa70-\ufad9\ufb00-\ufb06\ufb13-\ufb17\ufb1d-\ufb28\ufb2a-\ufb36\ufb38-\ufb3c\ufb3e\ufb40-\ufb41\ufb43-\ufb44\ufb46-\ufbb1\ufbd3-\ufd3d\ufd50-\ufd8f\ufd92-\ufdc7\ufdf0-\ufdfb\ufe70-\ufe74\ufe76-\ufefc\uff21-\uff3a\uff41-\uff5a\uff66-\uffbe\uffc2-\uffc7\uffca-\uffcf\uffd2-\uffd7\uffda-\uffdc]{2,}[!-/:-@[-`{-~]*$/u;
+function isWords(body) {
+  if (body.includes("\\"))
+    return false;
+  let afterWord = false;
+  for (const token of body.split(/\s+/)) {
+    const word = WORD.test(token);
+    if (afterWord && word)
+      return true;
+    afterWord = word;
+  }
+  return false;
 }
 function mathBlockAt(source) {
   var _a;
@@ -2181,6 +2287,8 @@ function scanDollar(source, open) {
     const next = source[at + 1];
     if (next !== undefined && next >= "0" && next <= "9")
       continue;
+    if (next === "{")
+      return { close: -1, stop: at };
     return { close: source.slice(open + 1, at).trim().length > 0 ? at : -1, stop: at };
   }
   return { close: -1, stop: source.length };
