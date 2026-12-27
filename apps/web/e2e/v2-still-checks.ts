@@ -10,14 +10,83 @@ interface Change {
   readonly why: readonly string[];
 }
 
-/** Films the transcript frame by frame until `stopFilm`: where each row stands as the frame has been drawn. */
+/** A film under way on the page: what it noted so far, until `stop`. */
+interface Film {
+  readonly changes: unknown[];
+  stop: boolean;
+}
+
+interface FilmingWindow {
+  film: Film;
+  filmFrames: <T>(read: () => T, compare: (now: T, before: T | undefined) => void) => Film;
+}
+
+/**
+ * Puts `filmFrames` on the page: `read` looks at what the page shows, and `compare` hears each frame's look with the one
+ * before. A look is what the page painted: it is taken once the frame is laid out, by the size of an empty element that
+ * changes with every frame and every change of the page, and the last look before the paint counts. (One taken in a task
+ * after the frame saw a row that had come in since then and went again before the next frame: nobody saw it.)
+ */
+async function readyToFilm(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const filming = window as unknown as FilmingWindow;
+    if (filming.filmFrames !== undefined) return;
+    filming.filmFrames = <T>(read: () => T, compare: (now: T, before: T | undefined) => void) => {
+      const film: Film = { changes: [], stop: false };
+      filming.film = film;
+      // Beside the body, whose changes are watched, and deeper than anything in it: sizes that change while the page tells
+      // of others are told in the same frame only when they stand deeper than those.
+      const outer = document.documentElement.appendChild(document.createElement("div"));
+      outer.style.cssText = "position: fixed; top: 0; left: 0; visibility: hidden";
+      let deep: HTMLElement = outer;
+      for (let depth = 0; depth < 128; depth += 1)
+        deep = deep.appendChild(document.createElement("div"));
+      let drawings = 0;
+      const anew = (): void => {
+        drawings = (drawings + 1) % 1_024;
+        deep.style.width = `${drawings / 32}px`;
+      };
+      let look: { readonly now: T } | undefined;
+      const laidOut = new ResizeObserver(() => {
+        look = { now: read() };
+      });
+      laidOut.observe(deep);
+      const changed = new MutationObserver(anew);
+      changed.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+      let before: T | undefined;
+      const frame = (): void => {
+        if (look !== undefined) {
+          compare(look.now, before);
+          before = look.now;
+          look = undefined;
+        }
+        if (film.stop) {
+          laidOut.disconnect();
+          changed.disconnect();
+          outer.remove();
+          return;
+        }
+        anew();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      return film;
+    };
+  });
+}
+
+/** Films the transcript frame by frame until `stopFilm`: where each row stands in each frame. */
 export async function startFilm(page: Page): Promise<void> {
+  await readyToFilm(page);
   await page.evaluate(() => {
     const root = document.querySelector<HTMLElement>("section[aria-label='Transcript']");
     if (root === null) throw new Error("no transcript to film");
     const start = performance.now();
-    const film = { changes: [] as unknown[], stop: false };
-    (window as unknown as { film: typeof film }).film = film;
     // Every write to the position, with where it ended up: a write the page cut short lands elsewhere.
     const wrote = (asked: number, write: () => void): void => {
       const from = root.scrollTop;
@@ -44,11 +113,10 @@ export async function startFilm(page: Page): Promise<void> {
       element: number;
       words: string;
     };
-    let before = new Map<string, Place>();
-    let tall = 0;
-    const look = (): void => {
+    type Look = { at: number; view: number; rows: Map<string, Place> };
+    const read = (): Look => {
       const edge = root.getBoundingClientRect();
-      const now = new Map<string, Place>();
+      const rows = new Map<string, Place>();
       for (const row of root.querySelectorAll<HTMLElement>(".tl-item")) {
         const box = row.getBoundingClientRect();
         if (box.bottom <= edge.top || box.top >= edge.bottom) continue;
@@ -57,7 +125,7 @@ export async function startFilm(page: Page): Promise<void> {
           element = ++made;
           known.set(row.firstElementChild ?? row, element);
         }
-        now.set(row.dataset.key ?? "", {
+        rows.set(row.dataset.key ?? "", {
           top: box.top - edge.top,
           height: box.height,
           kind: row.dataset.kind ?? "",
@@ -65,10 +133,14 @@ export async function startFilm(page: Page): Promise<void> {
           words: (row.textContent ?? "").replace(/\s+/g, " ").slice(0, 28),
         });
       }
+      return { at: Math.round(performance.now() - start), view: edge.height, rows };
+    };
+    const film = (window as unknown as FilmingWindow).filmFrames(read, (look, last) => {
+      if (last === undefined) return;
+      const [now, before] = [look.rows, last.rows];
       const why: string[] = [];
-      if (tall !== 0 && tall !== edge.height)
-        why.push(`view ${Math.round(tall)}→${Math.round(edge.height)}`);
-      tall = edge.height;
+      if (last.view !== look.view)
+        why.push(`view ${Math.round(last.view)}→${Math.round(look.view)}`);
       let by = 0;
       let highest = Number.POSITIVE_INFINITY;
       for (const [key, row] of now) {
@@ -99,24 +171,14 @@ export async function startFilm(page: Page): Promise<void> {
           why.push(`gap ${Math.round(gap)} over ${row.kind} "${row.words}"`);
       });
       if (before.size > 0 && (Math.abs(by) >= 0.5 || why.length > 0))
-        film.changes.push({ at: Math.round(performance.now() - start), by: Math.round(by), why });
-      before = now;
-    };
-    // Read once the frame has been drawn: a task posted in it runs after its layout and paint.
-    const drawn = new MessageChannel();
-    drawn.port1.onmessage = look;
-    const frame = (): void => {
-      if (film.stop) return;
-      drawn.port2.postMessage(0);
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
+        film.changes.push({ at: look.at, by: Math.round(by), why });
+    });
   });
 }
 
 export function stopFilm(page: Page): Promise<readonly Change[]> {
   return page.evaluate(() => {
-    const film = (window as unknown as { film: { changes: unknown[]; stop: boolean } }).film;
+    const { film } = window as unknown as FilmingWindow;
     film.stop = true;
     return film.changes as Change[];
   });
@@ -205,26 +267,28 @@ interface ScrollFilm {
  * with the others, and text that goes against the wheel (`up` when the wheel shows earlier text).
  */
 async function filmScroll(page: Page, up: boolean): Promise<void> {
+  await readyToFilm(page);
   await page.evaluate((earlier) => {
     const root = document.querySelector<HTMLElement>("section[aria-label='Transcript']");
     if (root === null) throw new Error("no transcript to film");
     const start = performance.now();
-    const film = { changes: [] as unknown[], stop: false };
-    (window as unknown as { film: typeof film }).film = film;
-    let before = new Map<string, { top: number; height: number; kind: string }>();
-    let last = start;
-    const look = (): void => {
+    const read = () => {
       const edge = root.getBoundingClientRect();
-      const now = new Map<string, { top: number; height: number; kind: string }>();
+      const rows = new Map<string, { top: number; height: number; kind: string }>();
       for (const row of root.querySelectorAll<HTMLElement>(".tl-item")) {
         const box = row.getBoundingClientRect();
         if (box.bottom <= edge.top || box.top >= edge.bottom) continue;
-        now.set(row.dataset.key ?? "", {
+        rows.set(row.dataset.key ?? "", {
           top: box.top - edge.top,
           height: box.height,
           kind: row.dataset.kind ?? "",
         });
       }
+      return { at: performance.now(), view: edge.height, place: root.scrollTop, rows };
+    };
+    const film = (window as unknown as FilmingWindow).filmFrames(read, (look, last) => {
+      const now = look.rows;
+      const before = last?.rows ?? new Map<string, { top: number; height: number; kind: string }>();
       const wrong: string[] = [];
       const placed = [...now.values()].sort((a, b) => a.top - b.top);
       placed.forEach((row, index) => {
@@ -236,37 +300,27 @@ async function filmScroll(page: Page, up: boolean): Promise<void> {
       if (first !== undefined && first.top > 40)
         wrong.push(`blank ${Math.round(first.top)} on top`);
       const bottom = placed.at(-1);
-      if (bottom !== undefined && bottom.top + bottom.height < edge.height - 40)
-        wrong.push(`blank ${Math.round(edge.height - bottom.top - bottom.height)} below`);
+      if (bottom !== undefined && bottom.top + bottom.height < look.view - 40)
+        wrong.push(`blank ${Math.round(look.view - bottom.top - bottom.height)} below`);
       if (placed.length === 0) wrong.push("no rows");
       const moves = [...now].flatMap(([key, row]) => {
         const was = before.get(key);
         return was === undefined ? [] : [{ by: row.top - was.top, kind: row.kind }];
       });
-      const by = moves[0]?.by ?? 0;
+      // A frame late enough shows none of the rows of the one before: the list's own place tells how far it went.
+      const by = moves[0]?.by ?? (last === undefined ? 0 : last.place - look.place);
       for (const move of moves)
         if (Math.abs(move.by - by) >= 1.5)
           wrong.push(`${move.kind} went ${Math.round(move.by)}, the first ${Math.round(by)}`);
       if (earlier ? by <= -2 : by >= 2) wrong.push(`back by ${Math.round(by)}`);
-      const time = performance.now();
-      if (before.size > 0 && (Math.abs(by) >= 0.5 || wrong.length > 0))
+      if (last !== undefined && (Math.abs(by) >= 0.5 || wrong.length > 0))
         film.changes.push({
-          at: Math.round(time - start),
+          at: Math.round(look.at - start),
           by: Math.round(by),
-          ms: Math.round(time - last),
+          ms: Math.round(look.at - last.at),
           wrong,
         });
-      last = time;
-      before = now;
-    };
-    const drawn = new MessageChannel();
-    drawn.port1.onmessage = look;
-    const frame = (): void => {
-      if (film.stop) return;
-      drawn.port2.postMessage(0);
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
+    });
   }, up);
 }
 
@@ -275,45 +329,49 @@ async function filmScroll(page: Page, up: boolean): Promise<void> {
  * stay move, do not lie right under one another, or leave the screen blank.
  */
 async function filmOpening(page: Page): Promise<void> {
+  await readyToFilm(page);
   await page.evaluate(() => {
     const start = performance.now();
-    const film = { changes: [] as unknown[], stop: false };
-    (window as unknown as { film: typeof film }).film = film;
     type Place = { top: number; height: number; kind: string; words: string };
-    let before = new Map<string, Place>();
-    let said = "";
-    const look = (): void => {
+    const read = () => {
       const roots = [
         ...document.querySelectorAll<HTMLElement>("section[aria-label='Transcript']"),
       ].filter((one) => one.clientHeight > 0 && getComputedStyle(one).visibility !== "hidden");
-      const root = roots[0];
-      const now = new Map<string, Place>();
-      const why: string[] = [];
-      if (roots.length > 1) why.push(`${roots.length} transcripts`);
-      if (root === undefined) why.push("no transcript");
-      else {
-        const edge = root.getBoundingClientRect();
-        for (const row of root.querySelectorAll<HTMLElement>(".tl-item")) {
+      const rows = new Map<string, Place>();
+      const edge = roots[0]?.getBoundingClientRect();
+      if (edge !== undefined)
+        for (const row of roots[0]?.querySelectorAll<HTMLElement>(".tl-item") ?? []) {
           const box = row.getBoundingClientRect();
           if (box.bottom <= edge.top || box.top >= edge.bottom) continue;
-          now.set(row.dataset.key ?? "", {
+          rows.set(row.dataset.key ?? "", {
             top: box.top - edge.top,
             height: box.height,
             kind: row.dataset.kind ?? "",
             words: (row.textContent ?? "").replace(/\s+/g, " ").slice(0, 24),
           });
         }
+      const at = Math.round(performance.now() - start);
+      return { at, transcripts: roots.length, view: edge?.height ?? 0, rows };
+    };
+    let said = "";
+    const film = (window as unknown as FilmingWindow).filmFrames(read, (look, last) => {
+      const now = look.rows;
+      const before = last?.rows ?? new Map<string, Place>();
+      const why: string[] = [];
+      if (look.transcripts > 1) why.push(`${look.transcripts} transcripts`);
+      if (look.transcripts === 0) why.push("no transcript");
+      else {
         const placed = [...now.values()].sort((a, b) => a.top - b.top);
         placed.forEach((row, index) => {
           const above = placed[index - 1];
           const gap = above === undefined ? 0 : row.top - above.top - above.height;
           if (Math.abs(gap) >= 1.5) why.push(`gap ${Math.round(gap)} over ${row.kind}`);
         });
-        const [first, last] = [placed[0], placed.at(-1)];
-        if (first === undefined || last === undefined) why.push("no rows");
+        const [first, bottom] = [placed[0], placed.at(-1)];
+        if (first === undefined || bottom === undefined) why.push("no rows");
         else {
           if (first.top > 60) why.push(`blank ${Math.round(first.top)} on top`);
-          const under = edge.height - last.top - last.height;
+          const under = look.view - bottom.top - bottom.height;
           if (under > 60) why.push(`blank ${Math.round(under)} below`);
         }
         const moved = [...now].flatMap(([key, row]) => {
@@ -331,22 +389,12 @@ async function filmOpening(page: Page): Promise<void> {
           why.push(
             `grew: ${grown.map(([key, row]) => `${row.kind} ${Math.round(before.get(key)?.height ?? 0)}→${Math.round(row.height)}`).join(", ")}`,
           );
-        const shown = `${now.size} rows from "${first?.words ?? ""}" to "${last?.words ?? ""}"`;
+        const shown = `${now.size} rows from "${first?.words ?? ""}" to "${bottom?.words ?? ""}"`;
         if (shown !== said) why.push(shown);
         said = shown;
       }
-      if (why.length > 0)
-        film.changes.push({ at: Math.round(performance.now() - start), by: 0, why });
-      before = now;
-    };
-    const drawn = new MessageChannel();
-    drawn.port1.onmessage = look;
-    const frame = (): void => {
-      if (film.stop) return;
-      drawn.port2.postMessage(0);
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
+      if (why.length > 0) film.changes.push({ at: look.at, by: 0, why });
+    });
   });
 }
 
