@@ -56,7 +56,7 @@ realTest.describe("new UI: a running tool's live output", () => {
     "a tool that prints and runs on shows its output while it runs, and the box goes when it ends",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
-      // The tool prints 1 to 5, then runs 2 s more.
+      // The tool prints 1 to 5, then runs 3.5 s more: output shows once it has been there for two.
       await send(page, "streaming_output_tool");
       const box = page.locator(".tv-partial");
       await expect(box).toContainText("5", { timeout: 30_000 });

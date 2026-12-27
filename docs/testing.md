@@ -59,7 +59,7 @@ Words that make the model call a tool:
 | `slow_tool [n]` | Runs `sleep n; echo slow-tool-done` (7 seconds by default) |
 | `intent_probe [n]` | Runs a command with an intent line, "Waiting for the fixture command to finish", sleeping `n` seconds (6 by default) |
 | `burst_output_tool` | Runs a command that prints 20 lines and ends |
-| `streaming_output_tool` | Runs a command that prints five lines, waits 2 seconds, then prints `stream-done` |
+| `streaming_output_tool` | Runs a command that prints five lines, waits 3.5 seconds, then prints `stream-done` |
 | `serve_probe` | Starts a tiny web server on a free port in the background, for at most a minute; it answers `served-by-chat` |
 | `read_long_probe`, `read_image` | Reads `long.txt`, or `pixel.png`, in the chat's folder |
 | `read_pasted_reference local://paste-<n>.md` | Reads that reference once, then answers `reference read` |
@@ -69,6 +69,7 @@ Words that make the model call a tool:
 | `make_long_todos` | Writes a todo list with long item names, in two phases |
 | `run_queued_pair` | Sends a `sleep 20` bash call and a `write` in one message (the write starts after the bash) |
 | `long_loop` | Takes 60 bash steps (`echo loop-<n>`) in one turn, then answers `loop finished` |
+| `like_real_work` | A turn as a real model's goes: ten messages with thinking, some words, commands, or all three, each sent in pieces; one command fails, one prints 40 lines, one prints and runs on |
 | `wait_for_jobs` | Calls the `wait` tool, which waits for background jobs |
 
 Words that start background jobs (each job is a bash call with `async`, so the turn ends while the job runs on):

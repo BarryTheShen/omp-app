@@ -167,6 +167,8 @@ export function useFollowTrace(
     wasAtEnd.current = atEnd;
     const element = scrollRef.current;
     if (atEnd || !was || element === null || sink === null) return;
+    // Whoever stopped a little above the end is left behind as omp goes on.
+    if (!following.current) return;
     const left = performance.now();
     if (left - lastInput.current < INPUT_MS) return;
     const at = layout(element, instance, "at_");
