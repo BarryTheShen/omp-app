@@ -36,5 +36,8 @@ console.log(JSON.stringify([OMP_APP_CHAT_HOST_BIN ?? null, OF_THE_USER, process.
     },
   });
   expect(run.stderr.toString()).toBe("");
-  expect(JSON.parse(run.stdout.toString())).toEqual([null, "1", project, project]);
+  const [program, ofTheUser, here, projectDir] = JSON.parse(run.stdout.toString());
+  expect([program, ofTheUser, here]).toEqual([null, "1", project]);
+  // omp leaves `/private` out of a Mac's paths.
+  expect(await realpath(projectDir)).toBe(project);
 });
