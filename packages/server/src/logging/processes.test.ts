@@ -18,11 +18,16 @@ const PS_OUTPUT = [
   "    210     500  410000       01:30 bun /home/me/omp-app/packages/server/src/chat-host/main.ts __omp_app_chat --model fake/fake-model",
   "    211     500  330000       01:30 /usr/lib/omp-app/chat-host __omp_app_chat --resume /home/me/.omp/agent/sessions/chat.jsonl",
   "    213     500    2000       00:01 grep __omp_app_chat /home/me/.omp/agent/app/omp-app.log",
+  // Chats whose programs outlive the server: one an earlier server started, another harness's, and another server's.
+  "    214     938  390000       09:30 /usr/lib/omp-app/chat-host __omp_app_chat --app-host-socket=/run/user/1/omp-app-hosts-0a1b/1.sock --resume /home/me/.omp/agent/sessions/other.jsonl",
+  "    215     500   90000       00:20 /usr/lib/omp-app/echo --app-host-socket=/run/user/1/omp-app-hosts-0a1b-echo/2.sock /home/me/echo",
+  "    216     938  390000       08:30 /usr/lib/omp-app/chat-host __omp_app_chat --app-host-socket=/run/user/1/omp-app-hosts-9f9f/3.sock",
 ].join("\n");
+const HOSTS = "/run/user/1/omp-app-hosts-0a1b";
 
 /** The pids a `listProcesses` listing names (its header and any message line are skipped). */
 async function listedPids(owner: number): Promise<number[]> {
-  const listing = await listProcesses(owner);
+  const listing = await listProcesses(owner, HOSTS);
   return listing
     .split("\n")
     .slice(1)
@@ -60,21 +65,21 @@ async function untilOutput(
 }
 
 describe("the debug report's omp processes", () => {
-  test("keeps the header and the omp processes and chats that the given pid started, and nothing else", () => {
+  test("keeps the header, the omp processes and chats that the given pid started and the chats that outlive it, and nothing else", () => {
     const rows = PS_OUTPUT.split("\n");
 
-    const wanted = rows.filter((_, index) => [0, 1, 2, 8, 10, 11].includes(index));
-    expect(ompProcessLines(PS_OUTPUT, 500)).toEqual(wanted);
+    const wanted = rows.filter((_, index) => [0, 1, 2, 8, 10, 11, 13, 14].includes(index));
+    expect(ompProcessLines(PS_OUTPUT, 500, HOSTS)).toEqual(wanted);
   });
 
   test("lists only the header when the given pid started no omp process", () => {
     const rows = PS_OUTPUT.split("\n");
 
-    expect(ompProcessLines(PS_OUTPUT, 4242)).toEqual(rows.filter((_, index) => index === 0));
+    expect(ompProcessLines(PS_OUTPUT, 4242, "/none")).toEqual(rows.slice(0, 1));
   });
 
   test("says so when no server is running", async () => {
-    expect(await listProcesses(undefined)).toBe(
+    expect(await listProcesses(undefined, HOSTS)).toBe(
       "(no omp-app server is running, so no omp process is listed)",
     );
   });

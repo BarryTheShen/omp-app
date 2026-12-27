@@ -509,7 +509,8 @@ export class SessionFileStore {
 
   /** List distinct cwd values represented by session headers for the port, without the agents' (they have their own list). */
   async listFolders(args: ListFoldersArgs = {}): Promise<SessionFoldersResult> {
-    const candidates = (await this.#candidates(undefined, [])).filter(
+    const roots = args.harnesses === true ? this.#roots : [this.#roots[0]];
+    const candidates = (await this.#candidates(undefined, [], { roots })).filter(
       ({ file }) => this.#fence(file) === undefined,
     );
     // Only each file's first lines are read (and remembered), never the whole file.
