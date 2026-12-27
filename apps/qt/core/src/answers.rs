@@ -15,6 +15,7 @@ const KEPT: &[&str] = &[
     "A0.app.ompUpdates",
     "A0.app.serverInfo",
     "A0.app.usableModels",
+    "A0.broadcasts.list",
     "A0.browser.status",
     "A0.chatSearch.state",
     "A0.chatSession.runningModels",

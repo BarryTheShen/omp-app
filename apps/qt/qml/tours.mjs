@@ -6797,10 +6797,45 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "message-to-all",
+    "title": "A message to all",
+    "minutes": 1,
+    "sandbox": false,
+    "steps": [
+      {
+        "target": "to-all",
+        "title": "Tell everyone at once",
+        "text": "The megaphone sends one message to all your agents, all your chats or both. It wakes nobody: a chat at work reads it at its next step, the others with their next turn.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "to-all"
+      },
+      {
+        "target": null,
+        "title": "How long it counts",
+        "text": "Two days, unless you choose otherwise. Under the box you see who has read each one, and <b>Take back</b> keeps it from everybody who has not. An agent sends one only if you allow it on its page.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": null
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2027-01-01-message-to-all",
+    "when": "2026-12-26T19:04:00Z",
+    "summary": "One message to all your agents, all your chats or both: the megaphone in the chat list. It wakes nobody, says until when it counts, shows who has read it, and can be taken back.",
+    "tours": [
+      "message-to-all"
+    ]
+  },
   {
     "id": "2026-12-27-file-previews",
     "when": "2026-12-26T19:03:00Z",

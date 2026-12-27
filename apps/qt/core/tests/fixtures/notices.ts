@@ -24,6 +24,8 @@ const thread = withAppNotice(
   "thread",
   'Thread mx7ga1fbsptuv2 "Fix the scroll bar" (no kind yet), opened by the person for this chat\n\nReply in the thread, not in this chat.',
 );
+const toAll =
+  "The user sent this to all agents and chats on Dec 26, 7:04 PM (Asia/Shanghai), and it counts until Dec 28, 7:04 PM. Nobody waits for an answer to it: heed it where it matters to your work, and go on.\n\n  The build server is away until noon.\n\n  Use the *other* one.";
 const messages = [
   thread,
   withAppNotice("wake", "Time to check the build <now> & then"),
@@ -72,6 +74,14 @@ const notices: [string, unknown, string][] = [
   ["app-notice", { source: "thread" }, thread],
   ["app-notice", { source: "job" }, "A job for you, Board keeper, from the user: \"slow_tool 25\"."],
   ["app-notice", { source: "wake" }, "short"],
+  ["app-notice", { source: "wake" }, withAppNotice("wake", "Left <here> without a turn")],
+  ["app-notice", { source: "broadcast" }, toAll],
+  ["app-notice", { source: "broadcast" }, withAppNotice("broadcast", toAll)],
+  ["app-notice", { source: "wake" }, toAll],
+  ["app-notice", { source: "broadcast" }, `The agent "Scout \\"2\\"" sent this to all chats on Dec 26, 2:30 PM (Asia/Shanghai). Nobody waits.\n\n  One\n\n    two\n  three\n\nThe user's words:\n> yes`],
+  ["app-notice", { source: "broadcast" }, "The user sent this to all agents.\n\n  Without its time"],
+  ["app-notice", { source: "broadcast" }, "The user sent this to ALL on Dec 26 (UTC).\n\n  x"],
+  ["app-notice", { source: "broadcast" }, "The agent Scout sent this to all chats on Dec 26 (UTC).\n\n  x"],
   ["app-notice", { source: "custom-bot" }, "x"],
   ["app-notice", {}, "x"],
   ["irc:incoming", { from: "Builder", message: "  done  " }, "<irc>ignored</irc>"],

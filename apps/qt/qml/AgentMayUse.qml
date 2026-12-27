@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "agents.mjs" as A
+import "toall.mjs" as T
 
 // What an agent's chats may use beside their own folder: tools, folders, sites; what is not here is not there for them (the
 // web's `MayUse` in `standing/MayUse.tsx`).
@@ -25,10 +26,11 @@ ColumnLayout {
         siteProblem = ""
         site.clear()
     }
-    function change(how) {
+    function change(how) { changeAgent((as) => A.withFields(as, { can: how(as.can) })) }
+    function changeAgent(how) {
         const id = agentId
         problem = ""
-        agents.change((as) => A.withFields(as, { can: how(as.can) }), (words) => { if (may.agentId === id) may.problem = words })
+        agents.change(how, (words) => { if (may.agentId === id) may.problem = words })
     }
     function addSite() {
         const name = A.siteOf(site.text)
@@ -46,32 +48,21 @@ ColumnLayout {
         Head { text: "Tools" }
         Repeater {
             model: A.TOOL_GROUPS
-            delegate: AbstractButton {
+            delegate: Allowed {
                 id: tool
                 required property var modelData
-                readonly property bool on: modelData.tools.every((each) => may.can.tools.includes(each))
-                Layout.fillWidth: true
-                implicitHeight: Math.max(36, words.implicitHeight + 8)
-                Accessible.role: Accessible.CheckBox
-                Accessible.name: modelData.label
-                Accessible.checkable: true
-                Accessible.checked: on
-                onClicked: {
-                    const next = !on
-                    may.change((now) => A.withTools(now, tool.modelData, next))
-                }
-                contentItem: RowLayout {
-                    spacing: 10
-                    CheckMark { ticked: tool.on; keyed: tool.visualFocus }
-                    ColumnLayout {
-                        id: words
-                        Layout.fillWidth: true
-                        spacing: 0
-                        Label { Layout.fillWidth: true; text: tool.modelData.label; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
-                        Label { Layout.fillWidth: true; text: tool.modelData.hint; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-                    }
-                }
+                label: modelData.label
+                hint: modelData.hint
+                on: modelData.tools.every((each) => may.can.tools.includes(each))
+                onPicked: (on) => may.change((now) => A.withTools(now, tool.modelData, on))
             }
+        }
+        Allowed {
+            visible: may.session.serverCan.includes("host.broadcasts")
+            label: T.TO_ALL.may
+            hint: T.TO_ALL.mayHint
+            on: may.agent.sends === true
+            onPicked: (on) => may.changeAgent((as) => A.withFields(as, { sends: on }))
         }
         SteadyRepeater {
             places: may.others.length
@@ -213,6 +204,32 @@ ColumnLayout {
 
     component Head: Label { Layout.bottomMargin: 4; color: Theme.t2; font.pixelSize: Theme.small }
     component None: Label { text: "None."; color: Theme.t3; font.pixelSize: Theme.small }
+    /** A thing it may do or not, with a word on what that lets it. */
+    component Allowed: AbstractButton {
+        id: allowed
+        property string label: ""
+        property string hint: ""
+        property bool on: false
+        signal picked(bool on)
+        Layout.fillWidth: true
+        implicitHeight: Math.max(36, words.implicitHeight + 8)
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: label
+        Accessible.checkable: true
+        Accessible.checked: on
+        onClicked: picked(!on)
+        contentItem: RowLayout {
+            spacing: 10
+            CheckMark { ticked: allowed.on; keyed: allowed.visualFocus }
+            ColumnLayout {
+                id: words
+                Layout.fillWidth: true
+                spacing: 0
+                Label { Layout.fillWidth: true; text: allowed.label; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
+                Label { Layout.fillWidth: true; text: allowed.hint; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+            }
+        }
+    }
     /** One thing it may use, with what takes it away again. */
     component Thing: RowLayout {
         id: thing

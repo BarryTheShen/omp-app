@@ -246,12 +246,12 @@ ApplicationWindow {
         session.openChat(id, file)
         chatView.focusBox()
     }
-    /** A thread, in its chat's Workbench; `chat` "" for one of the chat in front. */
-    function openThread(id, chat) {
+    /** A thread, in its chat's Workbench, at one of its entries when `entry` names it; `chat` "" for one of the chat in front. */
+    function openThread(id, chat, entry) {
         if (chat !== "") root.openChat(chat, "")
         root.panel = "workbench"
         // Once the panel is that chat's.
-        Qt.callLater(() => workbench.openThread(id))
+        Qt.callLater(() => workbench.openEntry(id, entry))
     }
     /** The agent whose page shows, or showed last: gone back to, it stands there at once. */
     property string agentShown: ""
@@ -268,6 +268,23 @@ ApplicationWindow {
         id: newAgent
         agents: agentState
         onMade: (id) => root.openAgent(id)
+    }
+    /** Whether the server sends one message to all agents and chats. */
+    readonly property bool sendsToAll: session.serverCan.includes("host.broadcasts")
+    function openToAll() {
+        toAll.active = true
+        toAll.item.show()
+    }
+    // Made as it is first opened.
+    Loader {
+        id: toAll
+        active: false
+        sourceComponent: MessageToAll {
+            session: root.appSession
+            nameOf: (id) => root.agents?.find((agent) => agent.id === id)?.name ?? "Agent"
+            onThreadWanted: (id, entry) => root.openThread(id, "", entry)
+            onChatWanted: (id) => root.openChat(id, "")
+        }
     }
     // Back and forward through the places, as a browser's: Alt+← and →, and the mouse's side buttons.
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("back").hotkey); enabled: root.paired; onActivated: { session.goBack(); root.keyUsed("back") } }
@@ -656,6 +673,9 @@ ApplicationWindow {
         rows.push({ key: "chats:pauseAll", group: "Commands", label: "Pause all chats", detail: "Every running chat holds at its next step",
                     run: () => session.pauseAll(true) })
         rows.push({ key: "chats:resumeAll", group: "Commands", label: "Resume all chats", run: () => session.pauseAll(false) })
+        if (root.sendsToAll)
+            rows.push({ key: "app:toAll", group: "Commands", label: "Message to all…", detail: "Your agents and chats read it",
+                        run: () => root.openToAll() })
         rows.push({ key: "app:settings", group: "Commands", label: KeyTable.binding("settings").label, keys: keycap("settings"),
                     run: () => settingsSheet.open() })
         rows.push({ key: "app:dashboard", group: "Commands", label: KeyTable.binding("dashboard").label,
@@ -1218,6 +1238,24 @@ ApplicationWindow {
                                             Icon { anchors.centerIn: parent; shape: "plus"; size: 14; color: newButton.hovered ? Theme.t1 : Theme.t3 }
                                         }
                                         background: Rectangle { radius: Theme.radius(4); color: newButton.hovered ? Theme.l1 : "transparent" }
+                                    }
+                                    ToolButton {
+                                        id: toAllButton
+                                        objectName: "to-all"
+                                        visible: newButton.agents && root.sendsToAll
+                                        anchors.right: newButton.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        implicitWidth: 24
+                                        implicitHeight: 24
+                                        Accessible.name: "Message to all"
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: Theme.tipDelay
+                                        ToolTip.text: "Message to all"
+                                        onClicked: root.openToAll()
+                                        contentItem: Item {
+                                            Icon { anchors.centerIn: parent; shape: "megaphone"; size: 14; color: toAllButton.hovered ? Theme.t1 : Theme.t3 }
+                                        }
+                                        background: Rectangle { radius: Theme.radius(4); color: toAllButton.hovered ? Theme.l1 : "transparent" }
                                     }
                                 }
                             }

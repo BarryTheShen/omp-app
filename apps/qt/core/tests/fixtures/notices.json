@@ -408,7 +408,7 @@
     "known": true,
     "heading": "From Workbench",
     "rows": [],
-    "body": "<app-notice source=\"thread\">\nThread mx7ga1fbsptuv2 \"Fix the scroll bar\" (no kind yet), opened by the person for this chat\n\nReply in the thread, not in this chat.\n</app-notice>"
+    "body": "Thread mx7ga1fbsptuv2 \"Fix the scroll bar\" (no kind yet), opened by the person for this chat\n\nReply in the thread, not in this chat."
    },
    "folds": true
   },
@@ -439,6 +439,118 @@
     "body": "short"
    },
    "folds": false
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "wake"
+   },
+   "text": "<app-notice source=\"wake\">\nLeft &lt;here&gt; without a turn\n</app-notice>",
+   "output": {
+    "known": true,
+    "heading": "Scheduled wake-up",
+    "rows": [],
+    "body": "Left <here> without a turn"
+   },
+   "folds": false
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "broadcast"
+   },
+   "text": "The user sent this to all agents and chats on Dec 26, 7:04 PM (Asia/Shanghai), and it counts until Dec 28, 7:04 PM. Nobody waits for an answer to it: heed it where it matters to your work, and go on.\n\n  The build server is away until noon.\n\n  Use the *other* one.",
+   "output": {
+    "known": true,
+    "heading": "From you to all agents and chats, until Dec 28, 7:04 PM",
+    "rows": [],
+    "body": "The build server is away until noon.\n\nUse the *other* one."
+   },
+   "folds": true
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "broadcast"
+   },
+   "text": "<app-notice source=\"broadcast\">\nThe user sent this to all agents and chats on Dec 26, 7:04 PM (Asia/Shanghai), and it counts until Dec 28, 7:04 PM. Nobody waits for an answer to it: heed it where it matters to your work, and go on.\n\n  The build server is away until noon.\n\n  Use the *other* one.\n</app-notice>",
+   "output": {
+    "known": true,
+    "heading": "From you to all agents and chats, until Dec 28, 7:04 PM",
+    "rows": [],
+    "body": "The build server is away until noon.\n\nUse the *other* one."
+   },
+   "folds": true
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "wake"
+   },
+   "text": "The user sent this to all agents and chats on Dec 26, 7:04 PM (Asia/Shanghai), and it counts until Dec 28, 7:04 PM. Nobody waits for an answer to it: heed it where it matters to your work, and go on.\n\n  The build server is away until noon.\n\n  Use the *other* one.",
+   "output": {
+    "known": true,
+    "heading": "Scheduled wake-up",
+    "rows": [],
+    "body": "The user sent this to all agents and chats on Dec 26, 7:04 PM (Asia/Shanghai), and it counts until Dec 28, 7:04 PM. Nobody waits for an answer to it: heed it where it matters to your work, and go on.\n\n  The build server is away until noon.\n\n  Use the *other* one."
+   },
+   "folds": true
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "broadcast"
+   },
+   "text": "The agent \"Scout \\\"2\\\"\" sent this to all chats on Dec 26, 2:30 PM (Asia/Shanghai). Nobody waits.\n\n  One\n\n    two\n  three\n\nThe user's words:\n> yes",
+   "output": {
+    "known": true,
+    "heading": "From Scout \"2\" to all chats",
+    "rows": [],
+    "body": "One\n\n  two\nthree\n\nThe user's words:\n> yes"
+   },
+   "folds": true
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "broadcast"
+   },
+   "text": "The user sent this to all agents.\n\n  Without its time",
+   "output": {
+    "known": true,
+    "heading": "To all agents and chats",
+    "rows": [],
+    "body": "The user sent this to all agents.\n\n  Without its time"
+   },
+   "folds": true
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "broadcast"
+   },
+   "text": "The user sent this to ALL on Dec 26 (UTC).\n\n  x",
+   "output": {
+    "known": true,
+    "heading": "To all agents and chats",
+    "rows": [],
+    "body": "The user sent this to ALL on Dec 26 (UTC).\n\n  x"
+   },
+   "folds": true
+  },
+  {
+   "type": "app-notice",
+   "details": {
+    "source": "broadcast"
+   },
+   "text": "The agent Scout sent this to all chats on Dec 26 (UTC).\n\n  x",
+   "output": {
+    "known": true,
+    "heading": "To all agents and chats",
+    "rows": [],
+    "body": "The agent Scout sent this to all chats on Dec 26 (UTC).\n\n  x"
+   },
+   "folds": true
   },
   {
    "type": "app-notice",

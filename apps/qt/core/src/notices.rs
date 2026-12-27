@@ -271,8 +271,37 @@ fn app_notice_heading(source: &str) -> Option<&'static str> {
         "chat-thread" => "From another chat's agent",
         "job" => "Agent's job",
         "restart" => "omp was started again",
+        "broadcast" => "To all agents and chats",
         _ => return None,
     })
+}
+
+/// A message to all as the person reads it (the web's `toAll`): over it whose it is, to whom and until when, read from the
+/// line the app put over the words (the server's `broadcasts/words.ts`), and the words by themselves.
+fn to_all(text: &str) -> Option<(String, String)> {
+    let (line, words) = text.split_once("\n\n").filter(|(line, _)| !line.contains('\n'))?;
+    let (from, rest) = match line.strip_prefix("The agent ") {
+        None => ("you".to_owned(), line.strip_prefix("The user")?),
+        Some(named) => {
+            // Its name is a JSON string.
+            let mut names = serde_json::Deserializer::from_str(named).into_iter::<String>();
+            let name = names.next()?.ok()?;
+            (name, &named[names.byte_offset()..])
+        }
+    };
+    let (whom, rest) = rest.strip_prefix(" sent this to ")?.split_once(" on ")?;
+    if !whom.starts_with("all ") || !whom.chars().all(|c| c.is_ascii_lowercase() || c == ' ') {
+        return None;
+    }
+    // When it was sent, with the time zone in brackets.
+    let rest = rest.split_once('(')?.1.split_once(')')?.1;
+    let until = match rest.strip_prefix(", and it counts until ") {
+        Some(until) => Some(until.split_once('.')?.0),
+        None => rest.strip_prefix('.').map(|_| None)?,
+    };
+    let heading = format!("From {from} to {whom}{}", until.map_or_else(String::new, |until| format!(", until {until}")));
+    let words: Vec<&str> = words.split('\n').map(|line| line.strip_prefix("  ").unwrap_or(line)).collect();
+    Some((heading, words.join("\n")))
 }
 
 /// omp's cut for a tangent's work: 56 characters, an ellipsis last.
@@ -288,10 +317,15 @@ pub fn describe_notice(custom_type: &str, details: &Value, text: &str) -> Notice
     match custom_type {
         "app-notice" => {
             let source = said("source").unwrap_or_default();
+            // One that was left in the chat without a turn comes in its block.
+            let text = split_app_notice(text).map_or_else(|| text.to_owned(), |notice| notice.text);
+            if let Some((heading, words)) = to_all(&text).filter(|_| source == "broadcast") {
+                return note(heading, words);
+            }
             let heading = app_notice_heading(&source).map(str::to_owned).unwrap_or_else(|| {
                 format!("Notice from {}", if source.is_empty() { "the app" } else { &source })
             });
-            note(heading, text.to_owned())
+            note(heading, text)
         }
         "irc:incoming" => note(
             said("from").map_or("Message from another agent".into(), |from| format!("Message from {from}")),

@@ -471,6 +471,12 @@ pub mod qobject {
         #[cxx_name = "yourYesChanged"]
         fn your_yes_changed(self: Pin<&mut Session>);
 
+        /// A message to all was sent or taken back, or somebody got one (and once on each connection): its dialog reads
+        /// them again (`A0.broadcasts`).
+        #[qsignal]
+        #[cxx_name = "broadcastsChanged"]
+        fn broadcasts_changed(self: Pin<&mut Session>);
+
         /// Whether a server answered `checkServer`.
         #[qsignal]
         #[cxx_name = "serverChecked"]
@@ -4601,7 +4607,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_agents(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            for (capability, stream, tell) in SETTINGS_TOLD {
+            for (capability, stream, tell) in PAGES_TOLD {
                 runtime().spawn(follow_told(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), capability, stream, tell));
             }
             runtime().spawn(look_at_mark(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
@@ -6034,7 +6040,7 @@ async fn saved_server(shared: &Shared, waiting: impl Fn()) -> Result<Option<Save
                 Ok(answer) => answer.map_err(|error| error.to_string()),
                 Err(_) => Ok(None),
             };
-            KEYRING_ANSWER.send_replace(answer);
+            drop(KEYRING_ANSWER.send_replace(answer));
         });
     };
     let mut answer = KEYRING_ANSWER.subscribe();
@@ -10233,11 +10239,12 @@ async fn follow_waiting(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
     }
 }
 
-/// What a section of the settings reads again when it changed: the server's capability, its stream, and the signal.
+/// What a page reads again when it changed: the server's capability, its stream, and the signal.
 type Told = (&'static str, &'static str, fn(Pin<&mut qobject::Session>));
-const SETTINGS_TOLD: [Told; 2] = [
+const PAGES_TOLD: [Told; 3] = [
     ("host.watches", "A0.watches/changed", |session| session.watches_changed()),
     ("host.your-yes", "A0.yourYes/changed", |session| session.your_yes_changed()),
+    ("host.broadcasts", "A0.broadcasts/changed", |session| session.broadcasts_changed()),
 ];
 
 /// Tells the window at each event of `stream`, and at once: what it reads may have changed while the link was away.

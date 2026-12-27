@@ -142,6 +142,8 @@ FocusScope {
         setShown(next)
     }
     function openThread(id) { setView({ kind: "thread", id: id }) }
+    /** A thread at one of its entries, from outside the panel. */
+    function openEntry(id, entry) { shared.openEntry(id, entry) }
     function back() { setView({ kind: "list" }); listFocus.forceActiveFocus() }
     // The keys on the list's first thread, else its search (Alt+W, as the web's).
     function focusList() {

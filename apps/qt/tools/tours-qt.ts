@@ -18,7 +18,7 @@ const TOUR_NAMES: Record<string, true> = {
   "settings-sheet": true, "settings-tab-app": true, "settings-tab-appearance": true, "settings-tab-interaction": true,
   "settings-tab-providers": true, "setting-rows": true, "side-panel": true,
   "side-panel-rail": true, "style": true, "terminal-fold": true, "theme": true, "theme-gallery": true, "thinking": true,
-  "todos": true, "transcript": true, "usage-budget": true, "usage-pause": true, "voice-input": true, "watches": true,
+  "to-all": true, "todos": true, "transcript": true, "usage-budget": true, "usage-pause": true, "voice-input": true, "watches": true,
   "whats-new-button": true, "whats-new-list": true, "workbench-panel": true, "your-yes": true,
 };
 
@@ -39,7 +39,7 @@ const QT_TOUR_ITEMS: Record<string, true> = {
   "settings-tab-interaction": true, "settings-tab-providers": true, "setting-rows": true,
   "shell-mode": true, "side-panel": true, "side-panel-rail": true, "style": true, "terminal-fold": true, "theme": true,
   "theme-gallery": true, "thinking": true, "thinking-menu": true, "transcript": true, "usage-budget": true,
-  "todos": true,
+  "to-all": true, "todos": true,
   "usage-pause": true, "voice-input": true, "watches": true, "whats-new-button": true, "whats-new-list": true,
   "workbench-panel": true, "your-yes": true,
 };

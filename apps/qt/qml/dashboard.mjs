@@ -83,6 +83,7 @@ const NOTICE_HEADINGS = {
   "chat-thread": "From another chat's agent",
   job: "Agent's job",
   restart: "omp was started again",
+  broadcast: "To all agents and chats",
 };
 const NOTICE = /^<app-notice source="([a-z][a-z0-9-]{0,31})">\n([^<]*\S[^<]*)\n<\/app-notice>$/;
 

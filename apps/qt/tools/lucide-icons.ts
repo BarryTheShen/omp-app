@@ -47,6 +47,7 @@ export const ICONS = [
   "list-checks",
   "list-filter",
   "map",
+  "megaphone",
   "message-circle-question-mark",
   "messages-square",
   "mic",

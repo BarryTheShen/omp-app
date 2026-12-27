@@ -169,7 +169,9 @@ check("a table that is not in UTF-8 says so, and is not edited", async ({ app })
 check("a notebook shows its cells with what they printed and drew", async ({ app }) => {
   await open(app, "sales.ipynb");
   await app.one(await inPanel(app, { text: /Sales by region/ }));
-  await app.one(await inPanel(app, { text: /^two printed/ }));
+  const printed = await app.one(await inPanel(app, { text: /^two printed/ }));
+  // What it drew is under the end of so low a viewer.
+  app.wheel(printed, 10);
   await app.one(await inPanel(app, { id: "output-page" }));
   app.picture("previews-notebook");
 });

@@ -156,8 +156,9 @@ check("a link the reader presses in a widget opens in their browser", async ({ a
   await openChat(app, /^A widget with a link/, /Below the link\./);
   const below = await app.still({ text: /Below the link\./, in: await app.transcript() });
   await Bun.sleep(1_500);
+  const before = opened().length;
   // The widget stands right above those words.
   await app.press({ kind: "Widget", x: below.x, y: below.y - 80, w: 200, h: 40 });
-  expect(await until("its page", () => opened()[0], 10_000)).toBe(at("pressed"));
+  expect(await until("its page", () => opened()[before], 10_000)).toBe(at("pressed"));
   expect(asked).toEqual([]);
 });
