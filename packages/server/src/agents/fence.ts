@@ -115,12 +115,17 @@ export class AgentsFence {
       throw anotherChat(agent);
   }
 
-  /** The agent a chat in this folder belongs to, as it starts; refuses one that would run outside its agent's wall. */
-  starting(folder: string, sessionFile: string | undefined): Agent | undefined {
+  /**
+   * The agent a chat in this folder belongs to, as it starts; refuses one that would run outside its agent's wall.
+   * `harness`: whose program runs it, when that is not omp: only omp's is made to stand behind the wall.
+   */
+  starting(folder: string, sessionFile: string | undefined, harness?: string): Agent | undefined {
     const agent = this.#store.ofFolder(folder);
     const writer = sessionFile === undefined ? null : this.#agentIn(basename(dirname(sessionFile)));
     if (agent === undefined && this.#store.holds(folder))
       throw refused("This chat's agent was taken away: it can be read, but it does not go on.");
+    if (agent !== undefined && harness !== undefined)
+      throw refused(`${agent.name} works with omp only: start this chat in a folder of yours.`);
     if (writer !== null && writer !== agent?.id)
       throw refused("This is an agent's chat: it goes on in that agent's folder only.");
     return agent;
