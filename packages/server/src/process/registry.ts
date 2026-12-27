@@ -89,6 +89,8 @@ interface Entry {
   key: ThreadId;
   process: OmpProcess;
   readonly folder: string;
+  /** Whose program runs it (`ChatStart.harness`). */
+  readonly harness: string | undefined;
   unsubscribe: () => void;
   watchers: number;
   busy: boolean;
@@ -220,6 +222,7 @@ export class OmpProcessRegistry {
       key: chat.threadId,
       process,
       folder: chat.folder,
+      harness: chat.harness,
       watchers: 1,
       busy: false,
       pausedAt: null,
@@ -251,6 +254,7 @@ export class OmpProcessRegistry {
       key: threadId,
       process,
       folder,
+      harness: undefined,
       watchers: 0,
       busy: false,
       pausedAt: null,
@@ -418,11 +422,13 @@ export class OmpProcessRegistry {
     return this.#entries.get(threadId)?.folder;
   }
 
-  /** The threads whose turn runs now in a folder, in the order their processes were started. */
-  busyIn(folder: string): readonly ThreadId[] {
+  /** The threads whose turn runs now in a folder, and whose program each has, in the order their processes were started. */
+  busyIn(
+    folder: string,
+  ): readonly { readonly id: ThreadId; readonly harness: string | undefined }[] {
     return [...this.#entries.values()]
       .filter((entry) => entry.busy && entry.folder === folder)
-      .map((entry) => entry.key);
+      .map(({ key, harness }) => ({ id: key, harness }));
   }
 
   /** Calls `listener` each time a thread's busy mark changes; the returned function stops it. */
