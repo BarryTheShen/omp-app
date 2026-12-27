@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   buildDebugReport,
+  chatLog,
   createLogger,
   debugReportFileName,
   LOG_FILE_NAME,
@@ -151,6 +152,16 @@ describe("createLogger", () => {
     ]);
     if (process.platform !== "win32") expect((await stat(logger.path)).mode & 0o777).toBe(0o600);
     expect(logger.path).toBe(join(dir, LOG_FILE_NAME));
+  });
+
+  test("names the harness in a line about a chat that is not omp's, and leaves omp's lines as they are", async () => {
+    const logger = createLogger({ dir: await tempDir() });
+    chatLog(logger, undefined).warn("chat_session.adopt_failed", { threadId: "one" });
+    chatLog(logger, "pi").warn("chat_session.adopt_failed", { threadId: "two" });
+    await logger.flush();
+    const [omps, other] = (await Bun.file(logger.path).text()).split("\n");
+    expect(omps).toEndWith("chat_session.adopt_failed threadId=one");
+    expect(other).toEndWith("chat_session.adopt_failed threadId=two harness=pi");
   });
 
   test("a failure that quotes a Basic authorization header reaches the log without its credentials", async () => {

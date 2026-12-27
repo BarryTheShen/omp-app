@@ -101,6 +101,7 @@ import { ompHarness } from "../src/harness/omp";
 import { openLaunchHistory } from "../src/launch-history";
 import {
   buildDebugReport,
+  chatLog,
   createNullLogger,
   debugReportFileName,
   type Logger,
@@ -629,7 +630,8 @@ export async function createCompositionServer(
       const agent = fence.starting(folder, file, chat.harness);
       if (agent === undefined) agentStore.stays.clear(folder);
       const start = { threadId, folder, program: () => harnesses.start(chat) };
-      if (!detachedHosts) return logOmpProcess(spawnOmpProcess(start), logger);
+      const log = chatLog(logger, chat.harness);
+      if (!detachedHosts) return logOmpProcess(spawnOmpProcess(start), log);
       return logOmpProcess(
         spawnDetachedOmpProcess({
           ...start,
@@ -642,7 +644,7 @@ export async function createCompositionServer(
             ? {}
             : { wall: agentStore.wallOf(agent, { home: homeDir, agentDir }) }),
         }),
-        logger,
+        log,
       );
     },
   });
@@ -996,27 +998,26 @@ export async function createCompositionServer(
   // turns (`restartsWhenSettled`); one on another protocol finishes its turn and hands its chat back.
   const closing = new AbortController();
   const takeOver = async (harness?: Harness): Promise<void> => {
-    const whose = harness === undefined ? {} : { harness: harness.id };
+    const log = chatLog(logger, harness?.id);
     const found = await adoptRunningHosts({
       hostsDir: hostsFolder(appDataDir, env, harness?.id),
       protocol: CHAT_HOST_PROTOCOL_VERSION,
       closing: closing.signal,
       adopt: (process, hello) => {
         fence.found(hello.session);
-        a0Runtime.adopt(logOmpProcess(process, logger), hello, {
+        a0Runtime.adopt(logOmpProcess(process, log), hello, {
           restartWhenSettled: restartsWhenSettled(hello, (harness ?? harnesses.omp).program),
         });
       },
       handingBack: (threadId) => a0Runtime.handingBack(threadId),
       onFailed: (threadId, error) =>
-        logger.warn("omp.host_adopt_failed", {
+        log.warn("omp.host_adopt_failed", {
           threadId,
-          ...whose,
           error: error instanceof Error ? error.message : String(error),
         }),
     });
     if (found.adopted + found.handedBack + found.silent > 0)
-      logger.info("omp.hosts_found", { ...found, ...whose });
+      log.info("omp.hosts_found", { ...found });
   };
   if (detachedHosts)
     await Promise.all([takeOver(), ...harnesses.others.map((harness) => takeOver(harness))]);
