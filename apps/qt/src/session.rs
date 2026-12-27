@@ -2116,6 +2116,8 @@ struct Shared {
     running: Mutex<Option<Vec<Running>>>,
     /// The window is in front: the open chat's outcomes are seen, not put in the inbox.
     window_active: AtomicBool,
+    /// The dashboard or an agent's page lies over the open chat: they are not seen.
+    covered: AtomicBool,
     /// It follows an agent's log only (`Session::start_log`).
     log_only: AtomicBool,
     /// The subagent log this session shows, if it is the Agent Hub's.
@@ -5645,7 +5647,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     }
                     dirty = true;
                     if let Some(attention) = attention.take(&event.payload) {
-                        if !shared.window_active.load(Ordering::SeqCst) {
+                        if !shared.window_active.load(Ordering::SeqCst) || shared.covered.load(Ordering::SeqCst) {
                             open_outcome(&qt, &shared, &thread_id, file.as_deref(), &attention);
                         }
                         let folder = if folder.is_empty() { shared.chat_folder() } else { folder.clone() };
@@ -9655,6 +9657,9 @@ impl qobject::Session {
     /// The chats in sight are seen: what they settled with leaves the inbox (a chat waiting for you stays until answered).
     fn inbox_seen(mut self: Pin<&mut Self>) {
         let shared = self.handles().0;
+        if shared.covered.load(Ordering::SeqCst) {
+            return;
+        }
         let sight = shared.chat_id();
         let rows = {
             let mut inbox = shared.inbox.lock().unwrap();

@@ -147,6 +147,18 @@ check("a file stays with the new chat it was opened in: the next one begins empt
   await app.one({ kind: "Rich", text: /^Full report/ });
 });
 
+check("a chat that ends under the dashboard is in the inbox until it is shown", async ({ app }) => {
+  await app.newChat();
+  await app.say("slow_tool 6");
+  await app.one({ kind: "ChatListRow", name: /running/i }, 20_000);
+  app.key("ctrl+shift+d");
+  await app.one({ id: "dashboard" });
+  await app.one({ id: "inbox-button", name: /1/ }, 40_000);
+  app.key("alt+Left");
+  await app.one({ id: "transcript" });
+  await app.one({ id: "inbox-button", name: "Inbox" });
+});
+
 check(
   "New chat while the line is away, then the chat of before: a click opens that one",
   async ({ app, server }) => {

@@ -158,6 +158,7 @@ impl qobject::Session {
                 kept::write(file, &json!(places));
             }
             let now = places.now();
+            self.rust().shared.covered.store(matches!(now.kind, Kind::Dashboard | Kind::Agent), Ordering::SeqCst);
             json!({ "kind": now.kind, "id": now.id, "back": places.can_go_back(), "forward": places.can_go_forward(), "panel": places.panel })
         };
         self.as_mut().set_place(QString::from(shown.to_string().as_str()));
