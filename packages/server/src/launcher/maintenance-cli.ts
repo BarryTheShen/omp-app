@@ -161,8 +161,18 @@ export async function runMaintenance(
         );
       case "release":
         return await chats.setUpdateHold({ action: "release" }, call());
-      case "pause":
-        return { paused: (await chats.pauseAll({ paused: true }, call())).chats };
+      case "pause": {
+        // omp's chats alone: `status` lists no other's, so nobody would let another harness's go on afterwards. A server
+        // from before there were others refuses the field.
+        const { chats: paused } = await chats
+          .pauseAll({ paused: true, harness: "omp" }, call())
+          .catch((error: unknown) => {
+            if (!(error instanceof AppFailure) || error.appError.code !== "invalid_args")
+              throw error;
+            return chats.pauseAll({ paused: true }, call());
+          });
+        return { paused };
+      }
       case "resume":
         return {
           resumed: (
