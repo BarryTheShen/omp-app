@@ -5513,7 +5513,7 @@ export const UPDATES: readonly Update[] = [
   },
   {
     id: "2026-12-29-one-chat-at-a-time",
-    when: "2026-12-26T18:57:00Z",
+    when: "2026-12-27T19:12:00Z",
     summary:
       "One chat at a time: workspaces, tabs and split windows are gone. The middle of the window shows one thing, and Back and Forward go through what you looked at before. New chats you wrote in and did not send come up in New chat, one after the other.",
     tours: [ONE_CHAT_TOUR],
