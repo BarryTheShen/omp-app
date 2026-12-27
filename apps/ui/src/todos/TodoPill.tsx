@@ -6,9 +6,16 @@ import { TodoList } from "./TodoList";
 
 /**
  * Above the message box while omp keeps a todo list: how many tasks are done and the one it works on; it opens the
- * whole list, phase by phase.
+ * whole list, phase by phase. The count stands whole; the task gives way as one, before only a letter of it is left:
+ * where the row (a container) has no room for it beside the other pills, all of them there with `crowded`.
  */
-export function TodoPill({ phases }: { readonly phases: TodoPhases }): ReactNode {
+export function TodoPill({
+  phases,
+  crowded = false,
+}: {
+  readonly phases: TodoPhases;
+  readonly crowded?: boolean;
+}): ReactNode {
   const tasks = phases.flatMap((phase) => phase.tasks);
   if (tasks.length === 0) return null;
   const done = tasks.filter(finished).length;
@@ -20,7 +27,7 @@ export function TodoPill({ phases }: { readonly phases: TodoPhases }): ReactNode
           <button
             data-tour="todos"
             type="button"
-            className="flex h-6 max-w-80 min-w-0 items-center gap-1.5 rounded-full border border-l2 px-2.5 text-xs text-t2 outline-none hover:bg-l1 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring"
+            className={`flex h-6 max-w-80 min-w-0 items-center gap-1.5 rounded-full border border-l2 px-2.5 text-xs text-t2 outline-none hover:bg-l1 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring ${crowded ? "@max-[28rem]:shrink-0" : "@max-[21rem]:shrink-0"}`}
             aria-label={`Todos: ${done} of ${tasks.length} done${now === null ? "" : `, now: ${now.content}`}`}
           />
         }
@@ -29,7 +36,13 @@ export function TodoPill({ phases }: { readonly phases: TodoPhases }): ReactNode
         <span className="shrink-0 tabular-nums">
           {done}/{tasks.length}
         </span>
-        {now !== null && <span className="min-w-0 truncate">{now.content}</span>}
+        {now !== null && (
+          <span
+            className={`min-w-0 truncate ${crowded ? "@max-[28rem]:hidden" : "@max-[21rem]:hidden"}`}
+          >
+            {now.content}
+          </span>
+        )}
       </PopoverTrigger>
       <PopoverContent
         align="start"

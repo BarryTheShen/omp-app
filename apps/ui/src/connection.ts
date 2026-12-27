@@ -8,6 +8,7 @@ import {
 } from "@omp-app/contracts";
 import { dropFromAddress } from "./address";
 import { clientTags } from "./perf/frames";
+import { watchMisfits } from "./perf/misfits";
 import { watchSmoothness } from "./perf/smoothness";
 import { keepServerCan, keptServerCan } from "./serverCan";
 
@@ -94,5 +95,6 @@ export function connect(token: string | null, device: string | null = null): App
   keepServerCan(client);
   // How smooth the page is, for the same alarm's report: lag spikes and their cause, scrolls, typing, clicks.
   watchSmoothness(client);
+  watchMisfits(client);
   return client;
 }

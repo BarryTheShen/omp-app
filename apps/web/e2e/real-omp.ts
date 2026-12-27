@@ -156,6 +156,13 @@ export interface RealApp {
   /** For a test that breaks the page on purpose: problems matching this are expected; any other still fails the test. */
   readonly allowProblem: (pattern: RegExp) => void;
   /**
+   * What did not fit on a page that stood still for a moment (words cut, a control over another, …), from the app's own
+   * look at itself (`apps/ui/src/perf/misfits.ts`). A test must end with none.
+   */
+  readonly misfits: readonly string[];
+  /** For a test that makes something not fit on purpose: finds matching this are expected. */
+  readonly allowMisfit: (pattern: RegExp) => void;
+  /**
    * Starts another omp in this run's folder, home and agent folder, with the app's environment, for a test that needs a
    * chat held by an omp the app did not start: a second chat host (the app's chat program, its `CHAT_HOST_CHAT_ARG`
    * command), which speaks the app's own protocol (`packages/contracts/src/chat-host/protocol.ts`) on its stdin and
@@ -740,6 +747,9 @@ export const realTest = test.extend<{
     const extraOmp: ChildProcess[] = [];
     const problems: string[] = [];
     const allowed: RegExp[] = [];
+    const misfits: string[] = [];
+    const allowedMisfits: RegExp[] = [];
+    const watched = new WeakSet<BrowserContext>();
     try {
       provider = noModel ? undefined : await startProvider(agentDir, env);
       server = await startServer(root, env, {
@@ -763,6 +773,25 @@ export const realTest = test.extend<{
       const open = async (options: OpenOptions = {}): Promise<Page> => {
         const context = options.context ?? (await browser.newContext());
         if (!options.context) contexts.push(context);
+        if (!watched.has(context)) {
+          watched.add(context);
+          await context.exposeBinding("__ompMisfit", (_source, one: Record<string, unknown>) => {
+            misfits.push(
+              `${one.kind}: ${one.place} (${one.px} px, window ${one.width}): ${one.words}`,
+            );
+          });
+          await context.addInitScript(() => {
+            const page = window as unknown as {
+              __ompMisfit: (one: unknown) => void;
+              __ompMisfits: unknown;
+            };
+            page.__ompMisfits = {
+              everyMs: 500,
+              stillMs: 500,
+              found: (one: unknown) => page.__ompMisfit(one),
+            };
+          });
+        }
         const page = await context.newPage();
         pages.push(page);
         page.on("console", (message) => {
@@ -852,6 +881,8 @@ export const realTest = test.extend<{
         appDataDir,
         agentDir,
         allowProblem: (pattern) => void allowed.push(pattern),
+        misfits,
+        allowMisfit: (pattern) => void allowedMisfits.push(pattern),
         startOmp: (args) => {
           const child = spawn(REAL_OMP, [CHAT_HOST_CHAT_ARG, ...args], {
             cwd: folder,
@@ -865,6 +896,10 @@ export const realTest = test.extend<{
       });
       expect(
         problems.filter((problem) => !allowed.some((pattern) => pattern.test(problem))),
+      ).toEqual([]);
+      expect(
+        misfits.filter((one) => !allowedMisfits.some((pattern) => pattern.test(one))),
+        "what does not fit on the screen",
       ).toEqual([]);
     } finally {
       await Promise.all(pages.map((page) => page.close().catch(() => undefined)));

@@ -124,7 +124,8 @@ export function OpenFolder({
         </nav>
         <ul
           aria-label="Folders in it"
-          className="flex h-64 min-w-0 flex-col overflow-y-auto rounded-md border border-l1 p-1"
+          // Lower in a low window, so that what opens the folder shows under it.
+          className="flex h-[min(16rem,38dvh)] min-w-0 flex-col overflow-y-auto rounded-md border border-l1 p-1"
         >
           {up !== null && (
             <li>

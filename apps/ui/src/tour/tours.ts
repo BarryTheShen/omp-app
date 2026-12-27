@@ -6002,7 +6002,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-01-workbench-kind-pick",
     when: "2026-12-01T04:25:00Z",
     summary:
-      "You can sort a Workbench thread yourself: the kind under its title is a menu (Bug, Feature, Task, Question), and the thread's chat is told to keep your choice. `omp-app thread <id> --kind <kind>` sorts one from a job's command too.",
+      "You can sort a Workbench thread yourself: the kind under its title is a menu (Bug, Feature, Task, Question), and the thread's chat is told to keep your choice. omp-app thread <id> --kind <kind> sorts one from a job's command too.",
     tours: [WORKBENCH_KIND_PICK_TOUR],
   },
   {

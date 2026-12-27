@@ -186,6 +186,7 @@ export function verdictOf(event: DeviceEvent, callOf: CallOf): Verdict {
     const why = movedBy(steps);
     return { blame: "app", why: why === "" ? "nothing recorded near it" : `as ${why}` };
   }
+  if (event.type === "misfit") return { blame: "app", why: "it did not fit" };
   const total = event.ms ?? event.worstMs ?? 0;
   const held = holds(steps, event.type === "typing" ? 60_000 : total);
   const sum = held.reduce((all, one) => all + one.ms, 0);

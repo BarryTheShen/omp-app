@@ -5,6 +5,7 @@ import type {
   GoalAnswer,
   PlanModeStatus,
 } from "@omp-app/contracts/chat-host";
+import { cn } from "cn";
 import { LoaderCircle, Square } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -636,6 +637,7 @@ export const Composer = memo(function Composer({
       />
     );
   const hasPills = agentsTotal > 0 || todos.some((phase) => phase.tasks.length > 0);
+  const crowded = asked > 0 && agentsTotal > 0;
 
   /** A quick prompt from the phone's panel, sent at once: a steer while omp works, the next message when it is idle. */
   const sendPrompt = (prompt: string): void => {
@@ -676,14 +678,22 @@ export const Composer = memo(function Composer({
           onTakeBack={takeBack}
         />
         {(asked > 0 || (hasPills && !phone)) && (
-          <div className="flex min-w-0 items-center gap-1.5 px-1 pb-2">
-            <AsksPill count={asked} onOpen={() => setAsks("answer")} />
-            {!phone && (
-              <>
-                <TodoPill phases={todos} />
-                <AgentsPill running={agentsRunning} total={agentsTotal} onOpen={onOpenAgents} />
-              </>
-            )}
+          <div className="@container px-1 pb-2">
+            {/* First the task's words give way (`TodoPill`), then the pills take a second line: a count stands whole. */}
+            <div
+              className={cn(
+                "flex min-w-0 items-center gap-1.5",
+                crowded ? "@max-[25rem]:flex-wrap" : "@max-[21rem]:flex-wrap",
+              )}
+            >
+              <AsksPill count={asked} onOpen={() => setAsks("answer")} />
+              {!phone && (
+                <>
+                  <TodoPill phases={todos} crowded={crowded} />
+                  <AgentsPill running={agentsRunning} total={agentsTotal} onOpen={onOpenAgents} />
+                </>
+              )}
+            </div>
           </div>
         )}
         <RoundDialog
