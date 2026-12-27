@@ -1652,8 +1652,8 @@ await step(
       quotes: [{ thread: from, entry }],
     });
     const hung = `${hungSaid}${flow("wb-quote", { WORDS: words })}`;
-    const [bar, said] = [edgesOf(/: details$/), edgesOf(/^The letter may go out on Friday/)];
-    const under = bar === null || said === null ? null : said.top - bar.bottom;
+    const [bar, said] = edgesOf(/: details$/, /^The letter may go out on Friday/);
+    const under = bar == null || said == null ? null : said.top - bar.bottom;
     if (under === null || under < 0 || under > 90)
       throw new Error(`${hung}they stand ${under ?? "nowhere, that is not"} points under the bar`);
     return `${hung}they stand ${under} points under the bar`;
