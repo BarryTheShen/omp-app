@@ -129,7 +129,8 @@ test("a reader further up keeps only the room they see, and another width starts
 });
 
 test("lines that go down by themselves are told, the reader's own scroll and the box are not", () => {
-  const { space, told, at } = chat();
+  const { space, told, draw, at } = chat();
+  draw({ question: 60, reply: 900 }, "reply");
   jest.advanceTimersByTime(5_000);
   space.scrolled(at(500), false);
   space.scrolled(at(540), false);
@@ -142,4 +143,30 @@ test("lines that go down by themselves are told, the reader's own scroll and the
   space.box(74);
   space.scrolled(at(258), false);
   expect(told).toEqual([38]);
+});
+
+test("rows further up that turn out shorter move the list's place and no line", () => {
+  const { space, told, draw, at } = chat();
+  // "Jump to latest" from far up: what lies between was reckoned, and is drawn 1,085 pt shorter.
+  draw({ above: 3000, reply: 900 }, "reply");
+  space.scrolled(at(120), false);
+  space.scrolled(at(3300), false);
+  draw({ above: 1915, reply: 900 }, "reply");
+  space.scrolled(at(2215), false);
+  expect(told).toEqual([]);
+  // The list may say where it stands once more before it follows.
+  draw({ above: 1615, reply: 900 }, "reply");
+  space.scrolled(at(2216), false);
+  space.scrolled(at(1915), false);
+  expect(told).toEqual([]);
+  // What goes back further than the rows took less is a line that went down.
+  draw({ above: 1600, reply: 900 }, "reply");
+  space.scrolled(at(1860), false);
+  expect(told).toEqual([40]);
+  // And one that goes back later has nothing to do with them.
+  draw({ above: 1500, reply: 900 }, "reply");
+  space.scrolled(at(1860), false);
+  jest.advanceTimersByTime(600);
+  space.scrolled(at(1760), false);
+  expect(told).toEqual([40, 100]);
 });

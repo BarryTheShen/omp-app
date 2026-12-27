@@ -34,6 +34,8 @@ const MOVED_MS = 1_000;
 const SENT_MS = 1_000;
 /** A line lower by less is a rounding. */
 const LEAST_PT = 8;
+/** The list's place follows rows that turned out shorter this soon. */
+const FOLLOWS_MS = 500;
 /** At most this many are told in a minute. */
 const MOST_A_MINUTE = 10;
 
@@ -46,8 +48,10 @@ export class EndSpace {
   #box: number;
   /** The list as it was laid out last, for the next layout to go by once it has shown. */
   #laid: (Drawn & { readonly at: number }) | null = null;
-  /** Where the list stood at the last scroll event that was not the reader's. */
-  #was: ListPlace | null = null;
+  /** Where the list stood at the last scroll event that was not the reader's, and the rows it showed. */
+  #was: { readonly place: ListPlace; readonly rows: readonly PlacedRow[] } | null = null;
+  /** By how much the rows above the end turned out shorter, until the list's place has followed. */
+  #shorter = { px: 0, at: Number.NEGATIVE_INFINITY };
   #movedAt = Number.NEGATIVE_INFINITY;
   #sentAt = Number.NEGATIVE_INFINITY;
   #told: readonly number[] = [];
@@ -118,12 +122,33 @@ export class EndSpace {
   /** Called at each scroll event; `finger`: the list moves by the reader's hand. */
   scrolled(place: ListPlace, finger: boolean): void {
     const was = this.#was;
-    this.#was = finger || !this.#list.following() ? null : place;
-    if (was === null || this.#was === null) return;
-    const px = Math.round(was.contentOffset.y - place.contentOffset.y);
-    if (px < LEAST_PT || was.layoutMeasurement.height !== place.layoutMeasurement.height) return;
+    if (finger || !this.#list.following()) {
+      this.#was = null;
+      return;
+    }
+    const view = place.layoutMeasurement.height;
+    // (On its way to the end from far up it shows none of the rows there.)
+    const near = place.contentSize.height - place.contentOffset.y < 2 * view;
+    const rows = near ? this.#rowsFrom(place.contentOffset.y) : [];
+    this.#was = { place, rows };
+    if (was === null || was.place.layoutMeasurement.height !== view) return;
+    // The uppermost row that shows in both says how far the text went.
+    const starts = new Map(rows.map(({ key, start }) => [key, start]));
+    const before = was.rows.find(({ key }) => starts.has(key));
+    if (before === undefined) return;
     const now = Date.now();
-    if (now - this.#movedAt < MOVED_MS) return;
+    // Rows further up take the height they have once they are drawn, less than was reckoned: the list goes back by the
+    // difference, in this event or the next, and no line moves on the screen. (It does at each jump to the latest.)
+    const less = before.start - (starts.get(before.key) ?? before.start);
+    const due = now - this.#shorter.at < FOLLOWS_MS ? this.#shorter.px : 0;
+    const shorter = Math.max(0, due + less);
+    const back = was.place.contentOffset.y - place.contentOffset.y;
+    this.#shorter = {
+      px: Math.max(0, shorter - Math.max(0, back)),
+      at: less > 0 ? now : this.#shorter.at,
+    };
+    const px = Math.round(back - shorter);
+    if (px < LEAST_PT || now - this.#movedAt < MOVED_MS) return;
     this.#told = this.#told.filter((at) => now - at < 60_000);
     if (this.#told.length >= MOST_A_MINUTE) return;
     this.#told = [...this.#told, now];
