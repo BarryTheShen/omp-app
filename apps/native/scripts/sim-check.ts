@@ -736,14 +736,21 @@ async function widgetList(there: boolean): Promise<void> {
 /** What is of a server's chats, whoever ended the pairing. */
 const OF_CHATS = ["chat-cache", "thread-cache", "last-seen", "last-chat.json", "status-cache.json"];
 
-/** What the app told by itself of things that moved. */
-function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
+interface Told {
+  readonly t: string;
+  readonly name: string;
+  readonly px: number;
+  readonly why?: string;
+  readonly screen?: string;
+}
+/** What the app told by itself of things that moved, or that did not fit. */
+function momentsOf(type: "jump" | "misfit"): Told[] {
   const folder = join(dirs.logs, "moments");
   const days = existsSync(folder) ? readdirSync(folder) : [];
   return days.flatMap((day) =>
     readFileSync(join(folder, day), "utf8")
       .split("\n")
-      .filter((line) => line.includes('"type":"jump"'))
+      .filter((line) => line.includes(`"type":"${type}"`))
       .map((line) => JSON.parse(line)),
   );
 }
@@ -756,7 +763,7 @@ async function threadFlung(before: number): Promise<string | null> {
   spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
   for (let waited = 0; waited < 20; waited += 1) {
     await sleep(1_000);
-    const flung = jumpsTold()
+    const flung = momentsOf("jump")
       .slice(before)
       .filter(({ name }) => name.startsWith("thread: the text went back"));
     if (flung.length > 0) return flung.map(({ px }) => `${px} points`).join(", ");
@@ -810,7 +817,7 @@ function opensAtItsEnd(): string {
 
 /** What moved under someone who did not touch it, for whoever reads the report. */
 const movedByItself = (): string[] =>
-  jumpsTold()
+  momentsOf("jump")
     .filter(({ px }) => px >= 100)
     .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`);
 
@@ -1070,7 +1077,9 @@ await step(
       for (const until = Date.now() + 90_000; reportsTold(dirs.logs) === told; await sleep(1_000))
         if (Date.now() > until) throw new Error(`${hung}the app told nothing of its use`);
       await sleep(5_000);
-      const moved = jumpsTold().filter(({ t, name }) => t >= from && /^(chat: |the )/.test(name));
+      const moved = momentsOf("jump").filter(
+        ({ t, name }) => t >= from && /^(chat: |the )/.test(name),
+      );
       if (moved.length > 0)
         throw new Error(hung + moved.map(({ name, px }) => `${name} (${px} points)`).join("; "));
       return `${hung}three openings, nothing moved`;
@@ -1679,7 +1688,7 @@ await step(
           options: [{ label: "Tonight" }, { label: "Tomorrow" }, { label: "On Monday" }],
         },
       ]);
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       let hung = flow("wb-finger-open", { THREAD: title });
       // Each message moves the question further up: past the place where a pull brings it back into view, and the line
       // over the box that leads to it goes.
@@ -1705,7 +1714,7 @@ await step(
     const title = "Longer than the screen";
     const id = await threadThatAsks(title, []);
     await inThread(id, "thread_update", { text: longWords("What was done.") });
-    const before = jumpsTold().length;
+    const before = momentsOf("jump").length;
     const hung = flow("wb-finger-open", { THREAD: title });
     const flung = await threadFlung(before);
     if (flung !== null)
@@ -1735,7 +1744,7 @@ await step(
           },
         ],
       });
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       const hung = flow("wb-new-words", { THREAD: title });
       const [bar, words] = edgesOf(/: details$/, /^These words are new\./);
       if (bar != null && words == null) console.log("  the new words have no place on the screen");
@@ -2707,6 +2716,13 @@ const report = [
   "## Moved by itself",
   "",
   ...movedByItself(),
+  "",
+  "## Does not fit",
+  "",
+  ...momentsOf("misfit").map(
+    ({ t, name, px, screen }) =>
+      `- ${t.slice(11, 19)} ${name}: ${px} pt${screen ? ` (${screen})` : ""}`,
+  ),
   "",
 ].join("\n");
 await writeFile(join(OUT, "report.md"), report);
