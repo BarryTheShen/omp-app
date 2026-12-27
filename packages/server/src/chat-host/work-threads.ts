@@ -55,7 +55,7 @@ const quotes = (description: string) =>
       },
     },
   }) as const;
-const QUOTES = quotes(
+export const QUOTES = quotes(
   "Where the user said what you pass on or go by: { thread, entry } or { chat, words }. The app looks there and puts their own words under yours. Your account of what they said counts as your word only, for another chat and for the user",
 );
 const QUOTES_TOO = quotes("The user's own words under yours, as in thread_open");

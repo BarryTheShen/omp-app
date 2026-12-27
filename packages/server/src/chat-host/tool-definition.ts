@@ -18,7 +18,9 @@ export function appToolDefinition(definition: ToolDefinition): ToolDefinition {
  * Passes a call of one of the app's own tools on to the server and gives the agent its answer. What the server refuses is
  * thrown in its words, which the agent gets as a failed call.
  */
-export async function askServer<M extends "app.todos" | "app.threads" | "app.agent_notes">(
+export async function askServer<
+  M extends "app.todos" | "app.threads" | "app.agent_notes" | "app.broadcast",
+>(
   requests: HostRequests | undefined,
   method: M,
   params: ChatHostHostMethodMap[M]["params"],

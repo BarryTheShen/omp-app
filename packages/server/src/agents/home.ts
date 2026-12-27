@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { Agent } from "@omp-app/contracts";
-import { AGENT_NOTES_TOOL, WORK_THREAD_TOOLS } from "@omp-app/contracts/chat-host";
+import { AGENT_NOTES_TOOL, BROADCAST_TOOL, WORK_THREAD_TOOLS } from "@omp-app/contracts/chat-host";
 import { AGENT_NOTE_VARIABLE } from "./wall/spec";
 
 /** What the app writes for an agent's chats, in a folder they cannot change. */
@@ -39,7 +39,7 @@ export const AGENT_CPU_WEIGHT = 40;
 
 /** How an agent's chats start, beside what every chat's start says; `made`: the folder with the files below. */
 export function startOf(
-  { model, can }: Agent,
+  { model, can, sends }: Agent,
   made: string,
 ): { readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> } {
   return {
@@ -47,7 +47,9 @@ export function startOf(
     args: [
       "--no-tools",
       "--tools",
-      [...new Set([...can.tools, ...ALWAYS])].join(","),
+      [...new Set([...can.tools, ...ALWAYS, ...(sends === true ? [BROADCAST_TOOL] : [])])].join(
+        ",",
+      ),
       ...(model === null ? [] : ["--model", model]),
     ],
     env: {

@@ -127,6 +127,7 @@ export function createBroadcasts(context: BroadcastsContext): Broadcasts {
             by: { kind: "person" },
             from: null,
             text,
+            quotes: [],
             to,
             until: hours === null ? null : now() + hours * HOUR_MS,
             zone,

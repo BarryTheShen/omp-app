@@ -188,6 +188,8 @@ export interface A0PortContext {
   readonly threads?: OwnToolAnswers;
   /** An agent's notes for `agent_notes` (`app.agent_notes`). */
   readonly agentNotes?: OwnToolAnswers;
+  /** An agent's messages to all for `broadcast` (`app.broadcast`). */
+  readonly broadcasts?: OwnToolAnswers;
   /**
    * Asked before a chat goes by what its host says it is: refuses a host in an agent's folder that names another chat's id
    * or file (`agents/fence.ts`).
