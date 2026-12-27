@@ -1,4 +1,4 @@
-import { AppFailure, type UsableModel } from "@omp-app/contracts";
+import { AppFailure, OMP_DID_NOT_START, type UsableModel } from "@omp-app/contracts";
 import { z } from "zod";
 import { PATIENT_PROBE_TIMEOUT_MS } from ".";
 
@@ -23,7 +23,7 @@ export interface OmpProbe {
 export const OMP_PROBLEM = {
   notFound: "omp was not found.",
   timedOut: "omp did not answer in time.",
-  wouldNotStart: "omp could not start.",
+  wouldNotStart: `${OMP_DID_NOT_START}.`,
   checksFailed: "omp started but did not answer the app's checks.",
   checksTimedOut: "omp started but did not answer the app's checks in time.",
   noModel: "omp has no model to chat with, so no chat can start.",
