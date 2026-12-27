@@ -18,7 +18,8 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - tapOn:
     id: "message-box"
-- inputText: "like_real_work"
+# (Several lines: the box empties and gets lower as the message goes into the chat.)
+- inputText: "like_real_work, and this message goes on over several lines of the box, which gets lower as it is sent"
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "(?s).*Both files are the same now.*"
