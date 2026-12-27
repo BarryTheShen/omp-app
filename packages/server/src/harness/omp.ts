@@ -105,7 +105,7 @@ export interface OmpHarnessOptions extends Pick<OmpProgramOptions, "chatCommand"
   readonly beside?: (chat: ChatStart) => { readonly args: readonly string[]; readonly env: Env };
 }
 
-export function ompHarness(options: OmpHarnessOptions): Harness {
+export function ompHarness(options: OmpHarnessOptions): Required<Harness> {
   const { agentDir, lease, signedInAt } = options;
   return {
     id: "omp",
