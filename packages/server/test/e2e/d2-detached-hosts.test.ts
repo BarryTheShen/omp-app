@@ -16,7 +16,8 @@ import {
   ThreadId,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { runMaintenance } from "../../src/launcher/maintenance-cli";
+import { type MaintenanceStatus, runMaintenance } from "../../src/launcher/maintenance-cli";
+import { echoHarness } from "../harness-echo/harness";
 import {
   chatFiles,
   closeTerminals,
@@ -505,6 +506,65 @@ describe("D2: hosts that outlive the server", () => {
         const saved = await readFile(opened.sessionFile, "utf8");
         expect(saved.split("Steady line 0:").length - 1).toBe(1);
         expect(saved.split("Steady line 239:").length - 1).toBe(1);
+      }
+      second.client.dispose();
+    },
+    240_000,
+  );
+
+  realTest(
+    "a chat of another harness goes on beside omp's when the server restarts, and an update of omp lists, holds and lets go on omp's alone",
+    async () => {
+      const { folder, start, stop, sockets } = await setup(
+        "60000",
+        {},
+        { harnesses: (at) => [echoHarness(at)] },
+      );
+      const folderPath = FolderPath.parse(folder);
+      const first = await start();
+      const chat = first.client.port(ChatSessionPort);
+      const omps = await chat.open({ folderPath, start: "new" });
+      const echo = await chat.open({ folderPath, start: "new", harness: "echo", harnesses: true });
+      const words = Array.from({ length: 3_000 }, (_, at) => `word-${at}`).join(" ");
+      for (const [{ threadId }, text] of [
+        [omps, "stream_steady"],
+        [echo, words],
+      ] as const)
+        await chat.request({ threadId, method: "prompt", params: { text } });
+      const both = async () => [await sockets(), await sockets("echo")];
+      const before = await both();
+      expect(before.map(({ length }) => length)).toEqual([1, 1]);
+
+      await stop(first);
+      const second = await start();
+      expect(await both()).toEqual(before);
+      const again = second.client.port(ChatSessionPort);
+      const stateOf = async ({ threadId }: { threadId: ThreadId }) =>
+        (await again.request({ threadId, method: "get_state", params: {} })) as {
+          isStreaming: boolean;
+          isSettled: boolean;
+          pausedAt?: number;
+        };
+      expect(await stateOf(omps)).toMatchObject({ isStreaming: true });
+      expect(await stateOf(echo)).toMatchObject({ isStreaming: true });
+
+      const link = { origin: new URL(second.server.url).origin, token: second.server.token };
+      const { chats } = (await runMaintenance({ action: "status" }, link)) as MaintenanceStatus;
+      const threadIds = chats.map(({ threadId }) => threadId);
+      expect(threadIds).toEqual([omps.threadId]);
+      expect(await runMaintenance({ action: "pause" }, link)).toEqual({ paused: 1 });
+      expect((await stateOf(omps)).pausedAt).toBeNumber();
+      expect((await stateOf(echo)).pausedAt).toBeUndefined();
+      expect(await runMaintenance({ action: "resume", threadIds }, link)).toEqual({ resumed: 1 });
+
+      // Each reply is whole, and once: the echo's stands beside the words it was sent.
+      for (const [opened, text, times] of [
+        [echo, words, 2],
+        [omps, "Steady line 239:", 1],
+      ] as const) {
+        await until(async () => (await stateOf(opened)).isSettled, 150_000);
+        const saved = await readFile(opened.sessionFile, "utf8");
+        expect(saved.split(text).length - 1).toBe(times);
       }
       second.client.dispose();
     },
