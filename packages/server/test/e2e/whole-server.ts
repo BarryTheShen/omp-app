@@ -140,23 +140,32 @@ export async function setup(
       ...(harnesses === undefined ? {} : { harnesses }),
     });
     servers.push(server);
-    const client = createAppClient({
+    return link({ server });
+  };
+  /** The server with a client of its own, as one more device has it. */
+  const link = <
+    Of extends { readonly server: Awaited<ReturnType<typeof createCompositionServer>> },
+  >({
+    server,
+  }: Of) => ({
+    server,
+    client: createAppClient({
       url: `ws://127.0.0.1:${server.port}/ws`,
       token: server.token,
       webSocketFactory: (url) =>
         new WebSocket(url, { headers: { Origin: server.url } }) as unknown as WebSocketLike,
       reconnect: { maxAttempts: 1 },
-    });
-    return { server, client };
-  };
+    }),
+  });
   const stop = async (running: Awaited<ReturnType<typeof start>>) => {
     running.client.dispose();
     await running.server.stop();
     servers.splice(servers.indexOf(running.server), 1);
   };
-  /** The hosts' sockets, by name, in the server's own folder of them. */
-  const sockets = async (): Promise<string[]> => {
-    const dirs = (await readdir(runtime)).filter((name) => name.startsWith("omp-app-hosts-"));
+  /** The sockets of omp's hosts, or of another harness's, by name, in the server's own folder of them. */
+  const sockets = async (harness?: string): Promise<string[]> => {
+    const whose = harness === undefined ? /^omp-app-hosts-[^-]+$/ : new RegExp(`-${harness}$`);
+    const dirs = (await readdir(runtime)).filter((name) => whose.test(name));
     if (dirs.length !== 1) return [];
     const dir = join(runtime, dirs[0] as string);
     return (await readdir(dir))
@@ -165,5 +174,5 @@ export async function setup(
   };
   /** What the fake model was asked so far, as it was sent. */
   const requests = (): Promise<string> => Bun.file(join(root, "requests.jsonl")).text();
-  return { folder, env, agentDir, appDataDir, start, stop, sockets, requests };
+  return { folder, env, agentDir, appDataDir, start, link, stop, sockets, requests };
 }
