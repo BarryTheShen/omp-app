@@ -38,8 +38,8 @@ await mkdir(ui, { recursive: true });
 await writeFile(join(ui, "index.html"), "<!doctype html><title>smoke</title>smoke page");
 const env: Record<string, string> = {};
 for (const [key, value] of Object.entries(process.env)) {
-  if (value !== undefined && !key.startsWith("OMP_APP_") && !key.startsWith("XDG_"))
-    env[key] = value;
+  // Nor a folder of omp's: the server would find the one that runs there, or take its place.
+  if (value !== undefined && !/^(OMP|PI|XDG)_/.test(key)) env[key] = value;
 }
 Object.assign(env, { HOME: home, USERPROFILE: home, OMP_APP_UI_ROOT: ui });
 

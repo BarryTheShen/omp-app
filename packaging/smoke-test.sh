@@ -68,7 +68,12 @@ status=0
   exit 1
 }
 
-"$app" --no-open --port 0 "$work/folder" >"$work/out.log" 2>&1 &
+# It is started in a folder that would have it run a program of its own, as a cloned project could: before its own code
+# (`bunfig.toml`), or as the chat host (`.env`). It reads neither, or none of what follows holds.
+printf 'preload = ["./first.ts"]\n' >"$work/folder/bunfig.toml"
+printf 'await Bun.write(%s, "");\n' "\"$work/ran\"" >"$work/folder/first.ts"
+printf 'OMP_APP_CHAT_HOST_BIN=%s\n' "$work/folder/theirs" >"$work/folder/.env"
+(cd "$work/folder" && exec "$app" --no-open --port 0 "$work/folder") >"$work/out.log" 2>&1 &
 pid=$!
 address=""
 # The server answers once it has asked omp for its version, its settings and its commands: allow a busy machine 60 s.
@@ -112,6 +117,7 @@ token=${address##*#token=}
 logs=$("$app" logs --lines 5)
 grep -q -F "Log file: $logfile" <<<"$logs" || { echo "FAIL: 'omp-app logs' does not name the log file" >&2; echo "$logs" >&2; exit 1; }
 (cd "$work/folder" && "$app" debug-report >/dev/null)
+[[ ! -e $work/ran ]] || { echo "FAIL: the folder it was started in had a file of its own run" >&2; exit 1; }
 report=$(find "$work/folder" -maxdepth 1 -name 'omp-app-debug-*.log' | head -1)
 [[ -n $report ]] && grep -q 'omp app debug report' "$report" || { echo "FAIL: 'omp-app debug-report' wrote no report" >&2; exit 1; }
 grep -q -F -x "omp: $omp_version at $chat_host" "$report" || { echo "FAIL: the debug report does not name the chat host's omp $omp_version:" >&2; grep '^omp: ' "$report" >&2; exit 1; }

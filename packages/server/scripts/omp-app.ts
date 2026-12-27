@@ -4,6 +4,9 @@
  * at its address, and keeps one instance per user. `packaging/build-deb.sh` compiles this file into
  * the .deb; from a source checkout, run `bun run build && bun packages/server/scripts/omp-app.ts`.
  */
+// First: omp's packages, which the files below use, read a `.env` as they load, and not that of the folder it stands in.
+import "../src/omp-host/own-environment";
+
 import { existsSync, fstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
