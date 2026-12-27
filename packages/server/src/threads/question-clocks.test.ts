@@ -92,6 +92,18 @@ describe("a question that goes ahead by itself", () => {
     expect(clocks.all()).toEqual({});
   });
 
+  test("does not once the person wrote in its thread; what a chat writes there does not hold it", async () => {
+    const { store, id, start, clock, left } = await setUp("one");
+    const clocks = await start();
+    await clocks.set([clock("one", HOUR)]);
+    await store.post(id, { type: "update", text: "Working on the rest." }, BY);
+    expect(left(clocks)).toEqual(["one"]);
+    await store.post(id, { type: "message", text: "No, leave it out." }, PERSON);
+    expect(left(clocks)).toEqual([]);
+    // Written after what was forgotten: the folder is taken away once both are through.
+    await clocks.set([clock("one", HOUR)]);
+  });
+
   test("goes within a minute of its time also when the computer slept meanwhile", async () => {
     const { store, went, clock } = await setUp("one");
     let now = Date.now();

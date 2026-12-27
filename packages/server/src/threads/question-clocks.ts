@@ -64,7 +64,11 @@ export class QuestionClocks {
       // The app's own answer is the clock's: it is over once its chat has heard of it.
       if (entry?.type === "answer" && entry.by.kind !== "app")
         this.#forget((each) => isOf(each, summary.id, entry.ask, entry.questionId));
-      else if (entry?.type === "state" && summary.state === "closed")
+      // "If you say nothing": what the person writes in the thread may be their answer, which its chat reads.
+      else if (
+        (entry?.type === "message" && entry.by.kind === "person") ||
+        (entry?.type === "state" && summary.state === "closed")
+      )
         this.#forget((each) => each.thread === summary.id);
     });
     this.#stops = [stopThreads, ...(away === undefined ? [] : [away.subscribe(this.#putAway)])];
