@@ -52,6 +52,7 @@ function misfits(surface: Locator): Promise<string[]> {
 for (const [device, width, height] of [
   ["the smallest phone", 320, 568],
   ["a phone", 390, 844],
+  ["a phone on its side", 844, 390],
   ["a tablet", 768, 1024],
   ["a computer", 1280, 800],
 ] as const)
