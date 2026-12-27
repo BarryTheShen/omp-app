@@ -43,6 +43,8 @@ export interface RunningChatsContext {
   readonly busyOf: (threadId: ThreadId) => boolean | undefined;
   /** Ends a chat's turn, as Esc does. */
   readonly abortTurn: (threadId: ThreadId, call: PortHandlerContext) => Promise<unknown>;
+  /** A chat that waits for its usage limit or a sign-in is not to go on by itself, whether a turn of it runs or not. */
+  readonly cancelContinue: (threadId: ThreadId) => void;
   /** Ends a chat's process, the asking tab's views counted as its own (the process registry's `stop`). */
   readonly stopChat: (threadId: ThreadId, ownViews: number) => Promise<void>;
   readonly now?: () => number;
@@ -147,6 +149,7 @@ export function createRunningChatsRuntime(context: RunningChatsContext): {
       const { threadId } = args as { threadId: ThreadId };
       const own = context.views.viewsOf(threadId, call.connectionId);
       if (context.views.watcherCount(threadId) > own) throw conflict(RUNNING_STOP_OTHER_VIEW);
+      context.cancelContinue(threadId);
       const paused = context
         .held()
         .some((chat) => chat.threadId === threadId && chat.pausedAt !== null);

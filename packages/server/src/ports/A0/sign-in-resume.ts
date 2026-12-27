@@ -1,8 +1,8 @@
 import type { ThreadId } from "@omp-app/contracts";
 import { type ChatEvent, signedOutOf } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../logging/logger";
-import { readKept, writeKept } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
+import { type KeptMarks, type MarksFile, marksFile, PausedChats } from "./chat-marks";
 import type { ResumeOutcome } from "./usage-resume";
 
 /** How often it looks for a sign-in while a chat waits for one. */
@@ -18,17 +18,15 @@ export interface SignedOutChat {
   readonly at: number;
 }
 
-export interface SignInResumeDeps {
+export interface SignInResumeDeps extends MarksFile<SignedOutChat> {
   readonly now: () => number;
   readonly timer: ProcessTimer;
-  readonly load: () => Promise<ReadonlyMap<ThreadId, SignedOutChat>>;
-  readonly save: (chats: ReadonlyMap<ThreadId, SignedOutChat>) => Promise<void>;
   /** When somebody last signed in to a provider, of the sign-ins it still has; null while nobody is. */
   readonly signedInAt: (provider: string) => number | null;
-  /** The provider of the model a chat is on now. */
+  /** The provider of the model a chat is on now; null while its omp does not say, or is not there. */
   readonly providerOf: (threadId: ThreadId) => Promise<string | null>;
-  /** Runs the chat's failed turn again, as Retry does. */
-  readonly resume: (threadId: ThreadId) => Promise<ResumeOutcome>;
+  /** Runs the chat's failed turn again, as Retry does; `paused`: the reader paused it, by what was last heard of it. */
+  readonly resume: (threadId: ThreadId, paused: boolean) => Promise<ResumeOutcome>;
   readonly logger?: Logger;
 }
 
@@ -41,7 +39,10 @@ export interface SignInResumeDeps {
 export class SignInResume {
   readonly #deps: SignInResumeDeps;
   readonly #stopped = new Map<ThreadId, SignedOutChat>();
+  readonly #paused = new PausedChats();
   readonly #tries = new Map<ThreadId, number>();
+  /** What the last look at a chat found, so that one that has to wait is logged once. */
+  readonly #found = new Map<ThreadId, ResumeOutcome>();
   #timer: unknown;
   #saving: Promise<void> = Promise.resolve();
   #closed = false;
@@ -52,11 +53,12 @@ export class SignInResume {
 
   /** Takes up the chats that were marked before the server started. */
   async restore(): Promise<void> {
-    const kept = await this.#deps.load().catch((failure: unknown) => {
+    const kept = await this.#deps.load().catch((failure: unknown): KeptMarks<SignedOutChat> => {
       this.#deps.logger?.warn("sign_in_resume.load_failed", { error: String(failure) });
-      return new Map<ThreadId, SignedOutChat>();
+      return { chats: new Map(), paused: new Set() };
     });
-    for (const [threadId, chat] of kept)
+    for (const threadId of kept.paused) this.#paused.set(threadId, true);
+    for (const [threadId, chat] of kept.chats)
       if (!this.#stopped.has(threadId)) this.#stopped.set(threadId, chat);
     this.#wait();
   }
@@ -76,12 +78,18 @@ export class SignInResume {
     this.#wait();
   }
 
+  /** The reader paused the chat, or let it go on. */
+  onPause(threadId: ThreadId, paused: boolean): void {
+    if (this.#paused.set(threadId, paused) && this.#stopped.has(threadId)) this.#keep();
+  }
+
   /** The reader stopped the chat, or said not to continue it. */
   cancel(threadId: ThreadId): void {
     this.#drop(threadId);
   }
 
   move(from: ThreadId, to: ThreadId): void {
+    this.#paused.move(from, to);
     const chat = this.#stopped.get(from);
     if (chat === undefined) return;
     this.#stopped.delete(from);
@@ -119,17 +127,22 @@ export class SignInResume {
       const since = this.#deps.signedInAt(chat.provider);
       if (since === null || since <= chat.at || this.#deps.now() - since < SIGN_IN_SETTLE_MS)
         continue;
-      if ((await this.#deps.providerOf(threadId)) !== chat.provider) {
+      const provider = await this.#deps.providerOf(threadId);
+      if (provider !== null && provider !== chat.provider) {
         this.#drop(threadId);
         continue;
       }
-      const outcome = await this.#deps.resume(threadId).catch((failure: unknown) => {
-        this.#deps.logger?.warn("sign_in_resume.failed", { threadId, error: String(failure) });
-        return undefined;
-      });
+      const outcome = await this.#deps
+        .resume(threadId, this.#paused.has(threadId))
+        .catch((failure: unknown) => {
+          this.#deps.logger?.warn("sign_in_resume.failed", { threadId, error: String(failure) });
+          return undefined;
+        });
       if (this.#closed) return;
-      if (outcome !== undefined)
+      if (outcome !== undefined && this.#found.get(threadId) !== outcome)
         this.#deps.logger?.info("sign_in_resume.fired", { threadId, outcome });
+      if (outcome === undefined) this.#found.delete(threadId);
+      else this.#found.set(threadId, outcome);
       const tries = (this.#tries.get(threadId) ?? 0) + (outcome === undefined ? 1 : 0);
       this.#tries.set(threadId, tries);
       // Its turn that runs now, a pause or an omp update: looked at again, and an answer takes the mark off.
@@ -142,35 +155,24 @@ export class SignInResume {
 
   #drop(threadId: ThreadId): void {
     this.#tries.delete(threadId);
+    this.#found.delete(threadId);
     if (this.#stopped.delete(threadId)) this.#keep();
   }
 
   /** Writes the marks after the writes before it, so the file holds the last ones. */
   #keep(): void {
-    const chats = new Map(this.#stopped);
+    const marks = { chats: new Map(this.#stopped), paused: this.#paused.of(this.#stopped.keys()) };
     this.#saving = this.#saving
-      .then(() => this.#deps.save(chats))
+      .then(() => this.#deps.save(marks))
       .catch((failure: unknown) => {
         this.#deps.logger?.warn("sign_in_resume.save_failed", { error: String(failure) });
       });
   }
 }
 
-/** The marks' file: `{ "version": 1, "chats": { "<thread id>": { "provider": "anthropic", "at": <epoch ms> } } }`. */
-export function signInResumeFile(path: string): Pick<SignInResumeDeps, "load" | "save"> {
-  return {
-    load: () =>
-      readKept(path, new Map<ThreadId, SignedOutChat>(), (kept) => {
-        const saved = kept as { readonly version?: unknown; readonly chats?: unknown };
-        const chats = saved.version === 1 && typeof saved.chats === "object" ? saved.chats : null;
-        const marks = new Map<ThreadId, SignedOutChat>();
-        for (const [threadId, chat] of Object.entries(chats ?? {})) {
-          const { provider, at } = (chat ?? {}) as Partial<SignedOutChat>;
-          if (typeof provider === "string" && typeof at === "number")
-            marks.set(threadId as ThreadId, { provider, at });
-        }
-        return marks;
-      }),
-    save: (chats) => writeKept(path, { version: 1, chats: Object.fromEntries(chats) }),
-  };
-}
+/** The marks' file: each chat's `{ "provider": "anthropic", "at": <epoch ms> }`. */
+export const signInResumeFile = (path: string): MarksFile<SignedOutChat> =>
+  marksFile(path, (kept) => {
+    const { provider, at } = (kept ?? {}) as Partial<SignedOutChat>;
+    return typeof provider === "string" && typeof at === "number" ? { provider, at } : null;
+  });

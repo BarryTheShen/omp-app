@@ -3,7 +3,6 @@
  * nothing, and each chat and each job reads it once, whatever ends in between.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { readdir, readlink } from "node:fs/promises";
 import {
   BroadcastsPort,
   type BroadcastTo,
@@ -12,7 +11,7 @@ import {
   ThreadId,
 } from "@omp-app/contracts";
 import { on, scout, tool } from "./agents-rig";
-import { endServers, type RunningServer, setup, until } from "./whole-server";
+import { crash, endServers, type RunningServer, setup, until } from "./whole-server";
 
 const realTest = Bun.env.OMP_APP_REAL_OMP === "1" ? test : test.skip;
 afterEach(endServers, 90_000);
@@ -77,19 +76,6 @@ function asked(requests: () => Promise<string>) {
     return found ?? [];
   };
   return { all, with_ };
-}
-
-/** Ends the omp of each chat in this folder, as a crash does. */
-async function crash(folder: string): Promise<void> {
-  for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
-    const [at, line] = await Promise.all([
-      readlink(`/proc/${pid}/cwd`).catch(() => ""),
-      Bun.file(`/proc/${pid}/cmdline`)
-        .text()
-        .catch(() => ""),
-    ]);
-    if (at === folder && line.includes("app-host-socket")) process.kill(Number(pid), "SIGKILL");
-  }
 }
 
 /** Where in a request's messages these words stand. */

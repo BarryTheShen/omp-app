@@ -6,6 +6,7 @@ import type { ThreadId } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
+import type { KeptMarks } from "./chat-marks";
 import {
   SIGN_IN_LOOK_MS,
   SIGN_IN_SETTLE_MS,
@@ -50,22 +51,28 @@ class FakeTimer implements ProcessTimer {
 
 function setup(
   outcomes: readonly (ResumeOutcome | "fails")[] = ["sent"],
-  kept = new Map<ThreadId, SignedOutChat>(),
+  kept: KeptMarks<SignedOutChat> = { chats: new Map(), paused: new Set() },
 ) {
   const timer = new FakeTimer();
-  const world = { signedInAt: null as number | null, provider: "anthropic", saved: 0 };
+  const world = {
+    signedInAt: null as number | null,
+    provider: "anthropic" as string | null,
+    saved: 0,
+    paused: [] as boolean[],
+  };
   const resumed: ThreadId[] = [];
   const resume = new SignInResume({
     now: () => timer.now,
     timer,
     load: async () => kept,
-    save: async (chats) => {
+    save: async ({ chats }) => {
       world.saved = chats.size;
     },
     signedInAt: () => world.signedInAt,
     providerOf: async () => world.provider,
-    resume: async (threadId) => {
+    resume: async (threadId, paused) => {
       resumed.push(threadId);
+      world.paused.push(paused);
       const outcome = outcomes[Math.min(resumed.length, outcomes.length) - 1] ?? "sent";
       if (outcome === "fails") throw new Error("The chat host ended.");
       return outcome;
@@ -170,15 +177,21 @@ test("the marks outlive the server, and move with a chat that goes on under anot
   const folder = join(tmpdir(), `omp-sign-in-resume-${crypto.randomUUID()}`);
   try {
     const file = signInResumeFile(join(folder, "sign-in-resume.json"));
-    expect((await file.load()).size).toBe(0);
+    expect((await file.load()).chats.size).toBe(0);
     const at = 1_790_000_000_000 - MINUTE;
-    await file.save(new Map([[FIRST, { provider: "anthropic", at }]]));
-    const { timer, world, resumed, resume } = setup(["sent"], new Map(await file.load()));
+    await file.save({
+      chats: new Map([[FIRST, { provider: "anthropic", at }]]),
+      paused: new Set([FIRST]),
+    });
+    const { timer, world, resumed, resume } = setup(["sent"], await file.load());
     await resume.restore();
     resume.move(FIRST, SECOND);
     world.signedInAt = timer.now;
+    // Its omp went with the computer: nothing says which model it is on.
+    world.provider = null;
     await timer.advance(MINUTE);
     expect(resumed).toEqual([SECOND]);
+    expect(world.paused).toEqual([true]);
   } finally {
     await removeTree(folder);
   }
