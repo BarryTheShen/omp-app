@@ -1080,3 +1080,174 @@ index de49cb7..ae89c02 100644
  				applyShakeRegions(pass.items, delta.at, observeSplice);
  				if (validAnchor(delta.anchor)) pass.applyAnchor(delta.anchor);
  			}
+diff --git a/src/tools/path-utils.ts b/src/tools/path-utils.ts
+index aa8e897..a29bc03 100644
+--- a/src/tools/path-utils.ts
++++ b/src/tools/path-utils.ts
+@@ -25,12 +25,29 @@ import {
+ 	stripWindowsExtendedLengthPathPrefix,
+ 	windowsPathToWslMount,
+ } from "@oh-my-pi/pi-utils";
+-import { InternalUrlRouter } from "../internal-urls";
++import type * as InternalUrls from "../internal-urls";
+ import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" };
+-import { type InternalUrlFilesystem, joinUrlPath, UrlFsError } from "../internal-urls/url-filesystem";
++import type * as UrlFilesystem from "../internal-urls/url-filesystem";
+ import { ToolAbortError } from "./tool-errors";
+ import { ToolError } from "./tool-errors";
+ 
++type InternalUrlFilesystem = UrlFilesystem.InternalUrlFilesystem;
++
++// Loaded at first use, and never for a path without a colon, which no URL is: the router's handlers reach nearly the
++// whole agent, and the worker of each browser tab, with a JavaScript heap of its own, resolves plain paths alone.
++function urlRouter(): InternalUrls.InternalUrlRouter {
++	const { InternalUrlRouter }: typeof InternalUrls = require("../internal-urls");
++	return InternalUrlRouter.instance();
++}
++
++function urlFilesystem(): typeof UrlFilesystem {
++	return require("../internal-urls/url-filesystem");
++}
++
++function isRegisteredUrl(input: string): boolean {
++	return input.includes(":") && urlRouter().canHandle(input);
++}
++
+ const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+ 
+ /** POSIX absolute, Windows drive, or UNC (`\\server\share` / `//server/share`). */
+@@ -95,7 +112,7 @@ function normalizeAtPrefix(filePath: string): string {
+ 		// Windows absolute paths (drive letters / UNC / root-relative)
+ 		path.win32.isAbsolute(withoutAt) ||
+ 		// Internal URL shorthands
+-		InternalUrlRouter.instance().canHandle(withoutAt)
++		isRegisteredUrl(withoutAt)
+ 	) {
+ 		return withoutAt;
+ 	}
+@@ -316,7 +333,7 @@ export function splitPathAndSelPreferringLiteralSync(rawPath: string, cwd: strin
+ }
+ 
+ function assertNotInternalUrl(expanded: string, original: string): void {
+-	if (!InternalUrlRouter.instance().canHandle(expanded)) return;
++	if (!isRegisteredUrl(expanded)) return;
+ 	throw new Error(
+ 		`Path "${original}" uses internal scheme "${extractUriScheme(expanded)}://" and must be resolved through the proper protocol handler, not as a filesystem path.`,
+ 	);
+@@ -324,7 +341,7 @@ function assertNotInternalUrl(expanded: string, original: string): void {
+ 
+ /** Whether `filePath` (after `@`/single-slash alias normalization) is a URL of a registered internal scheme. */
+ export function isInternalUrlPath(filePath: string): boolean {
+-	return InternalUrlRouter.instance().canHandle(expandPath(filePath));
++	return isRegisteredUrl(expandPath(filePath));
+ }
+ 
+ /**
+@@ -531,7 +548,7 @@ export function formatPathRelativeToCwd(
+ 	options: { trailingSlash?: boolean } = {},
+ ): string {
+ 	const resolvedCwd = path.resolve(cwd);
+-	const normalized = InternalUrlRouter.instance().normalize(filePath);
++	const normalized = urlRouter().normalize(filePath);
+ 	if (isInternalUrlPath(normalized)) {
+ 		return options.trailingSlash && !normalized.endsWith("/") ? `${normalized}/` : normalized;
+ 	}
+@@ -567,7 +584,7 @@ export function stripOuterDoubleQuotes(input: string): string {
+  * @throws {ToolError} naming the root and what to search instead.
+  */
+ export function assertNotFilesystemRoot(searchPaths: Iterable<string>): void {
+-	const router = InternalUrlRouter.instance();
++	const router = urlRouter();
+ 	for (const searchPath of searchPaths) {
+ 		if (router.canHandle(searchPath)) continue;
+ 		const resolved = path.resolve(searchPath);
+@@ -579,7 +596,7 @@ export function assertNotFilesystemRoot(searchPaths: Iterable<string>): void {
+ 
+ /** Search root for a parsed base path: a registered internal URL as spelled (single-slash alias normalized), else {@link resolveToCwd}. */
+ export function resolveSearchBase(basePath: string, cwd: string): string {
+-	const router = InternalUrlRouter.instance();
++	const router = urlRouter();
+ 	const url = router.normalize(basePath);
+ 	return router.canHandle(url) ? url : resolveToCwd(basePath, cwd);
+ }
+@@ -592,9 +609,9 @@ export function resolveSearchBase(basePath: string, cwd: string): string {
+  */
+ export function resolveSearchResultPath(base: string, rel: string): string {
+ 	if (rel === "") return base;
+-	const router = InternalUrlRouter.instance();
++	const router = urlRouter();
+ 	if (router.canHandle(rel) || path.isAbsolute(rel)) return rel;
+-	return router.canHandle(base) ? joinUrlPath(base, rel) : path.resolve(base, rel);
++	return router.canHandle(base) ? urlFilesystem().joinUrlPath(base, rel) : path.resolve(base, rel);
+ }
+ 
+ /**
+@@ -611,7 +628,7 @@ export function resolveTargetResultPath(
+ 
+ /** `target` relative to the host directory `base` with `/` separators; `target` itself when either is an internal URL. */
+ export function relativeSearchResultPath(base: string, target: string): string {
+-	const router = InternalUrlRouter.instance();
++	const router = urlRouter();
+ 	if (router.canHandle(base) || router.canHandle(target)) return target;
+ 	return path.relative(base, target).replace(/\\/g, "/");
+ }
+@@ -716,12 +733,12 @@ async function probeInternalUrlTarget(
+ 		if (stat.absent === true) return false;
+ 		return !requireDirectory || stat.type === "directory";
+ 	} catch (err) {
+-		return !(err instanceof UrlFsError && MISSING_OR_INVALID_URL_CODES.has(err.code));
++		return !(err instanceof urlFilesystem().UrlFsError && MISSING_OR_INVALID_URL_CODES.has(err.code));
+ 	}
+ }
+ 
+ async function internalUrlEntryResolves(entry: string, filesystem: InternalUrlFilesystem): Promise<boolean> {
+-	const router = InternalUrlRouter.instance();
++	const router = urlRouter();
+ 	const peeledUrl = router.split(expandPath(entry)).path;
+ 	if (router.isGlob(peeledUrl)) {
+ 		let parsedUrl: ParsedSearchPath | undefined;
+@@ -944,7 +961,7 @@ function decodeUrlGlobSegment(rawSegment: string, input: string): string {
+  * anything but a registered URL.
+  */
+ function parseUrlSearchPath(input: string): ParsedSearchPath | undefined {
+-	const router = InternalUrlRouter.instance();
++	const router = urlRouter();
+ 	const url = router.normalize(input);
+ 	if (!router.canHandle(url)) return undefined;
+ 	if (!router.isGlob(url)) return { basePath: url };
+@@ -1123,7 +1140,7 @@ async function resolveSearchPathItems(
+ 		return undefined;
+ 	}
+ 
+-	const router = InternalUrlRouter.instance();
++	const router = urlRouter();
+ 	const parsedItems = await Promise.all(
+ 		pathItems.map(async item => {
+ 			const parsedPath = await parseSearchPathPreferringLiteral(item, cwd);
+@@ -1286,7 +1303,7 @@ export async function partitionExistingPaths(
+ 				await filesystem.stat(resolveSearchBase(basePath, cwd));
+ 				return { item, exists: true } as const;
+ 			} catch (err) {
+-				if (err instanceof UrlFsError && err.code === "ENOENT") return { item, exists: false } as const;
++				if (err instanceof urlFilesystem().UrlFsError && err.code === "ENOENT") return { item, exists: false } as const;
+ 				throw err;
+ 			}
+ 		}),
+@@ -1476,7 +1493,7 @@ export function searchPathTier(args: unknown): ToolTier {
+ 				? raw.filter(entry => typeof entry === "string")
+ 				: [];
+ 	// Substring scan over the raw entries: delimited lists are only split after approval.
+-	return InternalUrlRouter.instance().readTier(entries.join("\n"));
++	return urlRouter().readTier(entries.join("\n"));
+ }
+ 
+ /**
+@@ -1497,7 +1514,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
+ 	// local-path semantics (expandPath strips it downstream), so it flows through
+ 	// the ordinary filesystem pipeline instead of the external-URL resolver.
+ 	const strictExternalUrlRe = /^(?:https?|ftp|ws|wss):\/\//i;
+-	const internalRouter = InternalUrlRouter.instance();
++	const internalRouter = urlRouter();
+ 	const resolvedPathInputs: string[] = [];
+ 	const immutableSourcePaths = new Set<string>();
+ 	for (const rawPath of rawPaths) {
