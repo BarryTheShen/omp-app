@@ -22,17 +22,15 @@ import {
 } from "@omp-app/contracts";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
 import { ChatHelpersBook } from "../../chat-helpers";
+import type { ChatStart } from "../../harness/harness";
+import { ompArguments } from "../../harness/omp";
 import type { Logger } from "../../logging";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { newestCopy } from "../../modules/A1/sessions/continuation";
-import {
-  type OmpProcess,
-  type OmpProcessEvent,
-  type OmpProcessOptions,
-  OmpProcessRegistry,
-} from "../../process";
+import { type OmpProcess, type OmpProcessEvent, OmpProcessRegistry } from "../../process";
 import type { PortHandlerContext as ServerPortHandlerContext } from "../../registry/ports";
 import { EventReplayHub } from "../../replay";
+import { ompStandIn } from "../../test-fixtures/harnesses";
 import { type A0PortContext, createA0Runtime, type ThreadBootstrap } from "./index";
 
 /** A `/…` path as an absolute path where the tests run: on Windows under `C:\`, as `path.join` there would make `\…`. */
@@ -50,7 +48,6 @@ const bootstrap: ThreadBootstrap = {
   threadId: authorityThread,
   folderPath: folder,
   sessionFile: authorityFile,
-  args: [],
 };
 
 interface FakeIdentity {
@@ -129,10 +126,10 @@ class FakeChatHost implements OmpProcess {
   #chunkListeners = new Set<(chunk: Uint8Array) => void>();
   #closeListeners = new Set<(cause?: unknown) => void>();
 
-  constructor(options: OmpProcessOptions, identity: FakeIdentity) {
-    this.threadId = options.threadId;
-    this.folder = options.folder;
-    this.args = options.args ?? [];
+  constructor(chat: ChatStart, identity: FakeIdentity) {
+    this.threadId = chat.threadId;
+    this.folder = chat.folder;
+    this.args = ompArguments(chat);
     this.identity = identity;
   }
 
@@ -388,7 +385,7 @@ function fakeHost(
   created: FakeChatHost[],
   identity: FakeIdentity = { threadId: authorityThread, sessionFile: authorityFile },
   startup: FakeStartup = {},
-): (options: OmpProcessOptions) => FakeChatHost {
+): (options: ChatStart) => FakeChatHost {
   return (options) => {
     const process = new FakeChatHost(options, identity);
     process.extraState = { ...startup.extraState };
@@ -413,13 +410,9 @@ function context(
     }),
     replay: new EventReplayHub(),
     capabilities: {},
-    resolveThread: async (threadId) => ({
-      ...bootstrap,
-      threadId,
-      args: ["--resume", authorityFile],
-    }),
+    resolveThread: async (threadId) => ({ ...bootstrap, threadId }),
     newestCopy,
-    externalOmp: async () => "none",
+    harnesses: ompStandIn(),
     latestThread: async () => undefined,
     sessionFileExists: async () => true,
     serverInfo: {
@@ -603,7 +596,7 @@ function registryKeeping(
   configure: (process: FakeChatHost) => void = () => undefined,
 ): OmpProcessRegistry {
   return new OmpProcessRegistry({
-    createProcess: (options: OmpProcessOptions) => {
+    createProcess: (options: ChatStart) => {
       const process = new FakeChatHost(options, {
         threadId: authorityThread,
         sessionFile: authorityFile,
@@ -762,10 +755,12 @@ describe("the chat session runtime: opening a chat", () => {
     let ownOmpRunning = false;
     const handlers = handlersFor({
       ...context(created),
-      leaseProbe: async (sessionId) => {
-        probed.push(sessionId);
-        return ownOmpRunning ? "active" : "inactive";
-      },
+      harnesses: ompStandIn({
+        heldElsewhere: async ({ id }) => {
+          probed.push(id);
+          return ownOmpRunning ? "yes" : "no";
+        },
+      }),
     });
     const open = getHandler(handlers, "open");
     await open({ threadId: authorityThread }, call("first"));
@@ -1813,7 +1808,6 @@ describe("the chat session runtime: a chat omp moved to another file (omp 18.18)
         ...bootstrap,
         threadId,
         sessionFile: SessionFilePath.parse(hostPath(oldFile)),
-        args: ["--resume", oldFile],
       }),
     };
     const handlers = handlersFor(runtimeContext);
@@ -2237,7 +2231,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
       ...context(created),
       processRegistry,
       // The chat's lease reads held while its host runs, and a host that is stopping still runs.
-      leaseProbe: async () => (oldHostRunning ? "active" : "inactive"),
+      harnesses: ompStandIn({ heldElsewhere: async () => (oldHostRunning ? "yes" : "no") }),
     }).registrations[0];
     if (chatPort === undefined) throw new Error("missing registration");
     const open = getHandler(chatPort.handlers as HandlerSet, "open");
@@ -2409,7 +2403,12 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
 
   test("a refused delete's chat is not opened again while another omp holds it: no host starts", async () => {
     const created: FakeChatHost[] = [];
-    const runtimeContext = contextStopLimitAtOnce(created, { externalOmp: async () => "running" });
+    const runtimeContext = contextStopLimitAtOnce(created, {
+      // Only once its host here is gone: the first open's quick look finds nobody.
+      harnesses: ompStandIn({
+        heldElsewhere: async (_chat, how) => (how?.thorough === true ? "yes" : "no"),
+      }),
+    });
     const { process } = await openedRuntime(created, runtimeContext, "tab");
     const gate = Promise.withResolvers<void>();
     process.stopGate = gate.promise;
@@ -2439,7 +2438,10 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
 
   test("a request to a chat another omp holds, with no host here, is refused with the sentence and starts no host", async () => {
     const created: FakeChatHost[] = [];
-    const handlers = handlersFor({ ...context(created), externalOmp: async () => "running" });
+    const handlers = handlersFor({
+      ...context(created),
+      harnesses: ompStandIn({ heldElsewhere: async () => "yes" }),
+    });
     await expect(
       getHandler(handlers, "request")(
         request(authorityThread, "prompt", { text: "hello" }),
@@ -3423,11 +3425,15 @@ describe("the chat session runtime: renames, whether or not the chat is open", (
     const seen: { hosts: number; asked: string[] } = { hosts: 0, asked: [] };
     const runtimeContext: A0PortContext = {
       ...context(created),
-      externalOmp: async (threadId, sessionFile, hostPid) => {
-        seen.hosts = created.length;
-        seen.asked.push(`${threadId} ${sessionFile} host ${hostPid}`);
-        return "running";
-      },
+      harnesses: ompStandIn({
+        heldElsewhere: async ({ id, file }, { thorough = false, ownPid } = {}) => {
+          // The open's own look, before its host is up, finds nobody.
+          if (!thorough) return "no";
+          seen.hosts = created.length;
+          seen.asked.push(`${id} ${file} host ${ownPid}`);
+          return "yes";
+        },
+      }),
     };
     const handlers = handlersFor(runtimeContext);
     await expect(
@@ -3448,7 +3454,10 @@ describe("the chat session runtime: renames, whether or not the chat is open", (
 
   test("refuses to rename a chat while the app can't tell whether another omp is writing it, and writes nothing", async () => {
     const created: FakeChatHost[] = [];
-    const handlers = handlersFor({ ...context(created), externalOmp: async () => "unknown" });
+    const handlers = handlersFor({
+      ...context(created),
+      harnesses: ompStandIn({ heldElsewhere: async () => "unknown" }),
+    });
     await expect(
       getHandler(handlers, "rename")({ threadId: authorityThread, name: "Unknown" }, call("one")),
     ).rejects.toMatchObject({ appError: { code: "unavailable" } });
@@ -3500,7 +3509,7 @@ describe("the chat session runtime: a chat an earlier server left running, on an
       ...context(created, spare),
       sessionFileExists: async () => saved(),
     };
-    const left = new FakeChatHost({ threadId: spare.threadId, folder, args: [] }, spare);
+    const left = new FakeChatHost({ threadId: spare.threadId, folder }, spare);
     createA0Runtime(runtimeContext).adopt(
       left,
       {
@@ -3554,7 +3563,7 @@ describe("the chat session runtime: a chat an earlier server left running, on an
       }),
       logger,
     };
-    const left = new FakeChatHost({ threadId: spare.threadId, folder, args: [] }, spare);
+    const left = new FakeChatHost({ threadId: spare.threadId, folder }, spare);
     createA0Runtime(runtimeContext).adopt(
       left,
       {
@@ -3750,7 +3759,12 @@ describe("the chat session runtime: a new chat kept ready (#2760)", () => {
   });
 
   test("one from before omp's settings, models or sign-ins changed is not given out: the chat starts with the new ones", async () => {
-    const afterAChange = async (ago: number) => {
+    const inOmp = (at: number) => ({ harnesses: ompStandIn({ setUpAt: async () => at }) });
+    const inTheApp = (at: number) => ({ startsChangedAt: () => at });
+    const afterAChange = async (
+      ago: number,
+      changed: (at: number) => Partial<A0PortContext> = inOmp,
+    ) => {
       const created: FakeChatHost[] = [];
       const base = context(created);
       const changedAt = Date.now() - ago;
@@ -3759,7 +3773,7 @@ describe("the chat session runtime: a new chat kept ready (#2760)", () => {
         serverInfo: { ...base.serverInfo, launchFolder: folder },
         newChatsReady: true,
         spareTimer: firingTimer(),
-        setUpAt: async () => changedAt,
+        ...changed(changedAt),
       });
       await ticks(20);
       await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
@@ -3769,6 +3783,8 @@ describe("the chat session runtime: a new chat kept ready (#2760)", () => {
     expect(await afterAChange(1_000)).toEqual(["running", "running"]);
     // Changed since it started: it goes, one starts for the chat, and one for the next.
     expect(await afterAChange(-1_000)).toEqual(["stopped", "running", "running"]);
+    expect(await afterAChange(1_000, inTheApp)).toEqual(["running", "running"]);
+    expect(await afterAChange(-1_000, inTheApp)).toEqual(["stopped", "running", "running"]);
   });
 
   test("let go at its refresh, it pushes no unwatched chat past the cap: that chat keeps its omp", async () => {
@@ -4149,7 +4165,7 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     const created: FakeChatHost[] = [];
     const { runtime } = server(kept, { processRegistry: registryKeeping(created) });
     const session = { threadId: authorityThread, sessionFile: authorityFile };
-    const process = new FakeChatHost({ threadId: authorityThread, folder, args: [] }, session);
+    const process = new FakeChatHost({ threadId: authorityThread, folder }, session);
     runtime.adopt(
       process,
       {
@@ -4344,7 +4360,6 @@ describe("the chat session runtime: the app's own continue after a usage limit (
         ...bootstrap,
         threadId,
         sessionFile: fileOf(threadId),
-        args: ["--resume", fileOf(threadId)],
       }),
       processRegistry: new OmpProcessRegistry({
         createProcess: fakeHost(created, undefined, {
@@ -4933,7 +4948,7 @@ describe("the chat session runtime: what an omp update relies on", () => {
       ...context(created, left),
       sessionFileExists: async () => true,
     };
-    const old = new FakeChatHost({ threadId: left.threadId, folder, args: [] }, left);
+    const old = new FakeChatHost({ threadId: left.threadId, folder }, left);
     // Like a real host, it says it is paused when the new server asks what is live.
     const answer = old.writeLine.bind(old);
     old.writeLine = (line) => {
@@ -5178,7 +5193,7 @@ describe("the chat session runtime: what an omp update relies on", () => {
     const { runtimeContext, runtime, handlers, timer } = updating(created, {
       sessionFileExists: async () => true,
     });
-    const old = new FakeChatHost({ threadId: left.threadId, folder, args: [] }, left);
+    const old = new FakeChatHost({ threadId: left.threadId, folder }, left);
     // It has not answered yet: the takeover is under way.
     old.holdHello = true;
     runtime.adopt(
@@ -5289,7 +5304,7 @@ describe("the chat session runtime: what an omp update relies on", () => {
     };
     const runtime = createA0Runtime(runtimeContext);
     runtime.adopt(
-      new FakeChatHost({ threadId: left.threadId, folder, args: [] }, left),
+      new FakeChatHost({ threadId: left.threadId, folder }, left),
       {
         kind: "hello",
         protocol: 1,

@@ -3,7 +3,6 @@ import type {
   AppHealth,
   CapabilityMap,
   FolderPath,
-  ModelChoice,
   SessionFilePath,
   ThreadId,
   UsableModel,
@@ -17,13 +16,14 @@ import type {
 } from "@omp-app/contracts/chat-host";
 import type { AlertWatch } from "../../alerts";
 import type { ChatHelpersBook } from "../../chat-helpers";
+import type { ChatStart, Harnesses } from "../../harness/harness";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
 import type { SessionCopy } from "../../modules/A1/sessions/continuation";
 import type { UsageShares } from "../../modules/A1/usage-limits/shares";
 import type { Moments } from "../../moments";
 import type { NetLog } from "../../netlog";
-import type { ExternalOmpState, OmpProcessRegistry, ProcessTimer } from "../../process";
+import type { OmpProcessRegistry, ProcessTimer } from "../../process";
 import type { EventReplayHub } from "../../replay";
 import type { RestingLinks } from "../../resting-links";
 import type { OpenLinks } from "../../shown-check";
@@ -61,14 +61,17 @@ export interface PersistentMarks extends OwnToolAnswers {
   readonly moved: (from: ThreadId, to: ThreadId) => void;
 }
 
-/** How a chat starts: its id and file (a provisional pair until its host names its own), and omp's launch flags. */
-export interface ThreadBootstrap {
+/** A chat's id, folder and file; a new one's id and file are made up until its host names its own. */
+export interface ChatPlace {
   readonly threadId: ThreadId;
   readonly folderPath: FolderPath;
   readonly sessionFile: SessionFilePath;
-  readonly args?: readonly string[];
-  readonly model?: ModelChoice;
 }
+
+/** How a chat starts. */
+export interface ThreadBootstrap
+  extends ChatPlace,
+    Pick<ChatStart, "goesOn" | "model" | "harness"> {}
 
 /** What A0's ports need from the server: the chats' processes, the replay, the catalog seams and the server's facts. */
 export interface A0PortContext {
@@ -80,15 +83,15 @@ export interface A0PortContext {
   readonly newChatsReady?: boolean;
   /** Folders where only the app itself starts chats (an agent's): no new chat is kept started there. */
   readonly noChatAhead?: (folder: FolderPath) => boolean;
+  /** The harnesses that run chats here. */
+  readonly harnesses: Harnesses;
   /**
-   * When what a chat in the folder starts from was last changed (omp's settings, models, sign-ins, instructions), in epoch
-   * ms: a new chat kept ready since before still has the old ones, and is not given out. Absent: nobody looks.
+   * When what the app itself starts every chat with was last changed (what waits for your yes), in epoch ms: a new chat
+   * kept ready since before is not given out, as with what its harness starts from (`Harness.setUpAt`). Absent: never.
    */
-  readonly setUpAt?: (folder: FolderPath) => Promise<number>;
+  readonly startsChangedAt?: () => number;
   /** The timer that replaces a new chat kept ready before it ages out (#2768); the global one when absent. */
   readonly spareTimer?: ProcessTimer;
-  /** Whether another omp holds a chat's lease (`active`), asked before an open starts omp for it. Absent: no check. */
-  readonly leaseProbe?: (sessionId: string) => Promise<"active" | "inactive" | "unknown">;
   readonly replay: EventReplayHub;
   readonly capabilities: CapabilityMap;
   readonly serverInfo: {
@@ -102,11 +105,11 @@ export interface A0PortContext {
   readonly health: AppHealth;
   /** The watched files, when the server watches them: their failures show in the health the page reads. */
   readonly fileWatch?: FileWatchRegistry;
-  /** Required catalog seam: A1 resolves the omp-authoritative session file and cwd for a ThreadId. */
+  /** Required catalog seam: A1 finds the file and folder of a chat by its id. */
   readonly resolveThread: (
     threadId: ThreadId,
     signal: AbortSignalLike,
-  ) => Promise<ThreadBootstrap | undefined>;
+  ) => Promise<ChatPlace | undefined>;
   /** The newest copy of a chat omp moved to another file, when it did (`modules/A1/sessions/continuation.ts`). */
   readonly newestCopy: (
     sessionFile: SessionFilePath,
@@ -120,16 +123,6 @@ export interface A0PortContext {
     folderPath: FolderPath,
     signal: AbortSignalLike,
   ) => Promise<{ readonly threadId: ThreadId; readonly sessionFile: SessionFilePath } | undefined>;
-  /**
-   * Whether another omp is writing a chat (omp's lease on the chat's file). A rename of a chat nobody
-   * has open goes ahead only on "none": omp writes a chat to a copy when another process holds its file.
-   */
-  readonly externalOmp: (
-    threadId: ThreadId,
-    sessionFile: SessionFilePath,
-    /** The rename host this runtime started for the chat: it is not another omp. */
-    hostPid: number | undefined,
-  ) => Promise<ExternalOmpState>;
   /**
    * Whether a chat's session file is on disk. omp writes a new chat's file only once its first turn has
    * been saved, so a chat whose omp stopped before that has nothing to resume. Defaults to the file system.
@@ -159,14 +152,10 @@ export interface A0PortContext {
    */
   readonly usageResumeFile?: string;
   /**
-   * The chats that stopped for want of a sign-in, which go on by themselves once somebody signed in (`SignInResume`):
-   * where the app keeps them (`<app data>/sign-in-resume.json`), and when somebody last signed in to a provider, null
-   * while nobody is. Absent: each goes on by hand.
+   * Where the app keeps the chats that stopped for want of a sign-in, which go on by themselves once somebody signed in
+   * (`SignInResume`; `<app data>/sign-in-resume.json`). Absent: each goes on by hand.
    */
-  readonly signInResume?: {
-    readonly file: string;
-    readonly signedInAt: (provider: string) => number | null;
-  };
+  readonly signInResumeFile?: string;
   /**
    * Where the app keeps the messages that wait in the chats' queues (`<app data>/waiting-messages/`), for the server after
    * this one. Absent: they go with the chat's omp and this server.
