@@ -1,3 +1,4 @@
+import type { AppClient } from "@omp-app/client";
 import type {
   OpenQuestionsChat,
   ThreadId,
@@ -8,7 +9,7 @@ import type {
 } from "@omp-app/contracts";
 import { expect, test } from "vitest";
 import { itemsOf } from "./round";
-import { waitingIn, withWaitingChange } from "./waitingQuestions";
+import { waitingIn, waitingOf, withWaitingChange } from "./waitingQuestions";
 
 const NOW = 1_000;
 const asked = (thread: string, id: string, more: Partial<WaitingQuestion> = {}): WaitingQuestion =>
@@ -106,4 +107,40 @@ test("one chat's questions: its own threads', those shared with it, and what sto
   };
   expect(keys("chat-a")).toEqual([["omp:chat-a:7", "both:e2:c"], ["one:e2:a"]]);
   expect(keys("chat-b")).toEqual([["omp:chat-b:7", "two:e2:b", "both:e2:c"], []]);
+});
+
+test("followed again, what was kept of the list shows in a list, and is not asked in a round until it is read", async () => {
+  const reads: ((questions: readonly WaitingQuestion[]) => void)[] = [];
+  const client = {
+    hasCapability: () => true,
+    subscribe: () => new Promise(() => undefined),
+    onOutage: () => () => undefined,
+    port: () => ({
+      waiting: () => new Promise((resolve) => reads.push((questions) => resolve({ questions }))),
+    }),
+  } as unknown as AppClient;
+  const list = waitingOf(client);
+  const answer = async (read: number, ...questions: WaitingQuestion[]) => {
+    reads[read]?.(questions);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const ids = (questions: readonly WaitingQuestion[] | null) =>
+    questions?.map(({ question }) => question.id) ?? null;
+  const [a, b] = [asked("one", "a"), asked("one", "b")];
+
+  const leave = list.subscribe(() => undefined);
+  expect(ids(list.getCurrent())).toBeNull();
+  await answer(0, a, b);
+  expect(ids(list.getCurrent())).toEqual(["a", "b"]);
+  leave();
+
+  // Left as it is read, and back before that answer: what was given meanwhile may be missing in it.
+  const once = list.subscribe(() => undefined);
+  once();
+  list.subscribe(() => undefined);
+  expect([ids(list.getSnapshot()), ids(list.getCurrent())]).toEqual([["a", "b"], null]);
+  await answer(1, a, b);
+  expect(ids(list.getCurrent())).toBeNull();
+  await answer(2, b);
+  expect([ids(list.getSnapshot()), ids(list.getCurrent())]).toEqual([["b"], ["b"]]);
 });

@@ -41,6 +41,14 @@ export const TAKE_BACK_MS = 5_000;
 /** How long the choice shows as chosen before the next question comes. */
 export const CHOSEN_MS = 200;
 
+const ON_THE_WAY = new WeakMap<AppClient, Set<string>>();
+/** The questions whose answer this page is sending: a round left and opened again at once does not ask them again. */
+function onTheWay(client: AppClient): Set<string> {
+  const keys = ON_THE_WAY.get(client) ?? new Set<string>();
+  ON_THE_WAY.set(client, keys);
+  return keys;
+}
+
 const keptAt = ({ asked }: ThreadItem): WorkDraftKey => `answers:${asked.thread}:${asked.ask}`;
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -70,6 +78,10 @@ export class RoundRun {
   #lookedAway = false;
   /** The questions that wait, as heard last. */
   #items: readonly RoundItem[] = [];
+  #waiting(): readonly RoundItem[] {
+    const going = onTheWay(this.#client);
+    return going.size === 0 ? this.#items : this.#items.filter(({ key }) => !going.has(key));
+  }
 
   /** `onLost`: an answer did not go through after the round was left. */
   constructor(client: AppClient, onLost: (reason: string) => void) {
@@ -88,7 +100,10 @@ export class RoundRun {
     this.#items = items;
     const { round } = this.#state;
     const now = Date.now();
-    this.#set(round === null ? beginRound(items, now) : follow(round, items, this.#answering, now));
+    const waiting = this.#waiting();
+    this.#set(
+      round === null ? beginRound(waiting, now) : follow(round, waiting, this.#answering, now),
+    );
   }
 
   /** The one answer to give was tapped: it shows as chosen for a moment, then the next question comes. */
@@ -197,7 +212,7 @@ export class RoundRun {
     const held = this.#state.round?.held;
     if (held == null) return;
     this.#change(sent);
-    const { asked } = held.item;
+    const { asked, key } = held.item;
     const { given } = held;
     const port = this.#client.port(WorkThreadsPort);
     const at = { id: asked.thread, ask: asked.ask, questionId: asked.question.id };
@@ -211,13 +226,19 @@ export class RoundRun {
               "question put away",
               port.putAway({ ...at, until: given.until }),
             );
+    const keys = onTheWay(this.#client);
+    keys.add(key);
     going.then(
       () => {
+        keys.delete(key);
         if (given.kind === "answer") void this.#forget(held.item);
         // Half an answer is there when the question is back.
         else if (held.before !== null) this.#keep(held.item, held.before);
       },
-      (failure: unknown) => this.#refused(held, say(failure)),
+      (failure: unknown) => {
+        keys.delete(key);
+        void this.#refused(held, say(failure));
+      },
     );
   };
 
@@ -310,7 +331,7 @@ export class RoundRun {
     const changed = next(round);
     // One came back from the end: what was asked while the end showed is behind it.
     const goesOn = round.endedAt !== null && changed.endedAt === null;
-    this.#set(goesOn ? follow(changed, this.#items, this.#answering, Date.now()) : changed);
+    this.#set(goesOn ? follow(changed, this.#waiting(), this.#answering, Date.now()) : changed);
   }
   #set(round: Round): void {
     if (round === this.#state.round) return;

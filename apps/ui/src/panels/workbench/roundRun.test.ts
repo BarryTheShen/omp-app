@@ -224,3 +224,24 @@ test("words said for a question answered by then are not lost without a word", a
   expect(run.getSnapshot().round?.drafts["t-b:e2:b"]?.typed).toBe("said");
   expect(run.addWords(first, add)).toBe(false);
 });
+
+test("left and opened again before the answer is with the server, a round does not ask that question again", async () => {
+  const { client, told, state } = server();
+  const first = new RoundRun(client, () => undefined);
+  first.heard(items("a", "b"));
+  first.answer({ picked: ["Left"], skipped: false });
+  first.close();
+  const again = new RoundRun(client, () => undefined);
+  again.heard(items("a", "b"));
+  expect(left(again)).toEqual(["b"]);
+  await wait(0);
+  expect(told).toEqual([["a", { picked: ["Left"], skipped: false }]]);
+  // One the server would not take waits again, for the next round too.
+  state.refuses = "the thread is closed";
+  again.answer({ picked: ["Right"], skipped: false });
+  again.close();
+  await wait(0);
+  const third = new RoundRun(client, () => undefined);
+  third.heard(items("b"));
+  expect(left(third)).toEqual(["b"]);
+});

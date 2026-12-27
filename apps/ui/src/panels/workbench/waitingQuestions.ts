@@ -115,6 +115,8 @@ class WaitingList {
   #stop: (() => void) | null = null;
   #reading = false;
   #again = false;
+  /** What is kept is from before nobody followed them: an answer since then is not in it. */
+  #old = false;
   /** What each thread's chat wrote in it last, until something else is added to the thread. */
   readonly #said = new Map<string, string>();
   readonly #client: AppClient;
@@ -124,6 +126,9 @@ class WaitingList {
   }
 
   readonly getSnapshot = (): readonly WaitingQuestion[] | null => this.#questions;
+  /** As the server has them; null until they are read again. */
+  readonly getCurrent = (): readonly WaitingQuestion[] | null =>
+    this.#old ? null : this.#questions;
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -141,6 +146,7 @@ class WaitingList {
       if (this.#listeners.size > 0) return;
       this.#stop?.();
       this.#stop = null;
+      this.#old = true;
       this.#said.clear();
     };
   };
@@ -170,7 +176,11 @@ class WaitingList {
       .port(WorkThreadsPort)
       .waiting({})
       .then(
-        ({ questions }) => this.#set(questions),
+        ({ questions }) => {
+          // Asked for before the ones who follow it now came, it may miss what was answered in between: read once more.
+          this.#old = this.#stop === null || (this.#old && this.#again);
+          this.#set(questions);
+        },
         // The link: read again once it is back (`onOutage`).
         () => undefined,
       )
@@ -196,11 +206,17 @@ export function waitingOf(client: AppClient): WaitingList {
   return list;
 }
 
-/** What waits on the person now, in a round's order; null until it is read, and on a server that cannot say. */
-export function useWaitingItems(client: AppClient): WaitingItems | null {
+/**
+ * What waits on the person now, in a round's order; null until it is read, and on a server that cannot say. A list shows
+ * what it knew before while it is read again; a round (`current`) does not ask what has its answer by now.
+ */
+export function useWaitingItems(client: AppClient, current = false): WaitingItems | null {
   const list = waitingOf(client);
-  const waiting = useSyncExternalStore(list.subscribe, list.getSnapshot);
-  const { chats, problem } = useOpenQuestions(client);
+  const waiting = useSyncExternalStore(
+    list.subscribe,
+    current ? list.getCurrent : list.getSnapshot,
+  );
+  const { chats, problem } = useOpenQuestions(client, current);
   const types = useQuestionTypes(client);
   // Without the types every question would be one to answer for a moment.
   const sorting = types === null && sortsQuestions(client);

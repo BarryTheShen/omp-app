@@ -26,7 +26,8 @@ export function useChatAsks(client: AppClient, chat: () => ThreadId | null): Que
   const last = useRef<QuestionCounts | null>(null);
   return useThreads(client, (threads) => {
     const here = chat();
-    if (here === null || reading) return null;
+    // A server from before the round cannot say which they are.
+    if (here === null || reading || !client.hasCapability("host.threads-waiting")) return null;
     const now = asksIn(here, threads, types);
     const was = last.current;
     if (was?.decide === now.decide && was.tell === now.tell && was.do === now.do) return was;
@@ -42,7 +43,7 @@ const sharesOf = ({ shares }: ListState): WorkThreadShares => shares;
 
 /** What waits in `chat`, or in every chat; null until it is read. */
 export function useWaitingOf(client: AppClient, chat: ThreadId | undefined): WaitingItems | null {
-  const every = useWaitingItems(client);
+  const every = useWaitingItems(client, true);
   const shares = useThreads(client, sharesOf);
   return useMemo(
     () => (every === null || chat === undefined ? every : waitingIn(chat, every, shares)),

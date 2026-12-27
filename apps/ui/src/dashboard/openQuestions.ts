@@ -18,17 +18,30 @@ const kept = lastSeen<OpenQuestionsList>("open-questions", (stored) => {
   return parsed.success ? parsed.data : undefined;
 });
 
-/** Every chat's questions that wait, read again each time the server says they changed and after an outage. */
-export function useOpenQuestions(client: AppClient): {
+/** On how many places each connection's list was read and is followed now: what is kept is as the server has it. */
+const followed = new WeakMap<AppClient, number>();
+const follows = (client: AppClient, more: 1 | -1): void =>
+  void followed.set(client, (followed.get(client) ?? 0) + more);
+
+/**
+ * Every chat's questions that wait, read again each time the server says they changed and after an outage. `current`:
+ * nothing until they are read, rather than what this device saw last.
+ */
+export function useOpenQuestions(
+  client: AppClient,
+  current = false,
+): {
   readonly chats: readonly OpenQuestionsChat[] | null;
   readonly problem: string | null;
 } {
-  const [chats, setChats] = useState<readonly OpenQuestionsChat[] | null>(
-    () => kept.get()?.chats ?? null,
+  const [chats, setChats] = useState<readonly OpenQuestionsChat[] | null>(() =>
+    current && (followed.get(client) ?? 0) === 0 ? null : (kept.get()?.chats ?? null),
   );
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
+    /** Whether this place counts among those that follow it. */
+    let counted = false;
     const read = (): void => {
       client
         .port(QuestionsPort)
@@ -36,6 +49,8 @@ export function useOpenQuestions(client: AppClient): {
         .then(
           (listed) => {
             if (!active) return;
+            if (!counted) follows(client, 1);
+            counted = true;
             kept.set(listed);
             setChats(listed.chats);
             setProblem(null);
@@ -47,10 +62,13 @@ export function useOpenQuestions(client: AppClient): {
     const stop = keepReading(client, QuestionsPort, read);
     return () => {
       active = false;
+      if (counted) follows(client, -1);
       stop();
     };
   }, [client]);
-  useWaitProbe(client, "dashboard: questions", chats === null && problem === null, "dashboard");
+  // A round's own wait is timed there.
+  const waits = !current && chats === null && problem === null;
+  useWaitProbe(client, "dashboard: questions", waits, "dashboard");
   return { chats, problem };
 }
 
