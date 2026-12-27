@@ -1,4 +1,4 @@
-import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
+import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
 import { describe, expect, test } from "vitest";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import {

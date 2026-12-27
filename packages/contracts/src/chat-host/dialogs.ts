@@ -3,13 +3,8 @@
  * and the UI events that need no answer. Params and answers are omp's own fields (18.12.6
  * `modes/rpc/rpc-mode.ts:1030-1276`; the approval prompt from `tools/approval.ts:715-737`).
  */
-import type {
-  ExtensionApprovalAnswer,
-  ExtensionApprovalPrompt,
-  ExtensionWidgetOptions,
-} from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
-import type { ExtensionAskDialogQuestion } from "@oh-my-pi/pi-coding-agent/modes/view-model/overlays/ask-dialog";
 import { z } from "zod";
+import type { Said } from "../chat/said";
 
 /** The dialog closed without an answer; `timedOut` when the server's own countdown ran out. */
 const Cancelled = z.object({ cancelled: z.literal(true), timedOut: z.boolean().optional() });
@@ -68,7 +63,7 @@ export type FormAnswer = z.infer<typeof FormAnswer>;
 export const ApproveAnswer = z.union([
   z.enum(["once", "session", "deny"]),
   z.object({ grant: z.enum(["folder", "target"]), always: z.boolean() }),
-]) satisfies z.ZodType<ExtensionApprovalAnswer>;
+]);
 export type ApproveAnswer = z.infer<typeof ApproveAnswer>;
 
 interface Timed {
@@ -112,8 +107,25 @@ export interface EditorDialog {
   readonly promptStyle?: boolean;
 }
 
+/** A question of the agent's (its `ask`), with the answers it offers; the person can always write their own. */
+export interface AskQuestion {
+  readonly id: string;
+  readonly question: string;
+  readonly header?: string;
+  readonly options: readonly {
+    readonly label: string;
+    readonly description?: string;
+    /** Shown while the option is looked at. */
+    readonly preview?: string;
+  }[];
+  /** More than one may be picked. */
+  readonly multi?: boolean;
+  /** The option it would pick, by its place. */
+  readonly recommended?: number;
+}
+
 export interface AskDialog extends Timed {
-  readonly questions: readonly ExtensionAskDialogQuestion[];
+  readonly questions: readonly AskQuestion[];
 }
 
 /** A run of a form's text with its emphasis (omp's `FormSpan`); `"\n"` in `text` is a line break. */
@@ -222,9 +234,25 @@ export interface FormDialog extends Timed {
   readonly cards?: readonly FormCard[];
 }
 
+/** What a tool asks leave for. */
+export interface ApprovalPrompt {
+  /** All of it, and in a line. */
+  readonly full: string;
+  readonly compact: string;
+  /** The label of "for this session"; absent when each such call has to be approved. */
+  readonly session?: string;
+  /** What else can be remembered: leave for the folder around the call, or for the very file or address it is for. */
+  readonly grants?: readonly {
+    readonly scope: "folder" | "target";
+    /** The labels of the choice for this session, and for every one. */
+    readonly label: string;
+    readonly alwaysLabel: string;
+  }[];
+}
+
 /** A tool approval with omp's own choices: `once` is always among them, so a host never matches labels to find it. */
 export interface ApproveDialog extends Timed {
-  readonly prompt: ExtensionApprovalPrompt;
+  readonly prompt: ApprovalPrompt;
 }
 
 // UI events: no answer.
@@ -262,7 +290,7 @@ export interface UiWidgetEvent {
   readonly type: "ui_widget";
   readonly widgetKey: string;
   readonly widgetLines?: readonly string[];
-  readonly widgetPlacement?: ExtensionWidgetOptions["placement"];
+  readonly widgetPlacement?: Said<"aboveEditor" | "belowEditor">;
   /** The app whose lite view alone shows it (`setWidget(key, lines, { host })`); every view shows one without. */
   readonly widgetHost?: string;
 }
