@@ -4774,8 +4774,7 @@ export class ChatSessionPortRuntime {
     file: SessionFilePath,
     ownPid?: number,
   ): ReturnType<Harness["heldElsewhere"]> {
-    const harness = this.#harnessOf({ harness: this.#context.harnesses.idOf(file) });
-    return harness.heldElsewhere({ id, file }, { thorough: true, ownPid });
+    return this.#context.harnesses.of(file).heldElsewhere({ id, file }, { thorough: true, ownPid });
   }
 
   /**
