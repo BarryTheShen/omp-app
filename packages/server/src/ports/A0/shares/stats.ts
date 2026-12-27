@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import type { Logger } from "../../../logging/logger";
 import { stopProcessTree } from "../../../process/process-tree";
 
@@ -10,10 +12,15 @@ const LIVE_MS = 10_000;
 /** The line `omp stats` prints once its page listens, `Dashboard available at: http://127.0.0.1:43123`: its port. */
 const READY = /Dashboard available at:\s*https?:\/\/[^\s/:]+:(\d+)/;
 
+/** What omp opens an address with: on a Mac, and on Linux. */
+const OPENERS = ["open", "xdg-open"];
+
 export interface OmpStatsOptions {
   /** How the server starts omp (`omp`, or the bundled one). */
   readonly command: readonly string[];
   readonly env: Record<string, string>;
+  /** A folder of its own, for what stands in for the system's openers. */
+  readonly folder: string;
   readonly logger?: Logger;
   readonly startMs?: number;
 }
@@ -21,8 +28,8 @@ export interface OmpStatsOptions {
 /**
  * omp's statistics page (#2836 D6): `omp stats` on a port of the system's choosing at 127.0.0.1, started when first asked
  * (the app's own launch asks a little after it starts, `earlyStats`) and kept while the server runs, so the shares can
- * open it on the paired devices. omp opens the page in a browser
- * after it starts; `BROWSER=true` makes that a no-op on a server, where no one sits at the screen.
+ * open it on the paired devices. omp opens the page in the browser of the computer it runs on once it listens, which put a
+ * tab in front of whoever sits there at each start of the server: in its PATH the system's openers do nothing.
  */
 export class OmpStats {
   readonly #options: OmpStatsOptions;
@@ -55,10 +62,17 @@ export class OmpStats {
 
   async #spawn(): Promise<number> {
     this.stop();
+    const { env, folder } = this.#options;
+    mkdirSync(folder, { recursive: true });
+    for (const opener of OPENERS)
+      writeFileSync(join(folder, opener), "#!/bin/sh\n", { mode: 0o755 });
     const child = Bun.spawn(
       [...this.#options.command, "stats", "--port", "0", "--host", "127.0.0.1"],
       {
-        env: { ...this.#options.env, BROWSER: "true" },
+        env: {
+          ...env,
+          PATH: [folder, ...(env.PATH === undefined ? [] : [env.PATH])].join(delimiter),
+        },
         stdin: "ignore",
         stdout: "pipe",
         stderr: "ignore",
