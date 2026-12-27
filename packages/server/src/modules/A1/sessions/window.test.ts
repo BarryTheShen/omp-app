@@ -5,13 +5,8 @@ import { EntryId, SessionFilePath } from "@omp-app/contracts";
 import { removeTree } from "../fs/remove-tree";
 import { isJsonObject } from "./parser";
 import { SessionFileStore } from "./store";
-import {
-  IMAGE_BLOB_MAX_BYTES,
-  indexSessionFile,
-  OUTPUT_CUT_BYTES,
-  readEntryOutput,
-  readEntryWindow,
-} from "./window";
+import { OUTPUT_CUT_BYTES } from "./tool-details";
+import { IMAGE_BLOB_MAX_BYTES, indexSessionFile, readEntryOutput, readEntryWindow } from "./window";
 
 const WORKTREE_DATA = path.resolve(import.meta.dir, "../../../../../../.data");
 

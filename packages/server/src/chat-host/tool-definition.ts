@@ -1,7 +1,7 @@
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import type { ChatHostHostMethodMap } from "@omp-app/contracts/chat-host";
-import type { HostRequests } from "./ui-context";
+import type { HostRequests } from "../chat-program/requests";
 
 /**
  * The app's own tool as omp's SDK takes a tool definition. omp takes a `customTools` entry for one only when it is marked

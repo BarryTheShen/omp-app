@@ -1,5 +1,5 @@
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
-import { readOfReply, withoutUnreadDetails } from "../modules/A1/sessions/window";
+import { readOfReply, withoutUnreadDetails } from "../modules/A1/sessions/tool-details";
 
 /** The most of a running call's output that goes out: its cards show the last 2,048 characters (`ToolView`). */
 const RUNNING_CHARS = 2_100;

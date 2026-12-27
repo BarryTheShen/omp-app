@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls";
 import type { ProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
+import { HostRequests } from "../chat-program/requests";
 import { checkHostTools, HostTools, HostUriSchemes } from "./host-tools";
-import { HostRequests } from "./ui-context";
 
 /** Host requests the test answers; every request and event is kept. */
 function harness() {

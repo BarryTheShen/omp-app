@@ -5,8 +5,8 @@
 import type { TSchema } from "@oh-my-pi/pi-ai";
 import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { PERSISTENT_AGENT_TOOL, type PersistentRequest } from "@omp-app/contracts/chat-host";
+import type { HostRequests } from "../chat-program/requests";
 import { appToolDefinition, askServer } from "./tool-definition";
-import type { HostRequests } from "./ui-context";
 
 const PERSISTENT_DESCRIPTION = [
   "Says what this chat is in the user's chat list: a persistent agent (it stands under Agents) or a normal chat.",

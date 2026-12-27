@@ -23,7 +23,7 @@ import type { ApprovePlanResult, PlanFile, PlanModeStatus } from "@omp-app/contr
 import approvedPlanPrompt from "../../node_modules/@oh-my-pi/pi-coding-agent/src/prompts/system/plan-mode-approved.md" with {
   type: "text",
 };
-import { HostMethodError } from "./method-error";
+import { HostMethodError } from "../chat-program/method-error";
 
 /** The plan file plan mode writes unless the session already approved one (`interactive-mode.ts:4693-4695`). */
 const DEFAULT_PLAN_FILE = "local://PLAN.md";

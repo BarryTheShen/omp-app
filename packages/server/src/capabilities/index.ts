@@ -14,7 +14,7 @@ import {
   type ChatHostHello,
   type ChatHostMethod,
 } from "@omp-app/contracts/chat-host";
-import { ChatHostClient } from "../chat-host/client";
+import { ChatHostClient } from "../chat-program/client";
 import { spawnOmpProcess } from "../process";
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
