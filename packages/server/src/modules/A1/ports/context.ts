@@ -68,10 +68,12 @@ export interface A1PortContext {
   readonly readHostMetadata?: typeof readHostMetadata;
   readonly watchStreamActivity: A1StreamActivity;
   readonly publish: A1EventPublisher;
-  /** Reports when a chat's omp starts or settles a turn and supplies its folder before a session file exists. */
+  /** Reports when a chat starts or settles a turn, with its folder and whose it is (`Harness.id`) before it has a file. */
   readonly processBusy?: {
     onBusyChange(listener: (threadId: ThreadId, busy: boolean) => void): () => void;
     folderOf: (threadId: ThreadId) => string | undefined;
+    /** Undefined: omp's. */
+    harnessOf: (threadId: ThreadId) => string | undefined;
   };
   /** The paused chats (omp's `/pause`) of this server's omps by folder, and each change of one, with the chat's folder. */
   readonly processPause?: {
