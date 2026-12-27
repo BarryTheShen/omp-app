@@ -4,7 +4,8 @@ import { SessionFilePath } from "@omp-app/contracts";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../../ui/src/agents/helpers";
-import { type PointerOver, useHelperRows } from "../../ui/src/sidebar/useHelpers";
+import type { ListHold } from "../../ui/src/sidebar/listHold";
+import { useHelperRows } from "../../ui/src/sidebar/useHelpers";
 import { Icon } from "./chrome";
 import type { HelperPlace } from "./HelperScreen";
 import type { HelpersOf } from "./helperRooms";
@@ -55,7 +56,7 @@ export function HelperLines({
   of: HelpersOf;
   room: number;
   /** A finger is on the list: the rows hold still. */
-  touched: PointerOver;
+  touched: ListHold;
   onOpen: (helper: HelperPlace) => void;
   onAll: (of: HelpersOf) => void;
 }) {
