@@ -100,6 +100,10 @@ class FakeChatHost implements OmpProcess {
   holdState: Promise<void> | undefined = undefined;
   /** When set, the host answers `prompt` only after this, like omp preparing a turn (its memory recall) first. */
   holdPrompt: Promise<void> | undefined = undefined;
+  /** When set, the host answers `leave_notice` only after this, like a turn that has not read the notice yet. */
+  holdNotice: Promise<void> | undefined = undefined;
+  /** What its hello says it answers: fewer for a host from before one of them. */
+  answers: readonly string[] = CHAT_HOST_METHODS;
   /** When set, `stop()` leaves the process open: a request the host has not answered is still pending after the stop. */
   keepPendingOnStop = false;
   /** When set, `start()` fails with it, like a host that cannot be spawned. */
@@ -228,6 +232,8 @@ class FakeChatHost implements OmpProcess {
       void this.holdBash.then(respond);
     } else if (request.method === "get_state" && this.holdState !== undefined) {
       void this.holdState.then(respond);
+    } else if (request.method === "leave_notice" && this.holdNotice !== undefined) {
+      void this.holdNotice.then(respond);
     } else if (request.method === "prompt" && this.holdPrompt !== undefined) {
       void this.holdPrompt.then(() => {
         respond();
@@ -351,7 +357,7 @@ class FakeChatHost implements OmpProcess {
       kind: "hello",
       protocol: 1,
       ompVersion: "18.12.6",
-      methods: CHAT_HOST_METHODS,
+      methods: this.answers,
       session: {
         id: this.identity.threadId,
         file: this.identity.sessionFile,
@@ -899,6 +905,117 @@ describe("the chat session runtime: opening a chat", () => {
     host.crash();
     expect(await ending).toMatchObject({ outcome: "shut" });
     await runtimeContext.processRegistry.closeAll();
+  });
+
+  /** An open chat with a notice waiting for it until it is told. */
+  async function chatToTell(onCreate?: (process: FakeChatHost) => void) {
+    const created: FakeChatHost[] = [];
+    const waits = new Map([["n1", "The office is closed."]]);
+    const runtimeContext: A0PortContext = {
+      ...context(created, undefined, onCreate === undefined ? {} : { onCreate }),
+      toTell: {
+        waiting: () => [...waits].map(([id, text]) => ({ id, source: "broadcast", text })),
+        told: (_chat, id) => void waits.delete(id),
+      },
+    };
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = created[0];
+    if (host === undefined) throw new Error("missing fake host");
+    const asks = (method: string, params: Record<string, unknown>) =>
+      getHandler(handlers, "request")(request(authorityThread, method, params), call("one"));
+    return {
+      created,
+      host,
+      waits,
+      runtime,
+      asks,
+      says: (text: string) => asks("prompt", { text }),
+      end: () => runtimeContext.processRegistry.closeAll(),
+    };
+  }
+
+  test("what a chat is to be told stands before the message its next turn begins with, once, and never before a slash command", async () => {
+    const { host, says, asks, runtime, waits, end } = await chatToTell();
+    await says("/retry");
+    expect(host.methods).not.toContain("leave_notice");
+    await says("Go on.");
+    expect(host.methods.slice(-2)).toEqual(["leave_notice", "prompt"]);
+    const notice = { id: "n1", source: "broadcast", text: "The office is closed." };
+    expect(paramsOf(host, "leave_notice")).toEqual([notice]);
+    await says("And on.");
+    expect(paramsOf(host, "leave_notice")).toHaveLength(1);
+    // A queued task's message begins a turn too.
+    waits.set("n2", "It is open again.");
+    const target = { kind: "chat", threadId: authorityThread } as const;
+    await runtime.tasks.deliver(target, "a queued task");
+    expect(host.methods.slice(-2)).toEqual(["leave_notice", "prompt"]);
+    // No page puts one there: it would read as the app's.
+    await expect(asks("leave_notice", { ...notice, id: "n3" })).rejects.toThrow("Only the app");
+    expect(paramsOf(host, "leave_notice")).toHaveLength(2);
+    await end();
+  });
+
+  test("a chat at work is told in its turn, and a message sent meanwhile does not wait for that", async () => {
+    const { host, says, runtime, waits, end } = await chatToTell();
+    const read = Promise.withResolvers<void>();
+    host.holdNotice = read.promise;
+    // A turn that omp began by itself.
+    host.emitEvent({ type: "agent_start" });
+    await until(() => host.methods.includes("leave_notice"));
+    host.extraState = { ...host.extraState, isStreaming: true };
+    await says("Look at the tests too.");
+    expect(paramsOf(host, "prompt")).toEqual([{ text: "Look at the tests too." }]);
+    // It is told once, and has it only once it has read it.
+    host.emitEvent({ type: "agent_start" });
+    runtime.tellAtWork();
+    await ticks();
+    expect(paramsOf(host, "leave_notice")).toHaveLength(1);
+    expect([...waits.keys()]).toEqual(["n1"]);
+    read.resolve();
+    await until(() => waits.size === 0);
+    waits.set("n2", "It is open again.");
+    runtime.tellAtWork();
+    await until(() => waits.size === 0);
+    expect(paramsOf(host, "leave_notice").map(({ id }) => id)).toEqual(["n1", "n2"]);
+    // At rest it waits for the next turn.
+    host.emitEvent({ type: "session_settled" });
+    waits.set("n3", "And closed.");
+    runtime.tellAtWork();
+    await ticks();
+    expect([...waits.keys()]).toEqual(["n3"]);
+    await end();
+  });
+
+  test("a chat whose omp ended before it read what it was told is told again with its next turn", async () => {
+    const { created, host, says, waits, end } = await chatToTell();
+    host.holdNotice = new Promise(() => undefined);
+    host.emitEvent({ type: "agent_start" });
+    await until(() => host.methods.includes("leave_notice"));
+    host.crash();
+    await says("Are you there?");
+    expect(created).toHaveLength(2);
+    expect(paramsOf(created[1], "leave_notice").map(({ id }) => id)).toEqual(["n1"]);
+    expect(waits.size).toBe(0);
+    await end();
+  });
+
+  test("a chat program from before is told by a message into the turn that runs, and is never woken for it", async () => {
+    const { host, says, runtime, waits, end } = await chatToTell((process) => {
+      process.answers = CHAT_HOST_METHODS.filter((method) => method !== "leave_notice");
+    });
+    runtime.tellAtWork();
+    await says("Go on.");
+    expect(paramsOf(host, "prompt")).toEqual([{ text: "Go on." }]);
+    host.emitEvent({ type: "agent_start" });
+    await until(() => waits.size === 0);
+    expect(paramsOf(host, "prompt").at(-1)).toEqual({
+      text: '<app-notice source="broadcast">\nThe office is closed.\n</app-notice>',
+      streamingBehavior: "steer",
+    });
+    expect(host.methods).not.toContain("leave_notice");
+    await end();
   });
 
   test("a message and a request for a chat whose host is still starting wait for it, and are not lost", async () => {

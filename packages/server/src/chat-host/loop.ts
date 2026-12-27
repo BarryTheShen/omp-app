@@ -99,6 +99,7 @@ import { pageMessages, selectEntries } from "./history";
 import { checkHostTools, HostTools, HostUriSchemes } from "./host-tools";
 import { InputGate } from "./input";
 import { cancelJob, inspectJob, listJobs } from "./jobs";
+import { LeftNotices } from "./left-notices";
 import { LiveVoice } from "./live";
 import { localFolder } from "./local-folder";
 import { HostMethodError } from "./method-error";
@@ -195,6 +196,8 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   // Both wait for omp's look at each provider's models, 10 to 15 s where one does not answer: Stop came after it.
   "get_model_menu",
   "get_available_models",
+  // Answered once the turn that runs has read it.
+  "leave_notice",
 ]);
 
 /** How often a host asked to hand its chat back checks that the turn it runs has finished. */
@@ -349,6 +352,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     interrupt,
   );
   const live = new LiveVoice(session, emit);
+  const leftNotices = new LeftNotices(session);
 
   // omp lists only commands with a text-mode handler; its `/pause` has the terminal's pause screen only, and the app
   // serves it here (`pause`, `resume`, a typed `/pause` in `admitPrompt`). The host runs plan mode and goals itself
@@ -1022,6 +1026,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       chat.providerHolds.set(holds);
       return {};
     },
+    leave_notice: async (notice) => {
+      await leftNotices.leave(notice);
+      return {};
+    },
     get_jobs: async ({ recentLimit }) => ({ jobs: listJobs(session, recentLimit) }),
     inspect_job: async ({ jobId }) => ({ job: inspectJob(session, jobId) }),
     cancel_job: async ({ jobId }) => ({ cancelled: cancelJob(session, jobId) }),
@@ -1441,6 +1449,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     );
   await serial;
   abortBuiltinCommands();
+  leftNotices.end();
   while (background.size > 0) await Promise.allSettled([...background]);
   subagents.dispose();
 }
