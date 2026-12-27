@@ -1,0 +1,62 @@
+# One message to all agents and chats, from the chat list: Send says what is missing, the message stands under the box with
+# who has read it, and is taken back. Then the switch on an agent's page ("Town crier", of the check's own making) that
+# lets it send one itself.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Message to all"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f22-megaphone
+- tapOn: "Message to all"
+- extendedWaitUntil:
+    visible: "Send"
+    timeout: 10000
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Write what they should know."
+    timeout: 5000
+- tapOn:
+    id: "to-all-text"
+- inputText: "The office is **closed** on Friday."
+- takeScreenshot: f22-to-all
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "You to all agents and chats · .*"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Counts until .* · Nobody has read it yet"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f22-to-all-sent
+- tapOn: "Take back"
+- extendedWaitUntil:
+    visible: "Taken back .*"
+    timeout: 20000
+- assertNotVisible: "Take back"
+- takeScreenshot: f22-to-all-taken-back
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Town crier, .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- tapOn: "Town crier, .*"
+- extendedWaitUntil:
+    visible: "Something may wake it"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Send a message to all agents and chats"
+    direction: DOWN
+    centerElement: true
+# Its words, then its switch.
+- tapOn:
+    text: "Send a message to all agents and chats"
+    index: 1
+- waitForAnimationToEnd
+- takeScreenshot: f22-may-send

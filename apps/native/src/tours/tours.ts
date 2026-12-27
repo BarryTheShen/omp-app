@@ -100,11 +100,30 @@ export const AGENTS_TOUR: PhoneTour = {
   ],
 };
 
-export const PHONE_TOURS: readonly PhoneTour[] = [BASICS_TOUR, WORKBENCH_TOUR, AGENTS_TOUR];
+export const TO_ALL_TOUR: PhoneTour = {
+  id: "phone-message-to-all",
+  title: "A message to all",
+  steps: [
+    {
+      target: "to-all",
+      before: "open-chats",
+      title: "Tell everyone at once",
+      text: "The megaphone sends one message to all your agents, all your chats or both. It wakes nobody: a chat at work reads it at its next step, the others with their next turn. You see who has read it, and can take it back.",
+    },
+  ],
+};
+
+export const PHONE_TOURS: readonly PhoneTour[] = [
+  BASICS_TOUR,
+  WORKBENCH_TOUR,
+  AGENTS_TOUR,
+  TO_ALL_TOUR,
+];
 
 /** The phone tours that show what an update of What's new brought (by the update's id). */
 export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {
   "2026-12-26-agents": [AGENTS_TOUR.id],
+  "2027-01-01-message-to-all": [TO_ALL_TOUR.id],
 };
 
 export function phoneTour(id: string): PhoneTour | undefined {

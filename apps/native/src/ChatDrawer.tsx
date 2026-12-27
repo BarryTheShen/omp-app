@@ -39,7 +39,9 @@ import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
+import { TO_ALL } from "../../ui/src/standing/toAll";
 import { hasAgents, useAgents } from "../../ui/src/standing/useAgents";
+import { hasToAll } from "../../ui/src/standing/useToAll";
 import { markOf, rowLabel, rowLine, weekWords } from "../../ui/src/standing/words";
 import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
@@ -55,6 +57,7 @@ import { useLatest } from "./latest";
 import { SwipeRow } from "./SwipeRow";
 import { Sight } from "./sight";
 import { AgentLine, JobLine } from "./standing/AgentLines";
+import { MessageToAllSheet } from "./standing/MessageToAllSheet";
 import { NewAgentSheet } from "./standing/NewAgentSheet";
 import { colors } from "./theme";
 import { useToTop } from "./toTop";
@@ -196,6 +199,7 @@ const ChatDrawer = memo(function ChatDrawer({
   const [inboxOpen, setInboxOpen] = useState(false);
   /** Making an agent (`NewAgentSheet`). */
   const [making, setMaking] = useState(false);
+  const [toAll, setToAll] = useState(false);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -403,7 +407,21 @@ const ChatDrawer = memo(function ChatDrawer({
                   if (item.title !== "Agents") return head;
                   return (
                     <View style={styles.agentsHead}>
-                      <TourTarget name="agents">{head}</TourTarget>
+                      <TourTarget name="agents" style={styles.grow}>
+                        {head}
+                      </TourTarget>
+                      {hasToAll(client) ? (
+                        <TourTarget name="to-all">
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={TO_ALL.title}
+                            onPress={() => setToAll(true)}
+                            style={({ pressed }) => [styles.newAgent, pressed && styles.pressed]}
+                          >
+                            <Icon name="megaphone" size={15} color={colors.muted} />
+                          </Pressable>
+                        </TourTarget>
+                      ) : null}
                       <TourTarget name="new-agent">
                         <Pressable
                           accessibilityRole="button"
@@ -516,6 +534,13 @@ const ChatDrawer = memo(function ChatDrawer({
         taken={(agents ?? []).map(({ id }) => id)}
         onMade={onAgent}
         onClose={() => setMaking(false)}
+      />
+      <MessageToAllSheet
+        client={client}
+        visible={toAll}
+        onOpen={() => setToAll(true)}
+        onClose={() => setToAll(false)}
+        onOpenChat={onOpenChatId}
       />
     </View>
   );
