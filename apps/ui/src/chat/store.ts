@@ -21,6 +21,7 @@ import {
   type UiWidgetEvent,
 } from "@omp-app/contracts/chat-host";
 import { agentsInOrder, byStart } from "../agents/agentOrder";
+import type { KnownAgent } from "../agents/endedAgent";
 import { SAID_AFTER_MS } from "../late";
 import { type ChatService, servicesWords } from "../shares/chatServices";
 import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types";
@@ -224,7 +225,9 @@ export interface ChatSnapshot {
   /** omp's latest status line while it shows; null otherwise. */
   readonly toast: ChatToast | null;
   /** The chat's subagents as its lists show them (`agentsInOrder`): those that run first, the latest on top. */
-  readonly agents: readonly SubagentSnapshot[];
+  readonly agents: readonly KnownAgent[];
+  /** The ended ones that are not in `agents`, as only the newest were read; null before any were. */
+  readonly agentsUnread: number | null;
   /** omp's todo list, phase by phase; empty while the chat has none. */
   readonly todos: ChatHostState["todoPhases"];
   /** omp's plan mode for the chat; null until it is read. */
@@ -317,6 +320,7 @@ const EMPTY: ChatSnapshot = {
   notices: [],
   toast: null,
   agents: [],
+  agentsUnread: null,
   todos: [],
   planMode: null,
   proposal: null,
@@ -329,7 +333,7 @@ const EMPTY: ChatSnapshot = {
 };
 
 /**
- * A transcript to draw that is not a live chat (a subagent's, in the Agent Hub): its entries, whether it runs, and
+ * A transcript to draw that is not a live chat (a subagent's, `HelperView`): its entries, whether it runs, and
  * whether older entries are left to read (and the read of them).
  */
 export function transcriptOnly(
@@ -646,8 +650,9 @@ export class ChatStore {
   #toast: ChatToast | null = null;
   /** Never reused, so a toast's timer can only end that toast. */
   #toastSeq = 0;
-  #agents: ReadonlyMap<string, SubagentSnapshot> = new Map();
-  #agentList: readonly SubagentSnapshot[] = [];
+  #agents: ReadonlyMap<string, KnownAgent> = new Map();
+  #agentList: readonly KnownAgent[] = [];
+  #agentsUnread: number | null = null;
   #todos: ChatHostState["todoPhases"] = [];
   #planMode: PlanModeStatus | null = null;
   #proposal: PlanProposal | null = null;
@@ -1210,14 +1215,18 @@ export class ChatStore {
     this.#publish();
   }
 
-  /** omp's roster as `get_subagents` read it; the lifecycle and progress events keep it current from then on. */
-  setAgents(agents: readonly SubagentSnapshot[]): void {
+  /**
+   * omp's roster as `get_subagents` read it, with the ended ones that were read and how many were not (`unread`); the
+   * lifecycle and progress events keep it current from then on.
+   */
+  setAgents(agents: readonly KnownAgent[], unread = 0): void {
     this.#agents = new Map(byStart(agents).map((agent) => [agent.id, agent]));
+    this.#agentsUnread = unread;
     this.#listAgents();
     this.#publish();
   }
 
-  #putAgent(agent: SubagentSnapshot): void {
+  #putAgent(agent: KnownAgent): void {
     this.#agents = new Map(this.#agents).set(agent.id, agent);
     this.#listAgents();
   }
@@ -1883,6 +1892,7 @@ export class ChatStore {
       notices: this.#notices,
       toast: this.#toast,
       agents: this.#agentList,
+      agentsUnread: this.#agentsUnread,
       todos: this.#todos,
       planMode: this.#planMode,
       proposal: this.#proposal,

@@ -1,9 +1,11 @@
 import type { AgentId, AgentRow, ThreadId } from "@omp-app/contracts";
 import { cn } from "cn";
 import { Clock, Power } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import { helpersSaid } from "../agents/helpers";
 import type { ChatTarget } from "../chat/controller";
 import { useMinute } from "../panels/workbench/threads";
+import { HelperRows, HelpersArrow, type HelpersHost } from "../sidebar/HelperRows";
 import {
   type AgentMark,
   chatsUnder,
@@ -45,6 +47,7 @@ export function AgentRows({
   chatShown,
   onAgent,
   onChat,
+  helpers,
 }: {
   readonly agents: readonly AgentRow[];
   /** The agent whose page is in front, and the chat that is. */
@@ -52,6 +55,8 @@ export function AgentRows({
   readonly chatShown: ThreadId | null;
   readonly onAgent: (id: AgentId) => void;
   readonly onChat: (target: ChatTarget) => void;
+  /** The helpers of its jobs' chats, as those of any chat. */
+  readonly helpers: HelpersHost;
 }): ReactNode {
   const now = useMinute();
   return (
@@ -94,21 +99,38 @@ export function AgentRows({
             </div>
             {chats.length > 0 && (
               <ul aria-label={`${agent.name}'s chats`}>
-                {chats.map((job) => (
-                  <JobRow
-                    key={job.chat}
-                    job={job}
-                    shown={job.chat === chatShown}
-                    onOpen={() =>
-                      onChat({
-                        kind: "existing",
-                        threadId: job.chat,
-                        sessionFile: null,
-                        folder: job.folder,
-                      })
-                    }
-                  />
-                ))}
+                {chats.map((job) => {
+                  const count = helpers.counts.get(job.chat);
+                  const open = count !== undefined && helpers.unfolded.has(job.chat);
+                  return (
+                    <Fragment key={job.chat}>
+                      <JobRow
+                        job={job}
+                        shown={
+                          job.chat === chatShown || (job.chat === helpers.shown?.chat && !open)
+                        }
+                        onOpen={() =>
+                          onChat({
+                            kind: "existing",
+                            threadId: job.chat,
+                            sessionFile: null,
+                            folder: job.folder,
+                          })
+                        }
+                        arrow={
+                          count !== undefined && (
+                            <HelpersArrow
+                              said={helpersSaid(count.working, count.recent)}
+                              open={open}
+                              onFold={() => helpers.onFold(job.chat)}
+                            />
+                          )
+                        }
+                      />
+                      {open && <HelperRows host={helpers} chat={count} title={job.title} />}
+                    </Fragment>
+                  );
+                })}
               </ul>
             )}
           </li>
@@ -122,13 +144,16 @@ function JobRow({
   job,
   shown,
   onOpen,
+  arrow,
 }: {
   readonly job: JobChat;
   readonly shown: boolean;
   readonly onOpen: () => void;
+  /** What shows its chat's helpers; its tip says how many, as the row is one line high. */
+  readonly arrow: ReactNode;
 }): ReactNode {
   return (
-    <li className="rounded-md hover:bg-l1 has-[[aria-current=true]]:bg-l2">
+    <li className="flex items-center rounded-md hover:bg-l1 has-[[aria-current=true]]:bg-l2">
       <button
         type="button"
         className={cn(ROW, "h-7 pl-6 text-xs max-sm:h-11 tablet:h-11")}
@@ -139,6 +164,7 @@ function JobRow({
         <Mark mark={job.mark} />
         <span className="min-w-0 flex-1 truncate">{job.title}</span>
       </button>
+      {arrow}
     </li>
   );
 }
