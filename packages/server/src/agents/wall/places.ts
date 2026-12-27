@@ -91,12 +91,12 @@ export function isChanged(folder: string, changed: readonly string[]): boolean {
 }
 
 /**
- * What omp goes by in a folder as a chat opens there, or works on a file: its own settings, extensions, hooks, tools and
- * servers and those of the other agents it reads (its `discovery/`), language servers and debuggers (`lsp.json`), and
- * `.env`, which can send the person's login to another address (`ANTHROPIC_BASE_URL`).
+ * What a chat's program goes by in a folder as a chat opens there, or works on a file: its own settings, extensions,
+ * hooks, tools and servers, of omp and of pi, and those of the other agents omp reads (its `discovery/`), language servers
+ * and debuggers (`lsp.json`), and `.env`, which can send the person's login to another address (`ANTHROPIC_BASE_URL`).
  */
 const STARTED_FROM =
-  /^(?:\.(?:omp|claude|codex|opencode|agents?|env)|\.?mcp\.json|opencode\.jsonc?|\.?(?:lsp|dap)\.(?:json|ya?ml))$/;
+  /^(?:\.(?:omp|pi|claude|codex|opencode|agents?|env)|\.?mcp\.json|opencode\.jsonc?|\.?(?:lsp|dap)\.(?:json|ya?ml))$/;
 export const startsPrograms = (name: string): boolean => STARTED_FROM.test(name);
 
 /** How many folders down from one an agent may change these are looked for: one deeper is as any file there. */
