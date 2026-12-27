@@ -21,9 +21,11 @@ import { StyleSheet, Text } from "react-native";
 import { baseName } from "../../ui/src/panels/files/names";
 import { agentNamed } from "../../ui/src/standing/useAgents";
 import { DashboardScreen } from "./DashboardScreen";
+import { askDetails } from "./detailsAsked";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
 import type { Place } from "./goTo";
+import { type HelperPlace, HelperScreen } from "./HelperScreen";
 import { SightContext } from "./inView";
 import { KeyboardArea } from "./KeyboardArea";
 import { KeyboardKeyPlace } from "./KeyboardKey";
@@ -60,6 +62,8 @@ export type Screens = {
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
   Dashboard: DrawerOpened;
+  /** One of a chat's helpers (omp's subagents). */
+  Helper: HelperPlace & { readonly fromDrawer?: true };
   /** An agent's page. */
   Agent: { readonly id: AgentId; readonly fromDrawer?: true };
   /**
@@ -302,6 +306,32 @@ export const Pages = memo(function Pages({
               }
               onAnswer={() => navigation.navigate("Questions")}
               onToDo={() => navigation.navigate("ToDo")}
+            />
+          </Page>
+        )}
+      </Stack.Screen>
+      <Stack.Screen
+        name="Helper"
+        options={({ route }) => ({
+          title: "",
+          headerBackTitle: "Back",
+          fullScreenGestureEnabled: true,
+          ...drawerOpenedOptions(route),
+        })}
+        listeners={drawerOpenedListeners}
+      >
+        {({ route, navigation }) => (
+          <Page>
+            <HelperScreen
+              key={`${route.params.chat}:${route.params.id}`}
+              client={client}
+              helper={route.params}
+              onChat={() => {
+                onOpenChat(route.params.chat, route.params.folder);
+                // Its details may lie over the chat: this leads to the chat itself.
+                askDetails(route.params.chat, null);
+                navigation.popToTop();
+              }}
             />
           </Page>
         )}

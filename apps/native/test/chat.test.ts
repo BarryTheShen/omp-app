@@ -72,6 +72,10 @@ function fakeLink(options: {
   answerLost?: Record<string, { readonly done: unknown; readonly nothing: unknown }>;
   /** The questions omp waits on now, by id (`openRequests`); an answer to any other finds nothing. */
   waiting?: { ids: string[] };
+  /** The subagents that have ended, the newest first; the server gives the newest alone too (`host.helpers`). */
+  ended?: { agentId: string }[];
+  /** What `wake_subagent` answers with. */
+  wake?: () => Promise<unknown>;
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
@@ -95,6 +99,7 @@ function fakeLink(options: {
       return {};
     },
     setEventOptions: async () => ({}),
+    setSubagentSubscription: async () => ({}),
     openRequests: async () =>
       (options.waiting?.ids ?? []).map((id, at) => ({ seq: at + 1, request: question(id) })),
     answer: async (args: Record<string, unknown>) => {
@@ -118,6 +123,8 @@ function fakeLink(options: {
         return repeat ? lost.done : lost.nothing;
       }
       if (args.method === "get_state") return IDLE;
+      if (args.method === "get_subagents") return { subagents: [] };
+      if (args.method === "wake_subagent" && options.wake !== undefined) return options.wake();
       if (args.method === "navigate_tree") return options.navigate;
       if (args.method === "prompt")
         return options.prompt === undefined
@@ -157,6 +164,19 @@ function fakeLink(options: {
           listContinuing: async (args: Record<string, unknown>) => {
             calls.push({ what: "listContinuing", args });
             return { chats: options.continuing ?? [] };
+          },
+          listSubagents: async (args: { newest?: number }) => {
+            calls.push({ what: "listSubagents", args });
+            const ended = (options.ended ?? []).map((each, at) => ({
+              sessionFile: `/chats/t-1/${each.agentId}.jsonl`,
+              status: "completed",
+              endedAt: new Date(1_000_000 - at).toISOString(),
+              agent: "task",
+              ...each,
+            }));
+            return args.newest === undefined
+              ? { transcripts: ended }
+              : { transcripts: ended.slice(0, args.newest), total: ended.length };
           },
           readSessionRow: async (args: Record<string, unknown>) => {
             calls.push({ what: "readSessionRow", args });
@@ -205,7 +225,9 @@ function fakeLink(options: {
     },
     hasCapability: (key: string) =>
       (key === "host.open-early" && options.openEarly === true) ||
-      (key === "host.send-once" && options.answerLost !== undefined),
+      (key === "host.send-once" && options.answerLost !== undefined) ||
+      (key === "host.helpers" && options.ended !== undefined) ||
+      (key === "omp.cmd.wake_subagent" && options.wake !== undefined),
     onConnectionState: (listener: (event: ConnectionStateEvent) => void) => {
       states.add(listener);
       return () => states.delete(listener);
@@ -290,6 +312,58 @@ describe("NativeChat", () => {
     expect(link.calls.find((call) => call.what === "addTask")?.args.text).toBe(
       "look at @[Birthday menu](siyuan:20261118234433-s84elov)",
     );
+    await chat.dispose();
+  });
+
+  test("a chat with hundreds of helpers opens with the newest 20 and their number, and reads all once they are wanted", async () => {
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      ended: Array.from({ length: 360 }, (_, at) => ({ agentId: `H${at}` })),
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    await settle();
+    const known = () => {
+      const { agents, agentsUnread } = chat.store.getSnapshot();
+      return [agents.length, agentsUnread, agents[0]?.id];
+    };
+    expect(known()).toEqual([20, 340, "H0"]);
+    chat.readAllAgents();
+    chat.readAllAgents();
+    await settle();
+    expect(known()).toEqual([360, 0, "H0"]);
+    const whole = link.calls.filter(
+      ({ what, args }) => what === "listSubagents" && args.newest === undefined,
+    );
+    expect(whole).toHaveLength(1);
+    await chat.dispose();
+  });
+
+  test("a finished helper takes a message; an omp from before that says when it will", async () => {
+    let answer = async (): Promise<unknown> => ({});
+    const link = fakeLink({ opens: [opened("t-1")], wake: () => answer() });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    expect(chat.wakesSubagents).toBe(true);
+    await chat.wakeSubagent("Reader", "go on");
+    const error = "Unknown method: wake_subagent";
+    answer = async () => {
+      throw new AppFailure({
+        code: "invalid_args",
+        message: error,
+        retryable: false,
+        omp: { command: "wake_subagent", error, code: "unknown_method" },
+      });
+    };
+    await expect(chat.wakeSubagent("Reader", "go on")).rejects.toThrow("renewed once the chat");
     await chat.dispose();
   });
 
