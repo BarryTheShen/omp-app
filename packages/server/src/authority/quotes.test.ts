@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -113,6 +113,19 @@ describe("a quote from a thread", () => {
     expect(quoteLines((await on.quotes.of(id))[under] ?? [])[1]).toContain(
       `changed since: ${later}`,
     );
+  });
+
+  test("one that could not be written refuses no later one, which writes both", async () => {
+    const on = await start();
+    const { id } = await on.opens("x");
+    const found = await on.find({ thread: id, entry: "e1" });
+    const file = join(on.store.folder, "quotes.json");
+    await mkdir(file);
+    await expect(on.quotes.keep(id, "e2", found)).rejects.toThrow();
+    await rm(file, { recursive: true });
+    await on.quotes.keep(id, "e3", found);
+    const kept = JSON.parse(await readFile(file, "utf8"));
+    expect(kept.map(({ entry }: { entry: string }) => entry)).toEqual(["e2", "e3"]);
   });
 
   test("what a chat wrote, or recorded as the user's answer, is no quote; nor is a skip or a thread that is not there", async () => {

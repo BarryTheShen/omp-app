@@ -175,7 +175,10 @@ export class Quotes {
     // A call that is made again after the server was replaced posted this entry already.
     const others = this.#kept.filter((each) => each.thread !== thread || each.entry !== entry);
     this.#kept = [...others, { thread, entry, places: [...places] }];
-    this.#writing = this.#writing.then(() => writeKept(this.#path, this.#kept));
+    // One that failed (a full disk) is that call's own: the next writes all of them.
+    this.#writing = this.#writing
+      .catch(() => undefined)
+      .then(() => writeKept(this.#path, this.#kept));
     return this.#writing;
   }
 
