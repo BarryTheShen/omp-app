@@ -9,8 +9,8 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { HELPERS_MAX, HelpersEvent, type SubagentEvent } from "@omp-app/contracts/chat-host";
+import type { StreamTimer } from "../chat-program/events";
 import { removeTree } from "../modules/A1/fs/remove-tree";
-import type { StreamTimer } from "./events";
 import {
   PROGRESS_EVERY_MS,
   PROGRESS_TEXT_CHARS,
