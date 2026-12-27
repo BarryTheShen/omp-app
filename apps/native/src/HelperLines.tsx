@@ -1,7 +1,7 @@
 /** A chat's helpers (omp's subagents) in the chat list: the arrow at the end of its row, and under it a row for each. */
 import type { AppClient } from "@omp-app/client";
 import { SessionFilePath } from "@omp-app/contracts";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { doingNow, helperName, howLong, STATE_WORDS, workedFor } from "../../ui/src/agents/helpers";
 import type { ListHold } from "../../ui/src/sidebar/listHold";
@@ -12,10 +12,8 @@ import type { HelpersOf } from "./helperRooms";
 import { useWatched } from "./inView";
 import { colors } from "./theme";
 
-/** Every row is this high at any text size: a chat's block has the height of its room (`helperRooms`). */
+/** A row's height, which grows with the phone's text size: each has the same, as a chat's block is as high as its room (`helperRooms`). */
 const ROW = 44;
-/** How far the words of a row grow with the phone's text size. */
-const GROWS = 1.3;
 
 /** The arrow which unfolds a chat's helpers. `said`: "3 helpers, 2 working". */
 export function HelpersArrow({
@@ -62,6 +60,7 @@ export function HelperLines({
 }) {
   const { rows, total, now } = useHelperRows(client, chat, touched, useWatched());
   const shown = rows.slice(0, room);
+  const row = Math.round(ROW * Math.max(1, useWindowDimensions().fontScale));
   return (
     <View>
       {shown.map((agent) => {
@@ -85,7 +84,7 @@ export function HelperLines({
                 file: SessionFilePath.safeParse(agent.sessionFile).data ?? null,
               })
             }
-            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.row, { height: row }, pressed && styles.pressed]}
           >
             <View
               style={[
@@ -95,29 +94,29 @@ export function HelperLines({
               ]}
             />
             <View style={styles.words}>
-              <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={GROWS}>
+              <Text style={styles.name} numberOfLines={1}>
                 {name}
               </Text>
-              <Text style={styles.doing} numberOfLines={1} maxFontSizeMultiplier={GROWS}>
+              <Text style={styles.doing} numberOfLines={1}>
                 {doing}
               </Text>
             </View>
             {time === null ? null : (
-              <Text style={styles.time} maxFontSizeMultiplier={GROWS}>
+              <Text style={styles.time} maxFontSizeMultiplier={1.6}>
                 {time}
               </Text>
             )}
           </Pressable>
         );
       })}
-      <View style={{ height: (room - shown.length) * ROW }} />
+      <View style={{ height: (room - shown.length) * row }} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`All ${total ?? ""} subagents of ${title}`.replace("  ", " ")}
         onPress={() => onAll({ chat, title, folder })}
-        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.row, { height: row }, pressed && styles.pressed]}
       >
-        <Text style={[styles.words, styles.all]} maxFontSizeMultiplier={GROWS}>
+        <Text style={[styles.words, styles.all]} numberOfLines={1}>
           All{total === null || total === 0 ? "" : ` ${total}`}
         </Text>
       </Pressable>
@@ -131,7 +130,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    height: ROW,
     paddingLeft: 24,
     paddingRight: 8,
     borderRadius: 10,

@@ -1,5 +1,5 @@
 # The largest text size (sim-check.ts sets it), after `f22-job-helpers`: the helpers' rows in the list, and one's screen
-# with its name, Stop, its numbers and its box.
+# with its name, its numbers, its brief and its box (Stop too while it works: by now it may have finished).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -11,12 +11,9 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Start a new chat"
     timeout: 10000
-- scrollUntilVisible:
-    element:
-      text: "SecondProbe, .*"
-      index: 0
-    direction: DOWN
-    centerElement: true
+# (Not scrolled to: at this size a scroll ends with the row under the list's head, and the tap opened the folders.)
+- extendedWaitUntil:
+    visible: "SecondProbe, .*"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: f22-job-helpers-big
@@ -24,11 +21,7 @@ appId: app.ompapp.native
     text: "SecondProbe, .*"
     index: 0
 - extendedWaitUntil:
-    visible: "Stop"
+    visible: "Its brief.*"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: f22-job-helper-big
-- tapOn: "Stop"
-- extendedWaitUntil:
-    visible: "Stopped.*"
-    timeout: 60000
