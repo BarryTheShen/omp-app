@@ -24,11 +24,6 @@ export class EndRoom {
   /** The rows in view at the last draw, the one to go by first, each with its distance to the list's end. */
   #seen: readonly { readonly key: Key; readonly toEnd: number }[] = [];
 
-  /** The room as last drawn. */
-  get drawnRoom(): number {
-    return this.#room;
-  }
-
   /** The room for a layout that ends at `end` without it; `startOf`: where a row starts, undefined for one that is gone. */
   roomFor(end: number, startOf: (key: Key) => number | undefined): number {
     if (this.#seen.length === 0) return this.#room;
@@ -40,31 +35,40 @@ export class EndRoom {
   }
 
   /**
-   * The list was drawn with `room`, its rows ending at `end`, the view from `top` to `bottom`. For a reader who follows,
-   * the `rows` in view are what the next layout goes by; one who is further up keeps only the room they can see, which
-   * goes as they scroll on.
+   * The list was drawn with `room`, its rows ending at `end`, `view` pixels of it in view from `top` on. For a reader who
+   * follows, the `rows` in view are what the next layout goes by; one who is further up keeps only the room they can
+   * see, which goes as they scroll on.
    */
   drawn(at: {
     readonly follows: boolean;
     readonly room: number;
     readonly end: number;
     readonly top: number;
-    readonly bottom: number;
+    readonly view: number;
     readonly rows: readonly PlacedRow[];
   }): void {
-    this.#most = Math.round((at.bottom - at.top) / 2);
+    this.#most = Math.round(at.view / 2);
     if (!at.follows) {
       this.#seen = [];
-      this.#room = Math.min(at.room, Math.max(0, Math.round(at.bottom - at.end)));
+      this.#room = Math.min(at.room, Math.max(0, Math.round(at.top + at.view - at.end)));
       return;
     }
     this.#room = at.room;
     // A row that starts above the view may change in the part above it: it is gone by only with no other row in view.
-    const inView = at.rows.filter((row) => row.start >= at.top && row.start < at.bottom);
+    const inView = at.rows.filter((row) => row.start >= at.top && row.start < at.top + at.view);
     const across = at.rows.findLast((row) => row.start < at.top);
     this.#seen = [...inView, ...(across === undefined ? [] : [across])].map((row) => ({
       key: row.key,
       toEnd: at.end + at.room - row.start,
     }));
+  }
+
+  /** The view got `px` shorter: takes that off the room, as far as it goes, and says whether there was any. */
+  give(px: number): boolean {
+    const given = Math.min(px, this.#room);
+    if (given <= 0) return false;
+    this.#room -= given;
+    this.#seen = this.#seen.map(({ key, toEnd }) => ({ key, toEnd: toEnd - given }));
+    return true;
   }
 }

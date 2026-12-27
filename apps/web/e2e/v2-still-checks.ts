@@ -90,6 +90,14 @@ export async function startFilm(page: Page): Promise<void> {
       for (const [key, was] of before)
         if (!now.has(key) && was.top + was.height > 0)
           why.push(`-${was.kind} ${Math.round(was.height)} "${was.words}" ${key.slice(0, 14)}`);
+      // Rows lie right under one another: a gap or an overlap is a row placed by a height it no longer has.
+      const placed = [...now.values()].sort((a, b) => a.top - b.top);
+      placed.forEach((row, index) => {
+        const above = placed[index - 1];
+        const gap = above === undefined ? 0 : row.top - above.top - above.height;
+        if (Math.abs(gap) >= 1.5)
+          why.push(`gap ${Math.round(gap)} over ${row.kind} "${row.words}"`);
+      });
       if (before.size > 0 && (Math.abs(by) >= 0.5 || why.length > 0))
         film.changes.push({ at: Math.round(performance.now() - start), by: Math.round(by), why });
       before = now;

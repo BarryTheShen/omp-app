@@ -40,7 +40,7 @@ const LOOP_STEP_SLEEP = 0.2;
 /**
  * `like_real_work`: a turn that goes as a real model's do, each message with a thought, some words, its calls, or all
  * three, sent in pieces: a call alone, more calls with nothing said between them, two at once, one that prints much, one
- * that fails. What comes and goes at the chat's end meanwhile is what a spec films.
+ * that fails, one that prints and runs on. What comes and goes at the chat's end meanwhile is what a spec films.
  */
 const REAL_WORK: readonly { thinking?: string; said?: string; commands: readonly string[] }[] = [
   {
@@ -57,6 +57,7 @@ const REAL_WORK: readonly { thinking?: string; said?: string; commands: readonly
   { thinking: "Two checks, side by side.", commands: ["sleep 0.5; echo a", "sleep 1.1; echo b"] },
   { said: "One check failed.", commands: ["sleep 0.3; echo no; exit 1"] },
   { thinking: "The path was wrong.", commands: ["sleep 0.6; echo mended"] },
+  { said: "This one takes longer.", commands: ["echo started; sleep 2.8; seq 1 12"] },
   { said: "Once more, to be sure.", commands: ["sleep 0.4; echo good"] },
 ];
 const REAL_WORK_ANSWER =
