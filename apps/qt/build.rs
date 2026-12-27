@@ -48,6 +48,7 @@ fn main() {
         QmlFile::from("qml/PictureViewer.qml"),
         QmlFile::from("qml/Scrim.qml"),
         QmlFile::from("qml/inchat.mjs"),
+        QmlFile::from("qml/endroom.mjs"),
         QmlFile::from("qml/signin.mjs"),
         QmlFile::from("qml/Palette.qml"),
         QmlFile::from("qml/WhatsNewDialog.qml"),

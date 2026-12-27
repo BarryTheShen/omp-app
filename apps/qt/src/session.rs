@@ -967,6 +967,11 @@ pub mod qobject {
         #[cxx_name = "noteWait"]
         fn note_wait(self: &Session, name: &QString, ms: f64, screen: &QString);
 
+        /// Something that moved by itself under the person's eyes, and how far; not what their own press moved.
+        #[qinvokable]
+        #[cxx_name = "noteJump"]
+        fn note_jump(self: &Session, name: &QString, px: f64, screen: &QString);
+
         /// A column's width kept on this computer (`list`, `panel`, `file`); 0 when it has the layout's own.
         #[qinvokable]
         #[cxx_name = "keptWidth"]
@@ -7985,6 +7990,10 @@ impl qobject::Session {
 
     pub fn note_wait(&self, name: &QString, ms: f64, screen: &QString) {
         told_wait(&name.to_string(), ms.max(0.0).round() as u64, &screen.to_string());
+    }
+
+    pub fn note_jump(&self, name: &QString, px: f64, screen: &QString) {
+        crate::applog::ffi::note_jump(&name.to_string(), px, &screen.to_string());
     }
 
     pub fn note_activity(&self, kind: &QString) {

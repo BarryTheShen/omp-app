@@ -32,6 +32,9 @@ pub mod ffi {
         /// line if the window stalls; on the window's thread.
         fn note_activity(kind: &str);
 
+        /// Something went `px` pixels by itself under the person's eyes: a probe line and a moment for the server.
+        fn note_jump(name: &str, px: f64, screen: &str);
+
         /// Gives the windows the installed `omp-desktop` icon (X11's window switcher shows it).
         fn use_app_icon();
 

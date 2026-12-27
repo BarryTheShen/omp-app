@@ -452,6 +452,8 @@ bool isModifier(int key)
 
 /** When the person last moved the pointer over the app, clicked, scrolled or typed in it. */
 qint64 lastInput = 0;
+/** When they last pressed a control, a shortcut or Enter: what moves right after may be what that does. */
+qint64 lastPress = -10'000;
 
 class Probes : public QObject
 {
@@ -476,6 +478,9 @@ protected:
                 lastInput = monotonicMs();
                 const auto *key = static_cast<QKeyEvent *>(event);
                 if (!isModifier(key->key())) {
+                    if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter
+                        || key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+                        lastPress = lastInput;
                     noteActivity(QStringLiteral("typing"));
                     if (!key->isAutoRepeat())
                         step(QStringLiteral("types"));
@@ -506,6 +511,7 @@ protected:
             if (!window)
                 break;
             lastInput = monotonicMs();
+            lastPress = lastInput;
             noteActivity(QStringLiteral("click"));
             const auto *mouse = static_cast<QMouseEvent *>(event);
             QQuickItem *hit = deepestAt(window->contentItem(), mouse->scenePosition());
@@ -960,6 +966,25 @@ void install_probes(rust::Fn<void(rust::Str)> step, rust::Fn<void(rust::Str, rus
 qint64 sinceInput()
 {
     return monotonicMs() - lastInput;
+}
+
+void note_jump(rust::Str name, double px, rust::Str screen)
+{
+    static QList<qint64> told;
+    const qint64 now = monotonicMs();
+    if (now - lastPress < 1000)
+        return;
+    while (!told.isEmpty() && now - told.first() > 60'000)
+        told.removeFirst();
+    if (told.size() >= 10)
+        return;
+    told.append(now);
+    const auto text = [](rust::Str from) { return QString::fromUtf8(from.data(), static_cast<qsizetype>(from.size())); };
+    const QJsonObject fields{{QStringLiteral("name"), text(name)},
+                             {QStringLiteral("px"), qRound(px)},
+                             {QStringLiteral("screen"), text(screen)}};
+    probe("jump", fields);
+    moment("jump", fields, 0);
 }
 
 void note_activity(rust::Str kind)

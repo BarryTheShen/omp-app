@@ -24,6 +24,10 @@ void log_probe(rust::Str kind, rust::Str fields);
 // window's thread.
 void note_activity(rust::Str kind);
 
+// Something went `px` pixels by itself under the person's eyes: a probe line and a moment for the server, at most ten a
+// minute, and none within a second of their own press.
+void note_jump(rust::Str name, double px, rust::Str screen);
+
 // How long ago the person last did anything in the app, in ms.
 qint64 sinceInput();
 

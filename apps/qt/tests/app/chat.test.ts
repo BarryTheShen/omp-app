@@ -64,6 +64,23 @@ check("a long reply is written as it comes, and Stop ends it", async ({ app }) =
   expect(await lines()).toBe(stopped);
 });
 
+// With most steps a "thinking…" gives way to a reply, or a call joins its group, and the end gets shorter: the lines above
+// went down with it and up again with the next row (seen as flashing, Dec 27). The app itself tells of each (`watchLines`).
+check("the lines of a chat at work only go up", async ({ app }) => {
+  await app.newChat();
+  const transcript = await app.transcript();
+  await app.say("long_reply_probe");
+  await app.one({ text: /Paragraph 40/, in: transcript }, 20_000);
+  await app.say("like_real_work");
+  await app.one({ text: /Both files are the same now/, in: transcript }, 60_000);
+  await app.settle();
+  const went = app
+    .log()
+    .split("\n")
+    .filter((line) => /\bjump \{/.test(line) && line.includes("the text at a chat's end"));
+  expect(went).toEqual([]);
+});
+
 check("a message queued while it works waits over the box, then goes", async ({ app }) => {
   await app.newChat();
   await app.say("slow_tool");

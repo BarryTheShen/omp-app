@@ -7,6 +7,7 @@ import "attach.mjs" as Attach
 import "dashboard.mjs" as D
 import "inchat.mjs" as Inchat
 import "btw.mjs" as Btw
+import "endroom.mjs" as EndRoom
 import "keys.mjs" as KeyTable
 import "sent.mjs" as Sent
 import "threads.mjs" as T
@@ -529,6 +530,7 @@ Rectangle {
             view.placing = read >= 0 ? wanted : null
             placeWanted = null
             if (read >= 0) transcript.follow = false
+            transcript.endsAnew()
             const from = fits(rows) ? 0 : read >= 0 ? read : rows.length
             view.above = rows.slice(0, from)
             view.below = rows.slice(from)
@@ -1028,7 +1030,85 @@ Rectangle {
                 follow = true
                 positionViewAtEnd()
             }
+            // What the end loses while its reader follows it (a "thinking…" that gives way to a reply, a call that joins its
+            // group) stays as room under the last row for the next ones, so the lines above only go up, as new ones come
+            // in (`endroom.mjs`). It is worked out as the rows are laid out, before they show; the footer holds it.
+            readonly property var ends: EndRoom.endRoom()
+            property real room: 0
+            /** The next frame shows the rows otherwise than the last one did. */
+            property bool anew: false
+            property bool keeping: false
+            property real heightWas: 0
+            /** Where a row starts; undefined for one that is gone, or too far from the view to be made. */
+            function startOf(key) {
+                const index = view.heldKeys.lastIndexOf(key)
+                const item = index < 0 ? null : itemAtIndex(index)
+                return item === null ? undefined : item.y
+            }
+            function keepEnd() {
+                anew = true
+                // The room's own change lays the rows out and comes back here.
+                if (keeping || !follow || footerItem === null) return
+                keeping = true
+                room = view.filling ? 0 : Math.round(ends.roomFor(footerItem.y, startOf))
+                keeping = false
+            }
+            /** Every row stands anew (another chat, another width): nothing of before holds. */
+            function endsAnew() {
+                ends.clear()
+                room = 0
+                shown = null
+            }
+            /** The end stands at the view's foot in the very frame that shows the rows anew. The list goes after an end that
+             *  got shorter while it lays the rows out, before the room is there, and `toEnd` comes a frame later: the lines
+             *  went down and up again. */
+            function stayAtEnd() {
+                if (!follow || view.filling || footerItem === null) return
+                const y = Math.max(originY - topMargin, footerItem.y + footerItem.height - height)
+                if (Math.abs(contentY - y) >= 1) contentY = y
+            }
+            /** Called in the frame that shows the rows, once they are laid out: what the next layout goes by. */
+            function noteEnd() {
+                anew = false
+                if (footerItem === null || height <= 0) return
+                const rows = []
+                for (let index = count - 1; index >= 0; index--) {
+                    const item = itemAtIndex(index)
+                    if (item === null) break
+                    rows.unshift({ key: view.heldKeys[index], start: item.y })
+                    if (item.y < contentY) break
+                }
+                ends.drawn({ follows: follow, room: room, end: footerItem.y, top: contentY, view: height, rows: rows })
+                // A reader further up keeps only the room they see.
+                if (!follow && room > 0) room = ends.roomFor(0, startOf)
+                watchLines(rows)
+            }
+            Connections {
+                target: transcript.Window.window
+                enabled: transcript.anew
+                function onAfterAnimating() {
+                    transcript.keepEnd()
+                    transcript.stayAtEnd()
+                    transcript.noteEnd()
+                }
+            }
+            // Lines that go down under a reader who follows all the same: a jump, told to the server as the web's
+            // (`perf/stillness.ts`), unless the reader's own press or the view's size moved them.
+            property var shown: null
+            function watchLines(rows) {
+                const before = shown
+                shown = !follow || view.filling ? null
+                    : { height: height, width: width, rows: rows.map((row) => ({ key: row.key, top: row.start - contentY })) }
+                if (before === null || shown === null || before.height !== height || before.width !== width) return
+                for (const row of shown.rows) {
+                    const was = before.rows.find((one) => one.key === row.key)
+                    if (was === undefined) continue
+                    if (row.top - was.top >= 8) Waits.jumped("the text at a chat's end", row.top - was.top, "chat")
+                    return
+                }
+            }
             onContentYChanged: {
+                if (follow) anew = true
                 if (bar.pressed)
                     follow = atYEnd
                 else if (!follow)
@@ -1043,10 +1123,16 @@ Rectangle {
              *  row it joins and nothing moved, so "Loading earlier messages…" stood there for good (Dec 23). Not after
              *  a read that failed: that one is the reader's to try again. */
             function askAbove() { if (nearTop && view.olderProblem === "") view.askOlder() }
-            onWidthChanged: rewrap()
+            onWidthChanged: {
+                endsAnew()
+                rewrap()
+            }
             Connections {
                 target: Theme
-                function onRestylesChanged() { transcript.rewrap() }
+                function onRestylesChanged() {
+                    transcript.endsAnew()
+                    transcript.rewrap()
+                }
             }
             function rewrap() {
                 if (follow || (readAt === null && !rewrapping))
@@ -1072,13 +1158,20 @@ Rectangle {
             // takes its reading place while its rows arrive (`sync`), after these were asked for.
             function toEnd() { if (follow) positionViewAtEnd() }
             onContentHeightChanged: {
+                keepEnd()
                 if (follow) Qt.callLater(toEnd)
                 else if (rewrapping) rewrapSoon.restart()
             }
             onCountChanged: if (follow) Qt.callLater(toEnd)
             // A box that grows a line, or a window made lower, takes its room from the view's foot: the last answer stays in
             // sight for a reader at the end (it went under the box, Dec 22).
+            // It takes the room first, and a box emptied by its message gives some for that message's row.
             onHeightChanged: {
+                const taller = height - heightWas
+                heightWas = height
+                if (follow && taller < 0) ends.give(-taller)
+                else if (follow && taller > 0 && view.justSent) ends.take(taller)
+                keepEnd()
                 placeBarSoon.restart()
                 if (follow) Qt.callLater(toEnd)
             }
@@ -1190,7 +1283,7 @@ Rectangle {
             footer: Item {
                 width: ListView.view.width
                 // The 16 px under the last row are the footer's: a list moved to its end leaves its margin out.
-                height: (failure.visible ? failure.height + 20 : 0) + 16
+                height: (failure.visible ? failure.height + 20 : 0) + 16 + transcript.room
                 // The web's notice (`openFailure.ts`): a raised card with the border's line, the reason in the error's ink,
                 // then New chat or Try again and × at its right.
                 Rectangle {
