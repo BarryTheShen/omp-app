@@ -35,13 +35,15 @@ import {
 import type { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { isEnoent } from "@oh-my-pi/pi-utils";
 import { HELPERS_RECENT_MS } from "@omp-app/contracts";
-import type {
-  HelpersEvent,
-  SubagentEvent,
-  SubagentMessagesParams,
-  SubagentSnapshot,
-  SubagentSubscriptionLevel,
-  SubagentTranscript,
+import {
+  HELPER_NAME_MAX,
+  HELPERS_MAX,
+  type HelpersEvent,
+  type SubagentEvent,
+  type SubagentMessagesParams,
+  type SubagentSnapshot,
+  type SubagentSubscriptionLevel,
+  type SubagentTranscript,
 } from "@omp-app/contracts/chat-host";
 import { REAL_TIMER, type StreamTimer } from "./events";
 
@@ -234,7 +236,11 @@ export class SubagentRoster {
 
   /** Tells the server which work: `ended` have since the last time, or all of the last day for one that attached. */
   #tellHelpers(ended: HelpersEvent["ended"]): void {
-    this.#emit({ type: "helpers", working: [...this.#running.keys()], ended });
+    this.#emit({
+      type: "helpers",
+      working: [...this.#running.keys()].slice(-HELPERS_MAX),
+      ended: ended.slice(-HELPERS_MAX),
+    });
   }
 
   /** What a server that takes the chat over has to know of its subagents; nothing for a chat that had none. */
@@ -379,7 +385,11 @@ export class SubagentRoster {
     } else {
       this.#running.delete(payload.id);
       const name = payload.description ?? existing?.description;
-      const end = { id: payload.id, at: Date.now(), ...(name === undefined ? {} : { name }) };
+      const end = {
+        id: payload.id,
+        at: Date.now(),
+        ...(name === undefined ? {} : { name: name.slice(0, HELPER_NAME_MAX) }),
+      };
       this.#ended.delete(payload.id);
       this.#ended.set(payload.id, end);
       this.#forgetOldEnds();

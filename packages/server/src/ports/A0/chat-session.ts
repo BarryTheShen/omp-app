@@ -2490,7 +2490,7 @@ export class ChatSessionPortRuntime {
         event.error !== undefined && this.#awaitingHello.has(entry) ? failedStart() : event.error;
       // Also of one that is stopped, whose end reaches no viewer.
       if (event.status === "exited" || event.status === "error" || event.status === "stopped")
-        this.#context.helpers?.ompEnded(entry.bootstrap.threadId);
+        this.#context.helpers?.left(entry.bootstrap.threadId);
       this.#receive(entry, {
         kind: "process",
         status: event.status,
@@ -3794,7 +3794,7 @@ export class ChatSessionPortRuntime {
     this.#context.said?.moved(current, identity.threadId);
     this.#context.persistent?.moved(current, identity.threadId);
     this.#context.wakeUps?.moved(current, identity.threadId);
-    this.#context.helpers?.moved(current, identity.threadId, identity.sessionFile);
+    this.#context.helpers?.left(current);
     this.#publish(entry, {
       kind: "moved",
       threadId: identity.threadId,
