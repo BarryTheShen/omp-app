@@ -1,9 +1,13 @@
 /** The echo as a harness of a server (`harnesses` of the composition's options): what no build of the app has. */
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Harness } from "../../src/harness/harness";
 import { ECHO, ECHO_METHODS } from "./echo";
 
 const PROGRAM = join(import.meta.dir, "main.ts");
+
+/** A file that is there once somebody signed in, as old as that. */
+export const echoSignIn = (home: string): string => join(home, ".echo-sign-in");
 
 export function echoHarness(server: {
   readonly appDataDir: string;
@@ -26,7 +30,11 @@ export function echoHarness(server: {
     },
     problem: async () => null,
     heldElsewhere: async () => "no",
-    signedInAt: async () => null,
+    signedInAt: () =>
+      stat(echoSignIn(server.homeDir)).then(
+        ({ mtimeMs }) => mtimeMs,
+        () => null,
+      ),
     setUpAt: async () => 0,
   };
 }
