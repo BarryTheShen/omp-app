@@ -455,6 +455,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       ...(entry === undefined || quoted ? {} : { entry }),
     });
   };
+  /** What a call gives back: the thread as the apps get it. */
+  const forApps = (work: () => Promise<WorkThreadSummary>): Promise<WorkThreadSummary> =>
+    refusedAsArgs(async () => shown(await work()));
   const unsubscribe = store.subscribe((summary, entry, quoted) => {
     // Something was written there: its questions wait again.
     if (entry !== undefined) aside.delete(summary.id);
@@ -834,7 +837,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     },
     open: (args: unknown, from?: Caller): Promise<WorkThreadSummary> =>
       once("open", args, () =>
-        refusedAsArgs(async () => {
+        forApps(async () => {
           const {
             title,
             kind,
@@ -895,7 +898,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       ),
     message: (args: unknown, from?: Caller): Promise<WorkThreadSummary> =>
       once("message", args, () =>
-        refusedAsArgs(async () => {
+        forApps(async () => {
           const {
             id,
             text,
@@ -982,7 +985,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return { questions: byThread.sort((a, b) => lastAsked(b) - lastAsked(a)).flat() };
     },
     putAway: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, ask, questionId, until } = args as {
           id: string;
           ask: string;
@@ -997,10 +1000,10 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (!asked.answers.has(questionId)) await away.set(thread, ask, questionId, until);
         const { summary } = store.read(thread) ?? { summary: found(id) };
         tell(summary);
-        return shown(summary);
+        return summary;
       }),
     setQuestionType: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, ask, questionId, type } = args as {
           id: string;
           ask: string;
@@ -1015,17 +1018,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (!asked.answers.has(questionId)) await types.set(thread, ask, questionId, type);
         // What takes the person's hands, or their knowledge, is no choice their chat can make for them.
         if (type !== "decide") await context.clocks?.stop(thread, ask, questionId);
-        return shown(found(id));
+        return found(id);
       }),
     stopQuestionClock: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, ask, questionId } = args as { id: string; ask: string; questionId: string };
         const thread = found(id).id;
         await context.clocks?.stop(thread, ask, questionId);
-        return shown(found(id));
+        return found(id);
       }),
     answer: (args: unknown, from?: Caller): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, ask, questionId, answer } = args as {
           id: string;
           ask: string;
@@ -1049,7 +1052,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         return complete ? sendReady(summary, ask) : summary;
       }),
     sendAnswers: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, ask } = args as { id: string; ask: string };
         return sendReady(found(id), ask);
       }),
@@ -1067,7 +1070,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return { threads };
     },
     setState: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, state } = args as { id: string; state: WorkThreadState };
         const before = found(id);
         if (before.state === state) return before;
@@ -1077,7 +1080,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         return summary;
       }),
     setKind: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, kind } = args as { id: string; kind: WorkThreadSortedKind };
         const before = found(id);
         if (before.kind === kind) return before;
@@ -1087,7 +1090,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         return summary;
       }),
     setTitle: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, title } = args as { id: string; title: string };
         const before = found(id);
         if (before.title === title && before.named === "person") return before;
@@ -1097,7 +1100,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         return summary;
       }),
     setTags: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, tags } = args as { id: string; tags: string[] };
         const before = found(id);
         const next = [...new Set(tags)];
@@ -1109,7 +1112,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     search: (args: unknown): Promise<{ ids: WorkThreadId[] }> =>
       Promise.resolve({ ids: store.search((args as { query: string }).query) }),
     setOwner: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, owner } = args as { id: string; owner: ThreadId | null };
         const before = found(id);
         if (before.owner === owner) return before;
@@ -1126,7 +1129,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         return summary;
       }),
     share: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, chat, on } = args as { id: string; chat: ThreadId; on: boolean };
         const before = found(id);
         if (shared === undefined) throw new WorkThreadRefused("This server shares no threads.");
@@ -1157,18 +1160,18 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           : `the person stopped sharing it with ${namedChat(chat, title)}, which works on it no more.`;
         for (const one of chats)
           if (one !== chat) await tellOne(summary, one, `${named(summary)}: ${news}`);
-        return shown(summary);
+        return summary;
       }),
     seen: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, at } = args as { id: string; at: number };
-        return shown(await store.seen(found(id).id, at));
+        return store.seen(found(id).id, at);
       }),
     setPinned: (args: unknown): Promise<WorkThreadSummary> =>
-      refusedAsArgs(async () => {
+      forApps(async () => {
         const { id, pinned } = args as { id: string; pinned: boolean };
         // A pin is the person's own order of their list, not the work's: the chat is not told.
-        return shown(await store.setPinned(found(id).id, pinned));
+        return store.setPinned(found(id).id, pinned);
       }),
     setMainChat: async (args: unknown): Promise<null> => {
       await store.setMainChat((args as { threadId: ThreadId | null }).threadId);
@@ -1177,7 +1180,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     },
   };
   const hook = (args: unknown): Promise<WorkThreadSummary> =>
-    refusedAsArgs(async () => {
+    forApps(async () => {
       const parsed = WorkThreadHook.safeParse(args);
       if (!parsed.success)
         throw new WorkThreadRefused(parsed.error.issues[0]?.message ?? "bad hook");

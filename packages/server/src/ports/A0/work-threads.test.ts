@@ -1225,10 +1225,15 @@ describe("Workbench's port", () => {
     cameBack([id]);
     expect(events.at(-1)).toMatchObject({ id, summary: { unanswered: 2 } });
 
+    await put("one", clock.now + 1_000);
     await put("two", clock.now + 1_000);
     const answer = { picked: [], typed: "yes", skipped: false };
-    await call("answer", { id, ask: entry.id, questionId: "two", answer });
-    expect(await counted()).toBe(1);
+    // What a call gives back counts as the list does.
+    const answered = await call("answer", { id, ask: entry.id, questionId: "two", answer });
+    expect(answered).toMatchObject({ unanswered: 0 });
+    expect(await call("setTitle", { id, title: "The plan" })).toMatchObject({ unanswered: 0 });
+    expect(await counted()).toBe(0);
+    expect((await put("one", null)).unanswered).toBe(1);
     // Put away on a page that had not heard of the answer yet: nothing comes back.
     expect((await put("two", clock.now + 1_000)).unanswered).toBe(1);
     await expect(put("three", clock.now + 1_000)).rejects.toThrow("has no such question");
