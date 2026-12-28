@@ -151,8 +151,8 @@ const keyOfRow = (row: TranscriptRow): string => row.key;
 const kindOfRow = (row: TranscriptRow): string => (replyOf(row) === null ? row.kind : "reply");
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
-/** "Jump to latest" is animated: its glide is over by then. */
-const JUMPED_MS = 800;
+/** The last of "Jump to latest", the glide from the last row's top to its end, is over by then. */
+const JUMPED_MS = 400;
 /**
  * A chat opens with only its newest window, so the place it was left at (`readingPlaces.ts`) is reached by reading older
  * windows, at most this many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after
@@ -690,9 +690,13 @@ export const ChatScreen = memo(function ChatScreen({
    * above, or a fast scroll down to the end) that one steps toward the row's estimated place and holds the list's own
    * place-keeping off for 200 ms, so the view sat 315 px above the end for 225 ms and then snapped down (the owner's
    * phone, 2026-12-10: following, at rest, 8 pins). The content's height already counts every row.
+   *
+   * Nor on the way of "Jump to latest", which does step like that: the end stood there with each line omp wrote, then the
+   * place FlashList glides from, far above it, then the end again (the simulator, 2026-12-28: 4,434 pt to and fro).
    */
+  const jumping = useRef(false);
   const pinEnd = useCallback(() => {
-    if (!following.current || hand.moves) return;
+    if (!following.current || hand.moves || jumping.current) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
     swing.put("end");
@@ -1435,8 +1439,18 @@ export const ChatScreen = memo(function ChatScreen({
                                         held.letGo();
                                         following.current = true;
                                         reading.moves();
-                                        list.current?.scrollToEnd({ animated: true });
-                                        setTimeout(() => reading.rests(), JUMPED_MS);
+                                        jumping.current = true;
+                                        // (Its type does not say so: a promise, kept once the last row is reached.)
+                                        const way: unknown = list.current?.scrollToEnd({
+                                          animated: true,
+                                        });
+                                        void Promise.resolve(way).then(() =>
+                                          setTimeout(() => {
+                                            jumping.current = false;
+                                            reading.rests();
+                                            pinEnd();
+                                          }, JUMPED_MS),
+                                        );
                                       }}
                                       style={[styles.jump, { bottom: boxHeight + 10 }]}
                                     >
