@@ -24,11 +24,17 @@ test("a chat's harness goes by its name, or by where its file lies; one left unn
 
 test("omp's own variables in the server's environment reach omp's programs alone", async () => {
   const start = async () => ({ command: ["run"], args: [], env: { OWN: "1" }, file: null });
-  const harnesses = new Harnesses(harnessStandIn("omp", { start }), [
-    harnessStandIn("echo", { start }),
-  ]);
+  const harnesses = new Harnesses(
+    harnessStandIn("omp", { start }),
+    [harnessStandIn("echo", { start })],
+    ["OF_OMPS_FILE"],
+  );
   const chat = { threadId: ThreadId.parse("chat"), folder: FolderPath.parse("/work") };
-  const omps = { PI_CODING_AGENT_DIR: "/home/me/.omp/agent", OMP_PROFILE: "work" };
+  const omps = {
+    PI_CODING_AGENT_DIR: "/home/me/.omp/agent",
+    OMP_PROFILE: "work",
+    OF_OMPS_FILE: "a key",
+  };
   const before = Object.keys(omps).map((name) => [name, Bun.env[name]] as const);
   Object.assign(Bun.env, omps, { OMP_APP_TEST_MARK: "the app's" });
   try {
@@ -37,8 +43,9 @@ test("omp's own variables in the server's environment reach omp's programs alone
       OWN: "1",
       PI_CODING_AGENT_DIR: undefined,
       OMP_PROFILE: undefined,
+      OF_OMPS_FILE: undefined,
     });
-    expect(Object.keys(echo.env)).toContain("PI_CODING_AGENT_DIR");
+    expect(Object.keys(echo.env)).toEqual(expect.arrayContaining(Object.keys(omps)));
     expect(Object.keys(echo.env)).not.toContain("OMP_APP_TEST_MARK");
     expect((await harnesses.start(chat)).env).toEqual({ OWN: "1" });
     await expect(harnesses.start({ ...chat, harness: "gone" })).rejects.toThrow('no "gone"');
