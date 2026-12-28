@@ -2,6 +2,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { _electron as electron } from "@playwright/test";
 import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
@@ -125,7 +126,7 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
         await window.keyboard.press("F1");
         const palette = window.locator(".quick-input-widget input");
         await expect(palette).toBeVisible();
-        await palette.fill(">omp app: Focus on Chat View");
+        await palette.fill(`>${brand.name}: Focus on Chat View`);
         await expect(
           window
             .locator(".quick-input-list .monaco-list-row")
@@ -146,12 +147,14 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
         expect(pageBox.x).toBeGreaterThanOrEqual(rightBox.x - 1);
         expect(pageBox.x + pageBox.width).toBeLessThanOrEqual(rightBox.x + rightBox.width + 1);
         await expect(
-          window.locator(".part.activitybar, .part.sidebar").locator('[aria-label^="omp app"]'),
+          window
+            .locator(".part.activitybar, .part.sidebar")
+            .locator(`[aria-label^="${brand.name}"]`),
         ).toHaveCount(0);
         const page = window.frameLocator("iframe.webview").first().frameLocator("#active-frame");
 
         // The app, which pairs once with a one-time code typed in the panel.
-        const lite = page.frameLocator('iframe[title="omp app"]');
+        const lite = page.frameLocator(`iframe[title="${brand.name}"]`);
         await expect(lite.getByRole("heading", { name: "Pair this device" })).toBeVisible({
           timeout: 60_000,
         });
@@ -295,7 +298,7 @@ realTest.describe("new UI: the VS Code extension in a real VS Code", () => {
         ).toHaveCount(1);
         await window.keyboard.press("Enter");
         const late = page.getByText(
-          `omp app at ${app} answers, but its page didn't open in this panel.`,
+          `${brand.name} at ${app} answers, but its page didn't open in this panel.`,
         );
         await expect(late).toBeVisible({ timeout: 30_000 });
         expect(delayed).toBeGreaterThan(0);

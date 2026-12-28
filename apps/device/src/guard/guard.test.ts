@@ -3,11 +3,13 @@
  * folder with `usr/sbin/sshd`, `usr/lib/openssh/` and `libwrap`) and a folder sshd's StrictModes accepts
  * (`OMP_APP_DEVICE_TEST_DIR`: not world-writable); skipped without them. Sessions run as the account running the tests.
  */
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { SystemAgentAccount } from "./account";
 import {
   Guard,
@@ -495,7 +497,7 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
     expect(said[2]).toContain("for 30 minutes, never past the end of access");
     // Each names whose agents get it.
     for (const each of said)
-      expect(each).toStartWith("Agents of the omp-app server server.example:8445 ");
+      expect(each).toStartWith(`Agents of the ${brand.name} server server.example:8445 `);
   });
 
   test("the review's password dialog lists what changed, each entry one short line", () => {
@@ -745,7 +747,7 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
       ),
     ).toBeNull();
     expect(messages.at(-1)).toBe(
-      `share-folder: The chat "Fix the  build" asked for this folder. Agents of the omp-app server server.example will be able to read the files in ${workspace} whenever agent access is on, until you remove it from Shared folders.`,
+      `share-folder: The chat "Fix the  build" asked for this folder. Agents of the ${brand.name} server server.example will be able to read the files in ${workspace} whenever agent access is on, until you remove it from Shared folders.`,
     );
     expect(await answerFor(1)).toEqual({
       type: "folder-answer",
@@ -824,7 +826,7 @@ describe.skipIf(!ready)("the guard with a real sshd (#20)", () => {
       await h.guard.shareFolder(process.pid, "~/projects/app", false, "server.example"),
     ).toBeNull();
     expect(messages.at(-1)).toBe(
-      `share-folder: Agents of the omp-app server server.example will be able to read the files in ${workspace}/app whenever agent access is on, until you remove it from Shared folders.`,
+      `share-folder: Agents of the ${brand.name} server server.example will be able to read the files in ${workspace}/app whenever agent access is on, until you remove it from Shared folders.`,
     );
     expect(h.mountCalls).toEqual([]);
     expect(h.guard.state().shared).toMatchObject([{ path: `${workspace}/app`, write: false }]);

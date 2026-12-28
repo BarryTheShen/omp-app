@@ -10,6 +10,7 @@ import {
   type StreamKey,
   streamKey,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import type { Logger } from "../../../logging";
 import type { PortHandlerContext, PortRegistration } from "../../../registry/ports";
 import { embed } from "./embeddings";
@@ -93,7 +94,7 @@ export function createChatSearchRegistration(context: ChatSearchPortContext): Po
       try {
         const [vector] = await embed(
           config,
-          ["omp app: a test of search by meaning"],
+          [`${brand.name}: a test of search by meaning`],
           context.fetch,
         );
         return {

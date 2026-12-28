@@ -3,6 +3,7 @@
  * session streams and the records it signs. The machine opened the link; the server can only open streams on it while
  * the machine says it is on, send bytes within each stream's window, and turn it off.
  */
+
 import {
   ACCESS_LIMITS,
   type AccessActivity,
@@ -12,6 +13,7 @@ import {
   MachineAccessFrame,
   type ServerAccessFrame,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { ed25519Verifies, newNonce } from "./keys";
 import type { SavedMachine } from "./store";
 
@@ -394,7 +396,7 @@ export class AccessLink {
     if (this.#reviewPending) return "a review is pending on the machine";
     const name = chat?.trim().slice(0, 120) || "A chat";
     if (this.#grants !== null) {
-      if (threadId === null) return "only a chat in omp-app can reach this computer";
+      if (threadId === null) return `only a chat in ${brand.name} can reach this computer`;
       if (!this.#grants.has(threadId)) {
         this.#deps.send({ type: "ask", threadId, chat: name });
         this.#asked.add(threadId);

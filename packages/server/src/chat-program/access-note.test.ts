@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { ACCESS_SSH_CONFIG_ENV, readAccessNote, withNote } from "./access-note";
 
@@ -13,7 +14,7 @@ afterEach(async () => {
 
 /** The server's access ssh_config as `SshFiles` writes it, for these computers. */
 const config = (aliases: readonly string[]) =>
-  `# Written by omp-app (agent access); changes here are replaced.\n\n${aliases
+  `# Written by ${brand.name} (agent access); changes here are replaced.\n\n${aliases
     .map(
       (alias) =>
         `Host ${alias}\n  HostName ${alias}\n  HostKeyAlias omp-access-${alias}\n  User omp-agent\n`,
@@ -29,7 +30,7 @@ describe.skipIf(process.platform === "win32")(
       const path = join(dir, "ssh_config");
       await writeFile(path, config(["laptop", "lab-2"]));
       const note = await readAccessNote({ [ACCESS_SSH_CONFIG_ENV]: path });
-      expect(note).toContain("Linked to this omp-app server: laptop, lab-2.");
+      expect(note).toContain(`Linked to this ${brand.name} server: laptop, lab-2.`);
       expect(note).toContain(`\`ssh -F ${path} <name> '<command>'\``);
       expect(note).toContain("omp-app-device ask-folder '~/<folder>' --why '<one line>'");
     });

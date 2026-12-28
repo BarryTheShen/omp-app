@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { PushPort } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -250,7 +251,7 @@ export function SetupDialog({
           <>
             <DialogHeader>
               <p className="text-xs text-t3">
-                Set up omp-app · {step + 1} of {QUESTIONS.length}
+                Set up {brand.name} · {step + 1} of {QUESTIONS.length}
               </p>
               <DialogTitle>{question.title}</DialogTitle>
               {question.detail !== undefined && (
@@ -372,7 +373,7 @@ export function SetupDialog({
         {phase === "done" && (
           <>
             <DialogHeader>
-              <DialogTitle>omp-app is set up</DialogTitle>
+              <DialogTitle>{brand.name} is set up</DialogTitle>
               <DialogDescription>
                 {made.length === 0
                   ? "No settings changed."

@@ -1,4 +1,5 @@
 import { type FSWatcher, type WatchListener, watch } from "node:fs";
+import { brand } from "@omp-app/contracts/brand";
 
 /** Why a watch failed: this computer has no file watchers left (ENOSPC, EMFILE), or something else went wrong. */
 export type FileWatchReason = "watcher-limit" | "watch-failed";
@@ -82,5 +83,5 @@ export function fileWatchMessage(
   const remedy = watcherLimit
     ? " Closing programs that watch many files, such as editors, may free some."
     : "";
-  return `omp app can't watch some of its files for changes${cause}.${remedy} It checks them every second instead, so changes still show, a little later.`;
+  return `${brand.name} can't watch some of its files for changes${cause}.${remedy} It checks them every second instead, so changes still show, a little later.`;
 }

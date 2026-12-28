@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { EmbedFiles, HostContext } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { appAddressOf, opensOutside } from "@omp-app/embed";
 import * as vscode from "vscode";
 import { whyNotShown } from "./check";
@@ -166,8 +167,7 @@ interface NoteButton {
 }
 
 const SET: NoteButton = { label: "Set the address", ask: "settings" };
-const ADDRESS_FIRST =
-  "Give omp app's address to show its chat here: the address you open it at in a browser.";
+const ADDRESS_FIRST = `Give ${brand.name}'s address to show its chat here: the address you open it at in a browser.`;
 
 /** A page that says something in place of the chat, each paragraph HTML, with its buttons. */
 function notePage(
@@ -330,14 +330,14 @@ export class ChatPanel implements vscode.Disposable {
             env: process.env,
           })
         : null;
-    if (why !== null) this.#output.appendLine(`omp app: ${why.text}`);
+    if (why !== null) this.#output.appendLine(`${brand.name}: ${why.text}`);
     const text =
       why === null
-        ? `omp app at ${app} answers, but its page didn't open in this panel. Click Try again; if it stays like this, open ${app} in a browser on this computer to see whether it opens there.`
+        ? `${brand.name} at ${app} answers, but its page didn't open in this panel. Click Try again; if it stays like this, open ${app} in a browser on this computer to see whether it opens there.`
         : proxy === null
           ? `${why.text}${where}`
-          : `VS Code connects through the proxy ${proxy.proxy} (from ${proxy.from}), which can't reach omp app at ${app}: a proxy often doesn't know addresses on your own network, such as Tailscale names. Connect without the proxy adds ${new URL(app).hostname} to VS Code's http.noProxy setting.${where}`;
-    if (why === null || proxy !== null) this.#output.appendLine(`omp app: ${text}`);
+          : `VS Code connects through the proxy ${proxy.proxy} (from ${proxy.from}), which can't reach ${brand.name} at ${app}: a proxy often doesn't know addresses on your own network, such as Tailscale names. Connect without the proxy adds ${new URL(app).hostname} to VS Code's http.noProxy setting.${where}`;
+    if (why === null || proxy !== null) this.#output.appendLine(`${brand.name}: ${text}`);
     this.#post({
       ompAppExtension: 1,
       type: "note",
@@ -359,14 +359,14 @@ export class ChatPanel implements vscode.Disposable {
         await http.update("noProxy", [...listed, host], vscode.ConfigurationTarget.Global);
       } catch (error) {
         const text = `VS Code's http.noProxy setting couldn't be changed (${error instanceof Error ? error.message : String(error)}). Add ${host} to it in Settings, then click Try again.`;
-        this.#output.appendLine(`omp app: ${text}`);
+        this.#output.appendLine(`${brand.name}: ${text}`);
         this.#post({ ompAppExtension: 1, type: "note", text });
         return;
       }
       await changed;
       await new Promise((done) => setTimeout(done, PROXY_APPLY_MS));
       this.#output.appendLine(
-        `omp app: added ${host} to VS Code's http.noProxy setting, so VS Code reaches omp app without the proxy.`,
+        `${brand.name}: added ${host} to VS Code's http.noProxy setting, so VS Code reaches ${brand.name} without the proxy.`,
       );
     }
     this.load();
@@ -443,7 +443,7 @@ export class ChatPanel implements vscode.Disposable {
           return (await this.#context.secrets.get(keyName(app))) ?? null;
         } catch (error) {
           this.#output.appendLine(
-            `omp app: VS Code could not read the panel's key: ${reasonOf(error)}`,
+            `${brand.name}: VS Code could not read the panel's key: ${reasonOf(error)}`,
           );
           return null;
         }
@@ -452,9 +452,11 @@ export class ChatPanel implements vscode.Disposable {
           await this.#context.secrets.store(keyName(app), question.key);
         } catch (error) {
           const reason = reasonOf(error);
-          this.#output.appendLine(`omp app: VS Code could not keep the panel's key: ${reason}`);
+          this.#output.appendLine(
+            `${brand.name}: VS Code could not keep the panel's key: ${reason}`,
+          );
           void vscode.window.showWarningMessage(
-            `VS Code couldn't keep omp app's key (${reason}), so this panel will ask to pair again when it opens next.`,
+            `VS Code couldn't keep ${brand.name}'s key (${reason}), so this panel will ask to pair again when it opens next.`,
           );
         }
         return null;

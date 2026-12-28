@@ -1,4 +1,4 @@
-# omp-app off Linux (P2 and P3 of the platforms plan), on GitHub's own macOS and Windows runners: the typecheck, the
+# omp app off Linux (P2 and P3 of the platforms plan), on GitHub's own macOS and Windows runners: the typecheck, the
 # contracts' tests and the server's tests, the app's command and chat host built for that system and started, and the
 # desktop window built into its bundle (.dmg; an NSIS installer on Windows) and started. Runs on pushes to main that
 # change the server, the contracts, the desktop crate, its packaging, the lockfile or this file, on pushes to

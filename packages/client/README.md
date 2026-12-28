@@ -1,6 +1,6 @@
 # @omp-app/client
 
-The browser's end of the omp app's WebSocket: a client that speaks protocol `omp-app/1` to the server, calls its typed ports, subscribes to event streams, and keeps its link alive. The package is private and ships TypeScript source with no build step. Its only dependencies are `@omp-app/contracts` and `zod`.
+The browser's end of omp app's WebSocket: a client that speaks protocol `omp-app/1` to the server, calls its typed ports, subscribes to event streams, and keeps its link alive. The package is private and ships TypeScript source with no build step. Its only dependencies are `@omp-app/contracts` and `zod`.
 
 Its source uses only what a page, the phone app and Bun all have, such as `performance`, timers and `AbortSignal` (`tsconfig.json`: the DOM library and no type of Bun or Node), so it can run in each of them and in a test: it takes the WebSocket from the global the browser provides, or from the `webSocketFactory` and `timers` options a test passes. How it fits with the rest is in [docs/architecture.md](../../docs/architecture.md#the-wire-between-the-page-and-the-server).
 

@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { DevicesPort, formatPairingCode, type PairingCode } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DEVICE_KIND_WORDS } from "./deviceKinds";
@@ -89,8 +90,8 @@ function CodeToScan({ client }: { readonly client: AppClient }): ReactNode {
           <Qr text={code.link} label="QR code for the new device to scan" />
           <div className="flex min-w-0 max-w-xs flex-1 basis-56 flex-col gap-1.5 text-sm text-t2">
             <p>
-              In the omp app on the new device, press <b className="font-medium">Scan a code</b> and
-              point it at this one. For its browser, use the device's camera.
+              In {brand.name} on the new device, press <b className="font-medium">Scan a code</b>{" "}
+              and point it at this one. For its browser, use the device's camera.
             </p>
             <p className="text-xs text-t3">
               You allow the device here once it scanned the code. It changes every two minutes and

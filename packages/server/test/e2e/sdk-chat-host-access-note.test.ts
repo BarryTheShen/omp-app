@@ -3,10 +3,12 @@
  * the server names its access `ssh_config` in the chat's environment, and omp's system prompt holds the note, after
  * the person's own append prompt.
  */
+
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { ACCESS_SSH_CONFIG_ENV } from "../../src/chat-program/access-note";
 import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
@@ -38,23 +40,23 @@ describe("the computers a chat reaches through agent access", () => {
           env: { [ACCESS_SSH_CONFIG_ENV]: config },
         });
         const prompt = await promptOf(told);
-        expect(prompt).toContain("Linked to this omp-app server: laptop.");
+        expect(prompt).toContain(`Linked to this ${brand.name} server: laptop.`);
         expect(prompt).toContain(`ssh -F ${config} <name>`);
         expect(prompt.indexOf("Words the person appends.")).toBeGreaterThan(-1);
         expect(prompt.indexOf("Words the person appends.")).toBeLessThan(
-          prompt.indexOf("Computers you can reach (omp-app agent access)"),
+          prompt.indexOf(`Computers you can reach (${brand.name} agent access)`),
         );
         // Every chat is told how the app's messages are made, after the person's own append prompt.
         expect(prompt.indexOf("Words the person appends.")).toBeLessThan(
-          prompt.indexOf("## Messages in omp-app"),
+          prompt.indexOf(`## Messages in ${brand.name}`),
         );
         expect(prompt).toContain("`<app-notice source=");
 
         // Set to nothing: a test run inside a chat with agent access has the chat's own in its environment.
         const untold = await chats.start(command, { env: { [ACCESS_SSH_CONFIG_ENV]: "" } });
         const plain = await promptOf(untold);
-        expect(plain).not.toContain("omp-app agent access");
-        expect(plain).toContain("## Messages in omp-app");
+        expect(plain).not.toContain(`${brand.name} agent access`);
+        expect(plain).toContain(`## Messages in ${brand.name}`);
         expect(plain).toContain("`<host-context host=");
         // The figures the app draws, told to every chat (`apps/ui/src/visuals`).
         expect(plain).toContain("## Visual answers");

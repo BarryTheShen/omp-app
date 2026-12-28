@@ -1,3 +1,5 @@
+import { brand } from "@omp-app/contracts/brand";
+
 /**
  * Keeps chats off the app's own pages in the person's browser, which is signed in as them: what is written there is the
  * person's own word (`authority/`). One stands in each socket between a chat and the browser's relay (`RemoteRelay`),
@@ -44,8 +46,7 @@ const CONNECTING = new Set(["Target.setAutoAttach", "Runtime.runIfWaitingForDebu
 /** How a message of the relay begins: enough to pass it on, as a picture's is megabytes long. */
 const HEAD = /^\{(?:"id":(-?\d+),?)?(?:"sessionId":"([^"]*)",?)?(?:"method":"([^"]*)")?/;
 
-export const OWN_PAGES_REFUSED =
-  "The omp app's own pages, and pages with the app in a panel, are the user's alone: no chat sees, opens or drives one in their browser. Use your own tools (thread_* for Workbench) or ask the user; a page with the app in a panel is there again once they closed the panel.";
+export const OWN_PAGES_REFUSED = `${brand.name}'s own pages, and pages with the app in a panel, are the user's alone: no chat sees, opens or drives one in their browser. Use your own tools (thread_* for Workbench) or ask the user; a page with the app in a panel is there again once they closed the panel.`;
 
 export interface OwnPagesOptions {
   readonly isOwn: (url: string) => boolean;

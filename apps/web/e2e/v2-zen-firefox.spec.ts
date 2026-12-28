@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { ENTER, FIREFOX, FirefoxDriver } from "./firefox";
 import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
@@ -121,7 +122,7 @@ async function bringToFront(firefox: FirefoxDriver, tab: string, panel: string):
 async function intoApp(firefox: FirefoxDriver): Promise<void> {
   await firefox.frame(null);
   const frame = await firefox.waitFor("the app's frame", () =>
-    firefox.find('iframe[title="omp app"]'),
+    firefox.find(`iframe[title="${brand.name}"]`),
   );
   await firefox.frame(frame);
 }
@@ -309,7 +310,7 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         await firefox.frame(null);
         await firefox.run<void>("window.__stayed = true;");
         const frameAddress = await firefox.run<string>(
-          "return document.querySelector('iframe[title=\"omp app\"]').src;",
+          `return document.querySelector('iframe[title="${brand.name}"]').src;`,
         );
         const otherTab = handles["/other"] ?? "";
         await bringToFront(firefox, otherTab, panelTab);
@@ -318,7 +319,7 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         expect(await firefox.run<boolean>("return window.__stayed === true;")).toBe(true);
         expect(
           await firefox.run<string>(
-            "return document.querySelector('iframe[title=\"omp app\"]').src;",
+            `return document.querySelector('iframe[title="${brand.name}"]').src;`,
           ),
         ).toBe(frameAddress);
         await intoApp(firefox);
@@ -389,16 +390,16 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         );
         await firefox.click(await firefox.waitFor("Save", () => firefox.button("Save")));
         // The app's page has 10 s to say it listens (`NO_ANSWER_MS`), then the panel asks the address why.
-        await firefox.waitForText(`omp app can't be reached at ${app} (`, 30_000);
+        await firefox.waitForText(`${brand.name} can't be reached at ${app} (`, 30_000);
         const said = await firefox.bodyText();
-        expect(said).toContain("omp app didn't open");
-        expect(said).toContain("Check that omp app is running");
+        expect(said).toContain(`${brand.name} didn't open`);
+        expect(said).toContain(`Check that ${brand.name} is running`);
         expect(await firefox.button("Try again")).not.toBeNull();
         expect(await firefox.button("Set the address")).not.toBeNull();
         // The frame keeps loading under the note, hidden: the browser's error page is not what shows.
         expect(
           await firefox.run<string>(
-            "return document.querySelector('iframe[title=\"omp app\"]')?.style.visibility ?? 'no frame';",
+            `return document.querySelector('iframe[title="${brand.name}"]')?.style.visibility ?? 'no frame';`,
           ),
         ).toBe("hidden");
         // Try again loads the panel again (a mark on the page is gone), and the note comes back while nothing answers.
@@ -407,7 +408,7 @@ realTest.describe("new UI: the Firefox and Zen extension in a real Firefox", () 
         await firefox.waitFor("the panel loading again", async () =>
           (await firefox.run<boolean>("return window.beforeTryAgain === true;")) ? null : true,
         );
-        await firefox.waitForText(`omp app can't be reached at ${app} (`, 30_000);
+        await firefox.waitForText(`${brand.name} can't be reached at ${app} (`, 30_000);
       } finally {
         await firefox.close();
       }

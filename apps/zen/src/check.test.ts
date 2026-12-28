@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { brand } from "@omp-app/contracts/brand";
 import { afterEach, describe, expect, test } from "vitest";
 import { framesSidebar, noAnswerText, whyNotShown } from "./check";
 
@@ -50,7 +51,7 @@ describe("why omp app's page did not open in the sidebar", () => {
     expect(why?.kind).toBe("unreachable");
     expect(why?.text).toMatch(
       new RegExp(
-        `^omp app can't be reached at ${address} \\(.+\\)\\. Check that omp app is running`,
+        `^${brand.name} can't be reached at ${address} \\(.+\\)\\. Check that ${brand.name} is running`,
       ),
     );
   });
@@ -71,7 +72,7 @@ describe("why omp app's page did not open in the sidebar", () => {
         EXTENSION,
       );
       expect(why?.kind).toBe("not-allowed");
-      expect(why?.text).toContain("Update omp app");
+      expect(why?.text).toContain(`Update ${brand.name}`);
     }
   });
 
@@ -98,7 +99,7 @@ describe("why omp app's page did not open in the sidebar", () => {
 
   test("an app that answers as it should leaves the sidebar a next step, not a reason", () => {
     expect(noAnswerText("https://omp.example.com", null)).toBe(
-      "omp app at https://omp.example.com answers, but its page didn't open in this sidebar. Click Try again; if it stays like this, open https://omp.example.com in a tab to see whether it opens there.",
+      `${brand.name} at https://omp.example.com answers, but its page didn't open in this sidebar. Click Try again; if it stays like this, open https://omp.example.com in a tab to see whether it opens there.`,
     );
   });
 });
