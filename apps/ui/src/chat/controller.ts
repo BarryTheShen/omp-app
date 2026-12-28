@@ -1425,7 +1425,8 @@ export class ChatController {
     // The host's `leaf_changed` may have come first and read the window from there already.
     if (this.#leaf !== result.leafId) {
       this.#leaf = result.leafId;
-      await this.#reloadWindow("rewind");
+      // The message is out of the chat already: its words come back whether or not this read gets through.
+      await this.#reloadWindow("rewind").catch(() => this.#refreshWindow("rewind-retry"));
     }
     return { text: result.editorText ?? "", images: result.editorImages ?? [] };
   }
