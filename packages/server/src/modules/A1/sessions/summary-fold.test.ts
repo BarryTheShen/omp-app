@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, open, stat, truncate, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { removeTree } from "../fs/remove-tree";
-import { summarizeSessionFile } from "./summary";
+import { statusAtEnd, summarizeSessionFile } from "./summary";
 import { type ResumeState, readSummary, type SummaryRead } from "./summary-resume";
 
 /*
@@ -52,6 +52,29 @@ function titleSlot(title: string): string {
 
 const header = (): string =>
   jsonLine({ type: "session", version: 3, id: "chat-1", timestamp: at(0), cwd: "/work/project" });
+
+test("how a chat stands is told by its file's end, with the line cut where the read begins", async () => {
+  const file = await tempFile();
+  const said = (message: object): string => jsonLine({ type: "message", id: "m", message });
+  const long = said({ role: "user", content: "x".repeat(3 * 1024 * 1024) });
+  const call = said({
+    role: "assistant",
+    stopReason: "toolUse",
+    content: [{ type: "toolCall", id: "c", name: "bash", arguments: {} }],
+  });
+  const answer = said({ role: "assistant", stopReason: "stop", content: [] });
+  await writeFile(file, header());
+  expect(await statusAtEnd(file)).toBe("unknown");
+  await appendFile(file, answer);
+  expect(await statusAtEnd(file)).toBe("complete");
+  await appendFile(file, long + long + call);
+  expect(await statusAtEnd(file)).toBe("interrupted");
+  await appendFile(file, answer + jsonLine({ type: "label", id: "l" }));
+  expect(await statusAtEnd(file)).toBe("complete");
+  // Its newest message is larger than what is read: nothing is said for sure.
+  await appendFile(file, said({ role: "user", content: "x".repeat(5 * 1024 * 1024) }));
+  expect(await statusAtEnd(file)).toBe("unknown");
+});
 
 /**
  * One record, chosen at random from the kinds a summary reads differently: messages of each role and stop reason, the branch
