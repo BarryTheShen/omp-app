@@ -217,9 +217,14 @@ const draftOf = ({ picked, typed, note }: WorkThreadAnswer): Draft => ({
   skipped: false,
 });
 
+/** What was picked and written for a question that was done; null when nothing was. */
+export const writtenFor = ({ given, before }: DoneThread): Draft | null =>
+  given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
+
 /** A question that was done is on the screen again, with what was picked and written. */
-function backInFront(round: Round, { item, given, before }: DoneThread): Round {
-  const draft = given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
+function backInFront(round: Round, thread: DoneThread): Round {
+  const { item } = thread;
+  const draft = writtenFor(thread);
   return {
     ...round,
     endedAt: null,

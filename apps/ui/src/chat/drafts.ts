@@ -81,6 +81,9 @@ const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 const RETRIES = 20;
 
+/** A change to a kept text, from what is held as the box shows it. */
+type Change = (held: string) => string;
+
 /** What the boxes that went are still writing to the app's copy, by the scope's key. */
 const LEAVING = new WeakMap<AppClient, Map<string, Promise<void>>>();
 
@@ -132,6 +135,12 @@ export class ChatDraft {
   #before: Promise<void> | undefined;
   /** This device's copy holds text typed here that the app's copy may lack (`KeptHere.unsent`). */
   #unsentHere = false;
+  /** The changes `rewrite` made here that the app's copy lacks, and what this device's copy held before the first. */
+  #changed: { readonly was: KeptHere | undefined; readonly changes: Change[] } | null = null;
+  /** `rewrite`'s steps on this device's copy, one after the other: each reads it and writes it anew. */
+  #steps: Promise<void> = Promise.resolve();
+  /** `rewrite`'s changes on their way to the app's copy. */
+  #rewriting: Promise<void> | null = null;
   /** Who hears texts other writers saved (`follow`), and the stop of the subscription for the scope followed now. */
   #follower: ((before: string, next: string) => void) | null = null;
   #stopFollowing: (() => void) | null = null;
@@ -241,6 +250,78 @@ export class ChatDraft {
     this.#failures = 0;
     this.#keepHere(text, true);
     this.#queue(text);
+  }
+
+  /**
+   * Changes the text while no box shows it. This device's copy has the change at once, whatever the line does: made only
+   * once the app's copy had answered, it was lost with an app that ended while the line was down. The app's copy gets it
+   * after that, on top of what it holds when it is the newer one, so `change` may run twice.
+   */
+  async rewrite(change: Change): Promise<void> {
+    await this.#step(async () => {
+      const mine = await this.#here();
+      const held = this.#shown(mine?.text ?? "");
+      const next = change(held);
+      this.#changed ??= { was: mine, changes: [] };
+      this.#changed.changes.push(change);
+      if (next === held) return;
+      const text = expandMentions(next, this.links);
+      await deviceKeeper()
+        .set(this.#loadKey, encodeKept({ text, unsent: true }))
+        .catch(() => undefined);
+    });
+    // Another change's way there may have taken this one along.
+    if (this.#changed !== null) this.#rewriting ??= this.#rewriteTheirs();
+    await this.#rewriting;
+  }
+
+  async #rewriteTheirs(): Promise<void> {
+    const scope = this.#loadScope;
+    try {
+      while (this.#changed !== null) {
+        const theirs =
+          scope === null
+            ? null
+            : await this.#afterBefore()
+                .then(() => this.#port().get({ scope }))
+                .catch(() => null);
+        await this.#step(async () => {
+          if (this.#changed === null) return;
+          const { was, changes } = this.#changed;
+          this.#changed = null;
+          this.#revision = theirs === null ? undefined : (theirs.draft?.revision ?? null);
+          const before = was?.text ?? "";
+          const app = theirs === null ? before : (theirs.draft?.text ?? "");
+          // As in `load`: what was typed here and not written there wins, else the app's copy is the newer one.
+          const text =
+            was?.unsent === true || app === before
+              ? ((await this.#here())?.text ?? "")
+              : expandMentions(
+                  changes.reduce((held, change) => change(held), this.#shown(app)),
+                  this.links,
+                );
+          if (text !== app || (theirs === null && was?.unsent === true))
+            this.change(this.#shown(text));
+          else if (theirs !== null) this.#keepHere(app, false);
+        });
+      }
+    } finally {
+      this.#rewriting = null;
+    }
+  }
+
+  #step(run: () => Promise<void>): Promise<void> {
+    const done = this.#steps.then(run);
+    this.#steps = done.catch(() => undefined);
+    return done;
+  }
+
+  async #here(): Promise<KeptHere | undefined> {
+    return decodeKept(
+      await deviceKeeper()
+        .get(this.#loadKey)
+        .catch(() => undefined),
+    );
   }
 
   /**

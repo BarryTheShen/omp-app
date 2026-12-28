@@ -11,15 +11,17 @@ vi.mock("idb-keyval", () => ({
 }));
 
 import { ChatDraft } from "../../chat/drafts";
-import { keepAttachedIn, keepBack, postBack, renameKept } from "./kept";
+import { changeKept, keepAttachedIn, keepBack, postBack, readKept, renameKept } from "./kept";
 
 /** A server that keeps each box's text. */
 function server() {
   const texts = new Map<string, string>();
+  const line = { is: Promise.resolve() };
   let count = 0;
   const nameOf = (scope: { readonly key: string }) => scope.key;
   const port = {
     get: async ({ scope }: { scope: { key: string } }) => {
+      await line.is;
       const text = texts.get(nameOf(scope));
       return { draft: text === undefined ? null : { text, revision: `r-${text}` } };
     },
@@ -33,7 +35,7 @@ function server() {
       return { revision: null };
     },
   };
-  return { client: { port: () => port } as unknown as AppClient, texts };
+  return { client: { port: () => port } as unknown as AppClient, texts, line };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 const written = async (client: AppClient, key: WorkDraftKey, text: string) => {
@@ -62,6 +64,60 @@ describe("a reply begun in a thread that is still on its way", () => {
     await keepBack(client, "reply:real2", "came back");
     await settle();
     expect([...texts]).toEqual([["reply:real2", "came back"]]);
+  });
+});
+
+describe("a box changed while it is not shown", () => {
+  beforeEach(() => device.clear());
+  const box = "reply:real4" as const;
+  const add = (words: string) => (held: string) => `${held}${words}`;
+  const onDevice = () => JSON.parse(device.get(`work:${box}`) ?? "{}") as unknown;
+
+  test("two changes at the same time both stay", async () => {
+    const { client, texts } = server();
+    await Promise.all([changeKept(client, box, add("one ")), changeKept(client, box, add("two"))]);
+    await changeKept(client, box, add(" three"));
+    await settle();
+    expect(texts.get(box)).toBe("one two three");
+    expect(onDevice()).toMatchObject({ text: "one two three", unsent: false });
+  });
+
+  test("while the line does not answer, this device has them already", async () => {
+    const { client, texts, line } = server();
+    const back = Promise.withResolvers<void>();
+    line.is = back.promise;
+    const changes = [changeKept(client, box, add("one ")), changeKept(client, box, add("two"))];
+    await settle();
+    expect(onDevice()).toMatchObject({ text: "one two", unsent: true });
+    const heard: string[] = [];
+    const reading = readKept(client, box, (held) => void heard.push(held));
+    await settle();
+    expect(heard).toEqual(["one two"]);
+    back.resolve();
+    await Promise.all([...changes, reading]);
+    await settle();
+    expect([texts.get(box), heard]).toEqual(["one two", ["one two"]]);
+  });
+
+  test("written further on another device, the change is made on that text", async () => {
+    const { client, texts } = server();
+    await written(client, box, "here");
+    texts.set(box, "here and there");
+    const heard: string[] = [];
+    await readKept(client, box, (held) => void heard.push(held));
+    expect(heard).toEqual(["here", "here and there"]);
+    texts.set(box, "here, there");
+    await changeKept(client, box, add(" and everywhere"));
+    await settle();
+    expect(texts.get(box)).toBe("here, there and everywhere");
+    // Nothing to change writes nothing.
+    texts.set(box, "elsewhere");
+    await changeKept(client, box, (held) => held);
+    await settle();
+    expect([texts.get(box), onDevice()]).toMatchObject([
+      "elsewhere",
+      { text: "elsewhere", unsent: false },
+    ]);
   });
 });
 
