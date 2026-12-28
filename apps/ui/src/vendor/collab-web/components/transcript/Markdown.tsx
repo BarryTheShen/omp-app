@@ -13,7 +13,7 @@ import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
 import type { ComponentType, MouseEvent, ReactNode } from "react";
 import { createContext, memo, use, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { isFileHref, linkedFiles } from "./fileHref";
-import { cutPictures, type TextPicture } from "./pictureText";
+import { addressesOf, cutPictures, type TextPicture } from "./pictureText";
 import { escapeHtml } from "../../lib/format";
 import { highlightCode } from "../../tool-render/highlight";
 import { mathExtension } from "./math";
@@ -483,11 +483,18 @@ function sayForAMoment(button: HTMLButtonElement, said: string): void {
 
 type Part = { readonly kind: "figure"; readonly fence: VisualFence } | ReturnType<typeof cutPictures>[number];
 
-/** omp-app: a reply's parts, in order: its figures (`splitFigures`), its pictures (`cutPictures`), and the Markdown between. */
-const partsOf = (text: string, streaming: boolean): Part[] =>
-	splitFigures(text, streaming).flatMap((segment): Part[] =>
+/**
+ * omp-app: a reply's parts, in order: its figures (`splitFigures`), its pictures (`cutPictures`), and the Markdown between,
+ * each run with the addresses of the reply's links by reference (`addressesOf`).
+ */
+function partsOf(text: string, streaming: boolean): Part[] {
+	const parts = splitFigures(text, streaming).flatMap((segment): Part[] =>
 		segment.kind === "text" ? cutPictures(segment.text) : [segment],
 	);
+	const addresses = parts.length === 1 ? "" : addressesOf(text);
+	if (addresses === "") return parts;
+	return parts.map(part => (part.kind === "text" ? { ...part, text: addresses + part.text } : part));
+}
 
 /**
  * A reply's Markdown. omp-app: cut at its figures and pictures (`partsOf`): the Markdown runs are HTML as before, each
