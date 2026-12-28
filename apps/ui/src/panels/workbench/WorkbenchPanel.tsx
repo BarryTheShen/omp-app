@@ -658,6 +658,7 @@ function ChatStops({ controller }: { readonly controller: ChatController }): Rea
           key={request.id}
           request={request}
           client={controller.client}
+          chat={controller.threadId}
           answerWith={(answer) => controller.answer(request.id, answer)}
         />
       ))}

@@ -348,6 +348,7 @@ function OmpQuestion({
         <p className="text-[0.8125rem] text-t3">{item.title ?? "A new chat"} waits for this</p>
         <OmpQuestionCard
           client={client}
+          chat={item.chat}
           request={item.request}
           answerWith={(answer) => run.answerOmp(item, item.request.id, answer)}
         />
