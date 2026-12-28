@@ -58,6 +58,25 @@ export function cutPictures(
   return parts;
 }
 
+/** A line that names the address of links by reference (`[1]: https://example.com "Title"`), and nothing else. */
+const ADDRESS =
+  /^ {0,3}\[[^\]\n]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$/;
+
+/**
+ * What stands before each run of a text that is cut (at its figures, its pictures), as each is read by itself: the
+ * addresses the text names. They draw nothing, and a link by reference (`[words][1]`) finds its own, which mostly stands
+ * at the text's end.
+ */
+export function addressesOf(text: string): string {
+  if (!text.includes("]:")) return "";
+  let inCode = false;
+  const named = text.split("\n").filter((line) => {
+    if (FENCE.test(line)) inCode = !inCode;
+    return !inCode && ADDRESS.test(line);
+  });
+  return named.length === 0 ? "" : `${named.join("\n")}\n\n`;
+}
+
 /** Code, kept as it is; a picture that is itself a link; a picture. */
 const CODE_OR_PICTURE = new RegExp(
   [
