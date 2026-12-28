@@ -357,7 +357,8 @@ describe("the session store the server composes", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "Close this chat before deleting it: its program has it open.",
+          message:
+            "This chat is open outside the app, for example in a terminal. Close it there, then delete it.",
         },
       });
       expect(await exists(file)).toBe(true);
