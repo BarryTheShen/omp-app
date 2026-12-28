@@ -30,6 +30,13 @@ export function joined(first: KeptBox, then: KeptBox): KeptBox {
   };
 }
 
+/** What a box holds but for these; the box itself when it has none of them. */
+export function without(box: KeptBox, ids: ReadonlySet<string>): KeptBox {
+  const stays = ({ id }: { readonly id: string }): boolean => !ids.has(id);
+  if (box.pictures.every(stays) && box.files.every(stays)) return box;
+  return { pictures: box.pictures.filter(stays), files: box.files.filter(stays) };
+}
+
 /** Where boxes are kept: this browser's IndexedDB, or a test's own. */
 export interface BoxKeeper {
   get<T>(key: string): Promise<T | undefined>;
@@ -151,10 +158,33 @@ export const keptBoxes = (): KeptBoxes => {
 interface ShownBox {
   readonly names: () => readonly string[];
   readonly take: (back: KeptBox) => void;
+  /** These went with a message that another window sent. */
+  readonly drop: (ids: ReadonlySet<string>) => void;
 }
 const SHOWN = new Set<ShownBox>();
 
+/**
+ * What a message took out of a box, told to the browser's other windows: one that shows the same box heard its text go
+ * (`ChatDraft.follow`) and kept the pictures, which went once more with the next message from there.
+ */
+let windows: BroadcastChannel | null = null;
+function otherWindows(): BroadcastChannel | null {
+  if (windows !== null || typeof BroadcastChannel === "undefined") return windows;
+  windows = new BroadcastChannel(BOX_SENT);
+  windows.onmessage = ({ data }: MessageEvent<readonly string[]>) => {
+    const ids = new Set(data);
+    for (const box of SHOWN) box.drop(ids);
+  };
+  return windows;
+}
+export const BOX_SENT = "omp-app:box-sent";
+
+export function wentWithMessage(ids: ReadonlySet<string>): void {
+  if (ids.size > 0) otherWindows()?.postMessage([...ids]);
+}
+
 export function showBox(box: ShownBox): () => void {
+  otherWindows();
   SHOWN.add(box);
   return () => SHOWN.delete(box);
 }
