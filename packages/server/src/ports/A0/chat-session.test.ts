@@ -3849,6 +3849,27 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([{ text: "what happened?" }]);
   });
 
+  test("a goal it worked on as it ended goes on in the new process; one that rested does not", async () => {
+    const { created, timer, first } = await opened();
+    const goal = (enabled: boolean) => ({ type: "goal_updated", goal: null, state: { enabled } });
+    first.emitEvent(goal(true));
+    first.emitEvent({ type: "agent_start" });
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    expect(paramsOf(created[1], "goal")).toEqual([{ op: "resume" }]);
+
+    // The next one has it on and is at rest: its end cuts nothing off.
+    created[1]?.emitEvent(goal(true));
+    created[1]?.emitEvent({ type: "agent_start" });
+    created[1]?.emitEvent({ type: "session_settled" });
+    created[1]?.crash();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await ticks();
+    expect(paramsOf(created[2], "goal")).toEqual([]);
+  });
+
   test("restarted by hand in the middle of a reply, then ending at rest, it is not told to go on", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "agent_start" });

@@ -206,6 +206,9 @@ interface ChatEntry {
   working?: boolean;
   /** The process ended by itself in the middle of a reply, for this reason: the next one is told (`#takeUp`). */
   cutOff?: string;
+  /** omp's goal mode is on; `goalCut`: it was, as such a process ended. omp pauses the goal in the next one. */
+  goalOn?: boolean;
+  goalCut?: boolean;
   /** When a reply that was cut off was last told to go on. */
   wentOnAt?: number;
   /** From how many tokens its program summarises itself in a quiet hour, as it was told; null: not at all. */
@@ -2514,7 +2517,10 @@ export class ChatSessionPortRuntime {
     if (this.#context.processRegistry.isStopping(entry.bootstrap.threadId)) return;
     let payload = received;
     if (payload.kind === "process" && payload.status === "exited" && entry.rekeyed) {
-      if (entry.working === true) entry.cutOff = payload.error?.message ?? "it ended";
+      if (entry.working === true) {
+        entry.cutOff = payload.error?.message ?? "it ended";
+        entry.goalCut = entry.goalOn;
+      }
       entry.working = false;
       const { preparing, queue } = entry;
       entry.preparing = undefined;
@@ -2546,6 +2552,7 @@ export class ChatSessionPortRuntime {
         if (entry.preparing !== undefined && event.steering.includes(entry.preparing.message.text))
           entry.preparing = undefined;
       } else if (event.type === "prompt_result") entry.preparing = undefined;
+      else if (event.type === "goal_updated") entry.goalOn = event.state?.enabled === true;
       else if (event.type === "agent_start") {
         entry.working = true;
         entry.preparing = undefined;
@@ -2731,6 +2738,7 @@ export class ChatSessionPortRuntime {
     await this.#context.admitChat?.(entry.bootstrap.folderPath, chat);
     // What waits already in a chat an earlier server started: omp tells its queue only as it changes.
     entry.queue = state.queuedMessages;
+    entry.goalOn = state.goal?.enabled === true;
     return { ...chat, messageCount: state.messageCount };
   }
 
@@ -2927,13 +2935,14 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * Gives a chat's new process what the one before it left undone: word of the reply it was cut off in, then the messages
-   * that waited in its queue. What it does not take is kept for the next process.
+   * Gives a chat's new process what the one before it left undone: its goal and word of the reply it was cut off in, then
+   * the messages that waited in its queue. What it does not take is kept for the next process.
    */
   async #takeUp(entry: ChatEntry): Promise<void> {
-    const { queue, cutOff } = entry;
+    const { queue, cutOff, goalCut } = entry;
     entry.queue = undefined;
     entry.cutOff = undefined;
+    entry.goalCut = undefined;
     const { threadId } = entry.bootstrap;
     const left: PromptParams[] = [];
     const now = Date.now();
@@ -2943,6 +2952,13 @@ export class ChatSessionPortRuntime {
       now - (entry.wentOnAt ?? 0) >= GO_ON_EVERY_MS
     ) {
       entry.wentOnAt = now;
+      if (goalCut === true)
+        await entry.client.request("goal", { op: "resume" }).catch((error: unknown) =>
+          this.#context.logger?.warn("chat_session.goal_resume_failed", {
+            threadId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
       left.push({
         text: withAppNotice(
           RESTART_NOTICE_SOURCE,
