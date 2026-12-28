@@ -91,6 +91,10 @@ export function emptyForm(scope: McpScope): McpForm {
   };
 }
 
+/** Whether anything in the form is another than it opened with, or JSON is pasted: a click beside it then leaves it open. */
+export const isFilledIn = (opened: McpForm, form: McpForm, json: string): boolean =>
+  json.trim() !== "" || JSON.stringify(form) !== JSON.stringify(opened);
+
 const pairsOf = (values: Readonly<Record<string, string>> | undefined): McpPair[] =>
   Object.entries(values ?? {}).map(([key, value]) =>
     value === MCP_SECRET_MASK ? { key, value: "", savedKey: key } : { key, value, savedKey: null },
