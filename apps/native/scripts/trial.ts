@@ -226,7 +226,7 @@ export async function trialUses(
     if (button !== undefined) await tap(button);
     await Bun.sleep(900);
     picture(`tab-${String(tab).replace(/\W/g, "")}`);
-    for (const angle of [0, 12, 20, 28, 36, -12, -20, -28, -36, 60, -60])
+    for (const angle of [0, 20, 28, 36, 40, -20, -28, -36, -40, 60, -60])
       for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
         await ready();
         await slanted(1, angle, seconds, angle < 0 ? 0.35 : 0.65);
@@ -252,6 +252,13 @@ export async function trialUses(
       note({ opens: true, angle, seconds, open });
       count(`open, ${Math.abs(angle)} degrees`, open);
     }
+  // Two just too steep for a swipe, at once: the app says that nothing took them (`dead-click` in the moments).
+  await ready();
+  await slanted(1, 43.5, 0.15, 0.65);
+  await slanted(1, 43.5, 0.15, 0.65);
+  await Bun.sleep(1_500);
+  note({ steep: "twice", panel: await shows(SHUT) });
+  await Bun.sleep(8_000);
   const said = [...tally].map(([what, [yes, all]]) => `${what}: ${yes} of ${all}`);
   note({ said, ended: Date.now() < ends });
   return { report: said.join("; "), found };

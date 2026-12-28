@@ -1,6 +1,7 @@
 import { type AppClient, notePlace, noteStep, Smoothness } from "@omp-app/client";
 import { AppState, Dimensions } from "react-native";
 import { waitsInFront } from "../../ui/src/perf/waits";
+import { RIGHT_EDGE } from "./sideSwipe";
 import { type TouchedElement, touchedName, touchedPlace } from "./touched";
 
 /**
@@ -11,20 +12,23 @@ import { type TouchedElement, touchedName, touchedPlace } from "./touched";
  * app's recording (`recorder.ts`), which says what the app did around each, and how long they use the app is counted
  * here: in front of them. Crashes are told already (`diagnostics.ts`), scrolls where they are drawn (`scrollFrames.ts`),
  * text that moves by itself in the chat (`readingPlace.ts`).
- * The box calls `smoothKey`, the app's root view `smoothTap` and `smoothMoves`, the navigator `smoothScreen`.
+ * The box calls `smoothKey`, the app's root view `smoothTap`, `smoothMoves` and `smoothEnds`, the navigator
+ * `smoothScreen`.
  */
 
 const TICK_MS = 100;
 /** How far a finger moves at most in a tap (points): past that iOS scrolls what is under it. */
 const TAP_PT = 10;
+/** How far sideways it goes at least in a swipe (points). */
+const SWIPE_PT = 40;
 
 let current: AppClient | undefined;
 let smooth: Smoothness | undefined;
 let framing = false;
 /** The screen on show, for a rage tap's name: a bare "tap" left open where the finger kept trying (2026-12-21). */
 let screen = "";
-/** Where the finger went down last, until it moved away from there. */
-let down: { readonly x: number; readonly y: number } | null = null;
+/** Where the finger went down, and whether it moved away from there; null once something took it (a scroll, a swipe). */
+let down: { readonly x: number; readonly y: number; away: boolean } | null = null;
 
 /** Starts counting (once), telling the client the app connected with last: a server switch makes a new one. */
 export function watchSmoothness(client: AppClient): void {
@@ -88,7 +92,7 @@ export function smoothScreen(name: string): void {
 /** A finger went down at `x`, `y` on `on` (the root view's capture, which takes nothing from the touch). */
 export function smoothTap(x: number, y: number, on?: TouchedElement | null): void {
   if (smooth === undefined) return;
-  down = { x, y };
+  down = { x, y, away: false };
   const named = touchedName(on);
   const place = touchedPlace(x, y, Dimensions.get("window"));
   noteStep(`tap ${named ?? place}`);
@@ -100,16 +104,43 @@ export function smoothTap(x: number, y: number, on?: TouchedElement | null): voi
   );
 }
 
-/** The finger is at `x`, `y` now (the root view's, so on every screen): away from where it went down, it was no tap. */
-export function smoothMoves(x: number, y: number): void {
-  if (down !== null && Math.hypot(x - down.x, y - down.y) > TAP_PT) smoothScrolls();
-}
-
-/** The finger scrolls or swipes, and was no tap: quick flicks down a thread were told as taps nothing answered. */
-export function smoothScrolls(): void {
-  // Said once for each finger: the chat's list tells it too, as it begins to scroll.
-  if (down === null) return;
-  down = null;
+/** The finger moved away from where it went down, and was no tap: said once for each finger. */
+function noTap(): void {
+  if (down === null || down.away) return;
+  down.away = true;
   noteStep("finger scrolls");
   smooth?.dragged();
+}
+
+/** The finger is at `x`, `y` now (the root view's, so on every screen): away from where it went down, it was no tap. */
+export function smoothMoves(x: number, y: number): void {
+  if (down !== null && Math.hypot(x - down.x, y - down.y) > TAP_PT) noTap();
+}
+
+/** A scroll or a swipe took the finger: quick flicks down a thread were told as taps nothing answered. */
+export function smoothScrolls(): void {
+  noTap();
+  down = null;
+}
+
+/**
+ * The finger went up at `x`, `y`, and nothing had taken it (`smoothScrolls`): a swipe in from the screen's edge was
+ * lost then (three in a second to get from the details panel to the chats list, 2026-12-28).
+ */
+export function smoothEnds(x: number, y: number): void {
+  const from = down;
+  down = null;
+  if (from === null) return;
+  const across = x - from.x;
+  const window = Dimensions.get("window");
+  const inFrom = across > 0 ? from.x : window.width - from.x;
+  const sideways = Math.abs(across) >= SWIPE_PT && Math.abs(across) > Math.abs(y - from.y);
+  if (!sideways || inFrom > RIGHT_EDGE) return;
+  const way = across > 0 ? "right" : "left";
+  noteStep(`swipe ${way} that nothing took`);
+  smooth?.lostSwipe(
+    performance.now(),
+    way,
+    `swipe ${way} on ${screen} ${touchedPlace(from.x, from.y, window)}`,
+  );
 }

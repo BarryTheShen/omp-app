@@ -18,7 +18,7 @@ import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { useReloading } from "./src/reload";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
-import { smoothMoves, smoothScrolls, smoothTap } from "./src/smoothness";
+import { smoothEnds, smoothMoves, smoothScrolls, smoothTap } from "./src/smoothness";
 import { clockStyle, colors, themeMode } from "./src/theme";
 import { toTop } from "./src/toTop";
 import { touchedControl, touchedElement } from "./src/touched";
@@ -111,9 +111,10 @@ export default function App() {
         zz("CANCEL");
         smoothScrolls();
       }}
-      onTouchEnd={({ nativeEvent }) =>
-        zz("up", Math.round(nativeEvent.pageX), Math.round(nativeEvent.pageY))
-      }
+      onTouchEnd={({ nativeEvent }) => {
+        zz("up", Math.round(nativeEvent.pageX), Math.round(nativeEvent.pageY));
+        smoothEnds(nativeEvent.pageX, nativeEvent.pageY);
+      }}
     >
       <SafeAreaProvider>
         {server === undefined || server === null ? (

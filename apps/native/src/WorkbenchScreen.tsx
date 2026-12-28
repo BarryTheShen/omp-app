@@ -79,6 +79,7 @@ import { useLatest } from "./latest";
 import { NewThreadSheet } from "./NewThreadSheet";
 import { Md } from "./Rows";
 import { SwipeRow } from "./SwipeRow";
+import { PanelScroll } from "./sideSwipeScroll";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
 import { DueText, KindMark, litTint, ProgressLine } from "./threadMarks";
@@ -426,6 +427,7 @@ export function WorkbenchScreen({
       </View>
       <TourTarget name="workbench-list" style={styles.listArea}>
         <FlashList<Item>
+          renderScrollComponent={PanelScroll}
           automaticallyAdjustsScrollIndicatorInsets={false}
           scrollsToTop={atTop}
           data={items}

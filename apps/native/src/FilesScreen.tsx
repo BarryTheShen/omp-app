@@ -39,6 +39,7 @@ import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { failureText, sendFile, writeBytes } from "./fileTransfer";
 import { keepList, keptList } from "./keptFiles";
 import { mentionInChat } from "./mention";
+import { PanelScroll } from "./sideSwipeScroll";
 import { colors } from "./theme";
 import { useToTop } from "./toTop";
 
@@ -429,6 +430,7 @@ export function FilesScreen({
         ) : null
       ) : (
         <FlashList
+          renderScrollComponent={PanelScroll}
           automaticallyAdjustsScrollIndicatorInsets={false}
           scrollsToTop={atTop}
           data={entries}

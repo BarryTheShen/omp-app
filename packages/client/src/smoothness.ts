@@ -11,6 +11,7 @@ import { type DeviceEvent, NOTICED } from "@omp-app/contracts";
  * - `scroll`: a scroll's frames, the longest gap between two and how many came over 33 ms apart.
  * - `typing`: keys pressed in a run, and the longest and mean time from a key to the frame that showed it.
  * - `rage-click`: three clicks or taps within a second in the same spot.
+ * - `dead-click`: a swipe from the screen's edge that nothing took, tried again at once (the iPhone).
  * Names, counts and times only.
  */
 
@@ -21,6 +22,7 @@ const SLOW_FRAME_MS = 33;
 const RAGE_CLICKS = 3;
 const RAGE_WITHIN_MS = 1_000;
 const RAGE_PX = 24;
+const SWIPE_AGAIN_MS = 1_500;
 
 /**
  * The counting, apart from the page (`watchSmoothness` feeds it the page's events and frames): what it finds goes to
@@ -43,6 +45,7 @@ export class Smoothness {
   #keyWorst = 0;
   #keyTotal = 0;
   #rage: { at: number; x: number; y: number }[] = [];
+  #lostSwipe: { readonly at: number; readonly way: string } | null = null;
 
   /** `tell` takes each event and when it began. */
   constructor(tell: (event: DeviceEvent, from: number) => void) {
@@ -151,5 +154,13 @@ export class Smoothness {
     this.#rage.push({ at: now, x, y });
     if (this.#rage.length === RAGE_CLICKS)
       this.#tell({ type: "rage-click", name }, this.#rage[0]?.at ?? now);
+  }
+
+  /** A swipe `way` that nothing took ended, `name` its place; a second one at once is told, as the first was meant. */
+  lostSwipe(now: number, way: "left" | "right", name: string): void {
+    const last = this.#lostSwipe;
+    const again = last !== null && last.way === way && now - last.at <= SWIPE_AGAIN_MS;
+    this.#lostSwipe = again ? null : { at: now, way };
+    if (again) this.#tell({ type: "dead-click", name }, last.at);
   }
 }

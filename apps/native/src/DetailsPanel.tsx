@@ -22,14 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Pressable,
-  ScrollView,
-  type ScrollViewInstance,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
@@ -54,6 +47,7 @@ import { PanelTabBar, TABS_HIGH } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
 import { type DetailsTab, tabOf } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
+import { PanelScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
 import { colors } from "./theme";
 import { useToTop } from "./toTop";
@@ -133,7 +127,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   // The scrolling body of each module that has one, to take it to its top when its tab is tapped again.
   const bodies = useRef(new Map<DetailsTab, ScrollViewInstance | null>()).current;
   const body = (id: DetailsTab, content: ReactNode): ReactNode => (
-    <ScrollView
+    <PanelScroll
       automaticallyAdjustsScrollIndicatorInsets={false}
       scrollsToTop={atTop}
       ref={(view) => {
@@ -144,7 +138,7 @@ export const DetailsPanel = memo(function DetailsPanel({
       contentContainerStyle={styles.body}
     >
       {content}
-    </ScrollView>
+    </PanelScroll>
   );
   const module = (id: DetailsTab): ReactNode => {
     switch (id) {

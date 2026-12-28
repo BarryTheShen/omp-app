@@ -21,7 +21,7 @@ import {
   useMemo,
   useRef,
 } from "react";
-import { ScrollView, type ScrollViewProps } from "react-native";
+import { ScrollView, type ScrollViewInstance, type ScrollViewProps } from "react-native";
 import { Gesture, GestureDetector, type LegacyPanGesture } from "react-native-gesture-handler";
 import Animated, {
   makeMutable,
@@ -91,22 +91,39 @@ export function useSideSwipeScroll(): SideSwipeScroll | null {
 export const widgetTouch: SharedValue<boolean> = makeMutable(false);
 
 /**
- * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so, and stops the
- * transcript's scroll when it takes over. Its own fail limits are lifted: the decision is `sideStep`'s. `track` keeps
- * the touch's path (one per swipe); while `waits` holds the touch is not its own.
+ * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so. Its own fail limits
+ * are lifted: the decision is `sideStep`'s. `track` keeps the touch's path (one per swipe); `taken` is set while it has
+ * the touch, for the scroll that runs alongside to stop; while `waits` holds the touch is not its own; `soon` as in
+ * `sideStep`.
  *
- * Its callbacks are worklets, as the drawer's own: a gesture with a callback that is not runs on JavaScript, and
- * `GestureDetector` draws a JavaScript gesture in another wrapper than a worklet one. The drawer's pan is this one shut
- * and its plain own open, so a mixed pair changed the wrapper on every open and shut, and everything under the drawer
- * mounted again: a screen the drawer opened (Dashboard, Settings) was gone as it shut (owner's phone, 2026-12-04).
+ * Its callbacks are worklets, and so must be those a caller adds (`"worklet"` written in each: the plugin finds it out
+ * only for a callback set on a `Gesture` itself). A gesture with a callback that is not runs on JavaScript as a whole: it
+ * waits while a reply is being written, and `GestureDetector` draws it in another wrapper than a worklet one. The
+ * drawer's pan is made again as it opens and shuts, so a pair of both kinds changed the wrapper each time, and everything
+ * under the drawer mounted again: a screen the drawer opened (Dashboard, Settings) was gone as it shut (owner's phone,
+ * 2026-12-04).
  */
 export function sideRule<G extends LegacyPanGesture>(
   pan: G,
   way: 1 | -1,
-  taken: SharedValue<boolean>,
-  track: SharedValue<SwipeTrack>,
-  waits?: SharedValue<boolean>,
+  {
+    track,
+    taken,
+    waits,
+    soon,
+  }: {
+    readonly track: SharedValue<SwipeTrack>;
+    readonly taken?: SharedValue<boolean>;
+    readonly waits?: SharedValue<boolean>;
+    readonly soon?: number;
+  },
 ): G {
+  const ended = () => {
+    "worklet";
+    if (taken !== undefined) taken.value = false;
+    widgetTouch.value = false;
+    track.value = noTrack();
+  };
   return pan
     .manualActivation(true)
     .failOffsetX([-100_000, 100_000])
@@ -123,25 +140,15 @@ export function sideRule<G extends LegacyPanGesture>(
       // (The touch-down does not always reach a side swipe.)
       if (waits?.value) return;
       if (touch === undefined || event.allTouches.length > 1 || widgetTouch.value) return;
-      const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way);
+      const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way, soon);
       track.value = step.track;
       if (step.takeOver) {
-        taken.value = true;
+        if (taken !== undefined) taken.value = true;
         manager.activate();
       }
     })
-    .onTouchesUp(() => {
-      "worklet";
-      taken.value = false;
-      widgetTouch.value = false;
-      track.value = noTrack();
-    })
-    .onTouchesCancelled(() => {
-      "worklet";
-      taken.value = false;
-      widgetTouch.value = false;
-      track.value = noTrack();
-    }) as G;
+    .onTouchesUp(ended)
+    .onTouchesCancelled(ended) as G;
 }
 
 /** A track for `sideRule`, kept on the UI thread. */
@@ -186,8 +193,11 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
   },
 );
 
-/** The swipe that shuts the panel something is in (`RightPanel` gives it); null outside one. */
-export const ShutSwipeContext = createContext<LegacyPanGesture | null>(null);
+/** The swipe that shuts the panel something is in (`RightPanel` gives it), and whether it has the touch; null outside one. */
+export const ShutSwipeContext = createContext<{
+  readonly pan: LegacyPanGesture;
+  readonly taken: SharedValue<boolean>;
+} | null>(null);
 
 /**
  * A scroll view that ends at a message box, a thread's or a question's (FlashList's `renderScrollComponent`, too): its
@@ -207,10 +217,15 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
     const scroll = useMemo(
       () =>
         closing(
-          Gesture.Native().simultaneousWithExternalGesture(...[shut].filter((pan) => pan !== null)),
+          Gesture.Native().simultaneousWithExternalGesture(...(shut === null ? [] : [shut.pan])),
         ),
       [shut, closing],
     );
+    const enabled = props.scrollEnabled ?? true;
+    const taken = shut?.taken;
+    const animatedProps = useAnimatedProps(() => ({
+      scrollEnabled: enabled && !(taken?.value ?? false),
+    }));
     const keep = useCallback(
       (shown: Animated.ScrollView | null) => {
         view(shown);
@@ -222,7 +237,33 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
     );
     return (
       <GestureDetector gesture={scroll}>
-        <Animated.ScrollView {...props} ref={keep} />
+        <Animated.ScrollView {...props} ref={keep} animatedProps={animatedProps} />
+      </GestureDetector>
+    );
+  },
+);
+
+/**
+ * A list of the details panel (FlashList's `renderScrollComponent`, too): its scroll runs alongside the swipe that shuts
+ * the panel and stops while that one has the touch, as the chat's does. Alone, it took a thumb's swipe that began a
+ * little steep, and the panel stayed. Outside the panel it is a plain scroll view.
+ */
+export const PanelScroll = forwardRef<ScrollViewInstance, ScrollViewProps>(
+  function PanelScroll(props, ref) {
+    const shut = useContext(ShutSwipeContext);
+    const scroll = useMemo(
+      () => (shut === null ? null : Gesture.Native().simultaneousWithExternalGesture(shut.pan)),
+      [shut],
+    );
+    const enabled = props.scrollEnabled ?? true;
+    const taken = shut?.taken;
+    const animatedProps = useAnimatedProps(() => ({
+      scrollEnabled: enabled && !(taken?.value ?? false),
+    }));
+    if (scroll === null) return <ScrollView {...props} ref={ref} />;
+    return (
+      <GestureDetector gesture={scroll}>
+        <Animated.ScrollView {...props} ref={ref as never} animatedProps={animatedProps} />
       </GestureDetector>
     );
   },
@@ -235,7 +276,7 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
 export function SidewaysScroll(props: ComponentProps<typeof ScrollView>): ReactNode {
   const shut = useContext(ShutSwipeContext);
   const scroll = useMemo(
-    () => (shut === null ? null : Gesture.Native().blocksExternalGesture(shut)),
+    () => (shut === null ? null : Gesture.Native().blocksExternalGesture(shut.pan)),
     [shut],
   );
   const view = <ScrollView {...props} horizontal />;
