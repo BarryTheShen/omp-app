@@ -1,9 +1,10 @@
 /**
- * A chat's own actions, as the web's chat menu has them (`Sidebar.tsx`): Pin or Unpin, Rename, Stop running while it
- * runs, Add to the to-do list, and Delete once omp wrote its file. The chat list's touch-and-hold menu and the chat's
- * title menu show the same ones.
+ * A chat's own actions, as the web's chat menu has them (`Sidebar.tsx`): Pin or Unpin, Move to Agents (or, for a
+ * persistent agent, back to Chats), Rename, Stop running while it runs, Add to the to-do list, and Delete once omp wrote
+ * its file. The chat list's touch-and-hold menu and the chat's title menu show the same ones.
  */
 import { Alert } from "react-native";
+import { PERSISTENT } from "../../ui/src/standing/persistentChats";
 import type { ChatRow } from "./chatRows";
 import type { IconName } from "./chrome";
 import type { ChatList } from "./useChatList";
@@ -26,11 +27,24 @@ export function chatActions(
   deleted?: () => void,
 ): ChatAction[] {
   return [
-    {
-      label: row.pinned ? "Unpin" : "Pin",
-      icon: row.pinned ? "pin.slash" : "pin",
-      act: () => run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
-    },
+    ...(row.persistent
+      ? []
+      : [
+          {
+            label: row.pinned ? "Unpin" : "Pin",
+            icon: row.pinned ? ("pin.slash" as const) : ("pin" as const),
+            act: () => run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
+          },
+        ]),
+    ...(list.canMove
+      ? [
+          {
+            label: row.persistent ? PERSISTENT.toChats : PERSISTENT.toAgents,
+            icon: row.persistent ? ("bubble.left" as const) : ("infinity" as const),
+            act: () => run("Could not move it", () => list.move(row.id, !row.persistent)),
+          },
+        ]
+      : []),
     {
       label: "Rename",
       icon: "pencil",

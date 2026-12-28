@@ -50,6 +50,20 @@ export function setPersistent(
   );
 }
 
+/** A new chat that was to be one has its first message: it is one now, and says so in the chat when that failed. */
+export function beginPersistent(
+  client: AppClient,
+  chat: ThreadId,
+  { addNotice }: { readonly addNotice: (text: string, kind: "error") => void },
+): void {
+  setPersistent(client, chat, true).catch((failure: unknown) =>
+    addNotice(
+      `This chat was not made a persistent agent: ${failure instanceof Error ? failure.message : String(failure)} Its menu in the chat list has “${PERSISTENT.toAgents}”.`,
+      "error",
+    ),
+  );
+}
+
 /** One of them as a list shows it: its row, or null while it has none. */
 export type LastingChat = Pick<PersistentChat, "chat" | "session">;
 
@@ -75,14 +89,16 @@ export function lastingChats(
 export function usePersistentChats(client: AppClient): {
   readonly chats: readonly LastingChat[];
   readonly ids: ReadonlySet<ThreadId>;
+  /** Whether they are known, here or from the last time: until then nothing says that there are none. */
+  readonly read: boolean;
 } {
   const { value } = useStatusSection<unknown>(client, "app", PERSISTENT_CHATS_SECTION);
   const told = useMemo(() => {
     const parsed = PersistentChatsResult.safeParse(value);
     return parsed.success ? parsed.data : null;
   }, [value]);
-  const [before] = useState(() => kept.get()?.chats ?? []);
-  const shown = useRef<readonly PersistentChat[]>(before);
+  const [before] = useState(() => kept.get()?.chats ?? null);
+  const shown = useRef<readonly PersistentChat[]>(before ?? []);
   if (told !== null) shown.current = keepSameList(shown.current, told.chats);
   useEffect(() => {
     if (told === null) return;
@@ -95,11 +111,12 @@ export function usePersistentChats(client: AppClient): {
     );
   }, [told]);
   const all = shown.current;
+  const read = told !== null || before !== null;
   const presses = useSyncExternalStore(pressed.subscribe, pressed.getSnapshot);
   return useMemo(() => {
     const chats = lastingChats(all, presses);
-    return { chats, ids: new Set(chats.map(({ chat }) => chat)) };
-  }, [all, presses]);
+    return { chats, ids: new Set(chats.map(({ chat }) => chat)), read };
+  }, [all, presses, read]);
 }
 
 /** Each of them with its row as the app's own list has it, where it does: with the name just given to it. */

@@ -62,6 +62,7 @@ import {
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { keepSameList } from "../../ui/src/same";
+import { hasPersistentChats } from "../../ui/src/standing/persistentChats";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import { stepDone } from "./appTimes";
@@ -96,6 +97,7 @@ import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
 import { keepModelsOf } from "./modelCache";
+import { NewChatKind } from "./NewChatKind";
 import { openAgain } from "./openAgain";
 import { PaneHead } from "./PaneHead";
 import { PlanCard } from "./PlanCard";
@@ -445,6 +447,11 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [snapshot, transcript, groupTools],
   );
+  /** A new chat with nothing said in it yet, which may still become a persistent agent. */
+  const asksKind =
+    target.kind === "new" &&
+    hasPersistentChats(client) &&
+    !snapshot.entries.some(({ type }) => type === "message");
   useDrawn("chat");
   // What this chat keeps its person waiting for: nothing on screen yet, its newest messages still being read (a kept
   // copy shows meanwhile), an older window at the top they scrolled to.
@@ -1091,8 +1098,10 @@ export const ChatScreen = memo(function ChatScreen({
     if (!front) setMenuOpen(false);
   }, [front]);
   const rowNow = () => {
-    const { rows: listed, elsewhere, older } = host.chats();
-    return [...listed, ...elsewhere, ...older].find((each) => each.id === chat.threadId);
+    const { rows: listed, elsewhere, older, persistent } = host.chats();
+    return [...listed, ...persistent, ...elsewhere, ...older].find(
+      (each) => each.id === chat.threadId,
+    );
   };
   const row = menuOpen ? rowNow() : undefined;
   const runAction = (what: string, action: () => Promise<void>) => {
@@ -1622,6 +1631,11 @@ export const ChatScreen = memo(function ChatScreen({
                                         snapshot.requests.length > 0 || snapshot.proposal !== null
                                       }
                                     />
+                                    {asksKind ? (
+                                      <TourTarget name={tourName("new-chat-kind", front)}>
+                                        <NewChatKind chat={chat} />
+                                      </TourTarget>
+                                    ) : null}
                                     <TourTarget name={tourName("message-box", front)}>
                                       <Composer
                                         client={client}

@@ -1,8 +1,11 @@
-/** The drawer's sections: Agents with their jobs' chats, Pinned, Chats; the order in each; what a search keeps. */
+/** The drawer's sections: Agents (the persistent ones, then those with jobs), Pinned, Chats; the order in each; a search. */
 import { describe, expect, test } from "bun:test";
 import type { AgentJob, AgentRow } from "@omp-app/contracts";
 import type { ChatRow } from "../src/chatRows";
 import { drawerItems } from "../src/drawerItems";
+
+/** What the list says when it holds no agent. */
+const NO_AGENTS = "! None yet. Start one with New chat, or move a chat here from its menu.";
 
 const row = (id: string, title: string, extra: Partial<ChatRow> = {}): ChatRow => ({
   id: id as never,
@@ -10,6 +13,7 @@ const row = (id: string, title: string, extra: Partial<ChatRow> = {}): ChatRow =
   updatedAt: null,
   running: false,
   pinned: false,
+  persistent: false,
   mark: null,
   elsewhere: null,
   file: null,
@@ -36,7 +40,12 @@ const list = {
   ],
   older: [row("o", "Old plan"), row("q", "Old question")],
   readingOlder: false,
+  persistent: [] as readonly ChatRow[],
+  canMove: false,
+  persistentRead: true,
 };
+const lasting = (id: string, title: string, extra: Partial<ChatRow> = {}): ChatRow =>
+  row(id, title, { persistent: true, ...extra });
 
 const job = (state: AgentJob["state"], chat: string | null, title: string): AgentJob =>
   ({ id: `job-${chat}`, state, chat, title }) as unknown as AgentJob;
@@ -63,13 +72,7 @@ const quiet = {
 } as unknown as AgentRow;
 
 type Of = Parameters<typeof drawerItems>;
-const shape = (
-  words: string,
-  of: Of[0] = list,
-  agents: Of[1] = null,
-  folded?: Of[3],
-  open?: Of[4],
-) =>
+const shape = (words: string, of: Of[0] = list, agents: Of[1] = [], folded?: Of[3], open?: Of[4]) =>
   drawerItems(of, agents, words, folded, open).map((item) => {
     switch (item.kind) {
       case "header":
@@ -104,7 +107,7 @@ describe("the drawer's sections", () => {
 
   test("a chat of another folder that does nothing stands there only while it is open", () => {
     const open = new Set(["ei"]);
-    expect(shape("", list, null, undefined, open).slice(-4)).toEqual(["e", "ei", "c", "l"]);
+    expect(shape("", list, [], undefined, open).slice(-4)).toEqual(["e", "ei", "c", "l"]);
   });
 
   test("the agents head the list, each with the chats of at most three open jobs, which stand nowhere else", () => {
@@ -130,15 +133,43 @@ describe("the drawer's sections", () => {
     ]);
   });
 
-  test("the agents' section is there without one too, for its ＋, but not on a server from before them", () => {
-    const one = { ...list, rows: [row("c", "Common chat")], elsewhere: [] };
-    expect(shape("", one, [])).toEqual(["# Agents", "# Chats", "c"]);
-    expect(shape("", { ...one, rows: [] }, [])).toEqual([
+  test("persistent agents head the list, of every folder and in one order whatever they do; a search finds them", () => {
+    const of = {
+      ...list,
+      rows: [row("c", "Common chat")],
+      elsewhere: [],
+      canMove: true,
+      persistent: [
+        lasting("a", "The app"),
+        lasting("n", "The network", { elsewhere: "/other" as never, mark: "running" }),
+        lasting("r", "Applications", { mark: "waiting" }),
+      ],
+    };
+    expect(shape("", of, [quiet])).toEqual([
       "# Agents",
+      "a",
+      "n",
+      "r",
+      "@ Night watch",
+      "# Chats",
+      "c",
+    ]);
+    expect(shape("network", of)).toEqual(["# Agents", "n"]);
+    // Every chat of this folder is one: nothing says that the folder has none.
+    expect(shape("", { ...of, rows: [] })).toEqual(["# Agents", "a", "n", "r"]);
+    expect(shape("", { ...of, rows: [], persistent: of.persistent.slice(1, 2) })).toEqual([
+      "# Agents",
+      "n",
       "! No chats in this folder yet.",
     ]);
-    expect(shape("common", one, [])).toEqual(["# Chats", "c"]);
-    expect(shape("", one, null)).toEqual(["# Chats", "c"]);
+  });
+
+  test("without an agent their section says how to begin one, once the server said there is none; one from before them has no section", () => {
+    const one = { ...list, rows: [row("c", "Common chat")], elsewhere: [], canMove: true };
+    expect(shape("", one)).toEqual(["# Agents", NO_AGENTS, "# Chats", "c"]);
+    expect(shape("", { ...one, persistentRead: false })).toEqual(["# Agents", "# Chats", "c"]);
+    expect(shape("common", one)).toEqual(["# Chats", "c"]);
+    expect(shape("", { ...one, canMove: false })).toEqual(["# Chats", "c"]);
   });
 
   test("a search keeps the chats and the agents that hold its words, and drops empty sections", () => {
@@ -168,7 +199,7 @@ describe("the drawer's sections", () => {
   });
 
   test("a folder with no chats of its own says so where they would stand", () => {
-    const empty = { rows: [], elsewhere: [], older: [], readingOlder: false };
+    const empty = { ...list, rows: [], elsewhere: [], older: [] };
     const other = [elsewhere("e", "Elsewhere plan", "running")];
     expect(shape("", { ...empty, elsewhere: other }, [quiet])).toEqual([
       "# Agents",

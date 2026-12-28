@@ -174,7 +174,7 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "New agent"
+    visible: "Agents"
     timeout: 20000
 - extendedWaitUntil:
     notVisible: "(Log reader|Night watch), .*"
@@ -187,13 +187,13 @@ appId: app.ompapp.native
     direction: DOWN
 - tapOn: "What's new"
 - extendedWaitUntil:
-    visible: "Take the tour: Agents on the phone"
+    visible: "Take the tour: Persistent agents on the phone"
     timeout: 20000
 - tapOn:
-    text: "Take the tour: Agents on the phone"
+    text: "Take the tour: Persistent agents on the phone"
     index: 0
 - extendedWaitUntil:
-    visible: "Helpers that stay"
+    visible: "Persistent agents"
     timeout: 20000
 - takeScreenshot: f22-tour-1
 - tapOn: "Next"
@@ -201,6 +201,11 @@ appId: app.ompapp.native
     visible: "Make one"
     timeout: 10000
 - takeScreenshot: f22-tour-2
+- tapOn: "Next"
+- extendedWaitUntil:
+    visible: "What is different"
+    timeout: 10000
+- takeScreenshot: f22-tour-3
 - tapOn: "Done"
 - waitForAnimationToEnd
 - takeScreenshot: f22-toured

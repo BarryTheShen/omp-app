@@ -96,6 +96,7 @@ import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
 import { timedWait } from "../../ui/src/perf/waits";
 import { followChatServices } from "../../ui/src/shares/chatServices";
+import { beginPersistent } from "../../ui/src/standing/persistentChats";
 import { stepDone } from "./appTimes";
 import { boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
 import { backToBox } from "./boxBack";
@@ -582,6 +583,16 @@ export class NativeChat {
     if (!this.#disposed && this.#threadId !== null) this.#keepBoxUnder(this.#threadId);
   }
 
+  /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`). */
+  beginsPersistent = false;
+
+  /** Once something is asked in it: one left with nothing said is no agent. */
+  #becomesPersistent(): void {
+    if (!this.beginsPersistent || this.#threadId === null) return;
+    this.beginsPersistent = false;
+    beginPersistent(this.client, this.#threadId, this.store);
+  }
+
   #keepBoxUnder(threadId: ThreadId): void {
     if (this.#box === threadId) return;
     const before = this.#box;
@@ -619,7 +630,10 @@ export class NativeChat {
         return chat.#disposed;
       },
       whenTaken: () => this.#whenTaken(),
-      prompt: (message, sendId) => this.#request("prompt", message, sendId),
+      prompt: (message, sendId) => {
+        this.#becomesPersistent();
+        return this.#request("prompt", message, sendId);
+      },
       bringBack: (failure) => this.#bringBack(failure),
     });
   }

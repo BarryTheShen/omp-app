@@ -1,9 +1,9 @@
 /**
  * The chats in a drawer from the left (☰ or the edge swipe), as the ChatGPT, Claude and Notion apps keep them, with the
  * omp app's folder, sections and menu: the folder at the top (a tap picks another), a search field, New chat; "Agents"
- * with the chats of their open jobs, "Pinned" and "Chats" (those that wait for your answer first, then those at work),
- * each row marked by what it does now; a touch-and-hold opens a chat's menu (Pin, Rename, Stop running, Add to the to-do
- * list, Delete…). The server is at the bottom. A search also asks the server for chats close in meaning (the web's
+ * (the persistent ones, of every folder), "Pinned" and "Chats" (those that wait for your answer first, then those at
+ * work), each row marked by what it does now; a touch-and-hold opens a chat's menu (Pin, Move to Agents, Rename, Stop
+ * running, Add to the to-do list, Delete…). The server is at the bottom. A search also asks the server for chats close in meaning (the web's
  * `useMeaningSearch`): those the titles did not find show under "By meaning", each with the passage that matched. In a
  * wide window (`layout.ts`) the same list is a column beside the chats: a button at its head hides it, a tap opens a
  * chat in the window in front, and a chat's menu can open it beside the others.
@@ -40,7 +40,7 @@ import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
 import { TO_ALL } from "../../ui/src/standing/toAll";
-import { hasAgents, useAgents } from "../../ui/src/standing/useAgents";
+import { useAgents } from "../../ui/src/standing/useAgents";
 import { hasToAll } from "../../ui/src/standing/useToAll";
 import { markOf, rowLabel, rowLine, weekWords } from "../../ui/src/standing/words";
 import { showSheet } from "./actionSheet";
@@ -58,7 +58,6 @@ import { SwipeRow } from "./SwipeRow";
 import { Sight } from "./sight";
 import { AgentLine, JobLine } from "./standing/AgentLines";
 import { MessageToAllSheet } from "./standing/MessageToAllSheet";
-import { NewAgentSheet } from "./standing/NewAgentSheet";
 import { colors } from "./theme";
 import { useToTop } from "./toTop";
 import { TourTarget } from "./tours/targets";
@@ -108,8 +107,8 @@ interface ChatDrawerProps {
   /** The server, for the search by meaning. */
   readonly client: AppClient;
   readonly list: ChatList;
-  /** The server's agents, in the order they were made; null on a server from before them, or while it has not said. */
-  readonly agents: readonly AgentRow[] | null;
+  /** The server's agents that work job by job, in the order they were made. */
+  readonly agents: readonly AgentRow[];
   readonly currentId: string | null;
   readonly calls: ChatListCalls;
   /** As a column of a wide window; null in the drawer. */
@@ -121,15 +120,9 @@ interface ChatDrawerProps {
     | null;
 }
 
-/** The agents the list shows: followed around it, so that one that changes draws nothing in a shut drawer. */
-function useListedAgents(client: AppClient): readonly AgentRow[] | null {
-  const { agents, read } = useAgents(client);
-  return read && hasAgents(client) ? agents : null;
-}
-
 /** The chats as a column of a wide window. */
 export function ChatColumn(props: Omit<ChatDrawerProps, "agents">) {
-  return <ChatDrawer {...props} agents={useListedAgents(props.client)} />;
+  return <ChatDrawer {...props} agents={useAgents(props.client).agents} />;
 }
 
 /**
@@ -138,7 +131,8 @@ export function ChatColumn(props: Omit<ChatDrawerProps, "agents">) {
  * opened from it, unseen (Dec 24). From the tap that shuts it on, it only slides away.
  */
 export function SlidingChats(props: Omit<ChatDrawerProps, "column" | "agents">) {
-  const agents = useListedAgents(props.client);
+  // Followed here, around the list: one that changes draws nothing in a shut drawer.
+  const { agents } = useAgents(props.client);
   const open = useDrawerStatus() === "open";
   const progress = useDrawerProgress();
   const [pulled, setPulled] = useState(false);
@@ -197,8 +191,6 @@ const ChatDrawer = memo(function ChatDrawer({
   const minute = useMinutes();
   const inboxRows = usePart(inbox, wholeInbox);
   const [inboxOpen, setInboxOpen] = useState(false);
-  /** Making an agent (`NewAgentSheet`). */
-  const [making, setMaking] = useState(false);
   const [toAll, setToAll] = useState(false);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -416,22 +408,12 @@ const ChatDrawer = memo(function ChatDrawer({
                             accessibilityRole="button"
                             accessibilityLabel={TO_ALL.title}
                             onPress={() => setToAll(true)}
-                            style={({ pressed }) => [styles.newAgent, pressed && styles.pressed]}
+                            style={({ pressed }) => [styles.toAll, pressed && styles.pressed]}
                           >
                             <Icon name="megaphone" size={15} color={colors.muted} />
                           </Pressable>
                         </TourTarget>
                       ) : null}
-                      <TourTarget name="new-agent">
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="New agent"
-                          onPress={() => setMaking(true)}
-                          style={({ pressed }) => [styles.newAgent, pressed && styles.pressed]}
-                        >
-                          <Icon name="plus" size={15} color={colors.muted} />
-                        </Pressable>
-                      </TourTarget>
                     </View>
                   );
                 }
@@ -528,13 +510,6 @@ const ChatDrawer = memo(function ChatDrawer({
         onClose={() => setInboxOpen(false)}
         onOpenChat={onOpenChatId}
       />
-      <NewAgentSheet
-        client={client}
-        visible={making}
-        taken={(agents ?? []).map(({ id }) => id)}
-        onMade={onAgent}
-        onClose={() => setMaking(false)}
-      />
       <MessageToAllSheet
         client={client}
         visible={toAll}
@@ -596,7 +571,7 @@ const ChatLine = memo(function ChatLine({
 }) {
   return (
     <ChatSwipe
-      pinned={row.pinned}
+      pinned={row.persistent ? null : row.pinned}
       deletable={row.file !== null}
       onPin={() => onPin(row)}
       onDelete={() => onDelete(row)}
@@ -606,7 +581,7 @@ const ChatLine = memo(function ChatLine({
         accessibilityLabel={[row.title, row.mark === null ? when : MARK_WORDS[row.mark]]
           .filter((part) => part !== null)
           .join(", ")}
-        accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
+        accessibilityHint={`Swipe right for ${row.persistent ? "Delete" : "Pin and Delete"}; touch and hold for the chat's menu`}
         onPress={() => onOpen(row)}
         onLongPress={({ nativeEvent }) => onMenu(row, Number(nativeEvent.target) || null)}
         delayLongPress={350}
@@ -697,7 +672,7 @@ function ByMeaning({
 }
 
 /**
- * A chat's row, which a swipe to the right opens on Pin (or Unpin) and Delete at its left; a tap on one shuts the row
+ * A chat's row, which a swipe to the right opens on Pin (or Unpin; `pinned` null: none) and Delete at its left; a tap on one shuts the row
  * and does it (Delete asks first). To the right, as the chats list shuts with a swipe to the left (owner's phone,
  * 2026-12-04: the two clashed).
  */
@@ -708,7 +683,7 @@ function ChatSwipe({
   onDelete,
   children,
 }: {
-  pinned: boolean;
+  pinned: boolean | null;
   deletable: boolean;
   onPin: () => void;
   onDelete: () => void;
@@ -721,17 +696,19 @@ function ChatSwipe({
       faceStyle={styles.swipeFace}
       actions={(shut) => (
         <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              shut();
-              onPin();
-            }}
-            style={[styles.action, styles.actionPin]}
-          >
-            <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
-            <Text style={styles.actionText}>{pinned ? "Unpin" : "Pin"}</Text>
-          </Pressable>
+          {pinned === null ? null : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                shut();
+                onPin();
+              }}
+              style={[styles.action, styles.actionPin]}
+            >
+              <Icon name={pinned ? "pin.slash" : "pin"} size={16} color={colors.onAccent} />
+              <Text style={styles.actionText}>{pinned ? "Unpin" : "Pin"}</Text>
+            </Pressable>
+          )}
           {deletable ? (
             <Pressable
               accessibilityRole="button"
@@ -825,7 +802,7 @@ const styles = StyleSheet.create({
   },
   section: { color: colors.muted, fontSize: 13, fontWeight: "600" },
   agentsHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  newAgent: {
+  toAll: {
     width: 44,
     height: 44,
     // The head's words stand 5 pt under its middle.

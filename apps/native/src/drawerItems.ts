@@ -1,5 +1,6 @@
 /** The drawer's sections, as the web app's list has them: Agents, Pinned, Chats. */
 import type { AgentRow } from "@omp-app/contracts";
+import { PERSISTENT } from "../../ui/src/standing/persistentChats";
 import { agentHolds, chatsUnder, type JobChat } from "../../ui/src/standing/words";
 import type { ChatRow } from "./chatRows";
 import type { ChatList } from "./useChatList";
@@ -17,7 +18,7 @@ export type DrawerItem =
   /** The chat of an agent's open job, under its agent. */
   | { readonly kind: "job"; readonly key: string; readonly job: JobChat }
   | { readonly kind: "row"; readonly key: string; readonly row: ChatRow }
-  /** Words in place of this folder's chats: none yet, or none matching the search. */
+  /** Words in place of rows: no agent yet, or none of this folder's chats, or none matching the search. */
   | { readonly kind: "note"; readonly key: string; readonly text: string };
 
 /** Words in place of the chats: none in the folder, none matching, or not known yet while the older ones are read. */
@@ -34,16 +35,20 @@ const inPlace = (rows: readonly ChatRow[]): ChatRow[] =>
   [...rows].sort((a, b) => placeOf(a) - placeOf(b));
 
 /**
- * The list as it shows. A search keeps the rows whose title holds its words, among the folder's older chats too, and the
- * agents whose name or a job of theirs does. A chat of another folder stands among Chats while it does something or is
- * open; an agent's only under its agent. A folder with no chats of its own (or none matching) says so where they would
- * stand; with nothing at all the list is empty and the drawer says it. A folded section shows only its header, except
- * while searching (as the web list's).
+ * The list as it shows: the persistent agents, of every folder and always in one order, then the agents that work job by
+ * job, then the folder's other chats. A search keeps the rows whose title holds its words, among the folder's older chats
+ * too, and the agents whose name or a job of theirs does. A chat of another folder stands among Chats while it does
+ * something or is open; one of an agent's jobs only under its agent. A folder with no chats of its own (or none matching)
+ * says so where they would stand; with nothing at all the list is empty and the drawer says it. A folded section shows
+ * only its header, except while searching (as the web list's).
  */
 export function drawerItems(
-  list: Pick<ChatList, "rows" | "elsewhere" | "older" | "readingOlder">,
-  /** The server's agents; null on a server from before them: no section then. */
-  agents: readonly AgentRow[] | null,
+  list: Pick<
+    ChatList,
+    "rows" | "elsewhere" | "older" | "readingOlder" | "persistent" | "canMove" | "persistentRead"
+  >,
+  /** The server's agents that work job by job. */
+  agents: readonly AgentRow[],
   words: string,
   folded: ReadonlySet<string> = new Set(),
   /** The chats on the screen. */
@@ -52,14 +57,15 @@ export function drawerItems(
   const wanted = words.trim().toLowerCase();
   const keep = (row: ChatRow) => wanted === "" || row.title.toLowerCase().includes(wanted);
   const rows = (wanted === "" ? list.rows : [...list.rows, ...list.older]).filter(keep);
-  const ofAgents = new Set<string>((agents ?? []).map((agent) => agent.folder));
+  const lasting = list.persistent.filter(keep);
+  const ofAgents = new Set<string>(agents.map((agent) => agent.folder));
   const elsewhere = list.elsewhere.filter(
     (row) =>
       keep(row) &&
       (row.mark !== null || open.has(row.id)) &&
       !(row.elsewhere !== null && ofAgents.has(row.elsewhere)),
   );
-  const listed = (agents ?? []).filter((agent) => agentHolds(agent, wanted));
+  const listed = agents.filter((agent) => agentHolds(agent, wanted));
 
   const section = (title: string, count: number, inside: () => DrawerItem[]): DrawerItem[] => {
     const shut = wanted === "" && folded.has(title);
@@ -76,16 +82,23 @@ export function drawerItems(
         );
 
   const items = [
-    // There without an agent too: its ＋ makes the first.
-    ...(agents === null || (wanted !== "" && listed.length === 0)
+    // There without an agent too, where the server can have one: it says how to begin the first.
+    ...(lasting.length + listed.length === 0 && (wanted !== "" || !list.canMove)
       ? []
-      : section("Agents", listed.length, () =>
-          listed.flatMap((agent): DrawerItem[] => [
-            { kind: "agent", key: `agent:${agent.id}`, agent },
-            ...chatsUnder(agent).map(
-              (job): DrawerItem => ({ kind: "job", key: `job:${job.chat}`, job }),
-            ),
-          ]),
+      : section("Agents", lasting.length + listed.length, () =>
+          lasting.length + listed.length === 0 && list.persistentRead
+            ? [{ kind: "note", key: "no-agents", text: PERSISTENT.none }]
+            : [
+                ...lasting.map(
+                  (row): DrawerItem => ({ kind: "row", key: `Agents:${row.id}`, row }),
+                ),
+                ...listed.flatMap((agent): DrawerItem[] => [
+                  { kind: "agent", key: `agent:${agent.id}`, agent },
+                  ...chatsUnder(agent).map(
+                    (job): DrawerItem => ({ kind: "job", key: `job:${job.chat}`, job }),
+                  ),
+                ]),
+              ],
         )),
     ...chats(
       "Pinned",
@@ -94,8 +107,10 @@ export function drawerItems(
     ...chats("Chats", [...rows.filter((row) => !row.pinned), ...elsewhere]),
   ];
   if (rows.length > 0 || items.length === 0) return items;
-  // Of a search, the chats found in other folders say enough, once this one's older chats are read.
-  if (elsewhere.length > 0 && wanted !== "" && !list.readingOlder) return items;
+  // This folder's chats are all persistent agents.
+  if (wanted === "" && lasting.some((row) => row.elsewhere === null)) return items;
+  // Of a search, what it found elsewhere says enough, once this folder's older chats are read.
+  if (wanted !== "" && elsewhere.length + lasting.length > 0 && !list.readingOlder) return items;
   const at = items.findIndex((item) => item.kind === "header" && item.title === "Chats");
   const note: DrawerItem = { kind: "note", key: "note", text: noChats(words, list.readingOlder) };
   return at === -1 ? [...items, note] : [...items.slice(0, at), note, ...items.slice(at)];

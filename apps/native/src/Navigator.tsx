@@ -130,7 +130,7 @@ import { toTop } from "./toTop";
 import { TourProvider } from "./tours/TourOverlay";
 import { TourTarget, useTourAction } from "./tours/targets";
 import { UpdateBanner } from "./UpdateBanner";
-import { useChatList } from "./useChatList";
+import { type ChatList, useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
 
 /** How often the widget and watch read Workbench again while it changes (each read is a connection of their own). */
@@ -183,6 +183,13 @@ function existing(row: ChatRow, listFolder: FolderPath | null): OpenedChat {
     threadId: row.id,
   };
 }
+
+/** Every chat that has a row now, the folder's older ones aside. */
+const withRow = ({ rows, persistent, elsewhere }: ChatList): readonly ChatRow[] => [
+  ...rows,
+  ...persistent,
+  ...elsewhere,
+];
 
 /** The chat that changed last (one working now counts as now). */
 function newest(rows: readonly ChatRow[]): ChatRow | undefined {
@@ -331,7 +338,7 @@ export function Navigator({
    * when known, else in the one it runs in; else the chat itself asks for it as it opens (`NativeChat.folder`).
    */
   function chatOf(threadId: ThreadId, folder: FolderPath | null = null): OpenedChat {
-    const row = [...list.rows, ...list.elsewhere].find((each) => each.id === threadId);
+    const row = withRow(list).find((each) => each.id === threadId);
     return row !== undefined
       ? existing(row, list.folder)
       : {
@@ -632,7 +639,12 @@ export function Navigator({
     };
   }, [client]);
 
-  const { loaded, rows, folder } = list;
+  const { loaded, folder } = list;
+  // This folder's chats, wherever they stand in the list: one moved to Agents is not gone.
+  const rows = useMemo(
+    () => [...list.rows, ...list.persistent.filter((row) => row.elsewhere === null)],
+    [list.rows, list.persistent],
+  );
   /** What takes the place of a chat that is gone: the newest one, or a new one in a folder with none. */
   const instead = useCallback((): OpenedChat | null => {
     const row = newest(rows);
@@ -661,7 +673,7 @@ export function Navigator({
     if (saved !== null) {
       const back = restored(saved, (kept) => {
         const { threadId } = kept;
-        const row = [...rows, ...list.elsewhere].find((each) => each.id === threadId);
+        const row = withRow(list).find((each) => each.id === threadId);
         if (row !== undefined) return existing(row, folder);
         const live = running.find((each) => each.threadId === threadId);
         if (live !== undefined)
@@ -691,7 +703,7 @@ export function Navigator({
           threadId: null,
         },
       });
-  }, [current, loaded, rows, folder, saved, running, runningWaited, unlisted, list.elsewhere]);
+  }, [current, loaded, rows, folder, saved, running, runningWaited, unlisted, list]);
 
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one), or its window closes when
   // others are open. Only a chat seen on the list counts: a new chat has no row until its first reply, and the list holds
@@ -715,7 +727,7 @@ export function Navigator({
   // opened from the list or from an agent, is in neither of the first two until its folder is read).
   function listedTitle({ threadId }: ChatPane): string | null {
     if (threadId === null) return null;
-    const listed = [...list.rows, ...list.elsewhere].find((each) => each.id === threadId);
+    const listed = withRow(list).find((each) => each.id === threadId);
     return listed?.title ?? running.find((each) => each.threadId === threadId)?.title ?? null;
   }
 

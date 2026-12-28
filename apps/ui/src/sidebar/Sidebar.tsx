@@ -552,7 +552,7 @@ export function Sidebar({
                 onChat={onOpen}
               />
             )}
-            {lasting.length + agentsShown.length === 0 && (
+            {persistent.read && lasting.length + agentsShown.length === 0 && (
               <p className="px-2 pb-1 text-xs text-t3">{PERSISTENT.none}</p>
             )}
           </Section>

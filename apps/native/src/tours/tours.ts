@@ -84,18 +84,23 @@ export const WORKBENCH_TOUR: PhoneTour = {
 
 export const AGENTS_TOUR: PhoneTour = {
   id: "phone-agents",
-  title: "Agents on the phone",
+  title: "Persistent agents on the phone",
   steps: [
     {
       target: "agents",
       before: "open-chats",
-      title: "Helpers that stay",
-      text: "An agent has a name, a description of what it does and a folder of its own. Under its name stands what it does now, or what wakes it next, and under that the chats of its open jobs. Tap one for its page.",
+      title: "Persistent agents",
+      text: "A chat whose work goes on for weeks (a project, your applications, the machines at home) is a persistent agent. It stands here, whatever its folder, always in the same place.",
     },
     {
-      target: "new-agent",
+      target: null,
       title: "Make one",
-      text: "Give it a name and write what it does. On its page you then give it jobs, and choose what wakes it (a time, a GitHub issue, a program, another chat) and what it may use. Each job is a thread in Workbench.",
+      text: "In a new chat, choose Persistent agent above the message box. For a chat you have, touch and hold it in the list and choose Move to Agents; Move to Chats takes it back.",
+    },
+    {
+      target: null,
+      title: "What is different",
+      text: "Left alone for most of an hour, one with a long conversation is summarised, its last messages kept word for word: your next message is then not paid for with all of it read again. News from other chats waits for that message.",
     },
   ],
 };
@@ -122,8 +127,8 @@ export const PHONE_TOURS: readonly PhoneTour[] = [
 
 /** The phone tours that show what an update of What's new brought (by the update's id). */
 export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {
-  "2026-12-26-agents": [AGENTS_TOUR.id],
-  "2027-01-01-message-to-all": [TO_ALL_TOUR.id],
+  "2026-12-30-persistent-agents": [AGENTS_TOUR.id],
+  "2026-12-30-message-to-all": [TO_ALL_TOUR.id],
 };
 
 export function phoneTour(id: string): PhoneTour | undefined {

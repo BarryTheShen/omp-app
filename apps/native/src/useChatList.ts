@@ -39,10 +39,17 @@ import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats";
 import { withNames } from "../../ui/src/sidebar/title";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import {
+  hasPersistentChats,
+  type LastingChat,
+  setPersistent,
+  usePersistentChats,
+  withOwnRows,
+} from "../../ui/src/standing/persistentChats";
 import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { chatCache } from "./chatCache";
 import { GROWN_AT_REST_MS, LIST_LIMIT, phoneCopies, refreshChats } from "./chatRefresh";
-import { type ChatRow, chatRows, keepRows } from "./chatRows";
+import { type ChatRow, chatRows, keepRows, lastingRows } from "./chatRows";
 import { serverOrigin } from "./connection";
 import { keepFolder, keptFolder } from "./keptFolder";
 
@@ -58,6 +65,12 @@ export interface ChatList extends Omit<OlderChats, "older"> {
   readonly older: readonly ChatRow[];
   /** Chats running in other folders than the list's. */
   readonly elsewhere: readonly ChatRow[];
+  /** The persistent agents, of every folder, in the order they became one; they stand in none of the others. */
+  readonly persistent: readonly ChatRow[];
+  /** Whether the server can make a chat a persistent agent. */
+  readonly canMove: boolean;
+  /** Whether it has said which chats are: until then nothing says that there are none. */
+  readonly persistentRead: boolean;
   /** False until the first read answered. */
   readonly loaded: boolean;
   readonly problem: string | null;
@@ -75,6 +88,8 @@ export interface ChatList extends Omit<OlderChats, "older"> {
   /** The folders that have chats, the most recent first. */
   readonly folders: () => Promise<readonly FolderPath[]>;
   readonly setPinned: (id: ThreadId, pinned: boolean) => Promise<void>;
+  /** To Agents, as a persistent agent, or back to Chats. */
+  readonly move: (id: ThreadId, toAgents: boolean) => Promise<void>;
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
   readonly remove: (row: ChatRow) => Promise<void>;
   /** Ends a running chat's omp; it stays in its folder's list, and opening it starts it again. */
@@ -124,11 +139,15 @@ export function useChatList(client: AppClient): ChatList {
   const past = useOlderChats(client, folder);
   const { readingOlder, readOlder, firstPage, drop } = past;
   /** The rows as they were drawn last. */
-  const kept = useRef<Pick<ChatList, "rows" | "elsewhere" | "older">>({
+  const kept = useRef<Pick<ChatList, "rows" | "elsewhere" | "older" | "persistent">>({
     rows: [],
     elsewhere: [],
     older: [],
+    persistent: [],
   });
+  const lasting = usePersistentChats(client);
+  const { read: persistentRead } = lasting;
+  const canMove = hasPersistentChats(client);
 
   // The server's launch folder: asked again after a failure once the link is back (or after an outage), so a launch
   // during a blip does not leave the list empty until the app is killed.
@@ -421,6 +440,13 @@ export function useChatList(client: AppClient): ChatList {
     [client, readPins, presses],
   );
 
+  const move = useCallback(
+    async (id: ThreadId, toAgents: boolean): Promise<void> => {
+      await setPersistent(client, id, toAgents);
+    },
+    [client],
+  );
+
   // A chat deleted is out of the list from the press on.
   const { gone, away } = useGone<ThreadId>();
   const goneNow = useRef(gone);
@@ -501,8 +527,8 @@ export function useChatList(client: AppClient): ChatList {
     [client],
   );
 
-  const { rows, elsewhere, older } = useMemo(() => {
-    const now = { folder, running, pinned, runningChats, continuing };
+  const { rows, elsewhere, older, persistent } = useMemo(() => {
+    const now = { folder, running, pinned, runningChats, continuing, persistent: lasting.ids };
     const left = withNames(
       sessions.filter((session) => !gone.has(session.id)),
       named,
@@ -517,6 +543,20 @@ export function useChatList(client: AppClient): ChatList {
         kept.current.older,
         chatRows({ ...now, sessions: withNames(rest, named), starting: [] }).rows,
       ),
+      persistent: keepRows(
+        kept.current.persistent,
+        lastingRows(
+          withOwnRows(lasting.chats, [...sessions, ...past.older]).flatMap(
+            ({ chat, session }): LastingChat[] => {
+              if (gone.has(chat)) return [];
+              return session === null
+                ? [{ chat, session }]
+                : withNames([session], named).map((each) => ({ chat, session: each }));
+            },
+          ),
+          now,
+        ),
+      ),
     };
     return kept.current;
   }, [
@@ -530,6 +570,7 @@ export function useChatList(client: AppClient): ChatList {
     pinned,
     runningChats,
     continuing,
+    lasting,
   ]);
   // One object for as long as nothing in it changes: the list is drawn again for another.
   return useMemo(
@@ -537,6 +578,9 @@ export function useChatList(client: AppClient): ChatList {
       rows,
       elsewhere,
       older,
+      persistent,
+      canMove,
+      persistentRead,
       readingOlder,
       readOlder,
       loaded,
@@ -549,6 +593,7 @@ export function useChatList(client: AppClient): ChatList {
       openFolder,
       folders,
       setPinned,
+      move,
       rename,
       remove,
       stop,
@@ -558,6 +603,9 @@ export function useChatList(client: AppClient): ChatList {
       rows,
       elsewhere,
       older,
+      persistent,
+      canMove,
+      persistentRead,
       readingOlder,
       readOlder,
       loaded,
@@ -570,6 +618,7 @@ export function useChatList(client: AppClient): ChatList {
       openFolder,
       folders,
       setPinned,
+      move,
       rename,
       remove,
       stop,

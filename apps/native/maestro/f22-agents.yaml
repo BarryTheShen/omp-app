@@ -1,6 +1,6 @@
-# An agent from the chat list: ＋ makes one, its page gives it a job, the job's chat stands under it in the list and
-# opens from there, and Stop on the page ends it. The job works for four minutes: on a slow runner a chat alone takes 20 s
-# to start.
+# An agent that works job by job, "Board keeper" of the check's own making: its page gives it a job, the job's chat stands
+# under it in the list and opens from there, and Stop on the page ends it. The job works for four minutes: on a slow runner
+# a chat alone takes 20 s to start.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -10,25 +10,9 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "Chats"
 - extendedWaitUntil:
-    visible: "New agent"
+    visible: "Board keeper, When you give it a job"
     timeout: 20000
-- takeScreenshot: f22-list-empty
-- tapOn: "New agent"
-- extendedWaitUntil:
-    visible: "Make it"
-    timeout: 10000
-- tapOn: "Make it"
-- extendedWaitUntil:
-    visible: "Give it a name."
-    timeout: 5000
-- tapOn:
-    id: "agent-name"
-- inputText: "Board keeper"
-- tapOn:
-    id: "agent-brief"
-- inputText: "Looks after the **boards**. Changes nothing by itself."
-- takeScreenshot: f22-new
-- tapOn: "Make it"
+- tapOn: "Board keeper, When you give it a job"
 - extendedWaitUntil:
     visible:
       id: "agent-job"

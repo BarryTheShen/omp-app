@@ -12,6 +12,7 @@ import type {
   ThreadId,
 } from "@omp-app/contracts";
 import { firstPromptOf } from "../../ui/src/chat/firstPrompts";
+import type { LastingChat } from "../../ui/src/standing/persistentChats";
 
 /**
  * What a chat does now, for its mark: omp waits for your answer, it is paused, a turn runs, or (none of those) the app
@@ -26,8 +27,10 @@ export interface ChatRow {
   readonly updatedAt: string | null;
   readonly running: boolean;
   readonly pinned: boolean;
+  /** It is a persistent agent: it stands under Agents, where nothing is pinned. */
+  readonly persistent: boolean;
   readonly mark: ChatMark;
-  /** Its folder, when another than the list's (a chat running elsewhere). */
+  /** Its folder, when another than the list's (a chat running elsewhere, or a persistent agent of another folder). */
   readonly elsewhere: FolderPath | null;
   /** Its file, for Delete; null before omp wrote it. */
   readonly file: { readonly folder: FolderPath; readonly sessionFile: SessionFilePath } | null;
@@ -63,25 +66,64 @@ export function markOf(
   return null;
 }
 
-/**
- * The list's rows from what the server said: chats starting first (no file yet), then the saved ones, pinned first;
- * each with its mark. `elsewhere` holds the chats running in other folders.
- */
-export function chatRows(input: {
+/** What the server says of all chats, which gives a row its mark. */
+interface Now {
   readonly folder: FolderPath | null;
-  readonly sessions: readonly SessionFile[];
-  readonly starting: readonly RunningSession[];
   readonly running: ReadonlySet<ThreadId>;
-  readonly pinned: ReadonlySet<ThreadId>;
   readonly runningChats: readonly RunningChat[];
   /** The chats the app continues after their usage limit (`listContinuing`); none from an older server. */
   readonly continuing: ReadonlySet<ThreadId>;
-}): { rows: ChatRow[]; elsewhere: ChatRow[] } {
+}
+
+/** The persistent agents' rows, in the order they became one, whatever their folder. */
+export function lastingRows(
+  chats: readonly LastingChat[],
+  { folder, running, runningChats, continuing }: Now,
+): ChatRow[] {
+  const states = new Map(runningChats.map((chat) => [chat.threadId, chat]));
+  return chats.map(({ chat, session }): ChatRow => {
+    const now = states.get(chat);
+    const at = session?.cwd ?? now?.folder ?? folder;
+    // One with no file yet is on its first reply.
+    const runs = running.has(chat) || session === null;
+    return {
+      id: chat,
+      title:
+        session === null ? (now?.title ?? firstPromptOf(chat) ?? "New chat") : titleOf(session),
+      updatedAt: session?.updatedAt ?? null,
+      running: runs || now !== undefined,
+      pinned: false,
+      persistent: true,
+      mark: markOf(now?.state, runs, continuing.has(chat)),
+      elsewhere: at === folder ? null : at,
+      file: session === null ? null : { folder: session.cwd, sessionFile: session.sessionFile },
+    };
+  });
+}
+
+/**
+ * The list's rows from what the server said: chats starting first (no file yet), then the saved ones, pinned first;
+ * each with its mark. `elsewhere` holds the chats running in other folders. A persistent agent is in neither
+ * (`lastingRows`).
+ */
+export function chatRows(
+  input: Now & {
+    readonly sessions: readonly SessionFile[];
+    readonly starting: readonly RunningSession[];
+    readonly pinned: ReadonlySet<ThreadId>;
+    readonly persistent: ReadonlySet<ThreadId>;
+  },
+): { rows: ChatRow[]; elsewhere: ChatRow[] } {
   const states = new Map(input.runningChats.map((chat) => [chat.threadId, chat.state]));
   const listedIds = new Set(input.sessions.map((session) => session.id));
   const rows: ChatRow[] = [
     ...input.starting
-      .filter((chat) => !listedIds.has(chat.id) && !chat.id.startsWith("provisional-"))
+      .filter(
+        (chat) =>
+          !listedIds.has(chat.id) &&
+          !chat.id.startsWith("provisional-") &&
+          !input.persistent.has(chat.id),
+      )
       .map(
         (chat): ChatRow => ({
           id: chat.id,
@@ -89,33 +131,42 @@ export function chatRows(input: {
           updatedAt: null,
           running: true,
           pinned: false,
+          persistent: false,
           mark: markOf(states.get(chat.id), true),
           elsewhere: null,
           file: null,
         }),
       ),
-    ...input.sessions.map(
-      (session): ChatRow => ({
-        id: session.id,
-        title: titleOf(session),
-        updatedAt: session.updatedAt,
-        running: input.running.has(session.id) || states.has(session.id),
-        pinned: input.pinned.has(session.id),
-        mark: markOf(
-          states.get(session.id),
-          input.running.has(session.id),
-          input.continuing.has(session.id),
-        ),
-        elsewhere: null,
-        file: { folder: session.cwd, sessionFile: session.sessionFile },
-      }),
-    ),
+    ...input.sessions
+      .filter((session) => !input.persistent.has(session.id))
+      .map(
+        (session): ChatRow => ({
+          id: session.id,
+          title: titleOf(session),
+          updatedAt: session.updatedAt,
+          running: input.running.has(session.id) || states.has(session.id),
+          pinned: input.pinned.has(session.id),
+          persistent: false,
+          mark: markOf(
+            states.get(session.id),
+            input.running.has(session.id),
+            input.continuing.has(session.id),
+          ),
+          elsewhere: null,
+          file: { folder: session.cwd, sessionFile: session.sessionFile },
+        }),
+      ),
   ];
   // Pinned first, each part newest first as the server lists them.
   rows.sort((a, b) => Number(b.pinned) - Number(a.pinned));
   const shown = new Set(rows.map((row) => row.id));
   const elsewhere = input.runningChats
-    .filter((chat) => chat.folder !== input.folder && !shown.has(chat.threadId))
+    .filter(
+      (chat) =>
+        chat.folder !== input.folder &&
+        !shown.has(chat.threadId) &&
+        !input.persistent.has(chat.threadId),
+    )
     .map(
       (chat): ChatRow => ({
         id: chat.threadId,
@@ -123,6 +174,7 @@ export function chatRows(input: {
         updatedAt: null,
         running: true,
         pinned: input.pinned.has(chat.threadId),
+        persistent: false,
         mark: markOf(chat.state, false, input.continuing.has(chat.threadId)),
         elsewhere: chat.folder,
         file:

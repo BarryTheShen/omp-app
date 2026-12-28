@@ -1,7 +1,7 @@
 /** The chat list's rows: their marks, pinned first, and the chats running in other folders. */
 import { describe, expect, test } from "bun:test";
 import type { RunningChat, SessionFile } from "@omp-app/contracts";
-import { chatRows, keepRows } from "../src/chatRows";
+import { chatRows, keepRows, lastingRows } from "../src/chatRows";
 
 const session = (id: string, title: string): SessionFile =>
   ({
@@ -24,6 +24,7 @@ const base = {
   running: new Set<never>(),
   pinned: new Set(["c"] as never[]),
   continuing: new Set<never>(),
+  persistent: new Set<never>(),
 };
 
 describe("the chat list", () => {
@@ -67,6 +68,41 @@ describe("the chat list", () => {
       ["a", "continuing"],
       ["b", "waiting"],
     ]);
+  });
+
+  test("a persistent agent has a row of its own kind, with its folder when that is another, and stands in no other list", () => {
+    const ids = ["b", "z", "s"] as never[];
+    const now = {
+      ...base,
+      persistent: new Set(ids),
+      runningChats: [
+        runningChat("b", "/work", "waiting"),
+        runningChat("z", "/other", "working"),
+        runningChat("s", "/work", "working"),
+      ],
+    };
+    const { rows, elsewhere } = chatRows(now);
+    expect(rows.map((row) => String(row.id))).toEqual(["c", "a"]);
+    expect(elsewhere).toEqual([]);
+    const agents = lastingRows(
+      [
+        {
+          chat: ids[1] as never,
+          session: { ...session("z", "The network"), cwd: "/other" } as never,
+        },
+        { chat: ids[0] as never, session: session("b", "Beta") },
+        // On its first reply: no file yet, so the name is what omp is asked.
+        { chat: ids[2] as never, session: null },
+      ],
+      now,
+    );
+    expect(
+      agents.map((row) => [row.title, row.elsewhere, row.mark, row.pinned, row.file !== null]),
+    ).toEqual([
+      ["The network", "/other", "running", false, true],
+      ["Beta", null, "waiting", false, true],
+      ["s title", null, "running", false, false],
+    ] as never);
   });
 
   test("a read that brought one chat's news leaves the other rows as they were, and one with none the whole list", () => {

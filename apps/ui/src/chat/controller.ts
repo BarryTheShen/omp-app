@@ -79,7 +79,7 @@ import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { followChatServices } from "../shares/chatServices";
 import { slowLink } from "../slowLink";
-import { PERSISTENT, setPersistent } from "../standing/persistentChats";
+import { beginPersistent } from "../standing/persistentChats";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
 import {
@@ -587,12 +587,7 @@ export class ChatController {
     const threadId = this.#threadId;
     if (!this.beginsPersistent || threadId === null) return;
     this.beginsPersistent = false;
-    setPersistent(this.client, threadId, true).catch((failure: unknown) =>
-      this.store.addNotice(
-        `This chat was not made a persistent agent: ${failure instanceof Error ? failure.message : String(failure)} Its menu in the chat list has “${PERSISTENT.toAgents}”.`,
-        "error",
-      ),
-    );
+    beginPersistent(this.client, threadId, this.store);
   }
 
   /** What this chat's live runs settle with that may need you: a turn done or failed, omp gone. */

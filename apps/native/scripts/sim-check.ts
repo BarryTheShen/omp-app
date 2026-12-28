@@ -1978,7 +1978,7 @@ async function agentsNow(): Promise<{ name: string; jobs: { state: string }[] }[
 const checks = { device: null as ReturnType<typeof createAppClient> | null };
 /**
  * A port of the server over a device of the check's own, which the phone let in: what only the user may do, such as
- * making an agent, is refused over the server's own page (`port`) once a device is paired.
+ * saving an agent, is refused over the server's own page (`port`) once a device is paired.
  */
 async function devicePort(name: string): Promise<Port> {
   if (checks.device === null) {
@@ -2023,8 +2023,23 @@ async function agentMade(id: string, name: string): Promise<void> {
 }
 
 await step(
-  "F22: an agent is made from the list, a job given on its page works in a chat under it, and Stop ends it",
+  "F22: a new chat chosen as a persistent agent stands under Agents; its menu takes it to Chats and back",
   async () => {
+    const hung = flow("f22-persistent");
+    const list = (await port("PersistentChatsPort").list?.({})) as {
+      chats: { session: { firstPrompt: string | null } | null }[];
+    };
+    const [chat, ...others] = list.chats;
+    if (chat?.session?.firstPrompt !== "look after the boards" || others.length > 0)
+      throw new Error(`${hung}the server has ${JSON.stringify(list.chats).slice(0, 300)}`);
+    return hung;
+  },
+);
+
+await step(
+  "F22: a job given on an agent's page works in a chat under it, and Stop ends it",
+  async () => {
+    await agentMade("board-keeper", "Board keeper");
     const hung = flow("f22-agents");
     const open = (await agentsNow()).flatMap(({ jobs }) => jobs);
     if (open.length > 0) throw new Error(`${hung}${open.length} jobs are still open`);
