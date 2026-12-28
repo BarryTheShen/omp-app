@@ -9,11 +9,10 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { scrollParentOf } from "../../scrollParent";
+import { NearView } from "./nearView";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-/** Pages this far below or above the view are drawn ahead, so scrolling meets drawn pages. */
-const DRAW_AHEAD = "600px 0px";
 /** The PDF's own zoom: 1 fits a page to the panel's width; pinch and the buttons go up to 4. */
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
@@ -81,8 +80,9 @@ async function sheetsOf(pdf: PDFDocumentProxy): Promise<readonly PdfSheet[]> {
 /**
  * A PDF drawn by the app with PDF.js (#2785), the same in every window: the desktop window showed a frame with the
  * file blank, and iOS shows no PDF inside a page. Each page is a canvas as wide as the panel, drawn when it comes
- * near the view; until then it holds its place at the first page's shape. A drawn page is drawn again when the panel
- * grows or the screen's density changes (zoom, another screen): one drawn for a narrower panel was stretched, blurred.
+ * near the view and let go of far from it; one not drawn holds its place, at the first page's shape at first. A drawn
+ * page is drawn again when the panel grows or the screen's density changes (zoom, another screen): one drawn for a
+ * narrower panel was stretched, blurred.
  * PDF.js reads only the parts of the file it needs, as it needs them: the file's index and the pages drawn, so the
  * first page of a large PDF shows after a few reads, not after the whole file came over the link.
  */
@@ -193,24 +193,7 @@ export default function PdfView({
     const failed = (failure: unknown): void => {
       if (!stopped) onFailed(failure instanceof Error ? failure.message : String(failure));
     };
-    /** What is drawn once its place comes near the view. */
-    const waiting = new Map<Element, () => Promise<void>>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const { target, isIntersecting } of entries) {
-          const work = isIntersecting ? waiting.get(target) : undefined;
-          if (work === undefined) continue;
-          waiting.delete(target);
-          observer.unobserve(target);
-          work().catch(failed);
-        }
-      },
-      { root: scrollParentOf(element), rootMargin: DRAW_AHEAD },
-    );
-    const whenNear = (place: Element, work: () => Promise<void>): void => {
-      waiting.set(place, work);
-      observer.observe(place);
-    };
+    const view = new NearView(scrollParentOf(element));
     let resized: ResizeObserver | null = null;
     let redrawTimer: ReturnType<typeof setTimeout> | null = null;
     /** Each drawn page's latest draw: an older one that ends later does not replace it. */
@@ -246,10 +229,7 @@ export default function PdfView({
       };
       const drawn: HTMLElement[] = bands === 1 ? [await drawBand(0)] : [];
       if (stopped || draws.get(number) !== turn) return;
-      for (const old of slot.children) {
-        waiting.delete(old);
-        observer.unobserve(old);
-      }
+      for (const old of slot.children) view.forget(old);
       slot.style.aspectRatio = `${whole.width} / ${whole.height}`;
       slot.dataset.drawn = String(Math.floor(whole.width));
       if (bands > 1)
@@ -257,13 +237,35 @@ export default function PdfView({
           const place = window.document.createElement("div");
           place.style.aspectRatio = `${whole.width} / ${Math.min(tall, whole.height - band * tall)}`;
           drawn.push(place);
-          whenNear(place, async () => {
-            const canvas = await drawBand(band);
-            if (!stopped) place.replaceChildren(canvas);
+          view.whenNear(place, () => {
+            drawBand(band).then((canvas) => {
+              if (!stopped) place.replaceChildren(canvas);
+            }, failed);
           });
         }
       slot.replaceChildren(...drawn);
     };
+    /**
+     * Draws a page as it comes near the view, and lets go of it far away: each takes some 10 MB, up to 60 when zoomed in,
+     * so a long PDF read to its end held gigabytes, and a zoom drew all of it again at once.
+     */
+    const drawNear = (pdf: PDFDocumentProxy, number: number, slot: HTMLElement): void =>
+      view.whenNear(slot, () => {
+        draw(pdf, number, slot).catch(failed);
+        view.whenFar(slot, () => {
+          draws.set(number, (draws.get(number) ?? 0) + 1);
+          for (const old of slot.children) view.forget(old);
+          // WebKit gives a canvas's memory back at once only when it has no size.
+          for (const canvas of slot.querySelectorAll("canvas")) canvas.width = 0;
+          slot.replaceChildren();
+          slot.removeAttribute("data-drawn");
+          pdf.getPage(number).then(
+            (page) => page.cleanup(),
+            () => undefined,
+          );
+          drawNear(pdf, number, slot);
+        });
+      });
     /** Draws again each drawn page whose canvas has too few pixels for its place now. */
     const redrawSharp = (pdf: PDFDocumentProxy): void => {
       for (const slot of element.querySelectorAll<HTMLElement>("[data-page]")) {
@@ -313,7 +315,7 @@ export default function PdfView({
           slot.className = "w-full bg-white shadow-sm";
           slot.style.aspectRatio = `${first.width} / ${first.height}`;
           slot.hidden = sheets.length > 0;
-          whenNear(slot, () => draw(pdf, index + 1, slot));
+          drawNear(pdf, index + 1, slot);
           return slot;
         });
         element.replaceChildren(...slots);
@@ -337,7 +339,7 @@ export default function PdfView({
       .catch(failed);
     return () => {
       stopped = true;
-      observer.disconnect();
+      view.stop();
       resized?.disconnect();
       if (redrawTimer !== null) clearTimeout(redrawTimer);
       void loading.destroy();
