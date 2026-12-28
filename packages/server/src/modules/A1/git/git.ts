@@ -967,7 +967,8 @@ async function readLastCommit(
     return { ok: false, result };
   }
   const fields = stripTrailingLineFeed(result.stdout).split("\0");
-  if (fields.length < 9 || fields.slice(0, 9).some((field) => field.length === 0)) {
+  // Only the commit itself and its times are always there: a message, a name or an address may be empty.
+  if (fields.length < 9 || fields.slice(0, 4).some((field) => field.length === 0)) {
     return {
       ok: false,
       result: {

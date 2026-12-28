@@ -149,6 +149,16 @@ describe("readWorkspaceState", () => {
     expect(state.git?.lastCommit?.subject).toBe("initial commit");
   });
 
+  test("reads a repository whose last commit has no message", async () => {
+    const folder = await committedRepository();
+    await git(folder, ["commit", "-q", "--allow-empty", "--allow-empty-message", "-m", ""]);
+
+    const state = await readWorkspaceState(folder);
+
+    expect(state.status).toBe("ready");
+    expect(state.git?.lastCommit).toMatchObject({ id: state.git?.head, subject: "" });
+  });
+
   test("reports a missing git executable", async () => {
     const folder = await committedRepository();
 
