@@ -24,6 +24,9 @@ Rectangle {
     signal openThread(string id)
     /** `/btw` asked for a side panel (the Questions panel): the window shows it. */
     signal panelWanted(string name)
+    /** How many questions of the chat's threads the person can answer, and that they want to, one at a time. */
+    property int asked: 0
+    signal questionsWanted()
     /** What omp keeps with the chat: its todos, its goal and its subagents. */
     readonly property var chatDetails: {
         try { return session.chatDetails === "" ? null : JSON.parse(session.chatDetails) } catch (error) { return null }
@@ -1668,6 +1671,8 @@ Rectangle {
                 Layout.rightMargin: 4
                 Layout.bottomMargin: 2
                 details: view.chatDetails
+                asked: view.asked
+                onQuestionsWanted: view.questionsWanted()
                 onAgentsWanted: view.panelWanted("agents")
             }
             ExtensionWidgets {

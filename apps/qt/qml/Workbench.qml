@@ -23,6 +23,8 @@ FocusScope {
     property string folder: ""
     /** Why a link in a thread did not open: the window says it. */
     signal said(string text)
+    /** The person wants to answer what the chat asks one at a time ("answer"), or to do what only they can ("toDo"). */
+    signal questionsWanted(string asks)
 
     /** The chat you are in: the Workbench is its. */
     readonly property string here: chat.chatId
@@ -62,6 +64,8 @@ FocusScope {
     /** What of this chat waits on you (Workbench's button counts it), and its threads with news. */
     readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all, shared.shares, shared.counted)
     readonly property int newCount: T.newIn(here === "" ? null : here, all, shared.shares)
+    /** How many questions its threads ask, by what they need; none on a server that does not say what they need. */
+    readonly property var asks: T.questionsIn(here, shared.counted ? all : [], shared.shares, shared.types)
 
     // Where you are in each chat's Workbench, kept while the app runs.
     property var places: ({})
@@ -307,7 +311,7 @@ FocusScope {
                         id: overList
                         width: threadList.width
                         // Nothing in it, no room: a column whose every part is hidden keeps the height it had.
-                        height: stops.active || rowSaid.visible || noThreads.visible ? overColumn.implicitHeight + 4 : 0
+                        height: stops.active || offer.visible || rowSaid.visible || noThreads.visible ? overColumn.implicitHeight + 4 : 0
                         onHeightChanged: if (threadList.atTop) Qt.callLater(threadList.positionViewAtBeginning)
                         ColumnLayout {
                         id: overColumn
@@ -322,6 +326,16 @@ FocusScope {
                             active: wb.filter === "Open" && !wb.searching && shared.stops > 0
                             visible: active
                             sourceComponent: shared.stopsComponent
+                        }
+                        AnswerChat {
+                            id: offer
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.bottomMargin: 6
+                            counts: wb.asks
+                            offered: wb.filter === "Open" && !wb.searching
+                            onWanted: (asks) => wb.questionsWanted(asks)
                         }
                         Label {
                             id: rowSaid

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "dashboard.mjs" as D
+import "threads.mjs" as T
 import "pressed.mjs" as Pressed
 import "mdblocks.mjs" as Md
 
@@ -11,6 +12,10 @@ Item {
     id: dashboard
     objectName: "dashboard"
     property var appSession
+    /** How many of omp's own questions stop a chat. */
+    property int stops: 0
+    /** The person wants to answer what every chat asks, one at a time. */
+    signal questionsWanted()
     property var runningModels: []
     property var running: []
     property bool runningReady: false
@@ -554,7 +559,8 @@ Item {
         // pointer (round 12).
         Item {
             id: head
-            readonly property bool beside: width >= 16 + title.width + 12 + tabs.natural
+            readonly property real pillRoom: asks.visible ? asks.width + 16 : 0
+            readonly property bool beside: width >= 16 + title.width + 12 + tabs.natural + pillRoom
             Layout.fillWidth: true
             implicitHeight: beside ? 44 : 32 + tabs.height + 4
             Label {
@@ -566,6 +572,16 @@ Item {
                 font.pixelSize: Theme.px(16)
                 font.weight: Font.Medium
                 rightPadding: 8
+            }
+            AsksPill {
+                id: asks
+                readonly property var threads: everyThread.bench
+                readonly property var waits: T.questionsIn(null, threads.all, threads.shares, threads.types)
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                y: head.beside ? 9 : 3
+                count: dashboard.stops + (threads.counted ? waits.decide + waits.tell : 0)
+                onClicked: dashboard.questionsWanted()
             }
             Flow {
                 id: tabs

@@ -1557,6 +1557,8 @@ ApplicationWindow {
                         visible: !root.overChat && !root.fileShown
                         session: root.appSession
                         chatFolder: session.chatFolder || session.folder
+                        asked: workbench.asks.decide + workbench.asks.tell
+                        onQuestionsWanted: root.askOneByOne(session.chatId, "answer")
                         onOpenThread: (id) => {
                             root.panel = "workbench"
                             workbench.openThread(id)
@@ -1600,6 +1602,8 @@ ApplicationWindow {
                         sourceComponent: DashboardView {
                             appSession: session
                             folder: root.chatFolder
+                            stops: dashboardButton.questions
+                            onQuestionsWanted: root.askOneByOne("", "answer")
                             onWorkbenchWanted: root.panel = "workbench"
                             onSaid: (text) => chatView.say(text)
                             Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null
@@ -1682,6 +1686,7 @@ ApplicationWindow {
                             session: root.appSession
                             chat: root.appSession
                             folder: root.chatFolder
+                            onQuestionsWanted: (asks) => root.askOneByOne(here, asks)
                             onSaid: (text) => chatView.say(text)
                         }
                         AccessPanel {

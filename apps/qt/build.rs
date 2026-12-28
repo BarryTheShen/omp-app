@@ -132,6 +132,8 @@ fn main() {
         QmlFile::from("qml/RoundStop.qml"),
         QmlFile::from("qml/RoundEnd.qml"),
         QmlFile::from("qml/Confetti.qml"),
+        QmlFile::from("qml/AsksPill.qml"),
+        QmlFile::from("qml/AnswerChat.qml"),
         QmlFile::from("qml/roundlink.mjs"),
         QmlFile::from("qml/AnsweredCard.qml"),
         QmlFile::from("qml/QuestionMark.qml"),

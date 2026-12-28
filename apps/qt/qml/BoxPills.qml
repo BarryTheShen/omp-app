@@ -3,21 +3,25 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "details.mjs" as D
 
-// Over the message box, as on the web: how many of omp's todos are done and the one it works on (it opens the whole list),
-// and the chat's subagents (it opens their panel). Nothing while the chat has neither.
+// Over the message box, as on the web: how many questions the chat's threads ask you (it asks them one at a time), how many
+// of omp's todos are done and the one it works on (it opens the whole list), and the chat's subagents (it opens their
+// panel). Nothing while the chat has none of them.
 RowLayout {
     id: pills
     /** `session.chatDetails`, parsed: `{todos, goal, agents}`. */
     property var details: null
+    property int asked: 0
+    signal questionsWanted()
     signal agentsWanted()
     readonly property var todos: details !== null && details.todos ? details.todos : []
     readonly property var agents: details !== null && details.agents ? details.agents : []
     readonly property var tasks: D.tasksOf(todos)
     readonly property int done: tasks.filter(D.finished).length
     readonly property var now: D.currentTask(todos)
-    visible: tasks.length > 0 || agents.length > 0
+    visible: asked > 0 || tasks.length > 0 || agents.length > 0
     spacing: 6
 
+    AsksPill { count: pills.asked; onClicked: pills.questionsWanted() }
     BoxPill {
         id: todoPill
         objectName: "todo-pill"
