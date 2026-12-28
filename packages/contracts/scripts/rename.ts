@@ -39,6 +39,8 @@ export const SHORT: Readonly<Record<string, readonly string[]>> = {
     'navigationTitle("{}")',
   ],
   "apps/native/scripts/glance-targets.rb": ["CFBundleDisplayName' => '{}'"],
+  "apps/qt/src/access_hub.rs": ['"{} agent is controlling this computer"'],
+  "apps/qt/src/session.rs": ['"{} desktop".into()', '"{} desktop on {host}"'],
   "apps/ui/index.html": ['apple-mobile-web-app-title" content="{}"', "<title>{}</title>"],
   "apps/ui/public/manifest.webmanifest": ['"name": "{}"', '"short_name": "{}"'],
 };

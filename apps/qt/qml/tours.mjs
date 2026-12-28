@@ -2052,7 +2052,7 @@ export const TOURS = [
       {
         "target": "role-fallbacks",
         "title": "Fallbacks",
-        "text": "When the picked role's model fails (an outage, a usage limit), these models are tried instead, in order. <b>Add a fallback…</b> adds one of the models the role takes; the arrows change the order and × removes one. They are kept in the settings, so the terminal uses them too. Esc closes Models.",
+        "text": "When the picked role's model fails (an outage, a usage limit), these models are tried instead, in order. <b>Add a fallback…</b> adds one of the models the role takes; the arrows change the order and × removes one. They are kept in the settings, so omp's terminal uses them too. Esc closes Models.",
         "action": {
           "kind": "disappears",
           "selector": "model-hub"
@@ -2247,7 +2247,7 @@ export const TOURS = [
       {
         "target": "message-box",
         "title": "Lines from your extensions",
-        "text": "An extension can show a few lines next to the message box, as in the terminal: above it, or below it when it asks, such as which notes go with your next message. It changes or clears them as it goes.",
+        "text": "An extension can show a few lines next to the message box, as in omp's terminal: above it, or below it when it asks, such as which notes go with your next message. It changes or clears them as it goes.",
         "action": {
           "kind": "next"
         },
@@ -2360,7 +2360,7 @@ export const TOURS = [
       {
         "target": "message-box",
         "title": "Names with spaces",
-        "text": "Type <b>@</b> and a name that has spaces, such as a file or a note: the menu keeps searching past each space while something matches, and closes once nothing does. <b>@\"</b> starts a name in quotes, as in the terminal. The row you pick replaces all you typed.",
+        "text": "Type <b>@</b> and a name that has spaces, such as a file or a note: the menu keeps searching past each space while something matches, and closes once nothing does. <b>@\"</b> starts a name in quotes, as in omp's terminal. The row you pick replaces all you typed.",
         "action": {
           "kind": "next"
         },

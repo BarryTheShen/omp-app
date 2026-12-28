@@ -70,15 +70,19 @@ test("a name that a kind of file would read otherwise is refused before any is w
   expect(problem({ ...brand, repository: "https://example.com/tea" })).not.toBeNull();
 });
 
+/** Not read: tests, what a script makes from the web's texts, and others' code. */
+const PASSED_OVER =
+  /\/(Tests|tests?|test-fixtures)\/|^apps\/qt\/(tools\/|qml\/(vendor\/|(tours|appsections)\.mjs$))/;
+
 /** What a person sees of a file that is no TypeScript: its texts, without comments. Docs are read as they are. */
 function shown(file: string, text: string): readonly string[] {
   const kind = file.slice(file.lastIndexOf(".") + 1);
-  if (/\/(Tests|test|test-fixtures)\//.test(file)) return [];
-  if (["rs", "swift", "rb", "js"].includes(kind))
+  if (PASSED_OVER.test(file)) return [];
+  if (["rs", "swift", "rb", "js", "qml", "mjs", "cpp", "h"].includes(kind))
     return (
       text
-        .replace(/^\s*\/\/[^\n]*|\/\*.*?\*\//gms, "")
-        .match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g) ?? []
+        .replace(/^\s*\/\/[^\n]*|\/\*.*?\*\/|^#\[cfg\(test\)\]\nmod .*?^\}/gms, "")
+        .match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g) ?? []
     );
   if (["html", "policy", "svg", "webmanifest"].includes(kind))
     return text.replace(/<!--.*?-->|<(script|style)>.*?<\/\1>/gs, "").split("\n");
@@ -103,6 +107,11 @@ const ABOUT_OMP = [
   "omp's own command line",
   "omp's own terminal app",
   "while omp sets itself up",
+  // A browser's relay extension is omp's, as are the group of its tabs and the command that sets it up.
+  "extension of omp 19.0 or older",
+  "browser of omp 19.1 or later is linked through omp's own helper",
+  'grouped as \\"omp\\"',
+  "omp browser-relay install",
   // What the launchers' search finds the app by, also after a rename.
   "Keywords=omp;",
   // A name in the phone's own log.
@@ -116,8 +125,10 @@ function unlisted(file: string, text: string): readonly string[] {
     (now, words) => now.replaceAll(words, ""),
     text.replace(nameIn(brand.name), ""),
   );
+  // (In the new desktop app a word by itself is a key: where it is shown, it is `OMP`.)
+  const key = file.startsWith("apps/qt/") ? /^"omp:?"$/ : /^$/;
   return shown(file, left)
-    .filter((line) => ALONE.test(line))
+    .filter((line) => ALONE.test(line) && !key.test(line))
     .map((line) => `${file}: ${line.trim()}`);
 }
 
@@ -151,6 +162,8 @@ const NO_NAME: Readonly<Record<string, readonly string[]>> = {
     "or omp-app)",
     "Run omp-app on this computer",
   ],
+  "apps/qt/qml/SavedSecrets.qml": ["omp-app secret in a terminal"],
+  "apps/qt/qml/connection.mjs": ["the link omp-app printed"],
   "packages/server/src/agents/issues.ts": ["<!-- omp-app -->"],
   "packages/server/src/launcher/launcher.ts": [
     "omp-app: an unexpected error",
@@ -174,7 +187,7 @@ const HOLDS_IT = new RegExp(`${NAMED.source}|omp-app(?!/)`, "iu");
 
 /** TypeScript whose texts a person reads: neither tests, nor what only runs while the app is built or tested. */
 const READ =
-  /^(apps|packages)\/(?!.*(\.test\.tsx?$|\.gen\.ts$|\/(test|e2e|testing|bad-lines|fixtures|libs)\/|native\/scripts\/|server\/scripts\/(build|smoke)|server\/vendor\/|contracts\/src\/brand\.ts)).*\.tsx?$/;
+  /^(apps|packages)\/(?!.*(\.test\.tsx?$|\.gen\.ts$|\/(tests?|e2e|testing|bad-lines|fixtures|libs)\/|native\/scripts\/|server\/scripts\/(build|smoke)|server\/vendor\/|contracts\/src\/brand\.ts)).*\.tsx?$/;
 
 /**
  * What a person reads of a file. A doc says "omp-app" in code, where it is the command or a path. What's new is history:
@@ -273,6 +286,8 @@ test('every "omp" a person sees is the app\'s short name, on the list, or omp it
     unlisted("apps/desktop/src-tauri/src/new.rs", '// omp\nlet said = "omp waits";'),
   ).toHaveLength(1);
   expect(unlisted("apps/ui/index.html", "<title>omp</title><p>omp</p>")).toHaveLength(1);
+  expect(unlisted("apps/qt/qml/New.qml", 'text: "Ask omp"; kind: "omp"')).toHaveLength(1);
+  expect(unlisted("apps/qt/core/src/new.rs", 'let said = "omp waits";')).toHaveLength(1);
 });
 
 /** Whose texts must not call a chat "omp": the apps', and those of the server's parts that run every harness's program. */

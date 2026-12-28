@@ -18,7 +18,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^Settings$/,
-      what: /extra .*word "(?:This desktop app is|omp-app [\d.]+, the newest)/,
+      what: /extra .*word "(?:This desktop app is|omp app [\d.]+, the newest)/,
       why: "The desktop app says which release it is itself, beside the server's.",
     },
     {
@@ -48,7 +48,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^Dashboard-tab-Speed$/,
-      what: /(?:word|control) "(?:\d+×|slow moments a minute|Dec \d+: |Show omp's statistics|Frozen|Froze for|A click that|Slow typing|Send: |Chats: |Usage: )|icon "chevron"| {2}box /,
+      what: /(?:word|control) "(?:\d+×|slow moments a minute|Dec \d+: |Show the statistics|Frozen|Froze for|A click that|Slow typing|Send: |Chats: |Usage: )|icon "chevron"| {2}box /,
       why: "Counts of each app's own slow moments, and the marks drawn from them.",
     },
     {
@@ -58,7 +58,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^Dashboard-Overview-with-a-question$/,
-      what: /word "(?:Show omp's|Speed|The slow moments|Reading omp's|Requests|Cost|Tokens in|\d+ \/ \d+|Read from the cache|A reply takes|fake-model)/,
+      what: /word "(?:Show the statistics|Speed|The slow moments|Reading the statistics|Requests|Cost|Tokens in|\d+ \/ \d+|Read from the cache|A reply takes|fake-model)/,
       why: "The web was still reading omp's statistics: what is under them stands higher.",
     },
     {
@@ -73,7 +73,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^Two-chats-and-a-panel$/,
-      what: /control "|box |word "(?:[\d.]+K?%?|[\d.]+K of|omp reports no|Updated|\d+:\d+ [AP]M|Reading…)/,
+      what: /control "|box |word "(?:[\d.]+K?%?|[\d.]+K of|Your accounts report no|Updated|\d+:\d+ [AP]M|Reading…)/,
       why: "The side panel keeps its width, so the windows share the rest; what the panel had read by then.",
     },
     {
@@ -248,7 +248,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^(?:Thinking-menu|Model-menu)/,
-      what: /missing .*word "Message omp"/,
+      what: /missing .*word "Write a message"/,
       why: "The menu lies over the box's hint; the app takes all of it as covered.",
     },
     {
@@ -298,7 +298,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^Settings/,
-      what: /word "omp [\d.]+ · omp-app/,
+      what: /word "omp [\d.]+ · omp app/,
       why: "The app's own release stands under the server's.",
     },
   ];
@@ -409,7 +409,7 @@ export const HELD: readonly { readonly on: RegExp; readonly from: RegExp; readon
   [
     {
       on: /^Dashboard-tab-Statistics$/,
-      from: /^omp's own statistics, as/,
+      from: /^The statistics in brief;/,
       why: "In a large window the page ends before the part is at the top, and how long it is differs with each run.",
     },
     {

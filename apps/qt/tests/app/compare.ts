@@ -58,9 +58,9 @@ const plainer = (text: string): string =>
       "Jan 1",
     )
     .replaceAll(/\b(?:now|\d+ ?(?:ms|s|m|h|sec|min)(?: ago)?)\b/g, "now")
-    .replaceAll(/omp-app (?:dev|[\d.]+)(?: · desktop [\d.]+)?/g, "omp-app")
+    .replaceAll(/omp app (?:dev|[\d.]+)(?: · desktop [\d.]+)?/g, "omp app")
     .replace(/^(The newest release could not be looked up): .*$/, "$1")
-    .replace(/^This server runs (?:omp-app|a development build).*$/, "This server runs omp-app")
+    .replace(/^This server runs (?:omp app|a development build).*$/, "This server runs omp app")
     .replaceAll(/(?:127\.0\.0\.1|desk\.test|localhost):\d+/g, "server")
     .replaceAll(/(?:\/tmp|…|\/work|\/repo)\/[\w./-]+/g, "folder")
     .replaceAll(/\bthread [a-z0-9]{6,}\b/gi, "thread id")

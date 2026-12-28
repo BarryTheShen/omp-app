@@ -152,7 +152,7 @@ const SETTINGS: readonly Feature[] = [
   opens(
     "Settings",
     SHEET,
-    /This server runs (?:omp-app|a development build)[\s\S]*Theme|Theme[\s\S]*This server runs/,
+    /This server runs (?:omp app|a development build)[\s\S]*Theme|Theme[\s\S]*This server runs/,
     openSettings,
   ),
   ...[
