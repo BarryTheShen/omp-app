@@ -1544,6 +1544,18 @@ await step(
 );
 
 await step(
+  "Workbench comes in beside the chat's open keyboard with its box at its place (video-wb-over-keyboard)",
+  () =>
+    recorded("wb-over-keyboard", async () => {
+      const before = jumpsTold().length;
+      const hung = flow("wb-over-keyboard");
+      const moved = await wentBy(before, "message box (workbench");
+      if (moved !== null) throw new Error(`${hung}its box moved by itself: ${moved}`);
+      return hung;
+    }),
+);
+
+await step(
   "F11: Files: a folder, a Markdown file rendered and as source, a text file edited and saved, a delete taken back",
   async () => {
     const written = await writeNotes();

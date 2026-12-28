@@ -4,7 +4,7 @@
  * is what the box-jump detector reported (`boxJumps.ts`; 2026-12-02: "It should be stationary as much as possible and
  * when moving it moves slowly").
  */
-import { type ComponentRef, useCallback, useRef } from "react";
+import { type ComponentRef, createContext, useCallback, useContext, useRef } from "react";
 import { useWindowDimensions, type View } from "react-native";
 import {
   type SharedValue,
@@ -55,14 +55,18 @@ export function useKeyboardRoom(
  */
 export const boxHome = (bottomInset: number): number => Math.min(bottomInset, 12);
 
+/** How high the tabs are that a panel has under what is in it, 0 elsewhere (`useRoomBelow`). */
+export const TabsBelowContext = createContext(0);
+
 /**
  * The room between a view's bottom and the window's, measured each time the view is laid out (its padding for the
  * keyboard does not move its frame): give `ref` and `onLayout` to the view, `below` to `useKeyboardRoom`. `guess` is
- * the room until the first measure: guessed 0, the box first sat a home indicator higher and dropped 34 pt when the
- * measure came in (box-jump detector, Workbench in the details panel, 2026-12-02).
+ * the room until the first measure, beside a panel's tabs: guessed 0, the box first sat a home indicator higher and
+ * dropped 34 pt when the measure came in (box-jump detector, Workbench in the details panel, 2026-12-02), and 49 pt,
+ * the tabs' height, when the panel opened with the keyboard still up (2026-12-28).
  */
 export function useRoomBelow(guess = 0) {
-  const below = useSharedValue(guess);
+  const below = useSharedValue(guess + useContext(TabsBelowContext));
   const ref = useRef<ComponentRef<typeof View>>(null);
   const { height } = useWindowDimensions();
   const onLayout = useCallback(() => {

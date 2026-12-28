@@ -1,0 +1,42 @@
+# The chat's details come in with the Workbench on them while the chat's keyboard is still up: the Workbench's box stands
+# where it stays, and does not come down with the keyboard and by the tabs' height at once.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: message-box
+- inputText: "hello"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 60000
+# The panel opens on the tab it showed last.
+- tapOn: "Details"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Search threads"
+    timeout: 20000
+- tapOn: "Close the details"
+- extendedWaitUntil:
+    notVisible: "Close the details"
+    timeout: 10000
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: message-box
+      - inputText: "a"
+      - tapOn: "Details"
+      - extendedWaitUntil:
+          visible: "Search threads"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - tapOn: "Close the details"
+      - extendedWaitUntil:
+          notVisible: "Close the details"
+          timeout: 10000

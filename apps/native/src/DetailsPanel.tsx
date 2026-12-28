@@ -49,7 +49,8 @@ import { GoalCard } from "./GoalCard";
 import { SightContext, useChatPart } from "./inView";
 import { JobsTab } from "./JobsTab";
 import { KeyboardKeyPlace } from "./KeyboardKey";
-import { PanelTabBar } from "./PanelTabBar";
+import { TabsBelowContext } from "./keyboard";
+import { PanelTabBar, TABS_HIGH } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
 import { type DetailsTab, tabOf } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
@@ -289,17 +290,19 @@ export const DetailsPanel = memo(function DetailsPanel({
         </Pressable>
       </View>
       <View style={styles.fill}>
-        {[...visited].map((id) => {
-          // One not shown stays as it was, and hears nothing of the reply until it is shown again.
-          if (id === tab || !drawn.has(id)) drawn.set(id, module(id));
-          return (
-            <View key={id} style={id === tab ? styles.fill : styles.hidden}>
-              <SightContext.Provider value={sightOf(id)}>
-                <KeyboardKeyPlace inner>{drawn.get(id)}</KeyboardKeyPlace>
-              </SightContext.Provider>
-            </View>
-          );
-        })}
+        <TabsBelowContext.Provider value={TABS_HIGH}>
+          {[...visited].map((id) => {
+            // One not shown stays as it was, and hears nothing of the reply until it is shown again.
+            if (id === tab || !drawn.has(id)) drawn.set(id, module(id));
+            return (
+              <View key={id} style={id === tab ? styles.fill : styles.hidden}>
+                <SightContext.Provider value={sightOf(id)}>
+                  <KeyboardKeyPlace inner>{drawn.get(id)}</KeyboardKeyPlace>
+                </SightContext.Provider>
+              </View>
+            );
+          })}
+        </TabsBelowContext.Provider>
       </View>
       <PanelTabBar
         order={order}

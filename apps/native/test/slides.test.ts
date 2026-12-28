@@ -1,10 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { type FrameMove, panelRoom, STILL, UNSEEN, watchBox, watchMove } from "../src/slides";
+import {
+  type FrameMove,
+  mostOf,
+  panelRoom,
+  STILL,
+  UNSEEN,
+  watchBox,
+  watchMove,
+} from "../src/slides";
 
 const still: FrameMove = { dx: 0, dy: 0, dw: 0, dh: 0 };
 const REST = Array.from({ length: 20 }, () => still);
 const sideways = (...steps: number[]): FrameMove[] => steps.map((dx) => ({ ...still, dx }));
 const upward = (...steps: number[]): FrameMove[] => steps.map((dy) => ({ ...still, dy: -dy }));
+
+test("a jump is told with the way it went", () => {
+  expect(mostOf({ ...still, dx: -30, dy: 76 })).toEqual({ way: "down", px: 76 });
+  expect(mostOf({ ...still, dy: -76 })).toEqual({ way: "up", px: 76 });
+  expect(mostOf({ ...still, dx: -80, dy: 76 })).toEqual({ way: "to the side", px: 80 });
+  expect(mostOf({ dx: 2, dy: 0, dw: 149, dh: 0 })).toEqual({ way: "its width", px: 149 });
+  expect(mostOf({ dx: 0, dy: -40, dw: 0, dh: 46 })).toEqual({ way: "its height", px: 46 });
+});
 
 /** What is told as a jump over these frames, moves over 12 pt being one. */
 function jumps(frames: readonly FrameMove[]): FrameMove[] {

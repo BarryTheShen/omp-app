@@ -77,6 +77,19 @@ export interface FrameMove {
   readonly dh: number;
 }
 
+/** The largest part of a move, and which way it went: 76 pt of the chat list alone (2026-12-28) did not say what moved. */
+export function mostOf({ dx, dy, dw, dh }: FrameMove): {
+  readonly way: string;
+  readonly px: number;
+} {
+  const [x, y, width, height] = [Math.abs(dx), Math.abs(dy), Math.abs(dw), Math.abs(dh)];
+  const px = Math.max(x, y, width, height);
+  if (px === width) return { way: "its width", px };
+  if (px === height) return { way: "its height", px };
+  if (px === x) return { way: "to the side", px };
+  return { way: dy > 0 ? "down" : "up", px };
+}
+
 /** What `watchMove` knows of the frames before: a move not judged yet, and how long ago the last slide moved. */
 export interface MoveWatch {
   readonly held: FrameMove | null;

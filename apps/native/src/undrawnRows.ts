@@ -14,8 +14,11 @@ export interface Stretch {
 
 /** Less than this may be the space between two rows. */
 const LEAST_PT = 40;
-/** One picture of the screen: rows that come sooner were never missed. */
-const LEAST_MS = 16;
+/**
+ * Two pictures of the screen: rows that come sooner were never missed. The list's place comes from iOS and its rows from
+ * the app, each with its own delay: 22 ms were told once where the simulator's film has no empty picture (Dec 28).
+ */
+const LEAST_MS = 34;
 /** iOS's own way from one width of the window to the next. */
 const TURNS_MS = 1_000;
 

@@ -19,7 +19,7 @@ import {
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
 import { unlessLaidOut } from "./laidOut";
-import { STILL, watchMove } from "./slides";
+import { type FrameMove, mostOf, STILL, watchMove } from "./slides";
 import { useWatching } from "./watching";
 
 /** A move or a change of size this much in one frame is a jump. */
@@ -72,7 +72,7 @@ export function useViewJumps(
   }, [of]);
 
   const report = useCallback(
-    (dx: number, dy: number, dw: number, dh: number) => {
+    (move: FrameMove) => {
       // A move while its list scrolls is the reader's own, and so is one of a window whose columns just changed.
       if (client === null || scrolling?.() === true) return;
       if (performance.now() - otherAt.current < OTHER_MS) return;
@@ -82,10 +82,11 @@ export function useViewJumps(
         while (reported.length > 0 && now - (reported[0] ?? 0) >= 60_000) reported.shift();
         if (reported.length >= MOST_PER_MINUTE) return;
         reported.push(now);
+        const { way, px } = mostOf(move);
         const event = {
           type: "jump",
-          name: `${part.replace(/-/g, " ")}${shown.length === 0 ? "" : ` (${shown.join(", ")})`}`,
-          px: Math.round(Math.max(...[dx, dy, dw, dh].map(Math.abs))),
+          name: `${part.replace(/-/g, " ")} (${[...shown, way].join(", ")})`,
+          px: Math.round(px),
         } as const;
         client.noteEvent(event, from);
       });
@@ -110,7 +111,7 @@ export function useViewJumps(
     const dh = shape.height - was.height;
     const seen = watchMove(watch.value, { dx, dy, dw, dh }, JUMP_PT);
     if (seen.watch !== watch.value) watch.value = seen.watch;
-    if (seen.jump !== null) runOnJS(report)(seen.jump.dx, seen.jump.dy, seen.jump.dw, seen.jump.dh);
+    if (seen.jump !== null) runOnJS(report)(seen.jump);
   }, false);
 
   // A page over this one (a thread's) hides the part: its screen is moved about under it.

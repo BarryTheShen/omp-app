@@ -69,11 +69,14 @@ test("the reader's own fling is not told, nor what it left open", () => {
 
 test("rows that came before the screen could show the room were never missed", () => {
   const { told, rows } = watched();
-  rows.laidOut({ from: 0, to: 2_000 });
-  rows.stands({ from: 5_000, to: 5_800 }, 30_000, false);
-  now -= 32;
-  rows.laidOut({ from: 4_000, to: 6_000 });
-  expect(told).toEqual([]);
+  // 8 ms after the list went there, and 22: one picture of the screen at most, which the film does not have.
+  for (const sooner of [32, 18]) {
+    rows.laidOut({ from: 0, to: 2_000 });
+    rows.stands({ from: 5_000, to: 5_800 }, 30_000, false);
+    now -= sooner;
+    rows.laidOut({ from: 4_000, to: 6_000 });
+    expect(told).toEqual([]);
+  }
 });
 
 test("what an iPad's turn leaves open under iOS's own picture of it is not told; what comes after it is", () => {
