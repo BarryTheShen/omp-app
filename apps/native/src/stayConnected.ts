@@ -1,9 +1,9 @@
 /**
- * Keeps the app going, and its link with it, for a while after its person leaves it (the owner, Dec 22: "I kept getting
- * it disconnected even I just left it for a few minutes"). iOS freezes an app a few seconds after it left the screen;
- * its link dies with it, and each return waited 2 to 14 s for a new one. An app that plays audio is let go on, so this
- * one plays silence, beside whatever else the phone plays, until the minutes chosen in Settings → App have passed or the
- * app is back in front. What it holds stays current meanwhile, as in front (`useChatList.ts`).
+ * Keeps the app going, and its link with it, for a while after its person leaves it. (A few minutes away were enough to
+ * lose it, Dec 22.) iOS freezes an app a few seconds after it left the screen; its link dies with it, and each return
+ * waited 2 to 14 s for a new one. An app that plays audio is let go on, so this one plays silence, beside whatever else
+ * the phone plays, until the minutes chosen in Settings → App have passed or the app is back in front. What it holds
+ * stays current meanwhile, as in front (`useChatList.ts`).
  *
  * The silence comes in stretches played one after another, not in a loop: whatever goes wrong in here, it ends with its
  * stretch and iOS freezes the app as ever.
