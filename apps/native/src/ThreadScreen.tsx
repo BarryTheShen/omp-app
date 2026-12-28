@@ -43,12 +43,7 @@ import {
   withChoice,
   withOther,
 } from "../../ui/src/panels/workbench/keptForms";
-import {
-  endedWithout,
-  leftWith,
-  useLeftWords,
-  withdrawnFor,
-} from "../../ui/src/panels/workbench/leftWords";
+import { endedWithout, leftWith, withdrawnFor } from "../../ui/src/panels/workbench/leftWords";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
 import { begunWith, useQuestionClocks } from "../../ui/src/panels/workbench/questionClocks";
@@ -60,6 +55,7 @@ import {
 import { standsAt } from "../../ui/src/panels/workbench/quotes";
 import { hereOf } from "../../ui/src/panels/workbench/shares";
 import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
+import { useLeftWords } from "../../ui/src/panels/workbench/useLeftWords";
 import {
   asksIn,
   authorName,
