@@ -1,5 +1,5 @@
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
-import { withoutUnreadDetails } from "../modules/A1/sessions/window";
+import { readOfReply, withoutUnreadDetails } from "../modules/A1/sessions/window";
 
 /** The most of a running call's output that goes out: its cards show the last 2,048 characters (`ToolView`). */
 const RUNNING_CHARS = 2_100;
@@ -23,6 +23,10 @@ const ARGUMENT_CHARS = 256;
  *   the server whether there is a summary now, so its `result` goes out empty.
  * - `turn_end` carried the turn's reply and all its tool results: they read nothing of it.
  * - `message_start`: only a reply's start is read (it streams from there); any other message comes whole with its end.
+ * - `message_end` of a reply: what omp keeps in it for its own next request goes, as in a chat's windows. It was 56 % of a
+ *   day's replies (8.7 of 15.5 MB, 2026-12-28), nearly all of it the thinking's signatures; and a reply the provider
+ *   refused holds the whole request, to ask for it once more, so each refusal sent 730 KB with this and 730 KB with the
+ *   run's end.
  * - `tool_execution_end`: a plan the call proposed (`propose`, also run by `bash` or `write`) and the to-do list are
  *   read of the result; its output comes with its message.
  * - `tool_execution_update`: the end of the output so far, and a background job's details without the fields no card
@@ -34,7 +38,10 @@ export function lightEvent(event: ChatEvent): ChatEvent {
   switch (event.type) {
     case "agent_end": {
       const last = event.messages.findLast((message) => message.role === "assistant");
-      return { ...event, messages: last === undefined ? [] : [{ ...last, content: [] }] };
+      return {
+        ...event,
+        messages: last === undefined ? [] : [{ ...ofReply(last), content: [] }],
+      };
     }
     case "auto_compaction_end": {
       const { result, ...rest } = event;
@@ -50,6 +57,10 @@ export function lightEvent(event: ChatEvent): ChatEvent {
       return event.message.role === "assistant"
         ? event
         : ({ ...event, message: { role: event.message.role } } as unknown as ChatEvent);
+    case "message_end":
+      return event.message.role === "assistant"
+        ? ({ ...event, message: ofReply(event.message) } as ChatEvent)
+        : event;
     case "tool_execution_end":
       return { ...event, result: readOfResult(event.toolName, event.result) } as ChatEvent;
     case "tool_execution_update":
@@ -61,6 +72,11 @@ export function lightEvent(event: ChatEvent): ChatEvent {
     default:
       return event;
   }
+}
+
+/** A reply as the pages and apps read it. */
+function ofReply<Reply extends object>(message: Reply): Reply {
+  return readOfReply(message as Record<string, unknown>) as Reply;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

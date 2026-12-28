@@ -606,8 +606,14 @@ const UNREAD_TOOL_DETAILS: Readonly<Record<string, readonly string[]>> = {
   edit: ["newText", "oldText"],
   read: ["displayContent"],
 };
-/** An assistant message's fields for omp's next request, never shown. */
-const UNREAD_ASSISTANT_FIELDS = ["inputTransformations", "requestControls", "contextSnapshot"];
+/** An assistant message's fields for omp's next request, never shown; a refused one holds that request whole. */
+const UNREAD_ASSISTANT_FIELDS = [
+  "inputTransformations",
+  "requestControls",
+  "contextSnapshot",
+  "providerPayload",
+  "fallbackCreditHandle",
+];
 
 /**
  * Leaves out what no page or phone draws, so a window holds only what is shown: thinking signatures and an assistant
@@ -708,6 +714,20 @@ function undrawn(entry: Record<string, unknown>, request: WindowRequest): boolea
   return request.light === true ? undrawnEntry(entry) : entry.type === "custom";
 }
 
+/** An assistant message without what omp keeps in it for its own next request. */
+export function readOfReply(message: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...message };
+  for (const field of UNREAD_ASSISTANT_FIELDS) delete next[field];
+  if (Array.isArray(message.content))
+    next.content = message.content.map((part) => {
+      if (!isJsonObject(part) || part.type !== "thinking" || !("thinkingSignature" in part))
+        return part;
+      const { thinkingSignature: _signature, ...rest } = part;
+      return rest;
+    });
+  return next;
+}
+
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
   if (entry.type === "compaction") {
     if (!("details" in entry) && !("preserveData" in entry)) return entry;
@@ -716,19 +736,7 @@ export function leaveOutUnread(entry: Record<string, unknown>): Record<string, u
   }
   const message = entry.message;
   if (!isJsonObject(message)) return entry;
-  if (message.role === "assistant") {
-    const next: Record<string, unknown> = { ...message };
-    for (const field of UNREAD_ASSISTANT_FIELDS) delete next[field];
-    if (Array.isArray(message.content)) {
-      next.content = message.content.map((part) => {
-        if (!isJsonObject(part) || part.type !== "thinking" || !("thinkingSignature" in part))
-          return part;
-        const { thinkingSignature: _signature, ...rest } = part;
-        return rest;
-      });
-    }
-    return { ...entry, message: next };
-  }
+  if (message.role === "assistant") return { ...entry, message: readOfReply(message) };
   if (message.role === "toolResult" && typeof message.toolName === "string") {
     const details = withoutUnreadDetails(message.toolName, message.details);
     return details === undefined ? entry : { ...entry, message: { ...message, details } };

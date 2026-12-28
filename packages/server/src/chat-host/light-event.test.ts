@@ -47,6 +47,47 @@ describe("a run's end as the pages and apps get it", () => {
     });
   });
 
+  test("a reply's end has all that is shown of it, and nothing omp keeps for its own next request", () => {
+    const shown = {
+      role: "assistant",
+      stopReason: "error",
+      errorMessage: "Refusal: blocked",
+      usage: { totalTokens: 9 },
+      timestamp: 4,
+      content: [
+        { type: "thinking", thinking: "hm", duration: 3 },
+        { type: "text", text: "Here" },
+        { type: "toolCall", id: "c1", name: "read", arguments: { path: "a" } },
+      ],
+    };
+    const [thinking, ...rest] = shown.content;
+    // As one the provider refused: `fallbackCreditHandle` holds the whole request.
+    const kept = {
+      ...shown,
+      content: [{ ...thinking, thinkingSignature: big }, ...rest],
+      requestControls: { tools: big },
+      inputTransformations: [{ type: big }],
+      contextSnapshot: { promptTokens: 1 },
+      providerPayload: { items: big },
+      fallbackCreditHandle: { token: "t", params: { messages: big } },
+    };
+    const end = { type: "message_end", messageId: "m1", message: kept } as unknown as ChatEvent;
+    const light = lightEvent(end);
+    expect(light).toEqual({
+      type: "message_end",
+      messageId: "m1",
+      message: shown,
+    } as unknown as ChatEvent);
+    expect(lightEvent(light)).toEqual(light);
+    expect(lightEvent(runEnd(kept))).toMatchObject({
+      messages: [{ role: "assistant", stopReason: "error", errorMessage: "Refusal: blocked" }],
+    });
+    expect(JSON.stringify(lightEvent(runEnd(kept))).length).toBeLessThan(1_000);
+    // omp's own copy stays whole: its next request needs what was left out here.
+    expect(kept.fallbackCreditHandle.params.messages).toBe(big);
+    expect(kept.content[0]).toHaveProperty("thinkingSignature", big);
+  });
+
   test("a run with no reply ends with none, and other events are left as they are", () => {
     expect(lightEvent({ type: "agent_end", messages: [] } as unknown as ChatEvent)).toMatchObject({
       messages: [],
