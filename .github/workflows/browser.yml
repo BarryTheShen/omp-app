@@ -109,7 +109,7 @@ jobs:
           before=$(git describe --tags --match 'v*' --abbrev=0)
           echo "The page and the specs of $before" | tee -a "$GITHUB_STEP_SUMMARY"
           git worktree add -q "$RUNNER_TEMP/before" "$before"
-          (cd "$RUNNER_TEMP/before" && bun install --frozen-lockfile && bun run build)
+          (cd "$RUNNER_TEMP/before" && bash "$GITHUB_WORKSPACE/.github/install.sh" && bun run build)
           rm -rf apps/ui/dist apps/web/e2e
           cp -r "$RUNNER_TEMP/before/apps/ui/dist" apps/ui/dist
           git checkout -q "$before" -- apps/web/e2e
@@ -211,7 +211,7 @@ jobs:
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bash .github/install.sh
 
       - name: Types
         run: bun run typecheck
@@ -250,3 +250,10 @@ jobs:
         if: success() || failure()
         working-directory: apps/native
         run: bun test test
+
+      - name: Unit tests of the device app and of the VS Code and Zen extensions
+        if: success() || failure()
+        run: |
+          code=0
+          for each in device vscode zen; do (cd "apps/$each" && bun run test) || code=1; done
+          exit $code

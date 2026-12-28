@@ -18,7 +18,9 @@ import {
   type PairingClaimed,
   type PairingCodeEntered,
   readScanLink,
+  withAttached,
 } from "@omp-app/contracts";
+import { zipOf } from "../../../packages/server/test/fixtures/zip";
 import { sendScan } from "../../ui/src/pairing/scan";
 import {
   type Line,
@@ -736,14 +738,21 @@ async function widgetList(there: boolean): Promise<void> {
 /** What is of a server's chats, whoever ended the pairing. */
 const OF_CHATS = ["chat-cache", "thread-cache", "last-seen", "last-chat.json", "status-cache.json"];
 
-/** What the app told by itself of things that moved. */
-function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
+interface Told {
+  readonly t: string;
+  readonly name: string;
+  readonly px: number;
+  readonly why?: string;
+  readonly screen?: string;
+}
+/** What the app told by itself of things that moved, or that did not fit. */
+function momentsOf(type: "jump" | "misfit"): Told[] {
   const folder = join(dirs.logs, "moments");
   const days = existsSync(folder) ? readdirSync(folder) : [];
   return days.flatMap((day) =>
     readFileSync(join(folder, day), "utf8")
       .split("\n")
-      .filter((line) => line.includes('"type":"jump"'))
+      .filter((line) => line.includes(`"type":"${type}"`))
       .map((line) => JSON.parse(line)),
   );
 }
@@ -756,7 +765,7 @@ async function threadFlung(before: number): Promise<string | null> {
   spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
   for (let waited = 0; waited < 20; waited += 1) {
     await sleep(1_000);
-    const flung = jumpsTold()
+    const flung = momentsOf("jump")
       .slice(before)
       .filter(({ name }) => name.startsWith("thread: the text went back"));
     if (flung.length > 0) return flung.map(({ px }) => `${px} points`).join(", ");
@@ -810,7 +819,7 @@ function opensAtItsEnd(): string {
 
 /** What moved under someone who did not touch it, for whoever reads the report. */
 const movedByItself = (): string[] =>
-  jumpsTold()
+  momentsOf("jump")
     .filter(({ px }) => px >= 100)
     .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`);
 
@@ -1070,7 +1079,9 @@ await step(
       for (const until = Date.now() + 90_000; reportsTold(dirs.logs) === told; await sleep(1_000))
         if (Date.now() > until) throw new Error(`${hung}the app told nothing of its use`);
       await sleep(5_000);
-      const moved = jumpsTold().filter(({ t, name }) => t >= from && /^(chat: |the )/.test(name));
+      const moved = momentsOf("jump").filter(
+        ({ t, name }) => t >= from && /^(chat: |the )/.test(name),
+      );
       if (moved.length > 0)
         throw new Error(hung + moved.map(({ name, px }) => `${name} (${px} points)`).join("; "));
       return `${hung}three openings, nothing moved`;
@@ -1585,6 +1596,86 @@ await step(
 );
 
 await step(
+  "F11: a table, a notebook, JSON, an archive, an SVG and a web page show as what they are; so does a file a message brought",
+  async () => {
+    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+    const kinds = join(info.launchFolder, "kinds");
+    const [drawn, coloured, plotted]: Rgb[] = [
+      [40, 88, 200],
+      [200, 100, 40],
+      [25, 165, 91],
+    ];
+    const png = plainPng(600, 200, plotted as Rgb, true).toString("base64");
+    const files: Record<string, string | Buffer> = {
+      "numbers.csv": `Town,People,Words\nSome-town,30,"Inland, and flat"\nFew-town,4,By the sea\nBig-town,200,\n`,
+      "trip.ipynb": JSON.stringify({
+        nbformat: 4,
+        metadata: { language_info: { name: "python" } },
+        cells: [
+          { cell_type: "markdown", source: "# A trip\n\nFrom **A** to B." },
+          {
+            cell_type: "code",
+            execution_count: 3,
+            source: "go('A', 'B')",
+            outputs: [
+              { output_type: "stream", text: "went from A to B\n" },
+              { output_type: "display_data", data: { "image/png": png } },
+              {
+                output_type: "execute_result",
+                data: { "text/html": "<table><tr><th>km</th></tr><tr><td>12</td></tr></table>" },
+              },
+            ],
+          },
+        ],
+      }),
+      "data.json": '{"first":{"inner":"inner words"},"list":[1,2.50,true]}',
+      "bundle.zip": zipOf([["inside/deep.txt", "deep"]]),
+      "letter.odt": zipOf([["mimetype", "application/vnd.oasis.opendocument.text"]]),
+      "drawing.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="rgb(${drawn})"/></svg>`,
+      // Its colour comes from its program.
+      "coloured.html": `<!doctype html><p>Coloured by a program<script>document.documentElement.style.background = "rgb(${coloured})"</script>`,
+    };
+    await mkdir(kinds, { recursive: true });
+    for (const [name, content] of Object.entries(files))
+      await writeFile(join(kinds, name), content);
+    let said = flow("f11-kinds");
+    const shares: string[] = [];
+    for (const [file, colour] of [
+      ["drawing.svg", drawn],
+      ["coloured.html", coloured],
+    ] as [string, Rgb][]) {
+      said += flow("f11-paper", { FILE: file });
+      const shot = join(OUT, `f11-shown-${file}.png`);
+      let share = 0;
+      for (const until = Date.now() + 20_000; share < 0.2 && Date.now() < until; ) {
+        await sleep(1_000);
+        spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", shot]);
+        share = shareOf(await pictureOf(shot), colour);
+      }
+      if (share < 0.2)
+        throw new Error(`${said}${file} is not drawn: ${Math.round(share * 100)} % of its colour`);
+      shares.push(`${file} ${Math.round(share * 100)} %`);
+    }
+    // The file of a message is in its chat's own folder, not in the project's.
+    const chat = (await port("ChatSessionPort").open?.({
+      folderPath: info.launchFolder,
+      start: "new",
+    })) as { threadId: string };
+    const own = (await port("PasteFileStore").folder?.({ threadId: chat.threadId })) as {
+      folder: string;
+    };
+    await mkdir(own.folder, { recursive: true });
+    await writeFile(join(own.folder, "kept.csv"), "Kept,In\nthis,chat\n");
+    await port("ChatSessionPort").request?.({
+      threadId: chat.threadId,
+      method: "prompt",
+      params: { text: withAttached("a table with it", [{ name: "kept.csv", size: "18 B" }]) },
+    });
+    return `${said}${shares.join(", ")}${flow("f11-sent")}`;
+  },
+);
+
+await step(
   "F19: an HTML file is shared as a page from the file itself, opens in Safari, and is stopped there",
   async () => {
     await writeNotes();
@@ -1679,7 +1770,7 @@ await step(
           options: [{ label: "Tonight" }, { label: "Tomorrow" }, { label: "On Monday" }],
         },
       ]);
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       let hung = flow("wb-finger-open", { THREAD: title });
       // Each message moves the question further up: past the place where a pull brings it back into view, and the line
       // over the box that leads to it goes.
@@ -1705,7 +1796,7 @@ await step(
     const title = "Longer than the screen";
     const id = await threadThatAsks(title, []);
     await inThread(id, "thread_update", { text: longWords("What was done.") });
-    const before = jumpsTold().length;
+    const before = momentsOf("jump").length;
     const hung = flow("wb-finger-open", { THREAD: title });
     const flung = await threadFlung(before);
     if (flung !== null)
@@ -1735,7 +1826,7 @@ await step(
           },
         ],
       });
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       const hung = flow("wb-new-words", { THREAD: title });
       const [bar, words] = edgesOf(/: details$/, /^These words are new\./);
       if (bar != null && words == null) console.log("  the new words have no place on the screen");
@@ -2707,6 +2798,13 @@ const report = [
   "## Moved by itself",
   "",
   ...movedByItself(),
+  "",
+  "## Does not fit",
+  "",
+  ...momentsOf("misfit").map(
+    ({ t, name, px, screen }) =>
+      `- ${t.slice(11, 19)} ${name}: ${px} pt${screen ? ` (${screen})` : ""}`,
+  ),
   "",
 ].join("\n");
 await writeFile(join(OUT, "report.md"), report);

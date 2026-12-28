@@ -14,7 +14,7 @@ import { serverOrigin } from "./connection";
 import type { Downloading } from "./DownloadLine";
 import { failureText } from "./fileTransfer";
 import { openOutside } from "./outside";
-import { bringPreview } from "./previews";
+import { bringPages, bringPreview } from "./previews";
 import { colors } from "./theme";
 
 /** A longer file is brought with a tap only. */
@@ -40,6 +40,8 @@ const SLIDES = /\.(?:pp[st]|pot)[mx]?$/i;
 export interface Previewed {
   readonly stat: WorkspaceStatResult;
   readonly uri: string | null;
+  /** What iOS shows are the pages the server makes of it. */
+  readonly pages: boolean;
 }
 
 /** Brings the file to the phone when it is not there yet (`file.uri`): at once, or for a longer one when asked to. */
@@ -50,6 +52,7 @@ export function usePreview(
   file: Previewed | null,
 ) {
   const stat = file?.stat;
+  const pages = file?.pages === true;
   const version = stat === undefined ? null : `${stat.modifiedMs} ${stat.size} ${stat.hash}`;
   const [brought, setBrought] = useState<{ version: string; uri: string } | null>(null);
   const [coming, setComing] = useState<Downloading | null>(null);
@@ -67,7 +70,7 @@ export function usePreview(
     const name = baseName(path);
     setProblem(null);
     setComing({ name, got: 0, size: 0 });
-    bringPreview(
+    (pages ? bringPages : bringPreview)(
       client,
       serverOrigin(),
       folder,
@@ -87,7 +90,7 @@ export function usePreview(
       controller.abort();
       setComing(null);
     };
-  }, [client, folder, path, version, waiting]);
+  }, [client, folder, path, version, pages, waiting]);
   return {
     uri,
     waiting,

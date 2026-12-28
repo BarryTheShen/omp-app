@@ -214,6 +214,12 @@ A Jupyter notebook (`.ipynb`) opens as its cells: text as in a chat, code in col
 
 A ZIP, TAR or TAR.GZ file (`.tgz` too) lists what is inside, with sizes and dates and its folders closed; nothing is unpacked. It names the first 10,000.
 
+A picture is shown as it is, HEIC and HEIF too, as a phone's camera takes them: where the browser draws none (all but Safari), the app reads it by itself, which takes a second or two for a photo.
+
+In a JSON file, a web page and code, the arrows beside the line numbers fold an object, a list or a block, and open it again; so do Ctrl+Shift+[ and Ctrl+Shift+].
+
+**In the iPhone app** a file opens as what it is, too. iOS itself shows PDF, Word, PowerPoint, Excel, Pages, Numbers and Keynote, HEIC and TIFF pictures, sound and video; an OpenDocument file shows its pages as above. A CSV or TSV file is a table (a tap on a column's name sorts by it, a tap on a row shows all it holds), a notebook shows its cells, a ZIP or TAR what is inside, a web page and an SVG are drawn, and JSON is lines whose objects and lists fold with a tap; **Source** shows the text. A file that a message brought opens from its name under the message.
+
 ### Ports
 
 The services running on the app's computer, and the pages you shared, which you can open on your paired devices. See [Other devices](devices.md#how-do-i-share-a-port-with-my-devices).
@@ -256,7 +262,7 @@ The dashboard is a page of its own: Ctrl+Shift+D, the gauge at the foot of the r
 - **Held chats:** the chats the rules hold, each with why and until when. They go on together, once nothing holds them. **Continue now** lets one go before that; **Skip** leaves it paused for you. A held chat says whether its prompt cache is likely still warm.
 - **Activity:** what the rules did, newest first: each chat they paused, held again or continued, and the ones you continued, skipped or resumed by hand, with the time, the rule and the condition.
 - **Statistics:** omp's own statistics, as `/stats` shows them, in brief: over the last 24 hours, 7 days or 30 days, the requests, the cost, the tokens, how much was read from the cache, the share that failed and how long a reply takes; the cost of each hour or day as a chart (omp counts its days from midnight UTC, and the chart names them so); and the models that cost the most, each in its colour. Each read first has omp's statistics page read the chats (only what changed since), so the numbers include the latest requests; the first time, it reads every chat and can take a minute. **Show omp's statistics** starts omp's full page on the server (tools, errors and traces), and **Open omp's statistics** opens it.
-- **Speed:** how many slow moments you could notice for each minute you used the app (long waits, stutters, things that moved by themselves; zero is the goal), a bar for each day or each version, coloured by whose they were: the network's, the server's or the app's. Under it is what they were, the most frequent first; a click on one shows when it was, how long it took, why, and what the app did around it. The apps report these to your server, which keeps them for 60 days and sends them nowhere.
+- **Speed:** how many slow moments you could notice for each minute you used the app (long waits, stutters, things that moved by themselves or did not fit on the screen; zero is the goal), a bar for each day or each version, coloured by whose they were: the network's, the server's or the app's. Under it is what they were, the most frequent first; a click on one shows when it was, how long it took, why, and what the app did around it. The apps report these to your server, which keeps them for 60 days and sends them nowhere.
 
 ## Settings
 

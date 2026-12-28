@@ -28,6 +28,7 @@ import type { FileOver } from "../../place/places";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { ArchiveView } from "./ArchiveView";
 import { HtmlPreview } from "./HtmlPreview";
+import { drawable } from "./heic";
 import { NotebookView } from "./NotebookView";
 import { NotShown } from "./NotShown";
 import { baseName } from "./names";
@@ -88,6 +89,8 @@ type Shown =
       readonly stat: WorkspaceStatResult;
       readonly choice: PanelChoice;
       readonly bytes: Uint8Array;
+      /** The picture as the browser draws it, where that is not the file itself. */
+      readonly picture?: Blob;
       /** Every byte of the file is read (not only its first part). */
       readonly complete: boolean;
     };
@@ -206,7 +209,15 @@ export function FileViewer({
             if (restore) setEditing(true);
           }
         }
-        setShown({ state: "ready", stat, choice, bytes: read.bytes, complete });
+        let picture: Blob | undefined;
+        if (choice.kind === "image")
+          try {
+            picture = await drawable(new Blob([read.bytes as BlobPart], { type: stat.mediaType }));
+          } catch (error) {
+            choice = { kind: "other", editable: false, partial: false, sniff: false };
+            setStatus(`This picture can't be drawn here: ${errorText(error)}`);
+          }
+        setShown({ state: "ready", stat, choice, bytes: read.bytes, picture, complete });
       };
       const kept = first ? opened.kept(folder, path) : null;
       // A picture the text shows is here too, however long its file.
@@ -302,7 +313,9 @@ export function FileViewer({
     // Image in New Tab"); as `data:` it runs nowhere.
     if (shown.stat.mediaType === "image/svg+xml")
       return `data:image/svg+xml;base64,${toBase64(shown.bytes)}`;
-    return URL.createObjectURL(new Blob([shown.bytes as BlobPart], { type: shown.stat.mediaType }));
+    return URL.createObjectURL(
+      shown.picture ?? new Blob([shown.bytes as BlobPart], { type: shown.stat.mediaType }),
+    );
   }, [shown]);
   useEffect(
     () => () => {

@@ -53,7 +53,8 @@ export function FolderPicker({ client, list }: { client: AppClient; list: ChatLi
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         <Icon name="folder" size={16} color={colors.muted} />
-        <Text style={styles.name} numberOfLines={1}>
+        {/* One word mostly, which a second line would break within: at a large type it gets smaller instead. */}
+        <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>
           {folderName(folder, home)}
         </Text>
         <Icon name="chevron.up.chevron.down" size={12} color={colors.muted} />

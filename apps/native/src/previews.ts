@@ -1,18 +1,20 @@
 /**
  * Files of chats' folders that iOS shows by itself, as Safari does (`Preview`): PDF, the documents of Word, PowerPoint,
- * Excel, Pages, Numbers and Keynote, a camera's pictures, sound and video. It shows one from a file, so each comes whole
- * into the app's cache first: one shown before stands there at once, and a changed one is another file. iOS empties the
- * cache when it needs the room.
+ * Excel, Pages, Numbers and Keynote, a camera's pictures, sound and video; and those the server makes the pages of a PDF
+ * of (OpenDocument). It shows one from a file, so each comes whole into the app's cache first: one shown before stands
+ * there at once, and a changed one is another file. iOS empties the cache when it needs the room.
  */
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
+  MAX_FILE_CHUNK_BYTES,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
 } from "@omp-app/contracts";
 import { Directory, File, Paths } from "expo-file-system";
 import { isWhole, type OpenedFile } from "../../ui/src/panels/files/openedFiles";
+import { whyNoPages } from "../../ui/src/panels/files/pages";
 import { MEDIA_BYTES } from "../../ui/src/panels/files/viewer";
 import { type DownloadProgress, downloadInto } from "./fileTransfer";
 import { numberOf } from "./numberOf";
@@ -27,9 +29,12 @@ const KEPT = 12;
 
 const folder = new Directory(Paths.cache, "previews");
 
+/** Whether iOS shows files of such a name. */
+export const isDrawnByIos = (path: string): boolean => SHOWN.test(path);
+
 /** Whether iOS shows the file; a longer one than the app's other viewers take is only shared. */
 export const isPreviewed = (path: WorkspaceRelativePath, file: OpenedFile): boolean =>
-  SHOWN.test(path) &&
+  isDrawnByIos(path) &&
   file.stat.size <= MEDIA_BYTES &&
   (file.text === undefined || TEXT_INSIDE.test(path));
 
@@ -44,7 +49,8 @@ function fileOf(
   { modifiedMs, size, hash }: WorkspaceStatResult,
 ): File {
   const version = [modifiedMs, size, /^[0-9a-f]+$/.test(hash ?? "") ? hash : ""].join("_");
-  const end = SHOWN.exec(path)?.[0].toLowerCase() ?? "";
+  // The pages the server made of a file that iOS does not show are a PDF.
+  const end = SHOWN.exec(path)?.[0].toLowerCase() ?? ".pdf";
   return new File(folder, `${keyOf(origin, at, path)}_${version}${end}`);
 }
 
@@ -86,8 +92,20 @@ export function previewKept(
   };
 }
 
+/** Puts a file there unless it is: whole before it has its name, so that one cut off is brought again. */
+async function put(on: File, write: (part: File) => Promise<void>): Promise<string> {
+  if (on.exists) return on.uri;
+  if (!folder.exists) folder.create({ intermediates: true, idempotent: true });
+  const part = new File(folder, `${on.name}.new`);
+  await write(part);
+  await part.move(on);
+  const newest = kept().sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0));
+  for (const old of newest.slice(KEPT)) old.delete();
+  return on.uri;
+}
+
 /** Brings the file to the phone, unless it is there: out of `file` when it came whole, else by the server's link. */
-export async function bringPreview(
+export function bringPreview(
   client: AppClient,
   origin: string,
   at: FolderPath,
@@ -96,20 +114,43 @@ export async function bringPreview(
   progress?: DownloadProgress,
   signal?: AbortSignal,
 ): Promise<string> {
-  const on = fileOf(origin, at, path, file.stat);
-  if (on.exists) return on.uri;
-  if (!folder.exists) folder.create({ intermediates: true, idempotent: true });
-  // Whole before it has its name: one cut off is brought again.
-  const part = new File(folder, `${on.name}.new`);
-  if (isWhole(file)) {
-    if (file.text !== undefined) await part.write(file.text);
-    else await part.write(file.bytes ?? "", { encoding: "base64" });
-  } else {
+  return put(fileOf(origin, at, path, file.stat), async (part) => {
+    if (isWhole(file)) {
+      if (file.text !== undefined) await part.write(file.text);
+      else await part.write(file.bytes ?? "", { encoding: "base64" });
+      return;
+    }
     const link = await client.port(WorkspaceFilesPort).downloadLink({ folder: at, path });
     await downloadInto(client, origin, at, path, link, part, progress, signal);
-  }
-  await part.move(on);
-  const newest = kept().sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0));
-  for (const old of newest.slice(KEPT)) old.delete();
-  return on.uri;
+  });
 }
+
+/** Brings the pages the server makes of a file, unless they are there. */
+export function bringPages(
+  client: AppClient,
+  origin: string,
+  at: FolderPath,
+  path: WorkspaceRelativePath,
+  { stat }: OpenedFile,
+  progress?: DownloadProgress,
+  signal?: AbortSignal,
+): Promise<string> {
+  return put(fileOf(origin, at, path, stat), async (part) => {
+    const files = client.port(WorkspaceFilesPort);
+    const made = await files.pages({ folder: at, path });
+    if (made.state !== "ready") throw new Error(whyNoPages(made));
+    if (part.exists) part.delete();
+    part.create();
+    for (let offset = 0; offset < made.size; offset += MAX_FILE_CHUNK_BYTES) {
+      signal?.throwIfAborted();
+      progress?.(offset, made.size);
+      const length = Math.min(MAX_FILE_CHUNK_BYTES, made.size - offset);
+      const { bytes } = await files.readPages({ pages: made.pages, offset, length });
+      await part.write(bytes, { append: true, encoding: "base64" });
+    }
+  });
+}
+
+/** Puts a page of ours (`framed.ts`) where iOS shows files from. */
+export const bringPage = (page: string): Promise<string> =>
+  put(new File(folder, `page_${numberOf(page)}.html`), (part) => part.write(page));

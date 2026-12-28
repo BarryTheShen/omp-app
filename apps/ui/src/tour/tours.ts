@@ -5508,11 +5508,40 @@ const HELPERS_TOUR: Tour = {
   ],
 };
 
+/** The iPhone shows tables, notebooks, JSON, archives, web pages and SVG as what they are (2027-01-02). */
+const IPHONE_FILES_TOUR: Tour = {
+  id: "iphone-files",
+  title: "More files to look at on the iPhone",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "More files to look at on the iPhone",
+      text: "In the iPhone and iPad app, a file under <b>Details</b> → <b>Files</b> opens as what it is: a CSV file as a table (tap a column's name to sort by it, a row to see all of it), a notebook with its results, a ZIP or TAR with what is inside, a web page and an SVG as you would see them, and JSON as lines that fold with a tap. <b>Source</b> shows the text.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "The files of a message",
+      text: "A file that you sent with a message opens with a tap on its name under the message.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-02-iphone-files",
+    when: "2026-12-27T21:10:00Z",
+    summary:
+      "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too.",
+    tours: [IPHONE_FILES_TOUR],
+  },
   {
     id: "2027-01-02-helpers-in-the-list",
     when: "2026-12-27T19:20:00Z",
@@ -5990,7 +6019,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-01-workbench-kind-pick",
     when: "2026-12-01T04:25:00Z",
     summary:
-      "You can sort a Workbench thread yourself: the kind under its title is a menu (Bug, Feature, Task, Question), and the thread's chat is told to keep your choice. `omp-app thread <id> --kind <kind>` sorts one from a job's command too.",
+      "You can sort a Workbench thread yourself: the kind under its title is a menu (Bug, Feature, Task, Question), and the thread's chat is told to keep your choice. omp-app thread <id> --kind <kind> sorts one from a job's command too.",
     tours: [WORKBENCH_KIND_PICK_TOUR],
   },
   {
