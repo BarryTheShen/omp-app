@@ -25,6 +25,7 @@ function setUp(
   const resyncs = new Set<(event: ResyncEvent) => void>();
   const states = new Set<(event: { state: string }) => void>();
   const links = new Set<() => void>();
+  const outages = new Set<() => void>();
   const answers: Record<string, unknown> = {
     get_state: { queuedMessages: { steering: [], followUp: [] }, isStreaming: false },
     get_subagents: { subagents: [] },
@@ -73,6 +74,10 @@ function setUp(
     written: 0,
     /** What the answer of a read asked from now on waits for. */
     answers: async (): Promise<void> => undefined,
+    /** The chats the app continues after a usage limit. */
+    continuing: [] as object[],
+    listContinuing: async () => ({ chats: file.continuing }),
+    listUsagePauses: async () => ({ chats: [] }),
     /** The transcripts beside it, the newest first. */
     helpers: [] as object[],
     listSubagents: async ({ newest }: { newest?: number }) => {
@@ -133,7 +138,10 @@ function setUp(
       links.add(listener);
       return () => links.delete(listener);
     },
-    onOutage: () => () => undefined,
+    onOutage: (listener: () => void) => {
+      outages.add(listener);
+      return () => outages.delete(listener);
+    },
     onResync: (listener: (event: ResyncEvent) => void) => {
       resyncs.add(listener);
       return () => resyncs.delete(listener);
@@ -159,6 +167,10 @@ function setUp(
     shown: () => controller.store.getSnapshot().requests.map(({ id }) => id),
     eventsLost: () => {
       for (const listener of resyncs) listener({ stream: STREAM, reason: "gap" } as never);
+    },
+    /** The line was gone for a while, or the server was replaced. */
+    outage: () => {
+      for (const listener of outages) listener();
     },
     /** The line drops and is back, with nothing missed. */
     linkDrops: () => {
@@ -235,6 +247,18 @@ describe("ChatController", () => {
     // The names the server still knows come with the newest alone, and stay.
     expect(known()).toEqual([360, 360, "Work 0"]);
     expect(count("all helpers")).toBe(1);
+    await controller.dispose();
+  });
+
+  test("a usage limit reached while the page was away says when the chat goes on", async () => {
+    const { controller, file, outage } = setUp();
+    await controller.open();
+    await settle();
+    expect(controller.store.getSnapshot().continuesAt).toBeNull();
+    file.continuing = [{ id: THREAD, continuesAt: 1_800_000_000_000 }];
+    outage();
+    await settle();
+    expect(controller.store.getSnapshot().continuesAt).toBe(1_800_000_000_000);
     await controller.dispose();
   });
 
