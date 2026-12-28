@@ -57,6 +57,7 @@ import { writeClipboard } from "../../clipboard";
 import { downloads } from "../../downloads/store";
 import { uploads } from "../../downloads/uploads";
 import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../../lastSeen";
+import { ownEvent } from "../../ownEvent";
 import { usePhone } from "../../phone";
 import { codeEditor, type DiskChange, FileViewer } from "./FileViewer";
 import { baseName, childPath, parentOf } from "./names";
@@ -466,6 +467,9 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
   };
 
   const onTreeKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    // A row's menu takes its own keys, and Enter on the button that opens it.
+    if (!ownEvent(event)) return;
+    if (event.key === "Enter" && (event.target as Element).closest("button") !== null) return;
     const index = rows.findIndex((row) => row.path === selected);
     const row = rows[index];
     const go = (to: number) => {
@@ -771,7 +775,9 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
                   row.entry.ignored && "opacity-60",
                 )}
                 style={{ top: item.start, height: rowHeight, paddingLeft: 8 + row.depth * 14 }}
-                onClick={() => activate(row)}
+                onClick={(event) => {
+                  if (ownEvent(event)) activate(row);
+                }}
               >
                 {directory ? (
                   shownOpen ? (
