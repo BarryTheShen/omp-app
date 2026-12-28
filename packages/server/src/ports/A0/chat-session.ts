@@ -2477,6 +2477,8 @@ export class ChatSessionPortRuntime {
     // Asked last, with nothing to wait for after it: a message sent meanwhile would end with the omp it went to.
     if (!(await this.#isSettled(threadId).catch(() => false))) return;
     if (entry.restartWhenSettled !== true || this.#entries.get(threadId) !== entry) return;
+    // One sent while the omp said it rests marks the chat busy at once: the restart waits for its turn's end.
+    if (this.#context.processRegistry.busyOf(threadId) === true) return;
     entry.restartWhenSettled = false;
     if (!saved) {
       const registry = this.#context.processRegistry;
