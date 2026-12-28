@@ -20,6 +20,7 @@ import {
   settingsDataNow,
 } from "./data";
 import { Fold } from "./Fold";
+import { leaveField, useLeftFirst } from "./leaveField";
 import { McpServers } from "./McpServers";
 import { ModelRoles } from "./ModelRoles";
 import {
@@ -75,9 +76,10 @@ export function SettingsPage({
   /** Opens What's new: on a phone the App page has its row, as the list has no menu for it. */
   readonly onWhatsNew: () => void;
 }): ReactNode {
+  const drawn = useLeftFirst(open);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {open && (
+      {drawn && (
         <SettingsSheet
           client={client}
           folder={folder}
@@ -166,6 +168,7 @@ function SettingsSheet({
   // On a phone a search shows its results under the field, in the list's place, so the field (and the keyboard) stays.
   const showPage = !phone || tabId !== null;
   const choose = (id: string): void => {
+    leaveField();
     setQuery("");
     setTabId(id);
   };
@@ -263,6 +266,7 @@ function SettingsSheet({
         className={`rounded-lg border border-l2 p-0.5 ${phone ? "w-full" : ""}`}
         value={[thisFolder ? "folder" : "every"]}
         onValueChange={(next: string[]) => {
+          leaveField();
           if (next[0] !== undefined) setThisFolder(next[0] === "folder");
         }}
       >
@@ -370,6 +374,7 @@ function SettingsSheet({
                   variant="ghost"
                   className="-ml-2 h-11 shrink-0 text-t2"
                   onClick={() => {
+                    leaveField();
                     setQuery("");
                     setTabId(null);
                   }}
