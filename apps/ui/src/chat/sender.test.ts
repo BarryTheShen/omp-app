@@ -3,6 +3,7 @@ import { AppFailure, type FolderPath, type ThreadId, withAppNotice } from "@omp-
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { TakenBack } from "../perf/sends";
 import { keepDraftsIn } from "./drafts";
+import { fakeKeeper } from "./fakeKeeper";
 import { MessageSender, OpensAgain, type SendingChat, stopReply } from "./sender";
 import { ChatStore } from "./store";
 import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
@@ -164,11 +165,7 @@ describe("stopping a chat's reply", () => {
 describe("sending a chat's messages", () => {
   beforeEach(() => {
     const kept = new Map<string, string>();
-    keepDraftsIn({
-      get: async (key) => kept.get(key),
-      set: async (key, text) => void kept.set(key, text),
-      del: async (key) => void kept.delete(key),
-    });
+    keepDraftsIn(fakeKeeper(kept));
   });
 
   test("a message shows from the press on, before its chat takes any, and is kept until the server has it", async () => {

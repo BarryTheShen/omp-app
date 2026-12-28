@@ -22,9 +22,9 @@ export interface GivenJob {
 
 const KEPT = "agent-jobs";
 
-async function left(): Promise<readonly GivenJob[]> {
+function keptIn(raw: string | undefined): readonly GivenJob[] {
   try {
-    return JSON.parse((await deviceKeeper().get(KEPT)) ?? "[]") as GivenJob[];
+    return JSON.parse(raw ?? "[]") as GivenJob[];
   } catch {
     return [];
   }
@@ -34,11 +34,12 @@ async function left(): Promise<readonly GivenJob[]> {
 let kept: Promise<unknown> = Promise.resolve();
 const keep = (call: string, given: readonly GivenJob[]): void => {
   kept = kept
-    .then(async () => {
-      const next = [...(await left()).filter((each) => each.call !== call), ...given];
-      if (next.length === 0) await deviceKeeper().del(KEPT);
-      else await deviceKeeper().set(KEPT, JSON.stringify(next));
-    })
+    .then(() =>
+      deviceKeeper().update(KEPT, (raw) => {
+        const next = [...keptIn(raw).filter((each) => each.call !== call), ...given];
+        return next.length === 0 ? undefined : JSON.stringify(next);
+      }),
+    )
     // Kept nowhere (a private window): it goes on its way all the same.
     .catch(() => undefined);
 };
@@ -65,7 +66,8 @@ const RESUMED = new WeakSet<AppClient>();
 export async function giveLeftJobs(client: AppClient): Promise<void> {
   if (RESUMED.has(client)) return;
   RESUMED.add(client);
-  for (const job of (await left()).filter(({ call }) => !mine.has(call)))
+  const raw = await kept.then(() => deviceKeeper().get(KEPT)).catch(() => undefined);
+  for (const job of keptIn(raw).filter(({ call }) => !mine.has(call)))
     giveJob(client, job).catch(() =>
       postBack(client, { box: `new:agent:${job.agent}`, text: job.text, images: job.images }),
     );

@@ -3,6 +3,7 @@ import type { FolderPath } from "@omp-app/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { deliverUnsent, type LeftIn } from "./deliverUnsent";
 import { keepDraftsIn } from "./drafts";
+import { fakeKeeper } from "./fakeKeeper";
 import { sendingHere } from "./sendingHere";
 import { newChatHome, type UnsentMessage, unsentMessages } from "./unsent";
 
@@ -19,11 +20,7 @@ const quiet = { callsWaiting: 0, quietMs: () => 60_000 } as unknown as AppClient
 beforeEach(() => {
   vi.useFakeTimers();
   const kept = new Map<string, string>();
-  keepDraftsIn({
-    get: async (key) => kept.get(key),
-    set: async (key, text) => void kept.set(key, text),
-    del: async (key) => void kept.delete(key),
-  });
+  keepDraftsIn(fakeKeeper(kept));
 });
 afterEach(() => vi.useRealTimers());
 

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
 import { ChatDraft, keepDraftsIn } from "../../ui/src/chat/drafts";
+import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { files } from "./fakeFiles";
 
 const { BoxAttachments, NEW_CHAT_BOX, boxAttachments, pictureChip } = await import(
@@ -39,11 +40,7 @@ const seen = (box: string, from = boxAttachments): string[] =>
 const phone = new Map<string, string>();
 beforeEach(() => {
   phone.clear();
-  keepDraftsIn({
-    get: async (key) => phone.get(key),
-    set: async (key, text) => void phone.set(key, text),
-    del: async (key) => void phone.delete(key),
-  });
+  keepDraftsIn(fakeKeeper(phone));
 });
 
 describe("what is attached in a box", () => {
