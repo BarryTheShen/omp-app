@@ -123,6 +123,19 @@ export function defineFigureChecks(engine: "chromium" | "webkit"): void {
           fullPage: true,
         });
 
+        // The page goes from dark to light: the diagram in view takes the new colours, as it stands.
+        const drawing = diagram.locator("img");
+        await wheelTo(page, drawing);
+        const dark = (await drawing.getAttribute("src")) ?? "";
+        const theme = page.getByRole("group", { name: "Theme" });
+        await theme.getByRole("button", { name: "Light" }).click();
+        await expect(drawing).not.toHaveAttribute("src", dark, { timeout: 15_000 });
+        await page.screenshot({
+          path: join(screenshots, "v2-figures", `${engine}-light.png`),
+          fullPage: true,
+        });
+        await theme.getByRole("button", { name: "Dark" }).click();
+
         // Drawn again from the chat's history: everything shows finished, nothing builds up.
         await page.reload();
         const again = page.locator(".tr-mdx").filter({ hasText: LAST_LINE });

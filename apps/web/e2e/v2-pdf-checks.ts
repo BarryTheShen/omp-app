@@ -214,10 +214,21 @@ export function definePdfChecks(engine: "chromium" | "webkit"): void {
         await page.waitForTimeout(1_500);
         expect(asked).toBeLessThan(file.length / 4);
 
+        // Read through to its end: what lies far behind is let go of, so a dozen pages stay drawn and not all forty.
+        for (let number = 2; number <= 40; number += 2) {
+          const next = page.getByRole("img", { name: `Page ${number} of 40` });
+          await next.scrollIntoViewIfNeeded();
+          await expect(next.locator("canvas")).toBeVisible({ timeout: 60_000 });
+        }
         const last = page.getByRole("img", { name: "Page 40 of 40" });
-        await last.scrollIntoViewIfNeeded();
-        await expect(last.locator("canvas")).toBeVisible({ timeout: 60_000 });
         await expect.poll(() => inked(last), { timeout: 10_000 }).toBe(true);
+        await expect
+          .poll(() => page.locator("[data-page] canvas").count(), { timeout: 10_000 })
+          .toBeLessThan(20);
+        // Back at the start the first page is drawn again.
+        await first.scrollIntoViewIfNeeded();
+        await expect(first.locator("canvas")).toBeVisible({ timeout: 60_000 });
+        await expect.poll(() => inked(first), { timeout: 10_000 }).toBe(true);
         expect(realApp.problems).toEqual([]);
       },
     );
