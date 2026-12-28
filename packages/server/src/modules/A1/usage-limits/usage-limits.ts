@@ -419,8 +419,10 @@ export class UsageLimitStoreService {
   #schedule(ms: number): void {
     const timer = setTimeout(() => {
       this.#timer = undefined;
-      void this.#fresh().then((result) => {
-        if (!this.#disposed) this.#schedule(nearLimit(result) ? this.#nearWatchMs : this.#watchMs);
+      // A look that failed is no reason for the last one.
+      const look = this.#fresh().then(nearLimit, () => false);
+      void look.then((near) => {
+        if (!this.#disposed) this.#schedule(near ? this.#nearWatchMs : this.#watchMs);
       });
     }, ms);
     // The watch alone keeps no process alive.
