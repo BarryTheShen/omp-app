@@ -233,8 +233,8 @@ describe("a quote from a chat", () => {
     await on.quotes.keep(id, under, await on.find({ chat: CHAT, words: "Release it tonight" }));
     on.clock.now += 60_000;
     on.words.sent(CHAT, "Release it tonight? No!", "phone");
-    const again = await start();
     await on.settled();
+    const again = await start();
     expect((await again.quotes.of(id))[under]?.[0]?.words).toBe("Release it tonight, please.");
     again.words.forgotten(CHAT);
     expect((await again.quotes.of(id))[under]?.[0]?.words).toBeNull();
