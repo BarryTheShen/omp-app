@@ -105,5 +105,48 @@ describe("the chat host on a socket", () => {
       },
       90_000,
     );
+
+    programTest(
+      `${program.name}: a paused chat in which a message waits is kept, though its server stays away`,
+      async () => {
+        const start = async () => {
+          const { home, folder, env } = await chats.prepare();
+          const socket = join(home, "hosts", "chat.sock");
+          const host = Bun.spawn(
+            [
+              ...command,
+              CHAT_HOST_CHAT_ARG,
+              `${CHAT_HOST_SOCKET_ARG}=${socket}`,
+              "--model",
+              "fake/fake-model",
+            ],
+            {
+              cwd: folder,
+              env: { ...process.env, ...env, OMP_APP_HANDBACK_MS: "1" },
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "inherit",
+            },
+          );
+          hosts.push(host);
+          const server = await connect(socket);
+          const client = new ChatHostClient(server.duplex);
+          await client.hello;
+          await client.request("pause", {});
+          return { host, socket, server, client };
+        };
+        const [kept, idle] = await Promise.all([start(), start()]);
+        await kept.client.request("prompt", { text: "say hello" });
+
+        kept.server.leave();
+        idle.server.leave();
+        // The chat in which nothing waits has had its time, and with it the other.
+        expect(await idle.host.exited).toBe(0);
+        const again = new ChatHostClient((await connect(kept.socket)).duplex);
+        const { queuedMessages } = await again.request("get_state", {});
+        expect(queuedMessages.steering).toEqual(["say hello"]);
+      },
+      90_000,
+    );
   }
 });
