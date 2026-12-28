@@ -51,11 +51,19 @@ export function swingOn(
   };
 }
 
-/** Where a list is: its place, its rows' height and its own. */
+/** Where a list is: its place, its rows' height and its own; `timestamp`: since when, by iOS's own clock. */
 export interface ListPlace {
+  readonly timestamp?: number;
   readonly contentOffset: { readonly y: number };
   readonly contentSize: { readonly height: number };
   readonly layoutMeasurement: { readonly height: number };
+}
+
+/** The list's place, how far it is from its end, and how far the text went by then. */
+interface Travelled {
+  readonly y: number;
+  readonly below: number;
+  readonly at: number;
 }
 
 /**
@@ -65,15 +73,19 @@ export interface ListPlace {
  * So a move counts only as far as it is one from the list's start and from its end alike.
  */
 export class TextTravel {
-  #was: { readonly y: number; readonly below: number } | null = null;
-  #at = 0;
+  #was: Travelled | null = null;
+  /** Before `#was`. */
+  #before: Travelled | null = null;
 
-  to({ contentOffset: { y }, contentSize, layoutMeasurement }: ListPlace): number {
+  /** Where the text is with the list at this place; `instead`: of the place before, which nobody saw. */
+  to({ contentOffset: { y }, contentSize, layoutMeasurement }: ListPlace, instead = false): number {
+    if (!instead) this.#before = this.#was;
+    const from = this.#before;
     const below = contentSize.height - layoutMeasurement.height - y;
-    const [down, nearer] = this.#was === null ? [0, 0] : [y - this.#was.y, this.#was.below - below];
-    this.#was = { y, below };
-    if (down * nearer > 0) this.#at += Math.abs(down) < Math.abs(nearer) ? down : nearer;
-    return this.#at;
+    const [down, nearer] = from === null ? [0, 0] : [y - from.y, from.below - below];
+    const by = down * nearer > 0 ? (Math.abs(down) < Math.abs(nearer) ? down : nearer) : 0;
+    this.#was = { y, below, at: (from?.at ?? 0) + by };
+    return this.#was.at;
   }
 }
 
@@ -95,8 +107,19 @@ export interface SwingWatch {
 const STEPS_KEPT = 48;
 const TRACE_CHARS = 270;
 const TRACE_EVERY_MS = 30_000;
+/**
+ * Two places of a list as near in time as this are one picture, the later one. A thread's list goes to and fro between
+ * the guessed and the true heights as it opens, before its page comes in: told twice as flung on a phone (2026-12-27),
+ * while the simulator's film shows the text at its place from the first picture on.
+ */
+const ONE_PICTURE_MS = 4;
+/** A swing is told this much later: its last place may be one that nobody saw. */
+const TOLD_AFTER_MS = 50;
 
-/** One step: the list at `y`, or (without a place) put there by the app, or laid out; `ms` after the step before. */
+/**
+ * One step: the list at `y`, or (without a place) put there by the app, or laid out; `ms` after the step before, for a
+ * place after the place before, by iOS's own clock.
+ */
 interface Step {
   readonly ms: number;
   readonly put?: "end" | "held" | `laid-${number}`;
@@ -125,34 +148,52 @@ export function swingWatch(
   now: () => number = Date.now,
 ): SwingWatch {
   let swing = STEADY;
+  /** The swing without the newest place, and since when iOS has that one. */
+  let before = STEADY;
+  let since = Number.NaN;
   const text = new TextTravel();
   let steps: Step[] = [];
   let last = now();
   let tracedAt = Number.NEGATIVE_INFINITY;
-  const step = (what: Omit<Step, "ms">) => {
+  /** The swing the newest place made, on its way to the server. */
+  let telling: ReturnType<typeof setTimeout> | undefined;
+  const step = (what: Omit<Step, "ms">, ms?: number) => {
     const at = now();
-    steps = [...steps.slice(1 - STEPS_KEPT), { ...what, ms: Math.min(9_999, at - last) }];
+    const after = Math.round(ms ?? at - last);
+    steps = [...steps.slice(1 - STEPS_KEPT), { ...what, ms: Math.min(9_999, after) }];
     last = at;
     return at;
   };
+  const tell = (px: number) => {
+    client.noteEvent({ type: "jump", name: `${name}: the text went back and forth`, px });
+    if (now() - tracedAt < TRACE_EVERY_MS) return;
+    tracedAt = now();
+    const supported = ["swing", "native", name, ...inWords(steps)];
+    client.noteTrace({ marks: { px }, gaps: [], supported });
+  };
   return {
     moved: (place, finger) => {
-      const at = step({
-        place: {
-          y: Math.round(place.contentOffset.y),
-          rows: Math.round(place.contentSize.height),
-          list: Math.round(place.layoutMeasurement.height),
+      const { timestamp = Number.NaN } = place;
+      const after = timestamp - since;
+      since = timestamp;
+      const at = step(
+        {
+          place: {
+            y: Math.round(place.contentOffset.y),
+            rows: Math.round(place.contentSize.height),
+            list: Math.round(place.layoutMeasurement.height),
+          },
         },
-      });
-      const seen = swingOn(swing, text.to(place), at, finger);
+        Number.isNaN(after) ? undefined : after,
+      );
+      // The place before this one was never on the screen, nor the swing it made.
+      const instead = after < ONE_PICTURE_MS;
+      if (instead) clearTimeout(telling);
+      else before = swing;
+      const seen = swingOn(before, text.to(place, instead), at, finger);
       swing = seen.swing;
-      if (seen.flung === null) return;
-      const px = Math.round(seen.flung);
-      client.noteEvent({ type: "jump", name: `${name}: the text went back and forth`, px });
-      if (at - tracedAt < TRACE_EVERY_MS) return;
-      tracedAt = at;
-      const supported = ["swing", "native", name, ...inWords(steps)];
-      client.noteTrace({ marks: { px }, gaps: [], supported });
+      telling =
+        seen.flung === null ? undefined : setTimeout(tell, TOLD_AFTER_MS, Math.round(seen.flung));
     },
     put: (to) => void step({ put: to }),
     laid: (room) => void step({ put: `laid-${room}` }),

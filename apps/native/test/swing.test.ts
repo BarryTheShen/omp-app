@@ -1,6 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { ClientTraceReport } from "@omp-app/contracts";
 import { STEADY, swingOn, swingWatch, TextTravel } from "../src/swing";
+
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 /** What is told over these places of a list, one each frame. */
 function told(places: readonly number[], frameMs = 16, finger = true): number[] {
@@ -94,6 +101,7 @@ test("a swing's trace says where the list was at each step, and when the app put
       true,
     );
   }
+  jest.runAllTimers();
   expect(jumps.length).toBeGreaterThan(1);
   // (One in thirty seconds.)
   expect(traces).toHaveLength(1);
@@ -108,4 +116,69 @@ test("a swing's trace says where the list was at each step, and when the app put
   at += 30;
   watch.laid(38);
   expect(watch.steps().slice(-2)).toEqual([expect.stringMatching(/^y-20-/), "laid-38-30"]);
+});
+
+describe("a thread that opens, from a phone's own report", () => {
+  /** Its places, and how long after the one before iOS had each. */
+  const flungOver = (places: readonly (readonly [y: number, ms: number, list?: number])[]) => {
+    const jumps: number[] = [];
+    const client = {
+      noteEvent: (event: { type: string; px?: number }) => void jumps.push(event.px ?? 0),
+      noteTrace: () => undefined,
+    };
+    const watch = swingWatch(client, "thread");
+    let timestamp = 5_000;
+    let list = 729;
+    for (const [y, ms, height] of places) {
+      timestamp += ms;
+      list = height ?? list;
+      watch.moved(
+        {
+          timestamp,
+          contentOffset: { y },
+          contentSize: { height: 3_122 },
+          layoutMeasurement: { height: list },
+        },
+        false,
+      );
+    }
+    jest.runAllTimers();
+    return jumps;
+  };
+
+  test("places that iOS replaced within the same picture were seen by nobody", () => {
+    const opened = [
+      ...([
+        [1_200, 0],
+        [1_110, 0],
+        [1_110, 0],
+        [1_200, 1],
+        [2_393, 0],
+        [2_393, 0],
+      ] as const),
+      ...([
+        [2_472, 67, 613],
+        [2_393, 1],
+        [2_472, 0],
+      ] as const),
+    ];
+    expect(flungOver(opened)).toEqual([]);
+  });
+
+  test("the same places a picture each are told, also when the next two come within one picture", () => {
+    const seen = [
+      ...([
+        [1_200, 0],
+        [1_110, 16],
+        [1_200, 16],
+      ] as const),
+      ...([
+        [2_393, 16],
+        [2_303, 16],
+        [2_393, 16],
+      ] as const),
+    ];
+    expect(flungOver(seen)).toEqual([90]);
+    expect(flungOver([...seen, [2_393, 16], [2_393, 0], [2_393, 0]])).toEqual([90]);
+  });
 });
