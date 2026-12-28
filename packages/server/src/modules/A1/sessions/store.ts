@@ -200,7 +200,7 @@ function heldFailure(
     "conflict",
     serverProcess
       ? SESSION_DELETE_OTHER_VIEW
-      : "Close this chat before deleting it: its program has it open.",
+      : "This chat is open outside the app, for example in a terminal. Close it there, then delete it.",
     true,
   );
 }

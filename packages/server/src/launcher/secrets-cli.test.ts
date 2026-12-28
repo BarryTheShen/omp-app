@@ -115,7 +115,7 @@ describe("omp-app secret", () => {
     const secrets = await store();
     const refusal = runSecretCommand({ action: "add", name: "EMPTY" }, secrets, async () => "\n");
     await expect(refusal).rejects.toBeInstanceOf(AppFailure);
-    await expect(refusal).rejects.toThrow("A saved secret has 8 characters or more.");
+    await expect(refusal).rejects.toThrow("A secret needs 8 characters or more.");
     expect((await secrets.list()).secrets).toEqual([]);
   });
 
