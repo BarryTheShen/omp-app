@@ -29,10 +29,13 @@ import "./visuals.css";
 export function Figure({
   fence,
   streaming,
+  place,
   onOpen,
 }: {
   fence: VisualFence;
   streaming: boolean;
+  /** Where it stands in the chat (`UiCard`). */
+  place?: string | undefined;
   /**
    * Opens a drawn diagram large (the page's viewer, `FigureViewer`); without it (the phone app's web view, which has
    * the page's components but not its dialogs) the image is not a button.
@@ -50,7 +53,15 @@ export function Figure({
     notePlaceholder(fence.kind, fence.body);
     body = <Placeholder height={height} kind={fence.kind} body={fence.body} />;
   } else if (fence.kind === "ui") {
-    body = <UiCard source={fence.body} figureKey={key} streaming={streaming} reserved={height} />;
+    body = (
+      <UiCard
+        source={fence.body}
+        figureKey={key}
+        place={place}
+        streaming={streaming}
+        reserved={height}
+      />
+    );
   } else if (fence.kind === "widget") {
     body = (
       <Widget

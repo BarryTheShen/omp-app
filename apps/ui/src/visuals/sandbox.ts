@@ -114,19 +114,21 @@ export async function compileCard(source: string): Promise<{ code: string; names
   return { code, names: cardNames(source) };
 }
 
-/** A card's program, running: its replies go to `listen`; `call` sends a gesture; `stop` ends it. */
+/** A card's program, running: `call` sends a gesture; `hear` hands its replies to another listener; `stop` ends it. */
 export interface CardRun {
   call(call: UiCall): void;
+  hear(listen: (reply: UiReply) => void): void;
   stop(): void;
 }
 
-/** Starts a card's program. Its replies (trees, errors, effects) go to `listen`; one that stops answering is ended. */
+/** Starts a card's program. Its replies (trees, errors, effects) go to `listener`; one that stops answering is ended. */
 export function runCard(
   code: string,
   names: readonly string[],
-  listen: (reply: UiReply) => void,
+  listener: (reply: UiReply) => void,
 ): CardRun {
   const id = nextId++;
+  let listen = listener;
   let stopped = false;
   let watchdog: number | undefined;
   const expect = () => {
@@ -148,6 +150,9 @@ export function runCard(
         expect();
         target.postMessage({ kind: "call", id, ...call }, "*");
       });
+    },
+    hear(next) {
+      listen = next;
     },
     stop() {
       if (stopped) return;
