@@ -3,9 +3,8 @@ import { type DeviceEvent, NOTICED } from "@omp-app/contracts";
 /**
  * How smooth an app is for its person, counted the same way on every platform that runs this client (the web pages:
  * `apps/ui/src/perf/smoothness.ts`; the iPhone: `apps/native/src/smoothness.ts`; the desktop app counts alike in
- * `apps/qt/cpp/applog.cpp`), and told to the server's report as device events (the owner, Dec 20: "as much probes as
- * possible, with cause … for all platforms"), each with when it began: the recording says what the app did then
- * (`recorder.ts`):
+ * `apps/qt/cpp/applog.cpp`), and told to the server's report as device events, each with when it began: the recording
+ * says what the app did then (`recorder.ts`):
  * - `hitch`: the app could not draw or take input for 200 ms or more (a 100 ms tick that came that late); 2 s or more is
  *   a `freeze`.
  * - `scroll`: a scroll's frames, the longest gap between two and how many came over 33 ms apart.

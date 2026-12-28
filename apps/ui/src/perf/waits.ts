@@ -2,10 +2,9 @@ import type { AppClient } from "@omp-app/client";
 import { useEffect, useRef } from "react";
 
 /**
- * Something the person can see waiting (a panel's "Reading…", a list not there yet), timed from when it shows waiting to
- * when its content shows, or until they leave it first (`<name> (left)`): the device's `wait` events, for the hourly
- * slow-load report and the network log. The owner: "Probes should always exist for all kinds of real user feedback for
- * delay and stuff" (2026-12-20).
+ * Something the person can see waiting (a panel's "Reading…", a list not there yet), timed from when it shows waiting
+ * to when its content shows, or until they leave it first (`<name> (left)`): the device's `wait` events, for the hourly
+ * slow-load report and the network log. Every wait a person can feel has one (since 2026-12-20).
  */
 export interface WaitProbe {
   /** The content showed; a file saved says how big it was, in bytes: a big one may take longer. */

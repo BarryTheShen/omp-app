@@ -1,6 +1,6 @@
 # Gestures on a table wider than the chat: a sideways swipe that starts on it, either way, is the table's alone. Neither
-# the chat list (swipe right) nor the panel on the right (swipe left) opens, however fast the swipe (the owner, Dec 21:
-# "Side way scroll opens the side panel or just doesn't scroll at all sometimes").
+# the chat list (swipe right) nor the panel on the right (swipe left) opens, however fast the swipe (on a phone, Dec 21,
+# the side panel opened, or nothing scrolled at all).
 appId: app.ompapp.native
 ---
 - launchApp:
