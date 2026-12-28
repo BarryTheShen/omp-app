@@ -48,6 +48,7 @@ function server(text: string) {
   const client = {
     port: () => port,
     subscribe: async () => ({ onEvent: () => () => undefined, unsubscribe: async () => undefined }),
+    onOutage: () => () => undefined,
   } as unknown as AppClient;
   return { client, state, answer: () => answer() };
 }
