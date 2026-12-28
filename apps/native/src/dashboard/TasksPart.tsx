@@ -37,6 +37,7 @@ import {
   useTasks,
   whenWords,
 } from "../../../ui/src/dashboard/tasks";
+import { useTyped } from "../../../ui/src/standing/typed";
 import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { Button, kit } from "./kit";
@@ -52,7 +53,8 @@ export function TasksPart({
 }) {
   const { tasks, problem, edit } = useTasks(client);
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
+  /** The task whose form is open, as it was then. */
+  const [editing, setEditing] = useState<QueuedTask | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const port = client.port(TasksPort);
@@ -70,23 +72,35 @@ export function TasksPart({
     );
   const waiting = tasks.filter((task) => task.state === "waiting");
   const done = tasks.filter((task) => task.state !== "waiting");
+  // The form stays when its task goes out meanwhile: it went with what was written in it.
+  const gone = editing !== null && !waiting.some(({ id }) => id === editing.id) ? editing : null;
+  const rows = gone === null ? waiting : [...waiting, gone];
   return (
     <View style={kit.part}>
-      {waiting.length === 0 && !adding ? (
+      {rows.length === 0 && !adding ? (
         <Text style={kit.muted}>
           No task waits. A task is a message for a chat, sent as soon as the chat is free, after its
           window resets, or at a time.
         </Text>
       ) : null}
-      {waiting.map((task, index) =>
-        editing === task.id ? (
+      {rows.map((task, index) =>
+        editing?.id === task.id ? (
           <TaskForm
             key={task.id}
             running={running}
             task={task}
+            {...(gone === null
+              ? {}
+              : {
+                  left: done.some(({ id }) => id === gone.id)
+                    ? "This task was sent meanwhile, as it was before."
+                    : "This task was removed meanwhile.",
+                })}
             onCancel={() => setEditing(null)}
-            onSave={async ({ text, when }) => {
-              await port.update({ id: task.id, text, when });
+            onSave={async ({ text, target, name, when }) => {
+              const label = name === null ? {} : { label: name };
+              if (gone === null) await port.update({ id: task.id, text, when });
+              else await addTask(client, { text, target, when, ...label });
               setEditing(null);
             }}
           />
@@ -121,7 +135,7 @@ export function TasksPart({
               <Button
                 label="Edit"
                 accessibilityLabel="Edit task"
-                onPress={() => setEditing(task.id)}
+                onPress={() => setEditing(task)}
               />
               <Button
                 label="Remove"
@@ -224,11 +238,14 @@ type Goes = { kind: "free" } | { kind: "reset" } | { kind: "at"; at: number | nu
 function TaskForm({
   running,
   task,
+  left,
   onSave,
   onCancel,
 }: {
   running: readonly RunningChat[];
   task?: QueuedTask;
+  /** Why the task is not in the queue any more: saved, it is a new one. */
+  left?: string;
   onSave: (args: {
     text: string;
     target: TaskTarget;
@@ -240,7 +257,9 @@ function TaskForm({
   const choices = targetChoices(running);
   // A notice is edited as its text; saving puts it back in its block, so it still reaches the chat as a notice.
   const notice = task === undefined ? null : taskWords(task.text);
-  const [text, setText] = useState(notice?.text ?? "");
+  // Kept while the app runs: the form goes with its page, at a slip of the finger too.
+  const [typed, setText] = useTyped<string>(`task:${task?.id ?? "new"}`);
+  const text = typed ?? notice?.text ?? "";
   const [picked, setPicked] = useState("");
   // The first one to begin with, also where the form is open before the chats are read.
   const first = choices[0]?.value;
@@ -331,6 +350,7 @@ function TaskForm({
         name: task?.label ?? choice?.name ?? null,
         when,
       });
+      setText(null);
     } catch (failure) {
       setProblem(problemWords(failure, TASKS_LATER, "queue the task"));
       setSaving(false);
@@ -404,15 +424,28 @@ function TaskForm({
         A task goes only while its chat is free: no turn running, not paused, not held by a usage
         rule. A chat's tasks go one at a time, in the order of this list.
       </Text>
+      {left === undefined ? null : <Text style={kit.problem}>{left}</Text>}
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       <View style={kit.row}>
         <Button
-          label={task === undefined ? "Queue it" : "Save task"}
+          label={
+            task === undefined
+              ? "Queue it"
+              : left === undefined
+                ? "Save task"
+                : "Queue it as a new task"
+          }
           primary
           disabled={saving}
           onPress={() => void save()}
         />
-        <Button label="Cancel" onPress={onCancel} />
+        <Button
+          label="Cancel"
+          onPress={() => {
+            setText(null);
+            onCancel();
+          }}
+        />
       </View>
     </View>
   );
