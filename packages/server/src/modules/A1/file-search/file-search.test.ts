@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { AppFailure, FileSearchResult } from "@omp-app/contracts";
@@ -306,6 +306,24 @@ describe("searchWorkspaceFiles", () => {
     const found = await searchWorkspaceFiles({ folder, query: "notes" }, nonRepositoryOptions);
     await chmod(locked, 0o700);
     expect(pathsOf(found)).toEqual(["open/notes.txt"]);
+  });
+
+  test("a git folder's folders are not looked at again for each file in them", async () => {
+    const files = 500;
+    const repository = await temporaryDirectory();
+    await Promise.all(
+      Array.from({ length: files }, (_, at) => write(join(repository, `a/b/c/d/${at}.ts`), "")),
+    );
+    await git(repository, ["init", "-q", "-b", "main"]);
+
+    // Each look at the disk is timed: one at a file and one at its real path, and as many for each folder above it.
+    const looks = spyOn(globalThis, "setTimeout");
+    try {
+      await searchWorkspaceFiles({ folder: repository, query: "" }, { timeoutMs: 60_000 });
+      expect(looks.mock.calls.length).toBeLessThan(files * 5);
+    } finally {
+      looks.mockRestore();
+    }
   });
 
   test("caches a git folder's listing for 30 seconds and keeps git's ignore rules", async () => {
