@@ -14,9 +14,16 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage, ChatHostMethodMap, QueuedMessage } from "@omp-app/contracts/chat-host";
 import { TakenBack, timedSend } from "../perf/sends";
+import { sendingHere, sentByNone } from "./sendingHere";
 import { newSendId, sendOnce } from "./sendOnce";
 import type { ChatStore } from "./store";
-import { UNSENT_FOR_MS, type UnsentHome, type UnsentMessage, unsentMessages } from "./unsent";
+import {
+  beginsChat,
+  UNSENT_FOR_MS,
+  type UnsentHome,
+  type UnsentMessage,
+  unsentMessages,
+} from "./unsent";
 
 type Prompt = ChatHostMethodMap["prompt"]["params"];
 
@@ -208,7 +215,12 @@ export class MessageSender {
     // Said before the box is emptied, which would leave the rest of a picture here.
     picturesAhead(this.#chat.client).claim(images);
     unsentMessages.keep(home, message);
-    await this.#deliver(message);
+    const through = beginsChat(home) ? sendingHere(message.sendId) : undefined;
+    try {
+      await this.#deliver(message);
+    } finally {
+      through?.();
+    }
   }
 
   /** Sends what the chat had on its way when the page, or its last try to open, ended: the server takes each once. */
@@ -278,8 +290,18 @@ export class MessageSender {
     this.#stopAttending();
   }
 
+  /** What is kept of the chat, once no other window sends it. */
+  async #kept(): Promise<readonly UnsentMessage[]> {
+    const { home } = this.#chat;
+    const kept = await unsentMessages.of(home);
+    if (kept.length === 0 || !beginsChat(home)) return kept;
+    for (const { sendId } of kept) await sentByNone(sendId);
+    // The chat may have its id by now.
+    return unsentMessages.of(this.#chat.home);
+  }
+
   async #resume(): Promise<void> {
-    const kept = await unsentMessages.of(this.#chat.home);
+    const kept = await this.#kept();
     if (kept.length > 0) await this.#chat.whenShown?.();
     if (this.#chat.disposed) return;
     const waiting = kept.filter(

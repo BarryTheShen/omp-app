@@ -1,7 +1,8 @@
 import type { AppClient } from "@omp-app/client";
 import { type FolderPath, ThreadId } from "@omp-app/contracts";
 import { whenLinkQuiet } from "../linkQuiet";
-import { UNSENT_FOR_MS, type UnsentHome, unsentMessages } from "./unsent";
+import { isSending } from "./sendingHere";
+import { beginsChat, UNSENT_FOR_MS, type UnsentHome, unsentMessages } from "./unsent";
 
 /** One newer than this is left to the window it was sent in, or to the screen that opens its chat again. */
 const LEFT_TO_ITS_WINDOW_MS = 60_000;
@@ -20,7 +21,7 @@ interface OpenedChat {
 
 function leftIn(home: UnsentHome, folder: FolderPath | null): LeftIn | null {
   const id = home.slice(home.indexOf(":") + 1);
-  if (home.startsWith("new-chat:")) return folder === null ? null : { folder, key: id };
+  if (beginsChat(home)) return folder === null ? null : { folder, key: id };
   const threadId = ThreadId.safeParse(id);
   return threadId.success ? { threadId: threadId.data } : null;
 }
@@ -52,6 +53,10 @@ export function deliverUnsent(client: AppClient, chatIn: (left: LeftIn) => Opene
         return age >= LEFT_TO_ITS_WINDOW_MS && age < UNSENT_FOR_MS;
       });
       if (stopped || due === undefined || unsentMessages.isAttended(home)) continue;
+      if (beginsChat(home) && (await isSending(due.sendId))) {
+        next ??= LEFT_TO_ITS_WINDOW_MS;
+        continue;
+      }
       const left = leftIn(home, due.folder);
       if (left === null) continue;
       const chat = chatIn(left);
