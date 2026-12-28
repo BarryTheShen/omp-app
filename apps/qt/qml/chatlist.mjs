@@ -23,9 +23,20 @@ export function restsElsewhere(sections, id) {
 /**
  * The list's items: `{kind: "header", label, folded}`, `{kind: "agent", id, name, line, used, label, mark}`, `{kind: "job", id, title,
  * mark, label}` (an agent's open job by its chat) and `{kind: "row", section, …row}`. `agents` is null where the server has
- * none: no section for them then.
+ * none: no section for them then. A chat with helpers (`counts`, `helperlist.mjs`) has `helpers`, what is said of them,
+ * `recent`, how many, and `unfolded`, whether they show under it.
  */
-export function listItems(agents, sections, query, folded, now) {
+export function listItems(agents, sections, query, folded, now, counts = {}, unfolded = []) {
+  const helped = (item) => {
+    const chat = counts[item.id];
+    if (chat === undefined) return item;
+    return Object.assign(item, {
+      helpers: chat.said,
+      recent: chat.recent,
+      sessionFile: item.sessionFile || chat.sessionFile,
+      unfolded: unfolded.indexOf(item.id) !== -1,
+    });
+  };
   const needle = query.trim().toLowerCase();
   const items = [];
   /** Its header; whether its rows show. */
@@ -48,14 +59,14 @@ export function listItems(agents, sections, query, folded, now) {
         mark: markOf(agent),
       });
       for (const job of chatsUnder(agent))
-        items.push({ kind: "job", id: job.chat, title: job.title, mark: job.mark, label: job.label });
+        items.push(helped({ kind: "job", id: job.chat, title: job.title, mark: job.mark, label: job.label }));
     }
   for (const section of sections) {
     // The older chats a search read (`older`) show only for a search's words.
     const rows =
       needle === "" ? section.rows.filter((row) => !row.older) : section.rows.filter((row) => row.title.toLowerCase().indexOf(needle) !== -1);
     if ((rows.length === 0 && section.label !== "Chats") || !begin(section.label)) continue;
-    for (const row of rows) items.push(Object.assign({ kind: "row", section: section.label }, row));
+    for (const row of rows) items.push(helped(Object.assign({ kind: "row", section: section.label }, row)));
   }
   return items;
 }
@@ -82,11 +93,12 @@ const MARK_WORDS = {
   continuing: "continues after its usage limit",
 };
 
-/** One phrase for a screen reader, as the web's row says it: the title, its folder, its state. */
+/** One phrase for a screen reader, as the web's row says it: the title, its folder, its state, its helpers. */
 export function spoken(row) {
   const parts = [row.title];
   if (row.place) parts.push("in " + row.place);
   if (row.mark && MARK_WORDS[row.mark]) parts.push(MARK_WORDS[row.mark]);
+  if (row.helpers) parts.push(row.helpers);
   return parts.join(", ");
 }
 

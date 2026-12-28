@@ -10,6 +10,8 @@ pub struct Details {
     goal: Option<Value>,
     /// The subagents in the order they started; `view` lists them as `in_order` has them.
     agents: Vec<Value>,
+    /// How many ended ones are not among them, as only the newest were read; None before any were.
+    unread: Option<usize>,
     /// The subagents the chat's events told of since the list of them was asked for; None while it is not on its way.
     heard: Option<HashSet<String>>,
     now: Box<dyn Fn() -> i64 + Send>,
@@ -17,7 +19,7 @@ pub struct Details {
 
 impl Details {
     pub fn new(now: impl Fn() -> i64 + Send + 'static) -> Self {
-        Self { todos: Vec::new(), goal: None, agents: Vec::new(), heard: None, now: Box::new(now) }
+        Self { todos: Vec::new(), goal: None, agents: Vec::new(), unread: None, heard: None, now: Box::new(now) }
     }
 
     /// `get_state`'s todo list, when it gives one.
@@ -37,13 +39,18 @@ impl Details {
         self.heard = Some(HashSet::new());
     }
 
-    /// omp's roster (`get_subagents`) after the ended agents its roster forgot (`ended_agents`), as the web's
-    /// `setAgents`. What the events told of one since it was asked for stands.
-    pub fn set_agents(&mut self, live: &[Value], ended: &[Value]) {
+    /// The ended subagents that were not read, if any.
+    pub fn unread(&self) -> usize {
+        self.unread.unwrap_or_default()
+    }
+
+    /// omp's roster (`get_subagents`) after the ended agents its roster forgot (`ended_agents`), of which `unread` more
+    /// were not read, as the web's `setAgents`. What the events told of one since it was asked for stands.
+    pub fn set_agents(&mut self, live: &[Value], ended: &[Value], unread: usize) {
         let ids: HashSet<&str> = live.iter().filter_map(|agent| agent["id"].as_str()).collect();
         let ended = ended.iter().filter(|agent| !agent["id"].as_str().is_some_and(|id| ids.contains(id)));
-        let mut read: Vec<&Value> = ended.chain(live).collect();
-        read.sort_by_key(|agent| started(agent));
+        let read = by_start(ended.chain(live).collect());
+        self.unread = Some(unread);
         let heard = self.heard.take().unwrap_or_default();
         let newer: Vec<Value> = std::mem::take(&mut self.agents).into_iter()
             .filter(|agent| agent["id"].as_str().is_some_and(|id| heard.contains(id)))
@@ -134,9 +141,9 @@ impl Details {
         }
     }
 
-    /// What the panels draw: `{ todos, goal, agents }`, the agents by their index.
+    /// What the panels draw: `{ todos, goal, agents, agentsUnread }`.
     pub fn view(&self) -> Value {
-        json!({ "todos": self.todos, "goal": self.goal, "agents": in_order(&self.agents) })
+        json!({ "todos": self.todos, "goal": self.goal, "agents": in_order(&self.agents), "agentsUnread": self.unread })
     }
 
     fn hear(&mut self, agent: &Map<String, Value>) {
@@ -170,9 +177,41 @@ fn last_heard(agent: &Value) -> i64 {
     agent["lastUpdate"].as_f64().unwrap_or_default() as i64
 }
 
-/// When it started, as near as omp's last report on it says.
+/// When it started: as its transcript says, else as near as omp's last report on it does.
 fn started(agent: &Value) -> i64 {
-    last_heard(agent) - agent["progress"]["durationMs"].as_f64().unwrap_or_default() as i64
+    let reported = || last_heard(agent) - agent["progress"]["durationMs"].as_f64().unwrap_or_default() as i64;
+    agent["startedAt"].as_i64().unwrap_or_else(reported)
+}
+
+/// Starts no further apart than this are one moment (the web's `TOGETHER_MS`).
+const TOGETHER_MS: i64 = 1_000;
+
+/// Agents just read, in the order they started, as the web's `byStart`: those that started together stand as their call
+/// lists them, or by name.
+fn by_start(mut agents: Vec<&Value>) -> Vec<&Value> {
+    agents.sort_by_key(|agent| started(agent));
+    let name = |agent: &Value| numbered(agent["id"].as_str().unwrap_or_default());
+    for moment in agents.chunk_by_mut(|before, after| started(after) - started(before) <= TOGETHER_MS) {
+        moment.sort_by_cached_key(|agent| (agent["index"].as_i64().unwrap_or_default(), name(agent)));
+    }
+    agents
+}
+
+/// An id as `localeCompare` orders it with `numeric`: its runs of digits by their size ("Reader2" before "Reader10"), its
+/// letters without case.
+fn numbered(id: &str) -> Vec<(u64, String)> {
+    let mut parts: Vec<(u64, String)> = Vec::new();
+    let lower = id.to_lowercase();
+    let mut rest = lower.as_str();
+    while let Some(first) = rest.chars().next() {
+        let digits = first.is_ascii_digit();
+        let end = rest.find(|char: char| char.is_ascii_digit() != digits).unwrap_or(rest.len());
+        let (part, after) = rest.split_at(end);
+        // Numbers before letters.
+        parts.push(if digits { (part.parse().unwrap_or(u64::MAX - 1), String::new()) } else { (u64::MAX, part.to_owned()) });
+        rest = after;
+    }
+    parts
 }
 
 /// The agents as the list shows them, as the web's `agentsInOrder`: those that run on top, the ended ones under them, in
@@ -199,7 +238,7 @@ fn set(agent: &mut Map<String, Value>, key: &str, value: Option<&Value>) {
 }
 
 /// The subagents whose transcripts beside the chat's file record an end (`SessionFileStore.listSubagents`'s
-/// `transcripts`), as the web's `endedAgent`: their state, file and when they ended.
+/// `transcripts`), as the web's `endedAgent`: their state, file, name and times.
 pub fn ended_agents(transcripts: &Value) -> Vec<Value> {
     let Some(transcripts) = transcripts.as_array() else { return Vec::new() };
     transcripts
@@ -222,8 +261,13 @@ pub fn ended_agents(transcripts: &Value) -> Vec<Value> {
                 "status": if status == "stopped" { "aborted" } else { status },
                 "lastUpdate": ended,
             });
-            if let Some(file) = transcript.get("sessionFile") {
-                agent["sessionFile"] = file.clone();
+            for key in ["sessionFile", "description"] {
+                if let Some(value) = transcript.get(key) {
+                    agent[key] = value.clone();
+                }
+            }
+            if let Some(started) = transcript["startedAt"].as_str().and_then(iso_ms) {
+                agent["startedAt"] = json!(started);
             }
             Some(agent)
         })

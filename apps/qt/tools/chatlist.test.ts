@@ -11,6 +11,7 @@ import {
 	standing,
 	toggled,
 } from "../qml/chatlist.mjs";
+import { countsOf, withHelpers } from "../qml/helperlist.mjs";
 
 const row = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
 	id,
@@ -138,4 +139,32 @@ test("a row is spoken as the web's: title, folder, state", () => {
 	expect(spoken(row("w", "Answer me", { mark: "waiting" }))).toBe("Answer me, waiting for you");
 	expect(spoken(row("c", "Later", { mark: "continuing" }))).toBe("Later, continues after its usage limit");
 	expect(spoken(row("a", "Plain"))).toBe("Plain");
+	expect(spoken(row("a", "Plain", { helpers: "2 helpers, 1 working" }))).toBe("Plain, 2 helpers, 1 working");
+});
+
+test("an unfolded chat has its helpers under it, with room for those to come and the way to all", () => {
+	const counts = countsOf([
+		{ threadId: "a", sessionFile: "/f/a.jsonl", working: 1, recent: 12 },
+		{ threadId: "k", sessionFile: "/f/k.jsonl", working: 0, recent: 1 },
+		{ threadId: "b", sessionFile: "/f/b.jsonl", working: 0, recent: 3 },
+	]);
+	const items = listItems(AGENTS, standing(SECTIONS, AGENTS, ""), "", ["Pinned"], NOW, counts, ["a", "k", "gone"]);
+	const said = (id: string) => items.find((item: { id?: string }) => item.id === id);
+	expect(said("a")).toMatchObject({ helpers: "12 helpers, 1 working", unfolded: true });
+	expect(said("k")).toMatchObject({ kind: "job", helpers: "1 helper", sessionFile: "/f/k.jsonl", unfolded: true });
+	expect(said("b")).toMatchObject({ helpers: "3 helpers", unfolded: false });
+	expect(said("w")).not.toHaveProperty("helpers");
+	const kinds = (told: object) =>
+		withHelpers(items, told)
+			.filter((item: { kind: string }) => /helper|room|all/.test(item.kind))
+			.map((item: { kind: string }) => item.kind)
+			.join(" ");
+	// Eight of twelve, before anything of them is read.
+	expect(kinds({})).toBe(`room all ${"room ".repeat(8)}all`);
+	const told = { a: { rows: [{ kind: "helper", key: "a One" }], total: 360, coming: 7 } };
+	expect(kinds(told)).toBe(`room all helper ${"room ".repeat(7)}all`);
+	expect(withHelpers(items, told).filter((item: { kind: string }) => item.kind === "all")).toMatchObject([
+		{ id: "k", text: "All", label: "All subagents of Look at issue 12" },
+		{ id: "a", text: "All 360", label: "All 360 subagents of Fix the parser", file: "/f/a.jsonl" },
+	]);
 });

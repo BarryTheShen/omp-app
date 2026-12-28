@@ -154,7 +154,8 @@
     "details": {
      "todos": [],
      "goal": null,
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    },
    {
@@ -193,7 +194,8 @@
       }
      ],
      "goal": null,
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    },
    {
@@ -232,7 +234,8 @@
       }
      ],
      "goal": null,
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    },
    {
@@ -271,7 +274,8 @@
       }
      ],
      "goal": null,
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    },
    {
@@ -310,7 +314,8 @@
       }
      ],
      "goal": null,
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    }
   ],
@@ -374,7 +379,8 @@
     "details": {
      "todos": [],
      "goal": null,
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    },
    {
@@ -388,7 +394,8 @@
       "tokenBudget": 200000,
       "timeUsedSeconds": 303
      },
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    },
    {
@@ -402,7 +409,8 @@
       "tokenBudget": 200000,
       "timeUsedSeconds": 303
      },
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    },
    {
@@ -410,7 +418,8 @@
     "details": {
      "todos": [],
      "goal": null,
-     "agents": []
+     "agents": [],
+     "agentsUnread": null
     }
    }
   ],
@@ -544,15 +553,6 @@
      "goal": null,
      "agents": [
       {
-       "id": "a",
-       "index": 1,
-       "agent": "task",
-       "agentSource": "bundled",
-       "description": "Fix the parser",
-       "status": "pending",
-       "lastUpdate": 1801
-      },
-      {
        "id": "b",
        "index": 2,
        "agent": "scout",
@@ -560,6 +560,15 @@
        "description": "Look around",
        "status": "running",
        "lastUpdate": 1800
+      },
+      {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "description": "Fix the parser",
+       "status": "pending",
+       "lastUpdate": 1801
       },
       {
        "id": "old",
@@ -570,7 +579,8 @@
        "sessionFile": "/s/old.jsonl",
        "lastUpdate": 1700
       }
-     ]
+     ],
+     "agentsUnread": 0
     }
    },
    {
@@ -589,15 +599,6 @@
        "lastUpdate": 1795000000000
       },
       {
-       "id": "a",
-       "index": 1,
-       "agent": "task",
-       "agentSource": "bundled",
-       "description": "Fix the parser",
-       "status": "pending",
-       "lastUpdate": 1801
-      },
-      {
        "id": "b",
        "index": 2,
        "agent": "scout",
@@ -605,6 +606,15 @@
        "description": "Look around",
        "status": "running",
        "lastUpdate": 1800
+      },
+      {
+       "id": "a",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "description": "Fix the parser",
+       "status": "pending",
+       "lastUpdate": 1801
       },
       {
        "id": "old",
@@ -615,7 +625,8 @@
        "sessionFile": "/s/old.jsonl",
        "lastUpdate": 1700
       }
-     ]
+     ],
+     "agentsUnread": 0
     }
    },
    {
@@ -632,6 +643,15 @@
        "description": "Review",
        "status": "running",
        "lastUpdate": 1795000000000
+      },
+      {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "description": "Look around",
+       "status": "running",
+       "lastUpdate": 1800
       },
       {
        "id": "a",
@@ -652,15 +672,6 @@
        }
       },
       {
-       "id": "b",
-       "index": 2,
-       "agent": "scout",
-       "agentSource": "bundled",
-       "description": "Look around",
-       "status": "running",
-       "lastUpdate": 1800
-      },
-      {
        "id": "old",
        "index": 0,
        "agent": "task",
@@ -669,7 +680,8 @@
        "sessionFile": "/s/old.jsonl",
        "lastUpdate": 1700
       }
-     ]
+     ],
+     "agentsUnread": 0
     }
    },
    {
@@ -724,7 +736,8 @@
        "sessionFile": "/s/old.jsonl",
        "lastUpdate": 1700
       }
-     ]
+     ],
+     "agentsUnread": 0
     }
    },
    {
@@ -741,6 +754,16 @@
        "description": "Review",
        "status": "running",
        "lastUpdate": 1795000000000
+      },
+      {
+       "id": "b",
+       "index": 2,
+       "agent": "scout",
+       "agentSource": "bundled",
+       "description": "Look around",
+       "status": "aborted",
+       "lastUpdate": 1795000000000,
+       "parentToolCallId": "t9"
       },
       {
        "id": "a",
@@ -762,16 +785,6 @@
        "sessionFile": "/s/a.jsonl"
       },
       {
-       "id": "b",
-       "index": 2,
-       "agent": "scout",
-       "agentSource": "bundled",
-       "description": "Look around",
-       "status": "aborted",
-       "lastUpdate": 1795000000000,
-       "parentToolCallId": "t9"
-      },
-      {
        "id": "old",
        "index": 0,
        "agent": "task",
@@ -780,7 +793,254 @@
        "sessionFile": "/s/old.jsonl",
        "lastUpdate": 1700
       }
-     ]
+     ],
+     "agentsUnread": 0
+    }
+   }
+  ],
+  "now": 1795000000000
+ },
+ {
+  "name": "subagents: those that started together, and more that were not read",
+  "steps": [
+   {
+    "agents": [
+     {
+      "id": "Zoo",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 110140,
+      "progress": {
+       "id": "Zoo",
+       "durationMs": 10000
+      }
+     },
+     {
+      "id": "Ant",
+      "index": 1,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 109980,
+      "progress": {
+       "id": "Ant",
+       "durationMs": 10000
+      }
+     },
+     {
+      "id": "Bee",
+      "index": 2,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 110060,
+      "progress": {
+       "id": "Bee",
+       "durationMs": 10000
+      }
+     },
+     {
+      "id": "Reader10",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 160000,
+      "progress": {
+       "id": "Reader10",
+       "durationMs": 10000
+      }
+     },
+     {
+      "id": "reader2",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 160300,
+      "progress": {
+       "id": "reader2",
+       "durationMs": 10000
+      }
+     },
+     {
+      "id": "Reader2.Scan",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 160200,
+      "progress": {
+       "id": "Reader2.Scan",
+       "durationMs": 10000
+      }
+     },
+     {
+      "id": "Reader",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 160100,
+      "progress": {
+       "id": "Reader",
+       "durationMs": 10000
+      }
+     },
+     {
+      "id": "Late",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "running",
+      "lastUpdate": 100000,
+      "progress": {
+       "id": "Late",
+       "durationMs": 10000
+      },
+      "startedAt": 200000
+     },
+     {
+      "id": "Ended",
+      "index": 0,
+      "agent": "task",
+      "agentSource": "bundled",
+      "status": "completed",
+      "lastUpdate": 190000,
+      "progress": {
+       "id": "Ended",
+       "durationMs": 10000
+      },
+      "startedAt": 5000
+     }
+    ],
+    "unread": 340
+   },
+   {
+    "snap": "by their call, then by name"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "by their call, then by name",
+    "details": {
+     "todos": [],
+     "goal": null,
+     "agents": [
+      {
+       "id": "Late",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 100000,
+       "progress": {
+        "id": "Late",
+        "durationMs": 10000
+       },
+       "startedAt": 200000
+      },
+      {
+       "id": "Reader10",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 160000,
+       "progress": {
+        "id": "Reader10",
+        "durationMs": 10000
+       }
+      },
+      {
+       "id": "Reader2.Scan",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 160200,
+       "progress": {
+        "id": "Reader2.Scan",
+        "durationMs": 10000
+       }
+      },
+      {
+       "id": "reader2",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 160300,
+       "progress": {
+        "id": "reader2",
+        "durationMs": 10000
+       }
+      },
+      {
+       "id": "Reader",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 160100,
+       "progress": {
+        "id": "Reader",
+        "durationMs": 10000
+       }
+      },
+      {
+       "id": "Bee",
+       "index": 2,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 110060,
+       "progress": {
+        "id": "Bee",
+        "durationMs": 10000
+       }
+      },
+      {
+       "id": "Ant",
+       "index": 1,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 109980,
+       "progress": {
+        "id": "Ant",
+        "durationMs": 10000
+       }
+      },
+      {
+       "id": "Zoo",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "running",
+       "lastUpdate": 110140,
+       "progress": {
+        "id": "Zoo",
+        "durationMs": 10000
+       }
+      },
+      {
+       "id": "Ended",
+       "index": 0,
+       "agent": "task",
+       "agentSource": "bundled",
+       "status": "completed",
+       "lastUpdate": 190000,
+       "progress": {
+        "id": "Ended",
+        "durationMs": 10000
+       },
+       "startedAt": 5000
+      }
+     ],
+     "agentsUnread": 340
     }
    }
   ],

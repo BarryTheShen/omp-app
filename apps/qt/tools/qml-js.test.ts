@@ -27,6 +27,10 @@ const LACKING: ReadonlyArray<readonly [RegExp, string]> = [
     /\bstructuredClone\(|Promise\.allSettled\(|\bObject\.groupBy\(/,
     "structuredClone/allSettled/groupBy",
   ],
+  [
+    /\bWeak(?:Map|Set|Ref)\b/,
+    "a WeakMap/WeakSet (the engine crashes over one whose keys are gone)",
+  ],
   [/\?\?=|\|\|=|&&=/, "logical assignment"],
   [/\basync\s+(?:function\b|\()|\bawait\s+[\w(]/, "async/await"],
   [/\(\?<[=!]/, "lookbehind (it never matches)"],
@@ -44,12 +48,18 @@ function code(text: string): string {
 
 /** The script without its calls of what it puts in itself (`lacking.ts`). */
 const filled = (text: string): string =>
-  text.includes('"flatMap", {') ? text.replace(/\.flatMap\(|Object\.fromEntries\(/g, "") : text;
+  FILLS.reduce((left, [put, call]) => (text.includes(put) ? left.replace(call, "") : left), text);
+const FILLS: ReadonlyArray<readonly [string, RegExp]> = [
+  ['"flatMap", {', /\.flatMap\(/g],
+  ['"fromEntries", {', /Object\.fromEntries\(/g],
+  ['"at", {', /\.at\(/g],
+];
 
 const FILES = [
   ...readdirSync(DIR).filter((name) => /\.(mjs|qml)$/.test(name)),
   // Made of the web's own code by a tool that lowers its syntax.
   "vendor/round.mjs",
+  "vendor/helpers.mjs",
 ];
 
 describe("the app's scripts use only what Qt's engine has", () => {

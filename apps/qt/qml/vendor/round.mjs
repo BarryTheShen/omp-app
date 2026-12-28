@@ -360,56 +360,9 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
     step((generator = generator.apply(thisArg, _arguments || [])).next());
   });
 };
-var __classPrivateFieldGet = function(receiver, state, kind, f) {
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a getter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot read private member from an object whose class did not declare it");
-  return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
-};
-var __classPrivateFieldSet = function(receiver, state, value, kind, f) {
-  if (kind === "m")
-    throw new TypeError("Private method is not writable");
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a setter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot write private member to an object whose class did not declare it");
-  return kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value), value;
-};
-var _RoundRun_instances;
-var _RoundRun_state;
-var _RoundRun_listeners;
-var _RoundRun_client;
-var _RoundRun_onLost;
-var _RoundRun_choosing;
-var _RoundRun_holding;
-var _RoundRun_telling;
-var _RoundRun_answering;
-var _RoundRun_read;
-var _RoundRun_kept;
-var _RoundRun_closed;
-var _RoundRun_lookedAway;
-var _RoundRun_items;
-var _RoundRun_waiting;
-var _RoundRun_chosen;
-var _RoundRun_move;
-var _RoundRun_give;
-var _RoundRun_begun;
-var _RoundRun_sendHeld;
-var _RoundRun_refused;
-var _RoundRun_waits;
-var _RoundRun_draft;
-var _RoundRun_readKept;
-var _RoundRun_drafts;
-var _RoundRun_keepDrafts;
-var _RoundRun_keep;
-var _RoundRun_forget;
-var _RoundRun_change;
-var _RoundRun_set;
-var _RoundRun_show;
 var TAKE_BACK_MS = 5000;
 var CHOSEN_MS = 200;
-var ON_THE_WAY = new WeakMap;
+var ON_THE_WAY = new Map;
 function onTheWay(client) {
   var _a;
   const keys = (_a = ON_THE_WAY.get(client)) !== null && _a !== undefined ? _a : new Set;
@@ -420,277 +373,285 @@ var keptAt = ({ asked }) => `answers:${asked.thread}:${asked.ask}`;
 var say = (failure) => failure instanceof Error ? failure.message : String(failure);
 
 class RoundRun {
+  __p_waiting() {
+    const going = onTheWay(this.__p_client);
+    return going.size === 0 ? this.__p_items : this.__p_items.filter(({ key }) => !going.has(key));
+  }
   constructor(client, onLost) {
-    _RoundRun_instances.add(this);
-    _RoundRun_state.set(this, { round: null, chosen: null });
-    _RoundRun_listeners.set(this, new Set);
-    _RoundRun_client.set(this, undefined);
-    _RoundRun_onLost.set(this, undefined);
-    _RoundRun_choosing.set(this, undefined);
-    _RoundRun_holding.set(this, undefined);
-    _RoundRun_telling.set(this, undefined);
-    _RoundRun_answering.set(this, new Set);
-    _RoundRun_read.set(this, new Map);
-    _RoundRun_kept.set(this, new Set);
-    _RoundRun_closed.set(this, false);
-    _RoundRun_lookedAway.set(this, false);
-    _RoundRun_items.set(this, []);
-    this.getSnapshot = () => __classPrivateFieldGet(this, _RoundRun_state, "f");
+    this.__p_state = { round: null, chosen: null };
+    this.__p_listeners = new Set;
+    this.__p_answering = new Set;
+    this.__p_read = new Map;
+    this.__p_kept = new Set;
+    this.__p_closed = false;
+    this.__p_lookedAway = false;
+    this.__p_items = [];
+    this.getSnapshot = () => this.__p_state;
     this.subscribe = (listener) => {
-      __classPrivateFieldGet(this, _RoundRun_listeners, "f").add(listener);
-      return () => void __classPrivateFieldGet(this, _RoundRun_listeners, "f").delete(listener);
+      this.__p_listeners.add(listener);
+      return () => void this.__p_listeners.delete(listener);
     };
-    _RoundRun_chosen.set(this, () => {
+    this.__p_chosen = () => {
       var _a, _b, _c;
-      clearTimeout(__classPrivateFieldGet(this, _RoundRun_choosing, "f"));
-      const { chosen, round } = __classPrivateFieldGet(this, _RoundRun_state, "f");
+      clearTimeout(this.__p_choosing);
+      const { chosen, round } = this.__p_state;
       if (chosen === null)
         return;
-      __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_show).call(this, Object.assign(Object.assign({}, __classPrivateFieldGet(this, _RoundRun_state, "f")), { chosen: null }));
-      const note = (_c = (_b = (_a = __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_draft).call(this, round)) === null || _a === undefined ? undefined : _a.note) === null || _b === undefined ? undefined : _b.trim()) !== null && _c !== undefined ? _c : "";
+      this.__p_show(Object.assign(Object.assign({}, this.__p_state), { chosen: null }));
+      const note = (_c = (_b = (_a = this.__p_draft(round)) === null || _a === undefined ? undefined : _a.note) === null || _b === undefined ? undefined : _b.trim()) !== null && _c !== undefined ? _c : "";
       this.answer(Object.assign(Object.assign({ picked: [chosen] }, note === "" ? {} : { note }), { skipped: false }));
-    });
-    _RoundRun_sendHeld.set(this, () => {
+    };
+    this.__p_sendHeld = () => {
       var _a;
-      clearTimeout(__classPrivateFieldGet(this, _RoundRun_holding, "f"));
-      const held = (_a = __classPrivateFieldGet(this, _RoundRun_state, "f").round) === null || _a === undefined ? undefined : _a.held;
+      clearTimeout(this.__p_holding);
+      const held = (_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.held;
       if (held == null)
         return;
-      __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, sent);
+      this.__p_change(sent);
       const { asked, key } = held.item;
       const { given } = held;
-      const port = __classPrivateFieldGet(this, _RoundRun_client, "f").port(WorkThreadsPort);
+      const port = this.__p_client.port(WorkThreadsPort);
       const at = { id: asked.thread, ask: asked.ask, questionId: asked.question.id };
-      const going = given.kind === "answer" ? timedSend(__classPrivateFieldGet(this, _RoundRun_client, "f"), "workbench answer", port.answer(Object.assign(Object.assign({}, at), { answer: given.answer }))) : given.kind === "moved" ? timedSend(__classPrivateFieldGet(this, _RoundRun_client, "f"), "question moved", __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_move).call(this, held.item, given.type)) : timedSend(__classPrivateFieldGet(this, _RoundRun_client, "f"), "question put away", port.putAway(Object.assign(Object.assign({}, at), { until: given.until })));
-      const keys = onTheWay(__classPrivateFieldGet(this, _RoundRun_client, "f"));
+      const going = given.kind === "answer" ? timedSend(this.__p_client, "workbench answer", port.answer(Object.assign(Object.assign({}, at), { answer: given.answer }))) : given.kind === "moved" ? timedSend(this.__p_client, "question moved", this.__p_move(held.item, given.type)) : timedSend(this.__p_client, "question put away", port.putAway(Object.assign(Object.assign({}, at), { until: given.until })));
+      const keys = onTheWay(this.__p_client);
       keys.add(key);
       going.then(() => {
         keys.delete(key);
         if (given.kind === "answer")
-          __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_forget).call(this, held.item);
+          this.__p_forget(held.item);
         else if (held.before !== null)
-          __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_keep).call(this, held.item, held.before);
+          this.__p_keep(held.item, held.before);
       }, (failure) => {
         keys.delete(key);
-        __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_refused).call(this, held, say(failure));
+        this.__p_refused(held, say(failure));
       });
-    });
-    __classPrivateFieldSet(this, _RoundRun_client, client, "f");
-    __classPrivateFieldSet(this, _RoundRun_onLost, onLost, "f");
+    };
+    this.__p_client = client;
+    this.__p_onLost = onLost;
   }
   heard(items) {
-    __classPrivateFieldSet(this, _RoundRun_items, items, "f");
-    const { round } = __classPrivateFieldGet(this, _RoundRun_state, "f");
+    this.__p_items = items;
+    const { round } = this.__p_state;
     const now = Date.now();
-    const waiting = __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_waiting).call(this);
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_set).call(this, round === null ? beginRound(waiting, now) : follow(round, waiting, __classPrivateFieldGet(this, _RoundRun_answering, "f"), now));
+    const waiting = this.__p_waiting();
+    this.__p_set(round === null ? beginRound(waiting, now) : follow(round, waiting, this.__p_answering, now));
   }
   choose(label) {
-    if (__classPrivateFieldGet(this, _RoundRun_state, "f").chosen !== null)
+    if (this.__p_state.chosen !== null)
       return;
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_show).call(this, Object.assign(Object.assign({}, __classPrivateFieldGet(this, _RoundRun_state, "f")), { chosen: label }));
-    __classPrivateFieldSet(this, _RoundRun_choosing, setTimeout(__classPrivateFieldGet(this, _RoundRun_chosen, "f"), CHOSEN_MS), "f");
+    this.__p_show(Object.assign(Object.assign({}, this.__p_state), { chosen: label }));
+    this.__p_choosing = setTimeout(this.__p_chosen, CHOSEN_MS);
   }
   answer(answer) {
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_give).call(this, { kind: "answer", answer });
+    this.__p_give({ kind: "answer", answer });
   }
   skip() {
     this.answer({ picked: [], skipped: true });
   }
   putAway(until) {
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_give).call(this, { kind: "away", until });
+    this.__p_give({ kind: "away", until });
   }
   move(type, stays) {
     return __awaiter(this, undefined, undefined, function* () {
       var _a;
-      const item = (_a = __classPrivateFieldGet(this, _RoundRun_state, "f").round) === null || _a === undefined ? undefined : _a.left[0];
+      const item = (_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.left[0];
       if ((item === null || item === undefined ? undefined : item.kind) !== "thread" || item.type === type)
         return;
       if (stays)
-        yield __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_move).call(this, item, type);
+        yield this.__p_move(item, type);
       else
-        __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_give).call(this, { kind: "moved", type });
+        this.__p_give({ kind: "moved", type });
     });
   }
+  __p_move({ asked }, type) {
+    const { thread, ask, question } = asked;
+    return setQuestionType(this.__p_client, { thread, ask, question: question.id }, type);
+  }
+  __p_give(given) {
+    var _a;
+    this.__p_sendHeld();
+    this.__p_begun();
+    this.__p_change((round) => give(round, given, Date.now()));
+    if (((_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.held) != null)
+      this.__p_holding = setTimeout(this.__p_sendHeld, TAKE_BACK_MS);
+  }
   toTheEnd() {
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, toTheEnd);
+    this.__p_change(toTheEnd);
   }
   takeBack(note = false) {
-    clearTimeout(__classPrivateFieldGet(this, _RoundRun_holding, "f"));
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, (round) => takeBack(round, note));
+    clearTimeout(this.__p_holding);
+    this.__p_change((round) => takeBack(round, note));
+  }
+  __p_begun(item) {
+    var _a;
+    if (item === undefined) {
+      item = (_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.left[0];
+    }
+    if ((item === null || item === undefined ? undefined : item.kind) !== "thread")
+      return;
+    const { thread, ask, question } = item.asked;
+    begunWith(this.__p_client, { thread, ask, question: question.id }, item.clock);
   }
   change(draft) {
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_begun).call(this);
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, (round) => {
+    this.__p_begun();
+    this.__p_change((round) => {
       const item = round.left[0];
       return item === undefined ? round : setDraft(round, item.key, draft);
     });
   }
   addWords(item, add) {
     var _a;
-    const { round } = __classPrivateFieldGet(this, _RoundRun_state, "f");
+    const { round } = this.__p_state;
     if (round === null || !round.left.some(({ key }) => key === item.key))
       return false;
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_begun).call(this, round.left.find(({ key }) => key === item.key));
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_set).call(this, setDraft(round, item.key, add((_a = round.drafts[item.key]) !== null && _a !== undefined ? _a : EMPTY_DRAFT)));
-    if (__classPrivateFieldGet(this, _RoundRun_closed, "f"))
-      __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_keepDrafts).call(this);
+    this.__p_begun(round.left.find(({ key }) => key === item.key));
+    this.__p_set(setDraft(round, item.key, add((_a = round.drafts[item.key]) !== null && _a !== undefined ? _a : EMPTY_DRAFT)));
+    if (this.__p_closed)
+      this.__p_keepDrafts();
     return true;
   }
   answerOmp(item, id, answer) {
     return __awaiter(this, undefined, undefined, function* () {
-      __classPrivateFieldGet(this, _RoundRun_sendHeld, "f").call(this);
-      __classPrivateFieldGet(this, _RoundRun_answering, "f").add(item.key);
+      this.__p_sendHeld();
+      this.__p_answering.add(item.key);
       try {
-        yield __classPrivateFieldGet(this, _RoundRun_client, "f").port(ChatSessionPort).answer({ threadId: item.chat, id, answer });
-        __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, (round) => ompAnswered(round, item.key, Date.now()));
+        yield this.__p_client.port(ChatSessionPort).answer({ threadId: item.chat, id, answer });
+        this.__p_change((round) => ompAnswered(round, item.key, Date.now()));
       } finally {
-        __classPrivateFieldGet(this, _RoundRun_answering, "f").delete(item.key);
+        this.__p_answering.delete(item.key);
       }
     });
   }
   lookAway() {
-    __classPrivateFieldSet(this, _RoundRun_lookedAway, true, "f");
-    __classPrivateFieldGet(this, _RoundRun_chosen, "f").call(this);
-    __classPrivateFieldGet(this, _RoundRun_sendHeld, "f").call(this);
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_keepDrafts).call(this);
+    this.__p_lookedAway = true;
+    this.__p_chosen();
+    this.__p_sendHeld();
+    this.__p_keepDrafts();
   }
   lookBack() {
-    if (!__classPrivateFieldGet(this, _RoundRun_lookedAway, "f"))
+    if (!this.__p_lookedAway)
       return;
-    __classPrivateFieldSet(this, _RoundRun_lookedAway, false, "f");
-    __classPrivateFieldGet(this, _RoundRun_read, "f").clear();
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, (round) => Object.assign(Object.assign({}, round), { drafts: {} }));
+    this.__p_lookedAway = false;
+    this.__p_read.clear();
+    this.__p_change((round) => Object.assign(Object.assign({}, round), { drafts: {} }));
   }
   close() {
     this.lookAway();
-    __classPrivateFieldSet(this, _RoundRun_closed, true, "f");
-    clearTimeout(__classPrivateFieldGet(this, _RoundRun_telling, "f"));
+    this.__p_closed = true;
+    clearTimeout(this.__p_telling);
+  }
+  __p_refused(done, reason) {
+    return __awaiter(this, undefined, undefined, function* () {
+      if (!(yield this.__p_waits(done.item)))
+        return;
+      this.__p_chosen();
+      this.__p_change((round) => refuse(round, done, reason));
+      if (!this.__p_closed)
+        return;
+      this.__p_keepDrafts();
+      this.__p_onLost(reason);
+    });
+  }
+  __p_waits(_a) {
+    return __awaiter(this, arguments, undefined, function* ({ asked }) {
+      try {
+        const { questions } = yield this.__p_client.port(WorkThreadsPort).waiting({});
+        return questions.some((each) => each.thread === asked.thread && each.ask === asked.ask && each.question.id === asked.question.id);
+      } catch (_b) {
+        return true;
+      }
+    });
+  }
+  __p_draft(round) {
+    const item = round === null || round === undefined ? undefined : round.left[0];
+    return item === undefined ? undefined : round === null || round === undefined ? undefined : round.drafts[item.key];
+  }
+  __p_readKept(item) {
+    if (this.__p_read.has(item.key))
+      return;
+    const { question } = item.asked;
+    const reading = changeKept(this.__p_client, keptAt(item), (held) => {
+      const draft = this.__p_drafts(held)[question.id];
+      if (draft === undefined)
+        return held;
+      this.__p_kept.add(item.key);
+      const { round } = this.__p_state;
+      if (round === null || round.drafts[item.key] !== undefined)
+        return held;
+      if (round.left.some(({ key }) => key === item.key) && worthKeeping(draft, question))
+        this.__p_set(setDraft(round, item.key, draft));
+      return held;
+    });
+    this.__p_read.set(item.key, reading.catch(() => {
+      return;
+    }));
+  }
+  __p_drafts(held) {
+    var _a;
+    try {
+      return (_a = held === "" ? null : keptDrafts(JSON.parse(held))) !== null && _a !== undefined ? _a : NO_DRAFTS;
+    } catch (_b) {
+      return NO_DRAFTS;
+    }
+  }
+  __p_keepDrafts() {
+    var _a;
+    const { round } = this.__p_state;
+    for (const item of (_a = round === null || round === undefined ? undefined : round.left) !== null && _a !== undefined ? _a : []) {
+      const draft = round === null || round === undefined ? undefined : round.drafts[item.key];
+      if (item.kind === "thread" && draft !== undefined)
+        this.__p_keep(item, draft);
+    }
+  }
+  __p_keep(item, draft) {
+    const { question } = item.asked;
+    if (!worthKeeping(draft, question) && !this.__p_kept.has(item.key))
+      return;
+    this.__p_kept.add(item.key);
+    changeKept(this.__p_client, keptAt(item), (held) => JSON.stringify(Object.assign(Object.assign({}, this.__p_drafts(held)), { [question.id]: draft })));
+  }
+  __p_forget(item) {
+    return __awaiter(this, undefined, undefined, function* () {
+      yield this.__p_read.get(item.key);
+      if (!this.__p_kept.delete(item.key))
+        return;
+      yield changeKept(this.__p_client, keptAt(item), (held) => {
+        const left = withoutAnswers(this.__p_drafts(held), [item.asked.question.id]);
+        return left === null ? "" : JSON.stringify(left);
+      });
+    });
+  }
+  __p_change(next) {
+    const { round } = this.__p_state;
+    if (round === null)
+      return;
+    const changed = next(round);
+    const goesOn = round.endedAt !== null && changed.endedAt === null;
+    this.__p_set(goesOn ? follow(changed, this.__p_waiting(), this.__p_answering, Date.now()) : changed);
+  }
+  __p_set(round) {
+    var _a, _b;
+    if (round === this.__p_state.round)
+      return;
+    const was = this.__p_state.round;
+    const same = ((_a = was === null || was === undefined ? undefined : was.left[0]) === null || _a === undefined ? undefined : _a.key) === ((_b = round.left[0]) === null || _b === undefined ? undefined : _b.key);
+    if (!same)
+      clearTimeout(this.__p_choosing);
+    this.__p_show({ round, chosen: same ? this.__p_state.chosen : null });
+    if (round.elsewhere && (was === null || was === undefined ? undefined : was.elsewhere) !== true) {
+      clearTimeout(this.__p_telling);
+      this.__p_telling = setTimeout(() => this.__p_change((now) => Object.assign(Object.assign({}, now), { elsewhere: false })), TAKE_BACK_MS);
+    }
+    const item = round.left[0];
+    if ((item === null || item === undefined ? undefined : item.kind) === "thread" && !this.__p_closed)
+      this.__p_readKept(item);
+  }
+  __p_show(state) {
+    this.__p_state = state;
+    for (const listener of [...this.__p_listeners])
+      listener();
   }
 }
-_RoundRun_state = new WeakMap, _RoundRun_listeners = new WeakMap, _RoundRun_client = new WeakMap, _RoundRun_onLost = new WeakMap, _RoundRun_choosing = new WeakMap, _RoundRun_holding = new WeakMap, _RoundRun_telling = new WeakMap, _RoundRun_answering = new WeakMap, _RoundRun_read = new WeakMap, _RoundRun_kept = new WeakMap, _RoundRun_closed = new WeakMap, _RoundRun_lookedAway = new WeakMap, _RoundRun_items = new WeakMap, _RoundRun_chosen = new WeakMap, _RoundRun_sendHeld = new WeakMap, _RoundRun_instances = new WeakSet, _RoundRun_waiting = function _RoundRun_waiting2() {
-  const going = onTheWay(__classPrivateFieldGet(this, _RoundRun_client, "f"));
-  return going.size === 0 ? __classPrivateFieldGet(this, _RoundRun_items, "f") : __classPrivateFieldGet(this, _RoundRun_items, "f").filter(({ key }) => !going.has(key));
-}, _RoundRun_move = function _RoundRun_move2({ asked }, type) {
-  const { thread, ask, question } = asked;
-  return setQuestionType(__classPrivateFieldGet(this, _RoundRun_client, "f"), { thread, ask, question: question.id }, type);
-}, _RoundRun_give = function _RoundRun_give2(given) {
-  var _a;
-  __classPrivateFieldGet(this, _RoundRun_sendHeld, "f").call(this);
-  __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_begun).call(this);
-  __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, (round) => give(round, given, Date.now()));
-  if (((_a = __classPrivateFieldGet(this, _RoundRun_state, "f").round) === null || _a === undefined ? undefined : _a.held) != null)
-    __classPrivateFieldSet(this, _RoundRun_holding, setTimeout(__classPrivateFieldGet(this, _RoundRun_sendHeld, "f"), TAKE_BACK_MS), "f");
-}, _RoundRun_begun = function _RoundRun_begun2(item) {
-  var _a;
-  if (item === undefined) {
-    item = (_a = __classPrivateFieldGet(this, _RoundRun_state, "f").round) === null || _a === undefined ? undefined : _a.left[0];
-  }
-  if ((item === null || item === undefined ? undefined : item.kind) !== "thread")
-    return;
-  const { thread, ask, question } = item.asked;
-  begunWith(__classPrivateFieldGet(this, _RoundRun_client, "f"), { thread, ask, question: question.id }, item.clock);
-}, _RoundRun_refused = function _RoundRun_refused2(done, reason) {
-  return __awaiter(this, undefined, undefined, function* () {
-    if (!(yield __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_waits).call(this, done.item)))
-      return;
-    __classPrivateFieldGet(this, _RoundRun_chosen, "f").call(this);
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, (round) => refuse(round, done, reason));
-    if (!__classPrivateFieldGet(this, _RoundRun_closed, "f"))
-      return;
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_keepDrafts).call(this);
-    __classPrivateFieldGet(this, _RoundRun_onLost, "f").call(this, reason);
-  });
-}, _RoundRun_waits = function _RoundRun_waits2(_a) {
-  return __awaiter(this, arguments, undefined, function* ({ asked }) {
-    try {
-      const { questions } = yield __classPrivateFieldGet(this, _RoundRun_client, "f").port(WorkThreadsPort).waiting({});
-      return questions.some((each) => each.thread === asked.thread && each.ask === asked.ask && each.question.id === asked.question.id);
-    } catch (_b) {
-      return true;
-    }
-  });
-}, _RoundRun_draft = function _RoundRun_draft2(round) {
-  const item = round === null || round === undefined ? undefined : round.left[0];
-  return item === undefined ? undefined : round === null || round === undefined ? undefined : round.drafts[item.key];
-}, _RoundRun_readKept = function _RoundRun_readKept2(item) {
-  if (__classPrivateFieldGet(this, _RoundRun_read, "f").has(item.key))
-    return;
-  const { question } = item.asked;
-  const reading = changeKept(__classPrivateFieldGet(this, _RoundRun_client, "f"), keptAt(item), (held) => {
-    const draft = __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_drafts).call(this, held)[question.id];
-    if (draft === undefined)
-      return held;
-    __classPrivateFieldGet(this, _RoundRun_kept, "f").add(item.key);
-    const { round } = __classPrivateFieldGet(this, _RoundRun_state, "f");
-    if (round === null || round.drafts[item.key] !== undefined)
-      return held;
-    if (round.left.some(({ key }) => key === item.key) && worthKeeping(draft, question))
-      __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_set).call(this, setDraft(round, item.key, draft));
-    return held;
-  });
-  __classPrivateFieldGet(this, _RoundRun_read, "f").set(item.key, reading.catch(() => {
-    return;
-  }));
-}, _RoundRun_drafts = function _RoundRun_drafts2(held) {
-  var _a;
-  try {
-    return (_a = held === "" ? null : keptDrafts(JSON.parse(held))) !== null && _a !== undefined ? _a : NO_DRAFTS;
-  } catch (_b) {
-    return NO_DRAFTS;
-  }
-}, _RoundRun_keepDrafts = function _RoundRun_keepDrafts2() {
-  var _a;
-  const { round } = __classPrivateFieldGet(this, _RoundRun_state, "f");
-  for (const item of (_a = round === null || round === undefined ? undefined : round.left) !== null && _a !== undefined ? _a : []) {
-    const draft = round === null || round === undefined ? undefined : round.drafts[item.key];
-    if (item.kind === "thread" && draft !== undefined)
-      __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_keep).call(this, item, draft);
-  }
-}, _RoundRun_keep = function _RoundRun_keep2(item, draft) {
-  const { question } = item.asked;
-  if (!worthKeeping(draft, question) && !__classPrivateFieldGet(this, _RoundRun_kept, "f").has(item.key))
-    return;
-  __classPrivateFieldGet(this, _RoundRun_kept, "f").add(item.key);
-  changeKept(__classPrivateFieldGet(this, _RoundRun_client, "f"), keptAt(item), (held) => JSON.stringify(Object.assign(Object.assign({}, __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_drafts).call(this, held)), { [question.id]: draft })));
-}, _RoundRun_forget = function _RoundRun_forget2(item) {
-  return __awaiter(this, undefined, undefined, function* () {
-    yield __classPrivateFieldGet(this, _RoundRun_read, "f").get(item.key);
-    if (!__classPrivateFieldGet(this, _RoundRun_kept, "f").delete(item.key))
-      return;
-    yield changeKept(__classPrivateFieldGet(this, _RoundRun_client, "f"), keptAt(item), (held) => {
-      const left = withoutAnswers(__classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_drafts).call(this, held), [item.asked.question.id]);
-      return left === null ? "" : JSON.stringify(left);
-    });
-  });
-}, _RoundRun_change = function _RoundRun_change2(next) {
-  const { round } = __classPrivateFieldGet(this, _RoundRun_state, "f");
-  if (round === null)
-    return;
-  const changed = next(round);
-  const goesOn = round.endedAt !== null && changed.endedAt === null;
-  __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_set).call(this, goesOn ? follow(changed, __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_waiting).call(this), __classPrivateFieldGet(this, _RoundRun_answering, "f"), Date.now()) : changed);
-}, _RoundRun_set = function _RoundRun_set2(round) {
-  var _a, _b;
-  if (round === __classPrivateFieldGet(this, _RoundRun_state, "f").round)
-    return;
-  const was = __classPrivateFieldGet(this, _RoundRun_state, "f").round;
-  const same = ((_a = was === null || was === undefined ? undefined : was.left[0]) === null || _a === undefined ? undefined : _a.key) === ((_b = round.left[0]) === null || _b === undefined ? undefined : _b.key);
-  if (!same)
-    clearTimeout(__classPrivateFieldGet(this, _RoundRun_choosing, "f"));
-  __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_show).call(this, { round, chosen: same ? __classPrivateFieldGet(this, _RoundRun_state, "f").chosen : null });
-  if (round.elsewhere && (was === null || was === undefined ? undefined : was.elsewhere) !== true) {
-    clearTimeout(__classPrivateFieldGet(this, _RoundRun_telling, "f"));
-    __classPrivateFieldSet(this, _RoundRun_telling, setTimeout(() => __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_change).call(this, (now) => Object.assign(Object.assign({}, now), { elsewhere: false })), TAKE_BACK_MS), "f");
-  }
-  const item = round.left[0];
-  if ((item === null || item === undefined ? undefined : item.kind) === "thread" && !__classPrivateFieldGet(this, _RoundRun_closed, "f"))
-    __classPrivateFieldGet(this, _RoundRun_instances, "m", _RoundRun_readKept).call(this, item);
-}, _RoundRun_show = function _RoundRun_show2(state) {
-  __classPrivateFieldSet(this, _RoundRun_state, state, "f");
-  for (const listener of [...__classPrivateFieldGet(this, _RoundRun_listeners, "f")])
-    listener();
-};
 export {
   withOther,
   withChoice,

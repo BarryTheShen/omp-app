@@ -19,7 +19,7 @@ export const BINDINGS = [
     { id: "zoomReset", group: "App", scope: "workspace", hotkey: "ctrl+0", label: "The app at 100%", desktopOnly: true },
     { id: "foldTools", group: "Transcript", scope: "pane", hotkey: "alt+o", label: "Open or fold every tool card" },
     { id: "foldThinking", group: "Transcript", scope: "pane", hotkey: "alt+t", label: "Show or hide thinking" },
-    { id: "agentHub", group: "Transcript", scope: "pane", hotkey: "alt+a", label: "Open or close the Agent Hub" },
+    { id: "helper", group: "Transcript", scope: "pane", hotkey: "alt+a", label: "Show the chat's subagent, or go back to the chat" },
     { id: "planMode", group: "Message box", scope: "pane", hotkey: "alt+shift+p", label: "Plan mode on or off" },
     { id: "send", group: "Message box", scope: "box", hotkey: "enter", label: "Send (while omp works: steer)" },
     { id: "newline", group: "Message box", scope: "box", hotkey: "shift+enter, alt+enter", label: "New line" },
@@ -50,7 +50,7 @@ export const BINDINGS = [
 const AVAILABLE = [
     "newChat", "back", "forward", "chatList", "sidePanel", "newWindow", "palette", "shortcuts", "settings", "dashboard", "zoomIn", "zoomOut", "zoomReset",
     "workbench", "workbenchNew", "workbenchSearch", "workbenchMove", "workbenchBack", "workbenchReply", "workbenchClose",
-    "foldTools", "foldThinking", "agentHub", "planMode",
+    "foldTools", "foldThinking", "helper", "planMode",
     "send", "newline", "followUp", "deny", "history", "thinkingLevel", "model", "voice", "retry", "takeBack",
     "starModel", "hideModel", "askHide", "nextRole", "previousRole", "modelHub", "servers",
 ];

@@ -523,10 +523,10 @@ check(
     const open = [...(await app.all(agent)), ...(await app.all({ text: "Reading…" }))];
     if (open.length === 0) await app.press({ kind: "Head", name: /^task / });
     await app.press(agent);
-    const panel = await app.one({ id: "side-panel" });
-    await app.one({ text: /intent-child-done/, in: panel }, 30_000);
-    app.key("ctrl+alt+b");
-    await app.gone({ id: "side-panel" });
+    const view = await app.one({ id: "helper-view", name: /^IntentProbe/ });
+    await app.one({ text: /intent-child-done/, in: view }, 30_000);
+    app.key("Escape");
+    await app.gone({ id: "helper-view" });
   },
   180_000,
 );

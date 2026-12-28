@@ -1,5 +1,5 @@
 //! The window's place (`omp_core::place`): what its middle shows, the steps back and forward, and which chat is open for
-//! it. The dashboard and an agent's page lie over the chat, which stays open under them. The first window's is kept on this computer; one
+//! it. The dashboard and an agent's page lie over the chat, which stays open under them; one of a chat's helpers over that chat. The first window's is kept on this computer; one
 //! beside it begins with a new chat, and its places go with it.
 
 use super::{each_window, kept, one_name, qobject, SessionRust};
@@ -67,7 +67,7 @@ pub(super) fn chat_goes(thread_id: &str) {
     let going = Place::chat(thread_id, "");
     each_window(move |mut session| {
         let mut rust = session.as_mut().rust_mut();
-        if *rust.stand.places.now() != going {
+        if rust.stand.places.now().open_chat().as_ref() != Some(&going) {
             rust.stand.places.forget(&going);
             session.publish_place();
         }
@@ -158,8 +158,8 @@ impl qobject::Session {
                 kept::write(file, &json!(places));
             }
             let now = places.now();
-            self.rust().shared.covered.store(matches!(now.kind, Kind::Dashboard | Kind::Agent), Ordering::SeqCst);
-            json!({ "kind": now.kind, "id": now.id, "back": places.can_go_back(), "forward": places.can_go_forward(), "panel": places.panel })
+            self.rust().shared.covered.store(!matches!(now.kind, Kind::Chat | Kind::New), Ordering::SeqCst);
+            json!({ "kind": now.kind, "id": now.id, "file": now.file, "chat": now.of.as_ref().map(|chat| &chat.id), "back": places.can_go_back(), "forward": places.can_go_forward(), "panel": places.panel })
         };
         self.as_mut().set_place(QString::from(shown.to_string().as_str()));
         if self.rust().shared.window_active.load(Ordering::SeqCst) {
@@ -170,7 +170,8 @@ impl qobject::Session {
     /// The place's chat opens, unless it is the one that is open.
     fn show_place(self: Pin<&mut Self>) {
         let stand = &self.rust().stand;
-        let now = stand.places.now().clone();
+        let now = stand.places.now();
+        let now = now.open_chat().unwrap_or_else(|| now.clone());
         let stands = now == stand.chat && self.rust().shared.chat.lock().unwrap().is_some() && self.chat_state().to_string() != "failed";
         match now.kind {
             Kind::Chat if !stands => self.follow_saved(&now.id, &now.file),
@@ -204,6 +205,20 @@ impl qobject::Session {
         let id = id.to_string();
         if !id.is_empty() {
             self.go(Place::agent(&id));
+        }
+    }
+
+    pub fn open_helper(self: Pin<&mut Self>, chat: &QString, chat_file: &QString, id: &QString, file: &QString) {
+        let [chat, chat_file, id, file] = [chat, chat_file, id, file].map(|part| part.to_string());
+        if !chat.is_empty() && !id.is_empty() {
+            self.go(Place::helper(&id, &file, &chat, &chat_file));
+        }
+    }
+
+    pub fn leave_helper(mut self: Pin<&mut Self>) {
+        if self.as_mut().rust_mut().stand.places.leave_helper() {
+            self.as_mut().publish_place();
+            self.show_place();
         }
     }
 

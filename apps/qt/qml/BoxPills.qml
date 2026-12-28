@@ -2,17 +2,18 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "details.mjs" as D
+import "vendor/helpers.mjs" as H
 
 // Over the message box, as on the web: how many questions the chat's threads ask you (it asks them one at a time), how many
-// of omp's todos are done and the one it works on (it opens the whole list), and the chat's subagents (it opens their
-// panel). Nothing while the chat has none of them.
+// of omp's todos are done and the one it works on (it opens the whole list), and the chat's subagents (it opens the one
+// begun last of those that run, else the one that ended last). Nothing while the chat has none of them.
 RowLayout {
     id: pills
     /** `session.chatDetails`, parsed: `{todos, goal, agents}`. */
     property var details: null
     property int asked: 0
     signal questionsWanted()
-    signal agentsWanted()
+    signal agentWanted()
     readonly property var todos: details !== null && details.todos ? details.todos : []
     readonly property var agents: details !== null && details.agents ? details.agents : []
     readonly property var tasks: D.tasksOf(todos)
@@ -58,12 +59,13 @@ RowLayout {
         objectName: "agents-pill"
         visible: pills.agents.length > 0
         shape: "bot"
-        running: pills.agents.some(D.agentRunning)
-        text: D.agentsLine(pills.agents)
+        running: working > 0
+        readonly property int working: pills.agents.filter(H.agentRuns).length
+        text: H.agentsSaid(working, pills.agents.length + (pills.details?.agentsUnread ?? 0))
         ToolTip.visible: hovered
         ToolTip.delay: Theme.tipDelay
-        ToolTip.text: "Agents  Alt+A"
-        onClicked: pills.agentsWanted()
+        ToolTip.text: "Subagents  Alt+A"
+        onClicked: pills.agentWanted()
     }
     Item { Layout.fillWidth: true }
 }

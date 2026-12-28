@@ -36,6 +36,15 @@ pub mod qobject {
         #[qproperty(QString, chat_list, cxx_name = "chatList")]
         /// The chat list's folded sections, by name (JSON list), kept on this computer.
         #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
+        /// The chats that had helpers (omp's subagents) in the last day (`helpers` of the status hub, JSON: `[{threadId,
+        /// sessionFile, working, recent}]`); empty for none, or on a server that does not say (`host.helpers`).
+        #[qproperty(QString, helpers)]
+        /// The chats whose helpers are unfolded in the list (a JSON list of ids, kept on this computer).
+        #[qproperty(QString, unfolded_helpers, cxx_name = "unfoldedHelpers")]
+        /// What a log's session (`startLog`) knows of the log it shows (JSON, `{file, whole, model, brief, briefProblem}`):
+        /// whether it is read from its beginning, the last model it names, and what its helper was told; empty before it is
+        /// read.
+        #[qproperty(QString, agent_log, cxx_name = "agentLog")]
         /// The file a link opened in the viewer (`omp_core::files`), as JSON: `{state: "reading"|"shown"|"failed",
         /// folder, path, name, viewer: "text"|"markdown"|"html"|"image"|"pdf"|"pages"|"audio"|"video"|"table"|"json"|
         /// "notebook"|"archive"|"other", size, text?, from?, image?, pdf?, media?, cut?, foreign?, making?, sheets?, why?,
@@ -257,11 +266,11 @@ pub mod qobject {
         #[qinvokable]
         fn start(self: Pin<&mut Session>);
 
-        /// A session that follows an agent's log only (`followAgent`): none of the window's lists, chats, Workbench,
-        /// devices or update checks. Never shows pairing.
+        /// A session that follows a helper's log only (`followAgent`), over the link a window has to `server`: none of the
+        /// window's lists, chats, Workbench, devices or update checks.
         #[qinvokable]
         #[cxx_name = "startLog"]
-        fn start_log(self: Pin<&mut Session>);
+        fn start_log(self: Pin<&mut Session>, server: &QString);
 
         /// Pairs with the server at `address` with a one-time `code`.
         #[qinvokable]
@@ -338,6 +347,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openAgent"]
         fn open_agent(self: Pin<&mut Session>, id: &QString);
+
+        /// Shows one of a chat's helpers, `id` with its transcript `file` ("" while that is not known); its chat is open under it.
+        #[qinvokable]
+        #[cxx_name = "openHelper"]
+        fn open_helper(self: Pin<&mut Session>, chat: &QString, chat_file: &QString, id: &QString, file: &QString);
+
+        /// From a helper back to its chat.
+        #[qinvokable]
+        #[cxx_name = "leaveHelper"]
+        fn leave_helper(self: Pin<&mut Session>);
 
         /// An agent was deleted here: no window stands at its page, or goes back to it.
         #[qinvokable]
@@ -607,6 +626,11 @@ pub mod qobject {
         #[cxx_name = "chooseModel"]
         fn choose_model(self: Pin<&mut Session>, provider: &QString, id: &QString);
 
+        /// The name omp gives a model of `provider` ("" for any), as the model menu has it; empty when it is not known here.
+        #[qinvokable]
+        #[cxx_name = "modelName"]
+        fn model_name(self: &Session, provider: &QString, id: &QString) -> QString;
+
         /// Stars or unstars a model (`provider/id`), on the server for every device.
         #[qinvokable]
         #[cxx_name = "starModel"]
@@ -621,6 +645,21 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "foldSection"]
         fn fold_section(self: Pin<&mut Session>, label: &QString);
+
+        /// Unfolds or folds a chat's helpers in the list (kept on this computer).
+        #[qinvokable]
+        #[cxx_name = "foldHelpers"]
+        fn fold_helpers(self: Pin<&mut Session>, chat: &QString);
+
+        /// Follows the helpers of these chats (a JSON list of ids) and of no others: `helpersTold` says them.
+        #[qinvokable]
+        #[cxx_name = "followHelpers"]
+        fn follow_helpers(self: &Session, chats: &QString);
+
+        /// Reads all of the open chat's helpers that ended, of which only the newest are read as it opens.
+        #[qinvokable]
+        #[cxx_name = "readAllAgents"]
+        fn read_all_agents(self: &Session);
 
         /// Pins or unpins a chat (omp's pins, shared with every device and omp's terminal).
         #[qinvokable]
@@ -1409,21 +1448,16 @@ pub mod qobject {
         #[cxx_name = "stopShell"]
         fn stop_shell(self: Pin<&mut Session>);
 
-        /// Shows a subagent's log in this session's transcript (the Agent Hub, a session of its own): its newest part
-        /// first, what is written after followed while it `running`, older parts as the transcript asks. "" shows none.
+        /// Shows a subagent's log in this session's transcript (a session of its own, `startLog`): its newest part first, what
+        /// is written after followed while it `running`, older parts as the transcript asks. "" shows none.
         #[qinvokable]
         #[cxx_name = "followAgent"]
         fn follow_agent(self: Pin<&mut Session>, session_file: &QString, running: bool);
 
-        /// Stops the open chat's subagent `id` (omp's `cancel_subagent`).
+        /// Reads what the helper was told, from the beginning of its log (`agentLog`'s `brief`).
         #[qinvokable]
-        #[cxx_name = "killAgent"]
-        fn kill_agent(self: Pin<&mut Session>, id: &QString);
-
-        /// Sends `message` to the open chat's running subagent `id` (omp's `steer_subagent`); `agentActed` says how it went.
-        #[qinvokable]
-        #[cxx_name = "steerAgent"]
-        fn steer_agent(self: Pin<&mut Session>, id: &QString, message: &QString);
+        #[cxx_name = "readBrief"]
+        fn read_brief(self: &Session);
 
         /// Switches the chat to a role's model and level (the role as `roles` lists it, JSON).
         #[qinvokable]
@@ -1527,10 +1561,10 @@ pub mod qobject {
         #[cxx_name = "chatNamed"]
         fn chat_named(self: Pin<&mut Session>, thread_id: QString, title: QString);
 
-        /// A Kill or a message to subagent `id` went (`problem` empty) or did not (in the web's words).
+        /// The helpers of a chat followed for the list (`followHelpers`) as its omp says them (JSON); null: no omp runs.
         #[qsignal]
-        #[cxx_name = "agentActed"]
-        fn agent_acted(self: Pin<&mut Session>, id: QString, problem: QString);
+        #[cxx_name = "helpersTold"]
+        fn helpers_told(self: Pin<&mut Session>, chat: QString, agents: QString);
 
         /// Another chat started waiting for you (`Waiting for you`) or ended its turn with what omp notifies
         /// (`Complete`), titled with its name: the window raises it while in the background.
@@ -1782,10 +1816,10 @@ use omp_core::attention::{Attention, AttentionTracker};
 use omp_core::inbox::{self, Inbox, InboxChat, Running};
 use omp_core::notify;
 use omp_core::backoff::Backoff;
-use omp_core::agent_log::LogRead;
+use omp_core::agent_log::{self, LogRead};
 use omp_core::chat::{proposal_of, ChatState, CutResult};
 use omp_core::early::Early;
-use omp_core::chat_hub::{ChatHub, Panel, Section, Start};
+use omp_core::chat_hub::{ChatHub, Panel, Section, Start, PANELS};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
     CallError, Connection, Ended, BEAT_SILENT_TOO_LONG, HISTORY_LOST, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, SILENT_KEPT_TIMES,
@@ -1888,10 +1922,160 @@ const LOG_PAGE_BYTES: i64 = 256 * 1024;
 /// How often a running subagent's log is read again (the web's `POLL_MS`).
 const LOG_POLL: Duration = Duration::from_millis(1200);
 
-/// The subagent log a session shows (the Agent Hub): its follower, and the way to ask it for an older part.
+/// Hands the whole text of a row to the clipboard (`copyReady`).
+fn copy_row(qt: &Qt, state: &ChatState, keys: &HashMap<String, String>, grouping: bool, key: &str) {
+    let snapshot = state.snapshot();
+    let results = call_results(&snapshot.entries, &snapshot.active_tools);
+    let rows = transcript(&snapshot, &mut keys.clone(), grouping);
+    let row = rows.iter().find(|row| row.key() == key).map(|row| view_row(row, &results));
+    if let Some(text) = row.and_then(|row| row["markdown"].as_str().map(str::to_owned)) {
+        let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.copy_ready(QString::from(text.as_str())));
+    }
+}
+
+/// Shows a subagent's log in the session `qt`: its newest part, the older ones and what it was told as `asked`, and what is
+/// written after while it runs. A read whose link is lost is made again over the next one.
+async fn follow_log(
+    qt: Qt,
+    shared: Arc<Shared>,
+    chats: Arc<AtomicU64>,
+    mine: u64,
+    file: String,
+    mut running: bool,
+    mut asked: tokio::sync::mpsc::UnboundedReceiver<LogAsk>,
+) {
+    let read = |part: Value| {
+        let mut args = json!({ "sessionFile": file });
+        args.as_object_mut().into_iter().for_each(|args| args.extend(part.as_object().cloned().unwrap_or_default()));
+        ask(&shared, SESSION_FILES, "readSubagent", args)
+    };
+    let unread = |error: CallError| ChatChange::Problem(format!("Its transcript could not be read: {error}"));
+    let mut log = LogRead::default();
+    // The brief as its own read had it, or why that failed.
+    let mut told: Option<Result<String, String>> = None;
+    let known = |log: &LogRead, told: &Option<Result<String, String>>| {
+        let whole = log.start == 0;
+        let brief = whole.then(|| agent_log::brief(&log.entries)).flatten().or_else(|| told.clone()?.ok());
+        let problem = told.as_ref().and_then(|told| told.as_ref().err());
+        let known = json!({ "file": file, "whole": whole, "model": agent_log::model(&log.entries), "brief": brief, "briefProblem": problem });
+        ChatChange::Log(known.to_string())
+    };
+    let mut state = ChatState::new(now);
+    let mut keys = HashMap::new();
+    let mut opened = false;
+    let mut poll = tokio::time::interval(LOG_POLL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Once more after it stopped: its last lines may be later than the last look.
+    let mut look = true;
+    loop {
+        let mut grew = false;
+        tokio::select! {
+            ask = asked.recv() => match ask {
+                None => return,
+                Some(LogAsk::Running(runs)) => {
+                    look |= running || runs;
+                    running = runs;
+                    continue;
+                }
+                Some(LogAsk::Older) => {
+                    if !opened || log.start == 0 {
+                        continue;
+                    }
+                    apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(true)]);
+                    match read(json!({ "before": log.start, "maxBytes": LOG_PAGE_BYTES })).await {
+                        Ok(page) => {
+                            log.prepend(&page);
+                            grew = true;
+                        }
+                        Err(error) => apply_chat(
+                            &qt,
+                            &chats,
+                            mine,
+                            vec![ChatChange::LoadingOlder(false), ChatChange::Problem(format!("Older messages: {error}"))],
+                        ),
+                    }
+                }
+                Some(LogAsk::ShowWhole(key)) => {
+                    state.show_whole(key);
+                    grew = true;
+                }
+                Some(LogAsk::CopyWhole(key)) => {
+                    copy_row(&qt, &state, &keys, shared.grouping(), &key);
+                    continue;
+                }
+                Some(LogAsk::Brief) => {
+                    let words = read(json!({ "before": LOG_PAGE_BYTES, "maxBytes": LOG_PAGE_BYTES })).await;
+                    told = Some(match words {
+                        Ok(page) => Ok(agent_log::brief(&agent_log::entries(&page)).unwrap_or_else(|| "Its log does not say.".to_owned())),
+                        Err(error) => Err(format!("It could not be read: {error}")),
+                    });
+                    apply_chat(&qt, &chats, mine, vec![known(&log, &told)]);
+                }
+            },
+            _ = poll.tick(), if running || look => {
+                look = false;
+                // What was written since comes in pages: the last one brings no more bytes.
+                while opened {
+                    let page = match read(json!({ "fromByte": log.next })).await {
+                        Ok(page) => page,
+                        Err(error) => {
+                            apply_chat(&qt, &chats, mine, vec![unread(error)]);
+                            break;
+                        }
+                    };
+                    if page["reset"] == true {
+                        // The file was replaced: it opens again on its newest part.
+                        opened = false;
+                        break;
+                    }
+                    let (from, more) = log.append(&page);
+                    grew |= more;
+                    if log.next <= from {
+                        break;
+                    }
+                }
+                if !opened {
+                    match read(json!({ "maxBytes": LOG_PAGE_BYTES })).await {
+                        Ok(page) => {
+                            log.open(&page);
+                            (opened, grew) = (true, true);
+                        }
+                        // One that has just begun may have no file yet: it is looked for again while it runs.
+                        Err(error) => apply_chat(&qt, &chats, mine, vec![unread(error)]),
+                    }
+                }
+            }
+        }
+        if grew {
+            state.set_window(log.entries.clone(), log.start > 0, false);
+            apply_chat(&qt, &chats, mine, vec![
+                known(&log, &told),
+                ChatChange::Rows(rows_json(&mut state, &mut keys, shared.grouping()), Vec::new()),
+                ChatChange::HasOlder(log.start > 0),
+                ChatChange::LoadingOlder(false),
+                ChatChange::Problem(String::new()),
+            ]);
+        }
+    }
+}
+
+/// The subagent log a session shows: its follower, and the way to ask it.
 struct AgentLog {
+    file: String,
     task: tokio::task::AbortHandle,
-    older: tokio::sync::mpsc::UnboundedSender<()>,
+    asks: tokio::sync::mpsc::UnboundedSender<LogAsk>,
+}
+
+enum LogAsk {
+    /// The part before the first line read.
+    Older,
+    /// Its agent runs, or has stopped.
+    Running(bool),
+    /// What it was told (`omp_core::agent_log::brief`), from the log's beginning.
+    Brief,
+    /// A long message's row is shown whole, or its text goes to the clipboard.
+    ShowWhole(String),
+    CopyWhole(String),
 }
 
 /// The chat followed now.
@@ -1954,8 +2138,8 @@ enum FileRead {
     Behind(String),
     /// The dialogs still open (`openRequests`).
     Asks(Vec<Value>),
-    /// The chat's subagents, the live and the ended ones; None when they could not be read.
-    Agents(Option<(Vec<Value>, Vec<Value>)>),
+    /// The chat's subagents, the live and the ended ones and how many more ended; None when they could not be read.
+    Agents(Option<(Vec<Value>, Vec<Value>, usize)>),
 }
 
 /// Reads what opened cards wait for (`Command::Whole`, `Command::WholeEntry`) beside the chat. Gives back those of which
@@ -2049,6 +2233,8 @@ enum Command {
     Restatus,
     /// One of omp's goal operations (`create` with its objective and budget, `pause`, `resume`, `drop`).
     Goal { op: String, objective: Option<String>, budget: Option<i64> },
+    /// Read all the subagents that ended (`Session::read_all_agents`).
+    AllAgents,
     /// Read the side questions (`get_btw_history`).
     BtwRead,
     /// Ask a side question, or a follow-up in a topic.
@@ -2134,13 +2320,13 @@ struct Shared {
     running: Mutex<Option<Vec<Running>>>,
     /// The window is in front: the open chat's outcomes are seen, not put in the inbox.
     window_active: AtomicBool,
-    /// The dashboard or an agent's page lies over the open chat: they are not seen.
+    /// The dashboard, an agent's page or one of its helpers lies over the open chat: they are not seen.
     covered: AtomicBool,
     /// A file does.
     file_over: AtomicBool,
-    /// It follows an agent's log only (`Session::start_log`).
+    /// It follows a helper's log only, over a window's link (`Session::start_log`).
     log_only: AtomicBool,
-    /// The subagent log this session shows, if it is the Agent Hub's.
+    /// The subagent log it shows then.
     agent_log: Mutex<Option<AgentLog>>,
     /// The cards of replies on screen, each running its program (`omp_core::cards`), by the id `cardStart` gave.
     cards: Mutex<HashMap<String, omp_core::cards::Card>>,
@@ -2795,6 +2981,27 @@ where
         note_send(shared, kind, started, outcome.as_ref().err().map(|(why, _)| *why));
     }
     outcome.map_err(|(_, words)| words)
+}
+
+/// omp's `steer_subagent` or `wake_subagent` in the chat that `args` name, carried out once however often the link is lost
+/// before its answer.
+async fn tell_helper(shared: &Arc<Shared>, server: &str, args: Value) -> Result<Value, String> {
+    let told = once(shared, server, "helper message", "host.send-once", None, |connection, send_id| {
+        let mut args = args.clone();
+        if let Some(send_id) = send_id {
+            args["sendId"] = json!(send_id);
+        }
+        async move {
+            connection.call("A0.chatSession", "request", args).await.map_err(|error| match error {
+                CallError::App(mut error) if error.details.get("omp").is_some_and(|omp| omp["code"] == "unknown_method") => {
+                    error.message = "this chat's omp is from before the app's last update and cannot do it yet. It is renewed once the chat rests.".to_owned();
+                    CallError::App(error)
+                }
+                other => other,
+            })
+        }
+    });
+    told.await.map(|(answer, _)| answer)
 }
 
 /// A message as it goes out, with its pictures (omp's image blocks); `id` is its `Sending`'s, `send_id` the server's name
@@ -3646,6 +3853,7 @@ fn panel_shown(panel: Panel, thread_id: &str) -> String {
     match panel {
         Panel::Usage => format!("usage {thread_id}"),
         Panel::Jobs => format!("jobs {thread_id}"),
+        Panel::Helpers => format!("helpers {thread_id}"),
     }
 }
 
@@ -3743,6 +3951,9 @@ pub struct SessionRust {
     chats: QString,
     chat_list: QString,
     folded_sections: QString,
+    helpers: QString,
+    unfolded_helpers: QString,
+    agent_log: QString,
     folder: QString,
     chat_id: QString,
     transcript: QString,
@@ -3886,7 +4097,8 @@ impl SessionRust {
             // The connection loop sees that it is no longer the current one, and ends.
             generation.fetch_add(1, Ordering::SeqCst);
             let connection = shared.connection.lock().unwrap().take();
-            if let Some(connection) = connection {
+            // A log's is its window's.
+            if let Some(connection) = connection.filter(|_| !shared.log_only.load(Ordering::SeqCst)) {
                 connection.close();
             }
             shared.reconnect_now.notify_one();
@@ -4035,6 +4247,8 @@ enum Change {
     QuestionClocks(String),
     /// The agents (`AgentsResult`); null: the server has none.
     Agents(Value),
+    /// The chats with helpers (`Session::helpers`).
+    Helpers(String),
     Thread(Place, String),
     ThreadsProblem(String),
     /// A Workbench call's result or refusal, with its tag.
@@ -4108,6 +4322,8 @@ enum ChatChange {
     Status(String),
     /// What the side panels show (JSON, `chatDetails`).
     Details(String),
+    /// What is known of the log shown (JSON, `agentLog`).
+    Log(String),
     /// The side questions (JSON, `sideQuestions`).
     SideQuestions(String),
     /// Why the goal's last operation failed, or empty.
@@ -4153,6 +4369,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     session.as_mut().set_agents(QString::from(agents.to_string().as_str()));
                     session.as_mut().agents_are(&agents);
                 }
+                Change::Helpers(helpers) => session.as_mut().set_helpers(QString::from(helpers.as_str())),
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Round, shown) => session.as_mut().set_round_thread(QString::from(shown.as_str())),
@@ -4265,6 +4482,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 }
                 ChatChange::Status(status) => session.as_mut().set_chat_status(QString::from(status.as_str())),
                 ChatChange::Details(details) => session.as_mut().set_chat_details(QString::from(details.as_str())),
+                ChatChange::Log(log) => session.as_mut().set_agent_log(QString::from(log.as_str())),
                 ChatChange::SideQuestions(view) => session.as_mut().set_side_questions(QString::from(view.as_str())),
                 ChatChange::GoalProblem(words) => session.as_mut().set_goal_problem(QString::from(words.as_str())),
             }
@@ -4371,31 +4589,56 @@ async fn read_rest(connection: &Connection, thread_id: &str) -> Rest {
 /// omp's roster of the chat's subagents with their progress followed, and the ones that ended before (their transcripts
 /// beside the chat's file record it; omp's roster forgets them when the chat's omp starts again), as the web's
 /// `#followAgents`: asked for together, one after another took three round trips.
+///
+/// Of the ended ones the newest and how many more there are, until `all` are wanted: a chat may have hundreds.
 async fn read_agents(
     connection: &Connection,
     thread_id: &str,
     session_file: Option<&str>,
-) -> Result<(Vec<Value>, Vec<Value>), CallError> {
-    let ended = async {
-        let Some(file) = session_file else { return Ok(Vec::new()) };
-        match connection.call(SESSION_FILES, "listSubagents", json!({ "sessionFile": file })).await {
-            Ok(listed) => Ok(omp_core::details::ended_agents(&listed["transcripts"])),
-            Err(CallError::App(error)) if error.code == "not_found" => Ok(Vec::new()),
-            Err(error) => Err(error),
+    all: bool,
+) -> Result<(Vec<Value>, Vec<Value>, usize), CallError> {
+    let some = connection.has_capability("host.helpers");
+    let list = |wanted: bool, newest: Option<usize>| async move {
+        let Some(file) = session_file.filter(|_| wanted) else { return Ok(Value::Null) };
+        let mut args = json!({ "sessionFile": file });
+        if let Some(newest) = newest {
+            args["newest"] = json!(newest);
+        }
+        match connection.call(SESSION_FILES, "listSubagents", args).await {
+            Err(CallError::App(error)) if error.code == "not_found" => Ok(Value::Null),
+            answer => answer,
         }
     };
-    let (_, live, ended) = tokio::join!(
+    let (_, live, newest, whole) = tokio::join!(
         connection.call("A0.chatSession", "setSubagentSubscription", json!({ "threadId": thread_id, "level": "progress" })),
         models::request(connection, thread_id, "get_subagents", json!({})),
-        ended,
+        // The names that are still known come with the newest only.
+        list(some, Some(NEWEST_AGENTS)),
+        list(all || !some, None),
     );
-    Ok((live?["subagents"].as_array().cloned().unwrap_or_default(), ended?))
+    let (newest, whole) = (newest?, whole?);
+    let listed = |answer: &Value| answer["transcripts"].as_array().map_or(0, Vec::len);
+    let unread = if all || !some { 0 } else { (newest["total"].as_u64().unwrap_or(0) as usize).saturating_sub(listed(&newest)) };
+    let mut ended = omp_core::details::ended_agents(&newest["transcripts"]);
+    let named: HashSet<String> = ended.iter().filter_map(|agent| agent["id"].as_str().map(str::to_owned)).collect();
+    let others = omp_core::details::ended_agents(&whole["transcripts"]);
+    ended.extend(others.into_iter().filter(|agent| !agent["id"].as_str().is_some_and(|id| named.contains(id))));
+    Ok((live?["subagents"].as_array().cloned().unwrap_or_default(), ended, unread))
 }
 
+/// How many of a chat's ended subagents are read as it opens (the web's `NEWEST_AGENTS`).
+const NEWEST_AGENTS: usize = 20;
+
 /// Has the chat's subagents read beside it (`read_agents`).
-fn ask_agents(reads: &mut tokio::task::JoinSet<FileRead>, connection: &Arc<Connection>, thread_id: &str, file: Option<&str>) {
+fn ask_agents(
+    reads: &mut tokio::task::JoinSet<FileRead>,
+    connection: &Arc<Connection>,
+    thread_id: &str,
+    file: Option<&str>,
+    all: bool,
+) {
     let (connection, thread_id, file) = (Arc::clone(connection), thread_id.to_owned(), file.map(str::to_owned));
-    let read = async move { FileRead::Agents(read_agents(&connection, &thread_id, file.as_deref()).await.ok()) };
+    let read = async move { FileRead::Agents(read_agents(&connection, &thread_id, file.as_deref(), all).await.ok()) };
     reads.spawn_on(read, runtime().handle());
 }
 
@@ -4632,9 +4875,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             return;
         }
         apply(&qt, &generation, mine, vec![Change::State("connecting")]);
-        if !shared.log_only.load(Ordering::SeqCst) {
-            recorder::noted("link connecting");
-        }
+        recorder::noted("link connecting");
         let mut tried = std::time::Instant::now();
         let mut begun_before = false;
         let opened = match (ready.take(), early.take()) {
@@ -4666,41 +4907,36 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
         shared.linked.send_modify(|links| *links += 1);
         runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        let log_only = shared.log_only.load(Ordering::SeqCst);
-        if !log_only {
-            recorder::noted("link open");
-            runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            let last = LastShown { server: saved.origin.clone() };
-            runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
-            runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
-            runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
-            runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_agents(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            for (capability, stream, tell) in PAGES_TOLD {
-                runtime().spawn(follow_told(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), capability, stream, tell));
-            }
-            runtime().spawn(look_at_mark(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
-            crate::applog::tell(&saved.origin);
-            runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
+        recorder::noted("link open");
+        runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        let last = LastShown { server: saved.origin.clone() };
+        runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
+        runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
+        runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
+        runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_agents(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        for (capability, stream, tell) in PAGES_TOLD {
+            runtime().spawn(follow_told(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), capability, stream, tell));
         }
+        runtime().spawn(look_at_mark(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
+        crate::applog::tell(&saved.origin);
+        runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
         let before = shared.folder.borrow().clone();
         let last = shared.last_shown();
         let last_launch = last.value(LAUNCH_FOLDER).and_then(|kept| kept.as_str().map(str::to_owned));
         let known = started.then(|| before.clone());
         // The chat list is read beside it, for the folder it will most likely be.
         let (settled, settles) = tokio::sync::oneshot::channel();
-        if !log_only {
-            runtime().spawn(follow_chat_list(
-                qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
-                likely_folder(known.clone(), last_launch.as_deref()), settles,
-            ));
-        }
+        runtime().spawn(follow_chat_list(
+            qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
+            likely_folder(known.clone(), last_launch.as_deref()), settles,
+        ));
         let next = start_folder(&connection, known, last_launch.as_deref()).await;
         if !current() {
             connection.close();
@@ -4725,19 +4961,15 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
         }
         changes.push(Change::State("connected"));
-        if !log_only {
-            let from_start = |at: std::time::Instant| at.saturating_duration_since(*crate::applog::STARTED).as_millis() as u64;
-            // `begun`: when this link was, so that what the app takes itself is told from the line.
-            let fields = json!({ "ms": from_start(std::time::Instant::now()), "begun": from_start(tried) });
-            omp_core::probe::emit("connected", &fields);
-            if let Some(link) = lost.take() {
-                omp_core::probe::emit("link", &link.back());
-            }
+        let from_start = |at: std::time::Instant| at.saturating_duration_since(*crate::applog::STARTED).as_millis() as u64;
+        // `begun`: when this link was, so that what the app takes itself is told from the line.
+        let fields = json!({ "ms": from_start(std::time::Instant::now()), "begun": from_start(tried) });
+        omp_core::probe::emit("connected", &fields);
+        if let Some(link) = lost.take() {
+            omp_core::probe::emit("link", &link.back());
         }
         apply(&qt, &generation, mine, changes);
-        if !log_only {
-            runtime().spawn(send_left(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-        }
+        runtime().spawn(send_left(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         if started {
             let _ = settled.send(());
         }
@@ -4837,16 +5069,14 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
             Some(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
             Some(why) => {
-                if !log_only {
-                    recorder::noted("link lost");
-                    let quiet_ms = unanswered.load(Ordering::SeqCst);
-                    lost = Some(LostLink {
-                        at: std::time::Instant::now(),
-                        wall: std::time::SystemTime::now(),
-                        cause: if quiet_ms > 0 { "no-answer" } else { "closed" },
-                        quiet_ms: if quiet_ms > 0 { quiet_ms } else { connection.quiet().as_millis() as u64 },
-                    });
-                }
+                recorder::noted("link lost");
+                let quiet_ms = unanswered.load(Ordering::SeqCst);
+                lost = Some(LostLink {
+                    at: std::time::Instant::now(),
+                    wall: std::time::SystemTime::now(),
+                    cause: if quiet_ms > 0 { "no-answer" } else { "closed" },
+                    quiet_ms: if quiet_ms > 0 { quiet_ms } else { connection.quiet().as_millis() as u64 },
+                });
                 apply(&qt, &generation, mine, vec![Change::State("offline"), Change::Problem(why.to_string())])
             }
         }
@@ -4983,6 +5213,33 @@ async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
         .chain(no_threads())
         .collect(),
     );
+}
+
+/// A log's session goes over the link of a window with `server`, and over the next one a window makes once that is lost.
+async fn borrow_links(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, server: String) {
+    apply(&qt, &generation, mine, vec![Change::Server(server.clone())]);
+    let of_a_window = || {
+        let windows = SESSIONS.lock().unwrap();
+        windows.iter().filter_map(|(_, window)| window.upgrade()).find_map(|window| {
+            let there = one_name(&window.server.lock().unwrap()) == one_name(&server);
+            let connection = window.connection().filter(|connection| there && connection.ended().is_none())?;
+            // It draws its steps as that window's look says.
+            shared.ungrouped.store(window.ungrouped.load(Ordering::SeqCst), Ordering::SeqCst);
+            Some(connection)
+        })
+    };
+    while generation.load(Ordering::SeqCst) == mine && !shared.closed.load(Ordering::SeqCst) {
+        let Some(connection) = of_a_window() else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
+        shared.linked.send_modify(|links| *links += 1);
+        let can = connection.capabilities().map(str::to_owned).collect();
+        apply(&qt, &generation, mine, vec![Change::ServerCan(can), Change::State("connected")]);
+        connection.wait_ended().await;
+        apply(&qt, &generation, mine, vec![Change::State("offline")]);
+    }
 }
 
 /// What `follow_chat` follows.
@@ -5206,7 +5463,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         follow::open(&connection, id, file.as_deref(), &mut state, &shown, &older),
                         read_rest(&connection, id),
                         // Last, so they leave after the open.
-                        async { ask_agents(&mut reads, &connection, id, file.as_deref()) },
+                        async { ask_agents(&mut reads, &connection, id, file.as_deref(), false) },
                     );
                     (opened, Some((id.clone(), rest)))
                 }
@@ -5341,7 +5598,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                 asked_turns = state.turns();
                 reads.abort_all();
                 reads = tokio::task::JoinSet::new();
-                ask_agents(&mut reads, &connection, &thread_id, session_file.as_deref());
+                ask_agents(&mut reads, &connection, &thread_id, session_file.as_deref(), false);
                 let cards = async {
                     if existing.is_none() {
                         let _ = follow::follow_with_cards(&connection, &thread_id).await;
@@ -5593,8 +5850,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         asks.restore(&listed);
                         dirty = true;
                     }
-                    Some(Ok(FileRead::Agents(Some((live, ended))))) => {
-                        details.set_agents(&live, &ended);
+                    Some(Ok(FileRead::Agents(Some((live, ended, unread))))) => {
+                        details.set_agents(&live, &ended, unread);
                         details_dirty = true;
                     }
                     Some(Ok(FileRead::Named(found))) => {
@@ -5818,16 +6075,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             continue;
                         }
                         Command::CopyWhole(key) => {
-                            let snapshot = state.snapshot();
-                            let results = call_results(&snapshot.entries, &snapshot.active_tools);
-                            let rows = transcript(&snapshot, &mut keys.clone(), shared.grouping());
-                            let text = rows.iter().find(|row| row.key() == key)
-                                .and_then(|row| view_row(row, &results)["markdown"].as_str().map(str::to_owned));
-                            if let Some(text) = text {
-                                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
-                                    session.copy_ready(QString::from(text.as_str()));
-                                });
-                            }
+                            copy_row(&qt, &state, &keys, shared.grouping(), &key);
                             continue;
                         }
                         Command::NoTurn => {
@@ -5863,6 +6111,13 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         Command::Services => {
                             state.set_services(shared.services.lock().unwrap().of(&thread_id));
                             dirty = true;
+                            continue;
+                        }
+                        Command::AllAgents => {
+                            if details.unread() > 0 {
+                                details.asking_agents();
+                                ask_agents(&mut reads, &connection, &thread_id, file.as_deref(), true);
+                            }
                             continue;
                         }
                         Command::ExpectShell(input) => {
@@ -6173,6 +6428,8 @@ impl qobject::Session {
         self.as_mut().show_rows();
         let folded = chat_list::folded_file().map(|path| chat_list::read_folded(&path)).unwrap_or_default();
         self.as_mut().set_folded_sections(QString::from(Value::from(folded).to_string().as_str()));
+        let unfolded = chat_list::unfolded_file().map(|path| chat_list::read_folded(&path)).unwrap_or_default();
+        self.as_mut().set_unfolded_helpers(QString::from(Value::from(unfolded).to_string().as_str()));
         // Later launches reach the app through the socket (the first window listens, for all of them); the first
         // launch's link waits in its window until the server it names is connected.
         WINDOWS.lock().unwrap().push(self.qt_thread());
@@ -6223,29 +6480,15 @@ impl qobject::Session {
         });
     }
 
-    pub fn start_log(mut self: Pin<&mut Self>) {
-        self.as_mut().set_state(QString::from("starting"));
-        self.as_mut().set_app_version(QString::from(VERSION));
+    pub fn start_log(mut self: Pin<&mut Self>, server: &QString) {
         self.as_mut().set_chat_state(QString::from("none"));
         self.as_mut().rust_mut().rows = "[]".to_owned();
         self.as_mut().show_rows();
-        let (shared, chats) = self.handles();
+        let (shared, _) = self.handles();
         shared.log_only.store(true, Ordering::SeqCst);
+        *shared.connection.lock().unwrap() = None;
         let (qt, generation, mine) = self.take_over();
-        runtime().spawn(async move {
-            match saved_server(&shared, || ()).await {
-                Ok(Some(mut saved)) => {
-                    if local::is_local_origin(&saved.origin) {
-                        if let Ok(Ok(server)) = tokio::task::spawn_blocking(this_computers_server).await {
-                            saved.origin = server.origin;
-                        }
-                    }
-                    apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
-                    stay_connected(qt, shared, chats, generation, mine, saved).await;
-                }
-                _ => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
-            }
-        });
+        runtime().spawn(borrow_links(qt, shared, generation, mine, server.to_string()));
     }
 
     pub fn relay_carry(mut self: Pin<&mut Self>, code: &QString) {
@@ -6822,8 +7065,7 @@ impl qobject::Session {
         if self.rust().loading_older || !self.rust().has_older {
             return;
         }
-        if let Some(log) = self.rust().shared.agent_log.lock().unwrap().as_ref() {
-            let _ = log.older.send(());
+        if self.ask_log(LogAsk::Older) {
             return;
         }
         let opening = match self.rust().shared.chat.lock().unwrap().as_ref() {
@@ -6938,11 +7180,20 @@ impl qobject::Session {
     }
 
     pub fn show_whole(self: Pin<&mut Self>, key: &QString) {
-        self.tell_chat(Command::ShowWhole(key.to_string()));
+        if !self.ask_log(LogAsk::ShowWhole(key.to_string())) {
+            self.tell_chat(Command::ShowWhole(key.to_string()));
+        }
     }
 
     pub fn copy_whole(self: Pin<&mut Self>, key: &QString) {
-        self.tell_chat(Command::CopyWhole(key.to_string()));
+        if !self.ask_log(LogAsk::CopyWhole(key.to_string())) {
+            self.tell_chat(Command::CopyWhole(key.to_string()));
+        }
+    }
+
+    /// Asks something of the log this session shows; false for a session of chats.
+    fn ask_log(&self, ask: LogAsk) -> bool {
+        self.rust().shared.agent_log.lock().unwrap().as_ref().is_some_and(|log| log.asks.send(ask).is_ok())
     }
 
     pub fn read_entry(self: Pin<&mut Self>, id: &QString) {
@@ -6985,6 +7236,13 @@ impl qobject::Session {
     fn chat_link(&self) -> Option<(String, Arc<Connection>)> {
         let shared = &self.rust().shared;
         Some((shared.chat_id()?, shared.connection()?))
+    }
+
+    pub fn model_name(&self, provider: &QString, id: &QString) -> QString {
+        let (provider, id) = (provider.to_string(), id.to_string());
+        let menu = self.rust().shared.menu.lock().unwrap();
+        let named = menu.models.iter().find(|model| model.id == id && (provider.is_empty() || model.provider == provider));
+        QString::from(named.map(|model| model.name.as_str()).unwrap_or_default())
     }
 
     pub fn open_model_menu(mut self: Pin<&mut Self>) {
@@ -7077,6 +7335,31 @@ impl qobject::Session {
         let Some(path) = chat_list::folded_file() else { return };
         let folded = chat_list::toggle_folded(&path, &label.to_string());
         self.set_folded_sections(QString::from(Value::from(folded).to_string().as_str()));
+    }
+
+    pub fn fold_helpers(self: Pin<&mut Self>, chat: &QString) {
+        let Some(path) = chat_list::unfolded_file() else { return };
+        let unfolded = chat_list::toggle_helpers(&path, &chat.to_string());
+        self.set_unfolded_helpers(QString::from(Value::from(unfolded).to_string().as_str()));
+    }
+
+    pub fn follow_helpers(&self, chats: &QString) {
+        let chats: Vec<String> = serde_json::from_str(&chats.to_string()).unwrap_or_default();
+        let streams: Vec<String> = chats.iter().map(|chat| chat_status(chat)).collect();
+        let left = self.rust().chat_hub.lock().unwrap().only_helpers_of(&streams);
+        let Some(connection) = self.rust().shared.connection() else { return };
+        for stream in left {
+            connection.unsubscribe(&stream);
+        }
+        for chat in chats {
+            self.follow_chat(Panel::Helpers, chat, Arc::clone(&connection));
+        }
+    }
+
+    pub fn read_all_agents(&self) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::AllAgents);
+        }
     }
 
     pub fn set_pinned(self: Pin<&mut Self>, id: &QString, pinned: bool) {
@@ -8256,6 +8539,14 @@ impl qobject::Session {
                 }
                 return;
             }
+            // A message to a helper: it would read one that was sent twice, twice.
+            if port == "A0.chatSession" && matches!(args["method"].as_str(), Some("steer_subagent" | "wake_subagent")) {
+                match tell_helper(&shared, &server, args).await {
+                    Ok(answer) => said(false, answer.to_string()),
+                    Err(failure) => said(true, failure),
+                }
+                return;
+            }
             let question = answers::question(&server, &port, &method, &args);
             let kept_under = answers::kept_under(&server, &port, &method, &args);
             // The same, asked by another part of the page beside it: one goes, over a slow link each took its time.
@@ -9140,6 +9431,8 @@ impl qobject::Session {
         }
         let agents = last.value(AGENTS_SHOWN).map(|agents| agents.to_string()).unwrap_or_default();
         self.as_mut().set_agents(QString::from(agents.as_str()));
+        let helpers = last.value(HELPERS_SHOWN).map(|helpers| json_or_empty(&helpers)).unwrap_or_default();
+        self.as_mut().set_helpers(QString::from(helpers.as_str()));
         // The folder's chats, before the server says which folder it is: a click on one opens what is kept of it.
         if let Some(chats) = last.value(CHATS_SHOWN) {
             let part = |name: &str| QString::from(chats[name].as_str().unwrap_or_default());
@@ -9170,15 +9463,18 @@ impl qobject::Session {
         }
     }
 
-    /// Follows the chat's status hub stream for `panel` (`chat_hub.rs`): its sections are read once, then come when they
+    /// Follows a chat's status hub stream for `panel` (`chat_hub.rs`): its sections are read once, then come when they
     /// change.
-    fn follow_chat(self: Pin<&mut Self>, panel: Panel, thread_id: String, connection: Arc<Connection>) {
-        let stream = format!("A0.status/changed/chat:{thread_id}");
+    fn follow_chat(&self, panel: Panel, thread_id: String, connection: Arc<Connection>) {
+        if !connection.has_capability("host.status") {
+            return;
+        }
+        let stream = chat_status(&thread_id);
         let hub = Arc::clone(&self.rust().chat_hub);
         let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
         let Some(Start { leave, turn }) = hub.lock().unwrap().follow(panel, &stream, mine) else { return };
-        if let Some(leave) = leave {
-            connection.unsubscribe(&leave);
+        for stream in leave {
+            connection.unsubscribe(&stream);
         }
         let Ok(mut events) = connection.subscribe(&stream, None) else {
             hub.lock().unwrap().ended(turn);
@@ -9188,38 +9484,41 @@ impl qobject::Session {
         runtime().spawn(async move {
             let show = |panel: Panel, shown: Value| {
                 last.keep(&panel_shown(panel, &thread_id), &shown);
-                let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
+                let (shown, chats, thread_id) = (shown.to_string(), Arc::clone(&chats), thread_id.clone());
                 let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
-                    if chats.load(Ordering::SeqCst) != mine {
-                        return;
-                    }
                     let shown = QString::from(shown.as_str());
+                    let open = chats.load(Ordering::SeqCst) == mine;
                     match panel {
-                        Panel::Usage => session.set_chat_usage(shown),
-                        Panel::Jobs => session.set_chat_jobs(shown),
+                        Panel::Helpers => session.helpers_told(QString::from(thread_id.as_str()), shown),
+                        Panel::Usage if open => session.set_chat_usage(shown),
+                        Panel::Jobs if open => session.set_chat_jobs(shown),
+                        _ => {}
                     }
                 });
             };
-            let wants = |panel: Panel| hub.lock().unwrap().wants(panel);
+            let wants = |panel: Panel| hub.lock().unwrap().wants(panel, &stream);
             let read = connection.call("A0.status", "read", json!({ "scope": format!("chat:{thread_id}") })).await;
             let mut seq = read.as_ref().ok().and_then(|read| read["seq"].as_u64()).unwrap_or(0);
-            for panel in [Panel::Usage, Panel::Jobs].into_iter().filter(|&panel| wants(panel)) {
+            for panel in PANELS.into_iter().filter(|&panel| wants(panel)) {
                 let shown = match panel.shows(read.as_ref().ok().and_then(|read| read["sections"].get(panel.name()))) {
                     Section::Is(shown) => shown,
                     Section::Stays => continue,
-                    Section::Ask if panel == Panel::Usage => read_usage_now(&connection, &thread_id).await,
-                    Section::Ask => read_jobs_now(&connection, &thread_id).await,
+                    Section::Ask => match panel {
+                        Panel::Usage => read_usage_now(&connection, &thread_id).await,
+                        Panel::Jobs => read_jobs_now(&connection, &thread_id).await,
+                        Panel::Helpers => continue,
+                    },
                 };
                 show(panel, shown);
             }
-            // Ends when the stream is let go (no panel wants it, another follow) or the link closes.
+            // Ends when the stream is let go (nobody wants it, another follow) or the link closes.
             while let Some(event) = events.recv().await {
                 if event.seq <= seq {
                     continue;
                 }
                 seq = event.seq;
                 let section = event.payload["section"].as_str();
-                let panel = [Panel::Usage, Panel::Jobs].into_iter().find(|panel| section == Some(panel.name()));
+                let panel = PANELS.into_iter().find(|panel| section == Some(panel.name()));
                 if let Some(panel) = panel.filter(|&panel| wants(panel)) {
                     if let Section::Is(shown) = panel.shows(Some(&event.payload["value"])) {
                         show(panel, shown);
@@ -9498,128 +9797,36 @@ impl qobject::Session {
     pub fn follow_agent(mut self: Pin<&mut Self>, session_file: &QString, running: bool) {
         let file = session_file.to_string();
         let (shared, chats) = self.handles();
-        let mine = chats.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some(previous) = shared.agent_log.lock().unwrap().take() {
-            previous.task.abort();
-        }
-        let Some(connection) = shared.connection().filter(|_| !file.is_empty()) else {
-            self.as_mut().rust_mut().rows = "[]".to_owned();
-        self.as_mut().show_rows();
-            self.as_mut().set_has_older(false);
-            return;
-        };
-        let qt = self.qt_thread();
-        let (older, mut asked) = tokio::sync::mpsc::unbounded_channel::<()>();
-        let task_shared = Arc::clone(&shared);
-        let handle = runtime().spawn(async move {
-            let shared = task_shared;
-            let read = |args: Value| connection.call(SESSION_FILES, "readSubagent", args);
-            let mut log = LogRead::default();
-            match read(json!({ "sessionFile": file, "maxBytes": LOG_PAGE_BYTES })).await {
-                Ok(page) => log.open(&page),
-                Err(error) => {
-                    apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Its transcript could not be read: {error}"))]);
+        {
+            let mut held = shared.agent_log.lock().unwrap();
+            // What is read of it stays, with the older parts.
+            if let Some(log) = held.as_ref().filter(|log| log.file == file) {
+                if log.asks.send(LogAsk::Running(running)).is_ok() {
                     return;
                 }
             }
-            let mut state = ChatState::new(now);
-            let mut keys = HashMap::new();
-            let publish = |state: &mut ChatState, keys: &mut HashMap<String, String>, log: &LogRead, loading: bool| {
-                state.set_window(log.entries.clone(), log.start > 0, false);
-                apply_chat(&qt, &chats, mine, vec![
-                    ChatChange::Rows(rows_json(state, keys, shared.grouping()), Vec::new()),
-                    ChatChange::HasOlder(log.start > 0),
-                    ChatChange::LoadingOlder(loading),
-                    ChatChange::Problem(String::new()),
-                ]);
-            };
-            publish(&mut state, &mut keys, &log, false);
-            let mut poll = tokio::time::interval(LOG_POLL);
-            poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                tokio::select! {
-                    asked_older = asked.recv() => {
-                        if asked_older.is_none() {
-                            return;
-                        }
-                        if log.start == 0 {
-                            continue;
-                        }
-                        apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(true)]);
-                        let page = read(json!({ "sessionFile": file, "before": log.start, "maxBytes": LOG_PAGE_BYTES })).await;
-                        match page {
-                            Ok(page) => {
-                                log.prepend(&page);
-                                publish(&mut state, &mut keys, &log, false);
-                            }
-                            Err(_) => apply_chat(&qt, &chats, mine, vec![ChatChange::LoadingOlder(false)]),
-                        }
-                    }
-                    _ = poll.tick(), if running => {
-                        // What was written since comes in pages: the last one brings no more bytes.
-                        let mut grew = false;
-                        loop {
-                            let page = match read(json!({ "sessionFile": file, "fromByte": log.next })).await {
-                                Ok(page) => page,
-                                Err(error) => {
-                                    apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Its transcript could not be read: {error}"))]);
-                                    break;
-                                }
-                            };
-                            if page["reset"] == true {
-                                // The file was replaced: it opens again on its newest part.
-                                if let Ok(page) = read(json!({ "sessionFile": file, "maxBytes": LOG_PAGE_BYTES })).await {
-                                    log.open(&page);
-                                    grew = true;
-                                }
-                                break;
-                            }
-                            let (from, more) = log.append(&page);
-                            grew |= more;
-                            if log.next <= from {
-                                break;
-                            }
-                        }
-                        if grew {
-                            publish(&mut state, &mut keys, &log, false);
-                        }
-                    }
-                }
+            if let Some(previous) = held.take() {
+                previous.task.abort();
             }
-        });
-        *shared.agent_log.lock().unwrap() = Some(AgentLog { task: handle.abort_handle(), older });
-    }
-
-    pub fn kill_agent(self: Pin<&mut Self>, id: &QString) {
-        self.act_on_agent(id.to_string(), "cancel_subagent", None, "Could not stop it");
-    }
-
-    pub fn steer_agent(self: Pin<&mut Self>, id: &QString, message: &QString) {
-        self.act_on_agent(id.to_string(), "steer_subagent", Some(message.to_string()), "Not sent");
-    }
-
-    /// One of omp's subagent requests for the open chat (`subagentId`, and the message to it), said by `agentActed`.
-    fn act_on_agent(self: Pin<&mut Self>, id: String, method: &'static str, message: Option<String>, failed: &'static str) {
-        let qt = self.qt_thread();
-        let Some((thread_id, connection)) = self.chat_link() else {
-            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
-                session.agent_acted(QString::from(id.as_str()), QString::from(format!("{failed}: no chat is open.").as_str()))
-            });
+        }
+        let mine = chats.fetch_add(1, Ordering::SeqCst) + 1;
+        self.as_mut().rust_mut().rows = "[]".to_owned();
+        self.as_mut().show_rows();
+        self.as_mut().set_agent_log(QString::default());
+        self.as_mut().set_has_older(false);
+        self.as_mut().set_loading_older(false);
+        self.as_mut().set_chat_problem(QString::default());
+        if file.is_empty() {
             return;
-        };
-        runtime().spawn(async move {
-            let mut params = json!({ "subagentId": id });
-            if let Some(message) = message {
-                params["message"] = json!(message);
-            }
-            let problem = match models::request(&connection, &thread_id, method, params).await {
-                Ok(_) => String::new(),
-                Err(error) => format!("{failed}: {error}"),
-            };
-            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
-                session.agent_acted(QString::from(id.as_str()), QString::from(problem.as_str()))
-            });
-        });
+        }
+        let (asks, asked) = tokio::sync::mpsc::unbounded_channel();
+        let following = follow_log(self.qt_thread(), Arc::clone(&shared), chats, mine, file.clone(), running, asked);
+        let task = runtime().spawn(following).abort_handle();
+        *shared.agent_log.lock().unwrap() = Some(AgentLog { file, task, asks });
+    }
+
+    pub fn read_brief(&self) {
+        self.ask_log(LogAsk::Brief);
     }
 
     pub fn search_files(self: Pin<&mut Self>, query: &QString) {
@@ -10167,6 +10374,7 @@ const SHARES_SHOWN: &str = "thread shares";
 const TYPES_SHOWN: &str = "question types";
 const CLOCKS_SHOWN: &str = "question clocks";
 const AGENTS_SHOWN: &str = "agents";
+const HELPERS_SHOWN: &str = "chats with helpers";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
 /// The folder the server started in, as it said last.
@@ -11011,12 +11219,26 @@ const SIGN_INS: &str = "sign-ins";
 /// The agents and their open jobs, for the chat list (the contracts' `AGENTS_SECTION`), on a server that has agents.
 const AGENTS: &str = "agents";
 const HAS_AGENTS: &str = "host.agents";
+/// The chats that had helpers in the last day (the contracts' `HELPERS_SECTION`).
+const HELPERS: &str = "helpers";
+const HAS_HELPERS: &str = "host.helpers";
 const AGENTS_PORT: &str = "A0.agents";
 
 /// Takes the agents as the server has them now; null: it has none.
 fn take_agents(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, agents: &Value) {
     shared.last_shown().keep(AGENTS_SHOWN, agents);
     apply(qt, generation, mine, vec![Change::Agents(agents.clone())]);
+}
+
+/// Takes the chats with helpers as the server has them now; null: it does not say.
+fn take_helpers(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, helpers: &Value) {
+    shared.last_shown().keep(HELPERS_SHOWN, helpers);
+    apply(qt, generation, mine, vec![Change::Helpers(json_or_empty(helpers))]);
+}
+
+/// The status hub's stream of a chat.
+fn chat_status(thread_id: &str) -> String {
+    format!("A0.status/changed/chat:{thread_id}")
 }
 
 /// The answers `take_chat_list` makes the list of.
@@ -11280,6 +11502,9 @@ async fn follow_chat_list(
     if !connection.has_capability(HAS_AGENTS) {
         take_agents(&qt, &shared, &generation, mine, &Value::Null);
     }
+    if !connection.has_capability(HAS_HELPERS) {
+        take_helpers(&qt, &shared, &generation, mine, &Value::Null);
+    }
     // `follow_threads` has them from Workbench's own sections there.
     let etas_here = !connection.has_capability("host.threads-shared");
     if let Some(read) = hub {
@@ -11291,6 +11516,9 @@ async fn follow_chat_list(
                 }
                 if let Some(agents) = read["sections"].get(AGENTS) {
                     take_agents(&qt, &shared, &generation, mine, agents);
+                }
+                if let Some(helpers) = read["sections"].get(HELPERS) {
+                    take_helpers(&qt, &shared, &generation, mine, helpers);
                 }
                 if let Some(listed) = read["sections"].get("running") {
                     shared.list.lock().unwrap().read_running(listed);
@@ -11344,6 +11572,8 @@ async fn follow_chat_list(
                         take_running(&qt, &shared, &connection, value);
                     } else if event.payload["section"] == AGENTS {
                         take_agents(&qt, &shared, &generation, mine, value);
+                    } else if event.payload["section"] == HELPERS {
+                        take_helpers(&qt, &shared, &generation, mine, value);
                     } else if etas_here && event.payload["section"] == THREAD_ETAS {
                         apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
                     }
@@ -11574,7 +11804,7 @@ async fn settled_notice(qt: Qt, folder: String, connection: Arc<Connection>, att
 async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     let Ok(mut events) = connection.subscribe(threads::CHANGED, None) else { return };
     // What an earlier run of the app still had on its way goes on: the server may have it already, and then takes it once.
-    if !shared.log_only.load(Ordering::SeqCst) && !shared.outbox_read.swap(true, Ordering::SeqCst) {
+    if !shared.outbox_read.swap(true, Ordering::SeqCst) {
         let server = shared.server.lock().unwrap().clone();
         let here = |other: &str| other == server || (local::is_local_origin(other) && local::is_local_origin(&server));
         let (mut kept, late) = Outbox::resume(outbox::file(), here, now().max(0) as u64);

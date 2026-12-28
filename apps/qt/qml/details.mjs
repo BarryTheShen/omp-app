@@ -1,5 +1,5 @@
-// The side panels' words (Progress, Agents, Jobs), as the web app says them: `goal/goalSaid.ts`, `goal/GoalDetails.tsx`,
-// `todos/progress.ts`, `todos/TodoList.tsx`, `agents/agentsSaid.ts`, `panels/agents/AgentsPanel.tsx`,
+// The side panels' words (Progress, Jobs, a subagent), as the web app says them: `goal/goalSaid.ts`, `goal/GoalDetails.tsx`,
+// `todos/progress.ts`, `todos/TodoList.tsx`, `agents/helperFacts.ts`,
 // `panels/jobs/JobsPanel.tsx`, and the format library they use (`vendor/collab-web/lib/format.ts`). Held to them by
 // `tools/details.test.ts`.
 
@@ -43,24 +43,17 @@ export function fmtCost(usd) {
 }
 
 /**
- * The model a subagent runs, as the Agent Hub's chip says it (the web's `ModelChip`): the model's name from `models`
- * (each `{provider, id, name}`) when listed, else its id, and " · " its thinking level, from omp's `provider/id:level`.
+ * The model a subagent runs, by its readable name (`nameOf(provider, id)`, else its id) and thinking level, from omp's
+ * `provider/id:level` (the web's `useModelName`).
  */
-export function agentModel(resolved, models) {
+export function agentModel(resolved, nameOf) {
     const suffix = /:(off|minimal|low|medium|high|xhigh|max)$/.exec(resolved)
     const level = suffix === null ? null : suffix[1]
     const path = level === null ? resolved : resolved.slice(0, -(level.length + 1))
     const slash = path.indexOf("/")
-    const provider = slash > 0 ? path.slice(0, slash) : null
+    const provider = slash > 0 ? path.slice(0, slash) : ""
     const id = slash > 0 ? path.slice(slash + 1) : path
-    const found = (models || []).find((model) => model.id === id && (provider === null || model.provider === provider))
-    return (found && found.name ? found.name : id) + (level === null ? "" : " · " + level)
-}
-
-/** The share of its context window a subagent's context fills, 0 to 100; null when omp did not say. */
-export function contextPercent(progress) {
-    if (!progress || progress.contextTokens === undefined || !progress.contextWindow) return null
-    return Math.min(100, (progress.contextTokens / progress.contextWindow) * 100)
+    return (nameOf(provider, id) || id) + (level === null ? "" : " · " + level)
 }
 
 /** The goal's tokens: used, and of its budget when it has one. */
@@ -103,35 +96,6 @@ export function currentTask(phases) {
 export function doneWords(phases) {
     const tasks = tasksOf(phases)
     return tasks.length === 0 ? "" : `${tasks.filter(finished).length}/${tasks.length} done`
-}
-
-/** How many subagents the chat has, and how many run: "2 subagents running", "1 of 3 subagents running", "3 subagents". */
-export function agentsSaid(running, total) {
-    const said = `${total} ${total === 1 ? "subagent" : "subagents"}`
-    if (running === 0) return said
-    return running === total ? `${said} running` : `${running} of ${said} running`
-}
-
-/** Each of omp's subagent states: the word, and its dot's colour (a theme colour's name). */
-export const AGENT_SAID = {
-    pending: { said: "pending", dot: "accent" },
-    running: { said: "running", dot: "accent" },
-    completed: { said: "completed", dot: "ok" },
-    failed: { said: "failed", dot: "bad" },
-    aborted: { said: "aborted", dot: "warn" },
-}
-
-export const agentRunning = (agent) => agent.status === "running" || agent.status === "pending"
-
-/** What the agent does now, as omp reports it: its current tool's intent, else its last intent; "" when it does not run. */
-export function doingNow(agent) {
-    if (!agentRunning(agent) || !agent.progress) return ""
-    return agent.progress.currentToolIntent || agent.progress.lastIntent || ""
-}
-
-/** The panel's line over the agents. */
-export function agentsLine(agents) {
-    return agentsSaid(agents.filter(agentRunning).length, agents.length)
 }
 
 /** omp's word and colour for each of a job's states (its jobs sheet). */

@@ -1,4 +1,5 @@
-//! Where a window stands: one place at a time in its middle (a chat, a new chat, the dashboard, an agent's page), and the way
+//! Where a window stands: one place at a time in its middle (a chat, a new chat, the dashboard, an agent's page, one of a chat's
+//! helpers), and the way
 //! back and forward through the places before it, as a browser's. Kept per server on this computer (`FILE`), so a start opens
 //! where the last one ended.
 
@@ -33,16 +34,30 @@ pub enum Kind {
     New,
     Dashboard,
     Agent,
+    /// One of a chat's helpers (omp's subagents).
+    Helper,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Place {
     pub kind: Kind,
-    /// A chat's id, or an agent's. A new chat has none until its first message goes: then the name it goes by until the server has given
+    /// A chat's id, an agent's or a helper's. A new chat has none until its first message goes: then the name it goes by until the server has given
     /// it an id (`omp_core::unsent`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
-    /// A chat's file: a chat asked for by its id alone can fail to open.
+    /// A chat's file: a chat asked for by its id alone can fail to open. A helper's transcript, whose name says less than
+    /// its id: a helper of its own has only the last part of it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub file: String,
+    /// The chat whose helper it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Whose>,
+}
+
+/// The chat of a helper, as its own place has it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Whose {
+    pub id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub file: String,
 }
@@ -50,25 +65,50 @@ pub struct Place {
 /// The same place, whether its file is known or not.
 impl PartialEq for Place {
     fn eq(&self, other: &Self) -> bool {
-        self.kind == other.kind && self.id == other.id
+        let of = |place: &Self| place.of.as_ref().map(|chat| chat.id.clone());
+        self.kind == other.kind && self.id == other.id && of(self) == of(other)
     }
 }
 
 impl Place {
     pub fn chat(id: &str, file: &str) -> Self {
-        Place { kind: Kind::Chat, id: id.to_owned(), file: file.to_owned() }
+        Place { kind: Kind::Chat, id: id.to_owned(), file: file.to_owned(), of: None }
     }
 
     pub fn new_chat() -> Self {
-        Place { kind: Kind::New, id: String::new(), file: String::new() }
+        Place { kind: Kind::New, id: String::new(), file: String::new(), of: None }
     }
 
     pub fn dashboard() -> Self {
-        Place { kind: Kind::Dashboard, id: String::new(), file: String::new() }
+        Place { kind: Kind::Dashboard, id: String::new(), file: String::new(), of: None }
     }
 
     pub fn agent(id: &str) -> Self {
-        Place { kind: Kind::Agent, id: id.to_owned(), file: String::new() }
+        Place { kind: Kind::Agent, id: id.to_owned(), file: String::new(), of: None }
+    }
+
+    /// The helper `id` of a chat, with its transcript.
+    pub fn helper(id: &str, file: &str, chat: &str, chat_file: &str) -> Self {
+        let of = Some(Whose { id: chat.to_owned(), file: chat_file.to_owned() });
+        Place { kind: Kind::Helper, id: id.to_owned(), file: file.to_owned(), of }
+    }
+
+    /// The chat that is open at this place: itself, or the one whose helper it is.
+    pub fn open_chat(&self) -> Option<Place> {
+        match self.kind {
+            Kind::Chat => Some(self.clone()),
+            Kind::Helper => self.of.as_ref().map(|chat| Place::chat(&chat.id, &chat.file)),
+            _ => None,
+        }
+    }
+
+    /// Something to go to: its chat, agent or helper is named.
+    fn is_whole(&self) -> bool {
+        match self.kind {
+            Kind::Chat | Kind::Agent => !self.id.is_empty(),
+            Kind::Helper => !self.id.is_empty() && self.of.as_ref().is_some_and(|chat| !chat.id.is_empty()),
+            Kind::New | Kind::Dashboard => true,
+        }
     }
 
     /// A new chat whose first message goes, under `name` until the chat has an id.
@@ -110,7 +150,7 @@ impl Places {
 
     /// The kept places; a place of a kind this version does not know is left out.
     pub fn from_json(kept: &Value) -> Self {
-        let place = |kept: &Value| serde_json::from_value::<Place>(kept.clone()).ok().filter(|place| !matches!(place.kind, Kind::Chat | Kind::Agent) || !place.id.is_empty());
+        let place = |kept: &Value| serde_json::from_value::<Place>(kept.clone()).ok().filter(Place::is_whole);
         let all = |key: &str| kept[key].as_array().into_iter().flatten().filter_map(place).collect();
         let mut places = Places {
             now: place(&kept["now"]).unwrap_or_else(Place::new_chat),
@@ -155,6 +195,17 @@ impl Places {
         step(&mut self.now, &mut self.forward, &mut self.back)
     }
 
+    /// From a helper to its chat: the step back when that is where it was opened from, else on to it. Whether it was at one.
+    pub fn leave_helper(&mut self) -> bool {
+        let Some(chat) = self.now.open_chat().filter(|_| self.now.kind == Kind::Helper) else { return false };
+        if self.back.last() == Some(&chat) {
+            self.go_back()
+        } else {
+            self.go(chat);
+            true
+        }
+    }
+
     /// The place `was` is `is` from now on: a new chat whose first message goes (`starting`), one that has its id, a chat
     /// whose file is known. Whether it was in any place.
     pub fn becomes(&mut self, was: &Place, is: &Place) -> bool {
@@ -167,17 +218,27 @@ impl Places {
                 break;
             }
         }
+        // The helpers of it are the chat's under its new name.
+        if let (Kind::Chat, Kind::Chat) = (was.kind, is.kind) {
+            let places = [&mut self.now].into_iter().chain(&mut self.back).chain(&mut self.forward);
+            for chat in places.filter_map(|place| place.of.as_mut()).filter(|chat| chat.id == was.id) {
+                chat.id.clone_from(&is.id);
+                chat.file.clone_from(&is.file);
+                any = true;
+            }
+        }
         any
     }
 
-    /// A chat or an agent was deleted: no step leads to it. A window that showed the chat shows a new one; one at the agent's
-    /// page goes back to the place before.
+    /// A chat or an agent was deleted: no step leads to it, or to one of the chat's helpers. A window that showed the chat
+    /// shows a new one; one at the agent's page goes back to the place before.
     pub fn forget(&mut self, gone: &Place) {
-        self.back.retain(|place| place != gone);
-        self.forward.retain(|place| place != gone);
-        if self.now == *gone {
+        let goes = |place: &Place| place == gone || place.open_chat().as_ref() == Some(gone);
+        self.back.retain(|place| !goes(place));
+        self.forward.retain(|place| !goes(place));
+        if goes(&self.now) {
             if gone.kind == Kind::Agent && self.go_back() {
-                self.forward.retain(|place| place != gone);
+                self.forward.retain(|place| !goes(place));
             } else {
                 self.now = Place::new_chat();
             }
@@ -432,6 +493,32 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_leads_back_to_its_chat_and_goes_with_it() {
+        let helper = |id: &str, chat: &str| Place::helper(id, &format!("/s/{chat}/{id}.jsonl"), chat, "");
+        let mut places = through(&["a"]);
+        places.go(helper("Scan", "a"));
+        assert_eq!(places.now().open_chat(), Some(chat("a")));
+        // Two chats name their helpers alike.
+        assert_ne!(helper("Scan", "a"), helper("Scan", "b"));
+        assert!(places.leave_helper() && !places.leave_helper());
+        assert_eq!((places.now(), places.can_go_forward()), (&chat("a"), true));
+        // Opened from elsewhere: on to its chat, and back to it.
+        places.go(chat("b"));
+        places.go(helper("Scan", "a"));
+        assert!(places.leave_helper());
+        assert_eq!(places.now(), &chat("a"));
+        assert!(places.go_back());
+        assert_eq!(places.now(), &helper("Scan", "a"));
+        // The chat has a new id: its helper is that chat's.
+        assert!(places.becomes(&chat("a"), &Place::chat("c", "/s/c.jsonl")));
+        assert_eq!(places.now().open_chat(), Some(chat("c")));
+        assert_eq!(Places::from_json(&serde_json::to_value(&places).unwrap()), places);
+        places.forget(&chat("c"));
+        assert_eq!((places.now(), places.can_go_forward()), (&Place::new_chat(), false));
+        assert_eq!(way(&mut places), ["Chat b", "New"]);
+    }
+
+    #[test]
     fn it_is_there_again_after_a_start() {
         let mut places = through(&["a", "b"]);
         places.go(Place::chat("c", "/s/c.jsonl"));
@@ -441,7 +528,7 @@ mod tests {
         let kept = serde_json::to_value(&places).unwrap();
         assert_eq!(Places::from_json(&kept), places);
         // One a later version knows, and one that was on its way as the app ended.
-        let kept = json!({ "now": { "kind": "new", "id": "name" }, "back": [{ "kind": "map", "id": "x" }, { "kind": "agent" }, { "kind": "agent", "id": "scout" }, { "kind": "chat", "id": "a" }] });
+        let kept = json!({ "now": { "kind": "new", "id": "name" }, "back": [{ "kind": "map", "id": "x" }, { "kind": "agent" }, { "kind": "helper", "id": "Scan" }, { "kind": "agent", "id": "scout" }, { "kind": "chat", "id": "a" }] });
         let mut places = Places::from_json(&kept);
         assert_eq!(places.now(), &Place::new_chat());
         assert!(places.becomes(&Place::starting("name"), &chat("n")));
