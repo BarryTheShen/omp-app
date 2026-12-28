@@ -1,9 +1,10 @@
 import type { TaskWhen } from "@omp-app/contracts";
 import { Clock } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { formKey } from "./formKeys";
 import { SHEET_ROW } from "./PlusMenu";
 import { fromLocalInput, inAnHour, localInput } from "./taskTime";
 import { WhenPicker } from "./WhenPicker";
@@ -30,9 +31,12 @@ export function QueueLater({
   const [at, setAt] = useState(() => localInput(inAnHour(Date.now())));
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const going = useRef(false);
   const row = `${ROW} ${phone ? "min-h-11" : "min-h-9 tablet:min-h-11"}`;
 
   const queue = async (): Promise<void> => {
+    // Enter held down, or pressed again on a slow line: the message went as often.
+    if (going.current) return;
     let goes: TaskWhen = { kind: "free" };
     if (when === "at") {
       const ms = fromLocalInput(at);
@@ -44,6 +48,7 @@ export function QueueLater({
     } else if (when === "reset") {
       goes = { kind: "reset" };
     }
+    going.current = true;
     setSaving(true);
     setProblem(null);
     try {
@@ -52,6 +57,7 @@ export function QueueLater({
     } catch (failure) {
       setProblem(failure instanceof Error ? failure.message : String(failure));
     } finally {
+      going.current = false;
       setSaving(false);
     }
   };
@@ -96,7 +102,8 @@ export function QueueLater({
         aria-label="Queue for later"
         className="flex w-72 max-w-[calc(100vw-1rem)] flex-col gap-2"
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey) return;
+          // Enter on an hour, a quick time or another button picks that.
+          if (event.defaultPrevented || formKey(event) !== "submit") return;
           event.preventDefault();
           void queue();
         }}
