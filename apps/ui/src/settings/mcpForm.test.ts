@@ -1,6 +1,6 @@
 import { MCP_SECRET_MASK, type McpConfigServer } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { configOf, emptyForm, formFromJson, formOf, reachWords } from "./mcpForm";
+import { configOf, emptyForm, formFromJson, formOf, isFilledIn, reachWords } from "./mcpForm";
 
 const saved: McpConfigServer = {
   name: "github",
@@ -17,6 +17,14 @@ const saved: McpConfigServer = {
 };
 
 describe("the MCP server form (#16)", () => {
+  test("a form with something typed or pasted in it is not one a click beside it closes; one as it opened is", () => {
+    const form = formOf(saved);
+    expect(isFilledIn(form, formOf(saved), " ")).toBe(false);
+    expect(isFilledIn(form, form, '{"mcpServers": {')).toBe(true);
+    const key = { key: "GITHUB_TOKEN", value: "n", savedKey: "GITHUB_TOKEN" };
+    expect(isFilledIn(form, { ...form, env: [key] }, "")).toBe(true);
+  });
+
   test("a saved secret left empty under its name goes back as the mask, which keeps it; a typed one replaces it", () => {
     const form = formOf(saved);
     expect(form.env).toEqual([
