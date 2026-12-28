@@ -92,10 +92,16 @@ realTest.describe("new UI reopening and typing ahead", () => {
       await expect(transcript(page).getByText("pong", { exact: true })).toBeVisible({
         timeout: 60_000,
       });
-      const opens = () => realApp.log().split("chat_session.open_steps").length;
-      const before = opens();
+      // The page asks the new server for its chat, over a link of its own.
+      let opens = 0;
+      page.on("websocket", (link) =>
+        link.on("framesent", ({ payload }) => {
+          const frame = String(payload);
+          if (frame.includes("A0.chatSession") && frame.includes('"method":"open"')) opens += 1;
+        }),
+      );
       await realApp.restartServer();
-      await expect.poll(opens, { timeout: 60_000 }).toBeGreaterThan(before);
+      await expect.poll(() => opens, { timeout: 60_000 }).toBeGreaterThan(0);
       await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
       await box.fill("hello again");
       await box.press("Enter");
