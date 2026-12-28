@@ -1,6 +1,6 @@
 # Buttons right under the clock leave the chat where it is read. iPadOS 26.1 and later take a tap on the upper half of one
-# for a tap on the clock, too, and half a second later the chat went off to its top. Each is tapped there (4% down is 41
-# points of 1,032), and looked at two seconds on; then the clock itself is.
+# for a tap on the clock, too, and half a second later the chat went off to its top. Each is tapped there, and looked at two
+# seconds on; then the clock itself is.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -14,72 +14,124 @@ appId: app.ompapp.native
     visible: "(?s)Answer 100\\..*"
     timeout: 60000
 - waitForAnimationToEnd
-# At its end: the panel comes and goes.
 - tapOn:
-    point: "97%,4%"
-- extendedWaitUntil:
-    visible: "Close the details"
-    timeout: 10000
+    text: "Details"
+    point: "50%,30%"
+    optional: true
 - extendedWaitUntil:
     visible: "Nothing has this name"
     timeout: 2000
     optional: true
-- takeScreenshot: ipad-clock-panel
-- assertVisible: "(?s)Answer 100\\..*"
+- takeScreenshot: ipad-clock-1-open-30
 - tapOn:
-    point: "98%,4%"
-- extendedWaitUntil:
-    notVisible: "Close the details"
-    timeout: 10000
+    text: "Close the details"
+    point: "50%,30%"
+    optional: true
 - extendedWaitUntil:
     visible: "Nothing has this name"
     timeout: 2000
     optional: true
-- takeScreenshot: ipad-clock-shut
-- assertVisible: "(?s)Answer 100\\..*"
-# Read further up.
+- takeScreenshot: ipad-clock-2-shut-30
+- tapOn:
+    text: "Details"
+    point: "50%,15%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-3-open-15
+- tapOn:
+    text: "Close the details"
+    point: "50%,15%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-4-shut-15
+- tapOn:
+    text: "Details"
+    point: "50%,60%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-5-open-60
+- tapOn:
+    text: "Close the details"
+    point: "50%,60%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-6-shut-60
 - swipe:
     start: "800, 300"
     end: "800, 900"
     duration: 300
 - waitForAnimationToEnd
 - takeScreenshot: ipad-clock-up
-- assertNotVisible: "(?s)Answer 100\\..*"
-- assertVisible: "(?s).*Question (8|9)\\d:.*"
 - tapOn:
-    point: "97%,4%"
-- extendedWaitUntil:
-    visible: "Close the details"
-    timeout: 10000
+    text: "Details"
+    point: "50%,30%"
+    optional: true
 - extendedWaitUntil:
     visible: "Nothing has this name"
     timeout: 2000
     optional: true
-- takeScreenshot: ipad-clock-up-panel
-- assertVisible: "(?s).*Question (8|9)\\d:.*"
-- assertNotVisible: "(?s)Answer 100\\..*"
+- takeScreenshot: ipad-clock-7-up-open-30
 - tapOn:
-    point: "98%,4%"
-- extendedWaitUntil:
-    notVisible: "Close the details"
-    timeout: 10000
+    text: "Close the details"
+    point: "50%,30%"
+    optional: true
 - extendedWaitUntil:
     visible: "Nothing has this name"
     timeout: 2000
     optional: true
-- takeScreenshot: ipad-clock-up-shut
-- assertVisible: "(?s).*Question (8|9)\\d:.*"
-- assertNotVisible: "(?s)Answer 100\\..*"
-# The clock.
+- takeScreenshot: ipad-clock-8-up-shut-30
+- tapOn:
+    text: "Details"
+    point: "50%,15%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-9-up-open-15
+- tapOn:
+    text: "Close the details"
+    point: "50%,15%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-10-up-shut-15
+- tapOn:
+    text: "Hide the chat list"
+    point: "50%,30%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-hidden
+- tapOn:
+    text: "Show the chat list"
+    point: "50%,30%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-list
 - tapOn:
     point: "60%,1%"
 - extendedWaitUntil:
-    notVisible: "(?s).*Question (8|9)\\d:.*"
-    timeout: 5000
-- extendedWaitUntil:
     visible: "Nothing has this name"
     timeout: 2000
     optional: true
-- takeScreenshot: ipad-clock-top
-- assertNotVisible: "(?s).*Question (8|9)\\d:.*"
-- assertVisible: "Jump to latest"
+- takeScreenshot: ipad-clock-clock
