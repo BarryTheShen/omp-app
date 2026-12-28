@@ -1,7 +1,8 @@
 /**
  * What a finger went down on, by the name a screen reader gives it. "Tap on Chat" said only which screen: eight quick
- * taps in a second (2026-12-24) left open what did not answer. React Native hands a touch the element it hit
- * (`_targetInst`, React's own record of it), and the nearest thing around it with a label is what was meant.
+ * taps in a second (2026-12-24) left open what did not answer. React Native hands a touch the view it hit (`target`),
+ * which knows what React drew it from (`__internalInstanceHandle`): the nearest thing around it with a label is what was
+ * meant. The field is React Native's own, so a test looks whether the installed one still has it.
  */
 
 /** An element as React keeps it: what it is drawn from, and what it stands in. */
@@ -13,12 +14,16 @@ export interface TouchedElement {
 const MOST_CHARS = 40;
 
 export function touchedElement(event: object): TouchedElement | null {
-  return (event as { readonly _targetInst?: TouchedElement | null })._targetInst ?? null;
+  const { target } = event as {
+    readonly target?: { readonly __internalInstanceHandle?: TouchedElement | null } | null;
+  };
+  return target?.__internalInstanceHandle ?? null;
 }
 
-/** Whether a tap there is answered: by `on` or anything it stands in. */
-export function touchedControl(on: TouchedElement | null | undefined): boolean {
-  for (let at = on ?? null; at !== null; at = at.return) {
+/** Whether a tap there is answered: by `on` or anything it stands in. Taken for so where `on` is not known. */
+export function touchedControl(on: TouchedElement | null): boolean {
+  if (on === null) return true;
+  for (let at: TouchedElement | null = on; at !== null; at = at.return) {
     const { onPress, onClick, accessibilityRole } = at.memoizedProps ?? {};
     if (typeof onPress === "function" || typeof onClick === "function") return true;
     if (accessibilityRole === "button" || accessibilityRole === "link") return true;
