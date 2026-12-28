@@ -203,6 +203,21 @@ describe("sending a chat's messages", () => {
     expect(await keptIn(threadHome(chatId))).toEqual([]);
   });
 
+  test("what was on its way shows once the chat's own messages are there, not alone before them", async () => {
+    const first = chatOf();
+    void first.sender.send("on its way", "auto", []);
+    await settle();
+    const read = Promise.withResolvers<void>();
+    const next = chatOf({ whenShown: () => read.promise });
+    next.sender.resume();
+    await settle();
+    expect(next.shown()).toEqual([]);
+    read.resolve();
+    await settle();
+    expect(next.shown()).toEqual(["on its way"]);
+    expect(next.last().text).toBe("on its way");
+  });
+
   test("a chat that opens again leaves the message to the next go at it, still shown; nobody is told it failed", async () => {
     const { sender, shown } = chatOf({
       home: newChatHome("pane"),
