@@ -463,9 +463,8 @@ export function MessageBox({
               onKeyDown={onKeyDown}
             />
             {phone && tall && <span aria-hidden className="flex-1" />}
-            {/* Every key keeps its place (owner, Dec 21: "make it so that it's always the same"): the mic in a place of
-              its own, then ⚡ and Send/Stop always at the end, so nothing moves when a reply starts, text is typed or
-              voice input turns out to be on. */}
+            {/* Every key keeps its place: the mic in a place of its own, then ⚡ and Send/Stop always at the end, so
+              nothing moves when a reply starts, text is typed or voice input turns out to be on. */}
             {phone && (micKey ?? <span aria-hidden className={`${PHONE_BOX_KEY} invisible`} />)}
             {phone && (
               <QuickPromptsKey

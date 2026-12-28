@@ -1,10 +1,10 @@
 /**
  * One Workbench thread's timeline (`A0.threads`), kept current: read again when its entries grew. The list is the web
  * app's shared one (`useWorkThreadList`), and so are the reads kept per connection (`keptThreadRead`): a thread opened
- * again shows at once, then is read afresh. Before, every opening waited on the server's read with an empty screen
- * (2026-12-09: "Loading threads still waits too long on phone"). Each opening's first read is timed into the server's
- * log (`workbench-thread`, `native`: `read_ms` until the server answered, `total_ms` until drawn, `cached` when it
- * showed at once), as the web app's are; its own figures are browser-only.
+ * again shows at once, then is read afresh. Before (until 2026-12-09), every opening waited on the server's read with an
+ * empty screen. Each opening's first read is timed into the server's log (`workbench-thread`, `native`: `read_ms` until
+ * the server answered, `total_ms` until drawn, `cached` when it showed at once), as the web app's are; its own figures
+ * are browser-only.
  */
 import type { AppClient } from "@omp-app/client";
 import {
