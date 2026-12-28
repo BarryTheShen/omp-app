@@ -16,7 +16,7 @@ An AI coding agent can follow [AGENTS.md](../AGENTS.md), the short version of th
 ## Setup
 
 ```bash
-git clone https://github.com/BarryTheShen/omp-app.git
+git clone https://github.com/BarryTheShen/omp-app.git omp-app
 cd omp-app
 bun install        # installs every workspace, and the omp release the app pins
 ```
@@ -53,7 +53,7 @@ bun run dev
   /path/to/bun-1.5.0/bun packages/server/scripts/build-chat-host.ts /path/to/chat-host
   OMP_APP_CHAT_HOST_BIN=/path/to/chat-host bun run dev
   ```
-- **Your own chats and settings.** The server uses your home folder: omp's agent folder (`~/.omp/agent`, or `PI_CODING_AGENT_DIR`) and the app data folder in it (`app`, or `OMP_APP_DATA_DIR`, which wins over `PI_CODING_AGENT_DIR`). Chats you start are real chats in your own folders. To keep a source run apart from them, point `PI_CODING_AGENT_DIR` at another folder; omp then finds none of your settings (`config.yml`) or model definitions (`models.yml`) there. From a shell inside an omp app chat, unset the `OMP_APP_*` variables that chat inherited first (`OMP_APP_DATA_DIR`, `OMP_APP_DEVICE_ACCESS`, `OMP_APP_REMOTE_ORIGIN` and the rest; [AGENTS.md](../AGENTS.md#set-up-a-checkout) has the command): otherwise the source run uses that app's data folder and agent access. A second server never takes agent access from one already running for the account: it runs without it (the launcher's log says `device_access.unavailable`).
+- **Your own chats and settings.** The server uses your home folder: omp's agent folder (`~/.omp/agent`, or `PI_CODING_AGENT_DIR`) and the app data folder in it (`app`, or `OMP_APP_DATA_DIR`, which wins over `PI_CODING_AGENT_DIR`). Chats you start are real chats in your own folders. To keep a source run apart from them, point `PI_CODING_AGENT_DIR` at another folder; omp then finds none of your settings (`config.yml`) or model definitions (`models.yml`) there. From a shell inside a chat of omp app, unset the `OMP_APP_*` variables that chat inherited first (`OMP_APP_DATA_DIR`, `OMP_APP_DEVICE_ACCESS`, `OMP_APP_REMOTE_ORIGIN` and the rest; [AGENTS.md](../AGENTS.md#set-up-a-checkout) has the command): otherwise the source run uses that app's data folder and agent access. A second server never takes agent access from one already running for the account: it runs without it (the launcher's log says `device_access.unavailable`).
 - **A new token every start,** because this entry keeps none, and no browser is opened.
 - **No debug log.** `dev.ts` creates no logger, so nothing is written to the log file, the page's errors included, and **Save debug log** says "The debug log is off in this run of the app."
 - **No watching.** None of the scripts watch files. Restart the server after changing server code, and run `bun run build` after changing the UI.
@@ -147,7 +147,7 @@ The omp release the app runs is pinned in `packages/server/package.json`, the sa
 
 ### The app's name
 
-`packages/contracts/src/brand.ts` says what the app is called; TypeScript takes the name from `@omp-app/contracts/brand`. Desktop entries, manifests, pages, the native apps' files and these docs hold it written out: after a change of `brand.ts`, run `bun packages/contracts/scripts/rename.ts`, which writes it to all of them. A test in `packages/contracts` fails while the two differ, and where a new text says "omp" alone and neither the app's short name nor omp itself is meant (`SHORT` in the script lists where it is the name). It fails as well where a text of the code writes the name out instead of taking it from `brand`, and where `omp-app` stands for the name instead of the command or the package (`NO_NAME` in the test lists those). What machines read (services, packages, folders, storage keys, links) keeps its names.
+`packages/contracts/src/brand.ts` says what the app is called; TypeScript takes the name from `@omp-app/contracts/brand`. Desktop entries, manifests, pages, the native apps' files and these docs hold it written out: after a change of `brand.ts`, run `bun packages/contracts/scripts/rename.ts`, which writes it to all of them (a name of letters, digits, spaces and hyphens, as each kind of file takes it) and replaces the names the app had before as well, which a branch from before a rename brings back. A test in `packages/contracts` fails while the two differ, and where a new text says "omp" alone and neither the app's short name nor omp itself is meant (`SHORT` in the script lists where it is the name). It fails as well where a text of the code writes the name out instead of taking it from `brand`, and where `omp-app` stands for the name instead of the command or the package (`NO_NAME` in the test lists those). What machines read (services, packages, folders, storage keys, links) keeps its names.
 
 ## Design tokens
 
