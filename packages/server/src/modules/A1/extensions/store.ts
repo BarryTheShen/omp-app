@@ -80,6 +80,8 @@ interface ScopeSubscription {
   readonly watchers: Map<string, FileWatcher>;
   revision?: string;
   refresh?: Promise<void>;
+  /** A file changed while the refresh ran: it may have read it before. */
+  changed?: boolean;
 }
 
 interface Subscription {
@@ -638,7 +640,15 @@ export class ExtensionCatalogService {
     const pluginSkills = await this.scanSkillsRoot(
       { root: skillsPath, source: "plugin", provider: extension.id, scope: spec.scope },
       files,
-    );
+    ).catch(() => [
+      brokenSummary(
+        `${extension.id}/skills`,
+        `${extension.name}: skills`,
+        spec,
+        relativePath(skillsPath, this.ompRoot),
+        "Unable to read the skills folder.",
+      ),
+    ]);
     return { extension, commands, skills: pluginSkills };
   }
 
@@ -782,6 +792,8 @@ export class ExtensionCatalogService {
     } catch (error) {
       const code = errorCode(error);
       if (code === "ENOENT" || code === "ENOTDIR") return false;
+      // A link that leads in a circle, or where this account may not look, is none, and hides no other.
+      if (await fs.lstat(path).catch(() => undefined)) return false;
       throw catalogFailure(error);
     }
   }
@@ -798,9 +810,14 @@ export class ExtensionCatalogService {
   }
 
   private armWatchers(scope: ScopeSubscription, files: ReadonlyMap<string, string | null>): void {
-    for (const watcher of scope.watchers.values()) watcher.dispose();
-    scope.watchers.clear();
+    // One that stays goes on: it may be about to tell of a change made after the scan read its file.
+    for (const [path, watcher] of scope.watchers) {
+      if (files.has(path)) continue;
+      watcher.dispose();
+      scope.watchers.delete(path);
+    }
     for (const path of files.keys()) {
+      if (scope.watchers.has(path)) continue;
       try {
         scope.watchers.set(
           path,
@@ -817,15 +834,23 @@ export class ExtensionCatalogService {
   }
 
   private scheduleRefresh(scope: ScopeSubscription): void {
-    if (scope.refresh) return;
+    if (scope.refresh) {
+      scope.changed = true;
+      return;
+    }
     scope.refresh = this.refreshScope(scope).finally(() => {
       scope.refresh = undefined;
+      if (!scope.changed) return;
+      scope.changed = false;
+      this.scheduleRefresh(scope);
     });
   }
 
   private async refreshScope(scope: ScopeSubscription): Promise<void> {
     try {
       const result = await this.scan(scope.folder);
+      // Nobody listens any more: a watcher armed now would stay for good.
+      if (this.#scopes.get(this.scopeKey(scope.folder)) !== scope) return;
       this.armWatchers(scope, result.files);
       if (result.catalog.revision === scope.revision) return;
       scope.revision = result.catalog.revision;
