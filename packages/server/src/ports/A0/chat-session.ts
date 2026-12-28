@@ -2991,12 +2991,20 @@ export class ChatSessionPortRuntime {
       // A steer goes as one whatever the state read said: omp takes it into a running turn, or starts a turn when none
       // runs. Notices told together (a burst of alerts) each read "idle", and the second, sent plain, met the turn the
       // first had started: "Agent is already processing" (Dec 19).
-      await entry.client.send(
-        "prompt",
-        options.steer === true
-          ? { text, ...images, streamingBehavior: "steer" }
-          : { text, ...images },
-      ).answer;
+      try {
+        await entry.client.request(
+          "prompt",
+          options.steer === true
+            ? { text, ...images, streamingBehavior: "steer" }
+            : { text, ...images },
+        );
+      } catch (failure) {
+        // A reply began since the state was read, or omp ended before it took the message: it goes at a later look.
+        const code = failure instanceof ChatHostRequestError ? failure.code : undefined;
+        if (code === "agent_busy") return { outcome: "busy" };
+        if (code === "closed") return { outcome: "shut", problem: (failure as Error).message };
+        throw failure;
+      }
       this.#context.logger?.info("chat_session.task_sent", { threadId });
       return { outcome: "sent", threadId };
     } finally {
