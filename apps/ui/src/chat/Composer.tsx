@@ -24,6 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AgentsPill } from "../agents/AgentsPill";
 import { btwQuestion } from "../btw/btw";
 import { GoalChip } from "../goal/GoalChip";
+import { useHere } from "../here";
 import { EmbedContextChip } from "../lite/EmbedContextChip";
 import { LiteContext } from "../lite/LiteContext";
 import { showPanel } from "../panels/panel-state";
@@ -36,6 +37,7 @@ import { PlanChip } from "../plan/PlanChip";
 import { TodoPill } from "../todos/TodoPill";
 import { asAttachedFile } from "./attachedFiles";
 import { asAttachment } from "./attachments";
+import { backToBox } from "./backToBox";
 import type { ComposerRestore } from "./ChatPane";
 import { caretOnEdgeRow } from "./caretRow";
 import type { ChatController } from "./controller";
@@ -201,6 +203,7 @@ export const Composer = memo(function Composer({
     // What it holds already, before the box is painted: the text of a chat shown again, or opened afresh as it was
     // written in.
     show(draft.shown);
+    const gone = draft.showIn(setText);
     void draft.load(show).then((kept) => {
       if (!active) return;
       show(kept);
@@ -208,17 +211,17 @@ export const Composer = memo(function Composer({
     });
     return () => {
       active = false;
+      gone();
       stop?.();
     };
   }, [draft]);
+  const here = useHere();
   const box = useMessageBox({
     client: controller.client,
     text,
-    onText: (next) => {
-      setText(next);
-      draft.change(next);
-    },
+    onText: (next) => draft.change(next),
     links,
+    kept: () => draft.shown,
     keptAs: controller,
     names: () => controller.boxNames,
     folder: () => controller.localFolder(),
@@ -286,6 +289,10 @@ export const Composer = memo(function Composer({
   const restoreMessages = (
     messages: readonly { readonly text: string; readonly images?: readonly ChatHostImage[] }[],
   ): void => {
+    if (!here()) {
+      backToBox(controller, messages);
+      return;
+    }
     // What was open in the app that embeds the panel goes again with the next message: only what was typed comes back.
     // Each message numbered its markers against its own pictures; in the box they follow where each picture lands
     // (after the box's own, or where the box holds the same picture already).
@@ -406,7 +413,10 @@ export const Composer = memo(function Composer({
     )
       .catch((failure: unknown) => {
         out.back();
-        if (!(failure instanceof TakenBack)) setProblem(`Not sent: ${errorText(failure)}`);
+        if (failure instanceof TakenBack) return;
+        const why = `Not sent: ${errorText(failure)}`;
+        if (here()) setProblem(why);
+        else controller.store.toast(why, "error");
       })
       .finally(() => countSends(-1));
   };
