@@ -188,7 +188,9 @@ check(
     await app.one({ text: "Sign in to Stand-in" }, 60_000);
     await app.gone(soon);
     await app.press({ name: "Cancel" });
-    await app.one({ name: "Sign in again", in: await app.one(soon, 30_000) });
+    await app.one(soon, 30_000);
+    // The strip comes back while the card still closes, and moves down with it.
+    await app.one({ name: "Sign in again", in: await app.still(soon) });
     // Put off, it stays away over a start, until the day before.
     await app.press({ name: "Later", in: await app.still(soon) });
     await app.gone(soon);
