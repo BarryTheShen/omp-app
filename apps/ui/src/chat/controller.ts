@@ -899,28 +899,46 @@ export class ChatController {
   }
 
   /**
-   * When the app continues this chat by itself after a usage limit (#2781): read once, then followed. A change heard
-   * before the read answers is newer than it. A server older than this has neither, and the row offers Retry alone.
+   * When the app continues this chat by itself after a usage limit (#2781): read, then followed, and read again after an
+   * outage, as a limit reached meanwhile stood without its time. A change heard while it is read is newer than the
+   * answer. A server older than this has neither, and the row offers Retry alone.
    */
   #followContinue(): void {
-    let heard = false;
-    this.#stopContinue = follow(
+    let changes = 0;
+    const stopChanges = follow(
       this.client.subscribe(SessionFileStore, "continueChanged"),
       (change) => {
         if (change.id !== this.#threadId) return;
-        heard = true;
+        changes += 1;
         this.store.setContinuesAt(change.continuesAt);
       },
     );
-    this.client
-      .port(SessionFileStore)
-      .listContinuing({ folder: this.folder })
-      .then((listed) => {
-        if (this.#disposed || heard) return;
-        const mine = listed.chats.find((chat) => chat.id === this.#threadId);
-        this.store.setContinuesAt(mine?.continuesAt ?? null);
-      })
-      .catch(() => undefined);
+    const read = (): void => {
+      const before = changes;
+      this.client
+        .port(SessionFileStore)
+        .listContinuing({ folder: this.folder })
+        .then((listed) => {
+          if (this.#disposed || changes !== before) return;
+          const mine = listed.chats.find((chat) => chat.id === this.#threadId);
+          this.store.setContinuesAt(mine?.continuesAt ?? null);
+        })
+        .catch(() => undefined);
+    };
+    const stopOutages = this.#afterOutage(read);
+    this.#stopContinue = () => {
+      stopChanges();
+      stopOutages();
+    };
+    read();
+  }
+
+  /** Runs `read` after each outage: for a chat no pane shows, once nobody waits for anything. Returns the stop. */
+  #afterOutage(read: () => void): () => void {
+    return this.client.onOutage(() => {
+      const free = this.#parked ? whenNoneWaits(this.client) : Promise.resolve();
+      void free.then(read);
+    });
   }
 
   /**
@@ -943,10 +961,7 @@ export class ChatController {
         );
       },
     );
-    const stopOutages = this.client.onOutage(() => {
-      const free = this.#parked ? whenNoneWaits(this.client) : Promise.resolve();
-      void free.then(() => this.#readUsagePause());
-    });
+    const stopOutages = this.#afterOutage(() => this.#readUsagePause());
     this.#stopUsagePause = () => {
       stopChanges();
       stopOutages();
