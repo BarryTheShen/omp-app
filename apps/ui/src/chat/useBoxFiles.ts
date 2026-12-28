@@ -6,7 +6,7 @@ import { type AttachedFile, MAX_FILE_BYTES } from "./attachedFiles";
 import { MAX_IMAGE_BYTES, readImages } from "./attachments";
 import { type BoxFolder, BoxUpload, beginUpload, endUpload, uploadOf } from "./boxUploads";
 import { imageMarker, renumberImageMarkers } from "./imageMarkers";
-import { EMPTY_BOX, joined, type KeptBox, keptBoxes, showBox } from "./keptBoxes";
+import { EMPTY_BOX, joined, type KeptBox, keptBoxes, showBox, without } from "./keptBoxes";
 import type { BoxText } from "./useBoxText";
 
 const MB = 1024 * 1024;
@@ -126,6 +126,7 @@ export function useBoxFiles({
     const gone = showBox({
       names: () => namesNow.current(),
       take: (given) => change((now) => joined(given, now)),
+      drop: (ids) => change((now) => without(now, ids)),
     });
     return () => {
       active = false;
