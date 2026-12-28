@@ -47,6 +47,7 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useDerivedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { chatIsGone } from "../../ui/src/chat/openFailure";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
@@ -201,6 +202,8 @@ export interface ChatHost {
   readonly inFolder: (key: string, folder: FolderPath) => void;
   /** The server lost this new, empty chat (it restarted): a new one takes its place. */
   readonly lost: (key: string) => void;
+  /** The server has no such chat, neither running nor saved. */
+  readonly gone: (key: string) => void;
   /** The chat was deleted from its own menu. */
   readonly deleted: (key: string) => void;
   /** A link in the chat to one of its folder's files. */
@@ -328,7 +331,9 @@ export const ChatScreen = memo(function ChatScreen({
         if (current) models.current?.warm();
       },
       (why: unknown) => {
-        if (current) setFailure({ why });
+        if (!current) return;
+        setFailure({ why });
+        if (chatIsGone(why)) host.gone(paneKey);
       },
     );
     return () => {

@@ -67,11 +67,13 @@ import {
   freeHome,
   frontPane,
   keptOf,
+  keptUnlisted,
   NO_CHATS,
   type OpenedChat,
   restored,
   shownPanes,
 } from "./chatPanes";
+import { LIST_LIMIT } from "./chatRefresh";
 import type { ChatRow } from "./chatRows";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
@@ -285,6 +287,8 @@ export function Navigator({
   useInboxFeed(client, running, current?.threadId ?? null, banner.tell);
   // The chats shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChats);
+  // Those of them that were opened again though nothing said that the server still has them.
+  const unlisted = useRef(new Set<string>()).current;
   // A chat the list doesn't hold may still run (a new chat's first reply): the running list comes a moment later.
   const [runningWaited, setRunningWaited] = useState(false);
   useEffect(() => {
@@ -506,6 +510,18 @@ export function Navigator({
       if (text !== undefined) drafts.set(next.key, text);
       act({ type: "replace", key, chat: next });
     },
+    gone: (key) => {
+      const pane = chats.panes.find((each) => each.key === key);
+      if (pane === undefined || !unlisted.has(key)) return;
+      const [text, of] = [drafts.get(key) ?? "", folderOf(pane)];
+      if (text.trim() === "" || of === null) act({ type: "gone", key, next: instead() });
+      else {
+        // A new chat whose first message was never sent, on a server that started again: its words go on in another.
+        const next = newChat(of, freeHome(chats, key));
+        drafts.set(next.key, text);
+        act({ type: "replace", key, chat: next });
+      }
+    },
     deleted: (key) => {
       if (chats.panes.length > 1) act({ type: "close", key });
       else startNew();
@@ -616,9 +632,22 @@ export function Navigator({
     };
   }, [client]);
 
-  // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
-  // row until its first reply ends), else the newest chat, or a new one in a folder with none.
   const { loaded, rows, folder } = list;
+  /** What takes the place of a chat that is gone: the newest one, or a new one in a folder with none. */
+  const instead = useCallback((): OpenedChat | null => {
+    const row = newest(rows);
+    if (row !== undefined) return existing(row, folder);
+    if (folder === null) return null;
+    made.current += 1;
+    return {
+      key: `new-${made.current}`,
+      target: { kind: "new", folder, home: freeHome(NO_CHATS, null) },
+      threadId: null,
+    };
+  }, [rows, folder]);
+  // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
+  // row until its first reply ends; one the list cannot show is asked for, and gives way when it is gone), else the
+  // newest chat, or a new one in a folder with none.
   useEffect(() => {
     if (loaded) stepDone("list");
   }, [loaded]);
@@ -630,17 +659,20 @@ export function Navigator({
   useEffect(() => {
     if (current !== null || !loaded) return;
     if (saved !== null) {
-      const back = restored(saved, ({ threadId }) => {
+      const back = restored(saved, (kept) => {
+        const { threadId } = kept;
         const row = [...rows, ...list.elsewhere].find((each) => each.id === threadId);
         if (row !== undefined) return existing(row, folder);
         const live = running.find((each) => each.threadId === threadId);
-        return live === undefined
-          ? null
-          : {
-              key: live.threadId,
-              target: { kind: "existing", threadId: live.threadId, folder: live.folder },
-              threadId: live.threadId,
-            };
+        if (live !== undefined)
+          return {
+            key: live.threadId,
+            target: { kind: "existing", threadId: live.threadId, folder: live.folder },
+            threadId: live.threadId,
+          };
+        const blind = keptUnlisted(kept, { folder, full: rows.length >= LIST_LIMIT });
+        if (blind !== null) unlisted.add(blind.key);
+        return blind;
       });
       if (back.whole || (runningWaited && back.panes.panes.length > 0)) {
         act({ type: "restore", panes: back.panes });
@@ -659,7 +691,7 @@ export function Navigator({
           threadId: null,
         },
       });
-  }, [current, loaded, rows, folder, saved, running, runningWaited, list.elsewhere]);
+  }, [current, loaded, rows, folder, saved, running, runningWaited, unlisted, list.elsewhere]);
 
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one), or its window closes when
   // others are open. Only a chat seen on the list counts: a new chat has no row until its first reply, and the list holds
@@ -668,27 +700,16 @@ export function Navigator({
   const seen = useRef(new Set<string>()).current;
   useEffect(() => {
     for (const row of rows) seen.add(row.id);
-    if (!loaded || rows.length >= 50) return;
+    if (!loaded || rows.length >= LIST_LIMIT) return;
     for (const pane of chats.panes) {
       const { key, threadId } = pane;
       if (threadId === null || !seen.has(threadId)) continue;
       if (rows.some((row) => row.id === threadId)) continue;
       const listed = rows.some((row) => row.file?.folder === folderOf(pane));
       if ((wide || chats.panes.length > 1) && !listed) continue;
-      const row = newest(rows);
-      let next: OpenedChat | null = null;
-      if (row !== undefined) next = existing(row, folder);
-      else if (folder !== null) {
-        made.current += 1;
-        next = {
-          key: `new-${made.current}`,
-          target: { kind: "new", folder, home: freeHome(NO_CHATS, null) },
-          threadId: null,
-        };
-      }
-      act({ type: "gone", key, next });
+      act({ type: "gone", key, next: instead() });
     }
-  }, [chats, loaded, rows, folder, seen, wide]);
+  }, [chats, loaded, rows, instead, seen, wide]);
 
   // A chat's name: from this folder's list, the other folders' rows, or the running chats (a chat of another folder,
   // opened from the list or from an agent, is in neither of the first two until its folder is read).
