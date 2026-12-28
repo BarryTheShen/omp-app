@@ -1,8 +1,8 @@
 /**
  * The keyboard taken down by a pull. iOS's own way (`keyboardDismissMode="interactive"`) begins at the keyboard's upper
  * edge, with the whole message box between it and the text: a thumb that pulled the text down let go over the box, and
- * the keyboard stayed (the owner, 2026-12-27: "I can't really close keyboard easily"). Here it goes as the finger
- * reaches the box, as in Apple's Messages, and with a swipe down over the box's own keys.
+ * the keyboard stayed (on a phone, 2026-12-27). Here it goes as the finger reaches the box, as in Apple's Messages, and
+ * with a swipe down over the box's own keys.
  */
 import { createContext, useCallback, useState } from "react";
 import { Keyboard, PanResponder, type PanResponderInstance } from "react-native";

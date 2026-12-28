@@ -1,8 +1,7 @@
 /**
  * How each device of the tailnet reaches this computer now: `direct`, through one of Tailscale's own relays (`relay
- * tok`), or through a relay of the tailnet itself (`peer relay`). A slow wait over a relay is another problem than one on
- * a straight path, and only this computer's Tailscale knows which it was (the owner, Dec 22: "basically see if its server
- * design issue or just pure network issue").
+ * tok`), or through a relay of the tailnet itself (`peer relay`). A slow wait over a relay is another problem than one
+ * on a straight path, and only this computer's Tailscale knows which it was (Dec 22).
  *
  * Asked of the local daemon over its socket (about 1 ms, no process started), which Linux has; anywhere else, and without
  * Tailscale, nothing is known and nothing is said. Addresses are only looked up by, never written anywhere.
