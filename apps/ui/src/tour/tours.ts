@@ -5520,7 +5520,7 @@ const HELPERS_TOUR: Tour = {
   ],
 };
 
-/** The iPhone shows tables, notebooks, JSON, archives, web pages and SVG as what they are (2027-01-02). */
+/** The iPhone shows tables, notebooks, JSON, archives, web pages and SVG as what they are; the browser folds (2027-01-02). */
 const IPHONE_FILES_TOUR: Tour = {
   id: "iphone-files",
   title: "More files to look at on the iPhone",
@@ -5539,6 +5539,12 @@ const IPHONE_FILES_TOUR: Tour = {
       text: "A file that you sent with a message opens with a tap on its name under the message.",
       action: next,
     },
+    {
+      target: null,
+      title: "In the browser",
+      text: "There the <b>Files</b> panel folds JSON, web pages and code too, with the arrows beside the line numbers, and shows a photo as an iPhone takes it (HEIC).",
+      action: next,
+    },
   ],
 };
 
@@ -5551,7 +5557,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-iphone-files",
     when: "2026-12-28T16:53:00Z",
     summary:
-      "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too.",
+      "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too, and photos as an iPhone takes them (HEIC) show.",
     tours: [IPHONE_FILES_TOUR],
   },
   {
