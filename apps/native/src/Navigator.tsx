@@ -280,6 +280,7 @@ export function Navigator({
     panelWidth: layout.panelWidth,
   };
   const columns = columnsFor(ask);
+  (globalThis as { zz?: (...what: unknown[]) => void }).zz?.("columns", JSON.stringify(columns), layout.panel);
   const { wide } = columns;
   // The side panel's tab, the one it was left on; and a subagent a chat asked it to show.
   const [panelTab, setPanelTab] = useState<DetailsTab>(() => lastDetailsTab() ?? "progress");
@@ -570,6 +571,7 @@ export function Navigator({
     chats: () => list,
     detailsOver: setDetailsOpen,
     showPanel: (key, { tab, agent, toggle }) => {
+      (globalThis as { zz?: (...what: unknown[]) => void }).zz?.("showPanel", tab, toggle, columns.panel, layout.panel, layout.newest, windowWidth);
       const wasFront = touched.current?.key === key ? touched.current.before === key : true;
       act({ type: "front", key });
       if (toggle === true && columns.panel > 0) {

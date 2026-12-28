@@ -219,3 +219,17 @@ interface HermesLike {
 }
 
 start();
+
+const zzLines: string[] = [];
+let zzTimer: ReturnType<typeof setTimeout> | undefined;
+/** Debugging only. */
+export function zz(...what: unknown[]): void {
+  zzLines.push(`${new Date().toISOString().slice(11, 23)} ${what.join(" ")}`);
+  zzTimer ??= setTimeout(() => {
+    zzTimer = undefined;
+    const all = zzLines.splice(0);
+    for (let at = 0; at < all.length; at += 90)
+      report("console", `zz ${at} of ${all.length}`, all.slice(at, at + 90).join("\n").slice(0, 7_900));
+  }, 1_500);
+}
+(globalThis as { zz?: unknown }).zz = zz;

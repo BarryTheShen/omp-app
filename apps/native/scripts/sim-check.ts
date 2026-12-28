@@ -488,6 +488,7 @@ function iosVersion(): number {
  * 51340192563).
  */
 function flowLimitMs(name: string): number {
+  if (name === "ipad-details") return 1_500_000;
   const text = readFileSync(join(FLOWS, `${name}.yaml`), "utf8");
   const steps = text.match(/^- .*/gm) ?? [];
   const longWaits = text.match(/^\s+timeout: 180000$/gm) ?? [];
@@ -2519,6 +2520,10 @@ await step(
       if (moved !== null) throw new Error(`${hung}the chat went by itself: ${moved}`);
       return hung;
     }),
+);
+
+await step("iPad: Details opens at every press (video-ipad-details)", () =>
+  recorded("ipad-details", async () => flow("ipad-details")),
 );
 
 await step(

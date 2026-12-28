@@ -1006,6 +1006,7 @@ export const ChatScreen = memo(function ChatScreen({
   );
   /** The Details button: a wide window's side panel is shut by it too. */
   const detailsButton = () => {
+    (globalThis as { zz?: (...what: unknown[]) => void }).zz?.("detailsButton", wide);
     if (wide) host.showPanel(paneKey, { tab: firstTab, toggle: true });
     else setDetails(firstTab);
   };

@@ -11,7 +11,7 @@ import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { lookForBundleUpdate } from "./src/bundleUpdates";
 import { NativeChat } from "./src/chat";
 import { connect } from "./src/connection";
-import { crumb, reportWith } from "./src/diagnostics";
+import { crumb, reportWith, zz } from "./src/diagnostics";
 import { enterServer, leaveServer } from "./src/leaving";
 import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
@@ -102,11 +102,18 @@ export default function App() {
         if (touches.length > 1) smoothScrolls();
         else smoothTap(pageX, pageY, on);
         toTop.finger(pageY, touchedControl(on));
+        zz("down", Math.round(pageX), Math.round(pageY), touches.length);
         return false;
       }}
       onTouchMove={({ nativeEvent }) => smoothMoves(nativeEvent.pageX, nativeEvent.pageY)}
       // A swipe back or the drawer's took the finger over.
-      onTouchCancel={smoothScrolls}
+      onTouchCancel={() => {
+        zz("CANCEL");
+        smoothScrolls();
+      }}
+      onTouchEnd={({ nativeEvent }) =>
+        zz("up", Math.round(nativeEvent.pageX), Math.round(nativeEvent.pageY))
+      }
     >
       <SafeAreaProvider>
         {server === undefined || server === null ? (

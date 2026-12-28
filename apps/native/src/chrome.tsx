@@ -6,6 +6,7 @@ import { BlurView } from "expo-blur";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { memo, type ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { zz } from "./diagnostics";
 import { colors, themeMode } from "./theme";
 
 export type IconName = SymbolViewProps["name"];
@@ -85,7 +86,14 @@ export const RoundButton = memo(function RoundButton({
             ? `${label}, ${badge.count} waiting for you`
             : `${label}, something new`
       }
-      onPress={onPress}
+      onPress={() => {
+        zz("press", label);
+        onPress();
+      }}
+      onPressIn={() => zz("in", label)}
+      onPressOut={() => zz("out", label)}
+      onTouchCancel={() => zz("cancel", label)}
+      onTouchEnd={() => zz("end", label)}
       hitSlop={6}
       style={({ pressed }) => pressed && styles.pressed}
     >

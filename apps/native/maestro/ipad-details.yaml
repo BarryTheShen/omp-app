@@ -1,0 +1,32 @@
+# Debugging: Details opens at every press, right after a start and many times after. Never to be landed.
+appId: app.ompapp.native
+---
+- repeat:
+    times: 14
+    commands:
+      - launchApp:
+          stopApp: true
+      - setOrientation: LANDSCAPE_LEFT
+      - extendedWaitUntil:
+          visible: "Hide the chat list"
+          timeout: 60000
+      - tapOn: "Long answers, .*"
+      - extendedWaitUntil:
+          visible: "(?s).*Answer 40, part 4\\..*"
+          timeout: 60000
+      - waitForAnimationToEnd
+      - repeat:
+          times: 5
+          commands:
+            - tapOn:
+                text: "Details"
+                retryTapIfNoChange: false
+            - extendedWaitUntil:
+                visible: "Close the details"
+                timeout: 10000
+            - tapOn:
+                text: "Close the details"
+                retryTapIfNoChange: false
+            - extendedWaitUntil:
+                notVisible: "Close the details"
+                timeout: 10000
