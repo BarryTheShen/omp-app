@@ -114,7 +114,7 @@ import { SidePanel } from "./SidePanel";
 import { partOf } from "./settings/appParts";
 import { asColumns, asScreens, isSettings, openAt, partPage, ROLES } from "./settings/place";
 import { WhatsNewAtLaunch } from "./settings/WhatsNewSheet";
-import { LIST_START } from "./sideSwipe";
+import { SCROLL_FIRST } from "./sideSwipe";
 import {
   SideSwipeProvider,
   sideRule,
@@ -240,11 +240,12 @@ export function Navigator({
     toTop.clock = clock;
   }, [clock]);
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
-  // details panel on the right (`RightPanel`), and under that panel it waits; open, a swipe left shuts it. Shut, it
-  // decides as `sideRule` does, alongside the transcript's scroll (`sideSwipeScroll.tsx`): by the
+  // details panel on the right (`RightPanel`), and under that panel it waits; open, it takes both ways (a swipe left
+  // shuts it). Shut, it decides as `sideRule` does, alongside the transcript's scroll (`sideSwipeScroll.tsx`): by the
   // touch's whole path, and a clear sideways run takes over a scroll already going (a wide code block still scrolls
-  // sideways first: its scroll view starts on a sideways move). Open, it takes only a swipe left, by the same rule: one
-  // to the right is a chat row's own (Pin, Delete), and so is one that shuts such a row again (`LIST_START`).
+  // sideways first: its scroll view starts on a sideways move). Open, it starts after 30 pt, so a chat row's own swipe
+  // (Pin, Delete) comes first, and gives up once the touch is a scroll (`SCROLL_FIRST`): React Navigation's own limit,
+  // 5 pt up or down, ended most swipes.
   const drawerTrack = useSwipeTrack();
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The chat's details panel is open (`ChatScreen`): the update's banner is not over the chat then.
@@ -254,10 +255,9 @@ export function Navigator({
   const side = useSideSwipeScrollState(`${drawerOpen}|${width}`);
   const rightwardOnly = useCallback(
     (gesture: DrawerPan) => {
-      const { taken, covered } = side;
       const pan = drawerOpen
-        ? sideRule(gesture, -1, { track: drawerTrack, taken, soon: LIST_START })
-        : sideRule(gesture, 1, { track: drawerTrack, taken, waits: covered });
+        ? gesture.activeOffsetX([-30, 30]).failOffsetY(SCROLL_FIRST)
+        : sideRule(gesture, 1, side.taken, drawerTrack, side.covered);
       // Kept for the transcript's scroll, which names it as a gesture to run alongside (`sideSwipeScroll.tsx`).
       side.drawerPan.current = pan;
       return pan;

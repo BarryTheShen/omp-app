@@ -16,7 +16,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useLatest } from "./latest";
-import { RIGHT_EDGE, SIDE_START } from "./sideSwipe";
+import { RIGHT_EDGE, SCROLL_FIRST, SIDE_START } from "./sideSwipe";
 import { ShutSwipeContext, sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
 import { colors } from "./theme";
 
@@ -76,29 +76,30 @@ export function useRightPanel(
   const stands = useLatest((open: boolean) => standing.current(open));
   // The side swipes' flag that stops the transcript's scroll; null outside the app's navigator (no transcript there).
   const side = useSideSwipeScroll();
-  const taken = side?.taken;
+  const taken = side?.taken ?? null;
   const covered = side?.covered ?? null;
   // The chats list's swipe, made by the drawer as it rendered above this screen: the two swipes watch the same touch
   // (each takes over only its own way), else whichever saw it first cancelled the other (test iPhone, 2026-12-04).
   const drawerPan = side?.drawerPan.current ?? null;
   const track = useSwipeTrack();
   const openSwipe = useMemo(() => {
-    const swipe = sideRule(Gesture.Pan(), -1, { track, taken })
+    const swipe = (
+      taken === null
+        ? Gesture.Pan().activeOffsetX(-SIDE_START).failOffsetY(SCROLL_FIRST)
+        : sideRule(Gesture.Pan(), -1, taken, track)
+    )
       // Only a touch that starts at the right edge (`RIGHT_EDGE`) can open the panel.
       .hitSlop({ right: 0, width: RIGHT_EDGE })
       .enabled(swipes)
       .onStart(() => {
-        "worklet";
         dragging.value = true;
         if (covered !== null) covered.value = true;
         runOnJS(opened)();
       })
       .onChange((event) => {
-        "worklet";
         x.value = Math.min(width, Math.max(0, width + event.translationX));
       })
       .onEnd((event) => {
-        "worklet";
         const open = -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
         x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS, stands);
         dragging.value = false;
@@ -154,33 +155,27 @@ export function RightPanel({
   const closed = useLatest(onClose);
   const uncovers = useLatest(() => onCovers(false));
   // Made once per width, as the opening swipe (`useRightPanel`).
-  const taken = useSharedValue(false);
-  const track = useSwipeTrack();
-  const from = useSharedValue(0);
   const shutSwipe = useMemo(
     () =>
-      sideRule(Gesture.Pan(), 1, { track, taken, soon: SIDE_START })
-        .onStart((event) => {
-          "worklet";
+      Gesture.Pan()
+        .activeOffsetX(SIDE_START)
+        .failOffsetY(SCROLL_FIRST)
+        .onStart(() => {
           dragging.value = true;
-          from.value = event.translationX;
           runOnJS(uncovers)();
         })
         .onChange((event) => {
-          "worklet";
-          x.value = Math.min(width, Math.max(0, event.translationX - from.value));
+          x.value = Math.min(width, Math.max(0, event.translationX));
         })
         .onEnd((event) => {
-          "worklet";
           const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
           x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS, stands);
           dragging.value = false;
           if (covered !== null) covered.value = !shut;
           if (shut) runOnJS(closed)();
         }),
-    [width, x, dragging, covered, closed, stands, uncovers, taken, track, from],
+    [width, x, dragging, covered, closed, stands, uncovers],
   );
-  const shutting = useMemo(() => ({ pan: shutSwipe, taken }), [shutSwipe, taken]);
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));
   return (
@@ -204,7 +199,7 @@ export function RightPanel({
           accessibilityViewIsModal={open}
         >
           {open ? (
-            <ShutSwipeContext.Provider value={shutting}>{children}</ShutSwipeContext.Provider>
+            <ShutSwipeContext.Provider value={shutSwipe}>{children}</ShutSwipeContext.Provider>
           ) : null}
         </Animated.View>
       </GestureDetector>

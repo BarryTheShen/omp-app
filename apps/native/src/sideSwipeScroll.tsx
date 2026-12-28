@@ -91,39 +91,22 @@ export function useSideSwipeScroll(): SideSwipeScroll | null {
 export const widgetTouch: SharedValue<boolean> = makeMutable(false);
 
 /**
- * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so. Its own fail limits
- * are lifted: the decision is `sideStep`'s. `track` keeps the touch's path (one per swipe); `taken` is set while it has
- * the touch, for the scroll that runs alongside to stop; while `waits` holds the touch is not its own; `soon` as in
- * `sideStep`.
+ * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so, and stops the
+ * transcript's scroll when it takes over. Its own fail limits are lifted: the decision is `sideStep`'s. `track` keeps
+ * the touch's path (one per swipe); while `waits` holds the touch is not its own.
  *
- * Its callbacks are worklets, and so must be those a caller adds (`"worklet"` written in each: the plugin finds it out
- * only for a callback set on a `Gesture` itself). A gesture with a callback that is not runs on JavaScript as a whole: it
- * waits while a reply is being written, and `GestureDetector` draws it in another wrapper than a worklet one. The
- * drawer's pan is made again as it opens and shuts, so a pair of both kinds changed the wrapper each time, and everything
- * under the drawer mounted again: a screen the drawer opened (Dashboard, Settings) was gone as it shut (owner's phone,
- * 2026-12-04).
+ * Its callbacks are worklets, as the drawer's own: a gesture with a callback that is not runs on JavaScript, and
+ * `GestureDetector` draws a JavaScript gesture in another wrapper than a worklet one. The drawer's pan is this one shut
+ * and its plain own open, so a mixed pair changed the wrapper on every open and shut, and everything under the drawer
+ * mounted again: a screen the drawer opened (Dashboard, Settings) was gone as it shut (owner's phone, 2026-12-04).
  */
 export function sideRule<G extends LegacyPanGesture>(
   pan: G,
   way: 1 | -1,
-  {
-    track,
-    taken,
-    waits,
-    soon,
-  }: {
-    readonly track: SharedValue<SwipeTrack>;
-    readonly taken?: SharedValue<boolean>;
-    readonly waits?: SharedValue<boolean>;
-    readonly soon?: number;
-  },
+  taken: SharedValue<boolean>,
+  track: SharedValue<SwipeTrack>,
+  waits?: SharedValue<boolean>,
 ): G {
-  const ended = () => {
-    "worklet";
-    if (taken !== undefined) taken.value = false;
-    widgetTouch.value = false;
-    track.value = noTrack();
-  };
   return pan
     .manualActivation(true)
     .failOffsetX([-100_000, 100_000])
@@ -140,15 +123,25 @@ export function sideRule<G extends LegacyPanGesture>(
       // (The touch-down does not always reach a side swipe.)
       if (waits?.value) return;
       if (touch === undefined || event.allTouches.length > 1 || widgetTouch.value) return;
-      const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way, soon);
+      const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way);
       track.value = step.track;
       if (step.takeOver) {
-        if (taken !== undefined) taken.value = true;
+        taken.value = true;
         manager.activate();
       }
     })
-    .onTouchesUp(ended)
-    .onTouchesCancelled(ended) as G;
+    .onTouchesUp(() => {
+      "worklet";
+      taken.value = false;
+      widgetTouch.value = false;
+      track.value = noTrack();
+    })
+    .onTouchesCancelled(() => {
+      "worklet";
+      taken.value = false;
+      widgetTouch.value = false;
+      track.value = noTrack();
+    }) as G;
 }
 
 /** A track for `sideRule`, kept on the UI thread. */
@@ -193,11 +186,8 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
   },
 );
 
-/** The swipe that shuts the panel something is in (`RightPanel` gives it), and whether it has the touch; null outside one. */
-export const ShutSwipeContext = createContext<{
-  readonly pan: LegacyPanGesture;
-  readonly taken: SharedValue<boolean>;
-} | null>(null);
+/** The swipe that shuts the panel something is in (`RightPanel` gives it); null outside one. */
+export const ShutSwipeContext = createContext<LegacyPanGesture | null>(null);
 
 /**
  * A scroll view that ends at a message box, a thread's or a question's (FlashList's `renderScrollComponent`, too): its
@@ -217,15 +207,10 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
     const scroll = useMemo(
       () =>
         closing(
-          Gesture.Native().simultaneousWithExternalGesture(...(shut === null ? [] : [shut.pan])),
+          Gesture.Native().simultaneousWithExternalGesture(...[shut].filter((pan) => pan !== null)),
         ),
       [shut, closing],
     );
-    const enabled = props.scrollEnabled ?? true;
-    const taken = shut?.taken;
-    const animatedProps = useAnimatedProps(() => ({
-      scrollEnabled: enabled && !(taken?.value ?? false),
-    }));
     const keep = useCallback(
       (shown: Animated.ScrollView | null) => {
         view(shown);
@@ -237,7 +222,7 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
     );
     return (
       <GestureDetector gesture={scroll}>
-        <Animated.ScrollView {...props} ref={keep} animatedProps={animatedProps} />
+        <Animated.ScrollView {...props} ref={keep} />
       </GestureDetector>
     );
   },
@@ -250,7 +235,7 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
 export function SidewaysScroll(props: ComponentProps<typeof ScrollView>): ReactNode {
   const shut = useContext(ShutSwipeContext);
   const scroll = useMemo(
-    () => (shut === null ? null : Gesture.Native().blocksExternalGesture(shut.pan)),
+    () => (shut === null ? null : Gesture.Native().blocksExternalGesture(shut)),
     [shut],
   );
   const view = <ScrollView {...props} horizontal />;
