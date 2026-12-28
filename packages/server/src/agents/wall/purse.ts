@@ -27,7 +27,9 @@ export class SpentBook {
 
   /** Takes in what was written since the last look. */
   look(): Promise<void> {
-    this.#looking = this.#looking.then(async () => {
+    // One that failed is its caller's: the next look starts anew from where the last good one ended.
+    const before = this.#looking.catch(() => undefined);
+    this.#looking = before.then(async () => {
       const size = (await stat(this.#file).catch(() => null))?.size ?? 0;
       if (size < this.#read) {
         this.#read = 0;
