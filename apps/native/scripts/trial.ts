@@ -98,7 +98,7 @@ export async function trialUses(
     await Bun.sleep(700);
   };
 
-  if (seed === 4) {
+  if (seed >= 4) {
     const slants = [0, 20, 28, 36, -20, -28, -36];
     const speeds = [0.08, 0.15, 0.3, 0.8];
     /** `long` points from `x` at `y`, `angle` degrees off the level (90 straight up, -90 straight down). */
@@ -125,7 +125,17 @@ export async function trialUses(
       await until(LIST, 3_000);
       await Bun.sleep(700);
     };
+    /** The chat with the threads is the one shown. */
+    let itsChat = false;
     const inPanel = async (): Promise<void> => {
+      if (!itsChat) {
+        await inList();
+        const chat = await until(/^Long answers,/, 5_000);
+        if (chat !== undefined) await tap(chat);
+        await until(DETAILS, 8_000);
+        await Bun.sleep(1_500);
+        itsChat = true;
+      }
       if (!(await shows(SHUT))) {
         await inChat();
         const details = await until(DETAILS, 3_000);
@@ -138,7 +148,7 @@ export async function trialUses(
       await until(rowName, 3_000);
     };
     /** Rows whose middle is well inside the list, with their names. */
-    const rowName = /^Row \d\d of the panel/;
+    const rowName = /^(?!Close |Pin |Unpin ).*Row \d\d of the panel/;
     const chatName = /^(Small chat \d\d|Long answers),/;
     const rowsOf = async (name: RegExp): Promise<Thing[]> =>
       (await driver.shown()).filter((thing) => name.test(thing.name) && thing.height > 20);
@@ -146,8 +156,10 @@ export async function trialUses(
       (await rowsOf(name))
         .filter(({ y, height: high }) => y > 170 && y + high < height - 130)
         .sort((a, b) => Math.abs(a.y - height * at) - Math.abs(b.y - height * at))[0];
+    const titleOf = (thing: Thing): string =>
+      /Small chat \d\d|Long answers|Row \d\d of the panel/.exec(thing.name)?.[0] ?? thing.name;
     const again = async (title: string, name: RegExp): Promise<Thing | undefined> =>
-      (await rowsOf(name)).find((thing) => thing.name.startsWith(title));
+      (await rowsOf(name)).find((thing) => thing.name.includes(title));
 
     const places = [
       {
@@ -162,6 +174,7 @@ export async function trialUses(
       { what: "panel", enter: inPanel, here: () => shows(SHUT), name: rowName, opens: -1, starts: [0.01, 0.2] },
     ] as const;
     for (const { what, enter, here, name, opens, starts } of places) {
+      if (seed === 5 && what !== "panel") continue;
       await enter();
       const names = (await driver.shown()).filter((thing) => thing.name !== "");
       note({ what, names: names.slice(0, 70).map(({ name: each, x, y, width: w, height: h }) => `${each.slice(0, 40)} ${[x, y, w, h].map(Math.round)}`) });
@@ -174,7 +187,8 @@ export async function trialUses(
             const row = await nearest(name, angle < 0 ? 0.35 : 0.65);
             if (row === undefined) {
               found.push(`no row in the ${what}`);
-              break;
+              note({ what, names: (await driver.shown()).map((thing) => thing.name.slice(0, 60)) });
+              return { report: `no row in the ${what}`, found };
             }
             await from(width * start, row.y + row.height / 2, -opens * 280, angle, seconds);
             await Bun.sleep(900);
@@ -188,7 +202,7 @@ export async function trialUses(
           await enter();
           const row = await nearest(name, 0.5);
           if (row === undefined) break;
-          const title = row.name.slice(0, 13);
+          const title = titleOf(row);
           const y = row.y + row.height / 2;
           await from(width * (opens === 1 ? 0.2 : 0.8), y, opens * 180, angle, seconds);
           await Bun.sleep(700);
@@ -214,7 +228,7 @@ export async function trialUses(
             await enter();
             const row = await nearest(name, way === 1 ? 0.7 : 0.35);
             if (row === undefined) break;
-            const title = row.name.slice(0, 13);
+            const title = titleOf(row);
             await from(width * 0.45, row.y + row.height / 2, 260, angle * way, seconds);
             await Bun.sleep(1_200);
             const now = await again(title, name);
