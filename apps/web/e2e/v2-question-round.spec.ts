@@ -150,6 +150,64 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
   );
 
   realTest(
+    "one its chat takes back while it is written to stays, and the words go to its thread",
+    async ({ realApp }) => {
+      const chat = await realApp.open({ path: "/" });
+      await chat.setViewportSize({ width: 1600, height: 1000 });
+      const { call, opened } = await toolsOf(chat);
+      const name = { id: "name", type: "tell", header: "Name", question: "What is it called?" };
+      const plan = await opened("The plan");
+      await call("thread_ask", { id: plan, questions: [name] }, /Asked in thread/);
+      const other = await opened("The other");
+      await call("thread_ask", { id: other, questions: [choice("When")] }, /Asked in thread/);
+      // The round in a window of its own: in the first one the chat is told what to do meanwhile.
+      const page = await realApp.open({ path: "/" });
+      await page.setViewportSize({ width: 1600, height: 1000 });
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      await page.getByRole("button", { name: "2 questions for you", exact: true }).click();
+      await comes(page, "Name");
+      const field = asked(page, "Name").getByRole("textbox", { name: "Your answer" });
+      await field.pressSequentially("Atlas, as");
+      const back = { id: plan, text: "It has a name by now.", withdraw: true };
+      await call("thread_resolve", back, /Withdrew/);
+      const line = round(page).getByRole("status");
+      await expect(line).toHaveText("No longer asked: your words go to its thread");
+      await expect(field).toBeFocused();
+      await field.pressSequentially(" the old one was");
+      await expect(field).toHaveValue("Atlas, as the old one was");
+      await picture(page, "taken-back");
+      await field.press("Enter");
+      await comes(page, "When");
+      // It can be taken back as any other; then it goes, as a message with the question over it.
+      await expect(line).toContainText("Take back");
+      await expect(line).toHaveText("No longer asked: your words went to its thread", {
+        timeout: 15_000,
+      });
+      await round(page).getByRole("button", { name: "Skip", exact: true }).click();
+      await round(page).getByRole("button", { name: "Done", exact: true }).click();
+
+      // On the thread's own card what was written goes to the reply box under it.
+      await call("thread_ask", { id: plan, questions: [name] }, /Asked in thread/);
+      await chat
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      const panel = chat.getByRole("complementary", { name: "Side panel" });
+      await panel.getByRole("button", { name: /^The plan/ }).click();
+      const thread = panel.getByRole("region", { name: "Thread: The plan" });
+      await expect(thread).toContainText("Atlas, as the old one was", { timeout: 30_000 });
+      await thread.getByRole("textbox", { name: "Your answer" }).fill("Half a na");
+      await call("thread_resolve", back, /Withdrew/);
+      await expect(thread.getByRole("textbox", { name: /^Reply/ })).toHaveValue(
+        "> What is it called?\n\nHalf a na",
+        { timeout: 15_000 },
+      );
+      await picture(chat, "taken-back-card");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a chat's own, from its Workbench: left for the end, put away, moved, and its thread opened on the way",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });

@@ -44,7 +44,7 @@ export function RoundDialog({
 }): ReactNode {
   const [drawn, setDrawn] = useState(false);
   useWaitProbe(client, "questions: one at a time", asks !== null && !drawn, "questions");
-  /** Why an answer did not go through after the round was left. */
+  /** What did not go through after the round was left. */
   const [lost, setLost] = useState<string | null>(null);
   const close = (): void => {
     setDrawn(false);
@@ -77,9 +77,7 @@ export function RoundDialog({
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Not sent</AlertDialogTitle>
-              <AlertDialogDescription>
-                An answer did not go through: {lost}. Its question still waits for you.
-              </AlertDialogDescription>
+              <AlertDialogDescription>{lost}</AlertDialogDescription>
             </AlertDialogHeader>
             <Button className="justify-self-end max-sm:h-11" onClick={() => setLost(null)}>
               OK

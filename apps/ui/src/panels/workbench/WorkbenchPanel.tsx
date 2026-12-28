@@ -4,7 +4,6 @@ import {
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_TITLE_MAX,
-  WORK_THREAD_WITHDRAWN,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadEtas,
@@ -107,6 +106,7 @@ import {
   withoutAnswers,
 } from "./keptForms";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
+import { leftWith, useLeftWords, withdrawnFor } from "./leftWords";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture, uploadsOf } from "./pictures";
@@ -1939,12 +1939,6 @@ function EntryImages({
   );
 }
 
-/** The reason of a question its chat took back (`thread_resolve` with `withdraw`): no answer of the person's. */
-const withdrawnFor = (answer: WorkThreadAnswer | undefined): string | null =>
-  answer?.skipped === true && answer.note?.startsWith(WORK_THREAD_WITHDRAWN) === true
-    ? answer.note.slice(WORK_THREAD_WITHDRAWN.length).trim()
-    : null;
-
 /**
  * Questions that have their answer: each in its own words with what went to the chat, on a quiet card (only its mark
  * green), so a finished ask never outshouts one that still waits.
@@ -2039,6 +2033,7 @@ export function AskCard({
     NO_DRAFTS,
     keptDrafts,
   );
+  useLeftWords(client, thread, leftWith(entry.questions, ask?.answers, kept), changeKeptDrafts);
   const drafts = new Map(
     records.map((record) => {
       const held = ask?.answers.get(record.questionId);

@@ -52,6 +52,7 @@ import {
   EMPTY_DRAFT,
   endWords,
   heldWords,
+  lineOf,
   type OmpItem,
   placeIn,
   type Round,
@@ -106,15 +107,7 @@ export function QuestionRound({
   /** Open its chat, in a question's thread: the round is left for it. */
   onOpenChat: (threadId: ThreadId) => void;
 }) {
-  const [run] = useState(
-    () =>
-      new RoundRun(client, (reason) =>
-        Alert.alert(
-          "Not sent",
-          `An answer did not go through: ${reason}. Its question still waits for you.`,
-        ),
-      ),
-  );
+  const [run] = useState(() => new RoundRun(client, (words) => Alert.alert("Not sent", words)));
   useEffect(() => () => run.close(), [run]);
   useEffect(() => {
     // iOS may end the app any time from here: what is held goes now.
@@ -401,6 +394,7 @@ function Top({ round, onClose }: { round: Round | null; onClose: () => void }) {
 /** The one line under the bar: what was just answered, and the way back. Its room is always there, so nothing moves. */
 function Line({ round, run }: { round: Round | null; run: RoundRun }) {
   const held = round?.held ?? null;
+  const words = round === null ? null : lineOf(round);
   return (
     <View style={styles.lineRoom}>
       {held !== null ? (
@@ -427,9 +421,9 @@ function Line({ round, run }: { round: Round | null; run: RoundRun }) {
             </Text>
           </Pressable>
         </Animated.View>
-      ) : round?.elsewhere === true ? (
+      ) : words !== null ? (
         <Animated.View
-          key="elsewhere"
+          key={words}
           entering={FadeIn.duration(200)}
           exiting={FadeOut.duration(200)}
           style={styles.line}
@@ -438,8 +432,11 @@ function Line({ round, run }: { round: Round | null; run: RoundRun }) {
             style={styles.lineText}
             accessibilityLiveRegion="polite"
             maxFontSizeMultiplier={1.4}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
           >
-            Answered in another place
+            {words}
           </Text>
         </Animated.View>
       ) : null}

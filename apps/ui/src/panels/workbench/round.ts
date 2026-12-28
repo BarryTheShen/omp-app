@@ -128,8 +128,10 @@ export interface Round {
   readonly drafts: Readonly<Record<string, Draft>>;
   /** Why the answer to a question that came back did not go. */
   readonly refused: { readonly key: string; readonly reason: string } | null;
-  /** The question on the screen was answered, withdrawn or closed somewhere else. */
-  readonly elsewhere: boolean;
+  /** Questions that no longer wait while something was written to them: each stays until the person is done with it. */
+  readonly over: readonly string[];
+  /** What is said for a moment of a question that went by itself; see `lineOf`. */
+  readonly told: string | null;
   /** Whether the question on the screen came from behind (the next one) or is one that came back. */
   readonly way: "on" | "back";
 }
@@ -149,7 +151,8 @@ export const beginRound = (items: readonly RoundItem[], now: number): Round => (
   held: null,
   drafts: {},
   refused: null,
-  elsewhere: false,
+  over: [],
+  told: null,
   way: "on",
 });
 
@@ -178,7 +181,8 @@ function after(round: Round, done: Done, now: number): Round {
     done: [...round.done, done],
     drafts: without(round.drafts, done.item.key),
     refused: null,
-    elsewhere: false,
+    over: round.over.filter((key) => key !== done.item.key),
+    told: null,
     way: "on",
     endedAt: left.length === 0 ? now : null,
   };
@@ -202,7 +206,7 @@ export function ompAnswered(round: Round, key: string, now: number): Round {
 export function toTheEnd(round: Round): Round {
   const [first, ...rest] = round.left;
   if (first === undefined || rest.length === 0) return round;
-  return { ...round, left: [...rest, first], refused: null, elsewhere: false, way: "on" };
+  return { ...round, left: [...rest, first], refused: null, told: null, way: "on" };
 }
 
 /** The held one is on its way to the server: it can no longer be taken back. */
@@ -234,7 +238,7 @@ function backInFront(round: Round, thread: DoneThread): Round {
     drafts:
       draft === null ? without(round.drafts, item.key) : { ...round.drafts, [item.key]: draft },
     refused: null,
-    elsewhere: false,
+    told: null,
     way: "back",
   };
 }
@@ -249,10 +253,47 @@ export const refuse = (round: Round, done: DoneThread, reason: string): Round =>
   refused: { key: done.item.key, reason },
 });
 
+/** Said of questions that no longer wait: one that left the screen, and where what was written to one is. */
+const ELSEWHERE = "Answered in another place";
+export const TO_ITS_THREAD = "No longer asked: your words went to its thread";
+export const IN_ITS_BOX = "No longer asked: your words wait in its thread";
+
+/** The line under the bar while nothing can be taken back; null for none. */
+export function lineOf(round: Round): string | null {
+  const item = round.left[0];
+  return item !== undefined && round.over.includes(item.key)
+    ? "No longer asked: your words go to its thread"
+    : round.told;
+}
+
+/** What was picked and written for a question that is no longer asked, as a message in its thread. */
+export const asMessage = (
+  { question }: WorkThreadQuestion,
+  { picked, typed = "", note = "" }: Draft,
+): string =>
+  [
+    question.replace(/^/gm, "> "),
+    [picked.join(", "), typed.trim(), note.trim()].filter((each) => each !== "").join("\n"),
+  ].join("\n\n");
+
+/** What was written to a question that is no longer asked is in its thread's reply box, and it leaves the round. */
+export function boxed(round: Round, key: string, now: number): Round {
+  const left = round.left.filter((item) => item.key !== key);
+  return {
+    ...round,
+    left,
+    drafts: without(round.drafts, key),
+    over: round.over.filter((each) => each !== key),
+    told: IN_ITS_BOX,
+    endedAt: left.length === 0 ? now : round.endedAt,
+  };
+}
+
 /**
  * The round after the questions that wait changed: a new one goes behind the last, one answered, withdrawn or closed
- * elsewhere leaves. `answering`: omp's question whose card is sending its answer; it stays until omp has it. The end
- * stays the end: what is asked while it shows is for the next round.
+ * elsewhere leaves, unless something is written to it (`over`): it went from under the fingers, words and all, and the
+ * keys pressed next were the next question's. `answering`: omp's question whose card is sending its answer; it stays until
+ * omp has it. The end stays the end: what is asked while it shows is for the next round.
  */
 export function follow(
   round: Round,
@@ -262,27 +303,34 @@ export function follow(
 ): Round {
   if (round.endedAt !== null) return round;
   const known = new Map(items.map((item) => [item.key, item]));
+  const written = (item: RoundItem): boolean => {
+    const draft = round.drafts[item.key];
+    return (
+      item.kind === "thread" && draft !== undefined && worthKeeping(draft, item.asked.question)
+    );
+  };
   const kept = round.left.flatMap(
-    (item) => known.get(item.key) ?? (answering.has(item.key) ? [item] : []),
+    (item) => known.get(item.key) ?? (answering.has(item.key) || written(item) ? [item] : []),
   );
+  const over = kept.map(({ key }) => key).filter((key) => !known.has(key) && !answering.has(key));
   const mine = new Set(
     [...round.left, ...round.done.map(({ item }) => item)].map(({ key }) => key),
   );
   const left = [...kept, ...items.filter(({ key }) => !mine.has(key))];
   const gone = left[0]?.key !== round.left[0]?.key;
-  const held = round.held !== null && known.has(round.held.item.key) ? round.held : null;
   if (
-    held === round.held &&
     left.length === round.left.length &&
-    left.every((item, at) => item === round.left[at])
+    left.every((item, at) => item === round.left[at]) &&
+    over.length === round.over.length &&
+    over.every((key, at) => key === round.over[at])
   )
     return round;
   return {
     ...round,
     left,
-    held,
+    over,
     endedAt: left.length === 0 ? now : null,
-    ...(gone ? { refused: null, elsewhere: true, way: "on" as const } : {}),
+    ...(gone ? { refused: null, told: ELSEWHERE, way: "on" as const } : {}),
   };
 }
 
