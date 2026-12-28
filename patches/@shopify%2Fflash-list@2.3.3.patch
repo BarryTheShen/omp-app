@@ -30,10 +30,15 @@ diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
 diff --git a/dist/FlashListRef.d.ts b/dist/FlashListRef.d.ts
 --- a/dist/FlashListRef.d.ts
 +++ b/dist/FlashListRef.d.ts
-@@ -197,6 +197,18 @@
+@@ -197,6 +197,23 @@
       * @returns The pixel offset of the first item
       */
      getFirstItemOffset: () => number;
++    /**
++     * omp-app: draws the items at the list's end, before the app takes it there. Whether there are any to draw: they are
++     * with the next layout, and the list is empty there until then.
++     */
++    drawEnd: () => boolean;
 +    /**
 +     * omp-app: from the first item drawn to the last one's end, counted from the first item's top; undefined while none is.
 +     */
@@ -311,10 +316,27 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              get props() {
                  return recyclerViewManager.props;
              },
-@@ -417,6 +508,15 @@
+@@ -417,6 +508,32 @@
              getFirstItemOffset: () => {
                  return recyclerViewManager.firstItemOffset;
              },
++            // omp-app: draws the items at the end, where the app is about to take the list (`roomAtEnd`), and tells whether
++            // there are any to draw first: taken there before, the list was empty until it had told where it is.
++            drawEnd: () => {
++                const { data, roomAtEnd } = recyclerViewManager.props;
++                const room = roomAtEnd === null || roomAtEnd === void 0 ? void 0 : roomAtEnd();
++                if (room === undefined || !data || data.length === 0 || !recyclerViewManager.getIsFirstLayoutComplete()) {
++                    return false;
++                }
++                const end = Math.max(-recyclerViewManager.firstItemOffset, recyclerViewManager.getChildContainerDimensions().height + room - recyclerViewManager.getWindowSize().height);
++                const { startIndex, endIndex } = recyclerViewManager.getEngagedIndices();
++                if (startIndex >= 0 &&
++                    endIndex === data.length - 1 &&
++                    recyclerViewManager.getLayout(startIndex).y <= Math.max(end, 0)) {
++                    return false;
++                }
++                return updateScrollOffsetWithCallback(end + recyclerViewManager.firstItemOffset, () => { });
++            },
 +            // omp-app: from the first item drawn to the last one's end
 +            getDrawnStretch: () => {
 +                const { startIndex, endIndex } = recyclerViewManager.getEngagedIndices();
@@ -327,7 +349,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              getWindowSize: () => {
                  return recyclerViewManager.getWindowSize();
              },
-@@ -473,23 +573,38 @@
+@@ -473,23 +590,38 @@
                  pauseOffsetCorrection.current = false;
              }, 100);
              pauseOffsetCorrection.current = true;
@@ -377,7 +399,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
          }
      }, [handlerMethods, recyclerViewManager, setTimeout]);
      // Expose imperative methods through the ref
-@@ -509,6 +624,8 @@
+@@ -509,6 +641,8 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,

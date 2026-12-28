@@ -2242,6 +2242,18 @@ await step("a tap on the clock takes a chat at work to its top, where it stays (
   }),
 );
 
+await step(
+  "a message sent from a long chat's top shows the chat's end with it, empty at no moment (video-send-above)",
+  () =>
+    recorded("send-above", async () => {
+      const before = jumpsTold().length;
+      const hung = flow("send-above");
+      const empty = await wentBy(before, "the chat, empty for a moment");
+      if (empty !== null) throw new Error(`${hung}the chat stood empty: ${empty}`);
+      return hung;
+    }),
+);
+
 await step("a 1,700-character message sends whole", () =>
   recorded("huge", async () => {
     const hung = flow("break-huge");

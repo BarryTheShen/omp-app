@@ -155,6 +155,8 @@ const keyOfRow = (row: TranscriptRow): string => row.key;
 const kindOfRow = (row: TranscriptRow): string => (replyOf(row) === null ? row.kind : "reply");
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
+/** How often the last rows are drawn at most before the list goes to them (`pinEnd`): each may show their true heights. */
+const DRAWS_OF_END = 5;
 /** The last of "Jump to latest", the glide from the last row's top to its end, is over by then. */
 const JUMPED_MS = 400;
 /**
@@ -701,12 +703,22 @@ export const ChatScreen = memo(function ChatScreen({
    *
    * Nor on the way of "Jump to latest", which does step like that: the end stood there with each line omp wrote, then the
    * place FlashList glides from, far above it, then the end again (the simulator, 2026-12-28: 4,434 pt to and fro).
+   *
+   * From further up (a message sent there) the last rows are drawn first, and the list goes to them with that layout:
+   * gone there before, the whole chat was empty for 0.2 s (the robot in the simulator, 2026-12-28).
    */
   const jumping = useRef(false);
+  /** The layouts waited for: the rows' true heights may bring others to the end. */
+  const drawingEnd = useRef(0);
   const pinEnd = useCallback(() => {
     if (!following.current || hand.moves || jumping.current) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
+    if (drawingEnd.current < DRAWS_OF_END && list.current?.drawEnd() === true) {
+      drawingEnd.current += 1;
+      return;
+    }
+    drawingEnd.current = 0;
     swing.put("end");
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({

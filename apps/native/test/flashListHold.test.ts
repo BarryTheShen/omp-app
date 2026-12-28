@@ -176,7 +176,7 @@ async function realListAt(
         applyOffsetCorrection: () => void;
         releaseHeldItem: () => void;
         followWidth: () => void;
-        handlerMethods: { holdBelow: (key: string, by: number) => void };
+        handlerMethods: { holdBelow: (key: string, by: number) => void; drawEnd: () => boolean };
       }
     | undefined;
   const Probe = () => {
@@ -255,6 +255,8 @@ async function realListAt(
       view = { ...view, width };
       for (let left = 40; left > 0 && pass(); left--);
     },
+    /** The list draws its end before the app takes it there; false: it is drawn. */
+    drawEnd: (): boolean => hook?.handlerMethods.drawEnd() === true,
     /** The app takes the list to its end. */
     toEnd: () => {
       native =
@@ -335,6 +337,39 @@ describe("a diagram that takes its true height above the screen's top edge", () 
         list.settle(60);
         expect(list.onScreen("r3")).toBeCloseTo(before);
       });
+});
+
+describe("a message sent from further up takes the chat to its end", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  for (const height of [45, 400, 1_500])
+    test(`with rows of ${height} points: the last of them are drawn by the time it goes there`, async () => {
+      jest.useFakeTimers();
+      const rows = Array.from({ length: 120 }, (_, at) => ({
+        key: `r${at}`,
+        height: at < 100 ? 300 : height,
+      }));
+      const list = await realListAt(200, { rows, roomAtEnd: () => 121 });
+      let layouts = 0;
+      while (list.drawEnd()) {
+        layouts += 1;
+        for (let left = 40; left > 0 && list.pass(); left--);
+      }
+      expect(layouts).toBeGreaterThan(0);
+      expect(layouts).toBeLessThan(5);
+      list.toEnd();
+      expect(list.missing()).toEqual([]);
+    });
+
+  test("one that nothing keeps at its end is left alone", async () => {
+    jest.useFakeTimers();
+    const list = await realListAt(200, { roomAtEnd: () => undefined });
+    const before = list.stands();
+    expect(list.drawEnd()).toBe(false);
+    expect(list.stands()).toEqual(before);
+  });
 });
 
 describe("a column beside the chat comes or goes, and every row wraps anew", () => {
