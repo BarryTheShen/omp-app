@@ -188,7 +188,8 @@ export function QuestionsDialog({
 
   // omp's keys in the dialog: Enter chooses and moves on, Tab and Shift+Tab change question, N adds a note, Esc
   // skips; Arrow keys move between tick boxes (round marks move by themselves). In a text box, its own keys win, except
-  // Enter in the box for your own answer, which moves on as everywhere else; Shift+Enter starts a new line there.
+  // Enter in the box for your own answer, which moves on as everywhere else; Shift+Enter starts a new line there. Held
+  // down, Enter and Esc act once: the repeats fell on the questions after, and gave each its first answer.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -202,6 +203,7 @@ export function QuestionsDialog({
     };
     if (event.key === "Escape") {
       stop();
+      if (event.repeat) return;
       if (target.matches("[data-typed]") && question !== undefined) {
         update(tab, (current) => withOther(current, false, current.picked));
         focusNext.current = `[data-row="other"]`;
@@ -214,6 +216,10 @@ export function QuestionsDialog({
     }
     if (event.key === "Enter" && !event.shiftKey && !isImeEnter(event)) {
       if (target.matches("textarea:not([data-typed])")) return;
+      if (event.repeat) {
+        stop();
+        return;
+      }
       if (target.matches("button:not([data-row]), a")) return;
       stop();
       let all = chosen;
