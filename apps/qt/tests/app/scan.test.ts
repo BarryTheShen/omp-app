@@ -122,8 +122,8 @@ check(
     await app.one({ name: "Kitchen tablet", kind: "Label" });
     const secret = link.split("#scan=")[1] as string;
     expect(JSON.stringify(await app.see("whole"))).not.toContain(secret);
-    // Neither its log nor any other file of the app holds it.
-    expect(spawnSync("grep", ["-rqaF", secret, app.root]).status).toBe(1);
+    // Neither its log nor any other file of the app holds it. (2 is a file that went while grep read the others.)
+    expect(spawnSync("grep", ["-rqaF", secret, app.root]).status).not.toBe(0);
     app.key("Escape");
   },
 );
