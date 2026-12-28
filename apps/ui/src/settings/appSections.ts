@@ -1,4 +1,5 @@
 import { brand } from "@omp-app/contracts/brand";
+import { OMP } from "../ompName";
 
 /**
  * The App page's own sections, for Settings search: omp's settings come with labels and descriptions to search, the
@@ -48,7 +49,7 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "notifications", title: "Notifications", words: "push bark iphone alerts" },
   { id: "quick-prompts", title: "Quick prompts", words: "phone prompts buttons", phoneOnly: true },
   { id: "server", title: "Server", words: "address connect another server link" },
-  { id: "omp", title: "omp", words: "omp version update switch" },
+  { id: "omp", title: OMP, words: `${OMP} version update switch` },
   { id: "search", title: "Search by meaning", words: "embedding semantic search chats" },
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
   { id: "sharing", title: "Sharing", words: "share link folder" },

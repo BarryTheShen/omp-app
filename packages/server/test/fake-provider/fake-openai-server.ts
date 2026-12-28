@@ -737,7 +737,7 @@ function reply(request: Request): Reply {
   if (prompt.startsWith("<chat>")) return { text: "<title>Fake old chat title</title>" };
   // The app's setup interview (`apps/ui/src/setup/proposal.ts`): a proposal block at once, one setting it may change and
   // one it may not, as a model that answers without asking would.
-  if (prompt.includes("Help me fine-tune omp for how I work"))
+  if (prompt.includes("Help me fine-tune your settings for how I work"))
     return {
       text: 'I propose that omp asks before changing files.\n\n```omp-app-setup\n[{"key": "tools.approvalMode", "value": "write", "why": "You review file changes"}, {"key": "no.such.setting", "value": 1}]\n```',
     };

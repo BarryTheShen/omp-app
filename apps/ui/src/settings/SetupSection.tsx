@@ -31,7 +31,7 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
         ruled
         words={
           <>
-            A few questions about how you use omp, then the settings that fit, shown before anything
+            A few questions about how you work, then the settings that fit, shown before anything
             changes.
             {record !== null &&
               ` Last run ${new Date(record.at).toLocaleString()}: ${record.changes.length} ${record.changes.length === 1 ? "setting" : "settings"} changed.`}
