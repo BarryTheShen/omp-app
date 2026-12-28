@@ -879,7 +879,7 @@ describe("the chat session runtime: opening a chat", () => {
     // The second open started its own host: the refusal did not stop it, and the lease was never asked about it.
     expect(created).toHaveLength(2);
     expect(message).not.toBe(
-      "This chat is open elsewhere, for example in a terminal. Close it there, then open it here.",
+      "This chat is open outside the app, for example in a terminal. Close it there, then open it here.",
     );
     expect(probed).toEqual([authorityThread]);
   });
@@ -2814,7 +2814,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
       appError: {
         code: "conflict",
         message:
-          "This chat is open elsewhere, so nothing was sent. Close it there, then reload this page.",
+          "This chat is open outside the app, for example in a terminal, so nothing was sent. Close it there, then reload this page.",
         retryable: true,
       },
     });
@@ -3805,7 +3805,7 @@ describe("the chat session runtime: renames, whether or not the chat is open", (
     ).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message: expect.stringMatching(/This chat is in use elsewhere/),
+        message: expect.stringMatching(/This chat is in use outside the app/),
       },
     });
     // The fake host reports pid 777: the check must be told it, so the host is not taken for another omp.
