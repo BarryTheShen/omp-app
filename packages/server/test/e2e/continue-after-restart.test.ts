@@ -77,6 +77,62 @@ realTest(
 );
 
 realTest(
+  "messages waiting behind a reply are answered after the computer was restarted, and those in a paused chat wait there still",
+  async () => {
+    const rig = await setup("60000");
+    const folder = FolderPath.parse(rig.folder);
+    const before = await rig.start();
+    const chats = before.client.port(ChatSessionPort);
+    const say = (threadId: ThreadId, text: string) =>
+      chats.request({
+        threadId,
+        method: "prompt",
+        params: { text, streamingBehavior: "followUp" },
+      });
+    const { threadId: busy } = await chats.open({ folderPath: folder, start: "new" });
+    const wait = JSON.stringify({ command: "while [ ! -e go ]; do sleep 0.1; done" });
+    await say(busy, `call_tool bash ${wait}`);
+    const { threadId: paused } = await chats.open({ folderPath: folder, start: "new" });
+    await say(paused, "hello");
+    const textOf = async (threadId: ThreadId): Promise<string> => {
+      const file = (await chatFiles(rig)).get(threadId);
+      return file === undefined ? "" : Bun.file(file).text();
+    };
+    await until(async () => (await textOf(paused)).includes('"role":"assistant"'), 60_000);
+    await until(async () => (await textOf(busy)).includes("while [ ! -e go ]"), 60_000);
+    await chats.request({ threadId: paused, method: "pause", params: {} });
+    await say(busy, "then a pear");
+    await say(paused, "then a plum");
+    const kept = (threadId: ThreadId) =>
+      Bun.file(join(rig.appDataDir, "waiting-messages", `${threadId}.json`));
+    await until(async () => (await kept(busy).exists()) && (await kept(paused).exists()), 10_000);
+
+    await rig.stop(before);
+    await crash(rig.folder);
+    await Bun.write(join(rig.folder, "go"), "");
+    const { client } = await rig.start();
+    // Nobody opened the chat whose reply was cut off.
+    await until(async () => (await textOf(busy)).split("then a pear").length > 1, 90_000);
+    await until(async () => !(await kept(busy).exists()), 30_000);
+    expect(await textOf(busy)).toContain("in the middle of your reply");
+
+    const after = client.port(ChatSessionPort);
+    expect(await textOf(paused)).not.toContain("then a plum");
+    await after.open({ threadId: paused });
+    const state = (await after.request({ threadId: paused, method: "get_state", params: {} })) as {
+      readonly pausedAt?: number | null;
+      readonly queuedMessages: { readonly followUp: readonly string[] };
+    };
+    expect(state.queuedMessages.followUp).toEqual(["then a plum"]);
+    expect(await textOf(paused)).not.toContain("then a plum");
+    await after.request({ threadId: paused, method: "resume", params: {} });
+    await until(async () => (await textOf(paused)).includes("then a plum"), 60_000);
+    await until(async () => !(await kept(paused).exists()), 10_000);
+  },
+  240_000,
+);
+
+realTest(
   "a goal goes on after the chat's omp ended by itself in the middle of a turn",
   async () => {
     const rig = await setup("60000");

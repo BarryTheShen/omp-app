@@ -202,6 +202,7 @@ A server that takes over a running host compares the host's `hello` with its own
   | `omp-probe-cache.json` | The results of the start-up checks of omp, valid while the omp program and its environment are unchanged |
   | `helpers.json` | Which subagents each chat had at work in the last day, and when each ended (`src/chat-helpers.ts`), for its row in the chat list |
   | `usage-readings.json`, `usage-resume.json`, `sign-in-resume.json`, `usage-pause.json` | The usage readings kept for each window's pace, the chats the app continues after a usage limit or a sign-in (one whose omp is gone is opened for it), and the saved state of the usage pause |
+  | `waiting-messages/` | The messages waiting in the chats' queues, a file a chat, while any wait. omp has them in memory only; when it ended together with the server, those behind a reply are given to their chat as the server starts, those in a paused chat once it is opened, where they wait again |
   | `browser-edge.json`, `server-browser/` | Whether "your own browser" is chosen, and the app's browser's profile |
   | `omp-app-usage-reset-policy.yml` | A policy the server adds to every chat's config files so that omp does not redeem saved provider resets by itself |
 

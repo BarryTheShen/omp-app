@@ -1,0 +1,52 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdir, readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { ThreadId } from "@omp-app/contracts";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
+import { type KeptWaiting, WaitingMessages } from "./waiting-messages";
+
+const scratch = join(globalThis.process.cwd(), ".data", `waiting-messages-${crypto.randomUUID()}`);
+afterAll(async () => {
+  await removeTree(scratch);
+});
+
+const chat = (name: string) => ThreadId.parse(name);
+const one = (text: string): KeptWaiting => ({
+  steering: [text],
+  followUp: [],
+  pausedAt: null,
+  goal: false,
+});
+
+test("what a chat keeps last is what the next server finds, however fast it changes", async () => {
+  const dir = join(scratch, "fast");
+  const messages = new WaitingMessages(dir, () => undefined);
+  for (let at = 0; at < 20; at += 1) {
+    messages.keep(chat("a"), one(`a${at}`));
+    messages.keep(chat("b"), at % 2 === 0 ? one(`b${at}`) : null);
+    if (at === 10) await Bun.sleep(5);
+  }
+  await messages.written();
+  const next = new WaitingMessages(dir, () => undefined);
+  await next.read;
+  expect([...next.left]).toEqual([[chat("a"), one("a19")]]);
+  expect(await readdir(dir)).toEqual(["a.json"]);
+});
+
+test("a file this version cannot make out is set aside, not lost, and keeps none of the others back", async () => {
+  const dir = join(scratch, "unread");
+  await mkdir(dir, { recursive: true });
+  await Bun.write(join(dir, "newer.json"), JSON.stringify({ version: 2, waiting: ["later"] }));
+  const first = new WaitingMessages(dir, () => undefined);
+  first.keep(chat("a"), one("hello"));
+  await first.written();
+
+  const failed: (ThreadId | null)[] = [];
+  await Bun.write(join(dir, "newer.json"), JSON.stringify({ version: 2, waiting: ["later"] }));
+  const next = new WaitingMessages(dir, (threadId) => failed.push(threadId));
+  await next.read;
+  expect([...next.left.keys()]).toEqual([chat("a")]);
+  expect(failed).toEqual([chat("newer")]);
+  const aside = (await readdir(dir)).find((name) => name.startsWith("newer.json.unreadable-"));
+  expect(await readFile(join(dir, String(aside)), "utf8")).toContain("later");
+});

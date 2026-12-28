@@ -843,6 +843,7 @@ export async function createCompositionServer(
       file: join(appDataDir, "sign-in-resume.json"),
       signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
     },
+    waitingMessagesDir: join(appDataDir, "waiting-messages"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
       status: join(appDataDir, "omp-update.json"),
@@ -1028,8 +1029,13 @@ export async function createCompositionServer(
     // Another omp holds a chat by its lease: the store refuses to delete such a chat, and lists it as held.
     leaseProbe,
     views: a0Runtime.views,
-    deleted: (id) => usersWords.forgotten(ThreadId.parse(id)),
+    deleted: (id) => {
+      const threadId = ThreadId.parse(id);
+      a0Runtime.forgetWaiting(threadId);
+      return usersWords.forgotten(threadId);
+    },
   });
+  void a0Runtime.goOnWithWaiting();
   // The questions chats asked with ask_async before Workbench, carried into threads once, in the background.
   void (async () => {
     const old = await readWaitingQuestions(appDataDir);

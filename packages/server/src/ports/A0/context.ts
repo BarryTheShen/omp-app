@@ -167,6 +167,11 @@ export interface A0PortContext {
     readonly file: string;
     readonly signedInAt: (provider: string) => number | null;
   };
+  /**
+   * Where the app keeps the messages that wait in the chats' queues (`<app data>/waiting-messages/`), for the server after
+   * this one. Absent: they go with the chat's omp and this server.
+   */
+  readonly waitingMessagesDir?: string;
   /** The clock and timer of those continues; the real ones when absent (tests move them by hand). */
   readonly usageResumeClock?: { readonly now: () => number; readonly timer: ProcessTimer };
   /** The clock and the readings of the chats' memory (`ChatMemory`); the real ones when absent. */

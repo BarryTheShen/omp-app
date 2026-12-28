@@ -88,7 +88,6 @@ import {
   type PromptParams,
   type PromptResultEvent,
   parseChatHostParams,
-  type QueuedImages,
   type ShellRunResult,
 } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
@@ -121,6 +120,7 @@ import {
   usagePauseFile,
 } from "./usage-pause";
 import { type ResumeOutcome, UsageResume, usageResumeFile } from "./usage-resume";
+import { type KeptWaiting, WaitingMessages, type WaitingQueue } from "./waiting-messages";
 
 interface ChatEntry {
   bootstrap: ThreadBootstrap;
@@ -202,6 +202,8 @@ interface ChatEntry {
   firstPrompt?: string;
   /** What waits in omp's queue, as it last said: omp keeps it in memory only, so the next process gets it (`#takeUp`). */
   queue?: WaitingQueue;
+  /** The process is being given what waited: until then its queue holds a part of it only (`#keepWaiting`). */
+  takingUp?: boolean;
   /** A reply is under way (from omp's `agent_start` until it settles). */
   working?: boolean;
   /** The process ended by itself in the middle of a reply, for this reason: the next one is told (`#takeUp`). */
@@ -305,13 +307,6 @@ interface Spare {
   readonly ready: Promise<{ threadId: ThreadId; sessionFile: SessionFilePath } | undefined>;
   /** The timer's handle for the replacement, while it is due. */
   refresh: unknown;
-}
-
-/** What waits in omp's queue: the messages' texts, and their pictures while one has any (`QueuedImages`). */
-interface WaitingQueue {
-  readonly steering: readonly string[];
-  readonly followUp: readonly string[];
-  readonly images?: QueuedImages;
 }
 
 /** This run of the server, before each of its requests' numbers (`ChatHostClient`'s `ids`). */
@@ -766,6 +761,8 @@ export class ChatSessionPortRuntime {
   readonly #updateHold: UpdateHold | undefined;
   /** Settles once the kept hold is back: nothing the hold stops goes before it is known. */
   readonly #updateHoldRestored: Promise<void>;
+  /** What waits in the chats' queues, kept for the server after this one; absent without its folder. */
+  readonly #waiting: WaitingMessages | undefined;
   /** Starts a chat's program again that has grown. */
   readonly #memory: ChatMemory;
   /** Stops following the usage watch. */
@@ -808,6 +805,15 @@ export class ChatSessionPortRuntime {
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });
     this.#updateHoldRestored = this.#updateHold?.restore() ?? Promise.resolve();
+    this.#waiting =
+      context.waitingMessagesDir === undefined
+        ? undefined
+        : new WaitingMessages(context.waitingMessagesDir, (threadId, error) =>
+            context.logger?.warn("chat_session.waiting_messages_failed", {
+              threadId,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
     this.#usagePause =
       context.usagePauseFile === undefined
         ? undefined
@@ -1367,8 +1373,13 @@ export class ChatSessionPortRuntime {
         identity = await this.#identity(entry);
       }
       // A chat opened by its id opens as the bootstrap says: its newest copy, when omp moved it (`#resolveBootstrap`).
+      await this.#waiting?.read;
+      const waits = this.#waiting?.left.has(identity.threadId) === true;
+      // What this omp says of its own empty queue is not what waits in the chat.
+      entry.takingUp = waits;
       this.#rekey(entry, "threadId" in args ? entry.bootstrap.threadId : undefined, identity);
       step("identified");
+      if (waits) this.#giveWaiting(entry);
     } catch (error) {
       // A cancelled open leaves a chat another view still watches running: only this open's view goes.
       const otherViews = [...entry.viewers].reduce(
@@ -1588,6 +1599,7 @@ export class ChatSessionPortRuntime {
     try {
       await this.#start(entry, { replayLive: true });
       this.#rekey(entry, threadId, await this.#identity(entry));
+      this.#keepWaiting(entry);
     } catch (error) {
       this.#context.logger?.warn("chat_session.adopt_failed", {
         threadId,
@@ -2331,6 +2343,7 @@ export class ChatSessionPortRuntime {
     }
     this.#entries.clear();
     this.#aliases.clear();
+    await this.#waiting?.written();
     await this.#context.processRegistry.closeAll();
   }
 
@@ -2535,6 +2548,7 @@ export class ChatSessionPortRuntime {
             followUp: queue?.images?.followUp ?? [],
           },
         };
+        this.#keepWaiting(entry);
       }
       // One that ended while it was being started again is that start's to try once more.
       if (entry.respawning === undefined) this.#startAgainSoon(entry);
@@ -2546,8 +2560,10 @@ export class ChatSessionPortRuntime {
       if (event.type === "pause_changed") {
         entry.pausedAt = event.pausedAt;
         this.#tellPaused(entry.bootstrap.threadId);
+        this.#keepWaiting(entry);
       } else if (event.type === "queue_update") {
         entry.queue = event;
+        this.#keepWaiting(entry);
         // In a paused chat it waits there.
         if (entry.preparing !== undefined && event.steering.includes(entry.preparing.message.text))
           entry.preparing = undefined;
@@ -2939,6 +2955,16 @@ export class ChatSessionPortRuntime {
    * the messages that waited in its queue. What it does not take is kept for the next process.
    */
   async #takeUp(entry: ChatEntry): Promise<void> {
+    entry.takingUp = true;
+    try {
+      await this.#giveLeft(entry);
+    } finally {
+      entry.takingUp = false;
+      this.#keepWaiting(entry);
+    }
+  }
+
+  async #giveLeft(entry: ChatEntry): Promise<void> {
     const { queue, cutOff, goalCut } = entry;
     entry.queue = undefined;
     entry.cutOff = undefined;
@@ -3017,6 +3043,90 @@ export class ChatSessionPortRuntime {
         if (entry.process.status === "exited" || entry.process.status === "error") throw error;
         return;
       }
+  }
+
+  /** What waits in the chat's queue, as it is kept; null: nothing. */
+  #waitingOf({ queue, pausedAt, goalOn }: ChatEntry): KeptWaiting | null {
+    if (queue === undefined || queue.steering.length + queue.followUp.length === 0) return null;
+    return {
+      steering: queue.steering,
+      followUp: queue.followUp,
+      ...(queue.images === undefined ? {} : { images: queue.images }),
+      pausedAt: pausedAt ?? null,
+      goal: goalOn === true,
+    };
+  }
+
+  /** Keeps what waits in the chat's queue, for the server after this one: neither its omp nor this one may be there then. */
+  #keepWaiting(entry: ChatEntry): void {
+    if (entry.rekeyed && entry.takingUp !== true)
+      this.#waiting?.keep(entry.bootstrap.threadId, this.#waitingOf(entry));
+  }
+
+  /**
+   * Gives a chat just opened in an omp of its own what still waited in it when an earlier server and its omp ended, both
+   * at once (the computer was started again). One the reader had paused is paused first, so it waits there again; in any
+   * other a reply was under way, which the chat is told of. Requests to the chat wait for that.
+   */
+  #giveWaiting(entry: ChatEntry): void {
+    const kept = this.#waiting?.take(entry.bootstrap.threadId);
+    if (kept === undefined) return;
+    const { pausedAt, goal, ...queue } = kept;
+    entry.queue = queue;
+    if (pausedAt !== null) entry.pausedAt = pausedAt;
+    else {
+      entry.cutOff = "the app had ended with it";
+      entry.goalCut = goal;
+    }
+    entry.respawning = this.#keepPause(entry)
+      .then(() => this.#takeUp(entry))
+      .catch((error: unknown) => {
+        this.#context.logger?.warn("chat_session.give_waiting_failed", {
+          threadId: entry.bootstrap.threadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        // An omp that ended meanwhile is started again, and gets what is left.
+        if (entry.process.status !== "running") this.#startAgainSoon(entry);
+      })
+      .finally(() => {
+        entry.takingUp = false;
+        entry.respawning = undefined;
+      });
+  }
+
+  /**
+   * Goes on, as the server starts, with the chats that had messages waiting behind a reply when their omp ended with the
+   * server before this one: each is opened, one after another, and gets them (`#giveWaiting`). One the reader had paused
+   * is theirs to go on with, and gets them once it is opened.
+   */
+  async goOnWithWaiting(): Promise<void> {
+    const waiting = this.#waiting;
+    if (waiting === undefined) return;
+    await waiting.read;
+    for (const [threadId, { pausedAt }] of [...waiting.left]) {
+      if (pausedAt !== null) continue;
+      const waits = () => !this.#closed && waiting.left.has(threadId);
+      try {
+        const entry = await this.#openToGoOn(threadId, waits);
+        if (entry === null) {
+          // No such chat any more.
+          if (waits()) waiting.keep(threadId, null);
+          continue;
+        }
+        await entry.respawning;
+        this.#releaseView(entry, TASK_CONNECTION);
+      } catch (error) {
+        this.#context.logger?.warn("chat_session.go_on_failed", {
+          threadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  /** The chat was deleted: nothing waits in it any more. */
+  forgetWaiting(threadId: ThreadId): void {
+    this.#waiting?.keep(threadId, null);
   }
 
   /**
@@ -3266,7 +3376,7 @@ export class ChatSessionPortRuntime {
     if (this.#pausedOrWished(threadId)) return "paused";
     if (paused) return "gone";
     if (this.#entryOrUndefined(threadId) !== undefined) return this.#retryStopped(threadId);
-    const entry = await this.#openToContinue(threadId);
+    const entry = await this.#openToGoOn(threadId, () => this.#isToContinue(threadId));
     if (entry === null) return "gone";
     try {
       return await this.#retryStopped(threadId);
@@ -3280,11 +3390,12 @@ export class ChatSessionPortRuntime {
 
   /**
    * Opens a chat that is to go on and has no omp: its entry, on which the app holds a view then, or null when there is no
-   * such chat any more or it was stopped while others were opened. One that never says hello holds up only itself.
+   * such chat any more or it is `still` to go on no longer once the ones before it are open. One that never says hello
+   * holds up only itself.
    */
-  #openToContinue(threadId: ThreadId): Promise<ChatEntry | null> {
+  #openToGoOn(threadId: ThreadId, still: () => boolean): Promise<ChatEntry | null> {
     const opening = this.#reopening.then(async () => {
-      if (!this.#isToContinue(threadId)) return null;
+      if (!still()) return null;
       const opened = this.open({ threadId }, ownCall()).then(
         () => this.#entryOrUndefined(threadId) ?? null,
         (failure: unknown) => {
@@ -3394,6 +3505,9 @@ export class ChatSessionPortRuntime {
   }
 
   #forget(entry: ChatEntry): void {
+    // Stopped with messages waiting in it: the omp it is opened in next gets them.
+    const waiting = this.#waitingOf(entry);
+    if (waiting !== null) this.#waiting?.leave(entry.bootstrap.threadId, waiting);
     entry.unsubscribe();
     entry.client.dispose();
     this.#closeRequests(entry);
@@ -3808,6 +3922,7 @@ export class ChatSessionPortRuntime {
     }
     // The registry's rekey can refuse; it runs first, so a refusal leaves the stream and the process as they were.
     this.#moveProcess(current, identity.threadId);
+    this.#waiting?.keep(current, null);
     this.#usagePause?.move(current, identity.threadId);
     this.#usageResume?.move(current, identity.threadId);
     this.#signInResume?.move(current, identity.threadId);
@@ -3832,6 +3947,7 @@ export class ChatSessionPortRuntime {
     };
     entry.stream = stream;
     this.#entries.set(identity.threadId, entry);
+    this.#keepWaiting(entry);
   }
 
   /** Moves a process to the chat's own id; the registry refuses an id another process holds (a chat open elsewhere). */

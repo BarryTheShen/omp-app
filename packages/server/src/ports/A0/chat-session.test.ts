@@ -3988,6 +3988,165 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
   });
 });
 
+describe("the chat session runtime: messages waiting in a chat outlive its omp and the server", () => {
+  const scratch = join(globalThis.process.cwd(), ".data", `waiting-${crypto.randomUUID()}`);
+  afterAll(async () => {
+    await removeTree(scratch);
+  });
+  const image = { type: "image", data: "AA==", mimeType: "image/png" };
+  const queue = (steering: readonly string[], followUp: readonly string[] = []) => ({
+    type: "queue_update",
+    steering,
+    followUp,
+    liveSteered: 0,
+  });
+
+  function server(waitingMessagesDir: string, more: Partial<A0PortContext> = {}) {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = { ...context(created), waitingMessagesDir, ...more };
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    return {
+      created,
+      runtime,
+      open: () => getHandler(handlers, "open")({ threadId: authorityThread }, call("one")),
+      send: (text: string) =>
+        getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one")),
+    };
+  }
+  /** What the file of the chat holds; null: there is none. */
+  const fileIn = (dir: string) =>
+    keptIn<Record<string, unknown> | null>(join(dir, `${authorityThread}.json`), null);
+  async function untilKept(dir: string, right: (now: unknown) => boolean): Promise<void> {
+    for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(1))
+      if (right(await fileIn(dir))) return;
+    throw new Error(`still kept: ${JSON.stringify(await fileIn(dir))}`);
+  }
+
+  /** A server that ended, and its omp with it, while `queued` waited behind a reply or, `paused`, in a paused chat. */
+  async function ended(paused: boolean, queued: Record<string, unknown>): Promise<string> {
+    const dir = join(scratch, crypto.randomUUID());
+    const before = server(dir);
+    await before.open();
+    const [host] = before.created;
+    if (host === undefined) throw new Error("missing fake host");
+    if (paused) host.emitEvent({ type: "pause_changed", pausedAt: 1_234 });
+    else host.emitEvent({ type: "agent_start" });
+    host.emitEvent(queued);
+    await before.runtime.dispose();
+    expect(await fileIn(dir)).toMatchObject({ pausedAt: paused ? 1_234 : null });
+    return dir;
+  }
+
+  test("those behind a reply go to the chat as the next server starts, after word that the reply was cut off", async () => {
+    const kept = await ended(false, {
+      ...queue(["and the tests"], ["then this picture"]),
+      images: { steering: [[]], followUp: [[image]] },
+    });
+    const { created, runtime } = server(kept);
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(1);
+    expect(paramsOf(created[0], "pause")).toEqual([]);
+    const [word, ...given] = paramsOf(created[0], "prompt");
+    expect(splitAppNotice(String(word?.text))).toMatchObject({ source: "restart" });
+    expect(given).toEqual([
+      { text: "and the tests", streamingBehavior: "steer" },
+      { text: "then this picture", images: [image], streamingBehavior: "followUp" },
+    ]);
+    // Given once: nothing is left for the server after this one, and no page holds the chat.
+    await untilKept(kept, (now) => now === null);
+    expect(runtime.views.watcherCount(authorityThread)).toBe(0);
+    await runtime.dispose();
+  });
+
+  test("those in a paused chat wait until it is opened, and then in the paused chat again", async () => {
+    const kept = await ended(true, queue(["one", "two"]));
+    const { created, runtime, open, send } = server(kept);
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(0);
+    await open();
+    // A message sent now comes after them.
+    await send("three");
+    const methods = (created[0]?.requests ?? []).map(({ method }) => method);
+    expect(methods.indexOf("pause")).toBeLessThan(methods.indexOf("prompt"));
+    expect(paramsOf(created[0], "prompt")).toEqual([
+      { text: "one", streamingBehavior: "steer" },
+      { text: "two", streamingBehavior: "steer" },
+      { text: "three" },
+    ]);
+    created[0]?.emitEvent(queue(["one", "two", "three"]));
+    await untilKept(kept, (now) => JSON.stringify(now).includes("three"));
+    created[0]?.emitEvent(queue([]));
+    await untilKept(kept, (now) => now === null);
+    await runtime.dispose();
+  });
+
+  test("a new omp that says its queue is empty takes nothing away; one that ends while it is given them leaves the rest", async () => {
+    const kept = await ended(true, queue(["one", "two"]));
+    const created: FakeChatHost[] = [];
+    const timer = firingTimer();
+    const { runtime, open } = server(kept, {
+      processRegistry: registryKeeping(created, (process) => {
+        const write = process.writeLine.bind(process);
+        const first = created.length === 0;
+        process.writeLine = (line) => {
+          if (first) process.exitOnWrite = paramsOf(process, "prompt").length === 1;
+          return write(line);
+        };
+        if (first) process.startupEvents = [queue([])];
+      }),
+      usageResumeClock: { now: Date.now, timer },
+    });
+    await open();
+    await until(() => created[0]?.status === "exited");
+    await ticks();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    expect(paramsOf(created[0], "prompt").map(({ text }) => text)).toEqual(["one"]);
+    expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual(["two"]);
+    await runtime.dispose();
+  });
+
+  test("a chat that kept running through the restart says itself what waits in it", async () => {
+    const kept = await ended(false, queue(["old"]));
+    const created: FakeChatHost[] = [];
+    const { runtime } = server(kept, { processRegistry: registryKeeping(created) });
+    const session = { threadId: authorityThread, sessionFile: authorityFile };
+    const process = new FakeChatHost({ threadId: authorityThread, folder, args: [] }, session);
+    runtime.adopt(
+      process,
+      {
+        kind: "hello",
+        protocol: 1,
+        ompVersion: "18.12.5",
+        methods: [...CHAT_HOST_METHODS],
+        session: { id: authorityThread, file: authorityFile, cwd: folder },
+      },
+      { restartWhenSettled: false },
+    );
+    await untilKept(kept, (now) => now === null);
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(0);
+    expect(paramsOf(process, "prompt")).toEqual([]);
+    await runtime.dispose();
+  });
+
+  test("they go with a chat that is deleted, and with one that is there no more", async () => {
+    const deleted = await ended(false, queue(["one"]));
+    const first = server(deleted);
+    first.runtime.forgetWaiting(authorityThread);
+    await untilKept(deleted, (now) => now === null);
+    await first.runtime.goOnWithWaiting();
+    expect(first.created).toHaveLength(0);
+
+    const gone = await ended(false, queue(["one"]));
+    const second = server(gone, { resolveThread: async () => undefined });
+    await second.runtime.goOnWithWaiting();
+    await untilKept(gone, (now) => now === null);
+    expect(second.created).toHaveLength(0);
+  });
+});
+
 describe("the chat session runtime: the app's own continue after a usage limit (#2781)", () => {
   const scratch = join(globalThis.process.cwd(), ".data", `usage-resume-${crypto.randomUUID()}`);
   afterAll(async () => {
