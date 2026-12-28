@@ -82,6 +82,16 @@ export class HeldPlace {
     if (this.#timer !== undefined) this.#busyAt = Date.now();
   }
 
+  /**
+   * Rows were laid out and do not show yet: the text being read goes to its place along with them, not at the next look,
+   * two frames on. (A chat that opens is out of sight until it stands at its place.)
+   */
+  laid(): void {
+    if (this.#timer === undefined || this.#place === null || this.#arrived !== null) return;
+    this.#put();
+    this.#busyAt = Date.now();
+  }
+
   letGo(): void {
     this.#stop();
     this.#place = null;
