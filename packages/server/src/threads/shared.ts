@@ -11,9 +11,8 @@ import { readKeptEntries, writeFileAtomic } from "../modules/A1/fs";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 
 /**
- * The chats that share a thread with the one that owns it (the owner, Dec 22: "a share thread or smth that you can add
- * where both agents can edit and share the thread to communicate through it"). Kept beside the threads, not in their
- * timelines: a new kind of entry makes an app from before refuse the thread.
+ * The chats that share a thread with the one that owns it (Dec 22): both write in it, and it is where they talk. Kept
+ * beside the threads, not in their timelines: a new kind of entry makes an app from before refuse the thread.
  */
 const FILE = "shared.json";
 /**
@@ -56,8 +55,7 @@ export class SharedThreads {
   private constructor(store: WorkThreadStore) {
     this.#store = store;
     this.#stop = store.subscribe((summary, entry) => {
-      // Opened by one chat for another: it stands in the Workbench of both from the start (the owner, Dec 26: "share
-      // threads should show up on both of the agents workbenches rather only on one").
+      // Opened by one chat for another: it stands in the Workbench of both from the start (Dec 26).
       const asker =
         entry?.type === "created"
           ? askerOf(entry)
