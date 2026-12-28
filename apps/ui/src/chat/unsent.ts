@@ -8,6 +8,9 @@ export type UnsentHome = `thread:${string}` | `new-chat:${string}`;
 export const threadHome = (threadId: ThreadId): UnsentHome => `thread:${threadId}`;
 export const newChatHome = (paneChat: string): UnsentHome => `new-chat:${paneChat}`;
 
+/** Whether a message kept there begins its chat. */
+export const beginsChat = (home: UnsentHome): boolean => home.startsWith("new-chat:");
+
 /** A message you sent that the server has not answered for yet. */
 export interface UnsentMessage {
   /** The server takes a message once by it (`sendOnce`), whichever page or run of the app sends it again. */

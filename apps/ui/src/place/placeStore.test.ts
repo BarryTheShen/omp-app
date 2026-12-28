@@ -274,6 +274,13 @@ describe("places in the browser's history", () => {
     const store = tab.open();
     expect([shown(store), store.canGo(-1), tab.entries.length]).toEqual(["b", false, 1]);
 
+    // A first message on its way is sent by the tab it was written in, not once more by the next one.
+    const sends = new Tab(storage());
+    const sending = sends.open();
+    sending.sent(sending.getSnapshot().fresh.key);
+    expect(now(sending.getSnapshot()).place).toMatchObject({ sent: {} });
+    expect(now(new Tab(sends.shared).open().getSnapshot()).place).toEqual(NEW_CHAT);
+
     const window = new Tab(shared);
     const next = new Tab(shared);
     first.go({ place: chat("c") });
