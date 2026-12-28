@@ -75,3 +75,43 @@ realTest(
   },
   240_000,
 );
+
+realTest(
+  "a goal goes on after the chat's omp ended by itself in the middle of a turn",
+  async () => {
+    const rig = await setup("60000");
+    await Bun.write(join(rig.agentDir, "config.yml"), "goal:\n  continuationModes:\n    - rpc\n");
+    const { client } = await rig.start();
+    const chats = client.port(ChatSessionPort);
+    const folder = FolderPath.parse(rig.folder);
+    const { threadId } = await chats.open({ folderPath: folder, start: "new" });
+    const events = await client.subscribe(ChatSessionPort, "event", { scope: threadId });
+    let running = false;
+    events.onEvent((payload) => {
+      if (payload.kind === "event" && payload.event.type === "tool_execution_start") running = true;
+    });
+    const goal = async () =>
+      (await chats.request({ threadId, method: "goal", params: { op: "get" } })) as {
+        goal: { status: string } | null;
+      };
+    // The goal's own first turn, on which the tool call waits.
+    const wait = JSON.stringify({ command: "while [ ! -e go ]; do sleep 0.1; done" });
+    const objective = `call_tool bash ${wait}`;
+    await chats.request({ threadId, method: "prompt", params: { text: `/goal ${objective}` } });
+    await until(() => running, 60_000);
+    await crash(rig.folder);
+    await Bun.write(join(rig.folder, "go"), "");
+    const [file = ""] = (await chatFiles(rig)).values();
+    // omp pauses it as it starts again, and the app takes it up.
+    const modes = async () =>
+      (await Bun.file(file).text())
+        .split("\n")
+        .flatMap((line) => [.../"mode":"(goal(?:_paused)?)"/g[Symbol.matchAll](line)])
+        .map(([, mode]) => mode);
+    await until(async () => (await modes()).includes("goal_paused"), 60_000);
+    await until(async () => (await modes()).at(-1) === "goal", 30_000);
+    expect((await goal()).goal?.status).toBe("active");
+    await until(async () => (await rig.requests()).includes("Continue active goal."), 30_000);
+  },
+  240_000,
+);
