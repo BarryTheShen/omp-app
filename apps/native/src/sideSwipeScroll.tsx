@@ -156,6 +156,11 @@ export function useSwipeTrack(): SharedValue<SwipeTrack> {
   return useSharedValue(noTrack());
 }
 
+/** The props of a scroll view that runs alongside a side swipe: it does not scroll while that one has the touch (`taken`). */
+function useStopsWhile(taken: SharedValue<boolean> | undefined, enabled = true) {
+  return useAnimatedProps(() => ({ scrollEnabled: enabled && !(taken?.value ?? false) }));
+}
+
 /**
  * The transcript's scroll view (FlashList's `renderScrollComponent`): its scroll runs alongside the side swipes, and
  * stops while one holds the touch. Its text pulled down onto the message box closes the keyboard (`keyboardPull.ts`).
@@ -180,11 +185,7 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
         ),
       [drawerPan, panelPan, closing],
     );
-    const enabled = props.scrollEnabled ?? true;
-    const taken = side?.taken;
-    const animatedProps = useAnimatedProps(() => ({
-      scrollEnabled: enabled && !(taken?.value ?? false),
-    }));
+    const animatedProps = useStopsWhile(side?.taken, props.scrollEnabled);
     return (
       <GestureDetector gesture={scroll}>
         <Animated.ScrollView {...props} ref={ref as never} animatedProps={animatedProps} />
@@ -221,11 +222,7 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
         ),
       [shut, closing],
     );
-    const enabled = props.scrollEnabled ?? true;
-    const taken = shut?.taken;
-    const animatedProps = useAnimatedProps(() => ({
-      scrollEnabled: enabled && !(taken?.value ?? false),
-    }));
+    const animatedProps = useStopsWhile(shut?.taken, props.scrollEnabled);
     const keep = useCallback(
       (shown: Animated.ScrollView | null) => {
         view(shown);
@@ -255,11 +252,7 @@ export const PanelScroll = forwardRef<ScrollViewInstance, ScrollViewProps>(
       () => (shut === null ? null : Gesture.Native().simultaneousWithExternalGesture(shut.pan)),
       [shut],
     );
-    const enabled = props.scrollEnabled ?? true;
-    const taken = shut?.taken;
-    const animatedProps = useAnimatedProps(() => ({
-      scrollEnabled: enabled && !(taken?.value ?? false),
-    }));
+    const animatedProps = useStopsWhile(shut?.taken, props.scrollEnabled);
     if (scroll === null) return <ScrollView {...props} ref={ref} />;
     return (
       <GestureDetector gesture={scroll}>

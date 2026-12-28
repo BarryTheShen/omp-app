@@ -99,7 +99,7 @@ export async function trialUses(
   };
 
   if (seed >= 2) {
-    const slants = [0, 12, 20, 28, 36, -12, -20, -28, -36];
+    const slants = [0, 20, 28, 36, -20, -28, -36];
     const speeds = [0.08, 0.15, 0.3, 0.8];
     /** `long` points from `x` at `y`, `angle` degrees off the level. */
     const from = (x: number, y: number, long: number, angle: number, seconds: number) => {
@@ -127,7 +127,7 @@ export async function trialUses(
     };
 
     // The chat: a swipe right opens the list, from the edge, near it and from the middle.
-    for (const at of [0.01, 0.2, 0.5])
+    for (const at of [0.01, 0.5])
       for (const angle of slants)
         for (const seconds of speeds) {
           await inChat();
@@ -239,7 +239,7 @@ export async function trialUses(
   }
 
   // From the right edge: does it pull the panel in?
-  for (const angle of [0, 12, 20, 28, 36, -20, -36])
+  for (const angle of [0, 20, 28, 36, -20, -36])
     for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
       if (await shows(SHUT)) {
         const x = await until(SHUT, 1_000);

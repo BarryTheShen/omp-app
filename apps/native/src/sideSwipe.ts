@@ -64,20 +64,20 @@ export function noTrack(): SwipeTrack {
 
 /**
  * The touch moved to (`x`, `y`): the track after it, and whether the swipe takes over. `way` is the swipe's direction:
- * -1 for a swipe left (the panel in, the drawer out), 1 for a swipe right; `soon` how far it goes that way first.
+ * -1 for a swipe left (the panel in, the drawer out), 1 for a swipe right; `soon` how far it goes that way first (`SIDE_DECIDE`).
  */
 export function sideStep(
   track: SwipeTrack,
   x: number,
   y: number,
   way: 1 | -1,
-  soon: number = SIDE_DECIDE,
+  soon?: number,
 ): { readonly track: SwipeTrack; readonly takeOver: boolean } {
   "worklet";
   if (Number.isNaN(track.startX)) return { track: trackFrom(x, y), takeOver: false };
   const sideways = (x - track.startX) * way;
   const upDown = Math.abs(y - track.startY);
-  if (!track.scrolled && sideways >= soon && sideways >= upDown * SIDE_RATIO)
+  if (!track.scrolled && sideways >= (soon ?? SIDE_DECIDE) && sideways >= upDown * SIDE_RATIO)
     return { track, takeOver: true };
   const scrolled = track.scrolled || (upDown >= SIDE_DECIDE && sideways < upDown * SIDE_RATIO);
   // The run starts again where the touch went up or down too far, or back the other way.
