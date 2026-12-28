@@ -21,7 +21,7 @@
  * - changed: a launch error throws (omp writes it to stderr and exits; `chat.ts` does that for this process); notices
  *   omp prints in a protocol mode go to stderr, as there; a session file whose folder is gone is not moved (omp asks on
  *   a terminal; a protocol host has none, so its answer is "unavailable", as omp's own `promptMoveSession` gives); and
- *   omp names the chat, as on its terminal (`autoTitle`, `title.generator`), where a protocol launch sets
+ *   omp names the chat, as on its terminal (`autoTitle`, in the app's words: `title.ts`), where a protocol launch sets
  *   `PI_NO_TITLE` and leaves it unnamed: the app shows a chat's title (#2798).
  * - skipped, because no terminal runs here: the start-up watchdog (1782), piped input (1869), the start-up composer
  *   (2019), the session picker of a bare `--resume` (2169, refused), the Warp event bridge (2375), the splash, the
@@ -140,6 +140,7 @@ import { PersistentAgentTool } from "./persistent";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
 import { SharedTodosTool } from "./shared-todos";
 import { signedOutHint, signedOutModel } from "./signed-out";
+import { chatNamePrompt, keepNames } from "./title";
 import { WakeUpTool } from "./wake-ups";
 import { WorkThreadTools } from "./work-threads";
 
@@ -240,6 +241,7 @@ export async function createChatSession(
   // its terminal (`sdk.ts` `intentTracingActive`). Pinned as omp pins a default: a `tools.intentTracing` the person set
   // in any layer, or `PI_INTENT_TRACING`, still decides.
   cfgToolsIntentTracing.pinDefault(settings);
+  keepNames(settings);
 
   const modelRegistry = new ModelRegistry(authStorage, undefined, { settings });
   const credentialScopedCaches = modelRegistry.hydrateCredentialScopedModelCaches();
@@ -346,8 +348,9 @@ export async function createChatSession(
   sessionOptions.allowSessionModelFallback = false;
   sessionOptions.settingsApproval = false;
   sessionOptions.tuiTranscript = false;
-  // As omp's terminal does: omp names an untitled chat from its first message once the reply starts (`title.generator`).
+  // omp names an untitled chat from its first message once the reply starts, in the app's words (`title.ts`).
   sessionOptions.autoTitle = true;
+  sessionOptions.titleSystemPrompt = await chatNamePrompt(cwd);
   // As omp's terminal does (omp 19.4.10+): a chat's `&` jobs with a deadline wake it, its services (`o2ctl services`)
   // work, and `&` children left at the chat's end are stopped. omp's SDK default (`externalHost`) gives none of these.
   sessionOptions.backgroundLifecycle = "interactive";

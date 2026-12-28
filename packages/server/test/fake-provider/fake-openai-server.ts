@@ -729,10 +729,11 @@ function reply(request: Request): Reply {
     ).length;
     return { text: `images: ${images}` };
   }
-  // omp's request to name the chat (`title-fork.md`, #2798): one card title, as a model gives it.
-  if (prompt.includes("<title-request>"))
-    return { text: '<title emoji="🧪" code="FAKE">Fake chat title marker</title>' };
-  // omp's title model naming a chat from its conversation (`renameTitle`: an old chat opened, #2798), as a `<chat>` block.
+  // The app asks a chat that stays for the name it keeps (`chat-host/title.ts`), beside the conversation.
+  if (prompt.includes("<title-request>")) return { text: "<title>Fake lasting name</title>" };
+  // omp's title model, in the app's words: from the first message, as a `<user>` block, or from the conversation
+  // (`renameTitle`: an old chat opened, #2798), as a `<chat>` block.
+  if (prompt.startsWith("<user>")) return { text: "<title>Fake chat title marker</title>" };
   if (prompt.startsWith("<chat>")) return { text: "<title>Fake old chat title</title>" };
   // The app's setup interview (`apps/ui/src/setup/proposal.ts`): a proposal block at once, one setting it may change and
   // one it may not, as a model that answers without asking would.
