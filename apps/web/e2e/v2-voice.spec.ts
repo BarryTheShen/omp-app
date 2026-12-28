@@ -226,6 +226,31 @@ realTest.describe("new UI voice input", () => {
   );
 
   realTest(
+    "ended by the keyboard and still being written out, Esc gives the box back with the keys in it",
+    async ({ realApp }) => {
+      const asr = await transcriber();
+      try {
+        const page = await realApp.open({ path: "/", context });
+        await turnOn(page, asr.url);
+        await startNewChat(page);
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        // The server refuses every part for now, so writing it out goes on.
+        asr.set(true);
+        await page.getByRole("button", { name: "Voice input" }).click();
+        await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
+        await page.waitForTimeout(2_000);
+        await page.keyboard.press("Enter");
+        await expect(bar(page).getByRole("button", { name: /^Done/ })).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(bar(page)).toHaveCount(0);
+        await expect(box(page)).toBeFocused();
+      } finally {
+        await asr.close();
+      }
+    },
+  );
+
+  realTest(
     "a reload in the middle of a recording keeps it: its text is in Recent recordings",
     async ({ realApp }) => {
       const asr = await transcriber();

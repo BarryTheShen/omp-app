@@ -328,6 +328,16 @@ realTest.describe("Workbench", () => {
         timeout: 10_000,
       });
 
+      // In a menu over the thread a letter is the menu's: R goes to the reply box only outside one.
+      await thread.getByRole("button", { name: /^Kind: / }).click();
+      const kinds = page.getByRole("menu");
+      await expect(kinds).toBeVisible();
+      await page.keyboard.press("r");
+      await expect(thread.getByRole("textbox", { name: "Write in the thread" })).not.toBeFocused();
+      await expect(kinds).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(kinds).toHaveCount(0);
+
       // Another chat has a Workbench of its own: this chat's thread is not in it.
       await startNewChat(page);
       // New chat puts the caret in the new chat's message box (the first chat's may sit beside it).
