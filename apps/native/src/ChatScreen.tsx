@@ -89,7 +89,7 @@ import { useKeyboardRoom } from "./keyboard";
 import { BoxEdgeContext } from "./keyboardPull";
 import { laidOutLately } from "./laidOut";
 import { useLatest } from "./latest";
-import { CHAT_HEAD, gutterOf } from "./layout";
+import { atReadingWidth, CHAT_HEAD, gutterOf } from "./layout";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
@@ -843,8 +843,7 @@ export const ChatScreen = memo(function ChatScreen({
    * size comes in, while the list still stands at the old one, as a part of its row: the row's height changes too.
    *
    * It is held until the list has been quiet for a moment, not put back at set times: the list is laid out more than
-   * once then (704 pt wide and then 360 as the panel opened), and a chat left at one question came back seven further
-   * down (iPad, 2026-12-23).
+   * once then, and a chat left at one question came back seven further down (iPad, 2026-12-23).
    */
   const { height: windowHeight } = useWindowDimensions();
   const headRoom = topHeight + windowHeight;
@@ -866,7 +865,8 @@ export const ChatScreen = memo(function ChatScreen({
       });
     }
   }
-  useEffect(() => {
+  // (Held before the list lays its rows out for the new width, which it does before any of this shows.)
+  useLayoutEffect(() => {
     if (drawnSize.current.width === width && drawnSize.current.headRoom === headRoom) return;
     drawnSize.current = { width, headRoom };
     reading.moves();
@@ -1129,11 +1129,11 @@ export const ChatScreen = memo(function ChatScreen({
   // drawn for each: the box, the buttons over the chat and the details follow what they show themselves.
   const drawRow = useCallback(
     ({ item }: { readonly item: TranscriptRow }) => (
-      <View style={gutter === 0 ? undefined : { paddingHorizontal: gutter }}>
+      <View style={atReadingWidth}>
         <RowView row={item} results={results} />
       </View>
     ),
-    [results, gutter],
+    [results],
   );
   const [draft] = useState(() => host.draft(paneKey));
   const keepTyped = useCallback((text: string) => host.keepDraft(paneKey, text), [host, paneKey]);
@@ -1163,7 +1163,10 @@ export const ChatScreen = memo(function ChatScreen({
   const rowsLaidOut = useLatest((loaded: boolean) => {
     chat.noteDrawn(rows.length);
     if (loaded) stepDone("rows");
-    else reading.changed();
+    else {
+      reading.changed();
+      held.laid();
+    }
     // (A foot that changes with them brings the end in view itself, once it has its new height.)
     const footChanges = end.laidOut();
     swing.laid(end.left);
@@ -1285,6 +1288,9 @@ export const ChatScreen = memo(function ChatScreen({
         keyExtractor={keyOfRow}
         getItemType={kindOfRow}
         renderItem={drawRow}
+        // Another width: the list looks at once how wide it is now and lays its rows out for that, all in one picture with
+        // the chat around it. By itself it heard of it from iOS, some pictures later.
+        extraData={width}
         initialScrollIndex={start.at}
         initialScrollIndexParams={start.params}
         scrollsToTop={toTop && mayGo}
@@ -1338,6 +1344,7 @@ export const ChatScreen = memo(function ChatScreen({
     [
       chat,
       rows,
+      width,
       start,
       placing,
       toTop,

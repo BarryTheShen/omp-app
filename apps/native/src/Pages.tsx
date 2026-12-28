@@ -27,7 +27,7 @@ import type { Place } from "./goTo";
 import { SightContext } from "./inView";
 import { KeyboardArea } from "./KeyboardArea";
 import { KeyboardKeyPlace } from "./KeyboardKey";
-import { gutterOf } from "./layout";
+import { gutterOf, READING_WIDTH } from "./layout";
 import { type PanePlace, PanePlaceContext } from "./panePlace";
 import { QuestionRound } from "./QuestionRound";
 import { SettingsScreen } from "./SettingsScreen";
@@ -547,7 +547,13 @@ function Page({
         alone={room === null}
         style={[
           styles.page,
-          room === null || twoColumns ? undefined : { paddingHorizontal: gutterOf(room.width) },
+          // (Told its width, as a chat is: `ChatWindow`.)
+          room === null || twoColumns
+            ? undefined
+            : {
+                width: Math.min(room.width, READING_WIDTH),
+                marginLeft: gutterOf(room.width),
+              },
         ]}
       >
         <PanePlaceContext.Provider value={room}>

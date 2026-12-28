@@ -26,7 +26,7 @@ export const ChatWindow = memo(function ChatWindow({
   onTouch,
   ...screen
 }: ChatWindowProps): ReactNode {
-  const { paneKey, wide, several } = screen;
+  const { paneKey, wide } = screen;
   const shown = left !== null;
   const lastWidth = useRef(shown ? screen.width : CHAT_MIN);
   if (shown) lastWidth.current = screen.width;
@@ -42,8 +42,10 @@ export const ChatWindow = memo(function ChatWindow({
       alone={!wide}
       onTouch={touched}
       hidden={!shown}
+      // In a wide window it is told its width: a screen of the navigator hears its own from iOS only after the app has
+      // drawn, and what is inside stood for that long at the width before.
       style={
-        shown && !several
+        shown && !wide
           ? StyleSheet.absoluteFill
           : [styles.window, { left: left ?? OFF_SCREEN, width }]
       }
