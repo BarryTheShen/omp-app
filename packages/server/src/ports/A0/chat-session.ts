@@ -2850,7 +2850,7 @@ export class ChatSessionPortRuntime {
 
   /**
    * Gives a chat's new process what the one before it left undone: word of the reply it was cut off in, then the messages
-   * that waited in its queue. One it does not take is kept for the next process.
+   * that waited in its queue. What it does not take is kept for the next process.
    */
   async #takeUp(entry: ChatEntry): Promise<void> {
     const { queue, cutOff } = entry;
@@ -2873,6 +2873,8 @@ export class ChatSessionPortRuntime {
         streamingBehavior: "steer",
       });
     }
+    /** The app's own word, which is no message of the queue's. */
+    const words = left.length;
     for (const [texts, images, streamingBehavior] of [
       [queue?.steering ?? [], queue?.images?.steering, "steer"],
       [queue?.followUp ?? [], queue?.images?.followUp, "followUp"],
@@ -2887,16 +2889,38 @@ export class ChatSessionPortRuntime {
       waiting: left.length,
       cutOff: cutOff ?? null,
     });
-    for (const message of left)
+    for (const [at, message] of left.entries())
       try {
         await entry.client.request("prompt", message);
       } catch (error) {
-        entry.queue ??= queue;
+        // Behind what this process said waits in it: what it took of these stands there, or is said already.
+        const told = entry.queue as WaitingQueue | undefined;
+        const rest = left.slice(Math.max(at, words));
+        const behind = (kind: "steering" | "followUp", as: PromptParams["streamingBehavior"]) => {
+          const mine = rest.filter(({ streamingBehavior }) => streamingBehavior === as);
+          const before = told?.[kind] ?? [];
+          return {
+            texts: [...before, ...mine.map(({ text }) => text)],
+            images: [
+              ...before.map((_, index) => told?.images?.[kind][index] ?? []),
+              ...mine.map(({ images }) => images ?? []),
+            ],
+          };
+        };
+        const steering = behind("steering", "steer");
+        const followUp = behind("followUp", "followUp");
+        entry.queue = {
+          steering: steering.texts,
+          followUp: followUp.texts,
+          images: { steering: steering.images, followUp: followUp.images },
+        };
         entry.cutOff ??= cutOff;
         this.#context.logger?.warn("chat_session.take_up_failed", {
           threadId,
           error: error instanceof Error ? error.message : String(error),
         });
+        // Its end during a start is that start's to say: the chat is then started once more (`#startAgainSoon`).
+        if (entry.process.status === "exited" || entry.process.status === "error") throw error;
         return;
       }
   }
