@@ -19,20 +19,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Its work goes on for good: it stands under Agents."
     timeout: 5000
-# Beside another chat the new one is the second (ipad-panel.yaml).
-- runFlow:
-    when:
-      visible: "Close New chat"
-    commands:
-      - tapOn:
-          id: "message-box"
-          index: 1
-- runFlow:
-    when:
-      notVisible: "Close New chat"
-    commands:
-      - tapOn:
-          id: "message-box"
+# The nearest box under it is the new chat's, at whichever side of another chat it stands.
+- tapOn:
+    id: "message-box"
+    below: "Its work goes on for good: it stands under Agents."
 - eraseText: 60
 - inputText: "look after the shelves"
 - waitForAnimationToEnd

@@ -45,7 +45,9 @@ appId: app.ompapp.native
     visible: "Chats"
     timeout: 30000
 - tapOn: "Chats"
-- extendedWaitUntil:
-    visible: "Fix the build, .*"
+# At once on a new server; paired again after a part's checks, the list has their chats above it.
+- scrollUntilVisible:
+    element: "Fix the build, .*"
+    direction: DOWN
     timeout: 30000
 - takeScreenshot: paired
