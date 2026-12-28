@@ -102,7 +102,8 @@ appId: app.ompapp.native
     direction: DOWN
     centerElement: true
 - tapOn: "Long chat, .*"
+# The flow before pulled this chat's text down, so it may open a little above its end, where it was left.
 - extendedWaitUntil:
-    visible: "(?s)Answer 100\\..*"
+    visible: "(?s)Answer (9[0-9]|100)\\..*"
     timeout: 20000
 - takeScreenshot: swipes-end
