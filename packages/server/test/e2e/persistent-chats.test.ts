@@ -91,7 +91,7 @@ describe("persistent agents, on real omp", () => {
       await persistent.set({ chat: begun, persistent: true });
       expect(await rows()).toMatchObject([{ chat: begun, session: null }]);
       await says(begun, "count_reply begun-1");
-      expect(place(await asked(requests, "begun-1"), "persistent agent")).toBe(-1);
+      expect(place(await asked(requests, "begun-1"), "made this chat a persistent agent")).toBe(-1);
       await until(async () => (await rows())[0]?.session?.id === begun, STEP_MS);
 
       await persistent.set({ chat: marked, persistent: true });
