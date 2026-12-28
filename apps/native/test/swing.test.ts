@@ -104,4 +104,8 @@ test("a swing's trace says where the list was at each step, and when the app put
   expect(steps.at(-1)).toMatch(/^y(900|-20)-(0|16)$/);
   expect(steps.join(",")).toContain("end-16,y900-0,y-20-16,end-16");
   expect(steps.find((step) => step.startsWith("y"))).toContain("-r2000-l700-");
+  // Lines that go down by themselves tell them, too, with the room the chat had at its end.
+  at += 30;
+  watch.laid(38);
+  expect(watch.steps().slice(-2)).toEqual([expect.stringMatching(/^y-20-/), "laid-38-30"]);
 });
