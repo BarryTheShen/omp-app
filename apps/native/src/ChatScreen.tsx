@@ -85,6 +85,7 @@ import { Held } from "./held";
 import { HeldPlace } from "./heldPlace";
 import { SightContext, useChatPart, useInSight, useThreads } from "./inView";
 import { KeyboardKey } from "./KeyboardKey";
+import { zz } from "./diagnostics";
 import { useKeyboardRoom } from "./keyboard";
 import { BoxEdgeContext } from "./keyboardPull";
 import { laidOutLately } from "./laidOut";
@@ -696,9 +697,16 @@ export const ChatScreen = memo(function ChatScreen({
    */
   const jumping = useRef(false);
   const pinEnd = useCallback(() => {
-    if (!following.current || hand.moves || jumping.current) return;
+    if (!following.current || hand.moves || jumping.current) {
+      zz("pin no", following.current, hand.moves, jumping.current);
+      return;
+    }
     const { offset, content, view } = metrics.current;
-    if (view > 0 && offset + view > content + 1) return;
+    if (view > 0 && offset + view > content + 1) {
+      zz("pin past", Math.round(offset), Math.round(content), Math.round(view));
+      return;
+    }
+    zz("pin", Math.round(offset), Math.round(content), Math.round(view));
     swing.put("end");
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
@@ -726,6 +734,7 @@ export const ChatScreen = memo(function ChatScreen({
           },
           scrollTo: (y) => {
             swing.put("held");
+            zz("held to", Math.round(y));
             (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
               y,
               animated: false,
@@ -866,8 +875,15 @@ export const ChatScreen = memo(function ChatScreen({
   }
   // (Held before the list lays its rows out for the new width, which it does before any of this shows.)
   useLayoutEffect(() => {
+    zz("chat drawn", width, headRoom);
     if (drawnSize.current.width === width && drawnSize.current.headRoom === headRoom) return;
     drawnSize.current = { width, headRoom };
+    const began = performance.now();
+    const tick = () => {
+      zz("frame");
+      if (performance.now() - began < 400) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
     reading.moves();
     held.hold();
   }, [width, headRoom, held, reading]);
@@ -1160,6 +1176,8 @@ export const ChatScreen = memo(function ChatScreen({
   // The list is handed the same functions from one draw to the next, and is drawn again only for what it shows
   // (`transcriptView`): each piece of a reply that changes no row drew the whole of it.
   const rowsLaidOut = useLatest((loaded: boolean) => {
+    zz("rows laid out", loaded);
+    queueMicrotask(() => zz("task over"));
     chat.noteDrawn(rows.length);
     if (loaded) stepDone("rows");
     else {
@@ -1173,6 +1191,7 @@ export const ChatScreen = memo(function ChatScreen({
     setLaidOut(true);
   });
   const listLaidOut = useLatest(({ nativeEvent }: LayoutChangeEvent) => {
+    zz("list size", nativeEvent.layout.width, nativeEvent.layout.height);
     resized({ view: nativeEvent.layout.height });
     widths.current.list = nativeEvent.layout.width;
     checkWidths("layout");
@@ -1180,6 +1199,7 @@ export const ChatScreen = memo(function ChatScreen({
   });
   // The rows' height changed (a row measured, a window read): the first row may be on screen now with nothing above it.
   const contentSized = useLatest((contentWidth: number, height: number) => {
+    zz("content size", contentWidth, Math.round(height));
     widths.current.content = contentWidth;
     contentHeight.current = height;
     // Opened where it was left, at its very first row, the list stands there and never scrolls: nothing told how far the
@@ -1204,6 +1224,7 @@ export const ChatScreen = memo(function ChatScreen({
   };
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    zz("scrolled", Math.round(contentOffset.y), Math.round(contentSize.height), Math.round(layoutMeasurement.height), Math.round(layoutMeasurement.width));
     if (hand.scrolls(nativeEvent)) taken();
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
@@ -1645,7 +1666,10 @@ function ListFoot({ end, onDrawn }: { end: EndSpace; onDrawn: () => void }) {
   const height = useSyncExternalStore(end.subscribe, end.foot);
   // The end in view before its new height shows: apart, the lines would go down and up again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new height is the cue
-  useLayoutEffect(onDrawn, [height]);
+  useLayoutEffect(() => {
+    zz("foot", height);
+    onDrawn();
+  }, [height]);
   return <View style={{ height }} />;
 }
 
