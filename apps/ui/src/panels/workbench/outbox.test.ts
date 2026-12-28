@@ -7,6 +7,7 @@ import {
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { describe, expect, test, vi } from "vitest";
+import { fakeKeeper } from "../../chat/fakeKeeper";
 import { withFormBack } from "./keptForms";
 import {
   entryOf,
@@ -61,11 +62,7 @@ function setUp(kept = new Map<string, string>()) {
     port: () => ({ open: ask("open"), message: ask("message") }),
   } as unknown as AppClient;
   const on = { opened: vi.fn(), failed: vi.fn() };
-  const outbox = new Outbox(client, on, () => ({
-    get: async (key) => kept.get(key),
-    set: async (key, text) => void kept.set(key, text),
-    del: async (key) => void kept.delete(key),
-  }));
+  const outbox = new Outbox(client, on, () => fakeKeeper(kept));
   return { outbox, asked, kept, on };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));

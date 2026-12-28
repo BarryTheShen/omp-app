@@ -36,7 +36,7 @@ const FORGOTTEN_AFTER_MS = 30 * UNSENT_FOR_MS;
 /**
  * Every chat's messages on their way, kept on this device from Send until the server has them or their words are back in
  * the box. A message left the box at once and lived only in the page meanwhile: a reload, a crash or a phone that ended
- * the app in the background lost it, and on a bad line that is seconds to minutes (Dec 22). Read again before each
+ * the app in the background lost it, and on a bad line that is seconds to minutes (Dec 22). Read again with each
  * change, as another window of the same browser keeps its own there too.
  */
 export class UnsentMessages {
@@ -103,36 +103,39 @@ export class UnsentMessages {
   }
 
   all(): Promise<Kept> {
-    const read = this.#last.then(() => this.#read()).catch((): Kept => ({}));
+    const read = this.#last
+      .then(() => this.#keeper().get(KEPT))
+      .then(keptIn)
+      .catch((): Kept => ({}));
     this.#last = read;
     return read;
   }
 
   #change(change: (kept: Kept) => Kept): void {
     this.#last = this.#last
-      .then(async () => {
-        const next = change(await this.#read());
-        if (Object.keys(next).length === 0) await this.#keeper().del(KEPT);
-        else await this.#keeper().set(KEPT, JSON.stringify(next));
-      })
+      .then(() =>
+        this.#keeper().update(KEPT, (raw) => {
+          const next = change(keptIn(raw));
+          return Object.keys(next).length === 0 ? undefined : JSON.stringify(next);
+        }),
+      )
       // Kept nowhere (a private window): it goes on its way all the same.
       .catch(() => undefined);
   }
+}
 
-  async #read(): Promise<Kept> {
-    const raw = await this.#keeper().get(KEPT);
-    if (raw === undefined) return {};
-    const since = Date.now() - FORGOTTEN_AFTER_MS;
-    try {
-      return Object.fromEntries(
-        Object.entries(JSON.parse(raw) as Kept).map(([home, messages]) => [
-          home,
-          messages?.filter(({ at }) => at > since),
-        ]),
-      );
-    } catch {
-      return {};
-    }
+function keptIn(raw: string | undefined): Kept {
+  if (raw === undefined) return {};
+  const since = Date.now() - FORGOTTEN_AFTER_MS;
+  try {
+    return Object.fromEntries(
+      Object.entries(JSON.parse(raw) as Kept).map(([home, messages]) => [
+        home,
+        messages?.filter(({ at }) => at > since),
+      ]),
+    );
+  } catch {
+    return {};
   }
 }
 

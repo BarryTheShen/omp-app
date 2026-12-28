@@ -7,7 +7,7 @@ import {
   type ThreadId,
   type WorkDraftKey,
 } from "@omp-app/contracts";
-import { createStore, del, get, set } from "idb-keyval";
+import { createStore, del, get, set, update } from "idb-keyval";
 import { afterOutage, follow } from "../follow";
 import { expandMentions, shortenMentions } from "./mentionLabels";
 
@@ -16,6 +16,11 @@ export interface DraftKeeper {
   get(key: string): Promise<string | undefined>;
   set(key: string, text: string): Promise<void>;
   del(key: string): Promise<void>;
+  /**
+   * Reads and writes in one step, for what other windows of the browser change too: read first and written after,
+   * two at the same moment lost one's change. Undefined: nothing is kept any more.
+   */
+  update(key: string, change: (held: string | undefined) => string | undefined): Promise<void>;
 }
 
 /** This browser's IndexedDB, opened the first time a draft is kept (not when the module loads). */
@@ -25,6 +30,7 @@ function browserKeeper(): DraftKeeper {
     get: (key) => get<string>(key, store),
     set: (key, text) => set(key, text, store),
     del: (key) => del(key, store),
+    update: (key, change) => update<string | undefined>(key, change, store),
   };
 }
 

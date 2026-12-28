@@ -1,6 +1,7 @@
 import type { FolderPath } from "@omp-app/contracts";
 import { expect, test, vi } from "vitest";
 import { keepDraftsIn } from "../chat/drafts";
+import { fakeKeeper } from "../chat/fakeKeeper";
 import { newChatHome, unsentMessages } from "../chat/unsent";
 import { firstWritten } from "./leftOver";
 
@@ -13,11 +14,7 @@ vi.mock("../chat/keptBoxes", () => ({ keptBoxes: () => ({ load: async () => unde
 
 test("New chat goes on with no box whose first message is on its way: what is typed there is that chat's next one", async () => {
   const kept = new Map<string, string>();
-  keepDraftsIn({
-    get: async (key) => kept.get(key),
-    set: async (key, text) => void kept.set(key, text),
-    del: async (key) => void kept.delete(key),
-  });
+  keepDraftsIn(fakeKeeper(kept));
   const boxes = ["empty", "slow", "other"];
   unsentMessages.keep(newChatHome("slow"), {
     sendId: "s1",

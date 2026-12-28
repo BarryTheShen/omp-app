@@ -8,6 +8,7 @@ import {
   WorkThreadId,
   withAttached,
 } from "@omp-app/contracts";
+import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { files } from "./fakeFiles";
 import "./fakeReactNative";
 
@@ -89,11 +90,7 @@ describe("what is attached to a reply in a thread on its way to the server", () 
   beforeEach(() => {
     files.clear();
     const device = new Map<string, string>();
-    keepDraftsIn({
-      get: async (key) => device.get(key),
-      set: async (key, text) => void device.set(key, text),
-      del: async (key) => void device.delete(key),
-    });
+    keepDraftsIn(fakeKeeper(device));
   });
 
   test("is in the thread's box once it has its id, also a file still going up", async () => {
