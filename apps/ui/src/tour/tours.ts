@@ -5495,6 +5495,12 @@ const HELPERS_TOUR: Tour = {
       text: "The box at the bottom goes to that helper alone. One that has finished wakes up with your message and goes on.",
       action: next,
     },
+    {
+      target: CHAT_LIST,
+      title: "Names that last",
+      text: "A new chat is named after what it is about, not after its first task. One you still use a day later gets a name for all you use it for, once, and keeps it. <b>Rename</b> in its menu gives it your own.",
+      action: next,
+    },
   ],
 };
 
@@ -5542,7 +5548,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-02-helpers-in-the-list",
     when: "2026-12-28T16:52:00Z",
     summary:
-      "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message.",
+      "A chat's helpers (its subagents) stand under it in the chat list: how many there are and how many work, and with the arrow each one, with what it does. Open one like a chat: read along, write to it, stop it, or wake a finished one with a message. And a chat is named after what it is about, and keeps its name while the work in it changes.",
     tours: [HELPERS_TOUR],
   },
   {
