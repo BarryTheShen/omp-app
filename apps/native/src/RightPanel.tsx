@@ -32,6 +32,8 @@ export interface RightPanelState {
   readonly width: number;
   /** Set while a finger moves it, so `open` changing then does not animate over the finger. */
   readonly dragging: SharedValue<boolean>;
+  /** Set while it stands over the chat: the chats list's swipe waits (`SideSwipeScroll`); null outside the navigator. */
+  readonly covered: SharedValue<boolean> | null;
   /** The swipe left on the chat that pulls the panel in. */
   readonly openSwipe: ReturnType<typeof Gesture.Pan>;
   /** Told as the panel comes to stand open or shut. */
@@ -75,6 +77,7 @@ export function useRightPanel(
   // The side swipes' flag that stops the transcript's scroll; null outside the app's navigator (no transcript there).
   const side = useSideSwipeScroll();
   const taken = side?.taken ?? null;
+  const covered = side?.covered ?? null;
   // The chats list's swipe, made by the drawer as it rendered above this screen: the two swipes watch the same touch
   // (each takes over only its own way), else whichever saw it first cancelled the other (test iPhone, 2026-12-04).
   const drawerPan = side?.drawerPan.current ?? null;
@@ -90,6 +93,7 @@ export function useRightPanel(
       .enabled(swipes)
       .onStart(() => {
         dragging.value = true;
+        if (covered !== null) covered.value = true;
         runOnJS(opened)();
       })
       .onChange((event) => {
@@ -99,11 +103,12 @@ export function useRightPanel(
         const open = -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
         x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS, stands);
         dragging.value = false;
+        if (covered !== null) covered.value = open;
         if (!open) runOnJS(closed)();
       });
     return drawerPan === null ? swipe : swipe.simultaneousWithExternalGesture(drawerPan);
-  }, [width, x, dragging, opened, closed, stands, taken, track, drawerPan, swipes]);
-  return { x, width, dragging, openSwipe, stands, standing };
+  }, [width, x, dragging, opened, closed, stands, taken, covered, track, drawerPan, swipes]);
+  return { x, width, dragging, covered, openSwipe, stands, standing };
 }
 
 export function RightPanel({
@@ -127,7 +132,7 @@ export function RightPanel({
   /** Drawn while the panel is open or being pulled in. */
   children: ReactNode;
 }) {
-  const { x, width, dragging, stands, standing } = state;
+  const { x, width, dragging, covered, stands, standing } = state;
   const { width: screen } = useWindowDimensions();
   // Before the panel is seen to move: what it lay over is drawn in the same go as `open` is let go of.
   useLayoutEffect(() => {
@@ -139,6 +144,14 @@ export function RightPanel({
     if (dragging.value) return;
     x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS, stands);
   }, [open, width, x, dragging, stands]);
+  // However it was opened: with a button, a link, or the swipe.
+  useEffect(() => {
+    if (covered === null || !open) return;
+    covered.value = true;
+    return () => {
+      covered.value = false;
+    };
+  }, [open, covered]);
   const closed = useLatest(onClose);
   const uncovers = useLatest(() => onCovers(false));
   // Made once per width, as the opening swipe (`useRightPanel`).
@@ -158,9 +171,10 @@ export function RightPanel({
           const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
           x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS, stands);
           dragging.value = false;
+          if (covered !== null) covered.value = !shut;
           if (shut) runOnJS(closed)();
         }),
-    [width, x, dragging, closed, stands, uncovers],
+    [width, x, dragging, covered, closed, stands, uncovers],
   );
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));
