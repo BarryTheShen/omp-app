@@ -11,7 +11,7 @@ const LIST = /^Search chats$/;
 export async function trialUses(
   driver: Driver,
   around: Around,
-  { minutes }: { readonly seed: number; readonly minutes: number },
+  { minutes, seed }: { readonly seed: number; readonly minutes: number },
 ): Promise<{ readonly report: string; readonly found: readonly string[] }> {
   const ends = Date.now() + minutes * 60_000;
   const note = (what: Record<string, unknown>) =>
@@ -98,6 +98,122 @@ export async function trialUses(
     await Bun.sleep(700);
   };
 
+  if (seed >= 2) {
+    const slants = [0, 12, 20, 28, 36, -12, -20, -28, -36];
+    const speeds = [0.08, 0.15, 0.3, 0.8];
+    /** `long` points from `x` at `y`, `angle` degrees off the level. */
+    const from = (x: number, y: number, long: number, angle: number, seconds: number) => {
+      const turn = (angle * Math.PI) / 180;
+      return driver.swipe([x, y], [x + long * Math.cos(turn), y - Math.abs(long) * Math.sin(turn)], seconds);
+    };
+    const inChat = async (): Promise<void> => {
+      if (await shows(SHUT)) {
+        const x = await until(SHUT, 1_000);
+        if (x !== undefined) await tap(x);
+        await Bun.sleep(700);
+      }
+      if (await shows(LIST)) {
+        await driver.press(width * 0.95, height * 0.5);
+        await Bun.sleep(900);
+      }
+      if ((await until(DETAILS, 5_000)) === undefined) await relaunch();
+    };
+    const inList = async (): Promise<void> => {
+      if (await shows(LIST)) return;
+      await inChat();
+      await driver.swipe([3, height * 0.5], [width * 0.8, height * 0.5], 0.2);
+      await until(LIST, 3_000);
+      await Bun.sleep(700);
+    };
+
+    // The chat: a swipe right opens the list, from the edge, near it and from the middle.
+    for (const at of [0.01, 0.2, 0.5])
+      for (const angle of slants)
+        for (const seconds of speeds) {
+          await inChat();
+          await from(width * at, height * (angle < 0 ? 0.35 : 0.65), Math.min(280, width * (0.98 - at)), angle, seconds);
+          await Bun.sleep(900);
+          const open = await shows(LIST);
+          note({ chat: at, angle, seconds, open });
+          count(`list opens from ${at}, ${Math.abs(angle)} degrees`, open);
+        }
+
+    // The open list: a swipe left shuts it.
+    for (const angle of slants)
+      for (const seconds of speeds) {
+        await inList();
+        await from(width * 0.8, height * (angle < 0 ? 0.35 : 0.65), -280, angle, seconds);
+        await Bun.sleep(900);
+        const shut = !(await shows(LIST));
+        note({ list: "shut", angle, seconds, shut });
+        count(`list shuts, ${Math.abs(angle)} degrees`, shut);
+      }
+
+    // A chat's row in the list: a swipe right shows what is behind it (the row's own place moves).
+    for (const angle of slants)
+      for (const seconds of speeds) {
+        await inList();
+        const row = await until(/^Long answers,/, 3_000);
+        if (row === undefined) break;
+        const y = row.y + row.height / 2;
+        await from(width * 0.2, y, 180, angle, seconds);
+        await Bun.sleep(700);
+        const now = await there(/^Long answers,/);
+        const moved = Math.round((now?.x ?? row.x) - row.x);
+        note({ row: "chat", angle, seconds, moved });
+        count(`chat's row opens, ${Math.abs(angle)} degrees`, moved > 40);
+        if (moved > 40) await from(width * 0.7, y, -150, 0, 0.25);
+        await Bun.sleep(600);
+      }
+
+    // A thread's row in the panel's Workbench: a swipe left.
+    await inChat();
+    const details = await until(DETAILS, 3_000);
+    if (details !== undefined) await tap(details);
+    await until(SHUT, 5_000);
+    const tab = await until(/^Workbench/, 3_000);
+    if (tab !== undefined) await tap(tab);
+    await Bun.sleep(1_500);
+    const names = (await driver.shown()).map((thing) => thing.name);
+    const title = names.find((name) => /^Close (?!the details)/.test(name))?.slice(6);
+    note({ title, names: names.filter((name) => name !== "").slice(0, 60) });
+    picture("workbench");
+    if (title !== undefined) {
+      const row = async () =>
+        (await driver.shown()).find(
+          (thing) => thing.name.includes(title) && !/^(Close|Pin|Unpin|Reopen) /.test(thing.name),
+        );
+      for (const angle of slants)
+        for (const seconds of speeds) {
+          const was = await row();
+          if (was === undefined) break;
+          const y = was.y + was.height / 2;
+          await from(width * 0.8, y, -180, angle, seconds);
+          await Bun.sleep(700);
+          const moved = Math.round(was.x - ((await row())?.x ?? was.x));
+          note({ row: "thread", angle, seconds, moved });
+          count(`thread's row opens, ${Math.abs(angle)} degrees`, moved > 40);
+          if (moved > 40) await from(width * 0.3, y, 150, 0, 0.25);
+          await Bun.sleep(600);
+        }
+      for (const angle of slants)
+        for (const seconds of speeds) {
+          await ready();
+          const was = await row();
+          if (was === undefined) break;
+          await from(width * 0.15, was.y + was.height / 2, 280, angle, seconds);
+          await Bun.sleep(900);
+          const shut = !(await shows(SHUT));
+          note({ row: "thread, right", angle, seconds, shut });
+          count(`panel shuts from a thread's row, ${Math.abs(angle)} degrees`, shut);
+        }
+    }
+    const said = [...tally].map(([what, [yes, all]]) => `${what}: ${yes} of ${all}`);
+    note({ said });
+    if (seed === 2) return { report: said.join("; "), found };
+    await inChat();
+  }
+
   // Two straight swipes in quick succession: the panel, then the list.
   for (let round = 0; round < 4; round += 1)
     for (const apart of [170, 300, 460, 700]) await twice(apart, width, height * 0.6);
@@ -111,7 +227,7 @@ export async function trialUses(
     await Bun.sleep(900);
     picture(`tab-${String(tab).replace(/\W/g, "")}`);
     for (const angle of [0, 12, 20, 28, 36, -12, -20, -28, -36, 60, -60])
-      for (const seconds of [0.08, 0.15, 0.3]) {
+      for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
         await ready();
         await slanted(1, angle, seconds, angle < 0 ? 0.35 : 0.65);
         await Bun.sleep(900);
@@ -124,7 +240,7 @@ export async function trialUses(
 
   // From the right edge: does it pull the panel in?
   for (const angle of [0, 12, 20, 28, 36, -20, -36])
-    for (const seconds of [0.08, 0.15, 0.3]) {
+    for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
       if (await shows(SHUT)) {
         const x = await until(SHUT, 1_000);
         if (x !== undefined) await tap(x);
