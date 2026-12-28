@@ -66,19 +66,20 @@ impl Sending {
     }
 }
 
-/// Takes off those of `thread_id` that the chat holds omp's copy of. The same words may be sent twice: each has its own
+/// Takes out those of `thread_id` that the chat holds omp's copy of. The same words may be sent twice: each has its own
 /// copy, and one copy took both off.
-pub fn settle(all: &mut Vec<Sending>, thread_id: &str, state: &ChatState) {
+pub fn settle(all: &mut Vec<Sending>, thread_id: &str, state: &ChatState) -> Vec<Sending> {
     let mut found: Vec<(String, f64)> = Vec::new();
-    all.retain_mut(|sending| {
+    all.extract_if(.., |sending| {
         if sending.thread_id != thread_id {
-            return true;
+            return false;
         }
         sending.after = after_copies(&found, &sending.text, sending.after);
-        let Some(at) = state.copy_of(&sending.text, sending.images.len(), sending.after) else { return true };
+        let Some(at) = state.copy_of(&sending.text, sending.images.len(), sending.after) else { return false };
         found.push((std::mem::take(&mut sending.text), at));
-        false
-    });
+        true
+    })
+    .collect()
 }
 
 /// `after` for a message with these words behind the copies `found` of messages sent before it.
@@ -164,7 +165,7 @@ mod tests {
         let left = |all: &[Sending]| all.iter().map(|one| one.rows.clone()).collect::<Vec<_>>();
         let mut state = ChatState::new(|| 0);
         state.set_window(vec![said(10)], false, false);
-        settle(&mut all, "a", &state);
+        assert_eq!(left(&settle(&mut all, "a", &state)), ["1"]);
         assert_eq!(left(&all), ["2", "other"]);
         settle(&mut all, "a", &state);
         assert_eq!(left(&all), ["2", "other"], "the same copy again");

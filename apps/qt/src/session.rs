@@ -2096,6 +2096,9 @@ struct Shared {
     held_for: Mutex<Vec<(String, attachments::Held)>>,
     /// The messages on their way into a chat, shown in it from the press on (`Session::show_rows`).
     sending: Mutex<Vec<Sending>>,
+    /// Those whose chat holds omp's copy by now: each stands in the window until the rows with that copy are drawn
+    /// (`rows_change`). Taken off before, a message was gone from the screen till they came. Locked after `sending`.
+    landed: Mutex<Vec<Sending>>,
     next_sending: AtomicU64,
     /// The message asked back into the box while it is on its way.
     wanted_back: Mutex<Option<WantedBack>>,
@@ -3239,7 +3242,20 @@ fn tell_chat(shared: &Shared, thread_id: &str, command: Command) {
 
 /// The messages on their way that the chat holds now are drawn from it (a window read after the link came back).
 fn settle_sending(shared: &Shared, thread_id: &str, state: &ChatState) {
-    omp_core::sending::settle(&mut shared.sending.lock().unwrap(), thread_id, state);
+    land(shared, |all| omp_core::sending::settle(all, thread_id, state));
+}
+
+/// What `pick` takes out of the messages on their way goes from the window with its chat's next rows.
+fn land(shared: &Shared, pick: impl FnOnce(&mut Vec<Sending>) -> Vec<Sending>) {
+    let mut all = shared.sending.lock().unwrap();
+    let mut picked = pick(&mut all);
+    shared.landed.lock().unwrap().append(&mut picked);
+}
+
+/// The chat's rows, drawn in place of its messages that landed.
+fn rows_change(shared: &Shared, thread_id: &str, state: &ChatState, keys: &mut HashMap<String, String>) -> ChatChange {
+    let landed = shared.landed.lock().unwrap().iter().filter(|one| one.thread_id == thread_id).map(|one| one.id).collect();
+    ChatChange::Rows(rows_json(state, keys, shared.grouping()), landed)
 }
 
 /// A message is no longer on its way: with `failure`, why, it comes back into its chat's box, its pictures with it.
@@ -4033,7 +4049,8 @@ enum ChatChange {
     Folder(String),
     State(&'static str),
     Problem(String),
-    Rows(String),
+    /// The rows (JSON), and the messages that are drawn from them from here on (`Shared::landed`).
+    Rows(String, Vec<u64>),
     Working(bool),
     HasOlder(bool),
     LoadingOlder(bool),
@@ -4176,8 +4193,10 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::Folder(folder) => session.as_mut().set_chat_folder(QString::from(folder.as_str())),
                 ChatChange::State(state) => session.as_mut().set_chat_state(QString::from(state)),
                 ChatChange::Problem(words) => session.as_mut().set_chat_problem(QString::from(words.as_str())),
-                ChatChange::Rows(rows) => {
+                ChatChange::Rows(rows, landed) => {
                     crate::applog::ffi::note_activity("chat-update");
+                    let chat = session.chat_id().to_string();
+                    session.rust().shared.landed.lock().unwrap().retain(|one| one.thread_id == chat && !landed.contains(&one.id));
                     session.as_mut().rust_mut().rows = rows;
                     session.as_mut().show_rows();
                 }
@@ -5065,7 +5084,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         &qt,
                         &chats,
                         mine,
-                        vec![ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
+                        vec![rows_change(&shared, id, &state, &mut keys), ChatChange::HasOlder(state.has_older())],
                     );
                 }
                 mark("kept_window_ms");
@@ -5096,7 +5115,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     mine,
                     vec![
                         ChatChange::LoadingOlder(false),
-                        ChatChange::Rows(rows_json(state, &mut keys, shared.grouping())),
+                        rows_change(&shared, existing.as_ref().map_or("", |(id, _)| id.as_str()), state, &mut keys),
                         ChatChange::HasOlder(state.has_older()),
                     ],
                 );
@@ -5176,7 +5195,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     ChatChange::LoadingOlder(false),
                 ];
                 if !stands {
-                    changes.insert(0, ChatChange::Rows(rows_json(&state, &mut HashMap::new(), shared.grouping())));
+                    let thread_id = existing.as_ref().map_or("", |(id, _)| id.as_str());
+                    changes.insert(0, rows_change(&shared, thread_id, &state, &mut HashMap::new()));
                 }
                 apply_chat(&qt, &chats, mine, changes);
                 // What was to go into a new chat has nowhere to go: back into the box. A message from here on opens the chat
@@ -5228,7 +5248,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                 &qt,
                 &chats,
                 mine,
-                vec![ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
+                vec![rows_change(&shared, &thread_id, &state, &mut keys), ChatChange::HasOlder(state.has_older())],
             );
         }
         mark("rows_after_open_ms");
@@ -5350,7 +5370,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                 ChatChange::State("open"),
                 ChatChange::Opened,
                 ChatChange::LoadingOlder(older_left),
-                ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
+                rows_change(&shared, &thread_id, &state, &mut keys),
                 ChatChange::Working(busy),
                 ChatChange::HasOlder(state.has_older()),
                 ChatChange::Asks(asks.view().to_string()),
@@ -5626,7 +5646,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                                 }
                                 _ => None,
                             };
-                            take_off(&qt, &shared, id, why);
+                            match why {
+                                Some(why) => take_off(&qt, &shared, id, Some(why)),
+                                None => land(&shared, |all| all.extract_if(.., |sending| sending.id == id).collect()),
+                            }
                         }
                     }
                     if event.payload["event"]["type"] == "agent_start" {
@@ -5748,7 +5771,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         }
                         // omp took it, and its turn is over by the time that answer came.
                         Command::Taken if !state.snapshot().working => {
-                            shared.sending.lock().unwrap().retain(|sending| sending.thread_id != thread_id || !sending.taken);
+                            let taken = |sending: &mut Sending| sending.taken && sending.thread_id == thread_id;
+                            land(&shared, |all| all.extract_if(.., taken).collect());
                             dirty = true;
                             continue;
                         }
@@ -5965,24 +5989,22 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         working.store(busy, Ordering::SeqCst);
                         // The messages on their way that the chat holds now are drawn from it. One whose words an
                         // extension changed is known by the person's message that came.
-                        {
-                            let mut all = shared.sending.lock().unwrap();
-                            let before = all.len();
-                            omp_core::sending::settle(&mut all, &thread_id, &state);
-                            all.retain(|sending| sending.thread_id != thread_id || !(turn_over && sending.taken));
-                            if heard_person && all.len() == before {
-                                if let Some(at) = all.iter().position(|sending| sending.taken && sending.thread_id == thread_id) {
-                                    all.remove(at);
-                                }
+                        let taken = |sending: &Sending| sending.taken && sending.thread_id == thread_id;
+                        land(&shared, |all| {
+                            let mut landed = omp_core::sending::settle(all, &thread_id, &state);
+                            landed.extend(all.extract_if(.., |sending| turn_over && taken(sending)));
+                            if heard_person && landed.is_empty() {
+                                landed.extend(all.iter().position(taken).map(|at| all.remove(at)));
                             }
-                        }
+                            landed
+                        });
                         (heard_person, turn_over) = (false, false);
                         apply_chat(
                             &qt,
                             &chats,
                             mine,
                             vec![
-                                ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
+                                rows_change(&shared, &thread_id, &state, &mut keys),
                                 ChatChange::Working(busy),
                                 ChatChange::HasOlder(state.has_older()),
                                 ChatChange::Asks(asks.view().to_string()),
@@ -6754,7 +6776,10 @@ impl qobject::Session {
         let shown = {
             let rust = self.rust();
             let sending = rust.shared.sending.lock().unwrap();
-            omp_core::sending::with_rows(&rust.rows, sending.iter().filter(|sending| sending.thread_id == chat))
+            let landed = rust.shared.landed.lock().unwrap();
+            let mut going: Vec<&Sending> = landed.iter().chain(sending.iter()).filter(|sending| sending.thread_id == chat).collect();
+            going.sort_by_key(|sending| sending.id);
+            omp_core::sending::with_rows(&rust.rows, going.into_iter())
         };
         self.as_mut().set_transcript(QString::from(shown.as_str()));
         self.chat_has_rows();
@@ -9469,7 +9494,7 @@ impl qobject::Session {
             let publish = |state: &mut ChatState, keys: &mut HashMap<String, String>, log: &LogRead, loading: bool| {
                 state.set_window(log.entries.clone(), log.start > 0, false);
                 apply_chat(&qt, &chats, mine, vec![
-                    ChatChange::Rows(rows_json(state, keys, shared.grouping())),
+                    ChatChange::Rows(rows_json(state, keys, shared.grouping()), Vec::new()),
                     ChatChange::HasOlder(log.start > 0),
                     ChatChange::LoadingOlder(loading),
                     ChatChange::Problem(String::new()),

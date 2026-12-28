@@ -8,6 +8,7 @@ import "dashboard.mjs" as D
 import "inchat.mjs" as Inchat
 import "btw.mjs" as Btw
 import "endroom.mjs" as EndRoom
+import "keyed.mjs" as Keyed
 import "keys.mjs" as KeyTable
 import "sent.mjs" as Sent
 import "threads.mjs" as T
@@ -507,13 +508,13 @@ Rectangle {
         // begins with other rows once its omp has it open, and all before those that stayed went in at once (0.8 s).
         const held = new Set(keys)
         const first = rows.findIndex((row) => held.has(row[0]))
-        view.above = first > 0 ? rows.slice(0, first) : []
-        if (first > 0) rows = rows.slice(first)
+        const start = first > 0 ? first - Keyed.inPlace(rows.slice(0, first), keys.indexOf(rows[first][0])) : 0
+        view.above = rows.slice(0, start)
+        if (start > 0) rows = rows.slice(start)
         let last = rows.length - 1
         while (last >= 0 && !held.has(rows[last][0])) last -= 1
         const after = last >= 0 ? rows.slice(last + 1) : []
-        const many = after.length > 6 || after.reduce((sum, row) => sum + row[1].length, 0) > 4000
-        view.below = view.below.length > 0 || many ? after : []
+        view.below = view.below.length > 0 || Keyed.takeLong(after) ? after : []
         if (view.below.length > 0) rows = rows.slice(0, last + 1)
         if (view.above.length + view.below.length > 0) fillSoon.start()
         // A chat just opened (or another in its place).
@@ -1117,6 +1118,8 @@ Rectangle {
                     : { height: height, width: width, rows: rows.map((row) => ({ key: row.key, top: row.start - contentY })) }
                 if (before === null || shown === null || before.height !== height || before.width !== width) return
                 for (const row of shown.rows) {
+                    // Under all entries: one that comes in over it, a long reply, takes it down.
+                    if (/^live:(working|shell|tools)/.test(row.key)) continue
                     const was = before.rows.find((one) => one.key === row.key)
                     if (was === undefined) continue
                     if (row.top - was.top >= 8) Waits.jumped("the text at a chat's end", row.top - was.top, "chat")
