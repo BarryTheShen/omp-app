@@ -740,7 +740,7 @@ function StatsLink({
   if (url === null)
     return (
       <Button variant="secondary" className="self-start" disabled>
-        <ExternalLink /> Open omp's statistics
+        <ExternalLink /> Open the statistics
       </Button>
     );
   return (
@@ -751,7 +751,7 @@ function StatsLink({
       onClick={used}
       className={`${buttonVariants({ variant: "secondary" })} self-start`}
     >
-      <ExternalLink /> Open omp's statistics
+      <ExternalLink /> Open the statistics
     </a>
   );
 }
@@ -776,8 +776,8 @@ function StatsSection({ client }: { readonly client: AppClient }): ReactNode {
         setProblem(
           problemWords(
             failure,
-            "omp's statistics come with the next server update.",
-            "start omp's statistics",
+            "The statistics come with the next server update.",
+            "start the statistics",
           ),
         ),
       )
@@ -788,7 +788,7 @@ function StatsSection({ client }: { readonly client: AppClient }): ReactNode {
       <StatsSummaryView client={client} />
       {share === null ? (
         <Button variant="secondary" className="self-start" disabled={starting} onClick={start}>
-          {starting ? "Starting omp's statistics…" : "Show omp's statistics"}
+          {starting ? "Starting the statistics…" : "Show the statistics"}
         </Button>
       ) : (
         <StatsLink client={client} share={share} onEnded={ended} />
@@ -954,7 +954,7 @@ export function DashboardBody({
               </Section>
               <Section
                 title="Questions"
-                hint="Chats omp stopped to ask you something. Answered here, the chat goes on."
+                hint="Chats that stopped to ask you something. Answered here, the chat goes on."
               >
                 <QuestionsSection
                   client={client}
@@ -1010,7 +1010,10 @@ export function DashboardBody({
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <Part id="usage" drawn={drawn >= 5}>
-              <Section title="Usage windows" hint="Your accounts' windows as omp reports them.">
+              <Section
+                title="Usage windows"
+                hint="Your accounts' windows as their providers report them."
+              >
                 <AccountsSection client={client} />
               </Section>
               <Section
@@ -1065,7 +1068,7 @@ export function DashboardBody({
             <Part id="statistics" drawn={drawn >= 6}>
               <Section
                 title="Statistics"
-                hint="omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces."
+                hint="The statistics in brief; the full page adds tools, errors and traces."
               >
                 <StatsSection client={client} />
               </Section>

@@ -256,7 +256,7 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
             value="off"
             className="h-auto min-h-7 px-1.5 py-1 leading-tight whitespace-normal text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1"
           >
-            omp's hidden one
+            The hidden one
           </ToggleGroupItem>
           <ToggleGroupItem
             value="app"
@@ -275,10 +275,10 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
         {/* What the chosen one is (#2797). */}
         <p className="text-t3">
           {target === "off"
-            ? "A browser omp runs out of sight on the app's computer, signed in to nothing."
+            ? "A browser that runs out of sight on the app's computer, signed in to nothing."
             : target === "app"
               ? "The browser below, on the app's computer: sign in to sites in it, and watch chats use it or take over."
-              : "The browser on your own computer: Chrome, Edge or another Chromium browser with omp's relay extension, signed in as you."}
+              : "The browser on your own computer: Chrome, Edge or another Chromium browser with the relay extension, signed in as you."}
         </p>
       </div>
       {(target === "edge" || status.edge.problem !== null) && (
@@ -436,7 +436,7 @@ function EdgeSection({
   readonly chosen: boolean;
   /** Chooses your own browser again: starts the relay. */
   readonly onChoose: () => void;
-  /** Chats stop using your browser (omp's hidden one instead), and this desktop app stops carrying it. */
+  /** Chats stop using your browser (the hidden one instead), and this desktop app stops carrying it. */
   readonly onStop: () => void;
 }): ReactNode {
   const [copied, setCopied] = useState<string | null>(null);
@@ -510,14 +510,14 @@ function EdgeSection({
         </div>
       ) : onAppComputer() ? (
         <p className="text-t2">
-          Waiting for your browser. On this computer, open Chrome or Edge with omp's extension: it
-          joins on its own (set it up once with <code>omp browser-relay install</code>).
+          Waiting for your browser. On this computer, open Chrome or Edge with the relay extension:
+          it joins on its own (set it up once with <code>omp browser-relay install</code>).
         </p>
       ) : bridge !== null ? (
         <>
           {carrying === "on" ? (
             <p className="text-t2">
-              This desktop app carries your browser to the app: open the browser with omp's relay
+              This desktop app carries your browser to the app: open the browser with the relay
               extension on this computer.
             </p>
           ) : (
@@ -561,8 +561,8 @@ function EdgeSection({
       )}
       {!edge.connected && edge.running && (
         <p className="text-xs text-t3">
-          Your browser needs omp's extension (Chrome, Edge or another Chromium browser), set up on
-          its computer with <code>omp browser-relay install</code>. Chats drive its tabs: put the
+          Your browser needs the relay extension (Chrome, Edge or another Chromium browser), set up
+          on its computer with <code>omp browser-relay install</code>. Chats drive its tabs: put the
           extension in a profile of its own, signed in only to the sites chats should reach.
         </p>
       )}

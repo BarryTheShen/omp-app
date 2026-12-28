@@ -128,7 +128,7 @@ const APP_NOTICE_SOURCES: Readonly<Record<string, string>> = {
 	thread: "From Workbench",
 	"chat-thread": "From another chat's agent",
 	job: "Agent's job",
-	restart: "omp was started again",
+	restart: "The chat was started again",
 	broadcast: "To all agents and chats",
 	persistent: "Persistent agent",
 	"wake-up": "Wake-up",

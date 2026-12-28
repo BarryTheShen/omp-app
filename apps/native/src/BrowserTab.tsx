@@ -42,8 +42,8 @@ const TARGETS: readonly {
 }[] = [
   {
     id: "off",
-    title: "omp's hidden one",
-    said: "A browser omp runs out of sight on the app's computer, signed in to nothing.",
+    title: "The hidden one",
+    said: "A browser that runs out of sight on the app's computer, signed in to nothing.",
   },
   {
     id: "app",
@@ -53,7 +53,7 @@ const TARGETS: readonly {
   {
     id: "edge",
     title: "Your own browser",
-    said: "The browser on your own computer: Chrome, Edge or another Chromium browser with omp's relay extension, signed in as you.",
+    said: "The browser on your own computer: Chrome, Edge or another Chromium browser with the relay extension, signed in as you.",
   },
 ];
 

@@ -6,7 +6,7 @@ import { Cursor, JsonValue, Revision, Timestamp } from "./shared";
 export const MemoryScope = z.enum(["global", "project", "session"]);
 export type MemoryScope = z.infer<typeof MemoryScope>;
 /** omp v18.6.1 mnemopi mints working-memory ids with `generateId()` as 16 lowercase SHA-256 hex characters (`packages/mnemopi/src/util/ids.ts:1-20`, used by `core/beam/store.ts:~470`). */
-export const MemoryId = z.string().regex(/^[a-f0-9]{16}$/, "expected a memory id minted by omp");
+export const MemoryId = z.string().regex(/^[a-f0-9]{16}$/, "expected a memory id");
 export type MemoryId = z.infer<typeof MemoryId>;
 
 export const MemoryProvenance = z.strictObject({

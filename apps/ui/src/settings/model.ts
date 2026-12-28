@@ -1,4 +1,5 @@
 import type { ConfigEntry, ConfigWriteLayer } from "@omp-app/contracts";
+import { OMP } from "../ompName";
 import type { SettingDef, SettingsTab } from "./data";
 
 /** The settings in force for the page's scope, by key, as the config store lists them. */
@@ -169,9 +170,8 @@ export function forTerminal(defs: readonly SettingDef[]): {
 
 /** The fold over those: its title and what it says of them. */
 export const TERMINAL_FOLD = {
-  title: "Only in omp's terminal",
-  words:
-    "How omp looks and works when you run it in a terminal. Chats in this app do not use these.",
+  title: `Only in ${OMP}'s terminal`,
+  words: `How ${OMP} looks and works when you run it in a terminal. Chats in this app do not use these.`,
 } as const;
 
 /** omp's description in parts: what it puts between backticks is code, and is shown as such without them. */

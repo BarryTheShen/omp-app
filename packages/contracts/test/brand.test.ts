@@ -275,3 +275,49 @@ test('every "omp" a person sees is the app\'s short name, on the list, or omp it
   ).toHaveLength(1);
   expect(unlisted("apps/ui/index.html", "<title>omp</title><p>omp</p>")).toHaveLength(1);
 });
+
+/** Where an app says "omp" for good: a command and a name of omp's own, and a word Settings is found by. */
+const OMPS_OWN: Readonly<Record<string, readonly string[]>> = {
+  "apps/native/src/goTo.ts": ["options preferences omp"],
+  "apps/ui/src/panels/browser/BrowserPanel.tsx": ['grouped as "omp"', "omp browser-relay install"],
+};
+
+/** The tour that comes with an update of omp, as the job that updates it writes it. */
+const UPDATE_TOUR = /^const OMP_[\d_]+_TOUR: Tour = \{.*?^\};/gms;
+
+/**
+ * An app's texts that say "omp" though the chat is meant: another program may run it. A text about omp itself takes its
+ * name from `OMP` (`apps/ui/src/ompName.ts`). What's new is history. (The new desktop app has no TypeScript of its own.)
+ */
+function saysOmp(file: string, text: string): readonly string[] {
+  if (!READ.test(file) || !file.startsWith("apps/") || file.startsWith("apps/qt/")) return [];
+  const code = text.replace(UPDATE_TOUR, "");
+  // (Most files name it in their comments alone, and reading all takes long.)
+  if (!ALONE.test(code.replace(/^\s*(?:\/\/|\/?\*).*$/gm, ""))) return [];
+  return shownTexts(file, code)
+    .filter(({ field }) => field !== "summary" || !file.endsWith("/tours.ts"))
+    .map((shown) =>
+      (OMPS_OWN[file] ?? []).reduce((now, known) => now.replaceAll(known, ""), shown.text),
+    )
+    .filter((words) => ALONE.test(words))
+    .map((words) => `${file}: ${words}`);
+}
+
+test("the apps' texts speak of the chat, and of omp only where it is meant itself", () => {
+  expect(files.flatMap(([file, text]) => saysOmp(file, text))).toEqual([]);
+  // What it has to find, and what it has to let pass.
+  const found = (code: string, file = "apps/ui/src/new.tsx") => saysOmp(file, code).length;
+  expect(found('const said = "Ask omp";')).toBe(1);
+  expect(found("const said = <p>omp works</p>;")).toBe(1);
+  expect(found('const said = { title: "omp" };')).toBe(1);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a template as the code has it.
+  expect(found("const said = `omp ${version} is ready`;")).toBe(1);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a template as the code has it.
+  expect(found('// Ask omp\nconst said = `${OMP} is ready`; const of = "omp";')).toBe(0);
+  const tours = "apps/ui/src/tour/tours.ts";
+  const tour = (name: string) =>
+    `const ${name}: Tour = {\n  title: "omp",\n  steps: [{ text: "Your chats run on omp." }],\n};\n`;
+  expect(found(tour("OMP_ASKS_TOUR"), tours)).toBe(2);
+  expect(found(tour("OMP_20_1_0_TOUR"), tours)).toBe(0);
+  expect(found('const entry = { summary: "omp asks." };', tours)).toBe(0);
+});

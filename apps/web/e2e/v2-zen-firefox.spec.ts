@@ -18,7 +18,7 @@ const ADDON_ID = "zen-panel@omp-app.dev";
 /** The extension's address in this Firefox, fixed by a preference so the test can open its pages. */
 const UUID = "6f0d3c2e-8a51-4b7e-9c44-2d1e5f7a9b03";
 const PANEL = `moz-extension://${UUID}/panel.html`;
-const ready = /^(Fake Model|Message omp)/;
+const ready = /^(Fake Model|Write a message)/;
 
 /** Pages on a port of their own, each with a title of its own; the shop's button counts its clicks. */
 const TITLES: Record<string, string> = {

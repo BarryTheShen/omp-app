@@ -53,7 +53,7 @@ export function SettingControl({
           onPress={() =>
             Alert.prompt(
               def.label,
-              "It is kept in omp's settings and never shown again.",
+              "It is kept in the settings and never shown again.",
               (typed) => {
                 if ((typed ?? "") !== "")
                   write({ secret: true, action: "set", value: typed ?? "" });
