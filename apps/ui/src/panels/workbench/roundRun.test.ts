@@ -1,4 +1,4 @@
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, LinkLost } from "@omp-app/client";
 import type { WaitingQuestion } from "@omp-app/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -10,7 +10,7 @@ vi.mock("idb-keyval", () => ({
   del: async (key: string) => void device.delete(key),
 }));
 
-import { EMPTY_DRAFT, itemsOf, type ThreadItem } from "./round";
+import { EMPTY_DRAFT, IN_ITS_BOX, itemsOf, type ThreadItem, TO_ITS_THREAD } from "./round";
 import { RoundRun, TAKE_BACK_MS } from "./roundRun";
 
 const asked = (id: string, multi = false): WaitingQuestion =>
@@ -37,7 +37,7 @@ function server(drafts = new Map<string, string>()) {
   /** The questions whose clock was stopped. */
   const stopped: string[] = [];
   const state = {
-    refuses: null as string | null,
+    refuses: null as string | Error | null,
     waits: ["a", "b", "c"],
     /** Until when an answer is on its way. */
     line: Promise.resolve(),
@@ -57,13 +57,18 @@ function server(drafts = new Map<string, string>()) {
     },
     answer: async (args: { questionId: string; answer: unknown }) => {
       await state.line;
+      if (state.refuses instanceof Error) throw state.refuses;
       if (state.refuses !== null) throw new Error(state.refuses);
       told.push([args.questionId, args.answer]);
+    },
+    message: async ({ id, text }: { id: string; text: string }) => {
+      told.push([id, text]);
+      return { id };
     },
     putAway: async (args: { questionId: string; until: number }) =>
       void told.push([args.questionId, args.until]),
     setQuestionType: async (args: { questionId: string; type: string }) => {
-      if (state.refuses !== null) throw new Error(state.refuses);
+      if (state.refuses !== null) throw new Error(String(state.refuses));
       told.push([args.questionId, args.type]);
     },
     stopQuestionClock: async ({ questionId }: { questionId: string }) =>
@@ -75,6 +80,7 @@ function server(drafts = new Map<string, string>()) {
     connectionState: "open",
     noteSend: () => undefined,
     noteTrace: () => undefined,
+    hasCapability: () => false,
   } as unknown as AppClient;
   return { client, drafts, told, stopped, state };
 }
@@ -210,6 +216,69 @@ test("an answer the server refuses comes back with its words; one answered elsew
   expect(left(run)).toEqual(["b", "c"]);
 });
 
+test("written to as it was withdrawn, a question stays, and what is written goes to its thread", async () => {
+  const { client, drafts, state, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  run.change({ ...EMPTY_DRAFT, typed: "Half an" });
+  run.heard(items("b"));
+  expect(left(run)).toEqual(["a", "b"]);
+  run.change({ ...EMPTY_DRAFT, typed: "Half an answer" });
+  state.waits = ["b"];
+  state.refuses = 'question "a" was answered and sent already';
+  run.answer({ picked: [], typed: "Half an answer", skipped: false });
+  await wait(TAKE_BACK_MS + 1_000);
+  expect(told).toEqual([["t-a", "> a?\n\nHalf an answer"]]);
+  expect([left(run), run.getSnapshot()?.told]).toEqual([["b"], TO_ITS_THREAD]);
+  await wait(TAKE_BACK_MS);
+  expect(run.getSnapshot()?.told).toBeNull();
+  // Nothing is left of it with a question nobody asks again.
+  expect(drafts.get("answers:t-a:e2")).toBeUndefined();
+});
+
+test("a choice alone goes to the thread only when the chat went ahead with another", async () => {
+  const { client, state, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b", "c"));
+  state.waits = ["c"];
+  state.refuses = 'question "a" was answered and sent already';
+  run.answer({ picked: ["Left"], skipped: false });
+  await wait(TAKE_BACK_MS + 1_000);
+  expect(told).toEqual([]);
+  state.refuses = 'nobody had answered in time, so it just went ahead with "Right"';
+  run.answer({ picked: ["Left"], skipped: false });
+  await wait(TAKE_BACK_MS + 1_000);
+  expect(told).toEqual([["t-b", "> b?\n\nLeft"]]);
+});
+
+test("an answer lost with the line, whose question no longer waits, is not said twice", async () => {
+  const { client, state, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a"));
+  state.waits = [];
+  state.refuses = new LinkLost("The link was lost");
+  run.answer({ picked: [], typed: "Up", skipped: false });
+  await wait(TAKE_BACK_MS + 1_000);
+  expect(told).toEqual([]);
+});
+
+test("a round left with words for a question nobody asks any more leaves them in its thread's reply box", async () => {
+  const { client, drafts, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  run.change({ ...EMPTY_DRAFT, typed: "Half an" });
+  run.heard(items("b"));
+  run.lookAway();
+  await wait(TAKE_BACK_MS + 1_000);
+  expect([told, drafts.get("reply:t-a"), drafts.get("answers:t-a:e2")]).toEqual([
+    [],
+    "> a?\n\nHalf an",
+    undefined,
+  ]);
+  // Back in the app, it says where they are.
+  expect([left(run), run.getSnapshot()?.told]).toEqual([["b"], IN_ITS_BOX]);
+});
+
 test("refused after the round was left, it is told, and the words are kept with the thread", async () => {
   const { client, state, drafts } = server();
   const lost: string[] = [];
@@ -220,7 +289,9 @@ test("refused after the round was left, it is told, and the words are kept with 
   run.answer({ picked: [], typed: "Up", skipped: false });
   run.close();
   await wait(1_000);
-  expect(lost).toEqual(["No room"]);
+  expect(lost).toEqual([
+    "An answer did not go through: No room. Its question still waits for you.",
+  ]);
   expect(JSON.parse(drafts.get("answers:t-a:e2") ?? "{}")).toMatchObject({ a: { typed: "Up" } });
 });
 

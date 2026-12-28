@@ -44,13 +44,15 @@ import {
   withChoice,
   withOther,
 } from "../../ui/src/panels/workbench/keptForms";
+import {
+  endedWithout,
+  leftWith,
+  useLeftWords,
+  withdrawnFor,
+} from "../../ui/src/panels/workbench/leftWords";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
-import {
-  begunWith,
-  useQuestionClocks,
-  wentAhead,
-} from "../../ui/src/panels/workbench/questionClocks";
+import { begunWith, useQuestionClocks } from "../../ui/src/panels/workbench/questionClocks";
 import {
   setQuestionType,
   typeOf,
@@ -736,9 +738,18 @@ function AskQuestions({
 }) {
   const answered = (question: WorkThreadQuestion) =>
     answers.get(`${ask.id}:${question.id}`)?.answer ?? null;
-  const waits = ask.questions.some((question) => answered(question) === null);
+  const waits = ask.questions.some(
+    (question) => answered(question) === null || endedWithout(answered(question) ?? undefined),
+  );
   const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
-  const [kept, keep, forget] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const [kept, keep, forget, change] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const ends = new Map(
+    ask.questions.flatMap((question) => {
+      const answer = answered(question);
+      return answer === null ? [] : [[question.id, answer] as const];
+    }),
+  );
+  useLeftWords(client, threadId, leftWith(ask.questions, ends, kept), change);
   const types = useQuestionTypes(client);
   const clockOf = useQuestionClocks(client);
   const shown = useRef(key);
@@ -852,20 +863,21 @@ function QuestionView({
     }
   };
 
-  if (answered !== null)
+  if (answered !== null) {
+    const withdrawn = withdrawnFor(answered);
+    const said = answered.skipped
+      ? "Skipped"
+      : [...answered.picked, ...(answered.typed === undefined ? [] : [answered.typed])].join(", ");
     return (
       <View style={styles.question}>
         <Text style={styles.questionText}>{question.question}</Text>
-        <Text style={styles.answered}>
-          {answered.skipped
-            ? "Skipped"
-            : [...answered.picked, ...(answered.typed === undefined ? [] : [answered.typed])].join(
-                ", ",
-              )}
-        </Text>
-        {wentAhead(answered) ? <Text style={styles.meta}>{answered.note}</Text> : null}
+        <Text style={styles.answered}>{withdrawn === null ? said : "Withdrawn"}</Text>
+        {endedWithout(answered) ? (
+          <Text style={styles.meta}>{withdrawn ?? answered.note}</Text>
+        ) : null}
       </View>
     );
+  }
 
   return (
     <View style={styles.question}>

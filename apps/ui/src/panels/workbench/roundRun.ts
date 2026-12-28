@@ -3,7 +3,7 @@
  * after them, or as soon as the person goes on; what was written and not sent is kept where the thread's own card keeps
  * it (`keptForms.ts`). No DOM: the phone's screen draws it.
  */
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, LinkLost } from "@omp-app/client";
 import {
   ChatSessionPort,
   type WorkDraftKey,
@@ -13,17 +13,21 @@ import {
 } from "@omp-app/contracts";
 import type { HostDialogAnswer } from "@omp-app/contracts/chat-host";
 import { timedSend } from "../../perf/sends";
-import { changeKept, readKept } from "./kept";
+import { changeKept, keepBack, readKept } from "./kept";
 import { type Draft, keptDrafts, NO_DRAFTS, withoutAnswers } from "./keptForms";
+import { hasWords } from "./leftWords";
 import { begunWith } from "./questionClocks";
 import { setQuestionType } from "./questionTypes";
 import {
+  asMessage,
   beginRound,
+  boxed,
   type DoneThread,
   EMPTY_DRAFT,
   follow,
   type Given,
   give,
+  IN_ITS_BOX,
   type OmpItem,
   ompAnswered,
   type Round,
@@ -32,14 +36,18 @@ import {
   sent,
   setDraft,
   type ThreadItem,
+  TO_ITS_THREAD,
   takeBack,
   toTheEnd,
   worthKeeping,
   writtenFor,
 } from "./round";
+import { outboxOf } from "./threads";
 
 /** How long an answer can be taken back; it goes to the server then. */
 export const TAKE_BACK_MS = 5_000;
+/** How long the line says what became of a question that went by itself. */
+const TOLD_MS = 5_000;
 
 const ON_THE_WAY = new WeakMap<AppClient, Set<string>>();
 /** The questions whose answer this page is sending: a round left and opened again at once does not ask them again. */
@@ -50,6 +58,7 @@ function onTheWay(client: AppClient): Set<string> {
 }
 
 const keptAt = ({ asked }: ThreadItem): WorkDraftKey => `answers:${asked.thread}:${asked.ask}`;
+const replyBox = ({ asked }: ThreadItem): WorkDraftKey => `reply:${asked.thread}`;
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
@@ -75,7 +84,7 @@ export class RoundRun {
     return going.size === 0 ? this.#items : this.#items.filter(({ key }) => !going.has(key));
   }
 
-  /** `onLost`: an answer did not go through after the round was left. */
+  /** `onLost` says what did not go through and where it is, once the round shows nothing of it. */
   constructor(client: AppClient, onLost: (reason: string) => void) {
     this.#client = client;
     this.#onLost = onLost;
@@ -135,6 +144,8 @@ export class RoundRun {
   takeBack(): void {
     clearTimeout(this.#holding);
     this.#change(takeBack);
+    // It may no longer wait by now.
+    this.heard(this.#items);
   }
 
   /** The person began with a question: the one on the screen, or the one their words were said for. */
@@ -226,20 +237,62 @@ export class RoundRun {
       },
       (failure: unknown) => {
         keys.delete(key);
-        void this.#refused(held, say(failure));
+        void this.#refused(held, failure);
       },
     );
   };
 
-  async #refused(done: DoneThread, reason: string): Promise<void> {
-    if (!(await this.#waits(done.item))) return;
+  async #refused(done: DoneThread, failure: unknown): Promise<void> {
+    if (!(await this.#waits(done.item))) {
+      // Over a line that broke, the answer the server has may be this one.
+      if (!(failure instanceof LinkLost)) this.#goesToItsThread(done, say(failure));
+      return;
+    }
+    const reason = say(failure);
     this.#change((round) => refuse(round, done, reason));
     if (!this.#closed) return;
     this.#keepDrafts();
-    this.#onLost(reason);
+    this.#onLost(`An answer did not go through: ${reason}. Its question still waits for you.`);
   }
 
-  /** Whether the question still waits: one answered or closed elsewhere meanwhile took no answer, and needs none. */
+  /**
+   * The server took no answer, as the question no longer waits: it was withdrawn, answered in another place, or its time was
+   * over. What was written goes into the thread as a message, so the chat has it all the same; a choice alone only where the
+   * chat went on without one, as in another place it was the person who answered.
+   */
+  #goesToItsThread(done: DoneThread, reason: string): void {
+    const { item, given } = done;
+    const draft = writtenFor(done);
+    const skipped = given.kind === "answer" && given.answer.skipped;
+    if (draft === null || skipped) return;
+    if (!hasWords(draft) && !reason.includes("went ahead")) return;
+    if (given.kind !== "answer") {
+      this.#toItsBox(item, draft);
+      return;
+    }
+    const text = asMessage(item.asked.question, draft);
+    const box = replyBox(item);
+    void this.#forget(item);
+    outboxOf(this.#client)
+      .send({ kind: "message", thread: item.asked.thread, text, images: [], box })
+      .then(
+        () => this.#change((round) => ({ ...round, told: TO_ITS_THREAD })),
+        (failure: unknown) => {
+          void keepBack(this.#client, box, text);
+          this.#onLost(
+            `What you wrote in “${item.asked.title}” did not go through: ${say(failure)}. It is in that thread's reply box.`,
+          );
+        },
+      );
+  }
+  /** Not sent, and never asked for again: it waits in the thread's reply box. */
+  #toItsBox(item: ThreadItem, draft: Draft): void {
+    void this.#forget(item);
+    void keepBack(this.#client, replyBox(item), asMessage(item.asked.question, draft));
+    this.#change((round) => boxed(round, item.key, Date.now()));
+  }
+
+  /** Whether the question still waits. */
   async #waits({ asked }: ThreadItem): Promise<boolean> {
     try {
       const { questions } = await this.#client.port(WorkThreadsPort).waiting({});
@@ -287,7 +340,9 @@ export class RoundRun {
     const round = this.#round;
     for (const item of round?.left ?? []) {
       const draft = round?.drafts[item.key];
-      if (item.kind === "thread" && draft !== undefined) this.#keep(item, draft);
+      if (item.kind !== "thread" || draft === undefined) continue;
+      if (round?.over.includes(item.key)) this.#toItsBox(item, draft);
+      else this.#keep(item, draft);
     }
   }
   #keep(item: ThreadItem, draft: Draft): void {
@@ -321,12 +376,10 @@ export class RoundRun {
     const was = this.#round;
     this.#round = round;
     for (const listener of [...this.#listeners]) listener();
-    if (round.elsewhere && was?.elsewhere !== true) {
-      clearTimeout(this.#telling);
-      this.#telling = setTimeout(
-        () => this.#change((now) => ({ ...now, elsewhere: false })),
-        TAKE_BACK_MS,
-      );
+    if (round.told !== was?.told) clearTimeout(this.#telling);
+    // Words that wait in a thread are said until the next question is done: the person was away as they went there.
+    if (round.told !== null && round.told !== was?.told && round.told !== IN_ITS_BOX) {
+      this.#telling = setTimeout(() => this.#change((now) => ({ ...now, told: null })), TOLD_MS);
     }
     const item = round.left[0];
     if (item?.kind === "thread" && !this.#closed) this.#readKept(item);
