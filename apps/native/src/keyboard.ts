@@ -1,8 +1,8 @@
 /**
  * The keyboard, for what sits at the bottom of a screen. Message boxes follow it frame by frame on the UI thread
- * (Reanimated's keyboard height): a box that jumped when the keyboard was announced, or when the ⚡ panel came or went,
- * is what the box-jump detector reported (`boxJumps.ts`; 2026-12-02: "It should be stationary as much as possible and
- * when moving it moves slowly").
+ * (Reanimated's keyboard height), so a box stands still wherever it can and goes smoothly where it has to: one that
+ * jumped when the keyboard was announced, or when the ⚡ panel came or went, is what the box-jump detector reported
+ * (`boxJumps.ts`, 2026-12-02).
  */
 import { type ComponentRef, createContext, useCallback, useContext, useRef } from "react";
 import { useWindowDimensions, type View } from "react-native";
