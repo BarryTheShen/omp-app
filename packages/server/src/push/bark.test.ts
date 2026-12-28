@@ -4,6 +4,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BarkSettings } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { barkIv, barkRequest } from "./bark";
 import { PushService } from "./service";
@@ -37,7 +38,7 @@ test("a push to Bark: a form POST to the server's device key, opening the chat i
   expect(Object.fromEntries(form)).toEqual({
     title: "Fix the build",
     body: "Waiting for you",
-    group: "omp",
+    group: brand.short,
     url: "ompapp-native://chat/t-1",
     level: "active",
     id: "omp-chat-t-1",
@@ -62,7 +63,7 @@ test("with an encryption key the words travel as one AES-CBC ciphertext the Bark
     expect(decrypt(form.get("ciphertext") ?? "", key, iv)).toEqual({
       title: "Fix the build",
       body: "Complete",
-      group: "omp",
+      group: brand.short,
       url: "ompapp-native://chat/t-1",
     });
   }
