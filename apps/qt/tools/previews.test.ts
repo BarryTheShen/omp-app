@@ -26,7 +26,7 @@ test("the same archives are listed", () => {
 });
 
 test("a file without pages says why in the web's words", () => {
-  const web = read("../../ui/src/panels/files/PagesView.tsx");
+  const web = read("../../ui/src/panels/files/pages.ts");
   const said = web.slice(
     web.indexOf("const WHY_NOT"),
     web.indexOf("} as const", web.indexOf("const WHY_NOT")),

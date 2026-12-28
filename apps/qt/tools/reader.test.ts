@@ -14,21 +14,22 @@ test("the reader is made of the files as they are (`bun tools/reader-qt.ts`)", a
 test("cells, tips and outputs are cut where the web cuts them", () => {
   const numbers = (source: string): Record<string, string> =>
     Object.fromEntries(
-      [...source.matchAll(/^const ([A-Z_]+) = ([\d_]+);/gm)].map(([, name, value]) => [
+      [...source.matchAll(/^(?:export )?const ([A-Z_]+) = ([\d_]+);/gm)].map(([, name, value]) => [
         name,
         value,
       ]),
     );
   const ours = numbers(read("./reader.ts"));
-  const table = numbers(read("../../ui/src/panels/files/TableView.tsx"));
-  const notebook = numbers(read("../../ui/src/panels/files/NotebookView.tsx"));
+  const files = "../../ui/src/panels/files";
+  const table = numbers(read(`${files}/csv.ts`) + read(`${files}/TableView.tsx`));
+  const notebook = numbers(read(`${files}/notebook.ts`));
   for (const name of ["CELL_LETTERS", "TIP_LETTERS", "MEASURED_ROWS"])
     expect(ours[name]).toBe(table[name] ?? "");
   expect(ours.OUTPUT_LETTERS).toBe(notebook.OUTPUT_LETTERS ?? "");
 });
 
 test("a notebook's pages look as the web's, and none of their programs run", () => {
-  const web = read("../../ui/src/panels/files/NotebookView.tsx");
+  const web = read("../../ui/src/panels/files/notebook.ts");
   const style = web.slice(web.indexOf("<style>") + 7, web.indexOf("</style>")).trim();
   const ours = read("../qml/WidgetView.qml");
   const from = ours.indexOf("stillStyle:");
