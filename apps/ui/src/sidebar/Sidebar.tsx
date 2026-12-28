@@ -1154,9 +1154,9 @@ const ChatRow = memo(function ChatRow({
             )}
           </button>
         )}
-        {!editing && hasMenu && (
+        {hasMenu && (
           <>
-            {!phone && canPin && (
+            {!editing && !phone && canPin && (
               <button
                 type="button"
                 // In the row of its chat; the chat's title stays the name of the row's own button.
@@ -1180,12 +1180,16 @@ const ChatRow = memo(function ChatRow({
                   phone
                     ? "pointer-events-none size-px opacity-0"
                     : cn("mr-1 size-6 tablet:size-11", REVEAL),
+                  // Out of the field's way, and still where the closing menu stands.
+                  editing && "invisible absolute right-0",
                 )}
               >
                 <Ellipsis className="size-3.5" />
               </DropdownMenuTrigger>
-              {/* Renaming, the closing menu leaves the caret in the title's field. A function here took it from wherever the
-                  person had gone meanwhile, the message box too: letters typed there right after went nowhere. */}
+              {/* Renaming, the closing menu leaves the caret in the title's field, so it stays there while the field is: one
+                  taken away with its trigger gave the caret to whatever had it before (the folder's button, once a folder
+                  had been opened), and the field closed at once. A function here took it from wherever the person had gone
+                  meanwhile, the message box too: letters typed there right after went nowhere. */}
               <DropdownMenuContent className="w-auto" finalFocus={editing ? false : undefined}>
                 {phone && canPin && (
                   <DropdownMenuItem onClick={() => does.pin(id)}>
