@@ -136,8 +136,8 @@ check("a long file opens at once and scrolls to its end", async ({ app }) => {
 check("a link to a heading further down than is drawn yet goes to it", async ({ app }) => {
   await app.press(await file(app, "guide.md"));
   // On its first line: between two lines of a text there is no link.
-  const link = await app.one(await inPanel(app, { text: /^Go to the far part\./ }));
-  await app.press({ ...link, h: 20 });
+  const link = await app.still(await inPanel(app, { text: /^Go to the far part\./ }));
+  await app.press({ ...link, seen: undefined, h: 20 } as Item);
   const heading = await app.one(await inPanel(app, { text: /^The far part$/ }), 10_000);
   await app.settle();
   const top = await app.one(await inPanel(app, { name: "Close the file" }));
