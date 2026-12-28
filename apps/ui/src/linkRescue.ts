@@ -1,5 +1,6 @@
 import { type AppClient, answerWithin } from "@omp-app/client";
 import type { ClientTraceReport } from "@omp-app/contracts";
+import { reloadCutsOff } from "./cutOff";
 import { clientTags } from "./perf/frames";
 import { reloadKeepingChat } from "./reloadKeepsChat";
 
@@ -58,7 +59,8 @@ export async function serverAnswers(fetcher: Fetcher = fetch): Promise<boolean> 
 
 /**
  * Reloads the page when the server answers while its link does not; false (no reload) when the server does not answer
- * either (it is down, or the device is offline: a reload would not help), or when the page reloaded for this lately.
+ * either (it is down, or the device is offline: a reload would not help), when the page reloaded for this lately, or while
+ * a reload would cut something off (`cutOff.ts`).
  */
 export async function rescueIfServerAnswers(
   how: Rescue["how"],
@@ -73,6 +75,8 @@ export async function rescueIfServerAnswers(
   const last = lastRescue();
   if (how === "stuck" && last !== null && now() - last.at < RESCUE_AT_MOST_EVERY_MS) return false;
   if (!(await serverAnswers(options.fetcher))) return false;
+  // A recording or an upload would end with the page: only the person's own press does that.
+  if (how === "stuck" && reloadCutsOff()) return false;
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ at: now(), downMs, how } satisfies Rescue));
   } catch {
