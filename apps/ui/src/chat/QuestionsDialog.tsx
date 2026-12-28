@@ -190,7 +190,7 @@ export function QuestionsDialog({
   // skips; Arrow keys move between tick boxes (round marks move by themselves). In a text box, its own keys win, except
   // Enter in the box for your own answer, which moves on as everywhere else; Shift+Enter starts a new line there.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target === null) return;
     const typing = target.matches("textarea, input:not([type='checkbox']):not([type='radio'])");
