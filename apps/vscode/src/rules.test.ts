@@ -58,6 +58,14 @@ describe("an edit", () => {
     expect(editedText("x", "x", "$&$1", false, "x.ts")).toBe("$&$1");
   });
 
+  test("over several lines finds them in a file with Windows line endings, and keeps those", () => {
+    const windows = "a\r\nb\r\nc\r\n";
+    expect(editedText(windows, "a\nb", "a\nx\nb", false, "x.ts")).toBe("a\r\nx\r\nb\r\nc\r\n");
+    expect(() => editedText(windows, "a\nc", "x", false, "x.ts")).toThrow(
+      "old_text is not in x.ts",
+    );
+  });
+
   test("is refused, with what to do, when the text is not there, occurs more than once, is empty or changes nothing", () => {
     expect(() => editedText(text, "const c", "x", false, "x.ts")).toThrow(
       "old_text is not in x.ts",
