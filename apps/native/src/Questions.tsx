@@ -32,19 +32,14 @@ import {
   clock,
   goOnStep,
   isAnswered,
+  type KeptChosen,
   NOTHING_CHOSEN,
   questionName,
   reviewLine,
   useSecondsLeft,
-} from "../../ui/src/chat/asks";
-import {
-  CardContext,
-  cardName,
-  forgetCard,
-  type KeptChosen,
-  useCardField,
   withOther,
-} from "./cardState";
+} from "../../ui/src/chat/asks";
+import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { SignInPage } from "./SignInPage";

@@ -3,10 +3,9 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { HostDialogRequest } from "@omp-app/contracts/chat-host";
 import { files } from "./fakeFiles";
 
-const { cardName, forgetCard, forgetReadCards, keepField, keptField, withOther } = await import(
+const { cardName, forgetCard, forgetReadCards, keepField, keptField } = await import(
   "../src/cardState"
 );
-const { NOTHING_CHOSEN } = await import("../../ui/src/chat/asks");
 
 const question = (message: string) =>
   ({
@@ -50,16 +49,4 @@ test("what may be a key or a code is never written to the phone's files", () => 
   jest.advanceTimersByTime(300);
   expect(keptField(card, "value")).toBe("hunter2");
   expect([...files.values()].join()).not.toContain("hunter2");
-});
-
-test("an answer of your own is there again after a tap on an option beside it", () => {
-  const typed = { ...withOther(NOTHING_CHOSEN, true, []), typed: "neither, and here is why" };
-  const slipped = withOther(typed, false, ["SQLite"]);
-  // It does not go with the option.
-  expect(slipped).toMatchObject({ picked: ["SQLite"], typed: undefined });
-  expect(withOther(slipped, true, [])).toMatchObject({
-    picked: [],
-    typed: "neither, and here is why",
-  });
-  expect(withOther(NOTHING_CHOSEN, true, []).typed).toBe("");
 });

@@ -117,6 +117,11 @@ realTest.describe("new UI approvals and questions", () => {
       await page.keyboard.type("then Postgres once the data outgrows it");
       await expect(own).toHaveValue("MySQL for now,\nthen Postgres once the data outgrows it");
       await expect(questions).toBeVisible();
+      // A slip onto an option beside it takes nothing of it away.
+      await questions.getByRole("radio", { name: "Postgres" }).click();
+      await expect(own).toBeHidden();
+      await questions.getByRole("radio", { name: "Other…" }).click();
+      await expect(own).toHaveValue("MySQL for now,\nthen Postgres once the data outgrows it");
       await page.keyboard.press("Enter");
       await expect(questions).toBeHidden();
       const last = replies(page).last();
