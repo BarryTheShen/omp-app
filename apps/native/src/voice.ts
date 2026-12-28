@@ -464,6 +464,9 @@ export function voiceFor(client: AppClient): NativeVoice {
   }
   return session;
 }
+/** Whether a recording is under way, or still being written out: a reload would take its words from the box. */
+export const recordingUnderWay = (client: AppClient): boolean =>
+  (sessions.get(client)?.getSnapshot().phase ?? "idle") !== "idle";
 export function voiceUsable(read: SpeechSettingsRead | null): boolean {
   return read?.settings.enabled === true && read.settings.servers.length > 0;
 }

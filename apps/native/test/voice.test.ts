@@ -4,7 +4,7 @@ import { files, phone } from "./fakeFiles";
 import "./fakeReactNative";
 
 // The modules are loaded after the Bun fakes are registered, so native APIs stay out of these session tests.
-const { NativeVoice, recordsFor } = await import("../src/voice");
+const { NativeVoice, recordingUnderWay, recordsFor, voiceFor } = await import("../src/voice");
 const { voiceLocal } = await import("../src/voiceLocal");
 const { encodeWav } = await import("../../ui/src/voice/wav");
 
@@ -144,11 +144,12 @@ function setup() {
       return () => undefined;
     },
   } as never;
-  const voice = new NativeVoice(client);
+  const voice = voiceFor(client);
   const stream = new FakeStream();
   voice.setStream(stream);
   const onText: Array<[string, boolean]> = [];
   return {
+    client,
     port,
     voice,
     stream,
@@ -264,17 +265,21 @@ describe("NativeVoice lifecycle", () => {
   test("finishing waits for transcription before it leaves the finishing phase", async () => {
     vi.useFakeTimers();
     try {
-      const { voice, port, start } = setup();
+      const { client, voice, port, start } = setup();
+      expect(recordingUnderWay(client)).toBe(false);
       await start();
       speak(voice);
       port.holdTranscription = true;
       const finishing = voice.done();
       await port.listed.promise;
       expect(voice.getSnapshot().phase).toBe("finishing");
+      // No reload for a theme meanwhile (`useThemeSync`): its words are not in the box yet.
+      expect(recordingUnderWay(client)).toBe(true);
       port.completeTranscription();
       vi.advanceTimersByTime(500);
       await finishing;
       expect(voice.getSnapshot().phase).toBe("idle");
+      expect(recordingUnderWay(client)).toBe(false);
     } finally {
       vi.useRealTimers();
     }
