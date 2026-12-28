@@ -31,7 +31,7 @@ import { type HalfAnswer, writtenText } from "./keptAnswers";
 const OTHER = "\u0000other";
 
 /** A choice's row, all of it its target: on a phone 44 px for one line (#2816), the mark beside its first line. */
-const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
+export const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
 
 /** The answers half given, and the question on screen. */
 interface GivenAsk {
@@ -43,9 +43,10 @@ interface GivenAsk {
  * omp's questions (#2795), as omp's own question dialog asks them: one question at a time, a tab for each and a Review
  * tab when there are two or more; answers with their descriptions, the recommended one marked, Other… for a typed
  * answer, and the highlighted answer's preview; Hide, Note, and one button to go on: Skip while the question has no
- * answer, Next once it has one (#2804), Submit on the last; and omp's keys (Esc skips them all). Hide folds it to one
- * line above the message box until Show. In the Questions panel and on the dashboard (`inPanel`) the same card lists
- * them, without Hide and Alt+H, which belong to the chat's own.
+ * answer, Next once it has one (#2804), Submit on the last; and omp's keys (Esc skips them all). A click only marks an
+ * answer; Enter on it is omp's own, and goes on. Hide folds it to one line above the message box until Show. In the
+ * Questions panel and on the dashboard (`inPanel`) the same card lists them, without Hide and Alt+H, which belong to the
+ * chat's own.
  */
 export function QuestionsDialog({
   dialog,
@@ -162,13 +163,6 @@ export function QuestionsDialog({
     const at = questions[index]?.options.findIndex((option) => option.label === label) ?? -1;
     if (at >= 0) setHighlight((marks) => marks.map((value, i) => (i === index ? at : value)));
     return all;
-  };
-
-  /** A click on a single answer is Enter on it, as in omp: chosen, and on to the next question or Review; never sent. */
-  const clickChoice = (index: number, label: string): void => {
-    choose(index, label);
-    if (index < count - 1) goTo(index + 1);
-    else if (reviewTab !== null) goTo(reviewTab);
   };
 
   const openOther = (index: number): void => {
@@ -368,7 +362,6 @@ export function QuestionsDialog({
                 setHighlight((all) => all.map((value, i) => (i === tab ? at : value)))
               }
               onChoose={(label) => choose(tab, label)}
-              onClickChoice={(label) => clickChoice(tab, label)}
               onToggle={(label, on) =>
                 update(tab, (now) => ({
                   ...now,
@@ -441,7 +434,6 @@ function QuestionBody({
   lone,
   onHighlight,
   onChoose,
-  onClickChoice,
   onToggle,
   onOther,
   onTyped,
@@ -456,8 +448,6 @@ function QuestionBody({
   readonly onHighlight: (at: number) => void;
   /** A value change: a click, or an arrow key in the round marks. */
   readonly onChoose: (label: string) => void;
-  /** A pointer click on an answer's row, which also moves on (as Enter does in omp); arrow keys do not. */
-  readonly onClickChoice: (label: string) => void;
   readonly onToggle: (label: string, on: boolean) => void;
   readonly onOther: (on: boolean) => void;
   readonly onTyped: (text: string) => void;
@@ -529,16 +519,7 @@ function QuestionBody({
         >
           {question.options.map((option, at) => (
             // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the round mark inside takes the keys; Enter moves on
-            <label
-              key={option.label}
-              className={CHOICE_ROW}
-              onMouseEnter={() => onHighlight(at)}
-              // A pointer's click has a count; a click made by keys or by the round marks' own code has none.
-              onClick={(event) => {
-                if (event.detail > 0) onClickChoice(option.label);
-              }}
-            >
+            <label key={option.label} className={CHOICE_ROW} onMouseEnter={() => onHighlight(at)}>
               <RadioGroupItem
                 className="mt-0.5"
                 value={option.label}

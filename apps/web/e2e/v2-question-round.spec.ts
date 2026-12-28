@@ -6,9 +6,9 @@ import { expect, realTest, screenshots } from "./real-omp";
 
 /**
  * The questions that wait, one at a time in a window over the app, on real omp: one chat's from above its message box, on
- * top of its Workbench and from the lite view's card, every chat's from the dashboard. A click answers and brings the
- * next, for five seconds it can be taken back, and the chat gets what was said at last. What the person has to do first is
- * named at the end, and asked at a press.
+ * top of its Workbench and from the lite view's card, every chat's from the dashboard. A click marks an answer, Next gives
+ * it and brings the next question, for five seconds it can be taken back, and the chat gets what was said at last. What
+ * the person has to do first is named at the end, and asked at a press.
  */
 const round = (page: Page) => page.getByRole("dialog", { name: "Questions, one at a time" });
 const asked = (page: Page, name: string) =>
@@ -18,6 +18,9 @@ async function comes(page: Page, name: string): Promise<void> {
   await expect(asked(page, name)).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(400);
 }
+/** The key that gives what is marked or written; on the last question it says Send. */
+const goesOn = (page: Page, name: "Next" | "Send" = "Next") =>
+  round(page).getByRole("button", { name, exact: true });
 const picture = (page: Page, name: string) =>
   page.screenshot({ path: join(screenshots, `question-round-${name}.png`) });
 const twoSides = [{ label: "Before" }, { label: "After" }];
@@ -77,13 +80,28 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await picture(page, "first");
       const place = await round(page).boundingBox();
 
-      // A key is a click. Taken back, it was never sent, and the other answer is.
+      // Nothing is marked beforehand. A key is a click: it marks, and the question stays until Next, which does not move.
+      await expect(goesOn(page)).toBeDisabled();
+      const key = await goesOn(page).boundingBox();
       await page.keyboard.press("1");
+      const tonight = asked(page, "When").getByRole("button", { name: "Tonight, recommended" });
+      await expect(tonight).toHaveAttribute("aria-pressed", "true");
+      await expect(goesOn(page)).toBeEnabled();
+      expect(await goesOn(page).boundingBox()).toEqual(key);
+      await page.waitForTimeout(700);
+      await expect(round(page).getByText("1 of 3", { exact: true })).toBeVisible();
+      await picture(page, "marked");
+      await goesOn(page).click();
       await comes(page, "What");
       await expect(round(page).getByText("2 of 3", { exact: true })).toBeVisible();
+      // Taken back, it was never sent, and its mark is there. A key moves the mark off the answer clicked last, and Enter
+      // gives the one that is marked.
       await round(page).getByRole("button", { name: "Take back", exact: true }).click();
       await comes(page, "When");
-      await asked(page, "When").getByRole("button", { name: "Later", exact: true }).click();
+      await expect(tonight).toHaveAttribute("aria-pressed", "true");
+      await tonight.click();
+      await page.keyboard.press("2");
+      await page.keyboard.press("Enter");
       await comes(page, "What");
       // Nothing of the window moves from a long question to a short one.
       expect(await round(page).boundingBox()).toEqual(place);
@@ -93,12 +111,18 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const films = asked(page, "What").getByRole("button", { name: "Films", exact: true });
       await expect(films).toHaveAttribute("aria-pressed", "true");
       await picture(page, "several");
-      await page.keyboard.press("Enter");
+      await asked(page, "What").getByRole("button", { name: "Add a note", exact: true }).click();
+      const note = asked(page, "What").getByRole("textbox", { name: "Your note" });
+      await expect(note).toBeFocused();
+      await note.fill("Both are ready");
+      await picture(page, "note");
+      await note.press("Enter");
 
       await comes(page, "Name");
       const field = asked(page, "Name").getByRole("textbox", { name: "Your answer" });
       await expect(field).toBeFocused();
       await field.fill("Atlas");
+      await expect(goesOn(page, "Send")).toBeEnabled();
       await picture(page, "written");
       await field.press("Enter");
 
@@ -118,6 +142,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const read = page.getByRole("region", { name: "Transcript" });
       await expect(read).toContainText(/answered when of ask \S+\s*Later/);
       await expect(read).toContainText(/answered what of ask \S+\s*Pictures; Films/);
+      await expect(read).toContainText("Both are ready");
       await expect(read).toContainText(/answered name of ask \S+\s*Atlas/);
       await expect(read).not.toContainText(/answered when of ask \S+\s*Tonight/);
       expect(realApp.problems).toEqual([]);
@@ -217,8 +242,20 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       // Enter starts a line where the keyboard is a part of the screen.
       await field.press("Enter");
       await expect(field).toHaveValue("In between\n");
+      // An answer marked by mistake takes the words' place; they are there again.
+      await first.tap();
+      await expect(field).toHaveCount(0);
+      await round(phone).getByRole("button", { name: "Other…", exact: true }).tap();
+      await expect(field).toHaveValue("In between\n");
       await picture(phone, "phone-written");
-      await round(phone).getByRole("button", { name: "Answer", exact: true }).tap();
+      // The keys of the foot are one row, whole on the screen.
+      const [skip, key] = [
+        await round(phone).getByRole("button", { name: "Skip", exact: true }).boundingBox(),
+        await goesOn(phone).boundingBox(),
+      ];
+      expect(key?.y).toBe(skip?.y);
+      expect((key?.x ?? 0) + (key?.width ?? 0)).toBeLessThanOrEqual(390);
+      await goesOn(phone).tap();
       await expect(round(phone).getByText("2 of 2", { exact: true })).toBeVisible();
       // Answered here, it is gone there: the other window counts the one that is left.
       await expect(
@@ -226,6 +263,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       ).toBeVisible({ timeout: 30_000 });
       await phone.waitForTimeout(400);
       await round(phone).getByRole("button", { name: "After", exact: true }).tap();
+      await goesOn(phone, "Send").tap();
       await expect(round(phone).getByRole("heading", { name: "All done" })).toBeVisible();
       await expect(round(phone).getByText(/^2 questions from 2 chats, in /)).toBeVisible();
       await phone.waitForTimeout(700);
@@ -251,9 +289,12 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
     await picture(page, "lite");
     const place = await round(page).boundingBox();
     expect((place?.x ?? 0) + (place?.width ?? 0)).toBeLessThanOrEqual(400);
-    await page.keyboard.press("1");
+    // Enter goes on from the answer just clicked, too.
+    await asked(page, "One").getByRole("button", { name: "Before", exact: true }).click();
+    await page.keyboard.press("Enter");
     await comes(page, "Two");
     await page.keyboard.press("2");
+    await page.keyboard.press("Enter");
     await expect(round(page).getByRole("heading", { name: "All done" })).toBeVisible();
     await expect(round(page).getByRole("button", { name: "Done", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");

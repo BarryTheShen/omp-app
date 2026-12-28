@@ -1,8 +1,8 @@
 # One question at a time: the dashboard's button opens every question that waits, over the whole screen (five asks, made
-# by sim-check.ts), first what is to decide, then what only the person knows. A tap answers and the next one comes; it is
-# taken back and answered again; one waits until the end, one is put away until tomorrow morning, one skipped; the last,
-# with several to pick, takes words too. Then the end. The fifth is something to do yourself: it is not among them but in
-# a list of its own, until its label says that it needs something else.
+# by sim-check.ts), first what is to decide, then what only the person knows. A tap marks an answer, and Next gives it and
+# brings the next question; it is taken back, still marked, and given again; one waits until the end, one is put away until
+# tomorrow morning, one skipped; the last, with several to pick, takes words too. Then the end. The fifth is something to
+# do yourself: it is not among them but in a list of its own, until its label says that it needs something else.
 # (A step on the line that goes after five seconds may come too late on a busy Mac: those are optional.)
 appId: app.ompapp.native
 ---
@@ -31,8 +31,13 @@ appId: app.ompapp.native
 - assertVisible: "Needs of you: Decide"
 - waitForAnimationToEnd
 - takeScreenshot: round-first
+- tapOn: "Left, recommended"
+- tapOn: "Right"
+- waitForAnimationToEnd
+- assertVisible: "1 of 4"
+- takeScreenshot: round-marked
 - tapOn:
-    text: "Right"
+    text: "Next"
     waitToSettleTimeoutMs: 400
 - takeScreenshot: round-taken
 - tapOn:
@@ -40,7 +45,7 @@ appId: app.ompapp.native
     optional: true
     waitToSettleTimeoutMs: 400
 - tapOn:
-    text: "Right"
+    text: "Next"
     optional: true
 - extendedWaitUntil:
     visible: "Which of them\\?"
@@ -71,7 +76,7 @@ appId: app.ompapp.native
 - assertNotVisible: "At the end"
 - tapOn: "One"
 - tapOn: "Three"
-- assertVisible: "Answer"
+- assertVisible: "Send"
 - tapOn: "Other…"
 - inputText: "Four"
 - waitForAnimationToEnd

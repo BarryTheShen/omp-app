@@ -1,12 +1,12 @@
 /**
  * One question of a round (`QuestionRound.tsx`), with the screen to itself: whose it is, the question, why it is asked,
- * and its answers as large cards. With one answer to give, the tap is the answer. Words (Other…, a question without
- * choices, a note) are written or said in the shared message box, over the keyboard.
+ * and its answers as large cards. A tap marks an answer; Next, under them, gives it. Words (Other…, a question without
+ * choices, a note) are written or said in the shared message box, over the keyboard, whose own key is Next too.
  */
 import type { AppClient } from "@omp-app/client";
 import type { WorkThreadQuestion, WorkThreadQuestionType } from "@omp-app/contracts";
 import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import {
@@ -15,8 +15,13 @@ import {
   withChoice,
   withOther,
 } from "../../ui/src/panels/workbench/keptForms";
-import { answerOf, EMPTY_DRAFT, type ThreadItem } from "../../ui/src/panels/workbench/round";
-import type { RoundRun, RunState } from "../../ui/src/panels/workbench/roundRun";
+import {
+  answerOf,
+  EMPTY_DRAFT,
+  type Round,
+  type ThreadItem,
+} from "../../ui/src/panels/workbench/round";
+import type { RoundRun } from "../../ui/src/panels/workbench/roundRun";
 import { Icon } from "./chrome";
 import { GoesAhead } from "./GoesAhead";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
@@ -37,19 +42,12 @@ const REASON_HEIGHT = 112;
 const writes = (question: WorkThreadQuestion, draft: Draft): boolean =>
   question.options.length === 0 || draft.typed !== undefined;
 
-/** Several can be picked and nothing is written: Answer sends them (written words go with the box's own key). */
-export const canAnswer = (question: WorkThreadQuestion, draft: Draft | undefined): boolean =>
-  question.multi &&
-  draft !== undefined &&
-  draft.picked.length > 0 &&
-  (draft.typed ?? "").trim() === "" &&
-  draft.note === undefined;
-
 export function RoundQuestion({
   client,
   run,
-  state,
+  round,
   item,
+  opensField,
   below,
   onType,
   onOpenThread,
@@ -57,8 +55,10 @@ export function RoundQuestion({
 }: {
   client: AppClient;
   run: RoundRun;
-  state: RunState;
+  round: Round;
   item: ThreadItem;
+  /** A tap opened the field for words: it takes the keyboard. One that shows by itself does not. */
+  opensField: RefObject<boolean>;
   /** The room under this view (`useRoomBelow`), for the box. */
   below: SharedValue<number>;
   /** It needs something else of the person than its chat said. */
@@ -68,28 +68,27 @@ export function RoundQuestion({
   onLayout: () => void;
 }) {
   const { question, chatTitle, title, words } = item.asked;
-  const { round, chosen } = state;
-  const draft = round?.drafts[item.key] ?? EMPTY_DRAFT;
-  const refused = round?.refused?.key === item.key ? round.refused.reason : null;
+  const draft = round.drafts[item.key] ?? EMPTY_DRAFT;
+  const refused = round.refused?.key === item.key ? round.refused.reason : null;
   const { multi } = question;
   const [shownAt] = useState(Date.now);
   const settling = () => Date.now() - shownAt < SETTLES_MS;
   const writing = writes(question, draft);
   const noting = draft.note !== undefined && !writing;
   const box = useRef<MessageBoxHandle>(null);
-  // Opened by a tap (Other…, Add a note), the field takes the keyboard; one that shows by itself does not.
-  const focuses = useRef(draft.note === "");
   useEffect(() => {
-    if (!focuses.current || !(writing || noting)) return;
-    focuses.current = false;
+    if (!opensField.current || !(writing || noting)) return;
+    opensField.current = false;
     box.current?.focus();
-  }, [writing, noting]);
+  }, [writing, noting, opensField]);
 
+  /** What Other… held when an answer took its place: marked by mistake, the words are there again. */
+  const wrote = useRef("");
+  if (draft.typed !== undefined) wrote.current = draft.typed;
   const pick = (label: string) => {
     if (settling()) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (multi) run.change(withChoice(draft, label, true));
-    else run.choose(label);
+    run.change(withChoice(draft, label, multi));
   };
   const other = () => {
     if (settling()) return;
@@ -99,8 +98,8 @@ export function RoundQuestion({
       box.current?.focus();
       return;
     }
-    focuses.current = draft.typed === undefined;
-    run.change(withOther(draft, draft.typed === undefined ? "" : undefined, multi));
+    opensField.current = draft.typed === undefined;
+    run.change(withOther(draft, draft.typed === undefined ? wrote.current : undefined, multi));
   };
   const withWords = (was: Draft, text: string): Draft =>
     writes(question, was) ? withOther(was, text, multi) : { ...was, note: text };
@@ -131,8 +130,6 @@ export function RoundQuestion({
     );
   };
   const reason = question.context?.trim() || words?.trim() || null;
-  const isOn = (label: string) =>
-    chosen === null || multi ? draft.picked.includes(label) : chosen === label;
 
   return (
     <>
@@ -184,7 +181,7 @@ export function RoundQuestion({
                   description={option.description}
                   recommended={question.recommended === at}
                   multi={multi}
-                  on={isOn(option.label)}
+                  on={draft.picked.includes(option.label)}
                   onPress={() => pick(option.label)}
                 />
               ),
@@ -192,7 +189,7 @@ export function RoundQuestion({
             <Card
               label="Other…"
               multi={multi}
-              on={chosen === null && draft.typed !== undefined}
+              on={draft.typed !== undefined}
               quiet
               onPress={other}
             />
@@ -219,8 +216,11 @@ export function RoundQuestion({
           downOnSend
           onSend={({ typed }) => {
             // The box is emptied as it sends: the answer is made of what it held.
-            const answer = answerOf(withWords(currentDraft(run, item), typed));
-            if (answer !== null) run.answer(answer);
+            const written = withWords(currentDraft(run, item), typed);
+            const answer = answerOf(written);
+            // A note without an answer goes nowhere, and stays in the box.
+            if (answer === null) run.change(written);
+            else run.answer(answer);
           }}
           onSpoken={spoken}
         />
@@ -230,7 +230,7 @@ export function RoundQuestion({
 }
 
 const currentDraft = (run: RoundRun, item: ThreadItem): Draft =>
-  run.getSnapshot().round?.drafts[item.key] ?? EMPTY_DRAFT;
+  run.getSnapshot()?.drafts[item.key] ?? EMPTY_DRAFT;
 
 /** Why it is asked: its first lines, and the rest at a tap. */
 function Reason({ text }: { text: string }) {
@@ -304,7 +304,7 @@ function Card({
           <Text style={styles.description}>{description}</Text>
         )}
       </View>
-      {/* Several to pick are ticked; the one answer shows its tick for the moment before it goes. */}
+      {/* What is marked has its tick; an empty ring says that several can be. */}
       {on ? (
         <Icon name="checkmark.circle.fill" size={22} color={colors.accent} />
       ) : multi && !quiet ? (

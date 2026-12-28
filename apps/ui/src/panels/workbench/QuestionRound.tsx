@@ -1,8 +1,9 @@
 /**
  * One question at a time, in a window over the app: what every chat asks, or what one chat asks, one after another. A
- * click answers and brings the next; for five seconds it can be taken back, and only then does it go. A question can wait
- * until the end, or until later, or be skipped. The rules are `round.ts`, what goes to the server and when `roundRun.ts`;
- * here is what one sees in a browser, as the phone's `QuestionRound.tsx` shows it there.
+ * click marks an answer, and Next gives it and brings the next question; for five seconds it can be taken back, and only
+ * then does it go. A question can wait until the end, or until later, or be skipped. The rules are `round.ts`, what goes
+ * to the server and when `roundRun.ts`; here is what one sees in a browser, as the phone's `QuestionRound.tsx` shows it
+ * there.
  *
  * The window is as tall for a short question as for a long one, so its keys stay where they are. A question's thread
  * opens in it, and going back comes to the same question.
@@ -167,8 +168,7 @@ function Asked({
   useEffect(() => {
     if (items !== null) run.heard(items);
   }, [items, run]);
-  const state = useSyncExternalStore(run.subscribe, run.getSnapshot);
-  const { round } = state;
+  const round = useSyncExternalStore(run.subscribe, run.getSnapshot);
   const begun = round !== null;
   /** The first question comes with the window; the others slide in. */
   const first = useRef(true);
@@ -232,7 +232,7 @@ function Asked({
         key={item.key}
         client={client}
         run={run}
-        state={state}
+        round={round}
         item={item}
         oneChat={chat !== null}
         slides={!first.current}
@@ -304,11 +304,6 @@ function Top({
 /** The one line under the bar: what was just answered, and the way back. Its room is always there, so nothing moves. */
 function Held({ round, run }: { readonly round: Round; readonly run: RoundRun }): ReactNode {
   const { held } = round;
-  const key = (label: string, onPress: () => void): ReactNode => (
-    <Button variant="link" className="shrink-0 px-1 max-sm:h-11 tablet:h-11" onClick={onPress}>
-      {label}
-    </Button>
-  );
   return (
     <div
       role="status"
@@ -317,11 +312,13 @@ function Held({ round, run }: { readonly round: Round; readonly run: RoundRun })
       {held !== null ? (
         <>
           <span className="min-w-0 flex-1 truncate">{heldWords(held, Date.now())}</span>
-          {held.given.kind === "answer" &&
-            held.given.answer.picked.length > 0 &&
-            held.given.answer.note === undefined &&
-            key("Add a note", () => run.takeBack(true))}
-          {key("Take back", () => run.takeBack())}
+          <Button
+            variant="link"
+            className="shrink-0 px-1 max-sm:h-11 tablet:h-11"
+            onClick={() => run.takeBack()}
+          >
+            Take back
+          </Button>
         </>
       ) : (
         round.elsewhere && "Answered in another place"
@@ -340,7 +337,7 @@ function OmpQuestion({
   readonly item: OmpItem;
   readonly run: RoundRun;
 }): ReactNode {
-  const behind = (run.getSnapshot().round?.left.length ?? 0) > 1;
+  const behind = (run.getSnapshot()?.left.length ?? 0) > 1;
   return (
     <>
       <div

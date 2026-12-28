@@ -156,15 +156,11 @@ describe("the order", () => {
 });
 
 describe("taking back", () => {
-  test("a tap by mistake comes back with nothing chosen; for a note the choice stays", () => {
-    const round = give(beginRound(items("a", "b"), NOW), picked("Left"), NOW);
-    const back = takeBack(round);
+  test("the one answer, words and several picks come back as they were", () => {
+    const back = takeBack(give(beginRound(items("a", "b"), NOW), picked("Left"), NOW));
     expect(names(back)).toEqual(["a", "b"]);
-    expect(back).toMatchObject({ way: "back", held: null, done: [], drafts: {} });
-    expect(takeBack(round, true).drafts["t-a:e2:a"]).toMatchObject({ picked: ["Left"], note: "" });
-  });
-
-  test("words and several picks come back as they were", () => {
+    expect(back).toMatchObject({ way: "back", held: null, done: [] });
+    expect(back.drafts["t-a:e2:a"]).toMatchObject({ picked: ["Left"] });
     const written: Given = {
       kind: "answer",
       answer: { picked: [], typed: "Up", skipped: false },
@@ -178,7 +174,7 @@ describe("taking back", () => {
     });
   });
 
-  test("half an answer that a tap, a skip or a wait took the place of is there again", () => {
+  test("half an answer that a skip or a wait took the place of is there again", () => {
     const half = { ...EMPTY_DRAFT, typed: "Hal" };
     const round = setDraft(beginRound(items("a", "b"), NOW), "t-a:e2:a", half);
     const skipped: Given = { kind: "answer", answer: { picked: [], skipped: true } };
@@ -186,7 +182,7 @@ describe("taking back", () => {
       { kind: "away", until: NOW + 1 },
       { kind: "moved", type: "do" },
     ] as const;
-    for (const given of [picked("Left"), skipped, ...others])
+    for (const given of [skipped, ...others])
       expect(takeBack(give(round, given, NOW)).drafts["t-a:e2:a"]).toBe(half);
   });
 

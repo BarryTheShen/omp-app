@@ -1,7 +1,7 @@
 /**
  * One question of a round (`QuestionRound.tsx`): whose it is, the question, why it is asked, and its answers as wide
- * cards. With one answer to give, the click is the answer. Words (Other…, a question without choices, a note) are written
- * in a field under them. The keys 1 to 9 pick as a click does; Enter gives several picked.
+ * cards. A click marks an answer, and Next gives what is marked. Words (Other…, a question without choices, a note) are
+ * written in a field under them. The keys 1 to 9 mark as a click does; Enter is Next.
  */
 import type { AppClient } from "@omp-app/client";
 import type { WorkThreadQuestionType } from "@omp-app/contracts";
@@ -40,11 +40,12 @@ import {
   answerOf,
   EMPTY_DRAFT,
   type Reminder,
+  type Round,
   reminderDays,
   reminders,
   type ThreadItem,
 } from "./round";
-import type { RoundRun, RunState } from "./roundRun";
+import type { RoundRun } from "./roundRun";
 import { TypeMark } from "./TypeMark";
 
 /** A question that just came takes no press yet: the second of a double click was meant for the one before. */
@@ -58,7 +59,7 @@ const failureText = (failure: unknown): string =>
 export function RoundQuestion({
   client,
   run,
-  state,
+  round,
   item,
   oneChat,
   slides,
@@ -67,7 +68,7 @@ export function RoundQuestion({
 }: {
   readonly client: AppClient;
   readonly run: RoundRun;
-  readonly state: RunState;
+  readonly round: Round;
   readonly item: ThreadItem;
   /** The round asks one chat's questions, so its name says nothing. */
   readonly oneChat: boolean;
@@ -78,14 +79,13 @@ export function RoundQuestion({
   readonly onOpenThread: () => void;
 }): ReactNode {
   const { thread, ask, question, chatTitle, title, words } = item.asked;
-  const { round, chosen } = state;
-  const draft = round?.drafts[item.key] ?? EMPTY_DRAFT;
-  const refused = round?.refused?.key === item.key ? round.refused.reason : null;
+  const draft = round.drafts[item.key] ?? EMPTY_DRAFT;
+  const refused = round.refused?.key === item.key ? round.refused.reason : null;
   const { multi } = question;
   const phone = usePhone();
   const [problem, setProblem] = useState<string | null>(null);
   const [shownAt] = useState(Date.now);
-  const [way] = useState(() => (slides ? (round?.way ?? "on") : null));
+  const [way] = useState(() => (slides ? round.way : null));
   /** The second press of a double one does nothing. */
   const settled = (act: () => void) => (): void => {
     if (Date.now() - shownAt >= SETTLES_MS) act();
@@ -96,10 +96,8 @@ export function RoundQuestion({
   const field = useRef<HTMLTextAreaElement>(null);
   const section = useRef<HTMLElement>(null);
   /** The field takes the caret as it opens by a press, and at once where a keyboard is not a part of the screen. */
-  const [writesAtOnce] = useState(
-    () => (writing || draft.note === "") && !matchMedia("(pointer: coarse)").matches,
-  );
-  const focuses = useRef(draft.note === "");
+  const [writesAtOnce] = useState(() => writing && !matchMedia("(pointer: coarse)").matches);
+  const focuses = useRef(false);
   useEffect(() => {
     if (!writesAtOnce) section.current?.focus({ preventScroll: true });
   }, [writesAtOnce]);
@@ -109,10 +107,10 @@ export function RoundQuestion({
     field.current?.focus({ preventScroll: true });
   }, [writing, noting, writesAtOnce]);
 
-  const pick = (label: string): void => {
-    if (multi) run.change(withChoice(draft, label, true));
-    else run.choose(label);
-  };
+  /** What Other… held when an answer took its place: marked by mistake, the words are there again. */
+  const wrote = useRef("");
+  if (draft.typed !== undefined) wrote.current = draft.typed;
+  const pick = (label: string): void => run.change(withChoice(draft, label, multi));
   const other = (): void => {
     // The one answer to give stays on when it is pressed again; its field is the thing to go to.
     if (draft.typed !== undefined && !multi) {
@@ -120,7 +118,11 @@ export function RoundQuestion({
       return;
     }
     focuses.current = draft.typed === undefined;
-    run.change(withOther(draft, draft.typed === undefined ? "" : undefined, multi));
+    run.change(withOther(draft, draft.typed === undefined ? wrote.current : undefined, multi));
+  };
+  const addNote = (): void => {
+    focuses.current = true;
+    run.change({ ...draft, note: "" });
   };
   const options = question.options.filter(({ label }) => !isOtherLabel(label));
   const recommended =
@@ -136,31 +138,36 @@ export function RoundQuestion({
   ];
 
   const answer = answerOf(draft);
-  const answerNow = (): void => {
+  const goOn = settled(() => {
     if (answer !== null) run.answer(answer);
-  };
+  });
   const onKey = (event: KeyboardEvent<HTMLElement>): void => {
     const from = event.target;
     // A menu's keys come through here too; a field's are its own.
     if (!(from instanceof Element) || !event.currentTarget.contains(from)) return;
     if (from instanceof HTMLTextAreaElement || from instanceof HTMLInputElement) return;
     if (event.ctrlKey || event.metaKey || event.altKey || question.options.length === 0) return;
-    // Several are picked: Enter where no button has the focus is Answer.
-    if (event.key === "Enter" && from === event.currentTarget && multi) {
+    if (event.key === "Enter") {
+      // On an answer not marked yet, and on any other button, it presses that.
+      const button = from.closest("button");
+      if (button !== null && button.getAttribute("aria-pressed") !== "true") return;
       event.preventDefault();
-      answerNow();
+      goOn();
+      return;
     }
     const press = /^[1-9]$/.test(event.key) ? presses[Number(event.key) - 1] : undefined;
     if (press === undefined) return;
     event.preventDefault();
+    // Left on the answer clicked before, the focus would have Enter press that one.
+    section.current?.focus({ preventScroll: true });
     settled(press)();
   };
-  /** Enter answers, as it sends in a message box; where the keyboard is on the screen it starts a line. */
+  /** Enter goes on, as it sends in a message box; where the keyboard is on the screen it starts a line. */
   const onFieldKey = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || isImeEnter(event)) return;
     if (!(event.ctrlKey || event.metaKey) && (phone || onScreenKeyboard())) return;
     event.preventDefault();
-    answerNow();
+    goOn();
   };
   const move = (type: WorkThreadQuestionType): void => {
     setProblem(null);
@@ -170,10 +177,8 @@ export function RoundQuestion({
   };
 
   const reason = question.context?.trim() || words?.trim() || null;
-  const isOn = (label: string): boolean =>
-    chosen === null || multi ? draft.picked.includes(label) : chosen === label;
   const from = oneChat || chatTitle === null ? title : `${chatTitle} · ${title}`;
-  const last = (round?.left.length ?? 0) < 2;
+  const last = round.left.length < 2;
   return (
     <section
       ref={section}
@@ -236,7 +241,7 @@ export function RoundQuestion({
                 description={description}
                 recommended={label === recommended}
                 multi={multi}
-                on={isOn(label)}
+                on={draft.picked.includes(label)}
                 at={at + 1}
                 onPress={settled(() => pick(label))}
               />
@@ -244,14 +249,14 @@ export function RoundQuestion({
             <Choice
               label="Other…"
               multi={multi}
-              on={chosen === null && draft.typed !== undefined}
+              on={draft.typed !== undefined}
               quiet
               at={presses.length}
               onPress={settled(other)}
             />
           </fieldset>
         )}
-        {(writing || noting) && (
+        {writing || noting ? (
           <Textarea
             ref={field}
             {...(writesAtOnce ? { "data-round-focus": "" } : {})}
@@ -267,6 +272,14 @@ export function RoundQuestion({
             }
             onKeyDown={onFieldKey}
           />
+        ) : (
+          <Button
+            variant="ghost"
+            className="self-start text-t2 max-sm:h-11 tablet:h-11"
+            onClick={addNote}
+          >
+            Add a note
+          </Button>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-l2 px-3 py-2">
@@ -274,15 +287,9 @@ export function RoundQuestion({
         <RemindMe onPick={(until) => run.putAway(until)} />
         <FootKey label="Skip" onPress={settled(() => run.skip())} />
         <span className="flex-1" />
-        {(multi || writing || noting) && (
-          <Button
-            disabled={answer === null}
-            className="px-5 max-sm:h-11 tablet:h-11"
-            onClick={answerNow}
-          >
-            Answer
-          </Button>
-        )}
+        <Button disabled={answer === null} className="px-5 max-sm:h-11 tablet:h-11" onClick={goOn}>
+          {last ? "Send" : "Next"}
+        </Button>
       </div>
     </section>
   );
@@ -444,7 +451,7 @@ function Choice({
         </span>
         {says !== "" && <span className="text-[0.8125rem] wrap-anywhere text-t3">{says}</span>}
       </span>
-      {/* Several to pick are ticked; the one answer shows its tick for the moment before it goes. */}
+      {/* What is marked has its tick; an empty ring says that several can be. */}
       {on ? (
         <CircleCheck aria-hidden className="size-5 shrink-0 text-accent-ink" />
       ) : (
