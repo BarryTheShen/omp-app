@@ -1,0 +1,44 @@
+# Back from the thread THREAD, opened from its chat's Workbench, after something was typed there: with the keyboard still
+# up, and with it put away by a tap on the text. The box of Workbench, seen again under the page that goes, stands still.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*${THREAD}.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- repeat:
+    times: 3
+    commands:
+      - tapOn: "${THREAD}.*"
+      - tapOn:
+          id: "thread-reply"
+      - inputText: "a"
+      - tapOn: "Chat"
+      - extendedWaitUntil:
+          visible: "Search threads"
+          timeout: 10000
+      - waitForAnimationToEnd
+- repeat:
+    times: 3
+    commands:
+      - tapOn: "${THREAD}.*"
+      - tapOn:
+          id: "thread-reply"
+      - inputText: "b"
+      - tapOn: "Send reply"
+      - tapOn:
+          point: "70%,30%"
+      - waitForAnimationToEnd
+      - tapOn: "Chat"
+      - extendedWaitUntil:
+          visible: "Search threads"
+          timeout: 10000
+      - waitForAnimationToEnd
