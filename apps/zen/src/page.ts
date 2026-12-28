@@ -481,8 +481,15 @@ export function watchView(blocked: readonly string[], maxChars: number): void {
     }
     return element;
   };
-  /** The text on screen: whole text nodes that show in the window, a line between blocks, KaTeX as `$…$`. */
-  const visibleText = (): string => {
+  let looks = 0;
+  /**
+   * The text on screen: whole text nodes that show in the window, a line between blocks, KaTeX as `$…$`. Any part of
+   * the page may hold what shows (a dialog stands anywhere in it), so all of it is read, in short stretches: a very long
+   * page draws its own frames in between. Null when a later look began meanwhile.
+   */
+  const visibleText = async (): Promise<string | null> => {
+    const look = ++looks;
+    let pauseAt = performance.now() + 8;
     if (document.body === null) return "";
     const parts: string[] = [];
     let length = 0;
@@ -523,6 +530,13 @@ export function watchView(blocked: readonly string[], maxChars: number): void {
       node !== null && length < maxChars;
       node = walker.nextNode()
     ) {
+      if (performance.now() > pauseAt) {
+        await new Promise((done) => setTimeout(done));
+        if (look !== looks) return null;
+        // The page took away where the reading stood: nothing follows it any more.
+        if (!node.isConnected) return visibleText();
+        pauseAt = performance.now() + 8;
+      }
       const text = (node.textContent ?? "").replace(/\s+/g, " ");
       if (text.trim() === "") continue;
       range.selectNodeContents(node);
@@ -575,13 +589,14 @@ export function watchView(blocked: readonly string[], maxChars: number): void {
       " Its transcript, with times: the video_transcript tool.",
     ].join("");
   };
-  const send = (): void => {
+  const send = async (): Promise<void> => {
     if (appPage()) return;
     const selected =
       Date.now() - lastTrusted <= 1_000 ? String(getSelection() ?? "").slice(0, 8_000) : null;
     const height = document.documentElement.scrollHeight;
     const down = height <= innerHeight ? 0 : Math.round((scrollY / (height - innerHeight)) * 100);
-    const shown = visibleText();
+    const shown = await visibleText();
+    if (shown === null || appPage()) return;
     const visible = shown === "" ? "" : `On screen now, ${down}% down the page:\n${shown}`;
     browser.runtime
       .sendMessage({
@@ -609,5 +624,5 @@ export function watchView(blocked: readonly string[], maxChars: number): void {
     const video = shownVideo();
     if (video !== null && !video.paused) soon();
   }, 5_000);
-  send();
+  void send();
 }
