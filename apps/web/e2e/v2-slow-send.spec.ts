@@ -2,9 +2,9 @@ import type { WebSocketRoute } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * Sending over a slow link (the owner's link from abroad: round trips near a second, stalls of tens of seconds): what
- * was sent leaves the box and shows in the chat at once, not when the server's answer comes; one the link loses comes
- * back to the box.
+ * Sending over a slow link (a cross-border link: round trips near a second, stalls of tens of seconds): what was sent
+ * leaves the box and shows in the chat at once, not when the server's answer comes; one the link loses comes back to
+ * the box.
  */
 
 /** Whether a frame from the page sends a message (the chat host's `prompt`). */

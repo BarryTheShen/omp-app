@@ -308,7 +308,7 @@ async function patchFor(
  * compressed when the app accepts it (as expo-updates does) and the file is not an image: with Brotli from the
  * `<file>.br` the publish wrote beside it (21% smaller than gzip over an update's largest files, too slow to make per
  * request: 16 s for the bundle), else gzipped here (the bundle to about 40%). It matters on a slow relayed connection,
- * where an update's largest files did not get through in one go (the owner's phone from China, Dec 20).
+ * where an update's largest files did not get through in one go (a phone on a cross-border link, Dec 20).
  */
 async function asset(
   request: Request,
