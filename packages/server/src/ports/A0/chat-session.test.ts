@@ -2000,6 +2000,52 @@ describe("the chat session runtime: viewers and closes", () => {
     await chatPort.onConnectionClosed?.("never-opened");
   });
 
+  test("a closed connection lets go of all its chats at once, also when the host of one does not answer", async () => {
+    const created: FakeChatHost[] = [];
+    const other = ThreadId.parse("omp-session-a0-7-b");
+    const fileOf = (threadId: ThreadId) =>
+      SessionFilePath.parse(hostPath(`/workspace/a0-7/.omp/${threadId}.jsonl`));
+    const processRegistry = new OmpProcessRegistry({
+      createProcess: fakeHost(created, undefined, {
+        onCreate: (process) => {
+          const threadId = created.length === 1 ? authorityThread : other;
+          process.identity = { threadId, sessionFile: fileOf(threadId) };
+        },
+      }),
+    });
+    const [chatPort] = createA0Runtime({
+      ...context(created),
+      processRegistry,
+      resolveThread: async (threadId) => ({
+        ...bootstrap,
+        threadId,
+        sessionFile: fileOf(threadId),
+        args: ["--resume", fileOf(threadId)],
+      }),
+    }).registrations;
+    if (chatPort === undefined) throw new Error("missing registration");
+    const handlers = chatPort.handlers as HandlerSet;
+    const open = getHandler(handlers, "open");
+    await open({ threadId: authorityThread }, call("one"));
+    await open({ threadId: other }, call("one"));
+    await getHandler(handlers, "request")(
+      registration("set_host_tools", "owner-one", { tools: [toolOne] }),
+      call("one"),
+    );
+    const silent = created[0];
+    if (silent === undefined) throw new Error("no host was started");
+    const answer = Promise.withResolvers<void>();
+    silent.holdHostTools = answer.promise;
+
+    const closed = chatPort.onConnectionClosed?.("one");
+    await until(() => paramsOf(silent, "set_host_tools").length === 2);
+    expect(processRegistry.watcherCount(authorityThread)).toBe(0);
+    expect(processRegistry.watcherCount(other)).toBe(0);
+    answer.resolve();
+    await closed;
+    await processRegistry.closeAll();
+  });
+
   test("an unwatched chat keeps its host while omp is still working, is stopped once settled, and opens again on a fresh host", async () => {
     const created: FakeChatHost[] = [];
     const {

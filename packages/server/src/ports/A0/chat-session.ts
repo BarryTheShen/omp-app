@@ -2233,19 +2233,24 @@ export class ChatSessionPortRuntime {
     // A refused delete's chat opening again for this connection gives it no view back.
     const pending = this.#pendingReopens.get(connectionId);
     if (pending !== undefined) pending.closed = true;
-    const stillWatched: ChatEntry[] = [];
-    for (const entry of [...new Set(this.#entries.values())]) {
+    const left = [...new Set(this.#entries.values())].filter((entry) =>
+      entry.viewers.has(connectionId),
+    );
+    // Every view first: a chat whose host does not answer must not keep the others watched.
+    for (const entry of left) {
       const count = entry.viewers.get(connectionId) ?? 0;
-      if (count === 0) continue;
       entry.viewers.delete(connectionId);
       entry.preferences.delete(connectionId);
       for (let view = 0; view < count; view += 1) {
         this.#context.processRegistry.release(entry.bootstrap.threadId);
       }
-      await this.#releaseRegistrations(entry, connectionId);
-      if (entry.viewers.size > 0) stillWatched.push(entry);
     }
-    await Promise.all(stillWatched.map((entry) => this.#arbitrateQuietly(entry)));
+    await Promise.all(
+      left.map(async (entry) => {
+        await this.#releaseRegistrations(entry, connectionId);
+        if (entry.viewers.size > 0) await this.#arbitrateQuietly(entry);
+      }),
+    );
   }
 
   /** How many views one connection holds on a chat. */
