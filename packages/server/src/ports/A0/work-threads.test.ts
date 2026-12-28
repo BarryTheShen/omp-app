@@ -44,6 +44,8 @@ async function setup(
     gone?: boolean;
     /** Handing a notice over fails, as when the server stops just then. */
     stops?: boolean;
+    /** Called as a notice is handed over, which waits for it. */
+    handingOver?: () => Promise<void>;
     titleOf?: (threadId: ThreadId) => Promise<string | null>;
     now?: () => number;
     /** When a chat last did something. */
@@ -84,6 +86,7 @@ async function setup(
     ...(options.lastActiveOf === undefined ? {} : { lastActiveOf: options.lastActiveOf }),
     tell: async (threadId, text, { images = [], onFailed }) => {
       if (options.stops === true) throw new Error("the server stops");
+      await options.handingOver?.();
       if (options.gone === true) return onFailed?.("Thread chat-owner was not found");
       told({ kind: "chat", threadId }, text, images);
     },
@@ -1101,6 +1104,43 @@ describe("Workbench's port", () => {
     // Once more: it was taken.
     await next.call("answer", answer);
     expect(next.sent).toHaveLength(1);
+  });
+
+  test("answers on their way to the chat are not told twice: neither the same one sent again, nor the ask's other one", async () => {
+    const begun = Promise.withResolvers<void>();
+    const handedOver = Promise.withResolvers<void>();
+    const { call, store, sent } = await setup({
+      handingOver: () => {
+        begun.resolve();
+        return handedOver.promise;
+      },
+    });
+    const by = { kind: "chat", threadId: CHAT, title: null } as const;
+    const { id } = await store.open({ title: "Relay", kind: "task", text: "x", owner: CHAT }, by);
+    const questions = ["one", "two"].map((one) => ({
+      id: one,
+      question: `Keep ${one}?`,
+      options: [{ label: "Yes" }],
+      multi: false,
+    }));
+    const { entry } = await store.post(id, { type: "question", questions }, by);
+    const give = (questionId: string) =>
+      call<WorkThreadSummary>("answer", {
+        id,
+        ask: entry.id,
+        questionId,
+        answer: { picked: ["Yes"], skipped: false },
+      });
+    await give("one");
+    const first = give("two");
+    await begun.promise;
+    const again = give("two");
+    await store.post(id, { type: "update", text: "Meanwhile." }, by);
+    handedOver.resolve();
+    expect((await first).unanswered).toBe(0);
+    expect((await again).unanswered).toBe(0);
+    expect(sent).toHaveLength(1);
+    expect(store.askOf(id, entry.id)?.sent.size).toBe(2);
   });
 
   test("a reply in a closed thread reopens it; closing and reopening by hand tell its chat once", async () => {

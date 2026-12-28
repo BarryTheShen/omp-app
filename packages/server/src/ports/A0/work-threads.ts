@@ -581,8 +581,32 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     if (from !== undefined) context.said.posted(thread, entry, from.connectionId);
     return context.said.holds(thread, entry);
   };
-  /** Sends an ask's answers that are ready and not sent yet: hands them to the chat, then marks them sent. */
+  /** The asks whose answers are on their way to the chat now. */
+  const handingOver = new Map<string, Promise<WorkThreadSummary>>();
+  /**
+   * Sends an ask's answers that are ready and not sent yet, one time after another: two answers given at once, or one sent
+   * again while the first is still on its way, would each tell the chat of them all.
+   */
   const sendReady = async (summary: WorkThreadSummary, ask: string): Promise<WorkThreadSummary> => {
+    const key = `${summary.id} ${ask}`;
+    const going = handingOver.get(key);
+    if (going !== undefined) {
+      await going.catch(() => undefined);
+      const state = store.askOf(summary.id, ask);
+      return state?.questions.some(({ id }) => state.answers.has(id) && !state.sent.has(id))
+        ? sendReady(summary, ask)
+        : found(summary.id);
+    }
+    const handing = handOver(summary, ask);
+    handingOver.set(key, handing);
+    try {
+      return await handing;
+    } finally {
+      handingOver.delete(key);
+    }
+  };
+  /** Hands an ask's answers that are ready to the chat, then marks them sent. */
+  const handOver = async (summary: WorkThreadSummary, ask: string): Promise<WorkThreadSummary> => {
     const state = store.askOf(summary.id, ask);
     if (state === null) throw new WorkThreadRefused(`there is no ask ${ask}`);
     const ready = state.questions.filter(
