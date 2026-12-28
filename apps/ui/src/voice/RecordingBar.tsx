@@ -2,6 +2,7 @@ import type { SpeechPiece } from "@omp-app/contracts";
 import { ArrowUp, Check, Loader2, Mic, Pause, RotateCcw, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { barKey, OWN_ENTER } from "./barKeys";
 import type { VoiceSession, VoiceSnapshot } from "./session";
 
 /** The level line's bars: their width and the space between, in CSS pixels, and how fast they slide left. */
@@ -118,6 +119,7 @@ function PieceText({
         Couldn't transcribe {Math.round(piece.ms / 1000)} s
         <button
           type="button"
+          {...OWN_ENTER}
           className="inline-flex items-center gap-0.5 underline underline-offset-2"
           onClick={() => onRetry(piece.index)}
         >
@@ -222,21 +224,12 @@ export function RecordingBar({
       data-tour="voice-bar"
       className="composer-box relative min-w-0 rounded-[var(--box-r)] border border-l4 bg-card [--box-r:var(--r-card)]"
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          cancel();
-        } else if (event.key === "Enter" && !event.shiftKey && snapshot.phase !== "error") {
-          event.preventDefault();
-          finish(event.ctrlKey || event.metaKey);
-        } else if (
-          event.key.toLowerCase() === "p" &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.altKey
-        ) {
-          event.preventDefault();
-          pauseOrResume();
-        }
+        const does = barKey(event);
+        if (does === null || (snapshot.phase === "error" && does !== "cancel")) return;
+        event.preventDefault();
+        if (does === "cancel") cancel();
+        else if (does === "pause") pauseOrResume();
+        else finish(does === "send");
       }}
     >
       <div
@@ -275,6 +268,7 @@ export function RecordingBar({
           variant="ghost"
           size={phone ? "icon" : "icon-sm"}
           className={`text-t2 hover:text-t1 ${phone ? "size-11" : "tablet:size-11"}`}
+          {...OWN_ENTER}
           aria-label={
             finishing
               ? "Back to typing: the text comes to Recent recordings"
@@ -341,6 +335,7 @@ export function RecordingBar({
           {!phone && (
             <button
               type="button"
+              {...OWN_ENTER}
               className="shrink-0 text-xs text-t3 underline-offset-2 hover:text-t1 hover:underline"
               onClick={onRecent}
             >
@@ -354,11 +349,12 @@ export function RecordingBar({
           type="button"
           variant="outline"
           size={phone ? "icon" : "icon-sm"}
-          className={phone ? "size-11" : "tablet:size-11"}
+          className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${phone ? "size-11" : "tablet:size-11"}`}
           aria-label="Done: put the text in the box"
           title="Done (Enter): the text goes into the box"
           onClick={() => finish(false)}
           disabled={finishing || snapshot.phase === "error"}
+          focusableWhenDisabled
         >
           {finishing && !sendAfter ? <Loader2 className="animate-spin" /> : <Check />}
         </Button>
@@ -366,11 +362,13 @@ export function RecordingBar({
           type="button"
           variant="default"
           size={phone ? "icon" : "icon-sm"}
-          className={phone ? "size-14 rounded-full" : "tablet:size-11"}
+          className={`aria-disabled:pointer-events-none aria-disabled:opacity-50 ${phone ? "size-14 rounded-full" : "tablet:size-11"}`}
+          {...OWN_ENTER}
           aria-label="Send now"
           title="Send now (Ctrl+Enter): the text goes as a message once every part is in"
           onClick={() => finish(true)}
           disabled={finishing || snapshot.phase === "error"}
+          focusableWhenDisabled
         >
           {finishing && sendAfter ? <Loader2 className="animate-spin" /> : <ArrowUp />}
         </Button>
