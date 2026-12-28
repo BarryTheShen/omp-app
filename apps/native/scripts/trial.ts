@@ -98,9 +98,9 @@ export async function trialUses(
     await Bun.sleep(700);
   };
 
-  if (seed === 2) {
+  if (seed >= 2) {
     const slants = [0, 12, 20, 28, 36, -12, -20, -28, -36];
-    const speeds = [0.08, 0.15, 0.3];
+    const speeds = [0.08, 0.15, 0.3, 0.8];
     /** `long` points from `x` at `y`, `angle` degrees off the level. */
     const from = (x: number, y: number, long: number, angle: number, seconds: number) => {
       const turn = (angle * Math.PI) / 180;
@@ -196,10 +196,22 @@ export async function trialUses(
           if (moved > 40) await from(width * 0.3, y, 150, 0, 0.25);
           await Bun.sleep(600);
         }
+      for (const angle of slants)
+        for (const seconds of speeds) {
+          await ready();
+          const was = await row();
+          if (was === undefined) break;
+          await from(width * 0.15, was.y + was.height / 2, 280, angle, seconds);
+          await Bun.sleep(900);
+          const shut = !(await shows(SHUT));
+          note({ row: "thread, right", angle, seconds, shut });
+          count(`panel shuts from a thread's row, ${Math.abs(angle)} degrees`, shut);
+        }
     }
     const said = [...tally].map(([what, [yes, all]]) => `${what}: ${yes} of ${all}`);
     note({ said });
-    return { report: said.join("; "), found };
+    if (seed === 2) return { report: said.join("; "), found };
+    await inChat();
   }
 
   // Two straight swipes in quick succession: the panel, then the list.
@@ -215,7 +227,7 @@ export async function trialUses(
     await Bun.sleep(900);
     picture(`tab-${String(tab).replace(/\W/g, "")}`);
     for (const angle of [0, 12, 20, 28, 36, -12, -20, -28, -36, 60, -60])
-      for (const seconds of [0.08, 0.15, 0.3]) {
+      for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
         await ready();
         await slanted(1, angle, seconds, angle < 0 ? 0.35 : 0.65);
         await Bun.sleep(900);
@@ -228,7 +240,7 @@ export async function trialUses(
 
   // From the right edge: does it pull the panel in?
   for (const angle of [0, 12, 20, 28, 36, -20, -36])
-    for (const seconds of [0.08, 0.15, 0.3]) {
+    for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
       if (await shows(SHUT)) {
         const x = await until(SHUT, 1_000);
         if (x !== undefined) await tap(x);

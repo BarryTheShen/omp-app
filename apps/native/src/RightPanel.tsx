@@ -16,7 +16,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useLatest } from "./latest";
-import { RIGHT_EDGE, SCROLL_FIRST, SIDE_START } from "./sideSwipe";
+import { RIGHT_EDGE, SIDE_START } from "./sideSwipe";
 import { ShutSwipeContext, sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
 import { colors } from "./theme";
 
@@ -76,20 +76,14 @@ export function useRightPanel(
   const stands = useLatest((open: boolean) => standing.current(open));
   // The side swipes' flag that stops the transcript's scroll; null outside the app's navigator (no transcript there).
   const side = useSideSwipeScroll();
-  const taken = side?.taken ?? null;
+  const taken = side?.taken;
   const covered = side?.covered ?? null;
   // The chats list's swipe, made by the drawer as it rendered above this screen: the two swipes watch the same touch
   // (each takes over only its own way), else whichever saw it first cancelled the other (test iPhone, 2026-12-04).
   const drawerPan = side?.drawerPan.current ?? null;
   const track = useSwipeTrack();
-  // (Each callback says that it is a worklet: the plugin finds that out only for those written on a `Gesture` itself, and
-  // one that is none has the whole swipe wait for JavaScript, which a reply being written keeps busy.)
   const openSwipe = useMemo(() => {
-    const swipe = (
-      taken === null
-        ? Gesture.Pan().activeOffsetX(-SIDE_START).failOffsetY(SCROLL_FIRST)
-        : sideRule(Gesture.Pan(), -1, taken, track)
-    )
+    const swipe = sideRule(Gesture.Pan(), -1, { track, taken })
       // Only a touch that starts at the right edge (`RIGHT_EDGE`) can open the panel.
       .hitSlop({ right: 0, width: RIGHT_EDGE })
       .enabled(swipes)
@@ -159,22 +153,22 @@ export function RightPanel({
   }, [open, covered]);
   const closed = useLatest(onClose);
   const uncovers = useLatest(() => onCovers(false));
-  // Made once per width, as the opening swipe (`useRightPanel`), and judged as that one is, by the touch's whole path: by
-  // which of 10 points sideways and 9 up or down came first a quick swipe with a slant was none, as both had passed at the
-  // first look at it (a thumb's swipes from the left edge on the owner's phone, three in a second, 2026-12-28).
+  // Made once per width, as the opening swipe (`useRightPanel`).
   const taken = useSharedValue(false);
   const track = useSwipeTrack();
+  const from = useSharedValue(0);
   const shutSwipe = useMemo(
     () =>
-      sideRule(Gesture.Pan(), 1, taken, track)
-        .onStart(() => {
+      sideRule(Gesture.Pan(), 1, { track, taken, soon: SIDE_START })
+        .onStart((event) => {
           "worklet";
           dragging.value = true;
+          from.value = event.translationX;
           runOnJS(uncovers)();
         })
         .onChange((event) => {
           "worklet";
-          x.value = Math.min(width, Math.max(0, event.translationX));
+          x.value = Math.min(width, Math.max(0, event.translationX - from.value));
         })
         .onEnd((event) => {
           "worklet";
@@ -184,7 +178,7 @@ export function RightPanel({
           if (covered !== null) covered.value = !shut;
           if (shut) runOnJS(closed)();
         }),
-    [width, x, dragging, covered, closed, stands, uncovers, taken, track],
+    [width, x, dragging, covered, closed, stands, uncovers, taken, track, from],
   );
   const shutting = useMemo(() => ({ pan: shutSwipe, taken }), [shutSwipe, taken]);
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));

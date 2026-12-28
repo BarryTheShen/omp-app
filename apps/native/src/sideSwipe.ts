@@ -1,24 +1,25 @@
 /**
- * The side swipes (the chats list from the left, the details panel from the right, each shut the way it came) and the
- * lists under them: which one a touch is. A side swipe watches the whole touch, also while the list scrolls under it
- * (`useSideSwipeScroll`), and takes over:
- * - from the start, once the touch has gone `SIDE_DECIDE` and its whole path so far is sideways the swipe's way, flatter
- *   than about 42° (`SIDE_RATIO`): a thumb that starts a little steep and then goes sideways still swipes, where the
- *   first points alone read as a scroll (2026-12-03);
+ * The side swipes (the chats list from the left, the details panel from the right, each shut the way it came), a row's
+ * own (Pin and Close) and the lists under them: which one a touch is. A swipe watches the whole touch, also while the
+ * chat scrolls under it (`useSideSwipeScroll`), and takes over:
+ * - from the start, once the touch has gone `SIDE_DECIDE` the swipe's way and its whole path so far is flatter than
+ *   about 42° (`SIDE_RATIO`): a thumb that starts a little steep and then goes sideways still swipes, where the first
+ *   points alone read as a scroll (2026-12-03);
  * - after it read as a scroll, on a sideways run of `RUN_START` the swipe's way with less than `RUN_DRIFT` up or down
  *   since the run began: a slow read drifting sideways never makes such a run, a turn to swipe does.
  * The list stops scrolling once the swipe takes over.
+ *
+ * Never by which of two lines the finger crosses first, one sideways and one up or down: a quick swipe with a slant is
+ * past both at the first look at it, and was none (a thumb's from the details panel's left edge, 2026-12-28).
  */
 
 /**
- * The swipes that start on a row or on the open chats list (a row's Pin and Close, shutting the list) still decide by
- * which line the finger crosses first: `SIDE_START` sideways before `SIDE_GIVE_UP` up or down is a swipe.
- * Both lines sit before a list's own scrolling starts, as those lists' scrolls are not run alongside the swipes.
+ * How far a touch goes sideways before a swipe takes it, where the list under it does not scroll alongside: a row's own
+ * (`SIDE_START`) and the details panel's, both before such a list starts to scroll by itself...
  */
 export const SIDE_START = 10;
-export const SIDE_GIVE_UP = 9;
-/** The pan setting those swipes add: they give up only once the touch is a scroll. */
-export const SCROLL_FIRST: [number, number] = [-SIDE_GIVE_UP, SIDE_GIVE_UP];
+/** ...and the open chats list's, after the swipe of a row in it that stands open. */
+export const LIST_START = 14;
 
 /**
  * The details panel's swipe starts only this close to the screen's right edge: a swipe left across the middle of the
@@ -26,7 +27,7 @@ export const SCROLL_FIRST: [number, number] = [-SIDE_GIVE_UP, SIDE_GIVE_UP];
  */
 export const RIGHT_EDGE = 32;
 
-/** The touch goes this far (either way) before its path is judged from the start. */
+/** How far it goes over the chat, whose scroll runs alongside; and up or down at a steeper angle, it is a scroll. */
 export const SIDE_DECIDE = 20;
 
 /** Sideways at least this many times its up-or-down travel: about 42° or flatter. */
@@ -63,22 +64,21 @@ export function noTrack(): SwipeTrack {
 
 /**
  * The touch moved to (`x`, `y`): the track after it, and whether the swipe takes over. `way` is the swipe's direction:
- * -1 for a swipe left (the panel in, the drawer out), 1 for a swipe right.
+ * -1 for a swipe left (the panel in, the drawer out), 1 for a swipe right; `soon` how far it goes that way first.
  */
 export function sideStep(
   track: SwipeTrack,
   x: number,
   y: number,
   way: 1 | -1,
+  soon: number = SIDE_DECIDE,
 ): { readonly track: SwipeTrack; readonly takeOver: boolean } {
   "worklet";
   if (Number.isNaN(track.startX)) return { track: trackFrom(x, y), takeOver: false };
   const sideways = (x - track.startX) * way;
   const upDown = Math.abs(y - track.startY);
-  if (!track.scrolled && Math.max(Math.abs(x - track.startX), upDown) >= SIDE_DECIDE) {
-    if (sideways >= SIDE_DECIDE && sideways >= upDown * SIDE_RATIO)
-      return { track, takeOver: true };
-  }
+  if (!track.scrolled && sideways >= soon && sideways >= upDown * SIDE_RATIO)
+    return { track, takeOver: true };
   const scrolled = track.scrolled || (upDown >= SIDE_DECIDE && sideways < upDown * SIDE_RATIO);
   // The run starts again where the touch went up or down too far, or back the other way.
   const restart = Math.abs(y - track.runY) >= RUN_DRIFT || (x - track.runX) * way < 0;
