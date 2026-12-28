@@ -196,7 +196,7 @@ FocusScope {
                 Label {
                     objectName: "helper-facts"
                     Layout.fillWidth: true
-                    readonly property string state: view.agent === null ? "" : H.STATE_WORDS[view.agent.status]
+                    readonly property string state: view.agent === null ? "" : H.stateSaid(view.agent)
                     readonly property color ink: view.running ? Theme.t1 : view.agent?.status === "failed" ? Theme.bad : Theme.t3
                     // A fact goes to the next line whole.
                     readonly property var facts: view.facts.map((fact) => "· " + fact.replace(/ /g, "\u00a0"))

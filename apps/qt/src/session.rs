@@ -2994,7 +2994,7 @@ async fn tell_helper(shared: &Arc<Shared>, server: &str, args: Value) -> Result<
         async move {
             connection.call("A0.chatSession", "request", args).await.map_err(|error| match error {
                 CallError::App(mut error) if error.details.get("omp").is_some_and(|omp| omp["code"] == "unknown_method") => {
-                    error.message = "this chat's omp is from before the app's last update and cannot do it yet. It is renewed once the chat rests.".to_owned();
+                    error.message = "this chat runs a version from before the app's last update and cannot do it yet. It is renewed once the chat rests.".to_owned();
                     CallError::App(error)
                 }
                 other => other,
@@ -5156,7 +5156,7 @@ fn this_computers_server() -> Result<LocalServer, String> {
         return Ok(server);
     }
     let command = local::installed_command()
-        .ok_or("omp-app is not installed on this computer: install its package, or pair with a server.")?;
+        .ok_or("omp app is not installed on this computer: install its package, or pair with a server.")?;
     local::start(&command, Duration::from_secs(30))
 }
 
@@ -5932,9 +5932,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             let there = heard_person || held || command;
                             let why = match result["status"].as_str() {
                                 _ if there => None,
-                                Some("aborted") => Some("it was stopped before omp began".to_owned()),
+                                Some("aborted") => Some("it was stopped before the reply began".to_owned()),
                                 Some("error") => {
-                                    Some(result["error"]["message"].as_str().unwrap_or("omp could not begin").to_owned())
+                                    Some(result["error"]["message"].as_str().unwrap_or("the reply could not begin").to_owned())
                                 }
                                 _ => None,
                             };
@@ -7915,7 +7915,7 @@ impl qobject::Session {
         let tag = tag.to_string();
         let shared = Arc::clone(&self.rust().shared);
         let Some(thread_id) = shared.chat_id() else {
-            let words = QString::from("Open a chat first: omp answers this inside a chat.");
+            let words = QString::from("Open a chat first: this is answered inside a chat.");
             self.as_mut().host_answered(QString::from(tag.as_str()), true, words);
             return;
         };
@@ -8522,7 +8522,7 @@ impl qobject::Session {
         let shared = Arc::clone(&self.rust().shared);
         if for_chat {
             let Some(thread_id) = shared.chat_id() else {
-                said(true, "Open a chat first: omp runs MCP servers inside a chat.".to_owned());
+                said(true, "Open a chat first: MCP servers run inside a chat.".to_owned());
                 return;
             };
             args["threadId"] = json!(thread_id);
@@ -9771,7 +9771,7 @@ impl qobject::Session {
                         Ok(()) => return,
                         // omp may have it: what it printed stands in the chat once the link is back.
                         Err(CallError::Ended(_)) => {
-                            "Not known to have run: the connection was lost before omp answered. It is back in the box.".to_owned()
+                            "Not known to have run: the connection was lost before the chat answered. It is back in the box.".to_owned()
                         }
                         Err(error) => format!("Not sent: {}. It is back in the box.", error.to_string().trim_end_matches('.')),
                     }
@@ -10102,7 +10102,7 @@ impl qobject::Session {
                     &qt,
                     &generation,
                     mine,
-                    vec![Change::UpdateProblem(format!("omp-app {version} was not installed: {why}"))],
+                    vec![Change::UpdateProblem(format!("omp app {version} was not installed: {why}"))],
                 ),
             }
         });
@@ -10697,7 +10697,7 @@ async fn follow_secrets(
     let Ok(mut events) = connection.subscribe(&stream, None) else { return };
     let shown = match connection.call(SECRETS, "list", json!({})).await {
         Ok(list) => json!({ "result": list }),
-        Err(error) => json!({ "problem": format!("omp's secrets could not be read: {error}") }),
+        Err(error) => json!({ "problem": format!("The secrets could not be read: {error}") }),
     };
     last.keep(SECRETS_SHOWN, &shown);
     apply(&qt, &generation, mine, vec![Change::Secrets(shown.to_string())]);
@@ -11760,7 +11760,7 @@ async fn done_notice(qt: Qt, connection: Arc<Connection>, chat: Running) {
     if value.as_ref().and_then(Value::as_str) == Some("off") {
         return;
     }
-    let summary = if chat.chat.title.is_empty() { "omp".to_owned() } else { chat.chat.title };
+    let summary = if chat.chat.title.is_empty() { "A chat".to_owned() } else { chat.chat.title };
     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
         session.chat_notice(QString::from(summary.as_str()), QString::from("Complete"))
     });

@@ -153,7 +153,7 @@ ColumnLayout {
                     }
                     Label {
                         visible: fields.draft.skipped
-                        text: "Skipped: nothing goes to omp for it."
+                        text: "Skipped: no answer is sent for it."
                         color: Theme.t3
                         font.pixelSize: Theme.small
                     }
@@ -220,7 +220,7 @@ ColumnLayout {
                     }
                     AnswerBox {
                         visible: !fields.draft.skipped && fields.draft.note !== undefined
-                        placeholderText: "A note omp gets with your answer"
+                        placeholderText: "A note that goes with your answer"
                         Accessible.name: "Note on your answer"
                         text: fields.draft.note ?? ""
                         onTextChanged: if (visible && text !== (fields.draft.note ?? "")) card.change(fields.question, { note: text })

@@ -345,7 +345,7 @@ ColumnLayout {
         Label { text: "Words to recognise"; color: Theme.t1; font.pixelSize: Theme.body }
         Label {
             Layout.fillWidth: true
-            text: "Names and jargon the server should expect (omp, Kubernetes, Claude). Sent with each part."
+            text: "Names and jargon the server should expect (Kubernetes, Tailscale, Claude). Sent with each part."
             color: Theme.t3
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap

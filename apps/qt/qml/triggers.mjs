@@ -229,7 +229,7 @@ export function takeRow(text, trigger, row) {
 /** The menu's heading, and what it says with no row: as the web's (`useComposerMenu`). */
 export function menuWords(trigger, commands, searching, rows) {
   if (trigger.kind === "command") {
-    return { label: "omp's commands", empty: commands === null ? "Reading omp's commands…" : "No command matches." };
+    return { label: "Commands", empty: commands === null ? "Reading the commands…" : "No command matches." };
   }
   const more = (rows ?? []).some((row) => row.kind === "extension");
   return {

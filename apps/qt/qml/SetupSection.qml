@@ -23,9 +23,9 @@ ColumnLayout {
         Accessible.role: Accessible.Heading
     }
     AppLine {
-        title: "Set up omp-app"
+        title: "Set up omp app"
         words: {
-            let message = "A few questions about how you use omp, then the settings that fit, shown before anything changes."
+            let message = "A few questions about how you work, then the settings that fit, shown before anything changes."
             try {
                 const saved = JSON.parse(setupSection.record)
                 if (saved && saved.at && Array.isArray(saved.changes))

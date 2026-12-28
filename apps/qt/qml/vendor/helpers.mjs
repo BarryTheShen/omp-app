@@ -150,15 +150,17 @@ function endedAgent(transcript) {
   ];
 }
 var HELPERS_RECENT_MS = 86400000;
+var lookUp = (table, word, other) => table[word] === undefined ? other : table[word];
 var HELPER_ROWS = 8;
 var helpersSaid = (working, recent) => `${recent} ${recent === 1 ? "helper" : "helpers"}${working === 0 ? "" : `, ${working} working`}`;
-var STATE_WORDS = {
+var STATES = {
   pending: "Working",
   running: "Working",
   completed: "Finished",
   failed: "Failed",
   aborted: "Stopped"
 };
+var stateSaid = ({ status }) => lookUp(STATES, status, status);
 var doingNow = ({ progress }) => {
   var _a, _b;
   return (_b = (_a = progress === null || progress === undefined ? undefined : progress.currentToolIntent) !== null && _a !== undefined ? _a : progress === null || progress === undefined ? undefined : progress.lastIntent) !== null && _b !== undefined ? _b : progress === null || progress === undefined ? undefined : progress.currentTool;
@@ -218,6 +220,7 @@ function markRunTime(previous, reported, now, running) {
 }
 export {
   workedFor,
+  stateSaid,
   runTimeAt,
   markRunTime,
   inPlace,
@@ -231,7 +234,6 @@ export {
   agentsSaid,
   agentsInOrder,
   agentRuns,
-  STATE_WORDS,
   HELPER_ROWS,
   AgentBoxes
 };

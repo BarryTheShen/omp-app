@@ -1,6 +1,9 @@
 // Settings → App → omp's words and the install-hour dial, as the web app's `OmpSection.tsx` and `HourDial.tsx`, held
 // to the web's `OmpSection.test.ts` cases by `tools/omp.test.ts`. ES2016, as QML runs it.
 
+/** What omp is called where it is meant itself, and not the chat. A chat may run on another program. */
+export const OMP = "omp";
+
 /** The job's bounds (the contracts' `OMP_UPDATE_NIGHTS`, `OMP_UPDATE_HOURS`). */
 export const NIGHTS = { least: 1, most: 14 };
 export const HOURS = { least: 0, most: 21 };

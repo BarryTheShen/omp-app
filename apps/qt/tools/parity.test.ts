@@ -64,6 +64,9 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It downloads a file over plain HTTP.",
   },
   "omp set_host_tools": { desktop: EMBEDDED },
+  "omp set_thread_tools": {
+    desktop: "It does not ask yet which of the app's features a chat has: all its chats are omp's.",
+  },
   "host.config-changed-only": {
     desktop: "It follows one scope's changes, one setting at a time.",
   },

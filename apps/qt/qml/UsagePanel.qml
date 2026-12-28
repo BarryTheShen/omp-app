@@ -336,7 +336,7 @@ ScrollView {
             }
             Note {
                 visible: panel.open && panel.stats !== null
-                text: "In its context now: omp's /session figures. When omp compacts a chat, a summary takes the place of its older messages; the whole chat still counts them."
+                text: "In its context now, as /session says it. When a chat is compacted, a summary takes the place of its older messages; the whole chat still counts them."
             }
         }
 
@@ -452,7 +452,7 @@ ScrollView {
                 WaitProbe { name: "usage: your accounts"; screen: "usage"; waiting: accounts.result === null && !(panel.limits !== null && panel.limits.problem) }
                 text: accounts.result === null ? (panel.limits !== null && panel.limits.problem ? panel.limits.problem : "Reading…")
                     : accounts.result.state === "unavailable" ? accounts.result.reason
-                    : "omp reports no usage limits for your accounts."
+                    : "Your accounts report no usage limits."
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap

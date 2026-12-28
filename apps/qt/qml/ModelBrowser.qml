@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "hub.mjs" as H
+import "omp.mjs" as Omp
 
 // omp's Models view, the Models dialog's other half, as the web's `ModelBrowser` (`ModelHub.tsx`): its lists on the
 // left (Recent, All models, the providers signed in with their counts, then those not signed in) and the list's models
@@ -177,7 +178,7 @@ RowLayout {
                 text: browser.provider === undefined ? ""
                       : browser.provider.signIn !== null && browser.provider.signIn.kind === "env"
                         ? "Set " + browser.provider.signIn.vars.join(" or ") + " to sign in."
-                        : "Add an API key in omp's config to sign in."
+                        : "Add an API key in " + Omp.OMP + "'s config to sign in."
                 color: Theme.t3
                 font.pixelSize: Theme.small
                 wrapMode: Text.Wrap

@@ -661,7 +661,7 @@ Item {
                     columnSpacing: 12
                     // By the page's own width, as the web's container queries (`@2xl`, `@5xl`).
                     columns: scroll.width >= 1024 ? 5 : scroll.width >= 672 ? 3 : 2
-                    DashboardTile { title: "Spent in 24 hours"; value: dashboard.stats === null ? "…" : D.dollars(dashboard.stats.totals.cost); note: dashboard.stats === null ? "Reading omp's statistics" : D.requestWords(dashboard.stats.totals.requests); valueInk: Theme.accentInk }
+                    DashboardTile { title: "Spent in 24 hours"; value: dashboard.stats === null ? "…" : D.dollars(dashboard.stats.totals.cost); note: dashboard.stats === null ? "Reading the statistics" : D.requestWords(dashboard.stats.totals.requests); valueInk: Theme.accentInk }
                     DashboardTile { title: "Spent in 7 days"; value: dashboard.weekStats === null ? "…" : D.dollars(dashboard.weekStats.totals.cost); note: dashboard.weekStats === null ? "" : D.requestWords(dashboard.weekStats.totals.requests) }
                     DashboardTile { title: "Tokens in 24 hours"; value: dashboard.stats === null ? "…" : D.compact(dashboard.stats.totals.inputTokens + dashboard.stats.totals.cacheReadTokens + dashboard.stats.totals.outputTokens); note: dashboard.stats === null ? "" : D.percent(dashboard.stats.totals.cacheRate) + " from the cache" }
                     DashboardTile { title: "Failed in 24 hours"; value: dashboard.stats === null ? "…" : D.percent(dashboard.stats.totals.errorRate); note: dashboard.stats === null ? "" : dashboard.stats.totals.failed + " of " + D.requestWords(dashboard.stats.totals.requests) }
@@ -810,7 +810,7 @@ Item {
                             onSaid: (text) => dashboard.said(text)
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.l2 }
-                        SectionTitle { title: "Questions"; hint: "Chats omp stopped to ask you something. Answered here, the chat goes on." }
+                        SectionTitle { title: "Questions"; hint: "Chats that stopped to ask you something. Answered here, the chat goes on." }
                         Label { visible: dashboard.questions === null; Layout.leftMargin: 16; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: questions"; screen: "dashboard"; waiting: dashboard.questions === null } }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -823,7 +823,7 @@ Item {
                                 // one set the whole column's least width (the Briefing and Workbench ran past their box).
                                 Layout.fillWidth: true
                                 visible: dashboard.questions !== null && D.openQuestionsIn(dashboard.questions) === 0
-                                text: "No chat is stopped waiting for you. When omp stops a chat to ask you, the question shows here and above the chat's message box."
+                                text: "No chat is stopped waiting for you. When one stops to ask you, the question shows here and above its message box."
                                 color: Theme.t3
                                 font.pixelSize: Theme.body
                                 wrapMode: Text.Wrap
@@ -1618,7 +1618,7 @@ Item {
                         anchors.topMargin: 1
                         height: implicitHeight
                         spacing: 0
-                SectionTitle { id: usageSection; title: "Usage windows"; hint: "Your accounts' windows as omp reports them." }
+                SectionTitle { id: usageSection; title: "Usage windows"; hint: "Your accounts' windows as their providers report them." }
                 Label {
                     visible: dashboard.limits === null
                     Layout.leftMargin: 16
@@ -1632,7 +1632,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
-                    text: "omp reports no usage limits for your accounts."
+                    text: "Your accounts report no usage limits."
                     color: Theme.t3
                     font.pixelSize: Theme.body
                     wrapMode: Text.Wrap
@@ -2062,7 +2062,7 @@ Item {
                         anchors.topMargin: 1
                         height: implicitHeight
                         spacing: 0
-                        SectionTitle { id: statisticsSection; title: "Statistics"; hint: "omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces." }
+                        SectionTitle { id: statisticsSection; title: "Statistics"; hint: "The statistics in brief; the full page adds tools, errors and traces." }
                         AppChoices {
                             Layout.leftMargin: 16
                             Accessible.name: "Over the last"
@@ -2074,7 +2074,7 @@ Item {
                             WaitProbe { name: "dashboard: statistics of a span"; screen: "dashboard"; waiting: dashboard.statsDetail === null }
                             Layout.fillWidth: true
                             visible: dashboard.statsDetail === null
-                            text: "Reading omp's statistics… The first time, omp reads every chat: it can take a minute."
+                            text: "Reading the statistics… The first time every chat is read: it can take a minute."
                             color: Theme.t3
                             font.pixelSize: Theme.body
                             wrapMode: Text.Wrap
@@ -2204,7 +2204,7 @@ Item {
                         }
                         Label {
                             visible: dashboard.statsDetail !== null && dashboard.statsDetail.buckets.length > 0
-                            text: dashboard.statsRange === "30d" || dashboard.statsRange === "7d" ? "Cost per day, the days from midnight UTC, as omp counts them." : "Cost per hour."
+                            text: dashboard.statsRange === "30d" || dashboard.statsRange === "7d" ? "Cost per day, the days from midnight UTC." : "Cost per hour."
                             color: Theme.t3
                             font.pixelSize: Theme.small
                             Layout.leftMargin: 16
@@ -2265,7 +2265,7 @@ Item {
                             Layout.topMargin: 12
                             Layout.bottomMargin: 16
                             variant: "secondary"
-                            text: dashboard.statsStarting ? "Starting omp's statistics…" : dashboard.statsShare === null ? "Show omp's statistics" : "Open omp's statistics"
+                            text: dashboard.statsStarting ? "Starting the statistics…" : dashboard.statsShare === null ? "Show the statistics" : "Open the statistics"
                             onClicked: dashboard.openStats()
                         }
                     }

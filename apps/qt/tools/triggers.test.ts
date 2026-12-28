@@ -98,8 +98,8 @@ test("rows and the box once one is taken: a command, a file, a folder", () => {
     mention: '@"src app.ts"',
   });
   expect(qt.menuWords(command, null, false)).toEqual({
-    label: "omp's commands",
-    empty: "Reading omp's commands…",
+    label: "Commands",
+    empty: "Reading the commands…",
   });
   expect(qt.menuWords(mention, null, true).empty).toBe("Searching the folder…");
 });

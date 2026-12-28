@@ -1701,7 +1701,7 @@ Rectangle {
                 commands: view.session.chatId !== ""
                 place: view.session.chatId
                 // The box takes words while the chat opens, so it does not say otherwise (the owner, Dec 22).
-                placeholder: view.session.chatState === "failed" ? "This chat could not be opened" : "Message omp"
+                placeholder: view.session.chatState === "failed" ? "This chat could not be opened" : "Write a message"
                 problem: view.problem
                 waiting: view.waitingToSend ? view.waitingWords : ""
                 pictures: view.held.pictures

@@ -87,13 +87,13 @@ describe("the Search engines logic, as the web's", () => {
       "Its key comes from the server's environment. A key saved here is used instead.",
     );
     expect(qt.otherKeyWords(engine({ id: "a", key: { from: "config" } }))).toBe(
-      "Its key comes from omp's models.yml, which omp uses before a key saved here.",
+      "Its key comes from omp's models.yml, which goes before a key saved here.",
     );
     expect(qt.otherKeyWords(engine({ id: "a", key: { from: "runtime" } }))).toBe(
-      "Its key comes from the key omp was started with (--api-key), which omp uses before a key saved here.",
+      "Its key is the one omp was started with (--api-key), which goes before a key saved here.",
     );
     expect(qt.otherKeyWords(engine({ id: "a", key: { from: "signed_in" } }))).toBe(
-      "omp uses the sign-in before a key saved here.",
+      "The sign-in goes before a key saved here.",
     );
   });
 

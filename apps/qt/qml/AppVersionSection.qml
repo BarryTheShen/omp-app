@@ -29,7 +29,7 @@ ColumnLayout {
     readonly property var last: updates === null ? null : updates.last
 
     function versionWords(version) {
-        return version === "dev" || version === "0.0.0" ? "a development build of omp-app" : "omp-app " + version
+        return version === "dev" || version === "0.0.0" ? "a development build of omp app" : "omp app " + version
     }
     function dayOf(at) {
         return new Date(at).toLocaleDateString(Qt.locale("en_US"), "MMM d")
@@ -53,7 +53,7 @@ ColumnLayout {
 
     Label {
         Layout.topMargin: 24
-        text: "omp-app"
+        text: "omp app"
         color: Theme.t3
         font.pixelSize: Theme.small
         font.weight: Font.Medium
@@ -83,7 +83,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             text: section.phase.kind !== "offer" ? ""
-                  : "omp-app " + section.phase.version + " is out"
+                  : "omp app " + section.phase.version + " is out"
                     + (section.updates.latest === null || !section.updates.latest.at ? "" : " (" + section.dayOf(section.updates.latest.at) + ")") + "."
             color: Theme.t1
             font.pixelSize: Theme.body
@@ -133,12 +133,12 @@ ColumnLayout {
         visible: section.phase.kind === "downloading" || section.phase.kind === "installing" || section.phase.kind === "failed"
         Layout.fillWidth: true
         text: section.phase.kind === "downloading"
-              ? "Downloading omp-app " + section.phase.version
+              ? "Downloading omp app " + section.phase.version
                 + (section.phase.fraction === null || section.phase.fraction === undefined ? "…" : " (" + Math.round(section.phase.fraction * 100) + " %)")
               : section.phase.kind === "installing"
-                ? "Installing omp-app " + section.phase.version + ": the server restarts, and this app reconnects when it is back."
+                ? "Installing omp app " + section.phase.version + ": the server restarts, and this app reconnects when it is back."
                 : section.phase.kind === "failed"
-                  ? "omp-app " + section.phase.version + " did not install" + (section.phase.detail ? ": " + section.phase.detail : ".")
+                  ? "omp app " + section.phase.version + " did not install" + (section.phase.detail ? ": " + section.phase.detail : ".")
                   : ""
         color: section.phase.kind === "failed" ? Theme.bad : Theme.t1
         font.pixelSize: Theme.body
@@ -152,7 +152,7 @@ ColumnLayout {
         spacing: 12
         Label {
             Layout.fillWidth: true
-            text: section.last ? "Updated from omp-app " + section.last.from + " on " + section.dayOf(section.last.at) + "." : ""
+            text: section.last ? "Updated from omp app " + section.last.from + " on " + section.dayOf(section.last.at) + "." : ""
             color: Theme.t3
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap
@@ -175,14 +175,14 @@ ColumnLayout {
         color: Theme.l1
         border.color: Theme.l2
         Accessible.role: Accessible.Dialog
-        Accessible.name: "Install omp-app"
+        Accessible.name: "Install omp app"
         ColumnLayout {
             id: confirmColumn
             x: 12
             y: 12
             width: parent.width - 24
             spacing: 8
-            Label { text: "Install omp-app " + section.confirming + " on the server now?"; color: Theme.t1; font.pixelSize: Theme.body }
+            Label { text: "Install omp app " + section.confirming + " on the server now?"; color: Theme.t1; font.pixelSize: Theme.body }
             Label {
                 Layout.fillWidth: true
                 text: "The server restarts with it: every chat reconnects, and opening a chat is slow for about a minute."
@@ -196,7 +196,7 @@ ColumnLayout {
                     size: "sm"
                     variant: "default"
                     enabled: !section.busy
-                    text: "Install omp-app " + section.confirming
+                    text: "Install omp app " + section.confirming
                     onClicked: {
                         session.updateServer(section.confirming)
                         section.confirming = ""
@@ -217,7 +217,7 @@ ColumnLayout {
             spacing: 16
             Label {
                 Layout.fillWidth: true
-                text: "This desktop app can update to omp-app " + session.appUpdate + "."
+                text: "This desktop app can update to omp app " + session.appUpdate + "."
                 color: Theme.t1
                 font.pixelSize: Theme.body
                 wrapMode: Text.Wrap
@@ -233,7 +233,7 @@ ColumnLayout {
         Label {
             visible: session.appUpdateProgress !== ""
             Layout.fillWidth: true
-            text: "Downloading omp-app " + session.appUpdate + "; Ubuntu asks your password to install it, then the app restarts."
+            text: "Downloading omp app " + session.appUpdate + "; Ubuntu asks your password to install it, then the app restarts."
             color: Theme.t2
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap

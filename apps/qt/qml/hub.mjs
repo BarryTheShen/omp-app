@@ -168,15 +168,15 @@ export function compactionWords(model, point) {
     point.tokens !== null
       ? "Compacts at " + tokenText(point.tokens) + (point.basis === null ? "" : " · " + point.basis)
       : model.contextWindow === null
-        ? "Its window is unknown, so omp does not compact it by itself"
+        ? "Its window is unknown, so it is not compacted by itself"
         : "Auto-compaction is off";
   const by =
     point.source === model.provider + "/" + model.modelId
       ? "its own limit"
       : point.source === "global"
-        ? "omp's compaction setting"
+        ? "the compaction setting"
         : point.source === "default"
-          ? "omp's default"
+          ? "the default"
           : "the limit for " + point.source;
   return where + " (" + by + ")";
 }

@@ -6,8 +6,8 @@ export const SAID = {
   waiting: "Waiting for you",
   done: "Done",
   error: "Stopped with error",
-  crashed: "omp quit unexpectedly",
-  unstarted: "omp could not start",
+  crashed: "The chat's program quit unexpectedly",
+  unstarted: "The chat's program could not start",
 };
 
 /** Each row's dot: the theme's colour by name (`warn`, `ok`, `bad`). */

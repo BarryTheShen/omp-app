@@ -2,6 +2,7 @@
 // force, what is changed in the scope's own file, which settings omp shows now, their sections, their choices, and
 // what a search finds. `tools/settings.test.ts` holds each to the web's. Entries are the config store's, by key.
 
+import { OMP } from "./omp.mjs";
 import { rowsOf, tableOf } from "./tables.mjs";
 
 /** A setting's value in force: what a settings file, a variable or omp's default gives it. A secret's is never sent. */
@@ -136,8 +137,8 @@ export function forTerminal(defs) {
 
 /** The fold over those: its title and what it says of them. */
 export const TERMINAL_FOLD = {
-    title: "Only in omp's terminal",
-    words: "How omp looks and works when you run it in a terminal. Chats in this app do not use these.",
+    title: "Only in " + OMP + "'s terminal",
+    words: "How " + OMP + " looks and works when you run it in a terminal. Chats in this app do not use these.",
 };
 
 /** omp's description in parts: what it puts between backticks is code, and is shown as such without them. */
@@ -303,9 +304,9 @@ export function sourceWords(source) {
                 ? "Signed in through an environment variable: unset it to sign out."
                 : "Signed in through the environment variable " + source.envVar + ": unset it to sign out.";
         case "config":
-            return "Signed in through a key in omp's models.yml: remove it there to sign out.";
+            return "Signed in through a key in " + OMP + "'s models.yml: remove it there to sign out.";
         case "runtime":
-            return "Signed in through the key omp was started with (--api-key).";
+            return "Signed in through the key " + OMP + " was started with (--api-key).";
         default:
             return "";
     }
@@ -348,7 +349,7 @@ export function secretProblem(name, value) {
         return "A secret's name can have up to " + SECRET_NAME_MAX + " characters.";
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(trimmed))
         return "Use letters, digits, '_', '.' and '-', starting with a letter or digit.";
-    if (value.length < SECRET_MIN_LENGTH) return "omp hides secrets of " + SECRET_MIN_LENGTH + " characters or more.";
+    if (value.length < SECRET_MIN_LENGTH) return "A secret needs " + SECRET_MIN_LENGTH + " characters or more.";
     if (value.length > SECRET_MAX_LENGTH) return "A secret can be up to " + SECRET_MAX_LENGTH + " characters.";
     return "";
 }

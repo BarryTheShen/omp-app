@@ -147,7 +147,7 @@ ScrollView {
             }
             Label {
                 visible: panel.todos.length === 0 || D.tasksOf(panel.todos).length === 0
-                text: "omp keeps no todo list in this chat."
+                text: "There is no to-do list in this chat."
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
             }
@@ -183,8 +183,8 @@ ScrollView {
                 spacing: 12
                 Label {
                     Layout.fillWidth: true
-                    text: panel.plan !== null && panel.plan.enabled ? "On: omp plans and changes nothing until you approve."
-                                                                     : "Off: omp works on the chat directly."
+                    text: panel.plan !== null && panel.plan.enabled ? "On: the chat plans and changes nothing until you approve."
+                                                                     : "Off: the chat works right away."
                     color: Theme.t2
                     font.pixelSize: Theme.px(13)
                     wrapMode: Text.Wrap
@@ -204,7 +204,7 @@ ScrollView {
     AppDialog {
         id: goalDialog
         title: "Set a goal"
-        description: "omp keeps the goal for this chat and works toward it."
+        description: "The chat keeps the goal and works toward it."
         footerGap: 12
         onOpened: {
             objective.text = ""

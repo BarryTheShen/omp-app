@@ -11,6 +11,7 @@ import {
 import type { SettingDef, SettingsData } from "../../ui/src/settings/data";
 import * as web from "../../ui/src/settings/model";
 import data from "../../ui/src/settings/omp-settings.json";
+import { OMP } from "../qml/omp.mjs";
 import * as qt from "../qml/settings.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -183,7 +184,9 @@ describe("the Settings page's model", () => {
 	});
 
 	test("the sign-in's words are the web's SignIn.tsx's, and its lists and question are found as there", () => {
-		const web = readFileSync(join(import.meta.dir, "../../ui/src/settings/SignIn.tsx"), "utf8");
+		const web = readFileSync(join(import.meta.dir, "../../ui/src/settings/SignIn.tsx"), "utf8")
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: a template as the web's code has it.
+			.replaceAll("${OMP}", OMP);
 		for (const source of [{ kind: "env" }, { kind: "config" }, { kind: "runtime" }])
 			expect(web).toContain(qt.sourceWords(source));
 		const named = qt.sourceWords({ kind: "env", envVar: "ANTHROPIC_API_KEY" });

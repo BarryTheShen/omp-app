@@ -1,4 +1,5 @@
 import QtQuick
+import "omp.mjs" as Omp
 import "signin.mjs" as SignIn
 
 // Signing in again from a chat that says a provider is signed out (the web's `signBackIn.ts` and `useStillSignedOut.ts`),
@@ -47,7 +48,7 @@ QtObject {
         ask("get_login_providers", {}, (answer) => {
             const provider = SignIn.providerOf(answer.providers, name)
             if (provider === undefined) {
-                over("omp has no sign-in page for " + name + ": its key is set in Settings, under omp.")
+                over("There is no sign-in page for " + name + ": its key is set in Settings, under " + Omp.OMP + ".")
                 return
             }
             ask("login", { providerId: provider.id }, (answer) => {

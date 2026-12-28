@@ -1,6 +1,7 @@
 // The Web search role's page logic (the Models dialog's Search engines), as the web app's
 // `apps/ui/src/models/search.ts`, which `tools/search.test.ts` holds it to: where an engine stands with omp, its key in
 // words, the groups and a test search's result. ES2016, as QML runs it.
+import { OMP } from "./omp.mjs";
 
 /**
  * Where an engine stands with omp: omp searches with it in its automatic order (`ready`), only when it is picked by name
@@ -46,17 +47,17 @@ export function keyWords(engine) {
           ? "Key from the server's environment"
           : "Key from " + key.envVar;
       case "config":
-        return "Key from omp's models.yml";
+        return "Key from " + OMP + "'s models.yml";
       case "runtime":
-        return "Key from omp's --api-key";
+        return "Key from " + OMP + "'s --api-key";
     }
   }
   if (engine.access === "none") {
     if (engine.ready) return "No key needed";
     if (engine.whenPicked) return "No key needed; searches only when picked";
     return engine.id === "searxng"
-      ? "Needs SearXNG's address in omp's settings"
-      : "Not set up in omp";
+      ? "Needs SearXNG's address in the settings"
+      : "Not set up";
   }
   if (engine.ready) return "Works without a key";
   if (engine.whenPicked) return "No key: searches only when picked";
@@ -72,9 +73,9 @@ export function keylessNote(engine) {
   if (engine.access === "none" || engine.key !== undefined || engine.ready || !engine.whenPicked)
     return null;
   return (
-    "Without a key, omp searches with " +
+    "Without a key, a search uses " +
     engine.name +
-    " only when it is picked by name. With a key, omp also tries it in its automatic order."
+    " only when it is picked by name. With a key, it is also tried in the automatic order."
   );
 }
 
@@ -88,10 +89,10 @@ export function otherKeyWords(engine) {
       ". A key saved here is used instead."
     );
   if (from === "config")
-    return "Its key comes from omp's models.yml, which omp uses before a key saved here.";
+    return "Its key comes from " + OMP + "'s models.yml, which goes before a key saved here.";
   if (from === "runtime")
-    return "Its key comes from the key omp was started with (--api-key), which omp uses before a key saved here.";
-  if (from === "signed_in") return "omp uses the sign-in before a key saved here.";
+    return "Its key is the one " + OMP + " was started with (--api-key), which goes before a key saved here.";
+  if (from === "signed_in") return "The sign-in goes before a key saved here.";
   return null;
 }
 

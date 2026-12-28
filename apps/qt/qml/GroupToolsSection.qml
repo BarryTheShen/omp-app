@@ -9,7 +9,7 @@ LookPart {
     objectName: "group-tools"
     AppLine {
         title: "Group tool calls"
-        words: "Two or more tool calls in a row show as one line, with omp's short lines between them (“Checking the queue:”): what it is doing, and how many calls. Click it to see each call."
+        words: "Two or more tool calls in a row show as one line, with the short lines written between them (“Checking the queue:”): what it is doing, and how many calls. Click it to see each call."
         ruled: true
         AppSwitch {
             checked: tools.look.groupTools !== false

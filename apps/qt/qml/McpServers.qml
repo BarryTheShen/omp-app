@@ -42,7 +42,7 @@ ColumnLayout {
         calls.call("A1.mcpConfig", "servers", { folder: folder }, (result) => { mcp.servers = result.servers; mcp.busy = "" }, (why) => {
             mcp.busy = ""
             if (mcp.servers === null) mcp.servers = []
-            mcp.problem = "omp's MCP files could not be read: " + why
+            mcp.problem = "The MCP files could not be read: " + why
         })
         if (chatOpen) calls.forChat("A1.mcpCommands", "servers", {}, (result) => { mcp.live = result.servers }, () => { mcp.live = [] })
         else live = []
@@ -153,7 +153,7 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
-        text: "Programs that give omp more tools. Yours reach every folder; a folder's own reach the chats in it." +
+        text: "Programs that give chats more tools. Yours reach every folder; a folder's own reach the chats in it." +
               (mcp.chatOpen ? "" : " Open a chat to see which connect.")
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -162,7 +162,7 @@ ColumnLayout {
     Label {
         visible: mcp.servers === null
         Layout.topMargin: 4
-        text: "Reading omp's MCP servers…"
+        text: "Reading the MCP servers…"
         WaitProbe { name: "mcp servers"; screen: "settings"; waiting: mcp.servers === null }
         color: Theme.t3
         font.pixelSize: Theme.body
@@ -326,7 +326,7 @@ ColumnLayout {
             DialogTitle { Layout.fillWidth: true; text: "Remove " + (mcp.removing === null ? "" : mcp.removing.name) + "?" }
             Label {
                 Layout.fillWidth: true
-                text: "omp drops it from " + (mcp.removing !== null && mcp.removing.scope === "project" ? "this folder's MCP file" : "your MCP file") +
+                text: "It is taken out of " + (mcp.removing !== null && mcp.removing.scope === "project" ? "this folder's MCP file" : "your MCP file") +
                       ", with its settings and keys. To have it back, add it again."
                 color: Theme.t2
                 font.pixelSize: Theme.px(13)

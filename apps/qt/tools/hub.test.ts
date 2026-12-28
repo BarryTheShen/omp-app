@@ -144,19 +144,19 @@ describe("the Models dialog's logic, as the web's", () => {
       ...patch,
     });
     expect(qt.compactionWords(fable5, point({}))).toBe(
-      "Compacts at 340K · 85% of 400K base (omp's compaction setting)",
+      "Compacts at 340K · 85% of 400K base (the compaction setting)",
     );
     expect(qt.compactionWords(fable5, point({ basis: null, source: "fake/claude-fable-5" }))).toBe(
       "Compacts at 340K (its own limit)",
     );
     expect(qt.compactionWords(fable5, point({ tokens: null, source: "default" }))).toBe(
-      "Auto-compaction is off (omp's default)",
+      "Auto-compaction is off (the default)",
     );
     expect(
       qt.compactionWords(
         { ...fable5, contextWindow: null },
         point({ tokens: null, source: "claude-*" }),
       ),
-    ).toBe("Its window is unknown, so omp does not compact it by itself (the limit for claude-*)");
+    ).toBe("Its window is unknown, so it is not compacted by itself (the limit for claude-*)");
   });
 });

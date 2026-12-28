@@ -28,7 +28,7 @@ AppDialog {
     wide: 448
     footerGap: 12
     title: replacing === "" ? "Add a secret" : "Replace " + replacing
-    description: "The AI is shown its placeholder, not the value, and omp puts the value in a command that uses it. " + intro
+    description: "The AI is shown its placeholder, not the value; the value is put into a command that uses it. " + intro
     onOpened: {
         if (replacing !== "") nameField.text = replacing
         const field = replacing === "" ? nameField : valueField
@@ -97,7 +97,7 @@ AppDialog {
             Accessible.name: "Value"
             onAccepted: dialog.save()
         }
-        Small { text: "Kept in omp's secrets file on this server, readable by you only. One line: save a file's contents with omp-app secret add NAME < file." }
+        Small { text: "Kept in a secrets file on this server, readable by you only. One line: save a file's contents with omp-app secret add NAME < file." }
     }
     Small {
         visible: dialog.problem !== ""

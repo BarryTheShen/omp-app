@@ -46,7 +46,7 @@ ColumnLayout {
             if (tag === "signin:list") {
                 if (failed) {
                     if (signIn.providers === null) signIn.providers = []
-                    signIn.problem = "omp could not list its providers: " + answer
+                    signIn.problem = "The providers could not be listed: " + answer
                 } else {
                     signIn.providers = JSON.parse(answer).providers
                 }
@@ -76,7 +76,7 @@ ColumnLayout {
         visible: !signIn.chatOpen
         Layout.fillWidth: true
         Layout.topMargin: 8
-        text: "Open a chat to sign in: omp signs in inside a chat."
+        text: "Open a chat to sign in: it is done inside a chat."
         color: Theme.t3
         font.pixelSize: Theme.body
         wrapMode: Text.Wrap
@@ -84,7 +84,7 @@ ColumnLayout {
     Label {
         visible: signIn.chatOpen && signIn.providers === null
         Layout.topMargin: 8
-        text: "Reading omp's providers…"
+        text: "Reading the providers…"
         WaitProbe { name: "settings: sign-in"; screen: "settings"; waiting: signIn.chatOpen && signIn.providers === null }
         color: Theme.t3
         font.pixelSize: Theme.body
@@ -188,7 +188,7 @@ ColumnLayout {
             target: session
             function onHostAnswered(tag, failed, answer) {
                 if (tag === "accounts:" + row.provider.id) {
-                    if (failed) row.problem = "omp could not list the accounts: " + answer
+                    if (failed) row.problem = "The accounts could not be listed: " + answer
                     else { row.accounts = JSON.parse(answer); row.problem = "" }
                 } else if (tag === "logout:" + row.provider.id) {
                     row.signingOut = false
@@ -294,7 +294,7 @@ ColumnLayout {
         AppAlert {
             id: leave
             title: row.leaving !== null ? "Sign out " + row.leaving.label + "?" : ""
-            words: "omp stops using this " + (row.provider ? row.provider.name : "") + " account in every chat. You can sign in to it again here."
+            words: "Chats stop using this " + (row.provider ? row.provider.name : "") + " account. You can sign in to it again here."
             action: "Sign out"
             danger: true
             onAccepted: {

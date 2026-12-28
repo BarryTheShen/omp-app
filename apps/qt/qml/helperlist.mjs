@@ -9,7 +9,7 @@ import {
   helperName,
   helpersSaid,
   howLong,
-  STATE_WORDS,
+  stateSaid,
   workedFor,
 } from "./vendor/helpers.mjs";
 import { fmtCost, fmtTokens } from "./details.mjs";
@@ -26,7 +26,7 @@ export function countsOf(listed) {
 }
 
 /** What one does now, or came to. */
-export const doing = (agent) => (agentRuns(agent) ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
+export const doing = (agent) => (agentRuns(agent) ? doingNow(agent) : undefined) ?? stateSaid(agent);
 
 /** The rows of a chat's helpers, `agents` as `helperRows` gives them. */
 export function rowsOf(chat, agents, now) {

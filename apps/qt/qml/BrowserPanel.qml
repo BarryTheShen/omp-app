@@ -183,7 +183,7 @@ ScrollView {
                 spacing: 2
                 Repeater {
                     model: [
-                        { id: "off", text: "omp's hidden one" },
+                        { id: "off", text: "The hidden one" },
                         { id: "app", text: "The one shown here" },
                         { id: "edge", text: "Your own browser" }
                     ]
@@ -219,10 +219,10 @@ ScrollView {
             Label {
                 Layout.fillWidth: true
                 text: panel.chosen === "off"
-                    ? "A browser omp runs out of sight on the app's computer, signed in to nothing."
+                    ? "A browser that runs out of sight on the app's computer, signed in to nothing."
                     : panel.chosen === "app"
                       ? "The browser below, on the app's computer: sign in to sites in it, and watch chats use it or take over."
-                      : "The browser on your own computer: Chrome, Edge or another Chromium browser with omp's relay extension, signed in as you."
+                      : "The browser on your own computer: Chrome, Edge or another Chromium browser with the relay extension, signed in as you."
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)
                 wrapMode: Text.WordWrap
@@ -247,7 +247,7 @@ ScrollView {
                     if (edge.connected) return "Connected: " + Browser.browserName(edge.browser)
                         + (edge.carried ? ", from another computer" : "") + ". Chats drive its tabs; the ones they open are grouped as \"omp\"."
                     if (!edge.running) return "No relay is running."
-                    if (panel.isAppComputer()) return "Waiting for your browser. On this computer, open Chrome or Edge with omp's extension: it joins on its own (set it up once with omp browser-relay install)."
+                    if (panel.isAppComputer()) return "Waiting for your browser. On this computer, open Chrome or Edge with the relay extension: it joins on its own (set it up once with omp browser-relay install)."
                     return ""
                 }
                 color: panel.statusValue !== null && panel.statusValue.edge.problem !== null ? Theme.bad : Theme.t2
@@ -273,7 +273,7 @@ ScrollView {
             Label {
                 Layout.fillWidth: true
                 visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected
-                text: "Your browser needs omp's extension (Chrome, Edge or another Chromium browser), set up on its computer with omp browser-relay install. Chats drive its tabs: put the extension in a profile of its own, signed in only to the sites chats should reach."
+                text: "Your browser needs the relay extension (Chrome, Edge or another Chromium browser), set up on its computer with omp browser-relay install. Chats drive its tabs: put the extension in a profile of its own, signed in only to the sites chats should reach."
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)
                 wrapMode: Text.WordWrap
@@ -304,7 +304,7 @@ ScrollView {
             Label {
                 Layout.fillWidth: true
                 visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying === "on"
-                text: "This desktop app carries your browser to the app: open the browser with omp's relay extension on this computer."
+                text: "This desktop app carries your browser to the app: open the browser with the relay extension on this computer."
                 color: Theme.t2
                 font.pixelSize: Theme.body
                 wrapMode: Text.WordWrap

@@ -232,7 +232,7 @@ Popup {
             Label {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                text: "Which model each of omp's roles uses; giving Default a model also switches this chat."
+                text: "Which model each role uses; giving Default a model also switches this chat."
                 color: Theme.t3
                 font.pixelSize: Theme.small
                 elide: Text.ElideRight
@@ -655,7 +655,7 @@ Popup {
                         text: "Clear role"
                         ToolTip.visible: hovered
                         ToolTip.delay: Theme.tipDelay
-                        ToolTip.text: "Back to omp's auto-selection (X)"
+                        ToolTip.text: "Back to the automatic choice (X)"
                         onClicked: hubDialog.clear()
                     }
                 }
@@ -800,8 +800,8 @@ Popup {
                         Label {
                             Layout.fillWidth: true
                             text: fallbackBox.chain.length === 0
-                                  ? "No fallbacks: when " + fallbackBox.label + "'s model fails, omp retries it alone."
-                                  : "When " + fallbackBox.label + "'s model fails, omp tries these, in order:"
+                                  ? "No fallbacks: when " + fallbackBox.label + "'s model fails, it is tried again alone."
+                                  : "When " + fallbackBox.label + "'s model fails, these are tried, in order:"
                             color: Theme.t3
                             font.pixelSize: Theme.small
                             wrapMode: Text.Wrap

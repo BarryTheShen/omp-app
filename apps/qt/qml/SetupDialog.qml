@@ -128,7 +128,7 @@ Popup {
                 if (applied.length > 0)
                     session.keepSetupRecord(JSON.stringify({ at: new Date().toISOString(), changes: applied }))
                 if (applied.some((change) => change.key === "completion.notify" && change.to === "on"))
-                    session.notify("omp-app", "Notifications are on; this is a test.")
+                    session.notify("omp app", "Notifications are on; this is a test.")
                 page = Setup.QUESTIONS.length + 1
                 savedChanged()
             }
@@ -213,7 +213,7 @@ Popup {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: AppScrollBar {}
         Accessible.role: Accessible.Dialog
-        Accessible.name: "Set up omp-app"
+        Accessible.name: "Set up omp app"
         // Every page: 16 px inside, 16 px between its head, what it asks and its buttons (the web's `DialogContent`).
         ColumnLayout {
             id: body
@@ -229,7 +229,7 @@ Popup {
                 Layout.rightMargin: 24
                 spacing: 8
                 Label {
-                    text: "Set up omp-app · " + (setup.page + 1) + " of " + Setup.QUESTIONS.length
+                    text: "Set up omp app · " + (setup.page + 1) + " of " + Setup.QUESTIONS.length
                     color: Theme.t3
                     font.pixelSize: Theme.small
                 }
@@ -287,7 +287,7 @@ Popup {
                 Layout.fillWidth: true
                 Layout.rightMargin: 24
                 spacing: 8
-                DialogTitle { Layout.fillWidth: true; text: setup.proposal === "" ? "Your setup" : "omp's proposal" }
+                DialogTitle { Layout.fillWidth: true; text: setup.proposal === "" ? "Your setup" : "The proposal" }
                 Label {
                     Layout.fillWidth: true
                     visible: setup.planCaptured
@@ -314,7 +314,7 @@ Popup {
                         Layout.fillWidth: true
                         several: true
                         on: modelData.picked
-                        label: (named === modelData.key && modelData.label !== undefined ? "omp: " + modelData.label.toLowerCase() : named)
+                        label: (named === modelData.key && modelData.label !== undefined ? modelData.label : named)
                             + ": " + Setup.settingWords(modelData.key, modelData.from) + " → " + Setup.settingWords(modelData.key, modelData.to)
                         why: modelData.why ?? ""
                         detail: modelData.where === "look" ? "In this app." : modelData.theirs ? "You set this yourself." : ""
@@ -355,7 +355,7 @@ Popup {
                 Layout.fillWidth: true
                 Layout.rightMargin: 24
                 spacing: 8
-                DialogTitle { Layout.fillWidth: true; text: "omp-app is set up" }
+                DialogTitle { Layout.fillWidth: true; text: "omp app is set up" }
                 Label {
                     Layout.fillWidth: true
                     text: setup.problem !== "" ? setup.problem : setup.applied.length === 0 ? "No settings changed."
@@ -387,11 +387,11 @@ Popup {
                     visible: setup.proposal === "" && setup.defs.length > 0
                     Layout.fillWidth: true
                     spacing: 12
-                    Next { text: "Fine-tune with omp: a new chat where omp asks a few more questions and proposes omp settings, which you review here before anything changes." }
+                    Next { text: "Fine-tune in a chat: a new chat asks a few more questions and proposes settings, which you review here before anything changes." }
                     AppButton {
                         size: "sm"
                         variant: "secondary"
-                        text: "Fine-tune with omp"
+                        text: "Fine-tune in a chat"
                         onClicked: { const text = Proposal.interviewPrompt(setup.defs); setup.close(); setup.interview(text) }
                     }
                 }

@@ -127,7 +127,7 @@ describe("the MCP server form, as the web's", () => {
 		});
 		expect(qt.formFromJson(JSON.stringify({ "bad/name": { command: "x" } }), "user")).toMatchObject({
 			form: { name: "" },
-			note: "bad/name is not a name omp takes: name the server here.",
+			note: "bad/name is not a name that works: name the server here.",
 		});
 		expect(qt.formFromJson("{ nope", "user")).toEqual({ problem: "This is not JSON: check its quotes, commas and brackets." });
 		expect(qt.formFromJson(JSON.stringify({ theme: "dark" }), "user")).toEqual({

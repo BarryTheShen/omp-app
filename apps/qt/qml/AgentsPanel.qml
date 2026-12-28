@@ -27,7 +27,7 @@ Item {
         y: 12
         width: parent.width - 32
         text: panel.session.chatId === "" ? "Open a chat to see its agents."
-                                          : "No subagents in this chat yet. omp starts them with its task tool."
+                                          : "No subagents in this chat yet. The chat starts them itself, each for a piece of its work."
         color: Theme.t3
         font.pixelSize: Theme.px(13)
         wrapMode: Text.Wrap
@@ -66,7 +66,7 @@ Item {
             id: row
             required property string json
             readonly property var item: JSON.parse(json)
-            readonly property string said: H.STATE_WORDS[item.status]
+            readonly property string said: H.stateSaid(item)
             x: 8
             width: ListView.view.width - 16
             focusPolicy: Qt.TabFocus

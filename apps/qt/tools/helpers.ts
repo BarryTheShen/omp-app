@@ -12,7 +12,7 @@ export {
   helpersSaid,
   howLong,
   inPlace,
-  STATE_WORDS,
+  stateSaid,
   workedFor,
 } from "../../ui/src/agents/helpers";
 export { markRunTime, runTimeAt } from "../../ui/src/agents/runTime";

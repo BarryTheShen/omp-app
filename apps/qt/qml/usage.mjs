@@ -37,9 +37,9 @@ export function resetsInWords(resetsAt, now) {
  * `clock` and `weekday` format a time (the window passes its locale's).
  */
 export function resetAtWords(resetsAt, now, clock, weekday) {
-    if (resetsAt === null || resetsAt === undefined) return "omp did not say when it resets"
+    if (resetsAt === null || resetsAt === undefined) return "it is not known when it resets"
     const at = new Date(resetsAt)
-    if (Number.isNaN(at.getTime())) return "omp did not say when it resets"
+    if (Number.isNaN(at.getTime())) return "it is not known when it resets"
     if (at.toDateString() === new Date(now).toDateString()) return `resets at ${clock(at.getTime())}`
     return `resets on ${weekday(at.getTime())} at ${clock(at.getTime())}`
 }
@@ -128,18 +128,18 @@ export function wholeChatNumbers(whole) {
     if (whole === null || whole === undefined) return numbers(title, [], "Counting…")
     if (whole.problem) return numbers(title, [], whole.problem)
     const chat = whole.chat
-    if (chat === null || chat === undefined) return numbers(title, [], "omp's statistics hold nothing of this chat yet.")
+    if (chat === null || chat === undefined) return numbers(title, [], "The statistics hold nothing of this chat yet.")
     const unpriced = chat.unpriced === 0 ? "" : `; ${count(chat.unpriced)} ${chat.unpriced === 1 ? "reply" : "replies"} had no price and are left out`
     return numbers(
         title,
         [
             ["Spent", spendWords(chat.cost), `$${chat.cost.toFixed(4)}`],
-            ["omp's replies", count(chat.requests)],
+            ["Replies", count(chat.requests)],
             ["Tool calls", count(chat.toolCalls)],
             chat.subagents > 0 && ["Subagents", count(chat.subagents)],
             ["Tokens", short(chat.tokens), count(chat.tokens)],
         ],
-        `With its subagents, as omp's statistics count it${unpriced}.`,
+        `With its subagents${unpriced}.`,
     )
 }
 
@@ -151,7 +151,7 @@ export function contextNumbers(stats) {
             stats.cost > 0 && ["Spent", spendWords(stats.cost), `$${stats.cost.toFixed(4)}`],
             premium > 0 && ["Premium requests", count(premium)],
             ["Your messages", count(stats.userMessages)],
-            ["omp's replies", count(stats.assistantMessages)],
+            ["Replies", count(stats.assistantMessages)],
             ["Tool calls", count(stats.toolCalls)],
         ]),
         numbers("Tokens in its context now", [

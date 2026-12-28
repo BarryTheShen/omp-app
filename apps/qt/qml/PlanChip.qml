@@ -25,7 +25,7 @@ ToolButton {
     Accessible.checked: true
     ToolTip.visible: hovered
     ToolTip.delay: Theme.tipDelay
-    ToolTip.text: "Plan mode is on: omp plans and changes nothing until you approve.  Alt+Shift+P"
+    ToolTip.text: "Plan mode is on: the chat plans and changes nothing until you approve.  Alt+Shift+P"
     contentItem: Row {
         spacing: 6
         Icon { anchors.verticalCenter: parent.verticalCenter; shape: "map"; size: 14 }

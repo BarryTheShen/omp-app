@@ -219,7 +219,7 @@ Item {
             PanelButton { shape: "chevron-left"; text: "All jobs"; onClicked: panel.openId = "" }
             Label {
                 visible: jobView.job === null
-                text: "omp no longer keeps this job."
+                text: "This job is no longer kept."
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
             }

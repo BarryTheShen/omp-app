@@ -75,7 +75,7 @@ Rectangle {
     implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 26 + (footerBar.used ? footerBar.height + 17 : 0))
     clip: true
     Accessible.role: Accessible.Dialog
-    Accessible.name: method === "ui.ask" ? "Questions from omp" : title
+    Accessible.name: method === "ui.ask" ? "The chat's questions" : title
 
     // omp's own countdown: it closes the dialog when it runs out. Set anew for each request (`take`).
     property int secondsLeft: -1
@@ -94,7 +94,7 @@ Rectangle {
         anchors.rightMargin: 8
         Label {
             Layout.fillWidth: true
-            text: "omp is waiting on your answer" + (card.waiting > 0 ? " (" + (card.waiting + 1) + " questions)" : "")
+            text: "Waiting for your answer" + (card.waiting > 0 ? " (" + (card.waiting + 1) + " questions)" : "")
             color: Theme.t2
             font.pixelSize: Theme.px(13)
             elide: Text.ElideRight
@@ -245,7 +245,7 @@ Rectangle {
                 visible: card.held.hasMore === true
                 variant: "link"
                 size: "xs"
-                text: approval.full ? "Show less" : "Show everything omp sent"
+                text: approval.full ? "Show less" : "Show everything that was sent"
                 onClicked: approval.full = !approval.full
             }
             Flow {

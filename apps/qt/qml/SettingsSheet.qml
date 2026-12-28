@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import app.omp.desktop
 import "settings.mjs" as S
 import "appsections.mjs" as AppSections
+import "omp.mjs" as Omp
 
 // Settings (Ctrl+,), as the web app's sheet (`apps/ui/src/settings/SettingsPage.tsx`): omp's settings by its tabs, each
 // with how many this scope's file changes, the tab's lead and its sections; a search over every tab; and the scope,
@@ -119,7 +120,7 @@ Popup {
             }
         } else if (tabId === "app") {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
-            out.push({ kind: "head", tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
+            out.push({ kind: "head", tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the " + Omp.OMP + " it runs, the devices paired with it, its debug log, and its keys." } },
                      { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "agents" }, { kind: "yourYes" }, { kind: "watches" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
                      { kind: "omp" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
@@ -290,7 +291,7 @@ Popup {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    model: sheet.listed === null ? [] : [{ id: "app", label: "App" }, { group: "omp" }].concat(sheet.listed.tabs)
+                    model: sheet.listed === null ? [] : [{ id: "app", label: "App" }, { group: Omp.OMP }].concat(sheet.listed.tabs)
                     Accessible.role: Accessible.List
                     Accessible.name: "Settings sections"
                     delegate: ItemDelegate {
@@ -342,8 +343,8 @@ Popup {
                     visible: sheet.listed !== null
                     Layout.fillWidth: true
                     leftPadding: 4
-                    text: sheet.listed === null ? "" : ["omp " + sheet.listed.omp,
-                        sheet.serverVersion !== "" ? "omp-app " + (sheet.serverVersion === "0.0.0" ? "dev" : sheet.serverVersion) : "",
+                    text: sheet.listed === null ? "" : [Omp.OMP + " " + sheet.listed.omp,
+                        sheet.serverVersion !== "" ? "omp app " + (sheet.serverVersion === "0.0.0" ? "dev" : sheet.serverVersion) : "",
                         session.appVersion === "" ? "" : "desktop " + (session.appVersion === "0.0.0" ? "dev" : session.appVersion)].filter((part) => part !== "").join(" · ")
                     color: Theme.t3
                     font.pixelSize: Theme.small
@@ -403,7 +404,7 @@ Popup {
                         Layout.fillWidth: true
                         text: sheet.thisFolder
                               ? "Saved in " + (sheet.folder.split("/").filter((part) => part !== "").pop() || sheet.folder) + "/.omp, for this folder only"
-                              : "Saved in omp's settings file, for every folder"
+                              : "Saved for every folder"
                         color: Theme.t3
                         font.pixelSize: Theme.small
                         elide: Text.ElideRight
@@ -624,8 +625,8 @@ Popup {
                                         Label {
                                             Layout.fillWidth: true
                                             text: session.chatId === ""
-                                                  ? "Open a chat to set search engine keys: omp keeps them through a chat."
-                                                  : "Keys for omp's web search engines (TinyFish, Keenable, Brave, Jina, Firecrawl and the others), a test search for each, and the order omp tries them in."
+                                                  ? "Open a chat to set search engine keys: they are saved through a chat."
+                                                  : "Keys for the web search engines (TinyFish, Keenable, Brave, Jina, Firecrawl and the others), a test search for each, and the order they are tried in."
                                             color: Theme.t2
                                             font.pixelSize: Theme.body
                                             wrapMode: Text.Wrap
@@ -662,8 +663,8 @@ Popup {
                                         Label {
                                             Layout.fillWidth: true
                                             text: session.chatId === ""
-                                                  ? "Open a chat to set omp's roles: its model panel reads them in the chat's folder."
-                                                  : "Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level, for this project or everywhere."
+                                                  ? "Open a chat to set the roles: its model panel reads them in the chat's folder."
+                                                  : "Which model each role uses (default, slow, smol, …) and at which thinking level, for this project or everywhere."
                                             color: Theme.t2
                                             font.pixelSize: Theme.body
                                             wrapMode: Text.Wrap

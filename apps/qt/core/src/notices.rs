@@ -270,7 +270,7 @@ fn app_notice_heading(source: &str) -> Option<&'static str> {
         "thread" => "From Workbench",
         "chat-thread" => "From another chat's agent",
         "job" => "Agent's job",
-        "restart" => "omp was started again",
+        "restart" => "The chat was started again",
         "broadcast" => "To all agents and chats",
         _ => return None,
     })

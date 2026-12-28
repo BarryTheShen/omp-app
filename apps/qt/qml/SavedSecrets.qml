@@ -64,7 +64,7 @@ ColumnLayout {
     Label {
         Layout.fillWidth: true
         Layout.topMargin: 4
-        text: "Keys and passwords the AI is shown only as placeholders: omp puts the value in a command that uses it. Also in a chat's message box (the key button) and with omp-app secret in a terminal."
+        text: "Keys and passwords the AI is shown only as placeholders: the value is put into a command that uses it. Also in a chat's message box (the key button) and with omp-app secret in a terminal."
         color: Theme.t3
         font.pixelSize: Theme.small
         wrapMode: Text.Wrap
@@ -82,7 +82,7 @@ ColumnLayout {
         visible: secrets.list === null
         Layout.fillWidth: true
         Layout.topMargin: 8
-        text: secrets.read !== null && secrets.read.problem !== undefined ? secrets.read.problem : "Reading omp's secrets…"
+        text: secrets.read !== null && secrets.read.problem !== undefined ? secrets.read.problem : "Reading the secrets…"
         WaitProbe { name: "settings: secrets"; screen: "settings"; waiting: secrets.read === null }
         color: Theme.t3
         font.pixelSize: Theme.body
@@ -121,7 +121,7 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: row.modelData.placeholder !== null ? row.modelData.placeholder : "omp does not hide this value"
+                        text: row.modelData.placeholder !== null ? row.modelData.placeholder : "This value is not hidden"
                         color: Theme.t3
                         font.family: row.modelData.placeholder !== null ? Theme.mono : ""
                         font.pixelSize: Theme.small
@@ -256,7 +256,7 @@ ColumnLayout {
         id: removePopup
         parent: Overlay.overlay
         title: "Remove " + (secrets.removing === null ? "" : secrets.removing.name) + "?"
-        words: "omp drops it from its secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again."
+        words: "It is taken out of the secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again."
         action: "Remove"
         danger: true
         onClosed: secrets.removing = null

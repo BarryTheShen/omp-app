@@ -19,7 +19,7 @@ const FILES: &str = "A1.workspaceFiles";
 pub const CHUNK_BYTES: usize = 512 * 1024;
 
 /// What the box says when the chat's omp is older than files (`OLDER_OMP_FILES`).
-pub const OLDER_OMP_FILES: &str = "This chat still runs the omp from before the update, which takes no files. It moves to the new one once this reply ends; attach the file again then.";
+pub const OLDER_OMP_FILES: &str = "This chat still runs on the version from before the update, which takes no files. It moves to the new one once this reply ends; attach the file again then.";
 
 /// A size as people read it: bytes, KB or MB (`sizeText`).
 pub fn size_text(bytes: u64) -> String {

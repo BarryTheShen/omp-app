@@ -219,7 +219,7 @@ export function formFromJson(text, scope) {
     });
     const note = servers.length > 1
         ? "This JSON has " + servers.length + " servers: the form has the first, " + key + ". Add the others one at a time."
-        : key === "" || form.name !== "" ? null : key + " is not a name omp takes: name the server here.";
+        : key === "" || form.name !== "" ? null : key + " is not a name that works: name the server here.";
     return { form: form, note: note };
 }
 
@@ -267,7 +267,7 @@ export function serverRows(saved, live, chatOpen) {
             on: server.enabled,
             dot: STATUS_DOTS[server.status],
             line: KIND_WORDS[server.transport] + (STATUS_WORDS[server.status] === null ? "" : " · " + STATUS_WORDS[server.status]),
-            reach: "Found by omp in another app's settings: it can be turned on or off here.",
+            reach: "Found in another app's settings: it can be turned on or off here.",
             canTest: false,
             canSignIn: false,
         });

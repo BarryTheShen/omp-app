@@ -41,10 +41,10 @@ pub fn open_failure_text(error: &CallError) -> String {
         Some("no_model") => return "Could not open this chat: its model is not set up. Sign in to a provider under \
              Settings → Providers → Sign-in, choose a model in the message box, then start a new chat."
             .into(),
-        Some("no_credentials") => return "Could not open this chat: omp cannot sign in to its model. Sign in again \
+        Some("no_credentials") => return "Could not open this chat: its model's sign-in does not work any more. Sign in again \
              under Settings → Providers → Sign-in, then start a new chat."
             .into(),
-        Some("other") => return "Could not open this chat: omp stopped as it started. Open a terminal and run \
+        Some("other") => return "Could not open this chat: its program stopped as it started. Open a terminal and run \
              “omp-app tui” to see why, then start a new chat."
             .into(),
         _ => {}

@@ -35,7 +35,7 @@ ColumnLayout {
     }
     function read() {
         calls.call("A0.app", "ompUpdates", {}, (answer) => { omp.updates = answer },
-                   (words) => { if (omp.updates === null) omp.problem = "What the omp updates last did could not be read: " + words })
+                   (words) => { if (omp.updates === null) omp.problem = "What the " + Omp.OMP + " updates last did could not be read: " + words })
     }
     function save(change, failed) {
         saving = true
@@ -78,7 +78,7 @@ ColumnLayout {
     spacing: 0
     Label {
         Layout.topMargin: 24
-        text: "omp"
+        text: Omp.OMP
         color: Theme.t3
         font.pixelSize: Theme.small
         font.weight: Font.Medium
@@ -87,7 +87,7 @@ ColumnLayout {
     Label {
         Layout.fillWidth: true
         Layout.topMargin: 8
-        text: omp.version === undefined ? " " : omp.version === null ? "This server found no omp to run." : "Your chats run on omp " + omp.version + "."
+        text: omp.version === undefined ? " " : omp.version === null ? "This server found no " + Omp.OMP + " to run." : "Your chats run on " + Omp.OMP + " " + omp.version + "."
         color: Theme.t2
         font.pixelSize: Theme.body
     }
@@ -100,17 +100,17 @@ ColumnLayout {
         AppLine {
             title: "Automatic updates"
             words: omp.schedule === undefined ? "" : Omp.ended(Omp.everyWords(omp.schedule.everyNights)
-                    + " a newer omp is tested on its own. When it passes, the app moves to it " + omp.window + ", with every chat paused across the move")
+                    + " a newer " + Omp.OMP + " is tested on its own. When it passes, the app moves to it " + omp.window + ", with every chat paused across the move")
             AppSwitch {
                 on: omp.updates !== null && omp.updates.enabled
                 enabled: !omp.saving
-                Accessible.name: "Automatic omp updates"
+                Accessible.name: "Automatic " + Omp.OMP + " updates"
                 onToggled: omp.save({ enabled: checked }, "The switch was not saved")
             }
         }
         AppLine {
-            title: "Look for a new omp"
-            words: "How often the job looks for a newer omp to test."
+            title: "Look for a new " + Omp.OMP
+            words: "How often the job looks for a newer " + Omp.OMP + " to test."
             SettingRow.Picker {
                 id: nightsPick
                 readonly property var choices: omp.schedule === undefined ? [] : Omp.menuChoices(Omp.NIGHT_PRESETS, omp.schedule.everyNights, Omp.nightsLabel)
@@ -118,7 +118,7 @@ ColumnLayout {
                 enabled: !omp.saving
                 model: choices.map((each) => each.label)
                 currentIndex: omp.schedule === undefined ? -1 : choices.findIndex((each) => each.value === String(omp.schedule.everyNights))
-                Accessible.name: "Look for a new omp"
+                Accessible.name: "Look for a new " + Omp.OMP
                 onActivated: (index) => {
                     const picked = choices[index]
                     if (picked.value === "custom") omp.typing = String(omp.schedule.everyNights)
@@ -144,7 +144,7 @@ ColumnLayout {
                 text: omp.typing === null ? "" : omp.typing
                 inputMethodHints: Qt.ImhDigitsOnly
                 validator: IntValidator { bottom: Omp.NIGHTS.least; top: Omp.NIGHTS.most }
-                Accessible.name: "Look for a new omp, custom"
+                Accessible.name: "Look for a new " + Omp.OMP + ", custom"
                 onTextEdited: omp.typing = text
                 onAccepted: setNights.clicked()
                 Keys.onEscapePressed: omp.typing = null
@@ -166,7 +166,7 @@ ColumnLayout {
         }
         AppLine {
             title: "Install from"
-            words: Omp.ended("A new omp that passed installs " + omp.window) + " Every chat is paused for the move, a reply under way too, and goes on after it."
+            words: Omp.ended("A new " + Omp.OMP + " that passed installs " + omp.window) + " Every chat is paused for the move, a reply under way too, and goes on after it."
             SettingRow.Plain {
                 id: dialButton
                 outlined: true
@@ -188,7 +188,7 @@ ColumnLayout {
         }
         AppLine {
             title: "Update now"
-            words: Omp.ended("Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs " + omp.window + ", also while automatic updates are off")
+            words: Omp.ended("Looks for a newer " + Omp.OMP + " now and tests it on its own, which takes about 45 minutes. One that passes installs " + omp.window + ", also while automatic updates are off")
             SettingRow.Plain {
                 outlined: true
                 enabled: !omp.saving && !omp.following
@@ -229,8 +229,8 @@ ColumnLayout {
             Layout.topMargin: 4
             text: !visible ? ""
                   : omp.updates.enabled || omp.job.byRequest === true
-                    ? Omp.ended("omp " + omp.job.pending + " is ready: the app moves to it " + omp.window)
-                    : "omp " + omp.job.pending + " is ready, and waits until automatic updates are on."
+                    ? Omp.ended(Omp.OMP + " " + omp.job.pending + " is ready: the app moves to it " + omp.window)
+                    : Omp.OMP + " " + omp.job.pending + " is ready, and waits until automatic updates are on."
             color: Theme.t2
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap

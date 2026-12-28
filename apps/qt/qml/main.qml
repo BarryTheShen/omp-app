@@ -398,7 +398,7 @@ ApplicationWindow {
             root.waitedBefore = waiting
         }
         function onTurnSettled(body) {
-            if (!root.active) session.notify(root.openTitle === "" ? "omp" : root.openTitle, body)
+            if (!root.active) session.notify(root.openTitle === "" ? "A chat" : root.openTitle, body)
         }
         function onTranscriptChanged() { root.nameIfUnknown() }
         function onChatNamed(threadId, title) { root.noteChatNames([{ id: threadId, title: title }]) }
@@ -697,7 +697,7 @@ ApplicationWindow {
                     run: () => keysSheet.open() })
         rows.push({ key: "app:whatsNew", group: "Commands", label: "What's new",
                     detail: "Every update and its tours", run: () => whatsNewDialog.open() })
-        rows.push({ key: "app:setup", group: "Commands", label: "Set up omp-app",
+        rows.push({ key: "app:setup", group: "Commands", label: "Set up omp app",
                     detail: "A few questions, then the settings that fit",
                     run: () => settingsSheet.openSetup() })
         // The chat's modes (`chatModes`): plan mode, its pause, a goal, the models, a secret.

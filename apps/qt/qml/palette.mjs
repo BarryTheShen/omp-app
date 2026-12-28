@@ -48,7 +48,7 @@ export function moreText(more, query) {
 /** Under the commands before anything is typed: the rows that show only once something is. */
 export function typedHint(scope, query) {
     return query.trim() === "" && (scope === "All" || scope === "Commands")
-        ? "Type to find one of omp's commands"
+        ? "Type to find one of the chat's commands"
         : "";
 }
 

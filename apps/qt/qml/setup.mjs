@@ -1,13 +1,13 @@
 export const QUESTIONS = [
     {
-        id: "uses", title: "What will you mostly use omp for?",
+        id: "uses", title: "What will you mostly use it for?",
         detail: "Pick all that fit. This picks a starting point; the next questions adjust it.", multi: true,
         options: [
-            { value: "coding", label: "Coding in a project", detail: "omp thinks hard and asks before changing files" },
+            { value: "coding", label: "Coding in a project", detail: "It thinks hard and asks before changing files" },
             { value: "writing", label: "Research and writing", detail: "Balanced thinking; asks before changing files" },
             { value: "study", label: "Study and notes", detail: "Asks before every action, so you see each step" },
             { value: "parallel", label: "Running many agents at once", detail: "Suggests splitting work; waits out usage limits" },
-            { value: "trying", label: "Just trying it out", detail: "omp's own defaults" },
+            { value: "trying", label: "Just trying it out", detail: "The defaults" },
         ],
     },
     { id: "devices", title: "Where will you use it?", detail: "Pick all that fit.", multi: true,
@@ -43,18 +43,18 @@ export const QUESTIONS = [
             { value: "roomy", label: "Roomy", detail: "iPhone text sizes and finger-size rows everywhere." },
         ],
     },
-    { id: "groupTools", title: "When omp makes several tool calls in a row…", options: [
+    { id: "groupTools", title: "When a chat makes several tool calls in a row…", options: [
         { value: "true", label: "Show them as one line", detail: "Click it to see each call" },
         { value: "false", label: "Show every call" },
     ] },
-    { id: "approval", title: "Before omp changes files or runs commands, should it ask you?", options: [
+    { id: "approval", title: "Before a chat changes files or runs commands, should it ask you?", options: [
         { value: "always-ask", label: "Ask before every action" },
         { value: "write", label: "Ask before changing files" },
-        { value: "yolo", label: "Just work", detail: "omp's default" },
+        { value: "yolo", label: "Just work", detail: "the default" },
     ] },
     { id: "waitForReset", title: "When your model's usage limit is reached…", options: [
         { value: "true", label: "Wait for it to reset, then go on" },
-        { value: "false", label: "Stop and tell me", detail: "omp's default" },
+        { value: "false", label: "Stop and tell me", detail: "the default" },
     ] },
 ];
 
@@ -124,10 +124,10 @@ export function planFor(answers, current) {
 export function settingName(key) {
     const names = {
         themeMode: "Light or dark", style: "Style", groupTools: "Group tool calls",
-        defaultThinkingLevel: "omp: thinking level",
-        "tools.approvalMode": "omp: ask before acting", "todo.eager": "omp: create to-dos by itself",
-        "task.autoParallel": "omp: split work across agents", "retry.waitForUsageReset": "omp: wait out usage limits",
-        "completion.notify": "omp: completion notifications",
+        defaultThinkingLevel: "Thinking level",
+        "tools.approvalMode": "Ask before acting", "todo.eager": "Create to-dos by itself",
+        "task.autoParallel": "Split work across agents", "retry.waitForUsageReset": "Wait out usage limits",
+        "completion.notify": "Completion notifications",
     };
     return names[key] ?? key;
 }
@@ -137,6 +137,6 @@ export function settingWords(key, value) {
     if (typeof value === "boolean") return value ? "on" : "off";
     if (key === "themeMode") return value === "system" ? "match the system" : value;
     const words = { "always-ask": "before every action", write: "before changing files", yolo: "never (just work)",
-        suggest: "suggest", off: "off", on: "on", default: "omp's default" };
+        suggest: "suggest", off: "off", on: "on", default: "the default" };
     return words[String(value)] ?? String(value);
 }

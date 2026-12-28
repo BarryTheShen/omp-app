@@ -30,7 +30,7 @@ describe("palette rows", () => {
 		expect(groups[2].shown).toHaveLength(8);
 		expect(groups[2].more).toBe(5);
 		expect(moreText(groups[2].more, "")).toBe("Type to find 5 more");
-		expect(typedHint("All", "")).toBe("Type to find one of omp's commands");
+		expect(typedHint("All", "")).toBe("Type to find one of the chat's commands");
 		expect(typedHint("Chats", "")).toBe("");
 	});
 

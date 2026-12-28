@@ -142,7 +142,7 @@ ColumnLayout {
     Label {
         visible: page.listed === null
         Layout.fillWidth: true
-        text: page.problem === "" ? "Reading omp's search engines…" : page.problem
+        text: page.problem === "" ? "Reading the search engines…" : page.problem
         WaitProbe { name: "settings: search engines"; screen: "settings"; waiting: page.problem === "" && page.listed === null }
         color: page.problem === "" ? Theme.t3 : Theme.bad
         font.pixelSize: page.problem === "" ? Theme.px(13) : Theme.small
@@ -168,9 +168,9 @@ ColumnLayout {
             spacing: 4
             Label {
                 Layout.fillWidth: true
-                text: page.order.length === 0 ? "omp has no engine to search with."
-                      : "omp searches with the first; when it fails, it tries the next, in order"
-                        + (page.listed !== null && page.listed.fallbacksSet ? "" : " (omp's default fallbacks)") + ":"
+                text: page.order.length === 0 ? "There is no engine to search with."
+                      : "The first is used; when it fails, the next is tried, in order"
+                        + (page.listed !== null && page.listed.fallbacksSet ? "" : " (the default fallbacks)") + ":"
                 color: Theme.t2
                 font.pixelSize: Theme.small
                 wrapMode: Text.Wrap
@@ -218,7 +218,7 @@ ColumnLayout {
                             Label {
                                 visible: orderRow.index === 0 || (orderRow.engine !== undefined && Search.standingOf(orderRow.engine) !== "ready")
                                 Layout.maximumWidth: 200
-                                text: orderRow.index === 0 ? (page.role.value === null ? "omp's choice" : "searches first")
+                                text: orderRow.index === 0 ? (page.role.value === null ? "automatic choice" : "searches first")
                                       : orderRow.engine === undefined ? "" : Search.keyWords(orderRow.engine)
                                 color: Theme.t3
                                 font.pixelSize: Theme.small
@@ -253,7 +253,7 @@ ColumnLayout {
                 visible: page.listed !== null && page.listed.fallbacksSet
                 leftPadding: 0
                 enabled: !page.owner.pending
-                text: "Back to omp's default fallbacks"
+                text: "Back to the default fallbacks"
                 onClicked: page.setOrder([])
             }
         }

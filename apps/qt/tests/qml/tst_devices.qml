@@ -114,7 +114,7 @@ Item {
             press("Pair a new device")
             compare(shown(picture).length, 1)
             // Its words stand beside it where there is room.
-            const beside = () => all(devices, (item) => words(item).startsWith("In the omp app"), [])[0].mapToItem(shown(picture)[0], 0, 0)
+            const beside = () => all(devices, (item) => words(item).startsWith("In omp app"), [])[0].mapToItem(shown(picture)[0], 0, 0)
             tryVerify(() => beside().x === 220 && beside().y < 200)
             devices.width = 350
             tryVerify(() => beside().x === 0 && beside().y === 220)

@@ -14,6 +14,10 @@ const GIVEN: ReadonlyMap<string, string> = new Map([
     'import { HELPERS_RECENT_MS } from "@omp-app/contracts";',
     `const HELPERS_RECENT_MS = ${HELPERS_RECENT_MS};`,
   ],
+  [
+    'import { lookUp } from "@omp-app/contracts/chat";',
+    "const lookUp = (table, word, other) => (table[word] === undefined ? other : table[word]);",
+  ],
   ['import { useSyncExternalStore } from "react";', "const useSyncExternalStore = null;"],
 ]);
 const NUMERIC = /(\w+\.id)\.localeCompare\((\w+\.id), undefined, \{ numeric: true \}\)/g;

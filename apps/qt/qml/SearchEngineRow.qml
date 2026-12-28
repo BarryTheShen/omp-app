@@ -109,7 +109,7 @@ ColumnLayout {
             Label {
                 height: 24
                 verticalAlignment: Text.AlignVCenter
-                text: row.engine.savedKeys > 1 ? row.engine.savedKeys + " keys are saved in omp." : "A key is saved in omp."
+                text: row.engine.savedKeys > 1 ? row.engine.savedKeys + " keys are saved." : "A key is saved."
                 color: Theme.t2
                 font.pixelSize: Theme.small
             }
@@ -134,7 +134,7 @@ ColumnLayout {
                 visible: row.confirming
                 height: 24
                 verticalAlignment: Text.AlignVCenter
-                text: "Remove it? omp stops using it."
+                text: "Remove it? It is not used any more then."
                 color: Theme.t1
                 font.pixelSize: Theme.small
             }

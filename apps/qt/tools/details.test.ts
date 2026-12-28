@@ -1,7 +1,7 @@
 // The side panels' words (`qml/details.mjs`) against the web app's own functions, for the same inputs; the jobs sheet's
 // words the web keeps inside its component are held to what that component says.
 import { describe, expect, test } from "bun:test";
-import { GOAL_SAID as WEB_GOAL_SAID } from "../../ui/src/goal/goalSaid";
+import { goalSaid } from "../../ui/src/goal/goalSaid";
 import { currentTask as webCurrentTask, finished as webFinished } from "../../ui/src/todos/progress";
 import { fmtCost as webFmtCost, fmtDuration as webFmtDuration, fmtTokens as webFmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
 import {
@@ -29,7 +29,10 @@ const phases = [
 ];
 
 describe("the goal, as the web says it", () => {
-	test("its states", () => expect(GOAL_SAID).toEqual(WEB_GOAL_SAID));
+	test("its states", () => {
+		for (const [status, said] of Object.entries(GOAL_SAID))
+			expect(goalSaid({ status } as Parameters<typeof goalSaid>[0])).toBe(said as string);
+	});
 	test("tokens and time", () => {
 		for (const n of [Number.NaN, -1, 0, 1, 999, 999.6, 1000, 1500, 99_949, 99_950, 100_000, 999_999, 1_000_000, 123_456_789])
 			expect(fmtTokens(n)).toBe(webFmtTokens(n));

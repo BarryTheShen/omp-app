@@ -177,7 +177,7 @@ Popup {
                 }
                 ColumnLayout {
                     spacing: 0
-                    Label { text: "omp reaches it"; color: Theme.t3; font.pixelSize: Theme.small }
+                    Label { text: "How it is reached"; color: Theme.t3; font.pixelSize: Theme.small }
                     Choice { label: "By starting a command"; chosen: editor.form.kind === "stdio"; onPicked: editor.change({ kind: "stdio" }) }
                     Choice { label: "At an address, over HTTP"; chosen: editor.form.kind === "http"; onPicked: editor.change({ kind: "http" }) }
                     Choice { label: "At an address, over SSE (older servers)"; chosen: editor.form.kind === "sse"; onPicked: editor.change({ kind: "sse" }) }
@@ -284,7 +284,7 @@ Popup {
                         onAccepted: editor.save()
                         onTextEdited: editor.change({ timeout: text })
                     }
-                    Hint { text: "Empty: omp's own." }
+                    Hint { text: "Empty: the default." }
                 }
             }
 

@@ -68,15 +68,15 @@ describe("the panel's numbers, as the web's panel lays them out", () => {
 	test("the whole chat", () => {
 		expect(wholeChatNumbers(undefined)).toEqual({ title: "The whole chat", rows: [], note: "Counting…" });
 		expect(wholeChatNumbers({ problem: "omp is busy" }).note).toBe("omp is busy");
-		expect(wholeChatNumbers({ chat: null }).note).toBe("omp's statistics hold nothing of this chat yet.");
+		expect(wholeChatNumbers({ chat: null }).note).toBe("The statistics hold nothing of this chat yet.");
 		const whole = wholeChatNumbers({ chat: { cost: 3.4, requests: 1234, toolCalls: 56, tokens: 14_600_000, subagents: 0, unpriced: 1 } });
 		expect(whole.rows).toEqual([
 			["Spent", "$3.40", "$3.4000"],
-			["omp's replies", "1,234"],
+			["Replies", "1,234"],
 			["Tool calls", "56"],
 			["Tokens", "14.6M", "14,600,000"],
 		]);
-		expect(whole.note).toBe("With its subagents, as omp's statistics count it; 1 reply had no price and are left out.");
+		expect(whole.note).toBe("With its subagents; 1 reply had no price and are left out.");
 	});
 	test("in its context now", () => {
 		const [now, tokens] = contextNumbers({
@@ -89,7 +89,7 @@ describe("the panel's numbers, as the web's panel lays them out", () => {
 		});
 		expect(now.rows).toEqual([
 			["Your messages", "3"],
-			["omp's replies", "12"],
+			["Replies", "12"],
 			["Tool calls", "40"],
 		]);
 		expect(tokens.rows).toEqual([
