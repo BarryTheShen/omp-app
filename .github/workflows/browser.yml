@@ -250,3 +250,10 @@ jobs:
         if: success() || failure()
         working-directory: apps/native
         run: bun test test
+
+      - name: Unit tests of the device app and of the VS Code and Zen extensions
+        if: success() || failure()
+        run: |
+          code=0
+          for each in device vscode zen; do (cd "apps/$each" && bun run test) || code=1; done
+          exit $code
