@@ -82,6 +82,8 @@ export function useRightPanel(
   // (each takes over only its own way), else whichever saw it first cancelled the other (test iPhone, 2026-12-04).
   const drawerPan = side?.drawerPan.current ?? null;
   const track = useSwipeTrack();
+  // (Each callback says that it is a worklet: the plugin finds that out only for those written on a `Gesture` itself, and
+  // one that is none has the whole swipe wait for JavaScript, which a reply being written keeps busy.)
   const openSwipe = useMemo(() => {
     const swipe = (
       taken === null
@@ -92,14 +94,17 @@ export function useRightPanel(
       .hitSlop({ right: 0, width: RIGHT_EDGE })
       .enabled(swipes)
       .onStart(() => {
+        "worklet";
         dragging.value = true;
         if (covered !== null) covered.value = true;
         runOnJS(opened)();
       })
       .onChange((event) => {
+        "worklet";
         x.value = Math.min(width, Math.max(0, width + event.translationX));
       })
       .onEnd((event) => {
+        "worklet";
         const open = -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
         x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS, stands);
         dragging.value = false;
@@ -154,28 +159,34 @@ export function RightPanel({
   }, [open, covered]);
   const closed = useLatest(onClose);
   const uncovers = useLatest(() => onCovers(false));
-  // Made once per width, as the opening swipe (`useRightPanel`).
+  // Made once per width, as the opening swipe (`useRightPanel`), and judged as that one is, by the touch's whole path: by
+  // which of 10 points sideways and 9 up or down came first a quick swipe with a slant was none, as both had passed at the
+  // first look at it (a thumb's swipes from the left edge on the owner's phone, three in a second, 2026-12-28).
+  const taken = useSharedValue(false);
+  const track = useSwipeTrack();
   const shutSwipe = useMemo(
     () =>
-      Gesture.Pan()
-        .activeOffsetX(SIDE_START)
-        .failOffsetY(SCROLL_FIRST)
+      sideRule(Gesture.Pan(), 1, taken, track)
         .onStart(() => {
+          "worklet";
           dragging.value = true;
           runOnJS(uncovers)();
         })
         .onChange((event) => {
+          "worklet";
           x.value = Math.min(width, Math.max(0, event.translationX));
         })
         .onEnd((event) => {
+          "worklet";
           const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
           x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS, stands);
           dragging.value = false;
           if (covered !== null) covered.value = !shut;
           if (shut) runOnJS(closed)();
         }),
-    [width, x, dragging, covered, closed, stands, uncovers],
+    [width, x, dragging, covered, closed, stands, uncovers, taken, track],
   );
+  const shutting = useMemo(() => ({ pan: shutSwipe, taken }), [shutSwipe, taken]);
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));
   return (
@@ -199,7 +210,7 @@ export function RightPanel({
           accessibilityViewIsModal={open}
         >
           {open ? (
-            <ShutSwipeContext.Provider value={shutSwipe}>{children}</ShutSwipeContext.Provider>
+            <ShutSwipeContext.Provider value={shutting}>{children}</ShutSwipeContext.Provider>
           ) : null}
         </Animated.View>
       </GestureDetector>

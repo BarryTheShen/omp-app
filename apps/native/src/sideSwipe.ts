@@ -11,8 +11,8 @@
  */
 
 /**
- * The swipes that start on a panel or a row (shutting the panel, a row's Pin and Close, the open chats list) still
- * decide by which line the finger crosses first: `SIDE_START` sideways before `SIDE_GIVE_UP` up or down is a swipe.
+ * The swipes that start on a row or on the open chats list (a row's Pin and Close, shutting the list) still decide by
+ * which line the finger crosses first: `SIDE_START` sideways before `SIDE_GIVE_UP` up or down is a swipe.
  * Both lines sit before a list's own scrolling starts, as those lists' scrolls are not run alongside the swipes.
  */
 export const SIDE_START = 10;

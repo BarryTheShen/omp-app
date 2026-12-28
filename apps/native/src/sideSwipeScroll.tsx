@@ -186,8 +186,11 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
   },
 );
 
-/** The swipe that shuts the panel something is in (`RightPanel` gives it); null outside one. */
-export const ShutSwipeContext = createContext<LegacyPanGesture | null>(null);
+/** The swipe that shuts the panel something is in (`RightPanel` gives it), and whether it has the touch; null outside one. */
+export const ShutSwipeContext = createContext<{
+  readonly pan: LegacyPanGesture;
+  readonly taken: SharedValue<boolean>;
+} | null>(null);
 
 /**
  * A scroll view that ends at a message box, a thread's or a question's (FlashList's `renderScrollComponent`, too): its
@@ -207,10 +210,15 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
     const scroll = useMemo(
       () =>
         closing(
-          Gesture.Native().simultaneousWithExternalGesture(...[shut].filter((pan) => pan !== null)),
+          Gesture.Native().simultaneousWithExternalGesture(...(shut === null ? [] : [shut.pan])),
         ),
       [shut, closing],
     );
+    const enabled = props.scrollEnabled ?? true;
+    const taken = shut?.taken;
+    const animatedProps = useAnimatedProps(() => ({
+      scrollEnabled: enabled && !(taken?.value ?? false),
+    }));
     const keep = useCallback(
       (shown: Animated.ScrollView | null) => {
         view(shown);
@@ -222,7 +230,7 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
     );
     return (
       <GestureDetector gesture={scroll}>
-        <Animated.ScrollView {...props} ref={keep} />
+        <Animated.ScrollView {...props} ref={keep} animatedProps={animatedProps} />
       </GestureDetector>
     );
   },
@@ -235,7 +243,7 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
 export function SidewaysScroll(props: ComponentProps<typeof ScrollView>): ReactNode {
   const shut = useContext(ShutSwipeContext);
   const scroll = useMemo(
-    () => (shut === null ? null : Gesture.Native().blocksExternalGesture(shut)),
+    () => (shut === null ? null : Gesture.Native().blocksExternalGesture(shut.pan)),
     [shut],
   );
   const view = <ScrollView {...props} horizontal />;
