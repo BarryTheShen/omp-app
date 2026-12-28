@@ -55,15 +55,15 @@ realTest.describe("set up omp-app", () => {
       const changes = dialog(page).getByRole("list", { name: "Changes" });
       // A new app starts dark.
       await expect(changes).toContainText("Light or dark: dark → light");
-      await expect(changes).toContainText("omp: thinking level: high → medium");
+      await expect(changes).toContainText("Thinking level: high → medium");
       await expect(changes).toContainText(
-        "omp: ask before acting: never (just work) → before every action",
+        "Ask before acting: never (just work) → before every action",
       );
       expect(await settings()).not.toMatch(/approvalMode/);
       await page.screenshot({ path: testInfo.outputPath("setup-plan.png") });
 
       // Untick one: it stays as it is.
-      await changes.getByRole("checkbox", { name: "omp: thinking level" }).click();
+      await changes.getByRole("checkbox", { name: "Thinking level" }).click();
       await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
       await expect(dialog(page)).toContainText(`${brand.name} is set up`);
       await expect(dialog(page)).toContainText("2 settings changed");
@@ -83,7 +83,7 @@ realTest.describe("set up omp-app", () => {
   );
 
   realTest(
-    "Fine-tune with omp asks in a new chat; its proposal opens as a plan to review, and only Apply writes it",
+    "Fine-tune asks in a new chat; its proposal opens as a plan to review, and only Apply writes it",
     async ({ realApp }, testInfo) => {
       testInfo.setTimeout(180_000);
       const page = await realApp.open({ path: "/" });
@@ -98,7 +98,7 @@ realTest.describe("set up omp-app", () => {
       await page.getByRole("button", { name: "Set up", exact: true }).click();
       for (let step = 0; step < 9; step++) await skip(page).click();
       await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
-      await dialog(page).getByRole("button", { name: "Fine-tune with omp", exact: true }).click();
+      await dialog(page).getByRole("button", { name: "Fine-tune in a chat", exact: true }).click();
 
       // omp's answer in the new chat: the block, with Review these settings.
       const transcript = page.getByRole("region", { name: "Transcript" });
@@ -106,10 +106,10 @@ realTest.describe("set up omp-app", () => {
       await expect(review).toBeVisible({ timeout: 90_000 });
       expect(await settings()).not.toMatch(/approvalMode/);
       await review.click();
-      await expect(dialog(page).getByRole("heading", { name: "omp's proposal" })).toBeVisible();
+      await expect(dialog(page).getByRole("heading", { name: "The proposal" })).toBeVisible();
       const changes = dialog(page).getByRole("list", { name: "Changes" });
       await expect(changes).toContainText(
-        "omp: ask before acting: never (just work) → before changing files",
+        "Ask before acting: never (just work) → before changing files",
       );
       await expect(changes).toContainText("You review file changes");
       await expect(dialog(page).getByRole("list", { name: "Left out" })).toContainText(

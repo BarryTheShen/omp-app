@@ -184,7 +184,7 @@ realTest.describe("new UI side panel", () => {
       await expect(numbers(page, "Tokens in its context now")).toBeVisible();
       await expect(thisChat(page).getByRole("progressbar", { name: "Context used" })).toBeVisible();
       // omp's statistics page starts on the server and reads every chat the first time.
-      const replies = figure(page, "The whole chat", "omp's replies");
+      const replies = figure(page, "The whole chat", "Replies");
       await expect(replies).toHaveText("1", { timeout: 120_000 });
       await expect(figure(page, "The whole chat", "Spent")).toHaveText(
         /^(\$\d{1,3}(,\d{3})*\.\d\d|under \$0\.01)$/,
@@ -225,7 +225,7 @@ realTest.describe("new UI side panel", () => {
       await page.keyboard.press("Control+Alt+KeyB");
       const user = figure(page, "In its context now", "Your messages");
       await expect(user).toHaveText("2", { timeout: 20_000 });
-      await expect(figure(page, "The whole chat", "omp's replies")).toHaveText("1", {
+      await expect(figure(page, "The whole chat", "Replies")).toHaveText("1", {
         timeout: 30_000,
       });
       await expect(stop).toBeVisible();
@@ -250,7 +250,7 @@ realTest.describe("new UI side panel", () => {
       await expect(tab("Progress")).toHaveAttribute("aria-pressed", "true");
       const progress = panel(page).getByRole("tabpanel", { name: "Progress" });
       await expect(progress).toContainText("No goal in this chat.");
-      await expect(progress).toContainText("omp keeps no todo list in this chat.");
+      await expect(progress).toContainText("There is no to-do list in this chat.");
       await boxes(page).first().fill("make_todos");
       await boxes(page).first().press("Enter");
       const todos = progress.getByRole("region", { name: "Todos", exact: true });
@@ -276,9 +276,11 @@ realTest.describe("new UI side panel", () => {
 
       // Plan mode (omp offers it here: the box shows its chip) turns on and off from the panel.
       await progress.getByRole("button", { name: "Turn on" }).click();
-      await expect(progress).toContainText("On: omp plans and changes nothing until you approve.");
+      await expect(progress).toContainText(
+        "On: the chat plans and changes nothing until you approve.",
+      );
       await progress.getByRole("button", { name: "Turn off" }).click();
-      await expect(progress).toContainText("Off: omp works on the chat directly.");
+      await expect(progress).toContainText("Off: the chat works right away.");
 
       // Subagents: the chat's, live; a click opens it in the chat's place, where Stop stops it.
       await tab("Subagents").click();

@@ -94,7 +94,7 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       await expect(section).toContainText("Waiting for your browser", { timeout: 30_000 });
       // No ssh line and no account name: on the app's own computer, the browser joins through omp's extension.
       await expect(section).not.toContainText("ssh");
-      await expect(section).toContainText("open Chrome or Edge with omp's extension");
+      await expect(section).toContainText("open Chrome or Edge with the relay extension");
       await expect(section).toContainText(
         "Chats use it until another browser is chosen here, or you stop.",
       );
@@ -112,19 +112,19 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       await page.screenshot({ path: join(screenshots, "browser-edge-connected.png") });
 
       // Another choice ends it: the relay stops, and the setting goes.
-      await choice.getByRole("button", { name: "omp's hidden one" }).click();
-      await expect(choice.getByRole("button", { name: "omp's hidden one" })).toHaveAttribute(
+      await choice.getByRole("button", { name: "The hidden one" }).click();
+      await expect(choice.getByRole("button", { name: "The hidden one" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
       await expect(section).toHaveCount(0);
       await expect.poll(settings).not.toMatch(/relay: true/);
 
-      // Chosen again, Stop using your browser ends it too: omp's hidden one is chosen, and the setting goes.
+      // Chosen again, Stop using your browser ends it too: the hidden one is chosen, and the setting goes.
       await choice.getByRole("button", { name: "Your own browser" }).click();
       await expect.poll(settings).toMatch(/relay: true/);
       await section.getByRole("button", { name: "Stop using your browser" }).click();
-      await expect(choice.getByRole("button", { name: "omp's hidden one" })).toHaveAttribute(
+      await expect(choice.getByRole("button", { name: "The hidden one" })).toHaveAttribute(
         "aria-pressed",
         "true",
       );

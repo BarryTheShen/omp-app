@@ -495,7 +495,7 @@ function Approval({
       )}
       {prompt.full === prompt.compact ? null : (
         <Pressable accessibilityRole="button" onPress={() => setFull(!full)} hitSlop={8}>
-          <Text style={styles.link}>{full ? "Show less" : "Show everything omp sent"}</Text>
+          <Text style={styles.link}>{full ? "Show less" : "Show everything that was sent"}</Text>
         </Pressable>
       )}
       {approvalChoices(prompt).map((choice) => (

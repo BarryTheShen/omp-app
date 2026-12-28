@@ -215,7 +215,7 @@ export function AttachPanel({
             return (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Choose more photos for omp"
+                accessibilityLabel="Choose more photos"
                 onPress={() => void MediaLibrary.presentPermissionsPickerAsync(["photo"])}
                 style={({ pressed }) => [styles.tile, styles.plain, pressed && styles.pressed]}
               >
