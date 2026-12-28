@@ -35,7 +35,7 @@ self.onmessage = (event) => {
 
 /** The iframe's page: starts a worker per card and passes messages between it and the app. */
 const BROKER = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>
-const runtime = ${JSON.stringify(RUNTIME)};
+const program = URL.createObjectURL(new Blob([${JSON.stringify(RUNTIME)}], { type: "text/javascript" }));
 const workers = new Map();
 addEventListener("message", (event) => {
   if (event.source !== parent) return;
@@ -43,7 +43,7 @@ addEventListener("message", (event) => {
   if (message.kind === "start") {
     let worker;
     try {
-      worker = new Worker(URL.createObjectURL(new Blob([runtime], { type: "text/javascript" })));
+      worker = new Worker(program);
     } catch (error) {
       parent.postMessage({ id: message.id, reply: { kind: "error", message: "This browser cannot run cards" } }, "*");
       return;
