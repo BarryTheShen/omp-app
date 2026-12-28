@@ -1,0 +1,10 @@
+# Keeps Maestro's driver in the simulator for as long as the robot (`scripts/robot.ts`) uses it: the robot talks to it
+# itself. Each round waits on HOLD, which answers after a while; the check ends this flow.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- repeat:
+    times: 100000
+    commands:
+      - runScript: robot-hold.js
