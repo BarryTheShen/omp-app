@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { agentRuns } from "../agents/agentOrder";
+import { useHere } from "../here";
 import { KEYS } from "../keys/table";
 import { LiteEdits } from "../lite/LiteEdits";
 import { LiteQuestions } from "../lite/LiteQuestions";
@@ -30,6 +31,7 @@ import {
   WholeStepContext,
 } from "../vendor/collab-web/lib/whole";
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
+import { backToBox } from "./backToBox";
 import { Composer, type ComposerHandle } from "./Composer";
 import type { ChatController } from "./controller";
 import { FileChips } from "./FileChips";
@@ -114,6 +116,7 @@ export function ChatPane({
   const hideToast = useCallback((id: number) => controller.store.dismissToast(id), [controller]);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [restore, setRestore] = useState<ComposerRestore | null>(null);
+  const here = useHere();
   /**
    * An edit on its way: omp goes back to before the message and the chat is read again, which takes a moment on a long
    * chat. Edit is offered again once it is through, so a second click cannot bring the message back twice.
@@ -178,7 +181,9 @@ export function ChatPane({
         controller
           .rewind(entryId)
           .then((back) => {
-            if (back !== null) setRestore({ key: Date.now(), ...back });
+            if (back === null) return;
+            if (here()) setRestore({ key: Date.now(), ...back });
+            else backToBox(controller, [back]);
           })
           .catch((failure: unknown) =>
             controller.store.toast(
@@ -193,7 +198,7 @@ export function ChatPane({
       },
       canEdit,
     }),
-    [controller, canEdit, snapshot.continuesAt],
+    [controller, canEdit, snapshot.continuesAt, here],
   );
   /** The message box's handle: the lite view's suggestions are sent through it, as Enter sends. */
   const composer = useRef<ComposerHandle | null>(null);

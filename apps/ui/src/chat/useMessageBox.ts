@@ -66,6 +66,8 @@ export interface MessageBoxOptions {
    */
   readonly giveBack?: ((typed: string, pictures: number) => void) | undefined;
   readonly links: Map<string, string>;
+  /** The text as its owner has it once this box is gone, and another one of its chat may be shown. */
+  readonly kept?: (() => string) | undefined;
   readonly keptAs: unknown;
   readonly names: () => readonly string[];
   readonly folder: BoxFolder | null;
@@ -89,6 +91,7 @@ export function useMessageBox({
   onText,
   giveBack,
   links,
+  kept,
   keptAs,
   names,
   folder,
@@ -101,7 +104,7 @@ export function useMessageBox({
   const [problem, setProblem] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<SendMode | null>(null);
   const [plusOpen, setPlusOpen] = useState(false);
-  const text = useBoxText(shown, onText, links);
+  const text = useBoxText(shown, onText, links, kept);
   const files = useBoxFiles({
     client,
     box: text,

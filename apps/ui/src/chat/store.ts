@@ -1127,11 +1127,16 @@ export class ChatStore {
 
   /** A message that did not go is given to the box, with why; false when no box is there to take it. */
   giveBack(sent: SentMessage, why: string): boolean {
-    if (this.#sendDropped.size === 0) return false;
-    for (const listener of this.#sendDropped) listener(sent);
+    if (!this.handBack(sent)) return false;
     this.#notify(`Not sent: ${why}`, "error");
     this.#publish();
     return true;
+  }
+
+  /** Gives a message to the box on the screen; false when none is there to take it. */
+  handBack(sent: SentMessage): boolean {
+    for (const listener of this.#sendDropped) listener(sent);
+    return this.#sendDropped.size > 0;
   }
 
   /**
