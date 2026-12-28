@@ -78,6 +78,12 @@ export function defineBtwChecks(engine: "chromium" | "webkit"): void {
           await expect(history(page)).toBeVisible();
           await history(page).getByRole("button", { name: "Follow up" }).click();
           await field.fill("Say more.");
+          // The panel put away and shown again: what was written is in the field.
+          await railButton(page).click();
+          await expect(history(page)).toBeHidden();
+          await railButton(page).click();
+          await history(page).getByRole("button", { name: "Follow up" }).click();
+          await expect(field).toHaveValue("Say more.");
           await field.press("Enter");
           const followUp = thread(page).getByRole("article", { name: "Follow-up" });
           await expect(followUp).toContainText("Say more.");
