@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { writeClipboard } from "../clipboard";
 import { follow } from "../follow";
 
 function when(startedAt: number): string {
@@ -230,7 +231,7 @@ export function RecentRecordings({
                       size="sm"
                       variant="outline"
                       disabled={recording.text === ""}
-                      onClick={() => void navigator.clipboard.writeText(recording.text)}
+                      onClick={() => void writeClipboard(recording.text)}
                     >
                       <Copy /> Copy
                     </Button>
