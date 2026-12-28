@@ -20,6 +20,7 @@ import { listenForPageChanges } from "./pageChanged";
 import { installPageErrorReporting } from "./pageErrors";
 import { registerWorker } from "./push/push";
 import { reviewSetupProposal } from "./setup/open";
+import { ignoreStrayDrops } from "./strayDrops";
 import { liteTheme, startLiteTheme, startTheme } from "./theme/theme";
 import {
   CodeCopyContext,
@@ -47,6 +48,7 @@ if (isLiteView()) {
   embed?.start();
 } else startTheme();
 followVisualViewport();
+ignoreStrayDrops();
 const root = document.getElementById("root");
 if (root === null) throw new Error("The page has no #root element.");
 // The app's first picture takes the place of index.html's "Loading the app…", in the same frame.
