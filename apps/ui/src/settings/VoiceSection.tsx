@@ -24,7 +24,7 @@ import {
   newDraft,
   SERVERS_MAX,
 } from "../voice/serverDrafts";
-import { useVoiceSettings } from "../voice/settings";
+import { useVoiceSettings, useWords } from "../voice/settings";
 import { Line } from "./Line";
 
 function Choice<T extends string>({
@@ -75,6 +75,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState(false);
+  const [words, typeWords] = useWords(read?.settings.context ?? "");
   if (read === null) return null;
   const settings = read.settings;
   const servers = drafts ?? settings.servers.map(draftOf);
@@ -277,9 +278,10 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
           className="mt-2 w-full rounded-md border border-l2 bg-transparent px-2.5 py-1.5 text-sm text-t1 outline-none focus:border-l4"
           rows={2}
           maxLength={2000}
-          defaultValue={settings.context}
-          onBlur={(event) => {
-            if (event.target.value !== settings.context) void save({ context: event.target.value });
+          value={words}
+          onChange={(event) => typeWords(event.target.value)}
+          onBlur={() => {
+            if (words !== settings.context) void save({ context: words });
           }}
         />
       </div>
