@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AppFailure } from "@omp-app/contracts";
@@ -182,6 +182,61 @@ describe("ExtensionCatalogService", () => {
     unsubscribe();
     catalog.dispose();
   });
+
+  test("a change that comes while the one before is still told is told too", async () => {
+    const root = await temporaryDirectory();
+    const home = join(root, "home");
+    const skillPath = join(home, ".omp", "agent", "skills", "docs", "SKILL.md");
+    const write = (description: string) =>
+      writeText(skillPath, `---\nname: docs\ndescription: ${description}\n---\nBody\n`);
+    await write("First");
+    const catalog = new ExtensionCatalogService({ homeDir: home, env: { HOME: home } });
+    const revisions: string[] = [];
+    const slow = Promise.withResolvers<void>();
+    catalog.subscribe(null, async ({ revision }) => {
+      revisions.push(revision);
+      await slow.promise;
+    });
+    await waitForWatchers();
+    await write("Second");
+    await waitForWatchers();
+    await write("Third");
+    await waitForWatchers();
+    slow.resolve();
+    await waitForWatchers();
+    expect(revisions).toHaveLength(2);
+    expect(revisions.at(-1)).toBe((await catalog.list({ folder: null })).revision);
+    catalog.dispose();
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "a link in a circle and a package's locked skills folder hide nothing else",
+    async () => {
+      const root = await temporaryDirectory();
+      const home = join(root, "home");
+      const agent = join(home, ".omp", "agent");
+      const text = "---\nname: docs\ndescription: Documentation helper\n---\nBody\n";
+      await writeText(join(agent, "skills", "docs", "SKILL.md"), text);
+      await symlink("circle", join(agent, "skills", "circle"));
+      const pack = join(agent, "extensions", "pack");
+      await writeJson(join(pack, "package.json"), { name: "pack", omp: { extensions: ["a.ts"] } });
+      const locked = join(pack, "skills");
+      await mkdir(locked);
+      await chmod(locked, 0o000);
+      const catalog = new ExtensionCatalogService({ homeDir: home, env: { HOME: home } });
+      try {
+        const { extensions } = await catalog.list({ folder: null });
+        expect(extensions.map(({ id, error }) => [id, error])).toEqual([
+          ["pack", undefined],
+          ["pack/skills", "Unable to read the skills folder."],
+          ["docs", undefined],
+        ]);
+      } finally {
+        catalog.dispose();
+        await chmod(locked, 0o755);
+      }
+    },
+  );
 
   test("does not create missing discovery roots and tolerates an empty catalog", async () => {
     const root = await temporaryDirectory();
