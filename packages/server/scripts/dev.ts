@@ -785,6 +785,8 @@ export async function createCompositionServer(
     },
     threads: {
       agentCall: async (chat, call, id) => {
+        // Chats an earlier server left running call as soon as they are taken over, before the queue of messages is made.
+        await agentsThere.promise;
         const agent = chat.folder === null ? undefined : agentStore.ofFolder(chat.folder);
         return answerThreadCall(
           workThreadStore,
@@ -815,7 +817,9 @@ export async function createCompositionServer(
         );
       },
     },
-    agentNotes: { agentCall: (chat, call, id) => agents.notesCall(chat, call, id) },
+    agentNotes: {
+      agentCall: async (chat, call, id) => (await agentsThere.promise).notesCall(chat, call, id),
+    },
     leaseProbe,
     replay,
     resolveThread,
