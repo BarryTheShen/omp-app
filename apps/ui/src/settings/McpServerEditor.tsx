@@ -20,6 +20,7 @@ import {
   emptyForm,
   formFromJson,
   formOf,
+  isFilledIn,
   type McpForm,
   type McpKind,
   type McpPair,
@@ -154,9 +155,8 @@ export function McpServerEditor({
   /** Writes it; a failure's message is shown here. */
   readonly onSave: (save: McpSave) => Promise<void>;
 }): ReactNode {
-  const [form, setForm] = useState<McpForm>(() =>
-    editing === null ? emptyForm(scope) : formOf(editing),
-  );
+  const [opened] = useState<McpForm>(() => (editing === null ? emptyForm(scope) : formOf(editing)));
+  const [form, setForm] = useState(opened);
   const [view, setView] = useState<"form" | "json">("form");
   const [json, setJson] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -206,7 +206,13 @@ export function McpServerEditor({
 
   const kept = editing?.scope ?? form.scope;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next, details) => {
+        if (details.reason === "outside-press" && isFilledIn(opened, form, json)) details.cancel();
+        else onOpenChange(next);
+      }}
+    >
       <DialogContent className="max-h-[min(90dvh,52rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
