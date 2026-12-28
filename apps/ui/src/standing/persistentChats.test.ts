@@ -9,6 +9,7 @@ const told: readonly PersistentChat[] = ["net", "list"].map((name, at) => ({
   chat: id(name),
   since: at,
   session: row(name),
+  toAll: false,
 }));
 const names = (chats: ReturnType<typeof lastingChats>) => chats.map(({ chat }) => chat);
 
@@ -32,6 +33,15 @@ describe("the persistent agents a list shows", () => {
         ]),
       ),
     ).toEqual(["net", "list"]);
+  });
+
+  test("may message everyone from the press on that allows it", () => {
+    const may = (chats: ReturnType<typeof lastingChats>) => chats.map(({ toAll }) => toAll);
+    expect(may(lastingChats(told, [], [{ on: id("list"), as: true }]))).toEqual([false, true]);
+    // One just pressed in, before the server has it.
+    expect(
+      may(lastingChats(told, [{ on: id("new"), as: true }], [{ on: id("new"), as: true }])),
+    ).toEqual([false, false, true]);
   });
 
   test("have the row of the app's own list where it has one", () => {

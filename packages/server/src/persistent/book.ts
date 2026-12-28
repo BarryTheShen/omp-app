@@ -1,6 +1,7 @@
 /**
- * Which chats are persistent agents (`<app data>/persistent-chats.json`) and since when, and what waits for a chat's next
- * turn: that the person made it one, and the news of its threads that came after it was summarised in a quiet hour.
+ * Which chats are persistent agents (`<app data>/persistent-chats.json`), since when and which of them may send messages
+ * to all, and what waits for a chat's next turn: that the person made it one, and the news of its threads that came after
+ * it was summarised in a quiet hour.
  */
 import { join } from "node:path";
 import { ThreadId } from "@omp-app/contracts";
@@ -18,6 +19,8 @@ const Marked = z.object({
   since: z.int().nonnegative(),
   /** It was summarised in a quiet hour, and has had no turn since. */
   asleep: z.boolean(),
+  /** The person allows it messages to all. */
+  toAll: z.boolean(),
 });
 type Marked = z.infer<typeof Marked>;
 
@@ -74,11 +77,11 @@ export class PersistentBook {
     return this.#marked.some((each) => each.chat === chat);
   }
 
-  list(): readonly Pick<Marked, "chat" | "since">[] {
+  list(): readonly Pick<Marked, "chat" | "since" | "toAll">[] {
     return this.#marked;
   }
 
-  /** Hears of each chat that becomes one, or is none any more. */
+  /** Hears of each chat that becomes one, is none any more, or may do something else. */
   subscribe(listener: (chat: ThreadId) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
@@ -88,12 +91,26 @@ export class PersistentBook {
   set(chat: ThreadId, persistent: boolean, say: Pick<Waiting, "source" | "text"> | null): boolean {
     if (this.has(chat) === persistent) return false;
     this.#marked = persistent
-      ? [...this.#marked, { chat, since: this.#now(), asleep: false }]
+      ? [...this.#marked, { chat, since: this.#now(), asleep: false, toAll: false }]
       : this.#marked.filter((each) => each.chat !== chat);
     // Changed back before it was told: there is nothing to tell.
     const untold = this.#waiting.filter((each) => each.chat === chat && each.about === "mark");
     if (untold.length > 0) this.#waiting = this.#waiting.filter((each) => !untold.includes(each));
     else if (say !== null) this.#add(chat, "mark", say);
+    this.#save();
+    for (const listener of this.#listeners) listener(chat);
+    return true;
+  }
+
+  mayTellAll(chat: ThreadId): boolean {
+    return this.#marked.some((each) => each.chat === chat && each.toAll);
+  }
+
+  /** Allows it messages to all, or no longer. False: it is no persistent agent. */
+  allow(chat: ThreadId, toAll: boolean): boolean {
+    if (!this.has(chat)) return false;
+    if (this.mayTellAll(chat) === toAll) return true;
+    this.#marked = this.#marked.map((each) => (each.chat === chat ? { ...each, toAll } : each));
     this.#save();
     for (const listener of this.#listeners) listener(chat);
     return true;

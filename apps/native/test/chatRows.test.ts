@@ -89,17 +89,18 @@ describe("the chat list", () => {
         {
           chat: ids[1] as never,
           session: { ...session("z", "The network"), cwd: "/other" } as never,
+          toAll: true,
         },
-        { chat: ids[0] as never, session: session("b", "Beta") },
+        { chat: ids[0] as never, session: session("b", "Beta"), toAll: false },
         // On its first reply: no file yet, so the name is what omp is asked.
-        { chat: ids[2] as never, session: null },
+        { chat: ids[2] as never, session: null, toAll: false },
       ],
       now,
     );
     expect(
-      agents.map((row) => [row.title, row.elsewhere, row.mark, row.pinned, row.file !== null]),
+      agents.map((row) => [row.title, row.elsewhere, row.mark, row.toAll, row.file !== null]),
     ).toEqual([
-      ["The network", "/other", "running", false, true],
+      ["The network", "/other", "running", true, true],
       ["Beta", null, "waiting", false, true],
       ["s title", null, "running", false, false],
     ] as never);

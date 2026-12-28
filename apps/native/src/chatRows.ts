@@ -29,6 +29,8 @@ export interface ChatRow {
   readonly pinned: boolean;
   /** It is a persistent agent: it stands under Agents, where nothing is pinned. */
   readonly persistent: boolean;
+  /** As one, it may send messages to all. */
+  readonly toAll: boolean;
   readonly mark: ChatMark;
   /** Its folder, when another than the list's (a chat running elsewhere, or a persistent agent of another folder). */
   readonly elsewhere: FolderPath | null;
@@ -81,7 +83,7 @@ export function lastingRows(
   { folder, running, runningChats, continuing }: Now,
 ): ChatRow[] {
   const states = new Map(runningChats.map((chat) => [chat.threadId, chat]));
-  return chats.map(({ chat, session }): ChatRow => {
+  return chats.map(({ chat, session, toAll }): ChatRow => {
     const now = states.get(chat);
     const at = session?.cwd ?? now?.folder ?? folder;
     // One with no file yet is on its first reply.
@@ -94,6 +96,7 @@ export function lastingRows(
       running: runs || now !== undefined,
       pinned: false,
       persistent: true,
+      toAll,
       mark: markOf(now?.state, runs, continuing.has(chat)),
       elsewhere: at === folder ? null : at,
       file: session === null ? null : { folder: session.cwd, sessionFile: session.sessionFile },
@@ -132,6 +135,7 @@ export function chatRows(
           running: true,
           pinned: false,
           persistent: false,
+          toAll: false,
           mark: markOf(states.get(chat.id), true),
           elsewhere: null,
           file: null,
@@ -147,6 +151,7 @@ export function chatRows(
           running: input.running.has(session.id) || states.has(session.id),
           pinned: input.pinned.has(session.id),
           persistent: false,
+          toAll: false,
           mark: markOf(
             states.get(session.id),
             input.running.has(session.id),
@@ -175,6 +180,7 @@ export function chatRows(
         running: true,
         pinned: input.pinned.has(chat.threadId),
         persistent: false,
+        toAll: false,
         mark: markOf(chat.state, false, input.continuing.has(chat.threadId)),
         elsewhere: chat.folder,
         file:

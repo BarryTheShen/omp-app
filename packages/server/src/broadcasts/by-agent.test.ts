@@ -44,10 +44,11 @@ const scout: Agent = {
   updatedAt: 0,
 };
 
-/** The agent's page as it is now, and what its job's chat sends with it. */
+/** The agent's page and the persistent agents that may, as they are now, and what a chat sends with it. */
 async function rig() {
   const clock = { now: START };
   const page: { agent: Agent } = { agent: scout };
+  const allowed = new Set<ThreadId>();
   const seal = await Seal.open({ appDataDir, devices: () => [phone] });
   seal.signedIn("phone", key);
   const book = await BroadcastBook.open({ appDataDir, seal, now: () => clock.now });
@@ -61,6 +62,8 @@ async function rig() {
   const { agentCall } = answerAgentSends({
     book,
     agentOf: (chat) => (chat === JOB ? page.agent : undefined),
+    mayTellAll: (chat) => allowed.has(chat),
+    titleOf: async (chat) => (chat === CHAT ? "The network" : null),
     quotes,
     sees: () => true,
     tellAtWork: () => {
@@ -74,7 +77,7 @@ async function rig() {
   });
   const send = (args: object, { chat = JOB, id = crypto.randomUUID() as string } = {}) =>
     agentCall({ threadId: chat, folder: null }, { to: "all", hours: 24, ...args }, id);
-  return { book, clock, page, noted, send, toldAtWork: () => told };
+  return { book, clock, page, allowed, noted, send, toldAtWork: () => told };
 }
 
 const said = ({ content }: ToolCallAnswer): string =>
@@ -103,14 +106,35 @@ test("an agent the user allows it sends one in its own name, and its thread says
     "**Sent to all chats, until Thu, Dec 31, 18:05 (Asia/Shanghai):**\n\n> The staging server is down.",
   ]);
 
-  // Its page says no, though the chat has the tool still; and a chat of no agent's never may.
+  // Its page says no, though the chat has the tool still.
   page.agent = { ...scout, sends: false };
-  for (const chat of [JOB, CHAT]) {
-    const refused = await send({ text: "It is up again." }, { chat });
-    expect(refused.isError).toBe(true);
-    expect(said(refused)).toContain("does not allow you messages to all");
-  }
+  const refused = await send({ text: "It is up again." });
+  expect(refused.isError).toBe(true);
+  expect(said(refused)).toContain("does not allow you messages to all");
   expect(book.list()).toHaveLength(1);
+});
+
+test("a persistent agent sends one under its chat's name once the user allows it, with a day's number of its own", async () => {
+  const { book, allowed, noted, send } = await rig();
+  const refused = await send({ text: "The router restarts." }, { chat: CHAT });
+  expect(refused.isError).toBe(true);
+  expect(said(refused)).toContain("May message everyone");
+
+  allowed.add(CHAT);
+  for (const n of [1, 2, 3])
+    expect((await send({ text: `Word ${n}.` }, { chat: CHAT })).isError).toBeUndefined();
+  expect(said(await send({ text: "Word 4." }, { chat: CHAT }))).toContain(
+    "You sent 3 messages to all",
+  );
+  expect((await send({ text: "From the job." })).isError).toBeUndefined();
+  const [ofJob, mine] = book.list();
+  expect(ofJob?.by.kind).toBe("agent");
+  expect(mine?.by).toEqual({ kind: "chat", chat: CHAT, name: "The network" });
+  const kept = book.counting()[2];
+  expect(kept?.from).toBe(CHAT);
+  expect(kept && broadcastWords(kept)).toStartWith('The agent "The network" sent this to all');
+  // A chat has no thread of a job: only the agent's job said so in its own.
+  expect(noted).toHaveLength(1);
 });
 
 test("three in 24 hours are the most; one that is asked again as the server was replaced is the same", async () => {

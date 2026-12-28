@@ -54,6 +54,10 @@ export type KeptBroadcast = z.infer<typeof KeptBroadcast>;
 const theirs = ({ by, quotes }: Pick<KeptBroadcast, "by" | "quotes">): boolean =>
   by.kind === "person" || quotes.length > 0;
 
+/** Whoever sent it, whatever its name was then. */
+const senderId = (by: BroadcastBy): string =>
+  by.kind === "agent" ? `agent ${by.agent}` : by.kind === "chat" ? `chat ${by.chat}` : by.kind;
+
 /** What is sealed of one: all that a chat is told of it. */
 const textOf = ({ id, by, text, quotes, to, at, until, zone }: KeptBroadcast): string =>
   JSON.stringify(["broadcast", id, by, text, quotes, to.agents, to.chats, at, until, zone]);
@@ -133,11 +137,10 @@ export class BroadcastBook {
     return this.#all.some((kept) => kept.call === call);
   }
 
-  /** What this agent sent since then. */
-  sentBy(agent: AgentId, since: number): readonly KeptBroadcast[] {
-    return this.#all.filter(
-      ({ by, at }) => by.kind === "agent" && by.agent === agent && at > since,
-    );
+  /** What this one sent since then. */
+  sentBy(who: BroadcastBy, since: number): readonly KeptBroadcast[] {
+    const its = senderId(who);
+    return this.#all.filter(({ by, at }) => at > since && senderId(by) === its);
   }
 
   /** The user's own that this chat has, as words they said in it: it may quote them. */

@@ -57,6 +57,7 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
@@ -75,6 +76,7 @@ import type { PlaceStore } from "../place/placeStore";
 import { useUpdateAvailable } from "../settings/appUpdates";
 import { AgentRows } from "../standing/AgentRows";
 import {
+  allowToAll,
   hasPersistentChats,
   type LastingChat,
   PERSISTENT,
@@ -303,10 +305,11 @@ export function Sidebar({
     return chat === undefined ? startingTitleOf(id) : runningTitleOf(chat);
   };
   const lasting = withOwnRows(persistent.chats, searchableChats(list))
-    .flatMap(({ chat, session }): readonly LastingChat[] => {
-      if (session === null) return [{ chat, session }];
-      return list.asPressed([session]).map((now) => ({ chat, session: now }));
-    })
+    .flatMap((each): readonly LastingChat[] =>
+      each.session === null
+        ? [each]
+        : list.asPressed([each.session]).map((session) => ({ ...each, session })),
+    )
     .filter(
       ({ chat, session }) =>
         needle === "" ||
@@ -385,6 +388,12 @@ export function Sidebar({
         setProblem(`Could not move it: ${errorText(failure)}`),
       );
     },
+    allowToAll: (id, may) => {
+      setProblem(null);
+      allowToAll(client, id, may).catch((failure: unknown) =>
+        setProblem(`Could not change it: ${errorText(failure)}`),
+      );
+    },
     rename: (id, typed) => {
       const session = sessionOf(id);
       if (session !== undefined) rename(session, typed);
@@ -427,7 +436,7 @@ export function Sidebar({
     />
   );
   /** A persistent agent's row: its folder's name under it when that is another than the list's. */
-  const lastingRow = ({ chat, session }: LastingChat): ReactNode => {
+  const lastingRow = ({ chat, session, toAll }: LastingChat): ReactNode => {
     const at = session?.cwd ?? runningOf.get(chat)?.folder ?? folder;
     return (
       <ChatRow
@@ -443,6 +452,7 @@ export function Sidebar({
         swiped={swiped === chat}
         saved={session !== null}
         persistent
+        {...(hasToAll(client) ? { mayToAll: toAll } : {})}
         canMove={canMove}
         canStop={session !== null && runningOf.has(chat)}
         does={does}
@@ -942,6 +952,7 @@ interface RowDeeds {
   readonly pin: (id: ThreadId) => void;
   /** To Agents, as a persistent agent, or back to Chats. */
   readonly move: (id: ThreadId, toAgents: boolean) => void;
+  readonly allowToAll: (id: ThreadId, may: boolean) => void;
   readonly rename: (id: ThreadId, typed: string) => void;
   readonly addTodo: (id: ThreadId) => void;
   readonly remove: (id: ThreadId) => void;
@@ -955,6 +966,7 @@ const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
   prefetch: (id) => now.current?.prefetch(id),
   pin: (id) => now.current?.pin(id),
   move: (id, toAgents) => now.current?.move(id, toAgents),
+  allowToAll: (id, may) => now.current?.allowToAll(id, may),
   rename: (id, typed) => now.current?.rename(id, typed),
   addTodo: (id) => now.current?.addTodo(id),
   remove: (id) => now.current?.remove(id),
@@ -977,6 +989,7 @@ const ChatRow = memo(function ChatRow({
   saved = false,
   pinned = false,
   persistent = false,
+  mayToAll,
   canMove = false,
   canStop = false,
   does,
@@ -1006,6 +1019,8 @@ const ChatRow = memo(function ChatRow({
   readonly pinned?: boolean;
   /** It is a persistent agent: under Agents, where nothing is pinned. */
   readonly persistent?: boolean;
+  /** Whether it may message everyone, for its menu; without it that is not there. */
+  readonly mayToAll?: boolean;
   /** Move to Agents, or back to Chats, in its menu. */
   readonly canMove?: boolean;
   /** Stop running in its menu, for a chat that runs on the server now (D1). */
@@ -1202,6 +1217,15 @@ const ChatRow = memo(function ChatRow({
                     {persistent ? <MessageSquare /> : <Bot />}
                     {persistent ? PERSISTENT.toChats : PERSISTENT.toAgents}
                   </DropdownMenuItem>
+                )}
+                {mayToAll !== undefined && (
+                  <DropdownMenuCheckboxItem
+                    checked={mayToAll}
+                    onCheckedChange={(may) => does.allowToAll(id, may)}
+                  >
+                    <Megaphone />
+                    {PERSISTENT.mayToAll}
+                  </DropdownMenuCheckboxItem>
                 )}
                 {saved && (
                   <DropdownMenuItem onClick={() => setEditing(true)}>

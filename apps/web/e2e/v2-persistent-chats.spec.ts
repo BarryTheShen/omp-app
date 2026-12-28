@@ -180,4 +180,60 @@ realTest.describe("persistent agents", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  realTest(
+    "one messages everyone in its own name once its menu allows it, on a phone from the title too",
+    async ({ realApp }) => {
+      mkdirSync(screenshots, { recursive: true });
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      const may = page.getByRole("menuitemcheckbox", { name: "May message everyone" });
+      const more = async (title: string) => {
+        const at = chatList(page).getByRole("listitem").filter({ hasText: title });
+        await at.hover();
+        await at.getByRole("button", { name: "More" }).click();
+      };
+      // A normal chat cannot have it.
+      await more("Seeded chat 1");
+      await expect(page.getByRole("menuitem", { name: "Move to Agents" })).toBeVisible();
+      await expect(may).toHaveCount(0);
+      await page.getByRole("menuitem", { name: "Move to Agents" }).click();
+      await expect(row(page, "Agents", "Seeded chat 1")).toBeVisible();
+
+      link.stall();
+      await more("Seeded chat 1");
+      await expect(may).toHaveAttribute("aria-checked", "false");
+      await may.click();
+      await expect(may).toHaveAttribute("aria-checked", "true", { timeout: 2_000 });
+      await page.screenshot({ path: join(screenshots, "persistent-may.png") });
+      await page.keyboard.press("Escape");
+      link.release();
+
+      await row(page, "Agents", "Seeded chat 1").click();
+      const box = messageBox(page);
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      const command = `broadcast -j '{"text":"The router restarts.","to":"all","hours":24}'`;
+      await box.fill(`call_tool bash ${JSON.stringify({ command })}`);
+      await box.press("Enter");
+      await expect(transcript(page).getByText("Sent to all agents and chats").first()).toBeAttached(
+        {
+          timeout: 90_000,
+        },
+      );
+      await part(page, "Agents").getByRole("button", { name: "Message to all" }).click();
+      const sent = page
+        .getByRole("dialog", { name: "Message to all" })
+        .getByRole("region", { name: "Sent" });
+      await expect(sent).toContainText("Seeded chat 1 to all agents and chats");
+      await page.keyboard.press("Escape");
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("heading", { level: 1 }).getByRole("button").click();
+      await expect(may).toHaveAttribute("aria-checked", "true");
+      await may.click();
+      await expect(may).toHaveAttribute("aria-checked", "false");
+      await page.screenshot({ path: join(screenshots, "persistent-may-phone.png") });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 });

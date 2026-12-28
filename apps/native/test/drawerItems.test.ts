@@ -14,6 +14,7 @@ const row = (id: string, title: string, extra: Partial<ChatRow> = {}): ChatRow =
   running: false,
   pinned: false,
   persistent: false,
+  toAll: false,
   mark: null,
   elsewhere: null,
   file: null,

@@ -1,6 +1,6 @@
 /**
  * A chat's own actions, as the web's chat menu has them (`Sidebar.tsx`): Pin or Unpin, Move to Agents (or, for a
- * persistent agent, back to Chats), Rename, Stop running while it runs, Add to the to-do list, and Delete once omp wrote
+ * persistent agent, back to Chats, and whether it may message everyone), Rename, Stop running while it runs, Add to the to-do list, and Delete once omp wrote
  * its file. The chat list's touch-and-hold menu and the chat's title menu show the same ones.
  */
 import { Alert } from "react-native";
@@ -42,6 +42,16 @@ export function chatActions(
             label: row.persistent ? PERSISTENT.toChats : PERSISTENT.toAgents,
             icon: row.persistent ? ("bubble.left" as const) : ("infinity" as const),
             act: () => run("Could not move it", () => list.move(row.id, !row.persistent)),
+          },
+        ]
+      : []),
+    ...(row.persistent && list.canToAll
+      ? [
+          {
+            // (A sheet of iOS's own shows no other mark.)
+            label: row.toAll ? `✓ ${PERSISTENT.mayToAll}` : PERSISTENT.mayToAll,
+            icon: "megaphone" as const,
+            act: () => run("Could not change it", () => list.allowToAll(row.id, !row.toAll)),
           },
         ]
       : []),

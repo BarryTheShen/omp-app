@@ -28,6 +28,8 @@ export const PERSISTENT = {
   /** What a new chat's choice makes of it. */
   means: "Its work goes on for good: it stands under Agents.",
   none: "None yet. Start one with New chat, or move a chat here from its menu.",
+  /** The right to send a message to all, in the menu of one. */
+  mayToAll: "May message everyone",
 } as const;
 
 /** Whether the server has them: one from before has no mark for a chat. */
@@ -38,6 +40,8 @@ const kept = lastSeen<PersistentChatsResult>("persistent-chats", checkedBy(Persi
 
 /** What was pressed on a chat, in its row, its title's menu or a new chat, until the server has it. */
 const pressed = new Pressed<ThreadId, boolean>();
+/** The same of the right to message everyone. */
+const allowed = new Pressed<ThreadId, boolean>();
 
 /** Makes a chat a persistent agent, or a normal chat again: at once here. Rejects with the server's reason. */
 export function setPersistent(
@@ -48,6 +52,11 @@ export function setPersistent(
   return pressed.press(chat, persistent, () =>
     client.port(PersistentChatsPort).set({ chat, persistent }),
   );
+}
+
+/** Allows a persistent agent messages to all, or no longer: at once here. Rejects with the server's reason. */
+export function allowToAll(client: AppClient, chat: ThreadId, toAll: boolean): Promise<null> {
+  return allowed.press(chat, toAll, () => client.port(PersistentChatsPort).allow({ chat, toAll }));
 }
 
 /** A new chat that was to be one has its first message: it is one now, and says so in the chat when that failed. */
@@ -65,20 +74,22 @@ export function beginPersistent(
 }
 
 /** One of them as a list shows it: its row, or null while it has none. */
-export type LastingChat = Pick<PersistentChat, "chat" | "session">;
+export type LastingChat = Pick<PersistentChat, "chat" | "session" | "toAll">;
 
-/** The list as the presses make it: one pressed out is gone, one pressed in stands last. */
+/** The list as the presses make it: one pressed out is gone, one pressed in stands last; `allows`: what each may. */
 export function lastingChats(
   told: readonly PersistentChat[],
   presses: readonly Press<ThreadId, boolean>[],
+  allows: readonly Press<ThreadId, boolean>[] = [],
 ): readonly LastingChat[] {
-  if (presses.length === 0) return told;
   let shown: readonly LastingChat[] = told;
   for (const { on, as } of presses) {
     if (!as) shown = shown.filter(({ chat }) => chat !== on);
     else if (!shown.some(({ chat }) => chat === on))
-      shown = [...shown, { chat: on, session: null }];
+      shown = [...shown, { chat: on, session: null, toAll: false }];
   }
+  for (const { on, as } of allows)
+    shown = shown.map((each) => (each.chat === on ? { ...each, toAll: as } : each));
   return shown;
 }
 
@@ -113,10 +124,11 @@ export function usePersistentChats(client: AppClient): {
   const all = shown.current;
   const read = told !== null || before !== null;
   const presses = useSyncExternalStore(pressed.subscribe, pressed.getSnapshot);
+  const allows = useSyncExternalStore(allowed.subscribe, allowed.getSnapshot);
   return useMemo(() => {
-    const chats = lastingChats(all, presses);
+    const chats = lastingChats(all, presses, allows);
     return { chats, ids: new Set(chats.map(({ chat }) => chat)), read };
-  }, [all, presses, read]);
+  }, [all, presses, allows, read]);
 }
 
 /** Each of them with its row as the app's own list has it, where it does: with the name just given to it. */
@@ -126,5 +138,5 @@ export function withOwnRows(
 ): readonly LastingChat[] {
   if (chats.length === 0) return chats;
   const own = new Map(sessions.map((session) => [session.id, session]));
-  return chats.map(({ chat, session }) => ({ chat, session: own.get(chat) ?? session }));
+  return chats.map((each) => ({ ...each, session: own.get(each.chat) ?? each.session }));
 }

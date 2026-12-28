@@ -40,12 +40,14 @@ import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats"
 import { withNames } from "../../ui/src/sidebar/title";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import {
+  allowToAll,
   hasPersistentChats,
   type LastingChat,
   setPersistent,
   usePersistentChats,
   withOwnRows,
 } from "../../ui/src/standing/persistentChats";
+import { hasToAll } from "../../ui/src/standing/useToAll";
 import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { chatCache } from "./chatCache";
 import { GROWN_AT_REST_MS, LIST_LIMIT, phoneCopies, refreshChats } from "./chatRefresh";
@@ -69,6 +71,8 @@ export interface ChatList extends Omit<OlderChats, "older"> {
   readonly persistent: readonly ChatRow[];
   /** Whether the server can make a chat a persistent agent. */
   readonly canMove: boolean;
+  /** Whether one of them can be allowed to message everyone. */
+  readonly canToAll: boolean;
   /** Whether it has said which chats are: until then nothing says that there are none. */
   readonly persistentRead: boolean;
   /** False until the first read answered. */
@@ -90,6 +94,7 @@ export interface ChatList extends Omit<OlderChats, "older"> {
   readonly setPinned: (id: ThreadId, pinned: boolean) => Promise<void>;
   /** To Agents, as a persistent agent, or back to Chats. */
   readonly move: (id: ThreadId, toAgents: boolean) => Promise<void>;
+  readonly allowToAll: (id: ThreadId, may: boolean) => Promise<void>;
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
   readonly remove: (row: ChatRow) => Promise<void>;
   /** Ends a running chat's omp; it stays in its folder's list, and opening it starts it again. */
@@ -148,6 +153,7 @@ export function useChatList(client: AppClient): ChatList {
   const lasting = usePersistentChats(client);
   const { read: persistentRead } = lasting;
   const canMove = hasPersistentChats(client);
+  const canToAll = hasToAll(client);
 
   // The server's launch folder: asked again after a failure once the link is back (or after an outage), so a launch
   // during a blip does not leave the list empty until the app is killed.
@@ -446,6 +452,12 @@ export function useChatList(client: AppClient): ChatList {
     },
     [client],
   );
+  const allow = useCallback(
+    async (id: ThreadId, may: boolean): Promise<void> => {
+      await allowToAll(client, id, may);
+    },
+    [client],
+  );
 
   // A chat deleted is out of the list from the press on.
   const { gone, away } = useGone<ThreadId>();
@@ -547,11 +559,11 @@ export function useChatList(client: AppClient): ChatList {
         kept.current.persistent,
         lastingRows(
           withOwnRows(lasting.chats, [...sessions, ...past.older]).flatMap(
-            ({ chat, session }): LastingChat[] => {
-              if (gone.has(chat)) return [];
-              return session === null
-                ? [{ chat, session }]
-                : withNames([session], named).map((each) => ({ chat, session: each }));
+            (each): LastingChat[] => {
+              if (gone.has(each.chat)) return [];
+              return each.session === null
+                ? [each]
+                : withNames([each.session], named).map((session) => ({ ...each, session }));
             },
           ),
           now,
@@ -580,6 +592,7 @@ export function useChatList(client: AppClient): ChatList {
       older,
       persistent,
       canMove,
+      canToAll,
       persistentRead,
       readingOlder,
       readOlder,
@@ -594,6 +607,7 @@ export function useChatList(client: AppClient): ChatList {
       folders,
       setPinned,
       move,
+      allowToAll: allow,
       rename,
       remove,
       stop,
@@ -605,6 +619,7 @@ export function useChatList(client: AppClient): ChatList {
       older,
       persistent,
       canMove,
+      canToAll,
       persistentRead,
       readingOlder,
       readOlder,
@@ -619,6 +634,7 @@ export function useChatList(client: AppClient): ChatList {
       folders,
       setPinned,
       move,
+      allow,
       rename,
       remove,
       stop,

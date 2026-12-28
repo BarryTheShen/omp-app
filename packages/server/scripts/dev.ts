@@ -726,6 +726,7 @@ export async function createCompositionServer(
         listener(id, kind === "removed");
       }),
     isJob: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    counts: fromUser,
     ...(options.quietSummary === undefined ? {} : { quietSummary: options.quietSummary }),
     tellAtWork: () => a0Runtime.tellAtWork(),
     publish: (stream, payload) => replay.publish(stream, payload),
@@ -905,6 +906,8 @@ export async function createCompositionServer(
         const agent = agentChats.agentOf(threadId);
         return agent === undefined ? undefined : agentStore.get(agent);
       },
+      mayTellAll: (threadId) => persistentBook.mayTellAll(threadId),
+      titleOf: chatTitle,
       quotes,
       sees: isAgentsThread,
       tellAtWork: () => a0Runtime.tellAtWork(),

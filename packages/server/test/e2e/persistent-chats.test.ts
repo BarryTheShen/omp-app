@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  BroadcastsPort,
   ChatSessionPort,
   FolderPath,
   PersistentChatsPort,
@@ -128,6 +129,37 @@ describe("persistent agents, on real omp", () => {
       expect(read.join("\n")).toContain("it stands under Agents in the user's chat list.");
       await says(chat, tool("persistent_agent", { persistent: false }));
       expect(await rows()).toEqual([]);
+    },
+    180_000,
+  );
+
+  realTest(
+    "one that the person allows it messages everyone with a tool every chat can look up; any other is refused",
+    async () => {
+      const { start, folder, requests } = await setup("60000");
+      const running = await start();
+      const { persistent, begins, says, rows } = of(running, folder);
+      const [lead, other] = [await begins(), await begins()];
+      await says(other, "count_reply other-1");
+      const sends = tool("bash", {
+        command: `broadcast -j '{"text":"The router restarts.","to":"all","hours":24}'`,
+      });
+      await says(lead, sends);
+      expect((await asked(requests, "May message everyone")).join("\n")).toContain(
+        "The user has not allowed this chat messages to all.",
+      );
+
+      await persistent.set({ chat: lead, persistent: true });
+      await persistent.allow({ chat: lead, toAll: true });
+      expect(await rows()).toMatchObject([{ chat: lead, toAll: true }]);
+      await says(lead, sends);
+      const { broadcasts } = await running.client.port(BroadcastsPort).list({});
+      expect(broadcasts).toMatchObject([
+        { by: { kind: "chat", chat: lead }, text: "The router restarts." },
+      ]);
+      await says(other, "count_reply other-2");
+      const read = await asked(requests, "other-2");
+      expect(place(read, "sent this to all agents and chats")).toBe(place(read, "other-2") - 1);
     },
     180_000,
   );

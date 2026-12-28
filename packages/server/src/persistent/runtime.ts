@@ -1,6 +1,6 @@
 /**
  * The person's persistent agents (`A0.persistentChats`): chats with a mark, which the person sets in the chat list or in a
- * new chat, and a chat itself with its `persistent_agent` tool.
+ * new chat, and a chat itself with its `persistent_agent` tool. Whether one may message everyone, only the person says.
  */
 import {
   AppFailure,
@@ -15,8 +15,9 @@ import {
 } from "@omp-app/contracts";
 import { PersistentRequest, type SummariseWhenQuietParams } from "@omp-app/contracts/chat-host";
 import { refusal } from "../agents/notes";
+import { refuseOthers } from "../authority/your-yes";
 import type { PersistentMarks } from "../ports/A0/context";
-import type { PortRegistration } from "../registry/ports";
+import type { PortHandlerContext, PortRegistration } from "../registry/ports";
 import type { PersistentBook } from "./book";
 import { markAnswer, markWords } from "./words";
 
@@ -28,6 +29,8 @@ export interface PersistentChatsContext {
   readonly onRowChange: (listener: (chat: ThreadId, gone: boolean) => void) => () => void;
   /** Whether a chat is a job of an agent with a folder of its own: it is that one's, and ends with the job. */
   readonly isJob: (chat: ThreadId) => boolean;
+  /** Whether what comes over this connection is the user's own word (`authority/seal.ts`). */
+  readonly counts: (connectionId: string) => boolean;
   /** Tells each chat at work what waits for it (`toTell`). */
   readonly tellAtWork: () => void;
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
@@ -65,10 +68,10 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
 
   const list = async (): Promise<PersistentChatsResult> => {
     const rows = await Promise.all(
-      book.list().map(async ({ chat, since }): Promise<PersistentChat[]> => {
+      book.list().map(async ({ chat, since, toAll }): Promise<PersistentChat[]> => {
         const session = missing.has(chat) ? undefined : await context.rowOf(chat);
         if (session === undefined) missing.add(chat);
-        return session === undefined ? [] : [{ chat, since, session }];
+        return session === undefined ? [] : [{ chat, since, session, toAll }];
       }),
     );
     return { chats: rows.flat() };
@@ -96,6 +99,17 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
           const begun = (await context.rowOf(chat)) !== null;
           book.set(chat, persistent, begun ? markWords(persistent, "user") : null);
           return null;
+        },
+        allow: (args: unknown, { connectionId }: PortHandlerContext): null => {
+          const { chat, toAll } = args as { readonly chat: ThreadId; readonly toAll: boolean };
+          refuseOthers(context.counts(connectionId), "Allow it");
+          if (book.allow(chat, toAll)) return null;
+          throw new AppFailure({
+            code: "invalid_args",
+            message:
+              "Only a persistent agent may message everyone: move this chat to Agents first.",
+            retryable: false,
+          });
         },
       },
     },

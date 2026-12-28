@@ -1,6 +1,16 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
-import { Bot, ChevronDown, MessageSquare, PencilLine, Pin, PinOff, Trash2, X } from "lucide-react";
+import {
+  Bot,
+  ChevronDown,
+  Megaphone,
+  MessageSquare,
+  PencilLine,
+  Pin,
+  PinOff,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   AlertDialog,
@@ -22,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
@@ -30,11 +41,13 @@ import { Input } from "@/components/ui/input";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { useSavedTitle } from "../chat/savedTitles";
 import {
+  allowToAll,
   hasPersistentChats,
   PERSISTENT,
   setPersistent,
   usePersistentChats,
 } from "../standing/persistentChats";
+import { hasToAll } from "../standing/useToAll";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
 
@@ -74,13 +87,14 @@ export function TitleMenu({
   const [problem, setProblem] = useState<string | null>(null);
   const title = shownTitle(list, focused, useSavedTitle(focused));
   const agents = usePersistentChats(client);
-  const persistent = focused !== null && agents.ids.has(focused);
+  const agent = agents.chats.find(({ chat }) => chat === focused);
+  const persistent = agent !== undefined;
   const saved =
     focused === null
       ? undefined
       : (searchableChats(list).find((session) => session.id === focused) ??
         // A persistent agent of another folder.
-        agents.chats.find(({ chat }) => chat === focused)?.session);
+        agent?.session);
   if (saved === undefined || saved === null) {
     return (
       <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium text-t1">{title}</h1>
@@ -119,6 +133,18 @@ export function TitleMenu({
                 {persistent ? <MessageSquare /> : <Bot />}
                 {persistent ? PERSISTENT.toChats : PERSISTENT.toAgents}
               </DropdownMenuItem>
+            )}
+            {persistent && hasToAll(client) && (
+              <DropdownMenuCheckboxItem
+                checked={agent.toAll}
+                onCheckedChange={(may) => {
+                  setProblem(null);
+                  allowToAll(client, saved.id, may).catch(failed("Could not change it"));
+                }}
+              >
+                <Megaphone />
+                {PERSISTENT.mayToAll}
+              </DropdownMenuCheckboxItem>
             )}
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <PencilLine />

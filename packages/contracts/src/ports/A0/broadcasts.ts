@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
+import { ThreadId } from "../../core/ids";
 import { AgentId } from "./agents";
 import { WorkThreadQuote } from "./work-threads";
 
@@ -25,9 +26,13 @@ export const BroadcastTo = z
   .refine(({ agents, chats }) => agents || chats, "It goes to the agents, the chats or both.");
 export type BroadcastTo = z.infer<typeof BroadcastTo>;
 
-/** Who sent it: the person, or an agent they allow it (`Agent.sends`), by the name it had then. */
+/**
+ * Who sent it: the person, or one they allow it, by the name it had then: a persistent agent, which is a chat
+ * (`PersistentChat.toAll`), or one that works job by job (`Agent.sends`).
+ */
 export const BroadcastBy = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("person") }),
+  z.object({ kind: z.literal("chat"), chat: ThreadId, name: z.string() }),
   z.object({ kind: z.literal("agent"), agent: AgentId, name: z.string() }),
 ]);
 export type BroadcastBy = z.infer<typeof BroadcastBy>;

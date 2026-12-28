@@ -75,6 +75,7 @@ async function rig() {
       return () => undefined;
     },
     isJob: (id) => id === "chat-job",
+    counts: (connection) => connection === "phone",
     tellAtWork: () => {
       told += 1;
     },
@@ -86,6 +87,11 @@ async function rig() {
     clock.now += 1;
     await (handlers.set as (args: unknown) => Promise<null>)({ chat: id, persistent: on });
   };
+  const allow = (id: ThreadId, toAll: boolean, connection = "phone"): unknown =>
+    (handlers.allow as (args: unknown, context: unknown) => unknown)(
+      { chat: id, toAll },
+      { connectionId: connection },
+    );
   const says = async (id: ThreadId, call: unknown) => {
     const answer = await persistent.marks.agentCall({ threadId: id, folder: null }, call, "c");
     return {
@@ -98,6 +104,7 @@ async function rig() {
     there,
     events,
     set,
+    allow,
     says,
     rowChanged: (id: ThreadId, gone = false) => rowChanged(id, gone),
     list: async (): Promise<PersistentChatsResult["chats"]> => (await persistent.list()).chats,
@@ -113,7 +120,12 @@ test("the person makes a chat one and a normal chat again; it is told with its n
   await set(NET, true);
   await set(LIST, true);
   expect(await names()).toEqual([NET, LIST]);
-  expect((await list())[0]).toEqual({ chat: NET, since: 1_001, session: rowNamed(NET) });
+  expect((await list())[0]).toEqual({
+    chat: NET,
+    since: 1_001,
+    session: rowNamed(NET),
+    toAll: false,
+  });
   expect(waits(NET)).toEqual([
     "The user made this chat a persistent agent: its work goes on for good, and it stands under Agents in their chat list. Once that work has ended you may make it a normal chat again (persistent_agent).",
   ]);
@@ -135,7 +147,7 @@ test("a chat that begins as one has a row before its file and is told nothing; a
   const begins = chat("chat-new");
   there.set(begins, "starting");
   await set(begins, true);
-  expect(await list()).toEqual([{ chat: begins, since: 1_001, session: null }]);
+  expect(await list()).toEqual([{ chat: begins, since: 1_001, session: null, toAll: false }]);
   expect(waits(begins)).toEqual([]);
   there.set(begins, "file");
   rowChanged(begins);
@@ -167,6 +179,22 @@ test("a chat switches itself, and a line in it says so at once", async () => {
   expect(await names()).toEqual([]);
   expect((await says(NET, { persistent: "yes" })).isError).toBe(true);
   expect((await says(chat("chat-job"), { persistent: true })).isError).toBe(true);
+});
+
+test("only the person allows one messages to all, and it goes with the mark", async () => {
+  const { set, allow, list, book } = await rig();
+  expect(() => allow(NET, true)).toThrow("Only a persistent agent");
+  await set(NET, true);
+  expect(() => allow(NET, true, "a program")).toThrow("on one of your devices");
+  expect(book.mayTellAll(NET)).toBe(false);
+  allow(NET, true);
+  expect((await list())[0]?.toAll).toBe(true);
+  await book.saved();
+  const next = await rig();
+  expect(next.book.mayTellAll(NET)).toBe(true);
+  await next.set(NET, false);
+  await next.set(NET, true);
+  expect(next.book.mayTellAll(NET)).toBe(false);
 });
 
 test("a deleted chat is out of the list, is not looked for at every look, and is back in it with its file", async () => {

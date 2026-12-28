@@ -2023,14 +2023,15 @@ async function agentMade(id: string, name: string): Promise<void> {
 }
 
 await step(
-  "F22: a new chat chosen as a persistent agent stands under Agents; its menu takes it to Chats and back",
+  "F22: a new chat chosen as a persistent agent stands under Agents; its menu takes it to Chats and back, and lets it message everyone",
   async () => {
     const hung = flow("f22-persistent");
     const list = (await port("PersistentChatsPort").list?.({})) as {
-      chats: { session: { firstPrompt: string | null } | null }[];
+      chats: { session: { firstPrompt: string | null } | null; toAll: boolean }[];
     };
     const [chat, ...others] = list.chats;
-    if (chat?.session?.firstPrompt !== "look after the boards" || others.length > 0)
+    const isIt = chat?.session?.firstPrompt === "look after the boards" && chat.toAll;
+    if (!isIt || others.length > 0)
       throw new Error(`${hung}the server has ${JSON.stringify(list.chats).slice(0, 300)}`);
     return hung;
   },

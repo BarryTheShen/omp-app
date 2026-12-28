@@ -422,9 +422,11 @@ export async function createChatSession(
   const workThreads = new WorkThreadTools();
   const agentNotes = agentNote === null ? undefined : new AgentNotesTool();
   const broadcast =
-    agentNote !== null && initialArgs.tools?.includes(BROADCAST_TOOL) === true
-      ? new BroadcastTool()
-      : undefined;
+    agentNote === null
+      ? new BroadcastTool("own")
+      : initialArgs.tools?.includes(BROADCAST_TOOL) === true
+        ? new BroadcastTool("job")
+        : undefined;
   const persistentAgent = agentNote === null ? new PersistentAgentTool() : undefined;
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();

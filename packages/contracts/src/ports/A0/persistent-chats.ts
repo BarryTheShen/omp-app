@@ -20,6 +20,8 @@ export const PersistentChat = z.object({
   since: z.int().nonnegative(),
   /** Its row, its subagents left out; null while its first reply runs, as omp writes its file after that. */
   session: SessionFile.nullable(),
+  /** Whether it may send a message to all (`A0.broadcasts`), in its own name: only the person allows it that. */
+  toAll: z.boolean(),
 });
 export type PersistentChat = z.infer<typeof PersistentChat>;
 
@@ -38,6 +40,12 @@ export const PersistentChatsPort = definePort({
     /** Makes a chat a persistent agent, or a normal chat again. */
     set: {
       args: z.strictObject({ chat: ThreadId, persistent: z.boolean() }),
+      result: z.null(),
+      capability,
+    },
+    /** Allows a persistent agent messages to all, or no longer; it is gone with the mark. */
+    allow: {
+      args: z.strictObject({ chat: ThreadId, toAll: z.boolean() }),
       result: z.null(),
       capability,
     },
