@@ -63,6 +63,7 @@ import { codeEditor, type DiskChange, FileViewer } from "./FileViewer";
 import { baseName, childPath, parentOf } from "./names";
 import { PageShare } from "./PageShare";
 import { failureCode, uploadBytes } from "./transfer";
+import { moveEdits, unsavedKey } from "./unsaved";
 import { watchHub } from "./watchHub";
 
 /** Expanded directories per folder, kept in the browser (a database of its own, as the viewer's unsaved edits). */
@@ -405,7 +406,12 @@ export function FilesPanel({ client, folder, chat, openFileWide }: FilesPanelPro
       await files.move({ folder, from, to });
       void list(parentOf(from));
       void list(parentOf(to));
-      if (open === from) setOpen(to);
+      if (open === from || open?.startsWith(`${from}/`) === true) {
+        const next = `${to}${open.slice(from.length)}` as WorkspaceRelativePath;
+        moveEdits(unsavedKey(folder, open), unsavedKey(folder, next));
+        setChange(null);
+        setOpen(next);
+      }
       setSelected(to);
     } catch (error) {
       setStatus({
