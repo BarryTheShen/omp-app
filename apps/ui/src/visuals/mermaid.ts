@@ -32,6 +32,29 @@ export function figureTheme(element: Element): FigureTheme {
   };
 }
 
+/**
+ * Draws with the theme's colours where `element` sits, now and again once they are others: the system goes dark in the
+ * evening under a page that stays open, and a diagram is an image, which keeps the colours it was drawn with. Returns
+ * the stop.
+ */
+export function followFigureTheme(
+  element: Element,
+  draw: (theme: FigureTheme) => void,
+): () => void {
+  let drawnIn = "";
+  const look = (): void => {
+    const theme = figureTheme(element);
+    const now = JSON.stringify(theme);
+    if (now === drawnIn) return;
+    drawnIn = now;
+    draw(theme);
+  };
+  look();
+  const watch = new MutationObserver(look);
+  watch.observe(document.documentElement, { attributes: true });
+  return () => watch.disconnect();
+}
+
 /** The diagram as SVG text (rejects with Mermaid's message when it cannot be drawn). */
 export function renderMermaid(body: string, theme: FigureTheme): Promise<string> {
   const key = `${JSON.stringify(theme)}\n${body}`;
