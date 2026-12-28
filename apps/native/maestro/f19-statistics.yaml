@@ -14,6 +14,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Spent in 24 hours.*"
     timeout: 20000
+# Its numbers come a moment later and push what stands under them down.
+- extendedWaitUntil:
+    visible: "Read from the cache"
+    timeout: 30000
 - scrollUntilVisible:
     element: "Show omp's statistics"
     direction: DOWN
