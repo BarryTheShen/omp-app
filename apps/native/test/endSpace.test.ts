@@ -21,7 +21,7 @@ interface Row {
 
 /** A chat's list that stands at its end: rows of the given heights, a message box over its foot. */
 function chat(box = 96) {
-  const state = { rows: [] as readonly Row[], following: true };
+  const state = { rows: [] as readonly Row[], following: true, atEnd: true, free: true };
   const told: number[] = [];
   const top = (at: number) => state.rows.slice(0, at).reduce((sum, row) => sum + row.height, 0);
   const all = () => top(state.rows.length);
@@ -34,7 +34,8 @@ function chat(box = 96) {
       },
       height: () => LIST,
       following: () => state.following,
-      atEnd: () => true,
+      atEnd: () => state.atEnd,
+      free: () => state.free,
     },
     box,
     (px) => told.push(px),
@@ -71,6 +72,34 @@ test("a line stays where it is as the end loses a row, and goes up once the next
   expect(draw({ question: 60, reply: 900, call: 36 }, "reply")).toBe(0);
   expect(room()).toBe(2);
   expect(draw({ question: 60, reply: 900, call: 36, next: 50 }, "reply")).toBe(-48);
+});
+
+test("a row that showed and went before the list told that it had gone to its end is made up for, too", () => {
+  const { state, room, draw } = chat();
+  draw({ question: 60, reply: 900, working: 38 }, "reply");
+  // omp's next message begins: the list has the new height at once, and says where it stands only after the row is gone.
+  expect(draw({ question: 60, reply: 900, next: 50 }, "reply")).toBe(-12);
+  state.atEnd = false;
+  expect(draw({ question: 60, reply: 900, next: 38 }, "reply")).toBe(0);
+  expect(room()).toBe(12);
+  expect(draw({ question: 60, reply: 900, next: 63 }, "reply")).toBe(-13);
+  expect(draw({ question: 60, reply: 900, next: 40 }, "reply")).toBe(0);
+});
+
+test("a list on its way to the end from far up has shown none of it", () => {
+  const { state, room, draw } = chat();
+  state.atEnd = false;
+  draw({ question: 60, reply: 900, working: 38 }, "reply");
+  draw({ question: 60, reply: 900 }, "reply");
+  expect(room()).toBe(0);
+});
+
+test("a finger on the list as the row goes: nothing is made up for", () => {
+  const { state, room, draw } = chat();
+  draw({ question: 60, reply: 900, working: 38 }, "reply");
+  state.free = false;
+  draw({ question: 60, reply: 900 }, "reply");
+  expect(room()).toBe(0);
 });
 
 test("rows that came and went before they showed count for nothing", () => {

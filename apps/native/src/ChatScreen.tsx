@@ -749,8 +749,9 @@ export const ChatScreen = memo(function ChatScreen({
           following: () => following.current,
           atEnd: () => {
             const { offset, content, view } = metrics.current;
-            return !hand.moves && !held.held && offset + view >= content - 2;
+            return offset + view >= content - 2;
           },
+          free: () => !hand.moves && !held.held,
         },
         BOX_HEIGHT,
         (px) => {

@@ -24,8 +24,10 @@ export interface EndedList {
   readonly height: () => number;
   /** Whether the reader follows the end. */
   readonly following: () => boolean;
-  /** Whether the list stands at its end, with nobody's finger on it. */
+  /** Whether the list stands at its end, by what it told last: its new height at once, its way to the new end only later. */
   readonly atEnd: () => boolean;
+  /** Whether nothing else has it: no finger, and no place it is held at. */
+  readonly free: () => boolean;
 }
 
 /** Between the last row and the message box. */
@@ -50,8 +52,8 @@ export class EndSpace {
   readonly #hearers = new Set<() => void>();
   #px = 0;
   #box: number;
-  /** The list as it was laid out last, for the next layout to go by once it has shown. */
-  #laid: (Drawn & { readonly at: number }) | null = null;
+  /** The list as it was laid out last, for the next layout to go by once it has shown; `brought`: to its end. */
+  #laid: (Drawn & { readonly at: number; readonly brought: boolean }) | null = null;
   /** Where the list stood at the last scroll event that was not the reader's, and the rows it showed. */
   #was: { readonly place: ListPlace; readonly rows: readonly PlacedRow[] } | null = null;
   /** By how much the rows above the end turned out shorter, until the list's place has followed. */
@@ -200,8 +202,17 @@ export class EndSpace {
   /** The next layout goes by the last one, once that is on the screen. */
   #shown(): void {
     const laid = this.#laid;
-    if (laid !== null && Date.now() - laid.at >= SHOWN_MS && this.#list.atEnd())
+    if (laid !== null && Date.now() - laid.at >= SHOWN_MS && this.#brought())
       this.#room.drawn(laid);
+  }
+
+  /**
+   * Whether what was laid out last shows with its end in view. A list that stood at its end is brought to the new one with
+   * each layout, and tells so some 30 ms later: an empty reply that got its first word before that had been on the screen,
+   * and the lines went down by the 12 points it had more (the owner's phone, Dec 28: 14 times in 5 minutes).
+   */
+  #brought(): boolean {
+    return this.#list.free() && (this.#laid?.brought === true || this.#list.atEnd());
   }
 
   /** Keeps the rows at the end as they are laid out now, for a reader who follows it. */
@@ -210,7 +221,15 @@ export class EndSpace {
     if (end === null || !this.#list.following()) return;
     const view = this.#view();
     const top = end + this.#px - view;
-    this.#laid = { at: Date.now(), room: this.#px, end, top, view, rows: this.#rowsFrom(top) };
+    this.#laid = {
+      at: Date.now(),
+      brought: this.#brought(),
+      room: this.#px,
+      end,
+      top,
+      view,
+      rows: this.#rowsFrom(top),
+    };
   }
 
   /**
