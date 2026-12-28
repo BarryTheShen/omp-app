@@ -101,8 +101,7 @@ export function watchLink(client: AppClient): () => void {
 
   const subscription = AppState.addEventListener("change", onAppState);
   const timer = setInterval(check, CHECK_EVERY_MS);
-  // Each lost link, once back, to the server's log and its alarm (the owner, Dec 19: "probes for constant connection
-  // drops"), tagged as the phone's chat opens are.
+  // Each lost link, once back, to the server's log and its alarm, tagged as the phone's chat opens are.
   const stopOutages = client.onOutage((report) => {
     const recent =
       lastReturn !== null && Date.now() - lastReturn.at <= RETURN_TOLD_WITHIN_MS

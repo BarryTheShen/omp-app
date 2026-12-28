@@ -1,7 +1,7 @@
 /**
  * Whether the place someone reads is flung back and forth: a list's scroll place turning round far more often than a
  * finger can. Two hands on a list do that at every frame (the finger, and code that puts the list back to its end), and
- * no probe saw it (the owner, Dec 25, 2026: "it was flashing up and down"). Fed with each scroll event.
+ * no probe saw it (on a phone, Dec 25, 2026: the text flashed). Fed with each scroll event.
  */
 import type { AppClient } from "@omp-app/client";
 import { useMemo } from "react";

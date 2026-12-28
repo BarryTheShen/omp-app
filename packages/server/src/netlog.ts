@@ -1,8 +1,7 @@
 /**
- * The network log: what each device's link did, in detail, to measure and tune the app on the owner's real links (his
- * words, 2026-12-20: "enable data collection for round trip. And just general network data for a few hours or so when
- * I'm using it ... with detailed network data and use that to optimize"). One JSON object a line, a file a day, in the
- * state folder's `netlog/` (never sent anywhere); files older than {@link KEEP_DAYS} days are removed at start.
+ * The network log: what each device's link did, in detail, to measure and tune the app on the links it is really used
+ * on (since 2026-12-20). One JSON object a line, a file a day, in the state folder's `netlog/` (never sent anywhere);
+ * files older than {@link KEEP_DAYS} days are removed at start.
  *
  * Lines (`ev`):
  * - `open`: a page's link opened (`id`, `client`, `device`, `deflate`: the app deflates its frames, `wsDeflate`: its

@@ -13,9 +13,9 @@ import { fromBase64 } from "./transfer";
 
 /**
  * The small files of the chats' folders, whole: a file opens, and downloads, in one answer, and one that text on the
- * screen links to is here before it is tapped. The owner, from China (Dec 24): "Downloading a 3.4KB file took a bit too
- * long. These things prob can first be loaded and auto downloaded (and removed)": its text took 5.8 s to show, then its
- * download asked for all of it once more, over a new connection. Kept in memory only, the ones used last longest.
+ * screen links to is here before it is tapped. On a slow link (Dec 24) the text of a file of 3.4 KB took 5.8 s to show,
+ * then its download asked for all of it once more, over a new connection. Kept in memory only, the ones used last
+ * longest.
  */
 
 /** A file's stat with what it holds; neither text nor bytes for a longer one, which is read by its parts. */

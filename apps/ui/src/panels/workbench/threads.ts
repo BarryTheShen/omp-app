@@ -859,13 +859,12 @@ function ownedReads(client: AppClient, owner: ThreadId): ThreadRead[] {
 }
 
 /**
- * Reads one chat's open threads in full, once the chat is live (the owner, Dec 19: "the chat loads first … then immediately
- * u load all the threads and constantly keep them updated … so opening any resources in this chat will be instant"):
- * what the device kept from earlier is shown at once and sent as `have`, so the server sends only threads that changed
- * (the busiest chat's 20 open threads: 134 KB compressed, ~6 s on a link from China). Then every change to them is
- * applied in place, the new entry with it. Once per chat and connection; a lost link reads again when it comes back.
- * Each piece is small and waits until nothing else is asked for (`whenNoneWaits`). An older server without `readOpen`:
- * nothing is read ahead.
+ * Reads one chat's open threads in full, once the chat is live, so that opening one waits for nothing (Dec 19): what the
+ * device kept from earlier is shown at once and sent as `have`, so the server sends only threads that changed (the
+ * busiest chat's 20 open threads: 134 KB compressed, ~6 s on a cross-border link). Then every change to them is applied
+ * in place, the new entry with it. Once per chat and connection; a lost link reads again when it comes back. Each piece
+ * is small and waits until nothing else is asked for (`whenNoneWaits`). An older server without `readOpen`: nothing is
+ * read ahead.
  */
 export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<void> {
   let chats = PRELOADED.get(client);

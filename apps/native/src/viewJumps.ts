@@ -1,9 +1,9 @@
 /**
  * Watches a part of the screen that should hold still (the model chip, the model menu, a chat's top bar, the chat
  * list's first row), every frame on the UI thread as `boxJumps.ts` watches the message box, and tells each frame it
- * moves or changes size by more than `JUMP_PT` as a `jump`, with what the app did around it (`recorder.ts`). The owner:
- * "everytime the UI updates somehow (models loading in, new chats, or loading in new chats) it flashes and teleports
- * around" (2026-12-20); only the message box was watched. A move while its list scrolls is the reader's own. Watching
+ * moves or changes size by more than `JUMP_PT` as a `jump`, with what the app did around it (`recorder.ts`). Each time
+ * something came in (models, chats, a chat's messages) the screen flashed and things moved about (on a phone,
+ * 2026-12-20), and only the message box was watched. A move while its list scrolls is the reader's own. Watching
  * follows the same switch as the box's (Settings → App → Debug log, on unless turned off).
  */
 import type { AppClient } from "@omp-app/client";

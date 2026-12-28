@@ -167,11 +167,11 @@ export const MomentStep = z
 export type MomentStep = z.infer<typeof MomentStep>;
 
 /**
- * What a device saw of its own smoothness (the owner, Dec 20: "as much probes as possible, with cause … for all
- * platforms"): a lag spike (`hitch`, the window held `ms`) or a freeze (2 s or more, with `where` it was stuck), a
- * scroll's frames, a run of typing (key to frame), a rage or dead click on a control (`name`), a crash, something that
- * moved by itself (`jump`, `px` far). `doing` names what was going on meanwhile (`scroll`, `typing`, `chat-update`, …)
- * and how often, from an app that keeps no recording. Names, counts and times only: never anything typed or shown.
+ * What a device saw of its own smoothness: a lag spike (`hitch`, the window held `ms`) or a freeze (2 s or more, with
+ * `where` it was stuck), a scroll's frames, a run of typing (key to frame), a rage or dead click on a control (`name`),
+ * a crash, something that moved by itself (`jump`, `px` far). `doing` names what was going on meanwhile (`scroll`,
+ * `typing`, `chat-update`, …) and how often, from an app that keeps no recording. Names, counts and times only: never
+ * anything typed or shown.
  */
 export const DeviceEvent = z
   .object({
@@ -228,7 +228,7 @@ export const NOTICED = {
   scrollSlowShare: 0.25,
   /** Typing whose slowest key took longer than this to show is slow. */
   typingMs: 150,
-  /** Something waited for longer than this (the owner's "under a second") is slow. */
+  /** Something waited for longer than this is slow. */
   waitMs: 1_000,
   /** A download may take this much longer for each KB of the file: half a megabyte a second. */
   waitMsPerKb: 2,
@@ -258,7 +258,7 @@ export function pastLine(event: DeviceEvent): boolean {
 
 /**
  * Answered with nothing, to anyone who can reach the app: a device times it beside its own link, to tell a slow network
- * from an app in its own way (the owner, Dec 22: "see if its server design issue or just pure network issue").
+ * from an app in its own way (Dec 22).
  */
 export const PING_PATH = "/ping";
 

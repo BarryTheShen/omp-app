@@ -1,7 +1,7 @@
 /**
- * How smoothly the person's apps ran (`A0.moments`), for the dashboards' Speed, the web's and the iPhone app's: the slow
- * moments they could notice for each minute of use (the owner, Dec 22: "alerts/min of use … maybe with that work on a
- * graph of some sort"), whose each was, and what happened around it in words. No DOM, React's hooks only.
+ * How smoothly the person's apps ran (`A0.moments`), for the dashboards' Speed, the web's and the iPhone app's: the
+ * slow moments they could notice for each minute of use (Dec 22), whose each was, and what happened around it in words.
+ * No DOM, React's hooks only.
  */
 import type { AppClient } from "@omp-app/client";
 import {

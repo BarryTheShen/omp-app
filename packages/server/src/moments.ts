@@ -1,10 +1,10 @@
 /**
- * The moments a person could notice in their apps, as the apps tell them (`A0.app.reportEvents`): a wait they saw, a hold,
- * a rough scroll, text that moved by itself, each with what the app did around it and whose it was (`verdict.ts`); and how
- * long they used each app, so a day of heavy use reads as such and not as a bad one (the owner, Dec 22: "alerts/min of
- * use because alerts will happen if im using it more"). One JSON object a line, a file a day, in the state folder's
- * `moments/` (never sent anywhere); files older than {@link KEEP_DAYS} days are removed at start. The hourly report is
- * made from them for apps that keep a recording; older ones are told as before (`alerts.ts`).
+ * The moments a person could notice in their apps, as the apps tell them (`A0.app.reportEvents`): a wait they saw, a
+ * hold, a rough scroll, text that moved by itself, each with what the app did around it and whose it was
+ * (`verdict.ts`); and how long they used each app, so a day of heavy use reads as such and not as a bad one (Dec 22).
+ * One JSON object a line, a file a day, in the state folder's `moments/` (never sent anywhere); files older than {@link
+ * KEEP_DAYS} days are removed at start. The hourly report is made from them for apps that keep a recording; older ones
+ * are told as before (`alerts.ts`).
  *
  * Lines (`ev`), each with the device, its app's version and the server's:
  * - `moment`: `t` when it began, what it was (`type`, `name`, `ms`, `px`), the screen

@@ -1,9 +1,9 @@
 /**
- * Whose a slow moment was (the owner, Dec 22: "see if its server design issue or just pure network issue (most of the time
- * is both so improve both)"). An app tells each moment with what it did around it (`DeviceEvent.steps`): its calls and how
- * long each waited, pings beside its link, and what held it. The server adds how long it worked on those calls. What is
- * left of a wait is the network's when the pings beside it waited too, and the app's own design when they came straight
- * back: data ahead of the answer on the one link, or too many round trips.
+ * Whose a slow moment was: the server's, the app's or the network's, and often more than one of them (Dec 22). An app
+ * tells each moment with what it did around it (`DeviceEvent.steps`): its calls and how long each waited, pings beside
+ * its link, and what held it. The server adds how long it worked on those calls. What is left of a wait is the
+ * network's when the pings beside it waited too, and the app's own design when they came straight back: data ahead of
+ * the answer on the one link, or too many round trips.
  */
 import { type DeviceEvent, type MomentStep, NOTICED, pastLine } from "@omp-app/contracts";
 

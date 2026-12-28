@@ -492,7 +492,7 @@ function Shell({
       }),
     [client],
   );
-  // A text that goes back down under a reader who follows it (the owner, Dec 27: "weird flashing"), kept there too.
+  // A text that goes back down under a reader who follows it, which looks like flashing (Dec 27), kept there too.
   useEffect(
     () =>
       traceStillness((trace) => {

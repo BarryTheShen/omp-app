@@ -2,10 +2,9 @@ import { type DeviceEvent, MOST_MOMENT_STEPS, type MomentStep, pastLine } from "
 
 /**
  * The app's recording of its own last minute, so a moment its person notices (a wait, a lag spike, something that moved
- * by itself) is told with what happened around it (the owner, Dec 22: "it should have logs, what happened during those
- * lag spikes … Simply telling u that its slow doesn't do much"). Every app that runs this client notes its steps here:
- * what came over the link and how long reading it held the app, what was worked out and drawn, and what the person did.
- * Names, times and sizes only: never anything typed or shown.
+ * by itself) is told with what happened around it: that it was slow says little by itself (Dec 22). Every app that runs
+ * this client notes its steps here: what came over the link and how long reading it held the app, what was worked out
+ * and drawn, and what the person did. Names, times and sizes only: never anything typed or shown.
  *
  * Its times are `performance.now()`'s, which goes on evenly when the wall clock is set.
  */

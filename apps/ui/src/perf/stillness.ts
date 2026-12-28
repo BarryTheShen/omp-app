@@ -6,8 +6,7 @@ import { clientTags } from "./frames";
 /**
  * Whether the text someone reads at a chat's end goes back down. Under a reader who follows, a line goes up as new ones
  * come in; one that goes down again was put too high, or the end was drawn in steps, and with most steps omp takes that
- * looks like flashing (the owner, Dec 27, 2026: "weird flashing (fast moving up and down …)"). Nothing saw it before: the
- * probes watched the reader's scrolls, and this is none.
+ * looks like flashing (Dec 27, 2026). Nothing saw it before: the probes watched the reader's scrolls, and this is none.
  */
 
 /** A line lower by less than this is a rounding, no move one sees. */

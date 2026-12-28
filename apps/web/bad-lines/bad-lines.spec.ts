@@ -19,10 +19,10 @@ import { LIMITS } from "./limits";
 import type { Row } from "./table";
 
 /**
- * Every feature of the app on bad lines, beside a chat that pours out text. The owner: "basically worst case scenario to
- * test out ALL the features" (Dec 22), after a day on which each of them had been slow for him in turn. For each: it
- * shows at once that it took the click, its content comes in time, it is there at once every other time (also after the
- * page was loaded again, and on a line that is dead), and what is sent arrives exactly once.
+ * Every feature of the app on bad lines, beside a chat that pours out text. Written after a day on which each of them
+ * had been slow in turn (Dec 22). For each: it shows at once that it took the click, its content comes in time, it is
+ * there at once every other time (also after the page was loaded again, and on a line that is dead), and what is sent
+ * arrives exactly once.
  */
 realTest.use({
   seedSessions: 30,

@@ -1,9 +1,8 @@
 /**
- * The slow-load and lost-send alarm (the owner, Dec 19: "if it doesn't load under how many seconds … average being very
- * high or 1 single event took way too long … it should be logged and sent to u", and "things that are sending … I send
- * smth but I don't see it popping up"). Every timed call (as a device saw it, or as the server handled it) and every
- * send a device watched come here; what crosses a line is an alert: written to the log each time, and told to the main
- * chat at most once per kind per hour (a lost send every time), with how many more came meanwhile.
+ * The slow-load and lost-send alarm: for what loads slowly, once or on average, and for a message sent that does not
+ * show (Dec 19). Every timed call (as a device saw it, or as the server handled it) and every send a device watched
+ * come here; what crosses a line is an alert: written to the log each time, and told to the main chat at most once per
+ * kind per hour (a lost send every time), with how many more came meanwhile.
  */
 
 import type { DeviceEvent } from "@omp-app/contracts";
@@ -73,10 +72,10 @@ export type Alert =
     }
   | {
       /**
-       * A device lost its link to the server and got it back (the owner, Dec 19: "probes for constant connection
-       * drops"). `kind` is why: `no-answer` (nothing came over it and a check got no answer), `closed` (the network or
-       * the server closed it), `away` (the device was asleep or the page hidden; `ms` is then how long it took to be
-       * back once it returned). `ms`: how long it was down; `quietMs`: how long nothing had come before it was given up.
+       * A device lost its link to the server and got it back. `kind` is why: `no-answer` (nothing came over it and a
+       * check got no answer), `closed` (the network or the server closed it), `away` (the device was asleep or the page
+       * hidden; `ms` is then how long it took to be back once it returned). `ms`: how long it was down; `quietMs`: how
+       * long nothing had come before it was given up.
        */
       readonly type: "link_drop";
       readonly kind: string;
@@ -162,7 +161,7 @@ export interface AlertLimits {
   readonly scrollSlowShare: number;
   /** Typing whose slowest key took longer than this to show is slow. */
   readonly typingMs: number;
-  /** A visible wait longer than this (the owner's "under a second") is an alert. */
+  /** A visible wait longer than this is an alert. */
   readonly waitMs: number;
 }
 
@@ -533,8 +532,7 @@ const OPEN_STEPS = new Set([
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 
 /**
- * How often the main chat gets the report of what is new (the owner: "a report every 2hrs or smth for new information";
- * every hour since 2026-12-20: "u should make the 2 hr timer 1 hr").
+ * How often the main chat gets the report of what is new: every hour since 2026-12-20, every two before.
  */
 export const REPORT_EVERY_MS = 60 * 60_000;
 
