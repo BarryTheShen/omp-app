@@ -76,7 +76,7 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
       {shownSummary === null && problem === null && (
         <p className="text-sm text-t3">
           {reading || !shown
-            ? "Reading omp's statistics… The first time, omp reads every chat: it can take a minute."
+            ? "Reading the statistics… The first time every chat is read: it can take a minute."
             : "No statistics yet."}
         </p>
       )}
@@ -157,7 +157,7 @@ export function StatsSummaryView({ client }: { readonly client: AppClient }): Re
               </ChartContainer>
               <p className="text-xs text-t3">
                 {chosen.per === "day"
-                  ? "Cost per day, the days from midnight UTC, as omp counts them."
+                  ? "Cost per day, the days from midnight UTC."
                   : "Cost per hour."}
               </p>
             </div>

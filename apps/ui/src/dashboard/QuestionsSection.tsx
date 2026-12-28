@@ -31,8 +31,8 @@ export function QuestionsSection({
       )}
       {chats !== null && chats.length === 0 && (
         <p className="text-sm text-t3">
-          No chat is stopped waiting for you. When omp stops a chat to ask you, the question shows
-          here and above the chat's message box.
+          No chat is stopped waiting for you. When one stops to ask you, the question shows here and
+          above its message box.
         </p>
       )}
       {(chats ?? []).map((chat) => {

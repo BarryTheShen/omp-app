@@ -105,9 +105,9 @@ test("omp's statistics: a server from before them is told apart from one where t
       }),
     );
   expect(await starting(refused("not_found", "Unknown method SharesPort.shareStats"))).toBe(
-    "omp's statistics come with the next server update.",
+    "The statistics come with the next server update.",
   );
   expect(await starting(refused("conflict", "omp stats ended."))).toBe(
-    "Could not start omp's statistics: omp stats ended.",
+    "Could not start the statistics: omp stats ended.",
   );
 });

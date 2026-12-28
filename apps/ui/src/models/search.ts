@@ -1,4 +1,5 @@
 import type { SearchEngine, SearchTest } from "@omp-app/contracts/chat-host";
+import { OMP } from "../ompName";
 
 /**
  * Where an engine stands with omp (#11, #12), as omp's provider menu sorts providers: omp searches with it in its
@@ -39,17 +40,15 @@ export function keyWords(engine: SearchEngine): string {
           ? "Key from the server's environment"
           : `Key from ${key.envVar}`;
       case "config":
-        return "Key from omp's models.yml";
+        return `Key from ${OMP}'s models.yml`;
       case "runtime":
-        return "Key from omp's --api-key";
+        return `Key from ${OMP}'s --api-key`;
     }
   }
   if (engine.access === "none") {
     if (engine.ready) return "No key needed";
     if (engine.whenPicked) return "No key needed; searches only when picked";
-    return engine.id === "searxng"
-      ? "Needs SearXNG's address in omp's settings"
-      : "Not set up in omp";
+    return engine.id === "searxng" ? "Needs SearXNG's address in the settings" : "Not set up";
   }
   if (engine.ready) return "Works without a key";
   if (engine.whenPicked) return "No key: searches only when picked";
@@ -66,7 +65,7 @@ export function keylessNote(engine: SearchEngine): string | null {
   if (engine.access === "none" || engine.key !== undefined || engine.ready || !engine.whenPicked) {
     return null;
   }
-  return `Without a key, omp searches with ${engine.name} only when it is picked by name. With a key, omp also tries it in its automatic order.`;
+  return `Without a key, a search uses ${engine.name} only when it is picked by name. With a key, it is also tried in the automatic order.`;
 }
 
 /** Where a key that is not stored in omp comes from, and whether a key saved here takes its place (omp's order). */
@@ -75,11 +74,11 @@ export function otherKeyWords(engine: SearchEngine): string | null {
     case "environment":
       return `Its key comes from ${engine.key.envVar ?? "the server's environment"}. A key saved here is used instead.`;
     case "config":
-      return "Its key comes from omp's models.yml, which omp uses before a key saved here.";
+      return `Its key comes from ${OMP}'s models.yml, which goes before a key saved here.`;
     case "runtime":
-      return "Its key comes from the key omp was started with (--api-key), which omp uses before a key saved here.";
+      return `Its key is the one ${OMP} was started with (--api-key), which goes before a key saved here.`;
     case "signed_in":
-      return "omp uses the sign-in before a key saved here.";
+      return "The sign-in goes before a key saved here.";
     default:
       return null;
   }

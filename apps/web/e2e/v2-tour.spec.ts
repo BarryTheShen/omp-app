@@ -131,7 +131,7 @@ realTest.describe("new UI tours", () => {
 
     await expect(heading(page)).toHaveText("Write here");
     await popover(page).getByRole("button", { name: "Next" }).click();
-    await expect(heading(page)).toHaveText("omp's commands");
+    await expect(heading(page)).toHaveText("Commands");
     await popover(page).getByRole("button", { name: "Skip" }).click();
     await expect(heading(page)).toHaveText("Mention a file");
 
@@ -201,7 +201,7 @@ realTest.describe("new UI tours", () => {
 
       await card(page).getByRole("button", { name: "Take the tours" }).click();
       await expect(card(page)).toBeHidden();
-      await expect(heading(page)).toHaveText("omp's short notes");
+      await expect(heading(page)).toHaveText("Short notes");
       await expect(popover(page).locator(".driver-popover-progress-text")).toHaveText(
         "Tour 1 of 2 · step 1 of 1",
       );

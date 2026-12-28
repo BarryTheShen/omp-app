@@ -257,7 +257,7 @@ function Approval({
       )}
       {prompt.full !== prompt.compact && (
         <Button variant="link" size="xs" className="self-start px-0" onClick={() => setFull(!full)}>
-          {full ? "Show less" : "Show everything omp sent"}
+          {full ? "Show less" : "Show everything that was sent"}
         </Button>
       )}
       <fieldset className="flex min-w-0 flex-wrap gap-2">

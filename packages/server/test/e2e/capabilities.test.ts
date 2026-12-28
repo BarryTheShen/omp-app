@@ -352,7 +352,7 @@ describe("composition open of a chat another omp holds", () => {
         code: "conflict",
         conflictReason: "held_elsewhere",
         message:
-          "This chat is open in another omp, for example in a terminal. Close it there, then open it here.",
+          "This chat is open elsewhere, for example in a terminal. Close it there, then open it here.",
       },
     });
     expect(performance.now() - started).toBeLessThan(100);

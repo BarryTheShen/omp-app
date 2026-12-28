@@ -249,7 +249,7 @@ realTest.describe("new UI message box", () => {
       const page = await realApp.open({ path: "/" });
       const context = page.context();
 
-      // Some text right after the click, before the box says "Message omp", and more once it does.
+      // Some text right after the click, before the box says "Write a message", and more once it does.
       await startNewChat(page);
       await box(page).fill("half a thought");
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });

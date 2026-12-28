@@ -38,7 +38,7 @@ export function useSecrets(client: AppClient): {
       setList(await client.port(SecretStore).list({}));
       setProblem(null);
     } catch (failure) {
-      setProblem(`omp's secrets could not be read: ${words(failure)}`);
+      setProblem(`The secrets could not be read: ${words(failure)}`);
     }
   }, [client, setList]);
   useEffect(() => {

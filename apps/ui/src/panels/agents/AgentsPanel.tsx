@@ -41,7 +41,7 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
   if (agents.length === 0) {
     return (
       <p className="px-4 py-3 text-[0.8125rem] text-t3">
-        No subagents in this chat yet. omp starts them with its task tool.
+        No subagents in this chat yet. The chat starts them itself, each for a piece of its work.
       </p>
     );
   }

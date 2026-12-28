@@ -256,7 +256,7 @@ export function McpEditorSheet({
               />
             ) : null}
             <Choice
-              label="omp reaches it"
+              label="How it is reached"
               value={form.kind}
               choices={KINDS.map((one) => ({ value: one.kind, label: one.label }))}
               onChange={(kind) => change({ kind })}
@@ -302,7 +302,7 @@ export function McpEditorSheet({
               </>
             )}
             <Field
-              label="Timeout in seconds (empty: omp's own)"
+              label="Timeout in seconds (empty: the default)"
               keyboardType="decimal-pad"
               value={form.timeout}
               onChangeText={(timeout) => change({ timeout })}
