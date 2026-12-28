@@ -2,7 +2,7 @@
 import type { AppClient } from "@omp-app/client";
 import { SecretStore, type SecretsChanged, SecretsList } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
-import { follow } from "../follow";
+import { afterOutage, follow } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 
 const words = (failure: unknown): string =>
@@ -43,10 +43,18 @@ export function useSecrets(client: AppClient): {
   }, [client, setList]);
   useEffect(() => {
     void read();
-    return follow(client.subscribe(SecretStore, "changed"), (changed: SecretsChanged) => {
-      setList(changed.list);
-      setProblem(null);
-    });
+    const stopChanges = follow(
+      client.subscribe(SecretStore, "changed"),
+      (changed: SecretsChanged) => {
+        setList(changed.list);
+        setProblem(null);
+      },
+    );
+    const stopOutages = afterOutage(client, () => void read());
+    return () => {
+      stopChanges();
+      stopOutages();
+    };
   }, [client, read, setList]);
   return { list, problem, read };
 }

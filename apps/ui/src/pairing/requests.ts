@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import { DevicesPort, type PairingRequest } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
+import { afterOutage } from "../follow";
 import { whenLinkQuiet } from "../linkQuiet";
 
 /**
@@ -14,7 +15,8 @@ export function usePairingRequests(client: AppClient): readonly PairingRequest[]
     let alive = true;
     let stop: (() => void) | undefined;
     let changedFirst = false;
-    const stopList = whenLinkQuiet(client, () => {
+    const read = (): void => {
+      changedFirst = false;
       client
         .port(DevicesPort)
         .list({})
@@ -22,7 +24,12 @@ export function usePairingRequests(client: AppClient): readonly PairingRequest[]
           (overview) => alive && !changedFirst && setRequests(overview.requests),
           () => undefined,
         );
+    };
+    const stopList = whenLinkQuiet(client, () => {
+      if (!changedFirst) read();
     });
+    // A request made while the link was down, or before the server was replaced, comes by no `changed`.
+    const stopOutages = afterOutage(client, read);
     client
       .subscribe(DevicesPort, "changed", {
         onEvent: (list) => {
@@ -40,6 +47,7 @@ export function usePairingRequests(client: AppClient): readonly PairingRequest[]
     return () => {
       alive = false;
       stopList();
+      stopOutages();
       stop?.();
     };
   }, [client]);
