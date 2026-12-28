@@ -1522,9 +1522,13 @@ await step(
     const size = (value: string) =>
       spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
     try {
-      const usual = flow("f7-above-counts", { NAME: "f7-above-counts" });
-      size("accessibility-extra-extra-extra-large");
-      return usual + flow("f7-above-counts", { NAME: "f7-above-counts-large" });
+      const load = Array.from({ length: 8 }, () => spawn("yes", { stdio: "ignore" }));
+      try {
+        return await recorded("counts", async () => flow("f7-above-counts", { NAME: "f7-above-counts" }));
+      } finally {
+        for (const one of load) one.kill("SIGKILL");
+        size("large");
+      }
     } finally {
       size("large");
       await port("ChatSessionPort").removeUsageRule?.({ id: "above" });
