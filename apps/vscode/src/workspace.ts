@@ -277,6 +277,8 @@ export class WorkspaceTools {
       );
       if (choice !== "Run") return "The person did not let this command run.";
     }
+    // Given up while the question stood: a press on Run comes too late.
+    if (signal.aborted) return "The chat gave the call up; the command did not run.";
     const seconds = Math.min(600, Math.max(1, optionalNumber(args, "timeout_seconds") ?? 120));
     this.#output.appendLine(`$ ${command}    (in ${where})`);
     return new Promise((resolve) => {
@@ -287,13 +289,13 @@ export class WorkspaceTools {
         env: process.env,
       });
       const kept = new KeptOutput();
-      const add = (chunk: Buffer): void => {
-        const part = chunk.toString("utf8");
+      const add = (part: string): void => {
         this.#output.append(part);
         kept.add(part);
       };
-      child.stdout.on("data", add);
-      child.stderr.on("data", add);
+      // Read as text, not piece by piece: a letter of several bytes may lie over two pieces.
+      child.stdout.setEncoding("utf8").on("data", add);
+      child.stderr.setEncoding("utf8").on("data", add);
       let stopped: string | null = null;
       const stop = (why: string): void => {
         stopped ??= why;
