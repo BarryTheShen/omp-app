@@ -3740,6 +3740,35 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([]);
   });
 
+  test("ending while it prepares a message's turn, it gets the message again; not one it answered or never took", async () => {
+    const { created, handlers, timer, first } = await opened();
+    const send = (text: string) =>
+      getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one"));
+    await send("answered");
+    // omp took it, and says nothing of its turn yet.
+    first.emitEvent = () => undefined;
+    await send("in the works");
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    expect(paramsOf(created[1], "prompt")).toEqual([
+      { text: "in the works", streamingBehavior: "steer" },
+    ]);
+
+    await ticks();
+    const second = created[1];
+    if (second === undefined) throw new Error("missing fake host");
+    second.holdPrompt = new Promise(() => undefined);
+    const untaken = send("the page sends this again itself");
+    await until(() => paramsOf(second, "prompt").length === 2);
+    second.crash();
+    await expect(untaken).rejects.toThrow();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await ticks();
+    expect(paramsOf(created[2], "prompt")).toEqual([]);
+  });
+
   test("ending again while it is given what waited, it is started once more and gets the rest, and none twice", async () => {
     let starts = 0;
     const { created, timer, first } = await opened((process) => {
