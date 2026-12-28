@@ -30,10 +30,17 @@ diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
 diff --git a/dist/FlashListRef.d.ts b/dist/FlashListRef.d.ts
 --- a/dist/FlashListRef.d.ts
 +++ b/dist/FlashListRef.d.ts
-@@ -197,6 +197,11 @@
+@@ -197,6 +197,18 @@
       * @returns The pixel offset of the first item
       */
      getFirstItemOffset: () => number;
++    /**
++     * omp-app: from the first item drawn to the last one's end, counted from the first item's top; undefined while none is.
++     */
++    getDrawnStretch: () => {
++        from: number;
++        to: number;
++    } | undefined;
 +    /**
 +     * omp-app: something in the item with this key grows by `by` with the next layout, above what is read of that item:
 +     * what stands under it stays where it is on the screen.
@@ -304,7 +311,23 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              get props() {
                  return recyclerViewManager.props;
              },
-@@ -473,23 +564,38 @@
+@@ -417,6 +508,15 @@
+             getFirstItemOffset: () => {
+                 return recyclerViewManager.firstItemOffset;
+             },
++            // omp-app: from the first item drawn to the last one's end
++            getDrawnStretch: () => {
++                const { startIndex, endIndex } = recyclerViewManager.getEngagedIndices();
++                if (startIndex < 0 || endIndex < startIndex || endIndex >= recyclerViewManager.getDataLength()) {
++                    return undefined;
++                }
++                const last = recyclerViewManager.getLayout(endIndex);
++                return { from: recyclerViewManager.getLayout(startIndex).y, to: last.y + last.height };
++            },
+             getWindowSize: () => {
+                 return recyclerViewManager.getWindowSize();
+             },
+@@ -473,23 +573,38 @@
                  pauseOffsetCorrection.current = false;
              }, 100);
              pauseOffsetCorrection.current = true;
@@ -354,7 +377,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
          }
      }, [handlerMethods, recyclerViewManager, setTimeout]);
      // Expose imperative methods through the ref
-@@ -509,6 +615,8 @@
+@@ -509,6 +624,8 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,

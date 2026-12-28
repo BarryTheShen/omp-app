@@ -135,6 +135,7 @@ import { type CountedRows, EntryPlaces, entryAt, rowEntry, rowsAt, thumbPlace } 
 import { toTop, useToTop } from "./toTop";
 import { touchedControl, touchedElement } from "./touched";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
+import { UndrawnRows } from "./undrawnRows";
 import type { ChatList } from "./useChatList";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
@@ -772,6 +773,13 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [client, held, hand, swing],
   );
+  const undrawn = useMemo(
+    () =>
+      new UndrawnRows((px, ms) =>
+        client.noteEvent({ type: "jump", name: "the chat, empty for a moment", px, ms }),
+      ),
+    [client],
+  );
   /** With another width the list draws its last rows at once, as `pinEnd` goes to them, not once it was told it is there. */
   const roomAtEnd = useCallback(
     () => (following.current && !hand.moves && !jumping.current ? end.foot() : undefined),
@@ -1168,6 +1176,7 @@ export const ChatScreen = memo(function ChatScreen({
   // (`transcriptView`): each piece of a reply that changes no row drew the whole of it.
   const rowsLaidOut = useLatest((loaded: boolean) => {
     chat.noteDrawn(rows.length);
+    undrawn.laidOut(list.current?.getDrawnStretch());
     if (loaded) stepDone("rows");
     else {
       reading.changed();
@@ -1217,6 +1226,12 @@ export const ChatScreen = memo(function ChatScreen({
     if (!placing) {
       swing.moved(nativeEvent, hand.moves);
       end.scrolled(nativeEvent, hand.moves);
+      const from = contentOffset.y - (list.current?.getFirstItemOffset() ?? 0);
+      undrawn.stands(
+        { from, to: from + layoutMeasurement.height },
+        list.current?.getChildContainerDimensions().height ?? 0,
+        hand.moves || jumping.current,
+      );
     }
     metrics.current = {
       offset: contentOffset.y,

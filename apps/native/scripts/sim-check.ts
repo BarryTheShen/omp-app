@@ -2427,8 +2427,9 @@ await step(
     recorded("ipad-wraps", async () => {
       const before = jumpsTold().length;
       const hung = flow("ipad-wraps");
-      const moved = await wentBy(before, "the text", "chat: the text went back");
-      if (moved !== null) throw new Error(`${hung}the chat went by itself: ${moved}`);
+      const moved = await wentBy(before, "the text", "chat: the text went back", "the chat, empty");
+      if (moved !== null)
+        throw new Error(`${hung}the chat went by itself, or stood empty: ${moved}`);
       return hung;
     }),
 );
