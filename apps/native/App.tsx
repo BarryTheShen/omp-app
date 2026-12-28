@@ -11,7 +11,7 @@ import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { lookForBundleUpdate } from "./src/bundleUpdates";
 import { NativeChat } from "./src/chat";
 import { connect } from "./src/connection";
-import { crumb, reportWith } from "./src/diagnostics";
+import { crumb, reportWith, zz } from "./src/diagnostics";
 import { enterServer, leaveServer } from "./src/leaving";
 import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
@@ -99,6 +99,7 @@ export default function App() {
         const { pageX, pageY } = event.nativeEvent;
         smoothTap(pageX, pageY, touchedElement(event));
         toTop.finger(pageY);
+        zz("finger", Math.round(pageX), Math.round(pageY), "clock", toTop.clock, toTop.may);
         return false;
       }}
       onTouchMove={({ nativeEvent }) => smoothMoves(nativeEvent.pageX, nativeEvent.pageY)}
