@@ -12,6 +12,8 @@ AbstractButton {
     property bool selected: false
     /** The keys go to the next (1) or the previous (-1) row. */
     signal stepFocus(int step)
+    /** The helpers of its job's chat unfold, or fold. */
+    signal foldHelpers()
     // The web's 28 px for a job; an agent's two lines with 4 px above and under.
     implicitHeight: job ? 28 : 36
     activeFocusOnTab: true
@@ -23,6 +25,11 @@ AbstractButton {
     Keys.onBacktabPressed: stepFocus(-1)
     Keys.onDownPressed: stepFocus(1)
     Keys.onUpPressed: stepFocus(-1)
+    Keys.onPressed: (event) => {
+        if (!item.helpers || event.key !== (item.unfolded ? Qt.Key_Left : Qt.Key_Right)) return
+        foldHelpers()
+        event.accepted = true
+    }
     background: Rectangle {
         radius: Theme.radius(6)
         color: row.selected ? Theme.l2 : row.hovered ? Theme.l1 : "transparent"
@@ -34,7 +41,7 @@ AbstractButton {
         AgentMark { Layout.leftMargin: row.job ? 24 : 8; kind: row.item.mark }
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.rightMargin: used.visible ? 0 : 8
+            Layout.rightMargin: used.visible || arrow.active ? 0 : 8
             spacing: 0
             Label {
                 Layout.fillWidth: true
@@ -66,6 +73,17 @@ AbstractButton {
             ToolTip.visible: overUsed.hovered
             ToolTip.delay: Theme.tipDelay
             ToolTip.text: "Used in the last seven days"
+        }
+        Loader {
+            id: arrow
+            Layout.rightMargin: 4
+            active: !!row.item.helpers
+            visible: active
+            sourceComponent: HelpersArrow {
+                said: row.item.helpers ?? ""
+                open: row.item.unfolded === true
+                onClicked: row.foldHelpers()
+            }
         }
     }
 }

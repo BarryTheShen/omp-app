@@ -6,7 +6,7 @@ import "details.mjs" as D
 
 // The open chat's background jobs, as the web's Jobs panel (`panels/jobs/JobsPanel.tsx`): Pause all chats and Resume
 // all above, then running and recent jobs; a click opens a job's command and output with Cancel job for one of the
-// chat's own. The list is followed on the server's status hub while the panel shows (an older server is asked every
+// chat's own; a subagent's task opens that subagent. The list is followed on the server's status hub while the panel shows (an older server is asked every
 // second), and an open job's output is read every second while it runs.
 Item {
     id: panel
@@ -14,6 +14,8 @@ Item {
     /** Whether the panel shows: it reads only then. */
     property bool shown: false
     property string openId: ""
+    /** A task's agent, one of the chat's helpers, is wanted (`HelperView`). */
+    signal helperWanted(string id)
     property real now: Date.now()
 
     readonly property var read: {
@@ -156,7 +158,7 @@ Item {
                     Layout.rightMargin: 8
                     focusPolicy: Qt.TabFocus
                     Accessible.name: D.jobLabel(modelData) + ": " + modelData.type + ", " + said.said.toLowerCase() + ", " + age
-                    onClicked: panel.openId = modelData.id
+                    onClicked: modelData.type === "task" && modelData.agentId ? panel.helperWanted(modelData.agentId) : panel.openId = modelData.id
                     background: Rectangle { radius: Theme.radius(6); color: row.hovered ? Theme.l1 : "transparent" }
                     contentItem: ColumnLayout {
                         spacing: 2

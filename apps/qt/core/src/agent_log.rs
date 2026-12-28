@@ -1,7 +1,8 @@
-//! The part of a subagent's log the Agent Hub holds (the web's `useAgentTranscript`): where the lines read start (older
+//! The part of a helper's log its view holds (the web's `useAgentTranscript`): where the lines read start (older
 //! reads end there) and end (newer ones start there), and their entries, from `readSubagent`'s pages
 //! (`{fromByte, nextByte, reset, entries}`).
 
+use crate::notices::{content_text, split_app_notice};
 use serde_json::Value;
 
 #[derive(Debug, Default, PartialEq)]
@@ -17,8 +18,21 @@ fn byte(page: &Value, key: &str) -> i64 {
     page[key].as_i64().unwrap_or(0)
 }
 
-fn entries(page: &Value) -> Vec<Value> {
+pub fn entries(page: &Value) -> Vec<Value> {
     page["entries"].as_array().cloned().unwrap_or_default()
+}
+
+/// The first message of a log: what the helper was told.
+pub fn brief(entries: &[Value]) -> Option<String> {
+    entries.iter()
+        .filter(|entry| entry["type"] == "message" && entry["message"]["role"] == "user")
+        .map(|entry| content_text(&entry["message"]["content"]).trim().to_owned())
+        .find(|text| !text.is_empty() && split_app_notice(text).is_none())
+}
+
+/// The model it runs (`provider/id:level`): the last one its log names.
+pub fn model(entries: &[Value]) -> Option<&str> {
+    entries.iter().rev().find(|entry| entry["type"] == "model_change").and_then(|entry| entry["model"].as_str())
 }
 
 impl LogRead {
@@ -80,5 +94,14 @@ mod tests {
         log.open(&page(0, 900, &["a", "b"]));
         log.open(&page(100, 300, &["x"]));
         assert_eq!(log, LogRead { start: 100, next: 300, entries: vec![json!({ "id": "x" })] });
+    }
+
+    #[test]
+    fn what_it_was_told_and_its_model_are_in_its_log() {
+        let user = |text: &str| json!({ "type": "message", "message": { "role": "user", "content": [{ "type": "text", "text": text }] } });
+        let change = |model: &str| json!({ "type": "model_change", "model": model });
+        let log = [json!({ "type": "session" }), change("a/one"), user("<app-notice source=\"wake\">\nup\n</app-notice>"), user(" Read the logs\n"), change("a/two:high"), user("And now?")];
+        assert_eq!((brief(&log), model(&log)), (Some("Read the logs".to_owned()), Some("a/two:high")));
+        assert_eq!((brief(&log[..2]), model(&log[..1])), (None, None));
     }
 }

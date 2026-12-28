@@ -581,3 +581,21 @@ pub fn toggle_folded(path: &Path, label: &str) -> Vec<String> {
     crate::kept::write(path, &Value::from(folded.clone()));
     folded
 }
+
+/// How many chats with their helpers unfolded are kept (the web's `useKeptNames` limit): the ones unfolded last.
+const UNFOLDED: usize = 100;
+
+/// Where the chats whose helpers are unfolded are kept on this computer, by their ids.
+pub fn unfolded_file() -> Option<PathBuf> {
+    crate::kept::state_file("list-helpers.json")
+}
+
+/// `chat`'s helpers unfolded or folded, the result kept in `path`.
+pub fn toggle_helpers(path: &Path, chat: &str) -> Vec<String> {
+    let mut unfolded = toggle_folded(path, chat);
+    if unfolded.len() > UNFOLDED {
+        unfolded.drain(..unfolded.len() - UNFOLDED);
+        crate::kept::write(path, &Value::from(unfolded.clone()));
+    }
+    unfolded
+}

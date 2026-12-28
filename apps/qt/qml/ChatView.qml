@@ -21,6 +21,8 @@ import "triggers.mjs" as Triggers
 Rectangle {
     id: view
     required property var session
+    /** The session whose window opens the files its links name: a log's own session has no window. */
+    property var filesSession: session
     /** A Workbench thread's id in a reply was clicked: the window shows it in Workbench. */
     signal openThread(string id)
     /** `/btw` asked for a side panel (the Questions panel): the window shows it. */
@@ -47,7 +49,7 @@ Rectangle {
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
     property string chatFolder: ""
     /**
-     * A transcript only, as the Agent Hub shows a subagent's log (the web's `TranscriptList` with read-only actions): no
+     * A transcript only, as `HelperView` shows a helper's log (the web's `TranscriptList` with read-only actions): no
      * message box, no new chat's first screen, none of the chat's keys.
      */
     property bool readOnly: false
@@ -117,12 +119,12 @@ Rectangle {
     function callOpen(id) {
         return openCalls[id] !== undefined ? openCalls[id] : foldTools.epoch > 0 && foldTools.open
     }
-    /** A task's card links the agents the chat has; one opens in the Subagents panel. */
+    /** A task's card links the helpers the chat has, old ones that were not read too; one opens in the chat's place. */
     function hasAgent(id) {
-        return chatDetails !== null && (chatDetails.agents || []).some((agent) => agent.id === id)
+        return chatDetails !== null && (chatDetails.agentsUnread > 0 || (chatDetails.agents || []).some((agent) => agent.id === id))
     }
     function openAgent(id) {
-        Window.window.showAgent(id)
+        Window.window.openAgentOfChat(id)
     }
     function toggleCall(id) {
         const next = Object.assign({}, openCalls)
@@ -864,23 +866,29 @@ Rectangle {
         if (item) transcript.contentY = item.y + (target - tops[index])
     }
 
+    /** Another chat, or another log, shows from here on: at the place it was left at, else at its end. */
+    function showPlaceOf(id) {
+        if (placeChat !== "") places[placeChat] = transcript.follow ? null : placing ?? transcript.readAt
+        placeChat = id
+        placeWanted = places[id] || null
+        placing = null
+        transcript.readAt = null
+        transcript.follow = true
+    }
+
     Connections {
         target: view.session
         function onTranscriptChanged() { view.rowsCame() }
         function onChatIdChanged() {
             // The chat left keeps its reading place, and the one shown comes back to its own, as the web's keep theirs:
             // a chat switched away from and back to opened at its end (live test, round 7).
-            if (view.placeChat !== "") view.places[view.placeChat] = transcript.follow ? null : view.placing ?? transcript.readAt
             // The new chat in front got its id: what waits in its box for it to open still waits.
             const named = view.placeChat === "" && view.session.fresh
-            view.placeChat = view.session.chatId
-            view.placeWanted = view.places[view.placeChat] || null
-            view.placing = null
-            transcript.readAt = null
-            transcript.follow = true
+            view.showPlaceOf(view.session.chatId)
             if (!named) view.waitingToSend = false
             view.boxProblem = ""
-            if (!view.keysTaken(named)) box.forceActiveFocus()
+            // One that opens under one of its helpers leaves the keys there.
+            if (view.visible && !view.keysTaken(named)) box.forceActiveFocus()
         }
         // An answer taken (its card went) or refused (the problem says why): the card can be answered again.
         function onAsksChanged() { view.answering = "" }
@@ -1676,7 +1684,7 @@ Rectangle {
                 details: view.chatDetails
                 asked: view.asked
                 onQuestionsWanted: view.questionsWanted()
-                onAgentsWanted: view.panelWanted("agents")
+                onAgentWanted: view.openAgent("")
             }
             ExtensionWidgets {
                 Layout.fillWidth: true
@@ -2074,7 +2082,7 @@ Rectangle {
                             markdown: r.sent.text
                             knownIds: view.knownIds
                             folder: view.chatFolder
-                            session: view.session
+                            session: view.filesSession
                             color: r.filled ? "#ffffff" : r.turn === "quote" ? Theme.t2 : Theme.t1
                             fontFamily: r.turn === "quote" ? Theme.prose : r.turn === "prompt" ? Theme.mono : Theme.sans
                             italic: r.turn === "quote"
@@ -2229,7 +2237,7 @@ Rectangle {
                 streaming: r.row.pending === true
                 knownIds: view.knownIds
                 folder: view.chatFolder
-                session: view.session
+                session: view.filesSession
                 color: Theme.t1
                 // The agent's prose in the style's face and size (Paper's serif reading column).
                 fontFamily: Theme.prose
@@ -2709,7 +2717,7 @@ Rectangle {
                 markdown: r.job ? "" : r.row.body
                 knownIds: view.knownIds
                 folder: view.chatFolder
-                session: view.session
+                session: view.filesSession
                 color: Theme.t2
                 fontSize: Theme.px(13)
                 onOpenThread: (id) => view.openThread(id)

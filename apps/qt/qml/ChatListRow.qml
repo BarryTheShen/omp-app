@@ -5,8 +5,9 @@ import app.omp.desktop
 import "chatlist.mjs" as ChatList
 
 // A chat's row in the list, as the web app's `ChatRow` (`sidebar/Sidebar.tsx`): its mark (waiting, paused, running,
-// continuing), the title (and, for a chat running in another folder, that folder's name under it), Pin and ⋯ while
-// hovered, the same menu on a right click, and the title edited in place to rename it.
+// continuing), the title (and under it, for a chat running in another folder, that folder's name, and how many helpers it
+// has), Pin and ⋯ while hovered, the arrow that unfolds the helpers, the same menu on a right click, and the title edited in
+// place to rename it.
 Rectangle {
     id: row
     objectName: row.item.mark === "paused" ? "paused" : ""
@@ -18,10 +19,12 @@ Rectangle {
     /** Something is asked of the list now: what was said of the last one goes. */
     signal acting()
     signal openWanted(string id, string sessionFile)
+    signal foldHelpers()
 
-    /** The session's chat does not show (the dashboard lies over it): no row is the one in use. */
-    property bool covered: false
-    readonly property bool selected: !covered && item.id === session.chatId
+    /** It is the chat in use. */
+    property bool selected: false
+    /** Its second line: the folder, its helpers. */
+    readonly property string under: [item.place, item.helpers].filter((words) => !!words).join(" · ")
     // By their words: made anew at each change of the row, an entry was gone under the press on it.
     readonly property string offers: JSON.stringify(ChatList.menuOf(item))
     readonly property var entries: JSON.parse(offers)
@@ -59,10 +62,10 @@ Rectangle {
     Keys.onDownPressed: stepFocus(1)
     Keys.onUpPressed: stepFocus(-1)
     Keys.onPressed: (event) => {
-        if (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier) {
-            showMenu()
-            event.accepted = true
-        }
+        if (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier) showMenu()
+        else if (item.helpers && event.key === (item.unfolded ? Qt.Key_Left : Qt.Key_Right)) foldHelpers()
+        else return
+        event.accepted = true
     }
     /** The next (1) or previous (-1) row should take the focus (the list knows where that is). */
     signal stepFocus(int step)
@@ -165,8 +168,11 @@ Rectangle {
             }
             Label {
                 Layout.fillWidth: true
-                visible: !!row.item.place
-                text: row.item.place || ""
+                // The lines of a row without a folder stand in its 32 px, as the web's (`leading-tight`).
+                Layout.topMargin: row.item.place ? 0 : -2
+                visible: text !== ""
+                text: row.under
+                textFormat: Text.PlainText
                 color: Theme.t3
                 font.pixelSize: Theme.px(11)
                 elide: Text.ElideRight
@@ -219,6 +225,16 @@ Rectangle {
             visible: row.entries.length > 0 && !row.renaming
             active: hover.hovered || row.menuOpen
             sourceComponent: moreButton
+        }
+        Loader {
+            Layout.leftMargin: -8
+            active: !!row.item.helpers
+            visible: active && !row.renaming
+            sourceComponent: HelpersArrow {
+                said: row.item.helpers ?? ""
+                open: row.item.unfolded === true
+                onClicked: row.foldHelpers()
+            }
         }
     }
     Component {

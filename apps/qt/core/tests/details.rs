@@ -22,7 +22,7 @@ fn every_mark_shows_the_web_apps_details() {
             } else if let Some(goal) = step.get("goal") {
                 details.set_goal(goal);
             } else if let Some(agents) = step.get("agents") {
-                details.set_agents(agents.as_array().unwrap(), &[]);
+                details.set_agents(agents.as_array().unwrap(), &[], step["unread"].as_u64().unwrap_or(0) as usize);
             } else if let Some(payload) = step.get("payload") {
                 details.apply(payload);
             } else {
@@ -46,15 +46,15 @@ fn a_live_agent_replaces_its_ended_copy_and_those_that_run_stand_on_top_the_late
     let mut details = Details::new(|| 0);
     let ended = vec![
         json!({ "id": "a", "index": 0, "agent": "task", "agentSource": "bundled", "status": "completed", "lastUpdate": 1 }),
-        json!({ "id": "x", "index": 0, "agent": "task", "agentSource": "bundled", "status": "failed", "lastUpdate": 200 }),
-        json!({ "id": "y", "index": 0, "agent": "task", "agentSource": "bundled", "status": "completed", "lastUpdate": 400 }),
+        json!({ "id": "x", "index": 0, "agent": "task", "agentSource": "bundled", "status": "failed", "lastUpdate": 20_000 }),
+        json!({ "id": "y", "index": 0, "agent": "task", "agentSource": "bundled", "status": "completed", "lastUpdate": 40_000 }),
     ];
     // omp gives its own by name: `a` started last, `b` long before it.
     let live = vec![
-        json!({ "id": "a", "index": 0, "agent": "task", "agentSource": "bundled", "status": "running", "lastUpdate": 900, "progress": { "durationMs": 50 } }),
-        json!({ "id": "b", "index": 0, "agent": "task", "agentSource": "bundled", "status": "running", "lastUpdate": 910, "progress": { "durationMs": 800 } }),
+        json!({ "id": "a", "index": 0, "agent": "task", "agentSource": "bundled", "status": "running", "lastUpdate": 90_000, "progress": { "durationMs": 50 } }),
+        json!({ "id": "b", "index": 0, "agent": "task", "agentSource": "bundled", "status": "running", "lastUpdate": 91_000, "progress": { "durationMs": 80_000 } }),
     ];
-    details.set_agents(&live, &ended);
+    details.set_agents(&live, &ended, 0);
     let ids = |details: &Details| -> Vec<String> {
         details.view()["agents"].as_array().unwrap().iter().map(|agent| agent["id"].as_str().unwrap().to_owned()).collect()
     };
@@ -72,7 +72,7 @@ fn what_was_told_of_a_helper_while_the_list_was_on_its_way_stands() {
         json!({ "id": "a", "index": 0, "agent": "task", "status": "running", "task": "look", "lastUpdate": 900 }),
         json!({ "id": "b", "index": 1, "agent": "task", "status": "running", "lastUpdate": 910 }),
     ];
-    details.set_agents(&read, &[]);
+    details.set_agents(&read, &[], 0);
     let view = details.view();
     let agents = view["agents"].as_array().unwrap();
     assert_eq!(agents.iter().map(|agent| &agent["id"]).collect::<Vec<_>>(), ["b", "a"]);
@@ -82,7 +82,7 @@ fn what_was_told_of_a_helper_while_the_list_was_on_its_way_stands() {
 #[test]
 fn ended_agents_as_the_web_reads_them() {
     let transcripts = json!([
-        { "agentId": "a", "agent": "task", "status": "completed", "endedAt": "2026-12-04T11:15:09.061Z", "sessionFile": "/s/a.jsonl" },
+        { "agentId": "a", "agent": "task", "status": "completed", "endedAt": "2026-12-04T11:15:09.061Z", "sessionFile": "/s/a.jsonl", "startedAt": "2026-12-04T11:15:00Z", "description": "Read the logs" },
         { "agentId": "b", "status": "running", "recordedStatus": "stopped", "endedAt": "2026-12-04T11:15:09Z", "sessionFile": "/s/b.jsonl" },
         { "agentId": "c", "agent": "task", "status": "unknown", "endedAt": "2026-12-04T11:15:09Z", "sessionFile": "/s/c.jsonl" },
         { "agentId": "d", "agent": "task", "status": "completed", "endedAt": null, "sessionFile": "/s/d.jsonl" },
@@ -92,7 +92,7 @@ fn ended_agents_as_the_web_reads_them() {
     assert_eq!(
         agents,
         vec![
-            json!({ "id": "a", "index": 0, "agent": "task", "agentSource": "bundled", "status": "completed", "lastUpdate": 1_796_382_909_061_i64, "sessionFile": "/s/a.jsonl" }),
+            json!({ "id": "a", "index": 0, "agent": "task", "agentSource": "bundled", "status": "completed", "lastUpdate": 1_796_382_909_061_i64, "sessionFile": "/s/a.jsonl", "startedAt": 1_796_382_900_000_i64, "description": "Read the logs" }),
             json!({ "id": "b", "index": 0, "agent": "", "agentSource": "bundled", "status": "aborted", "lastUpdate": 1_796_382_909_000_i64, "sessionFile": "/s/b.jsonl" }),
         ]
     );

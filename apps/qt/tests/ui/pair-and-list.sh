@@ -806,8 +806,8 @@ dbus-run-session -- bash -s <<'INNER'
   xdotool key ctrl+alt+b
   sleep 1
   shot 40c-panel-back
-  # Alt+T opens the thinking of every reply (the fake model thinks before its pong) and folds it again; Alt+A shows
-  # the Agents panel and puts it away. Alt+Enter is a new line in the box, as Shift+Enter.
+  # Alt+T opens the thinking of every reply (the fake model thinks before its pong) and folds it again.
+  # Alt+Enter is a new line in the box, as Shift+Enter.
   xdotool mousemove 500 717 click 1
   xdotool key ctrl+a
   xdotool type --delay 10 "hello"
@@ -821,11 +821,6 @@ dbus-run-session -- bash -s <<'INNER'
   sleep 1
   shot 40e-thinking-open
   xdotool key alt+t
-  xdotool key alt+a
-  sleep 2
-  shot 40f-agents-panel
-  xdotool key alt+a
-  sleep 1
   # The palette (Ctrl+K, the web one): its commands before anything is typed; typed words find a side panel row
   # and Enter runs it; "fake" finds the chats and the model by name; Esc closes it.
   xdotool key ctrl+k

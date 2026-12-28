@@ -8,6 +8,7 @@ import "meaning.mjs" as Meaning
 import "look.mjs" as Look
 import "tours.mjs" as Tours
 import "chatlist.mjs" as ChatList
+import "helperlist.mjs" as Helpers
 import "keys.mjs" as KeyTable
 import "triggers.mjs" as Triggers
 import "zoom.mjs" as Zoom
@@ -130,8 +131,13 @@ ApplicationWindow {
     // The open chat where it stands in the list only because it is open: the list is made anew for no other.
     readonly property string stays: ChatList.restsElsewhere(listedSections, session.chatId) ? session.chatId : ""
     readonly property var chatSections: ChatList.standing(listedSections, root.agentsListed ?? [], stays)
-    /** The chat the window's middle shows; "" while something else is there. */
-    readonly property string chatShown: overChat ? "" : session.chatId
+    /** The chats that had helpers in the last day, by id, each with how many work; `helperlist.mjs`. */
+    readonly property var helperCounts: Helpers.countsOf(session.helpers === "" ? [] : JSON.parse(session.helpers))
+    readonly property var unfoldedHelpers: session.unfoldedHelpers === "" ? [] : JSON.parse(session.unfoldedHelpers)
+    /** Whether a chat's row is the one in use: the chat shows, or one of its helpers that are folded away under it. */
+    function rowInUse(item) {
+        return item.id === session.chatId && (!overChat || (onHelper && item.unfolded !== true))
+    }
     readonly property var foldedSections: {
         try {
             return JSON.parse(session.foldedSections || "[]")
@@ -213,12 +219,17 @@ ApplicationWindow {
     readonly property var place: session.place === "" ? ({ kind: "new", id: "", back: false, forward: false, panel: "" }) : JSON.parse(session.place)
     readonly property bool onDashboard: place.kind === "dashboard"
     readonly property bool onAgent: place.kind === "agent"
-    /** The dashboard or an agent's page lies over the chat. */
-    readonly property bool overChat: onDashboard || onAgent
+    /** One of the open chat's helpers shows in its place. */
+    readonly property bool onHelper: place.kind === "helper"
+    /** The dashboard or an agent's page lies over the window's chat, which nothing beside them is about. */
+    readonly property bool offChat: onDashboard || onAgent
+    /** They or one of its helpers lie over the chat. */
+    readonly property bool overChat: offChat || onHelper
     // A file a link opened lies over what is shown, until it is closed; elsewhere it does not show, and back there it is
     // there again. While Files shows, a file of the folder it shows opens in its preview instead, under the tree; one that a
     // message was sent with is in the chat's own folder.
-    readonly property string here: onDashboard ? "dashboard" : onAgent ? "agent:" + place.id : session.chatId === "" ? "new" : session.chatId
+    readonly property string here: onDashboard ? "dashboard" : onAgent ? "agent:" + place.id
+        : onHelper ? "helper:" + place.chat + ":" + place.id : session.chatId === "" ? "new" : session.chatId
     property string fileIn: ""
     /** The id of the chat before `chatId`'s last change; "" for a new one that had none yet. */
     property string chatWas: ""
@@ -247,6 +258,7 @@ ApplicationWindow {
         session.noteFileOver(fileShown)
         if (chatView.keysTaken(false)) return
         if (fileShown) fileViewer.forceActiveFocus()
+        else if (onHelper) helperView.item?.forceActiveFocus()
         else if (!overChat) chatView.focusBox()
     }
     Shortcut { sequence: "Escape"; enabled: root.fileShown; onActivated: fileViewer.close() }
@@ -260,6 +272,29 @@ ApplicationWindow {
         session.openChat(id, file)
         chatView.focusBox()
     }
+    /** One of a chat's helpers, in the chat's place, with its transcript's `file` where that is known. */
+    function openHelper(chat, chatFile, id, file) {
+        round.close()
+        session.openHelper(chat, chatFile, id, file)
+    }
+    // Back in its chat, by whichever way, the keys are in the chat's box.
+    onOnHelperChanged: if (!onHelper) backInChat.start()
+    // A turn later: what else hangs on the place, the chat's showing too, has followed by then.
+    Timer { id: backInChat; interval: 0; onTriggered: if (chatView.visible && !chatView.keysTaken(false)) chatView.focusBox() }
+    /** One of the open chat's helpers; with "" the first of its list, the one begun last of those that work. */
+    function openAgentOfChat(id) {
+        const agents = root.chatDetails?.agents ?? []
+        const wanted = id === "" ? agents[0]?.id ?? "" : id
+        const agent = agents.find((one) => one.id === wanted)
+        if (wanted !== "") root.openHelper(session.chatId, session.chatFile(), wanted, agent?.sessionFile ?? "")
+    }
+    /** The chat with the list of all its helpers beside it. */
+    function openAllHelpers(chat, file) {
+        root.openChat(chat, file)
+        root.panel = "agents"
+    }
+    /** The helper that shows, or showed last: gone back to, it stands there at once. */
+    property var helperShown: null
     /** A thread, in its chat's Workbench, at one of its entries when `entry` names it; `chat` "" for one of the chat in front. */
     function openThread(id, chat, entry) {
         if (chat !== "") root.openChat(chat, "")
@@ -483,7 +518,7 @@ ApplicationWindow {
     function focusChatRow(from, step) {
         const items = chatList.shown
         for (let index = from + step; index >= 0 && index < items.length; index += step) {
-            if (items[index].kind === "header") continue
+            if (items[index].kind === "header" || items[index].kind === "room") continue
             chatList.positionViewAtIndex(index, ListView.Contain)
             const loaded = chatList.itemAtIndex(index)
             if (loaded === null || loaded.item === null) return false
@@ -534,11 +569,6 @@ ApplicationWindow {
         then(dashboardView)
     }
     onDashboardViewChanged: Qt.callLater(dashboardIn)
-    /** The agent of a task's card, open in the Agents panel. */
-    function showAgent(id) {
-        panel = "agents"
-        Qt.callLater(() => agentsPanel.openId = id)
-    }
     /** The questions that wait, one at a time: a chat's, or with "" every chat's (`Round.qml`). */
     function askOneByOne(chat, asks) { round.open(chat, asks) }
     Round {
@@ -788,6 +818,7 @@ ApplicationWindow {
     onPlaceChanged: {
         if (panel !== place.panel) panel = place.panel
         if (place.kind === "agent") agentShown = place.id
+        if (place.kind === "helper") helperShown = { id: place.id, file: place.file, chat: place.chat }
     }
     // The panel shown last, which Ctrl+Alt+B brings back (Workbench before any was shown).
     property string panelLast: "workbench"
@@ -859,11 +890,14 @@ ApplicationWindow {
             Qt.callLater(workbench.focusList)
         }
     }
-    // Alt+A: the web's Agent Hub; here the Subagents panel, shown or put away.
+    // Alt+A: the first of the chat's helpers, one that works before one that ended, and from any of them back to the chat.
     Shortcut {
-        sequences: KeyTable.qtSequences(KeyTable.binding("agentHub").hotkey)
+        sequences: KeyTable.qtSequences(KeyTable.binding("helper").hotkey)
         enabled: root.paired
-        onActivated: root.togglePanel("agents")
+        onActivated: {
+            if (root.onHelper) session.leaveHelper()
+            else if (!root.overChat) root.openAgentOfChat("")
+        }
     }
     // A click on an agent access request's notification brings this window forward on its panel; the tray's line and
     // menu go through the window that last said what it is.
@@ -1184,14 +1218,54 @@ ApplicationWindow {
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
                     // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
-                    readonly property var shown: ChatList.listItems(root.agentsListed, root.chatSections, search.text, root.foldedSections, agentsNow.at)
+                    readonly property var chats: ChatList.listItems(root.agentsListed, root.chatSections, search.text, root.foldedSections, agentsNow.at,
+                                                                    root.helperCounts, root.unfoldedHelpers)
+                    /** With the helpers of the unfolded ones under them, as `helpersSeen` has them by chat. */
+                    readonly property var shown: Helpers.withHelpers(chats, helpersSeen)
+                    property var helpersSeen: ({})
+                    // Nobody sees them while the list is put away: nothing is followed or read then.
+                    readonly property string unfolded: JSON.stringify(!sidebar.visible ? [] : chats.filter((item) => item.unfolded === true)
+                                                                                                   .map((item) => root.helperCounts[item.id]))
+                    readonly property string followed: JSON.stringify(JSON.parse(unfolded).map((chat) => chat.threadId))
+                    function follow() { if (session.state === "connected") session.followHelpers(followed) }
+                    onFollowedChanged: follow()
+                    Connections { target: session; function onStateChanged() { chatList.follow() } }
+                    KeyedRows { id: unfoldedChats; items: JSON.parse(chatList.unfolded); keyOf: (chat) => chat.threadId }
+                    Instantiator {
+                        model: unfoldedChats.model
+                        delegate: ChatHelpers {
+                            required property string json
+                            session: root.appSession
+                            chat: JSON.parse(json)
+                            held: hold.held
+                            minute: agentsNow.at
+                            onShownChanged: {
+                                const seen = Object.assign({}, chatList.helpersSeen)
+                                seen[chat.threadId] = JSON.parse(shown)
+                                chatList.helpersSeen = seen
+                            }
+                            Component.onDestruction: {
+                                if (!chatList) return
+                                const seen = Object.assign({}, chatList.helpersSeen)
+                                delete seen[chat.threadId]
+                                chatList.helpersSeen = seen
+                            }
+                        }
+                    }
+                    ListHold { id: hold }
+                    HoverHandler { parent: chatList; acceptedDevices: Theme.pointers; onPointChanged: hold.moved(point.scenePosition) }
+                    WaitProbe {
+                        name: "chat list: helpers"
+                        screen: "chat list"
+                        waiting: session.state === "connected" && Object.keys(chatList.helpersSeen).some((chat) => chatList.helpersSeen[chat].coming > 0)
+                    }
                     WaitProbe { name: "chat list: agents"; screen: "chat list"; waiting: session.state === "connected" && session.agents === "" }
                     Timer {
                         id: agentsNow
                         property double at: Date.now()
                         interval: 60000
                         repeat: true
-                        running: root.agents !== null && root.agents.length > 0
+                        running: root.agents !== null && root.agents.length > 0 || unfoldedChats.items.length > 0
                         onTriggered: at = Date.now()
                     }
                     KeyedRows {
@@ -1199,7 +1273,7 @@ ApplicationWindow {
                         view: chatList
                         atOnce: 6
                         items: chatList.shown
-                        keyOf: (item) => item.kind + " " + (item.kind === "header" ? item.label : item.id)
+                        keyOf: (item) => item.kind + " " + (item.kind === "header" ? item.label : item.key ?? item.id)
                     }
                     model: chatRows.model
                     ScrollBar.vertical: AppScrollBar {}
@@ -1209,7 +1283,7 @@ ApplicationWindow {
                         required property int index
                         readonly property var modelData: JSON.parse(json)
                         width: ListView.view.width
-                        sourceComponent: modelData.kind === "header" ? sectionHeader : modelData.kind === "row" ? chatRow : agentRow
+                        sourceComponent: ({ header: sectionHeader, row: chatRow, helper: helperRow, all: helperRow, room: helperRoom })[modelData.kind] ?? agentRow
                         Component {
                             id: sectionHeader
                             // The web's `Section` head: 12 px above, then a 24 px line with the name (12 px, medium, t3)
@@ -1288,21 +1362,34 @@ ApplicationWindow {
                             id: agentRow
                             AgentListRow {
                                 item: entry.modelData
-                                selected: job ? item.id === root.chatShown : root.onAgent && item.id === root.place.id
+                                selected: job ? root.rowInUse(item) : root.onAgent && item.id === root.place.id
                                 onClicked: job ? root.openChat(item.id, "") : root.openAgent(item.id)
+                                onFoldHelpers: session.foldHelpers(item.id)
                                 onStepFocus: (step) => {
                                     if (!root.focusChatRow(entry.index, step) && step < 0) search.forceActiveFocus()
                                 }
                             }
                         }
                         Component {
+                            id: helperRow
+                            HelperListRow {
+                                item: entry.modelData
+                                selected: !all && root.onHelper && item.id === root.place.id && item.chat === root.place.chat
+                                onClicked: all ? root.openAllHelpers(item.id, item.file)
+                                               : root.openHelper(item.chat, root.helperCounts[item.chat]?.sessionFile ?? "", item.id, item.file)
+                                onStepFocus: (step) => root.focusChatRow(entry.index, step)
+                            }
+                        }
+                        // Where one of them comes in a moment.
+                        Component { id: helperRoom; Item { implicitHeight: 32 } }
+                        Component {
                             id: chatRow
                             ChatListRow {
                                 item: entry.modelData
                                 session: root.appSession
-                                // The chat under the dashboard or an agent's page does not show.
-                                covered: root.overChat
+                                selected: root.rowInUse(item)
                                 onOpenWanted: (id, file) => root.openChat(id, file)
+                                onFoldHelpers: session.foldHelpers(item.id)
                                 onAskDelete: (item) => confirm.ask("delete", item)
                                 onActing: root.listSaid = null
                                 onAskStop: (item) => confirm.ask("stop", item)
@@ -1534,7 +1621,8 @@ ApplicationWindow {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: root.onDashboard ? "Dashboard" : root.onAgent ? agentState.page?.agent.name ?? "Agent" : root.openTitle !== "" ? root.openTitle : "New chat"
+                    text: root.onDashboard ? "Dashboard" : root.onAgent ? agentState.page?.agent.name ?? "Agent"
+                        : root.onHelper ? helperView.item?.name ?? "" : root.openTitle !== "" ? root.openTitle : "New chat"
                     textFormat: Text.PlainText
                     color: Theme.t2
                     font.pixelSize: Theme.small
@@ -1639,6 +1727,23 @@ ApplicationWindow {
                             }
                         }
                     }
+                    // Made with the first helper opened, and kept.
+                    Loader {
+                        id: helperView
+                        anchors.fill: parent
+                        active: root.helperShown !== null
+                        visible: root.onHelper && !root.fileShown
+                        sourceComponent: HelperView {
+                            session: root.appSession
+                            place: root.helperShown
+                            title: root.chatNames[place.chat] ?? ""
+                            details: session.chatId === place.chat ? root.chatDetails : null
+                            shown: helperView.visible
+                            onChatWanted: session.leaveHelper()
+                            onAllWanted: root.openAllHelpers(place.chat, "")
+                            onOpenThread: (id) => root.openThread(id, "")
+                        }
+                    }
                     Item {
                         id: overPlace
                         anchors.fill: parent
@@ -1700,9 +1805,10 @@ ApplicationWindow {
                             }
                         }
                         AgentsPanel {
-                            id: agentsPanel
                             session: root.appSession
                             details: root.chatDetails
+                            shown: root.panel === "agents"
+                            onHelperWanted: (id) => root.openAgentOfChat(id)
                         }
                         ProgressPanel {
                             id: progressPanel
@@ -1721,6 +1827,7 @@ ApplicationWindow {
                             objectName: "jobs-panel"
                             session: root.appSession
                             shown: root.panel === "jobs"
+                            onHelperWanted: (id) => root.openAgentOfChat(id)
                         }
                         UsagePanel {
                             session: root.appSession
@@ -1829,8 +1936,8 @@ ApplicationWindow {
             ToolButton {
                 id: workbenchButton
                 readonly property string tipSide: "left"
-                readonly property int waiting: root.overChat ? 0 : workbench.waitingCount
-                readonly property string lit: waiting > 0 ? "waits" : !root.overChat && workbench.newCount > 0 ? "news" : "quiet"
+                readonly property int waiting: root.offChat ? 0 : workbench.waitingCount
+                readonly property string lit: waiting > 0 ? "waits" : !root.offChat && workbench.newCount > 0 ? "news" : "quiet"
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
                 implicitHeight: 28

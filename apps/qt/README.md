@@ -39,7 +39,11 @@ The version given is the package's; the app compares it with a newer release's t
   with a place and a side panel of its own; the next start opens the first.
 - **The chat list:** as the web app's, in sections: **Agents**, **Pinned** and **Chats**, each chat marked waiting, paused,
   running or continuing after its usage limit. In each part the chats that wait for you come first, then those at work;
-  under **Chats** also those at work in other folders. A section folds with a click on its name (kept on this computer). A right click on a chat, or
+  under **Chats** also those at work in other folders. A chat that had helpers (omp's subagents) in the last day says how
+  many under its title, and an arrow at the row's end (or → and ← on the row) unfolds them: at most eight, those at work
+  first, each with what it does or came to and how long, then the way to all of them. They stand still while the mouse
+  moves over the list. Nothing of a folded chat's helpers is asked for (`ChatHelpers.qml`, `HelperListRow.qml`,
+  `ListHold.qml`, `qml/helperlist.mjs`; on a server that has `host.helpers`). A section folds with a click on its name (kept on this computer). A right click on a chat, or
   its ⋯ while hovered, gives Pin, Rename (in place), Stop running, Add to the to-do list and Delete; Delete asks
   first, and so does Stop running while the chat works. The list follows the server as it changes
   (`core/src/chat_list.rs`, `qml/chatlist.mjs`).
@@ -113,8 +117,8 @@ The version given is the package's; the app compares it with a newer release's t
 - **Side panels:** the rail along the window's right edge opens, as the web's: **Usage** (the chat's context, its
   whole history from omp's statistics and omp's /session counts; **Pause this chat at its usage limit** and **Pause
   this chat after its own part** of its provider's 5-hour window; your accounts' limits with **Pause chats** and
-  **Continue chats** per provider, and each account's own windows), **Agents** (each subagent's name, kind, state and
-  what it does now; a click shows its task), **Progress** (the goal with its state, tokens and time, Pause, Resume and
+  **Continue chats** per provider, and each account's own windows), **Subagents** (each one's name, kind, state and
+  what it does now; a click opens it, as below), **Progress** (the goal with its state, tokens and time, Pause, Resume and
   Drop, or **Set a goal…** with an objective and an optional token budget; omp's todo list phase by phase with the task
   it works on; plan mode on or off), **Jobs** (**Pause all chats** and **Resume all**, then the chat's running and
   recent background jobs, read every second while the panel shows; a job opens with its directory, command, output and
@@ -155,6 +159,12 @@ The version given is the package's; the app compares it with a newer release's t
   `qml/usage.mjs`, `qml/btw.mjs`, `qml/filetree.mjs`, `qml/merge.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
   `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `FilesPanel.qml`, `FileViewer.qml`,
   `PortsPanel.qml`).
+- **A helper** opens in its chat's place (`HelperView.qml`, `HelperBox.qml`), from the chat list, the Subagents panel, the
+  card of the call that started it, its job, or the pill over the message box: its state, time, tools, tokens, cost and
+  model, its brief, its steps as it takes them (from its own file, also while its chat is not open), **Stop** while it
+  works, and a box that writes to it alone; a message wakes one that has finished (`omp.cmd.wake_subagent`). Its chat's
+  name at the top, Esc, **Alt+A** and **Alt+←** lead back. Which helpers show, in what order and in what words is the web's
+  own (`qml/vendor/helpers.mjs`, made by `tools/helpers-qt.ts`: `tools/helpers.test.ts` says when to run it again).
 - **Workbench:** threads two chats share stand in the Workbench of each: the row says **with** the other chat, and at the
   thread's head stand their names (a click opens that chat, × takes it off) and **Share**, which adds one (`ThreadChats.qml`;
   shown when the server has `host.threads-shared`). A thread and each chat's list open where they were left. A thread read

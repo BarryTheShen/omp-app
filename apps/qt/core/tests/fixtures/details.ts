@@ -44,11 +44,22 @@ const todoEnd = (list: unknown, isError = false) =>
     isError,
   });
 
+/** One that runs since `started`, by a report of ten seconds later. */
+const works = (id: string, index: number, started: number) => ({
+  id,
+  index,
+  agent: "task",
+  agentSource: "bundled",
+  status: "running",
+  lastUpdate: started + 10_000,
+  progress: { id, durationMs: 10_000 },
+});
+
 type Step =
   | { readonly payload: Record<string, unknown> }
   | { readonly state: unknown }
   | { readonly goal: unknown }
-  | { readonly agents: unknown[] }
+  | { readonly agents: unknown[]; readonly unread?: number }
   | { readonly snap: string };
 
 const scenarios: { name: string; steps: Step[] }[] = [
@@ -127,13 +138,33 @@ const scenarios: { name: string; steps: Step[] }[] = [
       { snap: "one aborted" },
     ],
   },
+  {
+    name: "subagents: those that started together, and more that were not read",
+    steps: [
+      {
+        agents: [
+          works("Zoo", 0, 100_140),
+          works("Ant", 1, 99_980),
+          works("Bee", 2, 100_060),
+          works("Reader10", 0, 150_000),
+          works("reader2", 0, 150_300),
+          works("Reader2.Scan", 0, 150_200),
+          works("Reader", 0, 150_100),
+          { ...works("Late", 0, 90_000), startedAt: 200_000 },
+          { ...works("Ended", 0, 180_000), status: "completed", startedAt: 5_000 },
+        ],
+        unread: 340,
+      },
+      { snap: "by their call, then by name" },
+    ],
+  },
 ];
 
 // The store publishes some events at the next frame (a 16 ms timer outside a browser): each mark waits past it.
 const frame = () => new Promise((resolve) => setTimeout(resolve, 20));
 const detailsOf = (store: ChatStore) => {
   const snapshot = store.getSnapshot();
-  return { todos: snapshot.todos, goal: snapshot.goal, agents: snapshot.agents };
+  return { todos: snapshot.todos, goal: snapshot.goal, agents: snapshot.agents, agentsUnread: snapshot.agentsUnread };
 };
 const out: unknown[] = [];
 let marks = 0;
@@ -147,7 +178,7 @@ for (const { name, steps } of scenarios) {
     } else if ("state" in step) {
       store.setState({ thinkingLevel: undefined, queuedMessages: { steering: [], followUp: [], liveSteered: 0 }, todoPhases: step.state } as never, store.activityMark);
     } else if ("goal" in step) store.setGoal(step.goal as never);
-    else if ("agents" in step) store.setAgents(step.agents as never);
+    else if ("agents" in step) store.setAgents(step.agents as never, step.unread);
     else store.apply(step.payload as never);
   }
   marks += snaps.length;
