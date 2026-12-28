@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { Agent } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { AGENT_NOTES_TOOL, BROADCAST_TOOL, WORK_THREAD_TOOLS } from "@omp-app/contracts/chat-host";
 import { AGENT_NOTE_VARIABLE } from "./wall/spec";
 
@@ -25,7 +26,7 @@ const HOW_A_JOB_GOES = `## How a job goes
  * omp's settings for these chats: they share no memory with the user's other chats, which holds what those were told,
  * and learn nothing into it.
  */
-const SETTINGS = `# Made by omp app from what the agent's page says; a change here is written over.
+const SETTINGS = `# Made by ${brand.name} from what the agent's page says; a change here is written over.
 memory:
   backend: "off"
 autolearn:
@@ -65,7 +66,7 @@ export function madeFiles(agent: Agent): readonly (readonly [file: string, text:
   return [
     [
       INSTRUCTIONS,
-      `# ${agent.name}\n\nYou are "${agent.name}", an agent of the user's omp app.${about}\n\n## What you do\n\n${agent.brief.trim()}\n\n${HOW_A_JOB_GOES}\n`,
+      `# ${agent.name}\n\nYou are "${agent.name}", an agent of the user's ${brand.name}.${about}\n\n## What you do\n\n${agent.brief.trim()}\n\n${HOW_A_JOB_GOES}\n`,
     ],
     [SETTINGS_FILE, SETTINGS],
   ];

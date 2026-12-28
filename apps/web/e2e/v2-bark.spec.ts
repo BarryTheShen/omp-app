@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { brand } from "@omp-app/contracts/brand";
 import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
@@ -70,7 +71,7 @@ realTest.describe("new UI notifications through Bark", () => {
         await expect(bark(page).getByRole("status")).toContainText("Sent to 1 place");
         expect(service.pushed.at(-1)).toMatchObject({
           path: "/AbCdEfGh12",
-          fields: { title: "omp app", group: "omp", level: "active" },
+          fields: { title: brand.name, group: brand.short, level: "active" },
         });
         await bark(page).screenshot({ path: realTest.info().outputPath("bark-set.png") });
         await page.keyboard.press("Escape");

@@ -6,10 +6,10 @@
      way in) falls under allow_any. Both ask the person's own password; the guard asks only for a process of the
      person's account, never of the agent account. An inactive console session (another user's in front) may not. -->
 <policyconfig>
-  <vendor>omp-app</vendor>
+  <vendor>omp app</vendor>
   <action id="dev.ompapp.device.turn-on">
     <description>Allow omp agents to work on this computer</description>
-    <message>Agents in omp-app will be able to run commands on this computer, as its agent account, until access is turned off. Every command is displayed and logged.</message>
+    <message>Agents in omp app will be able to run commands on this computer, as its agent account, until access is turned off. Every command is displayed and logged.</message>
     <defaults>
       <allow_any>auth_self</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -18,7 +18,7 @@
   </action>
   <action id="dev.ompapp.device.extend">
     <description>Extend omp agents' access to this computer</description>
-    <message>Agents in omp-app will keep their access to this computer for an additional period.</message>
+    <message>Agents in omp app will keep their access to this computer for an additional period.</message>
     <defaults>
       <allow_any>auth_self</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -27,7 +27,7 @@
   </action>
   <action id="dev.ompapp.device.sudo">
     <description>Allow omp agents to use sudo on this computer</description>
-    <message>Agents in omp-app will be able to run commands as root (administrator) on this computer, without a password, for up to 30 minutes. Commands run as root are not checked afterwards.</message>
+    <message>Agents in omp app will be able to run commands as root (administrator) on this computer, without a password, for up to 30 minutes. Commands run as root are not checked afterwards.</message>
     <defaults>
       <allow_any>auth_self</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -45,7 +45,7 @@
   </action>
   <action id="dev.ompapp.device.share-folder">
     <description>Share a folder with omp agents</description>
-    <message>Agents in omp-app will be able to use one of your folders while agent access is on, until you remove it from Shared folders.</message>
+    <message>Agents in omp app will be able to use one of your folders while agent access is on, until you remove it from Shared folders.</message>
     <defaults>
       <allow_any>auth_self</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -54,7 +54,7 @@
   </action>
   <action id="dev.ompapp.device.grant-chat">
     <description>Allow a chat to reach this computer</description>
-    <message>A chat in omp-app will be able to run commands on this computer, as its agent account, whenever agent access is on, until you remove it from Chats with access.</message>
+    <message>A chat in omp app will be able to run commands on this computer, as its agent account, whenever agent access is on, until you remove it from Chats with access.</message>
     <defaults>
       <allow_any>auth_self</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -65,7 +65,7 @@
        administrator's password, every time. -->
   <action id="dev.ompapp.device.setup">
     <description>Set up omp agent access on this computer</description>
-    <message>Agent access will be set up on this computer: a separate omp-agent account and the omp-app guard service. Access remains off until you turn it on, which requires your password each time.</message>
+    <message>Agent access will be set up on this computer: a separate omp-agent account and omp app's guard service. Access remains off until you turn it on, which requires your password each time.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -76,7 +76,7 @@
   </action>
   <action id="dev.ompapp.device.remove">
     <description>Remove omp agent access from this computer</description>
-    <message>Agent access will be turned off and removed from this computer: the omp-agent account, its files and the omp-app guard service.</message>
+    <message>Agent access will be turned off and removed from this computer: the omp-agent account, its files and omp app's guard service.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>no</allow_inactive>

@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import * as vscode from "vscode";
 
 /**
@@ -55,11 +56,11 @@ export class Reviews implements vscode.TextDocumentContentProvider {
         "vscode.diff",
         left,
         right,
-        `${path}: omp app's change (✓ accepts, ✗ rejects)`,
+        `${path}: ${brand.name}'s change (✓ accepts, ✗ rejects)`,
         { preview: false },
       );
       void vscode.window
-        .showInformationMessage(`omp app wants to change ${path}.`, "Accept", "Reject")
+        .showInformationMessage(`${brand.name} wants to change ${path}.`, "Accept", "Reject")
         .then((choice) => {
           if (choice !== undefined) this.#decide(id, choice === "Accept");
         });

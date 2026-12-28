@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import { appAddressOf, type HostContext, openPanel } from "@omp-app/embed";
 import { keepKeyFor, keyFor, STORED, saveAppAddress, storedAppAddress } from "./address";
 import { noAnswerText, whyNotShown } from "./check";
@@ -39,7 +40,7 @@ class NoAnswerNote {
     const why = await whyNotShown(this.app, location.origin);
     if (this.#answered) return;
     const note = element("div", { className: "setup note", role: "alert" }, [
-      element("h1", { textContent: "omp app didn't open" }),
+      element("h1", { textContent: `${brand.name} didn't open` }),
       element("p", { textContent: noAnswerText(this.app, why) }),
       element("div", { className: "actions" }, [
         button("Try again", () => location.reload()),
@@ -98,12 +99,12 @@ function askForAddress(): void {
     placeholder: "https://omp.example.com",
     required: true,
   });
-  field.setAttribute("aria-label", "omp app's address");
+  field.setAttribute("aria-label", `${brand.name}'s address`);
   const problem = element("p", { className: "problem", role: "alert" });
   const form = element("form", {}, [
-    element("h1", { textContent: "omp app" }),
+    element("h1", { textContent: brand.name }),
     element("p", {
-      textContent: "Where is omp app? Its address, as you open it in a browser.",
+      textContent: `Where is ${brand.name}? Its address, as you open it in a browser.`,
     }),
     field,
     element("button", { type: "submit", textContent: "Save" }),
@@ -296,7 +297,7 @@ async function showChat(app: string, windowId: number): Promise<void> {
     app,
     into: root,
     host: "zen",
-    title: "omp app",
+    title: brand.name,
     ...(typeof chat === "string" ? { chat } : {}),
     context: contextNow(),
     tools: pageTools(scope, firefoxTabs, app),

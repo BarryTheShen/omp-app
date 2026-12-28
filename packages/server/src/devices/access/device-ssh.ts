@@ -3,7 +3,9 @@
  * proxy socket, says the machine and the chat process it runs in, waits for the machine to open the session, then
  * carries ssh's bytes: its stdin to the machine, the machine's bytes to its stdout.
  */
+
 import { readFileSync } from "node:fs";
+import { brand } from "@omp-app/contracts/brand";
 import { chatScopeOf } from "./paths";
 
 /** The exit code ssh shows for a session that could not be opened (as its own connection failures). */
@@ -84,7 +86,7 @@ export async function runDeviceSsh(options: {
     });
   } catch {
     options.stderr(
-      `${options.alias}: the omp app is not running, or agent access is not set up on it\n`,
+      `${options.alias}: ${brand.name} is not running, or agent access is not set up on it\n`,
     );
     return DEVICE_SSH_FAILED;
   }

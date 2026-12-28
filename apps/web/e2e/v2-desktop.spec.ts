@@ -1,5 +1,6 @@
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import type { Page } from "@playwright/test";
 import { chatList, chatRow, messageBox, welcome } from "./middle";
 import { expect, realTest, startNewChat } from "./real-omp";
@@ -208,22 +209,24 @@ realTest.describe("new UI in the desktop window", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/", beforeLoad: fakeWindow });
       await settingsButton(page).click();
-      const version = appSettings(page).getByRole("region", { name: "omp-app" });
+      const version = appSettings(page).getByRole("region", { name: brand.name });
       // The test server runs from source; the desktop app answers its release.
-      await expect(version).toContainText("This server runs a development build of omp-app.");
-      await expect(version).toContainText("This desktop app is omp-app 0.3.1675.");
+      await expect(version).toContainText(`This server runs a development build of ${brand.name}.`);
+      await expect(version).toContainText(`This desktop app is ${brand.name} 0.3.1675.`);
       expect(await windowCalls(page)).toContainEqual(["plugin:app|version", null]);
       // Under the list of tabs, all three at a glance.
-      await expect(page.getByText(/^omp \S+ · omp-app dev · desktop 0\.3\.1675$/)).toBeVisible();
+      await expect(
+        page.getByText(new RegExp(`^omp \\S+ · ${brand.name} dev · desktop 0\\.3\\.1675$`)),
+      ).toBeVisible();
       // Outside the window, only the server's.
       const browser = await realApp.open({ path: "/" });
       await browser.getByRole("button", { name: "Settings", exact: true }).click();
       const plain = browser
         .getByRole("dialog", { name: "Settings" })
-        .getByRole("region", { name: "omp-app" });
-      await expect(plain).toContainText("This server runs a development build of omp-app.");
+        .getByRole("region", { name: brand.name });
+      await expect(plain).toContainText(`This server runs a development build of ${brand.name}.`);
       await expect(plain).not.toContainText("desktop app");
-      await expect(browser.getByText(/^omp \S+ · omp-app dev$/)).toBeVisible();
+      await expect(browser.getByText(new RegExp(`^omp \\S+ · ${brand.name} dev$`))).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );
