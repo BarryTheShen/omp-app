@@ -188,6 +188,17 @@ export class ChatDraft {
     return shortenMentions(text, 0, this.links).text;
   }
 
+  /** The text it holds now, as the box shows it: a box drawn anew has it before `load` has read anything. */
+  get shown(): string {
+    return this.#shown(this.#text ?? "");
+  }
+
+  /** Goes on where the draft of the same chat's box left off: the chat was opened afresh under it (`useOpenedChat`). */
+  goesOnFrom(before: ChatDraft): void {
+    for (const [label, link] of before.links) this.links.set(label, link);
+    this.#text = before.#text;
+  }
+
   /**
    * The text the box shows. `early` hears this device's copy as soon as it is read, before the app's copy answers: over a
    * slow link that answer takes seconds, in which the box looked empty and typing in it wrote over the kept text (Dec 22).

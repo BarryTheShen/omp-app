@@ -36,17 +36,16 @@ import { HelperView } from "../agents/HelperView";
 import { ConnectionBanner } from "../ConnectionBanner";
 import { ChatPane } from "../chat/ChatPane";
 import { useChatTitle } from "../chat/chatTitle";
-import { ChatController, type ChatTarget, type PaneAsk } from "../chat/controller";
+import type { ChatController, ChatTarget, PaneAsk } from "../chat/controller";
 import { deliverUnsentChats } from "../chat/deliverUnsentChats";
 import { ChatDraft } from "../chat/drafts";
 import { firstPromptOf } from "../chat/firstPrompts";
-import { LinkReopens } from "../chat/reopens";
 import { useFolder } from "../folders/useFolder";
 import { watchLink } from "../linkCheck";
 import { watchStuckLink } from "../linkRescue";
 import { LinkEngine, LinkPlace } from "../links/LinkEngine";
 import { followAppLook } from "../look/sync";
-import { chatCache } from "../place/chatCache";
+import { useOpenedChat } from "../place/useOpenedChat";
 import { titleOf } from "../sidebar/title";
 import { type ChatList, useChatList } from "../sidebar/useChatList";
 import {
@@ -192,57 +191,33 @@ function LiteChats({
           askedAtLoad: true,
         };
   });
-  /** Each fresh open of the chat shown (Try again, or the link back): a new controller for the same chat. */
-  const [attempt, setAttempt] = useState(0);
-  const [reopens] = useState(() => new LinkReopens());
-  /** The controller and the opening it was made for: until the next one is made, the last one is not drawn. */
-  const [opened, setOpened] = useState<{
-    readonly key: string;
-    readonly attempt: number;
-    readonly controller: ChatController;
-  } | null>(null);
-  // A controller for each chat shown. The chat left stays open a while (`chatCache`), as a window's does, so going back
-  // to it shows it at once; a new chat left empty is closed. A chat that could not open asks for a fresh open (Try
-  // again, or the link back) or a new chat.
-  useEffect(() => {
-    const kept =
-      shown.target.kind === "existing" ? chatCache.take(client, shown.target.threadId) : undefined;
-    const next = kept ?? new ChatController(client, shown.target, folder, newChatName(folder));
-    setOpened({ key: shown.key, attempt, controller: next });
-    // The chat the address named at load, if the server no longer has it (a chat nobody wrote in is stopped and forgotten
-    // after a while), is replaced by a new one with nothing said. Its first open only: any other failure, and any
-    // later open, keeps Try again and New chat.
-    if (kept === undefined)
-      void next.open(shown.askedAtLoad === true && attempt === 0 ? { newChatIfGone: true } : {});
-    const stopFollowing = reopens.follow(next.store);
-    const stopAsks = next.onPaneAsk((ask) => {
-      if (ask.kind === "new-chat") {
+  // The chat left stays open a while, as a window's does, so going back to it shows it at once; a new chat left empty is
+  // closed.
+  const opened = useOpenedChat(
+    client,
+    shown.key,
+    { target: shown.target, folder, box: newChatName(folder) },
+    {
+      onAsk: (ask) => {
+        // A helper opens over the chat (`LiteChat`).
+        if (ask.kind !== "new-chat") return;
         // Text typed in the chat this one replaces is the new chat's, under the key its box reads (`ChatDraft.forNewChat`).
         if (ask.draft !== undefined)
           ChatDraft.forNewChat(client, newChatName(folder)).change(ask.draft);
         setShown(newChat(folder));
-        return;
-      }
-      if (ask.kind === "helper") return;
-      if (ask.by === "person") reopens.reset();
-      else if (!reopens.take(shown.key)) {
-        next.notReopened();
-        return;
-      }
-      setAttempt((count) => count + 1);
-    });
-    return () => {
-      stopAsks();
-      stopFollowing();
-      chatCache.keep(client, next);
-    };
-  }, [client, folder, shown, attempt, reopens]);
-  const controller =
-    opened?.key === shown.key && opened.attempt === attempt ? opened.controller : null;
-  if (controller === null) return null;
+      },
+      // The chat the address named at load, if the server no longer has it (a chat nobody wrote in is stopped and forgotten
+      // after a while), is replaced by a new one with nothing said. Its first open only: any other failure, and any
+      // later open, keeps Try again and New chat.
+      firstOpen: { newChatIfGone: shown.askedAtLoad === true },
+      pane: () => document,
+    },
+  );
+  if (opened === null) return null;
+  const { controller } = opened;
   return (
     <LiteChat
-      key={`${shown.key}:${attempt}`}
+      key={`${shown.key}:${opened.times}`}
       controller={controller}
       existing={shown.target.kind === "existing"}
       chats={folderChats(list)}

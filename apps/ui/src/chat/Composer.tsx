@@ -14,6 +14,7 @@ import {
   use,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -185,7 +186,7 @@ export const Composer = memo(function Composer({
   const { links } = draft;
   // The kept text comes back when the chat opens, unless something was typed first. From then on, a text another window
   // saved, sent or cleared shows here while this box still shows what the draft held.
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
     let stop: (() => void) | undefined;
     const take = (before: string, next: string): void =>
@@ -197,6 +198,9 @@ export const Composer = memo(function Composer({
       take(shown, next);
       shown = next;
     };
+    // What it holds already, before the box is painted: the text of a chat shown again, or opened afresh as it was
+    // written in.
+    show(draft.shown);
     void draft.load(show).then((kept) => {
       if (!active) return;
       show(kept);
