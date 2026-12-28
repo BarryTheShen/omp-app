@@ -35,6 +35,7 @@ import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
+import { inOrder } from "../../ui/src/sidebar/inOrder";
 import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats";
 import { withNames } from "../../ui/src/sidebar/title";
@@ -261,7 +262,9 @@ export function useChatList(client: AppClient): ChatList {
       );
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const begins = inOrder();
     const read = async (): Promise<void> => {
+      const isNewest = begins();
       void client
         .port(SessionFileStore)
         .listContinuing({ folder })
@@ -276,6 +279,7 @@ export function useChatList(client: AppClient): ChatList {
         client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT, ...asked }),
         readPins(),
       ]);
+      if (!isNewest()) return;
       const chats = chatsOf(listed);
       cache.keepList(folder, {
         sessions: chats,
