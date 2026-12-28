@@ -33,40 +33,63 @@ export interface BoxWatch {
   readonly still: number;
   /** The farthest it was from there since it left, beyond what coming late explains. */
   readonly worst: number;
+  /** Frames left until it is known where the box stands: it came in while the keyboard moved. */
+  readonly coming: number;
+  /** The keyboard's height in the last frame. */
+  readonly keyboard: number;
 }
-export const UNSEEN: BoxWatch = { rest: null, under: [], still: 0, worst: 0 };
+export const UNSEEN: BoxWatch = {
+  rest: null,
+  under: [],
+  still: 0,
+  worst: 0,
+  coming: 0,
+  keyboard: 0,
+};
+
+/** A message box in one frame: its bottom edge, the room taken `under` it, and the keyboard, `moving` as iOS tells it. */
+export interface BoxFrame {
+  readonly bottom: number;
+  readonly under: number;
+  readonly keyboard: number;
+  readonly moving: boolean;
+}
 
 /**
- * Tells a message box that jumps from one that follows the keyboard, from its bottom edge and the room taken `under` it
- * in this frame. A box behind the keyboard by a frame or three is off by as much as the keyboard moved in them, and then
- * right again: no jump, however fast the keyboard goes. One that stays off once the keyboard rests has moved by itself,
- * and one off by more than `FLASH_PT` beyond that was seen elsewhere. A slow glide of its own is none. `most`: a move up
- * to this much is none.
+ * Tells a message box that jumps from one that follows the keyboard. A box behind the keyboard by a frame or three is off
+ * by as much as the keyboard moved in them, and then right again: no jump, however fast the keyboard goes. One that stays
+ * off once the keyboard rests has moved by itself, and one off by more than `FLASH_PT` beyond that was seen elsewhere. A
+ * slow glide of its own is none. One that comes in while the keyboard moves is behind it from its first frame on: where it
+ * stands is read once that rests (36 pt were told of the Workbench's box beside a closing keyboard, where the film has it
+ * at its place, 2026-12-28). `most`: a move up to this much is none.
  */
 export function watchBox(
   watch: BoxWatch,
-  bottom: number,
-  under: number,
+  { bottom, under, keyboard, moving }: BoxFrame,
   most: number,
 ): { readonly watch: BoxWatch; readonly jump: number | null } {
   "worklet";
   const place = bottom + under;
   const lately = [...watch.under.slice(-LATE_FRAMES), under];
-  if (watch.rest === null)
-    return { watch: { rest: place, under: lately, still: 0, worst: 0 }, jump: null };
+  const known = { under: lately, still: 0, worst: 0, coming: 0, keyboard };
+  if (watch.rest === null || watch.coming > 0) {
+    const goes = watch.rest === null ? moving : keyboard !== watch.keyboard;
+    const coming = goes ? LATE_FRAMES + 1 : Math.max(watch.coming - 1, 0);
+    return { watch: { ...known, rest: place, coming }, jump: null };
+  }
   const moved = Math.max(...lately) - Math.min(...lately);
   const off = place - watch.rest;
   if (Math.abs(off) <= most) {
     return {
-      watch: { rest: moved > 0 ? watch.rest : place, under: lately, still: 0, worst: 0 },
+      watch: { ...known, rest: moved > 0 ? watch.rest : place },
       jump: Math.abs(watch.worst) > FLASH_PT ? watch.worst : null,
     };
   }
   const worst = Math.abs(off) > Math.max(Math.abs(watch.worst), moved + most) ? off : watch.worst;
   const still = moved > 0 ? 0 : watch.still + 1;
   if (still < STILL_FRAMES)
-    return { watch: { rest: watch.rest, under: lately, still, worst }, jump: null };
-  return { watch: { rest: place, under: lately, still: 0, worst: 0 }, jump: worst };
+    return { watch: { ...known, rest: watch.rest, still, worst }, jump: null };
+  return { watch: { ...known, rest: place }, jump: worst };
 }
 
 /** How a watched part moved from one frame to the next, in points. */

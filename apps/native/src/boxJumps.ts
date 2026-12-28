@@ -113,7 +113,14 @@ export function useBoxJumps(
     const taken = under.value + (extra?.value ?? 0);
     const was = last.value;
     last.value = shape.height;
-    const seen = watchBox(watch.value, shape.pageY + shape.height, taken, JUMP_PT);
+    const state = KEYBOARD_STATES[keyboardState.value];
+    const frame = {
+      bottom: shape.pageY + shape.height,
+      under: taken,
+      keyboard: keyboardHeight.value,
+      moving: state === "opening" || state === "closing",
+    };
+    const seen = watchBox(watch.value, frame, JUMP_PT);
     watch.value = seen.watch;
     const tell = (edge: "bottom" | "height", moved: number): void => {
       runOnJS(report)(edge, moved, keyboardHeight.value, keyboardState.value);

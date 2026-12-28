@@ -62,12 +62,15 @@ describe("a part that jumps, and its screen sliding under it", () => {
   });
 });
 
-/** What is told of a box over these frames, `[where its bottom edge is, the room under it]` each. */
-function boxJumps(frames: readonly (readonly [bottom: number, under: number])[]): number[] {
+/** A box in one frame: where its bottom edge is, the room under it, and the keyboard where that is not the room itself. */
+type Frame = readonly [bottom: number, under: number, keyboard?: number];
+
+/** What is told of a box over these frames; `moving`: the keyboard goes as it is first seen. */
+function boxJumps(frames: readonly Frame[], moving = false): number[] {
   let watch = UNSEEN;
   const told: number[] = [];
-  for (const [bottom, under] of frames) {
-    const seen = watchBox(watch, bottom, under, 12);
+  for (const [bottom, under, keyboard = under] of frames) {
+    const seen = watchBox(watch, { bottom, under, keyboard, moving }, 12);
     watch = seen.watch;
     if (seen.jump !== null) told.push(seen.jump);
   }
@@ -91,6 +94,24 @@ describe("a message box that jumps", () => {
     const falling = RISING.toReversed();
     const all = [...resting(0), ...RISING, ...resting(328), ...falling, ...resting(0)];
     for (const late of [0, 1, 2, 3]) expect(boxJumps(standing(all, late))).toEqual([]);
+  });
+
+  test("coming in over a keyboard that goes is none, a few frames behind it neither; moving by itself after that is told", () => {
+    // A panel over its tabs: the room under its box is all taken while the keyboard still has 83 pt to go.
+    const over = 83;
+    const keyboard = [...RISING.map((height) => 328 - height), ...resting(0)];
+    const at = (frame: number): number => Math.max((keyboard[Math.max(0, frame)] ?? 0) - over, 0);
+    for (const late of [0, 1, 2, 3])
+      for (let from = 1; from < RISING.length - 1; from++) {
+        const seen = keyboard
+          .map((height, frame): Frame => [SCREEN - over - at(frame - late), at(frame), height])
+          .slice(from);
+        expect(boxJumps(seen, true)).toEqual([]);
+        const higher = seen
+          .slice(-15)
+          .map(([bottom, under, now]): Frame => [bottom - 49, under, now]);
+        expect(boxJumps([...seen, ...higher], true)).toEqual([-49]);
+      }
   });
 
   test("moving by itself while the keyboard rests is told once, with how far", () => {
