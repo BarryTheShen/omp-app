@@ -78,6 +78,7 @@ import { AddSecretToggle } from "../secrets/secrets";
 import { followChatServices } from "../shares/chatServices";
 import { slowLink } from "../slowLink";
 import { beginPersistent } from "../standing/persistentChats";
+import { backToBox } from "./backToBox";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
 import {
@@ -1437,8 +1438,10 @@ export class ChatController {
     });
     embed?.letGo(this);
     const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
-      for (const { text, images = [] } of [...this.#sender.afterStop(messages)].reverse())
-        this.store.giveBack({ text, images }, "Stop had taken it out of the queue.");
+      const late = this.#sender.afterStop(messages);
+      if (late.length === 0) return;
+      backToBox(this, late);
+      this.store.toast("Not sent: Stop had taken it out of the queue.", "error");
     });
     return this.#sender.afterStop(taken);
   }

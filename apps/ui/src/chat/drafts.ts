@@ -144,6 +144,8 @@ export class ChatDraft {
   /** Who hears texts other writers saved (`follow`), and the stop of the subscription for the scope followed now. */
   #follower: ((before: string, next: string) => void) | null = null;
   #stopFollowing: (() => void) | null = null;
+  /** The box on the screen that shows it (`showIn`). */
+  #box: ((text: string) => void) | null = null;
 
   /**
    * The draft of a saved chat, under its id; with a pane key, of a new chat that has no id yet; or of one of
@@ -250,6 +252,19 @@ export class ChatDraft {
     this.#failures = 0;
     this.#keepHere(text, true);
     this.#queue(text);
+    this.#box?.(shown);
+  }
+
+  /**
+   * `box` hears each text put in with `change`, whoever puts it: what comes back seconds later (a message that did not
+   * go, a queued one taken back) is put in by the box that sent it, which may be gone and another one shown by then. That
+   * one knew nothing of it, and the next key pressed in it wrote over it. Returns the stop.
+   */
+  showIn(box: (text: string) => void): () => void {
+    this.#box = box;
+    return () => {
+      if (this.#box === box) this.#box = null;
+    };
   }
 
   /**
