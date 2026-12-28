@@ -24,6 +24,7 @@ import {
 import { ScrollView, type ScrollViewInstance, type ScrollViewProps } from "react-native";
 import { Gesture, GestureDetector, type LegacyPanGesture } from "react-native-gesture-handler";
 import Animated, {
+  runOnJS,
   makeMutable,
   measure,
   type SharedValue,
@@ -103,6 +104,8 @@ export const widgetTouch: SharedValue<boolean> = makeMutable(false);
  * under the drawer mounted again: a screen the drawer opened (Dashboard, Settings) was gone as it shut (owner's phone,
  * 2026-12-04).
  */
+const say = (...what: unknown[]) =>
+  (globalThis as { zz?: (...what: unknown[]) => void }).zz?.("swipe", ...what);
 export function sideRule<G extends LegacyPanGesture>(
   pan: G,
   way: 1 | -1,
@@ -120,6 +123,7 @@ export function sideRule<G extends LegacyPanGesture>(
 ): G {
   const ended = () => {
     "worklet";
+    if (soon !== 10) runOnJS(say)(way, "ended");
     if (taken !== undefined) taken.value = false;
     widgetTouch.value = false;
     track.value = noTrack();
@@ -133,6 +137,7 @@ export function sideRule<G extends LegacyPanGesture>(
       if (waits?.value) return manager.fail();
       const touch = event.allTouches[0];
       if (touch !== undefined) track.value = trackFrom(touch.absoluteX, touch.absoluteY);
+      if (soon !== 10) runOnJS(say)(way, "down", Math.round(touch?.absoluteX ?? -1), Math.round(touch?.absoluteY ?? -1));
     })
     .onTouchesMove((event, manager) => {
       "worklet";
@@ -142,10 +147,15 @@ export function sideRule<G extends LegacyPanGesture>(
       if (touch === undefined || event.allTouches.length > 1 || widgetTouch.value) return;
       const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way, soon);
       track.value = step.track;
+      if (soon !== 10) runOnJS(say)(way, "at", Math.round(touch.absoluteX), Math.round(touch.absoluteY), step.takeOver ? "TAKES" : "");
       if (step.takeOver) {
         if (taken !== undefined) taken.value = true;
         manager.activate();
       }
+    })
+    .onFinalize((event, done) => {
+      "worklet";
+      if (soon !== 10) runOnJS(say)(way, "final", event.state, done ? "done" : "not done", Math.round(event.translationX), Math.round(event.velocityX));
     })
     .onTouchesUp(ended)
     .onTouchesCancelled(ended) as G;
