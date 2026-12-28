@@ -241,44 +241,50 @@ realTest(
   240_000,
 );
 
-test("another harness's chat goes on too after a usage limit, and after an ended sign-in once somebody signed in again", async () => {
-  const rig = await setup("60000", {}, { harnesses: (at) => [echoHarness(at)], omp: false });
-  const folderPath = FolderPath.parse(rig.folder);
-  const [limits, signIns] = ["usage", "sign-in"].map((name) =>
-    Bun.file(join(rig.appDataDir, `${name}-resume.json`)),
-  ) as [Bun.BunFile, Bun.BunFile];
-  const before = await rig.start();
-  const chats = before.client.port(ChatSessionPort);
-  const stopped = [
-    { mark: limits, text: "fail The limit is reached. retry-after-ms=3600000" },
-    { mark: signIns, text: "fail No API key for echo" },
-  ];
-  const answered: (() => Promise<boolean>)[] = [];
-  for (const { mark, text } of stopped) {
-    const { threadId, sessionFile } = await chats.open({
-      folderPath,
-      start: "new",
-      harness: "echo",
-      harnesses: true,
-    });
-    await chats.request({ threadId, method: "prompt", params: { text } });
-    // Opened anew each time: on Bun 1.3 a `Bun.file` goes by the length it saw first.
-    const marked = async () =>
-      (await readFile(mark.name as string, "utf8").catch(() => "")).includes(threadId);
-    await until(marked, 10_000);
-    // Said by the reader, and by the reply to the other try.
-    answered.push(
-      async () => (await Bun.file(sessionFile).text()).split(`"text":"${text}"`).length === 3,
-    );
-  }
+// Chats that outlive their server are Linux's: they start by `setsid`, and `crash` finds them in `/proc`.
+const linuxTest = process.platform === "linux" ? test : test.skip;
+linuxTest(
+  "another harness's chat goes on too after a usage limit, and after an ended sign-in once somebody signed in again",
+  async () => {
+    const rig = await setup("60000", {}, { harnesses: (at) => [echoHarness(at)], omp: false });
+    const folderPath = FolderPath.parse(rig.folder);
+    const [limits, signIns] = ["usage", "sign-in"].map((name) =>
+      Bun.file(join(rig.appDataDir, `${name}-resume.json`)),
+    ) as [Bun.BunFile, Bun.BunFile];
+    const before = await rig.start();
+    const chats = before.client.port(ChatSessionPort);
+    const stopped = [
+      { mark: limits, text: "fail The limit is reached. retry-after-ms=3600000" },
+      { mark: signIns, text: "fail No API key for echo" },
+    ];
+    const answered: (() => Promise<boolean>)[] = [];
+    for (const { mark, text } of stopped) {
+      const { threadId, sessionFile } = await chats.open({
+        folderPath,
+        start: "new",
+        harness: "echo",
+        harnesses: true,
+      });
+      await chats.request({ threadId, method: "prompt", params: { text } });
+      // Opened anew each time: on Bun 1.3 a `Bun.file` goes by the length it saw first.
+      const marked = async () =>
+        (await readFile(mark.name as string, "utf8").catch(() => "")).includes(threadId);
+      await until(marked, 10_000);
+      // Said by the reader, and by the reply to the other try.
+      answered.push(
+        async () => (await Bun.file(sessionFile).text()).split(`"text":"${text}"`).length === 3,
+      );
+    }
 
-  await rig.stop(before);
-  await crash(rig.folder);
-  // It comes back once the limit is over, and somebody signs in.
-  const { chats: marks, ...rest } = (await limits.json()) as Kept;
-  const over = Object.entries(marks).map(([id, mark]) => [id, { ...mark, at: 0 }]);
-  await limits.write(JSON.stringify({ ...rest, chats: Object.fromEntries(over) }));
-  await Bun.write(echoSignIn(rig.env.HOME as string), "");
-  await rig.start();
-  for (const goesOn of answered) await until(goesOn, 60_000);
-}, 120_000);
+    await rig.stop(before);
+    await crash(rig.folder);
+    // It comes back once the limit is over, and somebody signs in.
+    const { chats: marks, ...rest } = (await limits.json()) as Kept;
+    const over = Object.entries(marks).map(([id, mark]) => [id, { ...mark, at: 0 }]);
+    await limits.write(JSON.stringify({ ...rest, chats: Object.fromEntries(over) }));
+    await Bun.write(echoSignIn(rig.env.HOME as string), "");
+    await rig.start();
+    for (const goesOn of answered) await until(goesOn, 60_000);
+  },
+  120_000,
+);
