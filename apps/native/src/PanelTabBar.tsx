@@ -35,8 +35,6 @@ import {
 import { usePanePlace } from "./panePlace";
 import { colors } from "./theme";
 
-/** The bar's height, as iOS's own. */
-export const TABS_HIGH = 49;
 /** How far a finger moves along the bar before it is a swipe to the next module, not a tap. */
 const SWIPE_X = 40;
 /** How long a tab is held before Edit opens. */
@@ -404,7 +402,7 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     minWidth: 44,
-    minHeight: TABS_HIGH,
+    minHeight: 49,
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
