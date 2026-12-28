@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { useSignInEnds } from "../../../ui/src/chat/signInSoon";
 import { timeWords } from "../../../ui/src/chat/taskTime";
+import { OMP } from "../../../ui/src/ompName";
 import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
@@ -36,9 +37,9 @@ function sourceWords(source: ProviderAuthSource): string {
         ? "Signed in through an environment variable: unset it to sign out."
         : `Signed in through the environment variable ${source.envVar}: unset it to sign out.`;
     case "config":
-      return "Signed in through a key in omp's models.yml: remove it there to sign out.";
+      return `Signed in through a key in ${OMP}'s models.yml: remove it there to sign out.`;
     case "runtime":
-      return "Signed in through the key omp was started with (--api-key).";
+      return `Signed in through the key ${OMP} was started with (--api-key).`;
   }
 }
 
@@ -47,7 +48,7 @@ export function SignInPart() {
   return (
     <Section title="Sign-in">
       {chat === null ? (
-        <Text style={kit.muted}>Open a chat to sign in: omp signs in inside a chat.</Text>
+        <Text style={kit.muted}>Open a chat to sign in: it is done inside a chat.</Text>
       ) : (
         <Providers chat={chat} />
       )}
@@ -66,7 +67,7 @@ function Providers({ chat }: { chat: NativeChat }) {
     () =>
       chat.loginProviders().then(setProviders, (failure: unknown) => {
         setProviders((shown) => shown ?? []);
-        setProblem(`omp could not list its providers: ${failureWords(failure)}`);
+        setProblem(`The providers could not be listed: ${failureWords(failure)}`);
       }),
     [chat],
   );
@@ -92,7 +93,7 @@ function Providers({ chat }: { chat: NativeChat }) {
       )
       .finally(() => setBusy(null));
   };
-  if (providers === null) return <Text style={kit.muted}>Reading omp's providers…</Text>;
+  if (providers === null) return <Text style={kit.muted}>Reading the providers…</Text>;
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
   const choose = (): void =>
@@ -165,7 +166,7 @@ function AccountsRow({
         setProblem(null);
       },
       (failure: unknown) => {
-        if (current) setProblem(`omp could not list the accounts: ${failureWords(failure)}`);
+        if (current) setProblem(`The accounts could not be listed: ${failureWords(failure)}`);
       },
     );
     return () => {
@@ -190,7 +191,7 @@ function AccountsRow({
   const confirm = (account: ProviderAccount): void =>
     Alert.alert(
       `Sign out ${account.label}?`,
-      `omp stops using this ${provider.name} account in every chat. You can sign in to it again here.`,
+      `Chats stop using this ${provider.name} account. You can sign in to it again here.`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Sign out", style: "destructive", onPress: () => signOut(account) },

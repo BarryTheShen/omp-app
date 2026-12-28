@@ -115,7 +115,7 @@ export function defineBtwChecks(engine: "chromium" | "webkit"): void {
             timeout: 120_000,
           });
           await box(page).fill("/btw");
-          const commands = page.getByRole("listbox", { name: "omp's commands" });
+          const commands = page.getByRole("listbox", { name: "Commands" });
           await expect(
             commands.getByRole("option", {
               name: /^\/btw.*Ask a side question, or browse this session's BTW history/,

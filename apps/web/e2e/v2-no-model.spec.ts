@@ -28,7 +28,7 @@ realTest(
     await expect(page.getByRole("combobox", { name: "Provider to sign in to" })).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText(/omp could not list its providers/)).toHaveCount(0);
+    await expect(page.getByText(/The providers could not be listed/)).toHaveCount(0);
     expect(realApp.problems).toEqual([]);
   },
 );

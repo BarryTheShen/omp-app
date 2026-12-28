@@ -31,7 +31,7 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
       await box.fill("/ret");
       await box.press("Enter");
       await expect(box).toHaveValue("/retry ");
-      await expect(page.getByRole("listbox", { name: "omp's commands" })).toHaveCount(0);
+      await expect(page.getByRole("listbox", { name: "Commands" })).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -56,7 +56,7 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
     const box = page.getByRole("textbox", { name: "Message" });
 
     await box.pressSequentially("/ret");
-    const commands = page.getByRole("listbox", { name: "omp's commands" });
+    const commands = page.getByRole("listbox", { name: "Commands" });
     await expect(commands.getByRole("option", { name: /^\/retry/ })).toBeVisible({
       timeout: 30_000,
     });
@@ -94,7 +94,7 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
       const page = await newChat(realApp);
       const box = page.getByRole("textbox", { name: "Message" });
       await box.pressSequentially("/ret");
-      const commands = page.getByRole("listbox", { name: "omp's commands" });
+      const commands = page.getByRole("listbox", { name: "Commands" });
       await expect(commands.getByRole("option", { name: /^\/retry/ })).toBeVisible({
         timeout: 30_000,
       });
@@ -246,7 +246,7 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
 
         // `/` is no command here: the text goes to the chat as a thread, not run.
         await message.pressSequentially("/ret");
-        await expect(page.getByRole("listbox", { name: "omp's commands" })).toHaveCount(0);
+        await expect(page.getByRole("listbox", { name: "Commands" })).toHaveCount(0);
         await message.fill("");
 
         await message.pressSequentially("see @pars");
