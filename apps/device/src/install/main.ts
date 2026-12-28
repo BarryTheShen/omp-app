@@ -11,9 +11,11 @@
  * `dev.ompapp.device.setup` and `.remove`) or sudo (a server). The person is the administrator account that asked;
  * root never is. With --json, one JSON line at the end: { ok, person, problems }.
  */
+
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { chmod, chown, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { NOT_LINKED } from "../agent/agent";
 import { SystemAgentAccount, systemSshdProblem } from "../guard/account";
 import {
@@ -218,7 +220,7 @@ if (command === "setup") {
       "--shell",
       "/bin/sh",
       "--comment",
-      "omp-app agents",
+      `${brand.name} agents`,
       AGENT_ACCOUNT,
     ]);
     const now = account(AGENT_ACCOUNT);

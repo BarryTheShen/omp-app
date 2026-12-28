@@ -6,6 +6,7 @@
  */
 import type { TSchema } from "@oh-my-pi/pi-ai";
 import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { brand } from "@omp-app/contracts/brand";
 import type {
   ThreadToolSpec as ThreadToolSpecWire,
   WorkThreadTool,
@@ -123,8 +124,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
         },
         request: {
           type: "boolean",
-          description:
-            "True when omp-app itself lacks what the user wants (look in its guide first: omp-app guide <words>) or does it wrong: the thread goes to the chat that builds the app, and you are told once it is done. Something the app cannot do yet is a feature, which that chat builds only after the user's yes; a fault in what it has is a bug (kind bug), which needs no yes. Put what the user said in quotes, and in text what you checked and what done looks like",
+          description: `True when ${brand.name} itself lacks what the user wants (look in its guide first: omp-app guide <words>) or does it wrong: the thread goes to the chat that builds the app, and you are told once it is done. Something the app cannot do yet is a feature, which that chat builds only after the user's yes; a fault in what it has is a bug (kind bug), which needs no yes. Put what the user said in quotes, and in text what you checked and what done looks like`,
         },
         same: {
           type: "string",

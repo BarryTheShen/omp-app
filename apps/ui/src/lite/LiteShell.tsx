@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath, ThreadId } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { cn } from "cn";
 import { Check, ChevronDown, Moon, SquareArrowOutUpRight, SquarePen, Sun } from "lucide-react";
 import {
@@ -478,7 +479,7 @@ function ThemeMenu(): ReactNode {
             else if (next === "dark") setLiteTheme(kept.dark.id);
           }}
         >
-          <DropdownMenuRadioItem value="app">Match omp app</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="app">Match {brand.name}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="match">Match {hostName(host)}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>

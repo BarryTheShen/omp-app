@@ -1,4 +1,5 @@
 import type { AppClient } from "@omp-app/client";
+import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { setGroupTools } from "../chat/groupTools";
@@ -27,7 +28,7 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
     <>
       <h3 className="mt-6 text-xs font-medium text-t3">Set up</h3>
       <Line
-        title="Set up omp-app"
+        title={`Set up ${brand.name}`}
         ruled
         words={
           <>

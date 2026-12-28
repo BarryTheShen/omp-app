@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { type AppEdition, type DeviceRuns, DevicesPort } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { useEffect, useState } from "react";
 import { moment } from "../clock";
 import { checkedBy, lastSeen } from "../lastSeen";
@@ -46,11 +47,11 @@ const BRINGS: Record<NonNullable<DeviceRuns["newer"]>["by"], string> = {
 const editionWords = (edition: AppEdition): string =>
   typeof edition === "number"
     ? `Update of ${moment(edition)}`
-    : `omp-app ${edition === "0.0.0" ? "dev" : edition}`;
+    : `${brand.name} ${edition === "0.0.0" ? "dev" : edition}`;
 
 /** "omp-app 0.3.2503, the newest", or what it runs, what is out, and what brings it. */
 export function runsWords({ runs, newer }: DeviceRuns): string {
-  const has = runs === null ? "An older omp-app" : editionWords(runs);
+  const has = runs === null ? `An older ${brand.name}` : editionWords(runs);
   if (newer === null) return `${has}, the newest`;
   const out =
     typeof newer.edition === "number" ? `the one of ${moment(newer.edition)}` : newer.edition;

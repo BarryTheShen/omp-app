@@ -3,6 +3,7 @@
  * that needs VS Code to the extension (`panel.ts`) as messages: the key, the chat to reopen, and the tools' calls.
  * The extension sends back answers and the person's open file.
  */
+import { brand } from "@omp-app/contracts/brand";
 import { type EmbedEditPage, type HostContext, type HostTool, openPanel } from "@omp-app/embed";
 import { TOOLS } from "./tools";
 import type { FromExtension, PanelConfig, Question, ToExtension } from "./webview-messages";
@@ -85,7 +86,7 @@ const panel = openPanel({
   app: config.app,
   into,
   host: "vscode",
-  title: "omp app",
+  title: brand.name,
   ...(config.files === null ? {} : { files: config.files }),
   ...(config.chat === null ? {} : { chat: config.chat }),
   context: config.context,

@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { ConfigWriteLayer, ConfigWriteValue, FolderPath } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { ChevronLeft, ChevronRight, Search, TriangleAlert } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -250,7 +251,7 @@ function SettingsSheet({
     <p className="px-1 text-xs text-t3">
       {[
         `omp ${data.omp}`,
-        versions.server !== null && `omp-app ${shortVersion(versions.server)}`,
+        versions.server !== null && `${brand.name} ${shortVersion(versions.server)}`,
         versions.desktop !== null && `desktop ${shortVersion(versions.desktop)}`,
       ]
         .filter(Boolean)

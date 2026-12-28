@@ -124,9 +124,9 @@ const PAGE_PERMISSIONS: [&str; 41] = [
     "allow-access-add-chat",
     "allow-access-share-folder",
     "core:webview:allow-set-webview-zoom",
-    // The desktop app's version, for Settings → App → omp-app (read only).
+    // The desktop app's version, for Settings → App → omp app (read only).
     "core:app:allow-version",
-    // Update this app, in Settings → App → omp-app: only a newer release, and Ubuntu asks the password (update.rs).
+    // Update this app, in Settings → App → omp app: only a newer release, and Ubuntu asks the password (update.rs).
     "allow-update-desktop-app",
     // Your own browser from this computer, carried to the window's server (relay.rs).
     "allow-relay-carry",

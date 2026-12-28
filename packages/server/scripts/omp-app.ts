@@ -5,6 +5,7 @@
  * the .deb; from a source checkout, run `bun run build && bun packages/server/scripts/omp-app.ts`.
  */
 // First: omp's packages, which the files below use, read a `.env` as they load, and not that of the folder it stands in.
+import { brand } from "@omp-app/contracts/brand";
 import "../src/omp-host/own-environment";
 
 import { existsSync, fstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
@@ -503,7 +504,7 @@ async function attachToRunning(running: RunningInstance): Promise<never> {
     running.url,
     args.folder === undefined ? undefined : existingFolder(args.folder),
   );
-  console.log(`omp app ${running.version} is already running.\n\n  ${address}\n`);
+  console.log(`${brand.name} ${running.version} is already running.\n\n  ${address}\n`);
   if (args.open) await openBrowser(address);
   process.exit(0);
 }
@@ -521,7 +522,7 @@ for (
   if (other) await attachToRunning(other);
   if (Date.now() > until)
     fail(
-      "omp app runs already, but it does not answer. Restart it with: systemctl --user restart omp-app.service",
+      `${brand.name} runs already, but it does not answer. Restart it with: systemctl --user restart omp-app.service`,
     );
   await Bun.sleep(500);
 }
@@ -589,8 +590,8 @@ await recordInstance(record, { pid: process.pid, url: address, version }).catch(
 // that signs in.
 console.log(
   printsToJournal(Bun.env.JOURNAL_STREAM, standardOut())
-    ? `omp app ${version}\n\n  ${server.url}\n\nRun omp-app on this computer to open it, signed in.`
-    : `omp app ${version}\n\n  ${address}\n\nPress Ctrl+C or close this window to quit.`,
+    ? `${brand.name} ${version}\n\n  ${server.url}\n\nRun omp-app on this computer to open it, signed in.`
+    : `${brand.name} ${version}\n\n  ${address}\n\nPress Ctrl+C or close this window to quit.`,
 );
 if (server.remoteUrl !== undefined) {
   console.log(

@@ -44,7 +44,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 
 ### Looks, updates and tours
 
-- **Looks and updates.** Themes and styles in Settings → App → Look. Settings → App → omp-app shows the newer releases: **Update server** installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
+- **Looks and updates.** Themes and styles in Settings → App → Look. Settings → App → omp app shows the newer releases: **Update server** installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-the-app-and-its-server)).
 - **Guided tours and What's new.** Click-through tours of the basics, and a list of every update with the tours it brought.
 
 <table>
@@ -68,10 +68,10 @@ What there is, and where:
 
 | You want | It is in the list of releases | Its guide |
 | --- | --- | --- |
-| The app on Linux (Ubuntu 24.04 or newer, Debian 13; 64-bit Intel or AMD), opened in a browser on any of your devices | [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Install](docs/install.md#the-shortest-way) |
-| The app in a window of its own, on Linux, macOS (Apple silicon) or Windows (x64) | [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Linux](docs/install.md#how-do-i-install-the-window-on-linux), [macOS and Windows](docs/install.md#can-i-use-it-on-macos-or-windows) |
-| The chat in the side bar of Firefox, Zen, Chrome, Edge or VS Code | [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Into the browser or VS Code](docs/integrations.md#how-do-i-get-the-chat-into-my-browser-or-vs-code) |
-| The iPhone and iPad app, with or without the Apple Watch app | [omp-app-iphone](https://github.com/BarryTheShen/omp-app-iphone/releases), and the same files in [omp-app](https://github.com/BarryTheShen/omp-app/releases) | [The iPhone app](docs/ios.md) |
+| The app on Linux (Ubuntu 24.04 or newer, Debian 13; 64-bit Intel or AMD), opened in a browser on any of your devices | [BarryTheShen/omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Install](docs/install.md#the-shortest-way) |
+| The app in a window of its own, on Linux, macOS (Apple silicon) or Windows (x64) | [BarryTheShen/omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Linux](docs/install.md#how-do-i-install-the-window-on-linux), [macOS and Windows](docs/install.md#can-i-use-it-on-macos-or-windows) |
+| The chat in the side bar of Firefox, Zen, Chrome, Edge or VS Code | [BarryTheShen/omp-app](https://github.com/BarryTheShen/omp-app/releases) | [Into the browser or VS Code](docs/integrations.md#how-do-i-get-the-chat-into-my-browser-or-vs-code) |
+| The iPhone and iPad app, with or without the Apple Watch app | [omp-app-iphone](https://github.com/BarryTheShen/omp-app-iphone/releases), and the same files in [BarryTheShen/omp-app](https://github.com/BarryTheShen/omp-app/releases) | [The iPhone app](docs/ios.md) |
 | The new desktop app for Linux (Qt), still being tested | [omp-app-desktop](https://github.com/BarryTheShen/omp-app-desktop/releases) | the page of its list |
 
 [Which file is for whom](docs/install.md#which-file-is-for-whom) names each file. omp comes inside the app and needs no installing of its own.

@@ -212,7 +212,7 @@ A file the window saves ("Download" in the Files panel, or **Save debug log**, f
 
 ## How do I run a transcription server for voice input?
 
-Voice input sends what you say to a speech recognition server you run, which omp-app does not include. It speaks two APIs (Settings → App → **Voice input** → **Add a server**):
+Voice input sends what you say to a speech recognition server you run, which omp app does not include. It speaks two APIs (Settings → App → **Voice input** → **Add a server**):
 
 - **Chat with audio**: an OpenAI-style `/v1/chat/completions` that takes `input_audio`, as llama.cpp's `llama-server` does. It runs Qwen3-ASR (good at Chinese and English mixed in one sentence) on a small GPU, or slowly on the CPU. With llama.cpp built (with CUDA for an NVIDIA GPU: [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md)):
 

@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import * as vscode from "vscode";
 import { ChatPanel, forgetKey } from "./panel";
 import { REVIEW_SCHEME, Reviews } from "./review";
@@ -5,7 +6,7 @@ import { REVIEW_SCHEME, Reviews } from "./review";
 /** VS Code starts the extension: the side bar's chat, the editor-tab chat, and the commands of a change's review. */
 export function activate(context: vscode.ExtensionContext): void {
   const reviews = new Reviews();
-  const output = vscode.window.createOutputChannel("omp app");
+  const output = vscode.window.createOutputChannel(brand.name);
 
   context.subscriptions.push(
     output,
@@ -24,7 +25,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("ompApp.openInEditor", () => {
       const tab = vscode.window.createWebviewPanel(
         "ompApp.chatTab",
-        "omp app",
+        brand.name,
         vscode.ViewColumn.Beside,
         {
           retainContextWhenHidden: true,
@@ -39,8 +40,8 @@ export function activate(context: vscode.ExtensionContext): void {
       const app = await forgetKey(context);
       void vscode.window.showInformationMessage(
         app === null
-          ? "omp app's address is not set, so no key is kept."
-          : "Forgotten. The panel pairs again when it next opens; remove this computer in omp app's Settings → App → Devices too.",
+          ? `${brand.name}'s address is not set, so no key is kept.`
+          : `Forgotten. The panel pairs again when it next opens; remove this computer in ${brand.name}'s Settings → App → Devices too.`,
       );
     }),
   );

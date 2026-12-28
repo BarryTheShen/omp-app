@@ -145,7 +145,7 @@ To give the service environment variables, see [Configuration](configuration.md#
 
 Update the server to the newer version in Settings → App, with **Update server**.
 
-**In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → omp-app says the same, and **Look for a newer release** looks now.
+**In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → omp app says the same, and **Look for a newer release** looks now.
 
 - **Update server** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it and restarts the server; pages that are open load again by themselves. It needs the app to run as the user service, and `sudo` without a password (many rented servers have it so). Elsewhere the section says why it cannot, and shows the command for you to type. After an update, **Go back** installs the version before it.
 - **Update this app**, in the window on Linux, installs the newer window and asks for your password.
@@ -161,7 +161,7 @@ systemctl --user restart omp-app
 - **You started the server in a terminal with `omp-app`:** press Ctrl+C there, and type `omp-app` again.
 - **The window started it** (you have only the window's package): end it with `pkill -u "$USER" -f omp-app-desktop-server`, and open the window again.
 
-`omp-app --version` prints the version that is installed, and `omp-app --no-open` the version of the server that runs: after the restart both are the new one. Settings, chats, paired devices and sign-ins stay. Each version of omp-app brings the omp that it is built for, so your chats' omp is updated with it.
+`omp-app --version` prints the version that is installed, and `omp-app --no-open` the version of the server that runs: after the restart both are the new one. Settings, chats, paired devices and sign-ins stay. Each version of omp app brings the omp that it is built for, so your chats' omp is updated with it.
 
 **Do chats that are working survive an update?** A restart stops them. A reply that was being written is cut off; its chat is told so when the server is back, and goes on by itself. Nothing already written is lost. Best restart when no chat works, or press [**Pause**](using.md#pause-a-chat) in those that do. To let chats run on through a restart, see `OMP_APP_DETACHED_HOSTS` in [Configuration](configuration.md#environment-variables).
 

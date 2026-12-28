@@ -38,7 +38,7 @@ export interface TabsApi {
 }
 
 /** What a tool says on omp app's own pages: the page functions throw the same words (`page.ts`). */
-export const OFF_LIMITS = "omp app's own pages are off limits to this panel.";
+export const OFF_LIMITS = "The app's own pages are off limits to this panel.";
 
 /** How much of a page's text `read_page` reads when not told, and at most. */
 export const READ_DEFAULT_CHARS = 20_000;

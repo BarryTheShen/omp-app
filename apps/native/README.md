@@ -1,6 +1,6 @@
 # The iPhone app (React Native)
 
-The omp app as a native iPhone app, built with Expo and React Native. It talks to an omp app server over the same
+omp app as a native iPhone app, built with Expo and React Native. It talks to an omp app server over the same
 WebSocket ports as the web app (`@omp-app/client`, `@omp-app/contracts`); it has no server of its own.
 
 ## Building and installing
@@ -45,7 +45,7 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   (**Check for updates**, which downloads what it finds, and **Restart to update**). A look that fails (iOS froze a
   download when the phone locked, a slow connection) is tried again on the next return after a minute.
 
-The **server's** own update (Settings → App → omp-app → **Update server**) is followed through its restart
+The **server's** own update (Settings → App → omp app → **Update server**) is followed through its restart
 (`src/serverUpdate.ts`): the download with its share, the install, the server gone, and the server back on the new
 release, or why it did not install. The banner under the top bar shows it over every other screen, also for an update
 begun on another device and after iOS ended the app meanwhile. The phone offers no new server release by itself: Settings

@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import { appAddressOf } from "@omp-app/embed";
 import { forgetKey, saveAppAddress, storedAppAddress } from "./address";
 
@@ -26,7 +27,7 @@ form.addEventListener("submit", (event) => {
   void saveAppAddress(checked.address).then((forgotten) => {
     status.className = "";
     status.textContent = forgotten
-      ? "Saved. This browser's key was for another address, so the next panel pairs again; remove the old one in omp app's Settings → App → Devices too."
+      ? `Saved. This browser's key was for another address, so the next panel pairs again; remove the old one in ${brand.name}'s Settings → App → Devices too.`
       : "Saved. Panels opened from now on use it.";
   });
 });
@@ -34,7 +35,6 @@ form.addEventListener("submit", (event) => {
 forget.addEventListener("click", () => {
   void forgetKey().then(() => {
     status.className = "";
-    status.textContent =
-      "Forgotten. The next panel pairs again; remove this browser in omp app's Settings → App → Devices too.";
+    status.textContent = `Forgotten. The next panel pairs again; remove this browser in ${brand.name}'s Settings → App → Devices too.`;
   });
 });

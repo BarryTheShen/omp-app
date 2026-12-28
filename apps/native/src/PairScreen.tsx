@@ -3,7 +3,9 @@
  * typed, then either a request another paired device allows or a one-time code. Both devices show the same 6 digits as
  * one is to be allowed. Paired, the key goes to `onPaired` to be kept.
  */
+
 import type { ScanLink } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { requireOptionalNativeModule } from "expo";
 import { useEffect, useState } from "react";
 import {
@@ -185,7 +187,7 @@ export function PairScreen({
   return (
     // The fields and buttons move up above the keyboard, so Pair stays in reach while a code is typed.
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <Text style={styles.title}>Pair with your omp app server</Text>
+      <Text style={styles.title}>Pair with your {brand.name} server</Text>
       {step.kind === "scanned" ? (
         <>
           <Text style={styles.note}>
