@@ -26,6 +26,7 @@ import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { RowView } from "./Rows";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 import { useRecordingHere } from "./VoiceControls";
 
 /** Nothing in its box stands for something else. */
@@ -61,6 +62,7 @@ export function AgentView({
   const { draft, going, problem } = useAgentBox(boxKey);
   const setProblem = (problem: string | null) => agentBoxes.change(boxKey, { problem });
   const insets = useSafeAreaInsets();
+  const atTop = useToTop();
   // The panel ends above the home indicator: that is the room below it until it is measured.
   const room = useRoomBelow(insets.bottom);
   const keyboardRoom = useKeyboardRoom(insets.bottom, 0, room.below);
@@ -158,6 +160,7 @@ export function AgentView({
               <WholeEntryContext.Provider value={log.wholeEntry}>
                 <FlashList<TranscriptRow>
                   automaticallyAdjustsScrollIndicatorInsets={false}
+                  scrollsToTop={atTop}
                   data={rows}
                   keyExtractor={(row) => row.key}
                   getItemType={(row) => row.kind}

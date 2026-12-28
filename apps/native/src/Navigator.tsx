@@ -44,6 +44,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { forgetNewChatDraft } from "../../ui/src/chat/drafts";
 import { follow } from "../../ui/src/follow";
 import { parentOf } from "../../ui/src/panels/files/names";
@@ -122,6 +123,7 @@ import { smoothScreen } from "./smoothness";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
 import { phoneThreadKeep } from "./threadKeep";
+import { toTop } from "./toTop";
 import { TourProvider } from "./tours/TourOverlay";
 import { TourTarget, useTourAction } from "./tours/targets";
 import { UpdateBanner } from "./UpdateBanner";
@@ -223,6 +225,10 @@ export function Navigator({
 }) {
   const list = useChatList(client);
   const { width } = useWindowDimensions();
+  const { top: clock } = useSafeAreaInsets();
+  useEffect(() => {
+    toTop.clock = clock;
+  }, [clock]);
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
   // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). Shut, it decides as
   // `sideRule` does, alongside the transcript's scroll (`sideSwipeScroll.tsx`): by the touch's whole path, and a clear

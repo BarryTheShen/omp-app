@@ -20,6 +20,7 @@ import { useReloading } from "./src/reload";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
 import { smoothMoves, smoothScrolls, smoothTap } from "./src/smoothness";
 import { clockStyle, colors, themeMode } from "./src/theme";
+import { toTop } from "./src/toTop";
 import { touchedElement } from "./src/touched";
 import { useThemeSync } from "./src/useThemeSync";
 
@@ -97,6 +98,7 @@ export default function App() {
       onStartShouldSetResponderCapture={(event) => {
         const { pageX, pageY } = event.nativeEvent;
         smoothTap(pageX, pageY, touchedElement(event));
+        toTop.finger(pageY);
         return false;
       }}
       onTouchMove={({ nativeEvent }) => smoothMoves(nativeEvent.pageX, nativeEvent.pageY)}

@@ -40,6 +40,7 @@ import { failureText, sendFile, writeBytes } from "./fileTransfer";
 import { keepList, keptList } from "./keptFiles";
 import { mentionInChat } from "./mention";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 
 /** The largest upload the server takes. */
 const UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -111,6 +112,7 @@ export function FilesScreen({
   onOpenDir: (dir: string) => void;
 }) {
   // As this phone showed it last, until the server's list is here.
+  const atTop = useToTop();
   const [before] = useState(() => keptList(folder, dir, showIgnoredNow));
   const [entries, setEntries] = useState<readonly WorkspaceEntry[] | null>(before?.entries ?? null);
   const [counts, setCounts] = useState<{ truncated: boolean; total: number }>({
@@ -428,6 +430,7 @@ export function FilesScreen({
       ) : (
         <FlashList
           automaticallyAdjustsScrollIndicatorInsets={false}
+          scrollsToTop={atTop}
           data={entries}
           // Read from the top: a file added above shows, rather than the rows on screen held in place.
           maintainVisibleContentPosition={{ disabled: true }}

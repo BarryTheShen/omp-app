@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { type CodeRun, codeLines, languageOf, type SyntaxRole, textBlocks } from "./syntax";
 import { colors, webLook } from "./theme";
+import { useToTop } from "./toTop";
 
 const FONT = 12.5;
 /** Menlo's letters are this wide for their size; what is not ASCII may be twice as wide. */
@@ -36,6 +37,7 @@ function widthOf(text: string): number {
 }
 
 export function CodeView({ text, wrap, name }: { text: string; wrap: boolean; name: string }) {
+  const atTop = useToTop();
   const blocks = useMemo(() => textBlocks(text), [text]);
   const language = languageOf(name);
   const [height, setHeight] = useState(0);
@@ -43,6 +45,7 @@ export function CodeView({ text, wrap, name }: { text: string; wrap: boolean; na
   const list = (
     <FlashList
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       data={blocks}
       keyExtractor={(_, at) => String(at)}
       renderItem={({ item }) => <Block text={item} language={language} />}

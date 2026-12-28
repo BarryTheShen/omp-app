@@ -132,6 +132,7 @@ import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { type CountedRows, EntryPlaces, entryAt, rowEntry, rowsAt, thumbPlace } from "./thumbPlace";
+import { useToTop } from "./toTop";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 
@@ -1262,6 +1263,7 @@ export const ChatScreen = memo(function ChatScreen({
   // A tap on the clock takes the list to its top, as everywhere in iOS; not while the details lie over it, whose × is
   // right under the clock (11,152 pt, Dec 23).
   const toTop = front && details === null;
+  const mayGo = useToTop();
   const touched = useLatest(({ nativeEvent }: GestureResponderEvent) => {
     if (!toTop || nativeEvent.pageY > insets.top) return;
     hand.onClock();
@@ -1289,7 +1291,7 @@ export const ChatScreen = memo(function ChatScreen({
         extraData={width}
         initialScrollIndex={start.at}
         initialScrollIndexParams={start.params}
-        scrollsToTop={toTop}
+        scrollsToTop={toTop && mayGo}
         onScrollToTop={wentToTop}
         maintainVisibleContentPosition={FROM_THE_END}
         // Not while rows just read in settle (`landed`): the list still reads as at its start then, and windows were read
@@ -1345,6 +1347,7 @@ export const ChatScreen = memo(function ChatScreen({
       start,
       placing,
       toTop,
+      mayGo,
       headHeight,
       olderLoad,
       beginning,

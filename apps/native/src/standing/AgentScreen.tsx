@@ -33,6 +33,7 @@ import { LinkPlace } from "../links";
 import { sayFailure } from "../panelReads";
 import { ThreadBox } from "../ThreadBox";
 import { colors } from "../theme";
+import { useToTop } from "../toTop";
 import { Brief, TitleMenu } from "./AboutIt";
 import { Jobs } from "./Jobs";
 import { LimitsPart, MayUsePart } from "./MayUse";
@@ -64,6 +65,7 @@ export function AgentScreen({
   );
   useDrawn("agent page");
   const room = useKeyboardRoom(useSafeAreaInsets().bottom, 0);
+  const atTop = useToTop();
   const folder = agentFolder(id);
   const list = useRef<ScrollViewInstance>(null);
   const openJob = useLatest(({ thread, title }: Pick<AgentJob, "thread" | "title">) => {
@@ -92,6 +94,7 @@ export function AgentScreen({
         <ScrollView
           ref={list}
           automaticallyAdjustsScrollIndicatorInsets={false}
+          scrollsToTop={atTop}
           style={styles.scroll}
           contentContainerStyle={styles.parts}
           keyboardShouldPersistTaps="handled"

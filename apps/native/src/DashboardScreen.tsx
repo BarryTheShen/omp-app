@@ -28,6 +28,7 @@ import { useThreads } from "./inView";
 import { useTabRow } from "./tabRow";
 import { colors } from "./theme";
 import { useToDoAsked } from "./toDoAsked";
+import { useToTop } from "./toTop";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
 const PARTS = [
@@ -61,6 +62,7 @@ export function DashboardScreen({
   onToDo: () => void;
 }) {
   const [part, setPart] = useState<Part>("Overview");
+  const atTop = useToTop();
   const { row, placed } = useTabRow(part);
   const running = useRunningChats(client);
   const list = useThreads(client, (threads) => threads.list);
@@ -118,6 +120,7 @@ export function DashboardScreen({
       ) : (
         <ScrollView
           automaticallyAdjustsScrollIndicatorInsets={false}
+          scrollsToTop={atTop}
           key={part}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
