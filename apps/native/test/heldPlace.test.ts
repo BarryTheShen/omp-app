@@ -173,6 +173,24 @@ test("a chat on its way to where it was left does not count as there while its r
   expect(arrived).toBe(true);
 });
 
+test("a chat that opens shows only once its rows are laid out, not between two layouts", () => {
+  const { held, at } = chat();
+  let arrived = false;
+  held.keep(at("r100", 0), () => {
+    arrived = true;
+  });
+  held.hold();
+  // The list draws a few more rows every other frame.
+  for (let layout = 0; layout < 10; layout++) {
+    if (layout % 2 === 0) held.laid();
+    else held.laidOut();
+    jest.advanceTimersByTime(30);
+    expect(arrived).toBe(false);
+  }
+  jest.advanceTimersByTime(64);
+  expect(arrived).toBe(true);
+});
+
 test("a finger ends it at once, and nothing moves the list after", () => {
   const { held, at, state } = chat();
   held.keep(at("r100", 0));

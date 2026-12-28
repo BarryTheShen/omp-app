@@ -2456,6 +2456,18 @@ await step(
 );
 
 await step(
+  "iPad: as the app starts, a chat left further up shows where it was left, not on its way there (video-ipad-starts)",
+  () =>
+    recorded("ipad-starts", async () => {
+      const before = jumpsTold().length;
+      const hung = flow("ipad-starts");
+      const moved = await wentBy(before, "the text", "the place held", "the chat, empty");
+      if (moved !== null) throw new Error(`${hung}the chat showed on its way: ${moved}`);
+      return hung;
+    }),
+);
+
+await step(
   "iPad: Open beside puts two, then three chats side by side; the line between two is dragged; the panel follows the one in front",
   async () => flow("ipad-beside"),
 );
