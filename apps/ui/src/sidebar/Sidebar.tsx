@@ -941,8 +941,6 @@ const ChatRow = memo(function ChatRow({
   // A pointer passing over the list reads nothing; one that rests on a row a moment reads that chat ahead.
   const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [editing, setEditing] = useState(false);
-  /** Rename was chosen in the menu: the closing menu leaves the caret in the title field. */
-  const renaming = useRef(false);
   /** The rename ended with Enter or Esc: the caret goes back to the row. */
   const refocus = useRef(false);
   const titleButton = useRef<HTMLButtonElement | null>(null);
@@ -999,7 +997,6 @@ const ChatRow = memo(function ChatRow({
           <RenameField
             title={title}
             onDone={(typed, byKey) => {
-              renaming.current = false;
               refocus.current = byKey;
               setEditing(false);
               if (typed !== null) does.rename(id, typed);
@@ -1100,7 +1097,9 @@ const ChatRow = memo(function ChatRow({
               >
                 <Ellipsis className="size-3.5" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-auto" finalFocus={() => !renaming.current}>
+              {/* Renaming, the closing menu leaves the caret in the title's field. A function here took it from wherever the
+                  person had gone meanwhile, the message box too: letters typed there right after went nowhere. */}
+              <DropdownMenuContent className="w-auto" finalFocus={editing ? false : undefined}>
                 {phone && saved && (
                   <DropdownMenuItem onClick={() => does.pin(id)}>
                     {pinned ? <PinOff /> : <Pin />}
@@ -1108,12 +1107,7 @@ const ChatRow = memo(function ChatRow({
                   </DropdownMenuItem>
                 )}
                 {saved && (
-                  <DropdownMenuItem
-                    onClick={() => {
-                      renaming.current = true;
-                      setEditing(true);
-                    }}
-                  >
+                  <DropdownMenuItem onClick={() => setEditing(true)}>
                     <PencilLine />
                     Rename
                   </DropdownMenuItem>

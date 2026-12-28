@@ -24,8 +24,12 @@ realTest.describe("new UI: a chat's draft in several windows", () => {
     "a window opened while another sends follows the send's clear, and does not keep the sent message",
     async ({ realApp }) => {
       // The sending window's text reaches the app's copy before the send, and its clear a moment after: the clear is
-      // held here, so the other window opens in between, as it did when it kept the sent message.
+      // held here until the other window shows the text, as it did when it kept the sent message.
       let savedSent = false;
+      let clears = (): void => undefined;
+      const shows = new Promise<void>((resolve) => {
+        clears = resolve;
+      });
       const a = await realApp.open({
         path: "/",
         beforeLoad: (page) =>
@@ -36,7 +40,7 @@ realTest.describe("new UI: a chat's draft in several windows", () => {
               if (!text.includes('"port":"A1.draftStore"')) return server.send(frame);
               if (text.includes('"method":"save"') && text.includes('"text":"alpha"'))
                 savedSent = true;
-              if (text.includes('"method":"clear"')) setTimeout(() => server.send(frame), 6_000);
+              if (text.includes('"method":"clear"')) void shows.then(() => server.send(frame));
               else server.send(frame);
             });
             server.onMessage((frame) => ws.send(frame));
@@ -51,7 +55,8 @@ realTest.describe("new UI: a chat's draft in several windows", () => {
       });
       const b = await realApp.open({ path: "/" });
       await openChat(b);
-      await expect(box(b)).toHaveValue("alpha");
+      await expect(box(b)).toHaveValue("alpha", { timeout: 30_000 });
+      clears();
       await expect(box(b)).toHaveValue("", { timeout: 20_000 });
       await expect(box(a)).toHaveValue("");
       expect(realApp.problems).toEqual([]);
