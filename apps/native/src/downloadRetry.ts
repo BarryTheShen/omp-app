@@ -1,6 +1,6 @@
 /**
  * An update's download that the link broke off is tried again at once (`bundleUpdates.ts`): files already fetched are
- * kept, so each try fetches only what is left. The owner's phone from China stopped at 99% try after try, its one big
+ * kept, so each try fetches only what is left. A phone on a cross-border link stopped at 99% try after try, its one big
  * file dropped by a stall each time ("Asset download response was empty", 2026-12-20).
  */
 

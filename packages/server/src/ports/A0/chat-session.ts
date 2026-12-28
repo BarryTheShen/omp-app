@@ -634,8 +634,8 @@ function requestFailure(method: string, error: unknown): AppFailure {
  * How a chat event stands in a replay (`ReplayPart`). omp writes a chat's file from its first reply's end on, and each
  * message as it ends: at a reply's end the file holds all of the turn up to it, as nothing that runs then began before
  * it. A tool's updates belong to no turn: a background job reports on its call after the turn. The commands (94 KB) are
- * asked for by the `/` menu and the palette; pushed at each open they were 1.5 s of a new chat's 2 s from China
- * (2026-12-23).
+ * asked for by the `/` menu and the palette; pushed at each open they were 1.5 s of a new chat's 2 s over a
+ * cross-border link (2026-12-23).
  */
 function replayPart(payload: ChatSessionEvent): ReplayPart {
   if (payload.kind !== "event") return {};
@@ -3615,10 +3615,10 @@ export class ChatSessionPortRuntime {
 
   /**
    * What one connection gets of a chat event (the port's `shapeEvent`): what its client asked for in its hello
-   * (`wants`), from the first event on, the replay's included. While another viewer has the chat's host send
-   * whole messages (the Qt desktop app asks for them), a connection that asked for deltas gets each `message_update`
-   * cut to its increment, as when every viewer asks for deltas: a whole message per streamed token is more than a slow
-   * link carries (a long reply resent itself with every update, 18 MB in four minutes to a test device in China).
+   * (`wants`), from the first event on, the replay's included. While another viewer has the chat's host send whole
+   * messages (the Qt desktop app asks for them), a connection that asked for deltas gets each `message_update` cut to
+   * its increment, as when every viewer asks for deltas: a whole message per streamed token is more than a slow link
+   * carries (a long reply resent itself with every update, 18 MB in four minutes to a test device far away).
    */
   shapeEvent(
     connectionId: string,

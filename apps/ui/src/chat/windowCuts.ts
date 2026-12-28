@@ -1,9 +1,10 @@
 import type { AppClient } from "@omp-app/client";
 
 /**
- * A tool's output in a chat's windows comes cut to this many bytes (`outputCut`): a closed card shows none of it, and an
- * opened one reads its whole step. Outputs were most of an older window (470-860 KB of 1 MB in a long chat, 35-70 s over
- * a link from China, Dec 21). A `!` run shows its output's start and end, so it keeps this much of it in a light window.
+ * A tool's output in a chat's windows comes cut to this many bytes (`outputCut`): a closed card shows none of it, and
+ * an opened one reads its whole step. Outputs were most of an older window (470-860 KB of 1 MB in a long chat, 35-70 s
+ * over a cross-border link, Dec 21). A `!` run shows its output's start and end, so it keeps this much of it in a light
+ * window.
  */
 const OUTPUT_BYTES = 2 * 1024;
 /** A reply's thinking in a chat's windows comes cut to this many characters (`thinkingCut`); an opened block reads it. */

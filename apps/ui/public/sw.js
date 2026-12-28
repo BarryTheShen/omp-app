@@ -3,7 +3,7 @@
  *
  * The page: a load of the app (`/`, `/lite`) is answered from the page kept here, and the server's page is fetched
  * meanwhile and kept for the next load. Over a slow link the page cost a connection and a round trip before anything
- * (1.5 s of a 7.6 s reload on a link like the owner's from China, Dec 21).
+ * (1.5 s of a 7.6 s reload on a cross-border link, Dec 21).
  *
  * Its files (scripts and styles, and the parts loaded later: Settings, the dashboard, the editor) are kept here too, not
  * left to the browser's own cache: the desktop app's window (WebKitGTK) fetched all of them again at every reload, and

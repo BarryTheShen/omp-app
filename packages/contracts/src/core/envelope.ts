@@ -259,10 +259,11 @@ export type PortEventPayload<P extends Port, E extends keyof P["events"]> = z.ou
 export const LINK_SILENCE_LIMIT_SECONDS = 120;
 
 /**
- * A link the server sent nothing on for this long gets a beat: an event on `LINK_BEAT_STREAM`, which no client subscribes
- * to (clients pass over events of streams they did not subscribe to). A client of a server that says it beats
- * (`host.link-beat`) then knows a link that stays silent past a few beats is dead, without asking it and waiting for an
- * answer that never comes (15 s, then 30 s until the next ask: a China link noticed a dead link after 15 to 60 s).
+ * A link the server sent nothing on for this long gets a beat: an event on `LINK_BEAT_STREAM`, which no client
+ * subscribes to (clients pass over events of streams they did not subscribe to). A client of a server that says it
+ * beats (`host.link-beat`) then knows a link that stays silent past a few beats is dead, without asking it and waiting
+ * for an answer that never comes (15 s, then 30 s until the next ask: a cross-border link noticed a dead link after 15
+ * to 60 s).
  */
 export const LINK_BEAT_EVERY_MS = 5_000;
 /** The same for a link whose app rests behind others (`A0.app.restLink`): nobody waits on it, and each beat wakes a phone. */

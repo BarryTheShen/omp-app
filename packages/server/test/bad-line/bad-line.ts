@@ -14,9 +14,9 @@ export interface Weather {
 }
 
 /**
- * The lines the apps are tested on, from what the owner's devices had between China and his server (December): `good` is
- * only far away; `evening` is his line at its worst hours; `drops out` is a phone on the move or a proxy that changes
- * its route. A dead line is any of them after `die`.
+ * The lines the apps are tested on, from what devices had over a cross-border link (December): `good` is only far away;
+ * `evening` is his line at its worst hours; `drops out` is a phone on the move or a proxy that changes its route. A
+ * dead line is any of them after `die`.
  */
 export const LINES = {
   good: { delayMs: 100, jitterMs: 10, bytesPerSecond: 1_500_000 },

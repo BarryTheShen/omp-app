@@ -81,7 +81,7 @@ function tookOf(on: ReturnType<typeof line>, id: string, sentAt: number): number
 
 describe("a slow link that a busy chat fills", () => {
   test("an answer comes within about a second, however much waits, and nothing is lost or out of order", () => {
-    // 30 KB a second and 250 ms there and back: the owner's laptop from China.
+    // 30 KB a second and 250 ms there and back: a laptop on a cross-border link.
     const on = line(30, 250);
     for (let seq = 1; seq <= 200; seq += 1) on.link.send(text(CHAT, seq, 10_000));
     on.run(20_000);

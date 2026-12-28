@@ -46,8 +46,8 @@ const promptOf = (prompt: string): Outgoing => ({
  * The message box of a thread, and the one at the foot of a chat's Workbench: a chat's (`MessageBox`), for a chat that
  * need not be open here. Its text, pictures and files are kept until they are sent; the files go into the folder of the
  * chat that gets the message. What is sent leaves the box at once, as in a chat: on a slow link the server's answer can
- * take many seconds, and a box still holding the message looked unsent (Dec 19, from China). What fails comes back, in
- * front of anything typed since.
+ * take many seconds, and a box still holding the message looked unsent (Dec 19, on a cross-border link). What fails
+ * comes back, in front of anything typed since.
  */
 export function WorkbenchBox({
   client,

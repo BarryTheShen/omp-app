@@ -2541,7 +2541,7 @@ export class ChatController {
       return;
     }
     // The file's newest entry shown already: from the file's end only what is after it comes (a turn's end, a chat
-    // opened again), not its whole window again (128 KB took 5-20 s over the owner's links from China, Dec 20).
+    // opened again), not its whole window again (128 KB took 5-20 s over cross-border links, Dec 20).
     const since =
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId

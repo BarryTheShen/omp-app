@@ -1,7 +1,7 @@
 /**
  * Each chat's usage numbers as omp gave them last (`usage-cache.json` in the app's documents): the Usage tab shows them
- * at once, and omp's answer replaces them when it comes. Over the owner's cross-border link that answer took 5 to 13 s,
- * and "This chat" said "Reading…" all that while (2026-12-20).
+ * at once, and omp's answer replaces them when it comes. Over a cross-border link that answer took 5 to 13 s, and "This
+ * chat" said "Reading…" all that while (2026-12-20).
  */
 import { File, Paths } from "expo-file-system";
 

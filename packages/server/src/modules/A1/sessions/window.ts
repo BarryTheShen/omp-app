@@ -599,7 +599,7 @@ export function cutOutputs(
 const UNREAD_TOOL_DETAILS: Readonly<Record<string, readonly string[]>> = {
   // `trace`: the run's syntax tree with per-node timings: about 5 KB a command, 10 MB in a long chat's last 6,000
   // entries. `changes`: a card per file the command changed, with its whole text; omp 19.4 wrote them uncapped (one
-  // test run: 1,000 files, 7 MB in one entry, a 14.6 MB window that held a China link for a minute, Dec 19).
+  // test run: 1,000 files, 7 MB in one entry, a 14.6 MB window that held a cross-border link for a minute, Dec 19).
   bash: ["trace", "changes"],
   eval: ["changes"],
   // The card draws `diff` and `perFileResults`; the texts are the call's own arguments again.

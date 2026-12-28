@@ -1,8 +1,9 @@
 /**
  * What the person posted in Workbench (a thread, a message in one) that the server has not answered yet. It shows at
- * once where it belongs, marked "Sending…": over a slow link the answer took up to 170 s, in which the box was empty and
- * nothing said where the words had gone (the owner, from China, Dec 22). A post goes until the server has it, under one
- * id (`postOnce`), and is kept on this device meanwhile, so it also goes on after a reload or a restart of the app.
+ * once where it belongs, marked "Sending…": over a slow link the answer took up to 170 s, in which the box was empty
+ * and nothing said where the words had gone (on a cross-border link, Dec 22). A post goes until the server has it,
+ * under one id (`postOnce`), and is kept on this device meanwhile, so it also goes on after a reload or a restart of
+ * the app.
  */
 import { type AppClient, picturesAhead } from "@omp-app/client";
 import {
