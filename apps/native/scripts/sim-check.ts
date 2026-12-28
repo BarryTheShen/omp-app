@@ -1420,6 +1420,10 @@ await step(
   async () => flow("g-swipes"),
 );
 
+await step("gestures: two quick swipes go from the panel to the chat list (video-two-swipes)", () =>
+  recorded("two-swipes", async () => flow("two-swipes")),
+);
+
 await step(
   "gestures: a sideways swipe that starts on a wide table is the table's; neither the chat list nor the panel opens",
   async () => flow("g-table-swipes"),
