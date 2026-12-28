@@ -12,6 +12,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { Button } from "@/components/ui/button";
 import type { ChatTarget } from "../../chat/controller";
 import { useSavedTitle } from "../../chat/savedTitles";
+import { afterOutage } from "../../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useGone } from "../../useAtPress";
@@ -184,7 +185,7 @@ export function AccessPanel({
   useEffect(() => {
     void read();
     let live = true;
-    const stops: (() => void)[] = [];
+    const stops = [afterOutage(client, () => void read())];
     const keep = (stop: () => void) => {
       if (live) stops.push(stop);
       else stop();

@@ -5,7 +5,7 @@ import {
   ModelPreferenceStore,
   ModelPreferences,
 } from "@omp-app/contracts";
-import { follow } from "../follow";
+import { afterOutage, follow } from "../follow";
 import { lastSeen } from "../lastSeen";
 
 export type PreferencesState =
@@ -40,6 +40,7 @@ export class ModelPreferencesStore {
     follow(client.subscribe(ModelPreferenceStore, "changed"), (preferences) =>
       this.#adopt(preferences),
     );
+    afterOutage(client, () => void this.#read());
     void this.#read();
   }
 

@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { writeClipboard } from "../../clipboard";
 import { desktopBridge } from "../../desktop/bridge";
+import { keepReading } from "../../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useSidewaysRow } from "../../sidewaysRow";
@@ -199,22 +200,7 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
     },
     [client, setStatus],
   );
-  useEffect(() => {
-    void read();
-    let live = true;
-    let stop: (() => void) | null = null;
-    client
-      .subscribe(BrowserPort, "changed", { onEvent: () => void read() })
-      .then((subscription) => {
-        stop = () => void subscription.unsubscribe();
-        if (!live) stop();
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [client, read]);
+  useEffect(() => keepReading(client, BrowserPort, () => void read()), [client, read]);
   const act = (work: Promise<unknown>): void => {
     work.catch((failure: unknown) => setProblem(failureText(failure)));
   };
