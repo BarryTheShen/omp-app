@@ -200,6 +200,17 @@ describe("ChatController", () => {
     vi.unstubAllGlobals();
   });
 
+  test("a message whose reply never began is in the chat's box again, also when the chat was left meanwhile", async () => {
+    const { controller: chat } = setUp();
+    chat.store.sendStarted("look at the logs", []);
+    chat.store.apply({
+      kind: "event",
+      event: { type: "prompt_result", status: "error", error: { message: "No model" } },
+    } as never);
+    expect(chat.draft.shown).toBe("look at the logs");
+    await chat.dispose();
+  });
+
   test("a chat with hundreds of helpers reads the newest, says how many there are, and reads all once they are wanted", async () => {
     const { controller, file, count } = setUp(undefined, "/s/a.jsonl", ["host.helpers"]);
     file.helpers = Array.from({ length: 360 }, (_, at) => ({
