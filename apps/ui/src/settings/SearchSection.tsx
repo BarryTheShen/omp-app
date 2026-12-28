@@ -118,7 +118,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
         <>
           <Line
             title="Search chats by meaning"
-            words="The sidebar's Search and the palette also find the chats whose talk is closest to your words, not only their titles. What you and omp wrote in each chat is sent to the embedding service below; tool output is not."
+            words="The sidebar's Search and the palette also find the chats whose talk is closest to your words, not only their titles. What you and the chat wrote is sent to the embedding service below; tool output is not."
           >
             <Switch
               aria-label="Search chats by meaning"

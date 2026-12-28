@@ -70,7 +70,7 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
   **Edit**, one list of every module with handles to drag and Move up/Move down. Holding a tab in the bar also opens
   Edit. The order is kept on the phone.
 - **Sharing by link:** an HTML file has **Share as a page** in the bar over it, and the dashboard's Statistics have
-  **Show omp's statistics**; both then show **Open** (in Safari), **Copy link** and **Stop sharing** (`src/pageShares.ts`,
+  **Show the statistics**; both then show **Open** (in Safari), **Copy link** and **Stop sharing** (`src/pageShares.ts`,
   `src/SharedRow.tsx`). A link works once, within a minute. **Share** on a file hands over the file itself.
 - **Previews:** iOS shows a PDF, a document of Word, PowerPoint, Excel, Pages, Numbers or Keynote, a camera's picture,
   sound and video by itself, as Safari does (`src/Preview.tsx`). It shows one from a file, so each comes to the phone

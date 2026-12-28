@@ -1196,7 +1196,8 @@ describe("OmpProcessRegistry", () => {
       expect(failure).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+          message:
+            "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
         },
       });
       // The next attempt tries the stop again; it fails too, so it refuses as well.
@@ -1228,7 +1229,8 @@ describe("OmpProcessRegistry", () => {
       expect(outcome).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+          message:
+            "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
         },
       });
       // The refusal holds until a stop shows omp gone: a second wait is refused too, once its limit passes.
@@ -1297,7 +1299,8 @@ describe("OmpProcessRegistry", () => {
       expect(await outcome).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+          message:
+            "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
         },
       });
       // Nobody watches the chat now, so the failed stop does not register it again with the watcher that let go.
@@ -1345,7 +1348,8 @@ describe("OmpProcessRegistry", () => {
       expect(await opening).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp did not stop, so this chat was not opened. Try again in a moment.",
+          message:
+            "The chat's program did not stop, so this chat was not opened. Try again in a moment.",
         },
       });
     });

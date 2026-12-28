@@ -47,7 +47,7 @@ export function OverviewPart({
         <Tile
           name="Spent in 24 hours"
           value={today === null ? "…" : costWords(today.totals.cost)}
-          note={today === null ? "Reading omp's statistics" : requestWords(today.totals.requests)}
+          note={today === null ? "Reading the statistics" : requestWords(today.totals.requests)}
           color={colors.accent}
         />
         <Tile
@@ -183,7 +183,7 @@ function Statistics({ client }: { client: AppClient }) {
       {summary === null ? (
         problem === null ? (
           <Text style={kit.muted}>
-            Reading omp's statistics… The first time, omp reads every chat: it can take a minute.
+            Reading the statistics… The first time every chat is read: it can take a minute.
           </Text>
         ) : null
       ) : (
@@ -229,7 +229,7 @@ function Statistics({ client }: { client: AppClient }) {
               <Text style={kit.note}>
                 {shown === "24h"
                   ? `Cost per hour; the most, ${costWords(highest)}.`
-                  : `Cost per day, the days from midnight UTC, as omp counts them; the most, ${costWords(highest)}.`}
+                  : `Cost per day, the days from midnight UTC; the most, ${costWords(highest)}.`}
               </Text>
             </View>
           ) : null}
@@ -290,7 +290,7 @@ function StatisticsPage({ client }: { client: AppClient }) {
       {share === undefined ? (
         <View style={kit.row}>
           <Button
-            label={starting ? "Starting omp's statistics…" : "Show omp's statistics"}
+            label={starting ? "Starting the statistics…" : "Show the statistics"}
             disabled={starting}
             onPress={start}
           />
@@ -300,7 +300,7 @@ function StatisticsPage({ client }: { client: AppClient }) {
           key={share.id}
           client={client}
           share={share}
-          openLabel="Open omp's statistics"
+          openLabel="Open the statistics"
           onStop={() =>
             void stopShare(client, share).then(read, (failure: unknown) =>
               setProblem(`Could not stop sharing: ${sayFailure(failure)}`),

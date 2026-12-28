@@ -8,7 +8,7 @@ import { checkedBy, lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { problemWords } from "./problems";
 
-const STATS_LATER = "omp's statistics in brief come with the next server update.";
+const STATS_LATER = "The statistics in brief come with the next server update.";
 
 /** A range's numbers as this device saw them last: shown at once, after a launch too, while omp counts again. */
 const kept = (range: StatsRange) =>
@@ -49,7 +49,7 @@ export function useStats(
           if (active) setRead({ summary, of: range });
         },
         (failure: unknown) =>
-          active && setProblem(problemWords(failure, STATS_LATER, "read omp's statistics")),
+          active && setProblem(problemWords(failure, STATS_LATER, "read the statistics")),
       );
     return () => {
       active = false;

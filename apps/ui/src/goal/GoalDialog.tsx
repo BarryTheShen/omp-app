@@ -64,7 +64,7 @@ function GoalForm({
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Set a goal</DialogTitle>
-        <DialogDescription>omp keeps the goal for this chat and works toward it.</DialogDescription>
+        <DialogDescription>The chat keeps the goal and works toward it.</DialogDescription>
       </DialogHeader>
       <form
         className="flex flex-col gap-3"
