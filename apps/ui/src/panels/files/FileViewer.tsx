@@ -230,14 +230,14 @@ export function FileViewer({
       try {
         if (before !== null) {
           await show(before.stat, before.whole);
-          // Changed since, it shows as it is now, unless something was typed meanwhile: that is told as a change is.
           if (await opened.current(folder, path, before)) return;
-          if (keep.current.dirty) {
-            setBanner("changed");
-            return;
-          }
         }
-        const file = await opened.open(folder, path);
+        // It shows as it is now, unless something was typed meanwhile: that is told as a change is.
+        const file = await opened.openOver(() => keep.current.dirty, folder, path);
+        if (file === null) {
+          setBanner("changed");
+          return;
+        }
         await show(file.stat, bytesOf(file));
       } catch (error) {
         // A link to a file that is not there (a path from the wrong folder) names both, not the server's "docs is not
@@ -264,6 +264,7 @@ export function FileViewer({
 
   useEffect(() => {
     setShown({ state: "loading" });
+    keep.current = { ...keep.current, known: false, dirty: false };
     setEditing(false);
     setBanner(null);
     setStatus(null);
@@ -298,7 +299,9 @@ export function FileViewer({
           setBanner("changed");
           return;
         }
-        void load().then(() => setStatus("Updated"));
+        void load().then(() => {
+          if (!keep.current.dirty) setStatus("Updated");
+        });
       })
       .catch(() => undefined);
     return () => {

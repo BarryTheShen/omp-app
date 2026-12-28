@@ -107,3 +107,19 @@ test("a look at a small file that is here costs its stat, until the folder holds
   files["a.md"] = "longer now";
   expect((await opened.look(folder, path("a.md"))).text).toBe("longer now");
 });
+
+test("a file read again does not take the place of one typed in since it was asked for", async () => {
+  const { link, asked, opened } = server({ "plan.md": "the plan" });
+  let typed = false;
+  link.holds = true;
+  const over = opened.openOver(() => typed, folder, path("plan.md"));
+  typed = true;
+  link.held.shift()?.();
+  expect(await over).toBeNull();
+  // With something typed it is not asked for at all.
+  expect(await opened.openOver(() => typed, folder, path("plan.md"))).toBeNull();
+  expect(asked).toHaveLength(1);
+  typed = false;
+  link.holds = false;
+  expect((await opened.openOver(() => typed, folder, path("plan.md")))?.text).toBe("the plan");
+});
