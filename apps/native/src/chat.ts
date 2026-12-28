@@ -72,6 +72,7 @@ import {
 import { endedAgent } from "../../ui/src/agents/endedAgent";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
+import { expandMentions } from "../../ui/src/chat/mentionLabels";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
@@ -965,7 +966,9 @@ export class NativeChat {
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then queue more for later.");
-    await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
+    // The labels the box shows go as their links, as in a message sent now.
+    const words = expandMentions(text, this.draft.links);
+    await addTask(this.client, { text: words, target: { kind: "chat", threadId }, when });
   }
 
   /**
