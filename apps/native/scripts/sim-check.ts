@@ -2401,7 +2401,7 @@ await step(
   "a message sent from a long chat's top shows the chat's end with it, empty at no moment (video-send-above)",
   () =>
     recorded("send-above", async () => {
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       const hung = flow("send-above");
       const empty = await wentBy(before, "the chat, empty for a moment");
       if (empty !== null) throw new Error(`${hung}the chat stood empty: ${empty}`);
@@ -2612,7 +2612,7 @@ await step(
   "iPad: as the app starts, a chat left further up shows where it was left, not on its way there (video-ipad-starts)",
   () =>
     recorded("ipad-starts", async () => {
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       const hung = flow("ipad-starts");
       const moved = await wentBy(before, "the text", "the place held", "the chat, empty");
       if (moved !== null) throw new Error(`${hung}the chat showed on its way: ${moved}`);
