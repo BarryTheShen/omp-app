@@ -3,7 +3,7 @@
  * and renames, case by case. The same cases ran against A0's RPC runtime until H5.6b deleted it; the real chat host runs
  * them end to end in `test/e2e/sdk-chat-session-*.test.ts`.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -4039,6 +4039,27 @@ describe("the chat session runtime: the app's own continue after a usage limit (
     await until(() => next.timer.pending() > 0);
     return { ...next, created };
   }
+
+  test("a limit that ends in more than 24 days is waited for: no timer is asked for more than it can wait", async () => {
+    const usageResumeFile = join(scratch, crypto.randomUUID(), "usage-resume.json");
+    await Bun.write(
+      usageResumeFile,
+      JSON.stringify({
+        version: 1,
+        chats: { [authorityThread]: { at: Date.now() + 30 * 24 * 3_600_000, folder } },
+        paused: [],
+      }),
+    );
+    const timers = spyOn(globalThis, "setTimeout");
+    try {
+      const runtime = createA0Runtime({ ...context([]), usageResumeFile });
+      await until(() => runtime.continuing.continuingIn(folder).length > 0);
+      expect(Math.max(...timers.mock.calls.map(([, ms]) => ms ?? 0))).toBe(2 ** 31 - 1);
+      await runtime.dispose();
+    } finally {
+      timers.mockRestore();
+    }
+  });
 
   test("a chat whose omp went with the computer is in the list as before, is opened once it is due, goes on, and is let go", async () => {
     const { runtimeContext, runtime, timer, created } = await restarted();

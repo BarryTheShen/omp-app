@@ -248,10 +248,15 @@ const ownCall = (): PortHandlerContext => ({
   requestId: `task-${crypto.randomUUID()}` as RequestId,
   portContext: undefined,
 });
-/** The global timer, which does not keep the server running by itself: a spare's refresh, a continue after a limit. */
+/** The longest a timer waits: asked for more, as until a monthly limit's end, it would run at once. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+/**
+ * The global timer, which does not keep the server running by itself: a spare's refresh, a continue after a limit. One
+ * further away than `LONGEST_TIMER_MS` runs then, and is set anew by what it finds.
+ */
 const SPARE_TIMER: ProcessTimer = {
   setTimeout: (handler, delayMs) => {
-    const handle = globalThis.setTimeout(handler, delayMs);
+    const handle = globalThis.setTimeout(handler, Math.min(delayMs, LONGEST_TIMER_MS));
     handle.unref?.();
     return handle;
   },
