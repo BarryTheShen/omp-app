@@ -115,7 +115,11 @@ export class SessionEventStream {
         this.#open.push(messageId);
         const message = withSecretPlaceholders(event.message);
         this.#messages.set(messageId, message);
-        this.#emit({ ...event, message, messageId });
+        // A reply's start goes out without words: its pieces come after it, from its first block's beginning on. By the
+        // time omp says it began, it can hold some of them already; they showed, went as their block began, and came
+        // again (a reply gone for a fifth of a second on a busy machine, 2026-12-28).
+        const begun = message.role === "assistant" ? { ...message, content: [] } : message;
+        this.#emit({ ...event, message: begun, messageId });
         return;
       }
       case "message_update": {
