@@ -1,5 +1,6 @@
 # Words of your own for omp's question, then a tap on an option beside them by mistake: they stay in the field faintly, a
-# tap there has them back, and Submit sends them and not the option (sim-check.ts reads the answer on the server).
+# tap there has them back, and so has typing on (the field keeps the keyboard). Submit sends them and not the option
+# (sim-check.ts reads the answer on the server).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -19,9 +20,24 @@ appId: app.ompapp.native
 - tapOn: "Other…"
 - inputText: "MySQL for now"
 - tapOn: "SQLite"
+- extendedWaitUntil:
+    visible: "radio button, checked"
+    timeout: 5000
 - takeScreenshot: ask-slipped
 - tapOn: "Other…"
+- extendedWaitUntil:
+    notVisible: "radio button, checked"
+    timeout: 5000
 - takeScreenshot: ask-own-back
+- tapOn: "SQLite"
+- extendedWaitUntil:
+    visible: "radio button, checked"
+    timeout: 5000
+- inputText: ", later"
+- extendedWaitUntil:
+    notVisible: "radio button, checked"
+    timeout: 5000
+- takeScreenshot: ask-own-typed-on
 - tapOn: "Submit"
 - extendedWaitUntil:
     notVisible: "Submit"

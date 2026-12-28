@@ -253,7 +253,10 @@ function FormCard({
   const [texts, setTexts] = useCardField<readonly string[]>("texts", () =>
     form.fields.map((field) => (field.kind === "text" ? field.value : "")),
   );
-  /** What Other… held when an option took its place: it stands there faintly, and a tap on the field has it back. */
+  /**
+   * What Other… held when an option took its place. It stays in the field, faintly: a tap there has it back, and so has
+   * typing on, as the field keeps the keyboard.
+   */
   const [owns, setOwns] = useCardField<readonly string[]>("owns", () => form.fields.map(() => ""));
   /** Each card's verdict: its yes side, its no side, or none yet (skipped, sends nothing). */
   const [verdicts, setVerdicts] = useCardField<readonly (boolean | null)[]>("verdicts", () =>
@@ -267,6 +270,7 @@ function FormCard({
   const setOwn = (index: number, value: string) =>
     setOwns((current) => current.map((each, at) => (at === index ? value : each)));
   const setOther = (index: number, field: FormChoiceField, value: string) => {
+    setOwn(index, "");
     setText(index, value);
     // Other… in a one-answer question is the answer: the options let go.
     if (!field.multi && value !== "")
@@ -288,6 +292,10 @@ function FormCard({
     if (field.multi || typed === "") return;
     setOwn(fieldIndex, typed);
     setText(fieldIndex, "");
+  };
+  const ownBack = (index: number, field: FormChoiceField) => {
+    const own = owns[index] ?? "";
+    if (own !== "") setOther(index, field, own);
   };
 
   const submit = () =>
@@ -338,16 +346,12 @@ function FormCard({
         })}
         {field.other ? (
           <TextInput
-            style={styles.input}
-            value={texts[index]}
+            style={[styles.input, (owns[index] ?? "") !== "" && styles.aside]}
+            value={texts[index] || owns[index]}
             onChangeText={(value) => setOther(index, field, value)}
-            onFocus={() => {
-              const own = owns[index] ?? "";
-              if (own === "") return;
-              setOwn(index, "");
-              if ((texts[index] ?? "") === "") setOther(index, field, own);
-            }}
-            placeholder={owns[index] || "Other…"}
+            onFocus={() => ownBack(index, field)}
+            onPress={() => ownBack(index, field)}
+            placeholder="Other…"
             placeholderTextColor={colors.muted}
             accessibilityLabel="Other…"
           />
@@ -1022,6 +1026,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 16,
   },
+  aside: { color: colors.muted },
   inputTall: { minHeight: 96, textAlignVertical: "top" },
   inputMid: { minHeight: 60, textAlignVertical: "top" },
   note: { flex: 1 },

@@ -11,6 +11,11 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Plan the trip, .*"
     timeout: 20000
+# (Clear of the bar at the list's foot, which takes a touch on a row half under it.)
+- scrollUntilVisible:
+    element: "Plan the trip, .*"
+    direction: DOWN
+    centerElement: true
 - longPressOn: "Plan the trip, .*"
 - extendedWaitUntil:
     visible: "Pin"
