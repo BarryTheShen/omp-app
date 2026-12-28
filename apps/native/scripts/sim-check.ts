@@ -31,7 +31,8 @@ import {
   waitTable,
 } from "./over-line";
 import { pictureOf, plainPdf, plainPng, type Rgb, shareOf } from "./picture";
-import { findDriver, type Moment, pick, robotUses } from "./robot";
+import { findDriver, type Moment, pick } from "./robot";
+import { trialUses } from "./trial";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -1564,7 +1565,7 @@ await step(
   "Workbench comes in beside the chat's open keyboard with its box at its place (video-wb-over-keyboard)",
   () =>
     recorded("wb-over-keyboard", async () => {
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       const hung = flow("wb-over-keyboard");
       const moved = await wentBy(before, "message box (workbench");
       if (moved !== null) throw new Error(`${hung}its box moved by itself: ${moved}`);
@@ -1576,7 +1577,7 @@ await step(
   "⚡ and ＋ closed for a keyboard that is slow to come: the box keeps its place (video-late-keyboard)",
   () =>
     recorded("late-keyboard", async () => {
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       // A Mac with too much to do: the keyboard comes a second late, as on a phone or an iPad with its hands full.
       const busy = Array.from({ length: 10 }, () => spawn("yes", { stdio: "ignore" }));
       let hung: string;
@@ -2338,7 +2339,7 @@ await step(
   "a message sent from a long chat's top shows the chat's end with it, empty at no moment (video-send-above)",
   () =>
     recorded("send-above", async () => {
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       const hung = flow("send-above");
       const empty = await wentBy(before, "the chat, empty for a moment");
       if (empty !== null) throw new Error(`${hung}the chat stood empty: ${empty}`);
@@ -2555,7 +2556,7 @@ await step(
   "iPad: as the app starts, a chat left further up shows where it was left, not on its way there (video-ipad-starts)",
   () =>
     recorded("ipad-starts", async () => {
-      const before = jumpsTold().length;
+      const before = momentsOf("jump").length;
       const hung = flow("ipad-starts");
       const moved = await wentBy(before, "the text", "the place held", "the chat, empty");
       if (moved !== null) throw new Error(`${hung}the chat showed on its way: ${moved}`);
@@ -2915,7 +2916,7 @@ await step(
         { cwd: OUT, stdio: "ignore" },
       );
       try {
-        const { report, found } = await robotUses(
+        const { report, found } = await trialUses(
           await findDriver(),
           {
             udid: udid as string,
