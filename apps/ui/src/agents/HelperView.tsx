@@ -13,13 +13,13 @@ import { useLate } from "../late";
 import { ChatName } from "../place/ShownChat";
 import { matchesHotkey } from "../tour/keys";
 import { WholeEntryContext, WholeStepContext } from "../vendor/collab-web/lib/whole";
-import { agentBoxes, useAgentBox } from "./agentBox";
 import { useAgentLog } from "./agentLog";
 import { agentRuns } from "./agentOrder";
 import type { KnownAgent } from "./endedAgent";
 import { modelOf, useBrief, useHelperNumbers, useModelName } from "./helperFacts";
 import { helperName, STATE_WORDS } from "./helpers";
 import { useAgentOpenTrace } from "./openTrace";
+import { agentBoxes, useAgentBox } from "./useAgentBox";
 
 /** A helper's log only shows: nothing in it can be retried, edited or stopped from here. */
 const READ_ONLY: RowActions = {

@@ -20,12 +20,12 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { agentBoxes, useAgentBox } from "../../ui/src/agents/agentBox";
 import { useAgentLog } from "../../ui/src/agents/agentLog";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import type { KnownAgent } from "../../ui/src/agents/endedAgent";
 import { modelOf, useBrief, useHelperNumbers, useModelName } from "../../ui/src/agents/helperFacts";
 import { helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
+import { agentBoxes, useAgentBox } from "../../ui/src/agents/useAgentBox";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
