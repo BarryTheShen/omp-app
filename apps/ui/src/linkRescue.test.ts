@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { cutOffByReload } from "./cutOff";
 import { RESCUE_AT_MOST_EVERY_MS, rescueIfServerAnswers } from "./linkRescue";
 
 // The page's own reload helpers listen on `document`, which a test run has none of; the test passes its own reload.
@@ -74,4 +75,17 @@ test("a stuck link reloads the page only while its server answers, and at most o
     }),
   ).toBe(true);
   expect(reload).toHaveBeenCalledTimes(3);
+});
+
+test("a recording under way is not ended by a reload nobody asked for", async () => {
+  let recording = true;
+  cutOffByReload(() => recording);
+  const reload = vi.fn();
+  const options = { fetcher: answering(true), reload };
+  expect(await rescueIfServerAnswers("stuck", 20_000, options)).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+  expect(await rescueIfServerAnswers("button", 20_000, options)).toBe(true);
+  recording = false;
+  sessionStorage.removeItem("omp-app:link-rescue");
+  expect(await rescueIfServerAnswers("stuck", 20_000, options)).toBe(true);
 });
