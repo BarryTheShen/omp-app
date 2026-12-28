@@ -14,8 +14,11 @@
 
 /** A drag let go slower than this (points a millisecond) rests where it is; a faster one goes on as a flick. */
 const FLICK = 0.01;
-/** The glide for a tap on the clock begins this soon after the finger came down on it, or not at all. */
-export const GLIDES_WITHIN_MS = 500;
+/**
+ * The glide for a tap on the clock begins this soon after the finger came down on it, or not at all: iPadOS 26 waits for a
+ * second tap first (464 ms on the iPad, Dec 28).
+ */
+export const GLIDES_WITHIN_MS = 800;
 
 /** A list's scroll event, as far as it says whose scroll it is: React Native has the reader's own as false. */
 export interface Scrolled {

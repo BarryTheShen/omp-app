@@ -42,6 +42,9 @@ on:
       only:
         description: "Of those parts, only the steps whose name holds these words (the app is paired first)"
         default: ""
+      ios:
+        description: "The simulator's iOS, as 26.2; without one the oldest from iOS 18 on"
+        default: ""
 
 permissions:
   contents: read
@@ -278,6 +281,7 @@ jobs:
     env:
       # The simulator's name begins with this.
       SIM_DEVICE: ${{ matrix.part == 'ipad' && 'iPad Pro 13' || 'iPhone' }}
+      SIM_IOS: ${{ inputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -358,8 +362,9 @@ jobs:
           wanted = lambda x: x["name"].startswith(os.environ["SIM_DEVICE"])
           version = lambda key: [int(n) for n in re.findall(r"\d+", key.split("iOS-")[-1])]
           runtimes = [key for key in devices if ".iOS-" in key and any(map(wanted, devices[key]))]
+          asked = [int(n) for n in re.findall(r"\d+", os.environ["SIM_IOS"])]
           light = sorted((key for key in runtimes if version(key)[0] >= 18), key=version)
-          key = light[0] if light else sorted(runtimes, key=version)[-1]
+          key = next(key for key in runtimes if version(key) == asked) if asked else light[0] if light else sorted(runtimes, key=version)[-1]
           print(key, file=sys.stderr)
           print(next(x["udid"] for x in devices[key] if wanted(x)))')
           xcrun simctl boot "$device"
