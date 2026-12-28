@@ -125,6 +125,7 @@ import {
   type PromptTicket,
   startPrompt,
 } from "./prompt-results";
+import { QuietSummary } from "./quiet-summary";
 import { readSearchEngines, removeSearchKey, setSearchKey, testSearch } from "./search-engines";
 import { type HostAnswer, SendOnce } from "./send-once";
 import type { ChatSession } from "./session-factory";
@@ -198,6 +199,8 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "get_available_models",
   // Answered once the turn that runs has read it.
   "leave_notice",
+  // Told as the server starts the chat, whatever command runs then.
+  "summarise_when_quiet",
 ]);
 
 /** How often a host asked to hand its chat back checks that the turn it runs has finished. */
@@ -320,6 +323,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   chat.workThreads.attach(requests);
   chat.agentNotes?.attach(requests);
   chat.broadcast?.attach(requests);
+  chat.persistentAgent?.attach(requests);
   // A subagent the usage pause holds is reported to the main agent while it works (`provider-holds.ts`); an idle main
   // agent is not woken for it.
   chat.providerHolds.attach((subagent, reason) => {
@@ -354,6 +358,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   );
   const live = new LiveVoice(session, emit);
   const leftNotices = new LeftNotices(session);
+  const quietSummary = new QuietSummary(session, turnToCome, log);
 
   // omp lists only commands with a text-mode handler; its `/pause` has the terminal's pause screen only, and the app
   // serves it here (`pause`, `resume`, a typed `/pause` in `admitPrompt`). The host runs plan mode and goals itself
@@ -1031,6 +1036,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       await leftNotices.leave(notice);
       return {};
     },
+    summarise_when_quiet: async (when) => {
+      quietSummary.set(when);
+      return {};
+    },
     get_jobs: async ({ recentLimit }) => ({ jobs: listJobs(session, recentLimit) }),
     inspect_job: async ({ jobId }) => ({ job: inspectJob(session, jobId) }),
     cancel_job: async ({ jobId }) => ({ cancelled: cancelJob(session, jobId) }),
@@ -1090,6 +1099,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       }
   > => {
     if (!isCurrent()) return { kind: "cancelled" };
+    quietSummary.giveWay();
     let { text, images } = params;
     const runner = session.extensionRunner;
     if (runner?.hasHandlers("input")) {
@@ -1451,6 +1461,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   await serial;
   abortBuiltinCommands();
   leftNotices.end();
+  quietSummary.end();
   while (background.size > 0) await Promise.allSettled([...background]);
   subagents.dispose();
 }

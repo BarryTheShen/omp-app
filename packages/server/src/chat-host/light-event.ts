@@ -19,7 +19,8 @@ const ARGUMENT_CHARS = 256;
  *   waited minutes for the small answers queued behind it (the owner's thread replies took 181 s, 2026-12-20). The apps
  *   read how the run's last reply ended (its role, `stopReason` and `errorMessage`: the inbox's "done" or "error", omp's
  *   own `#settledRunStatus` rule), so it goes out with that reply alone and without its content.
- * - `auto_compaction_end` carried the summary and what it kept (a 1 MB frame, 2026-12-20): they read only that it ended.
+ * - `auto_compaction_end` carried the summary and what it kept (a 1 MB frame, 2026-12-20): they read only that it ended, and
+ *   the server whether there is a summary now, so its `result` goes out empty.
  * - `turn_end` carried the turn's reply and all its tool results: they read nothing of it.
  * - `message_start`: only a reply's start is read (it streams from there); any other message comes whole with its end.
  * - `tool_execution_end`: a plan the call proposed (`propose`, also run by `bash` or `write`) and the to-do list are
@@ -36,8 +37,8 @@ export function lightEvent(event: ChatEvent): ChatEvent {
       return { ...event, messages: last === undefined ? [] : [{ ...last, content: [] }] };
     }
     case "auto_compaction_end": {
-      const { result: _result, ...rest } = event;
-      return { ...rest, result: undefined };
+      const { result, ...rest } = event;
+      return { ...rest, result: result === undefined ? undefined : ({} as typeof result) };
     }
     case "turn_end":
       return {

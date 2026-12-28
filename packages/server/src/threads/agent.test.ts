@@ -482,10 +482,19 @@ describe("a thread one chat's agent opens for another", () => {
     const { store, root } = await setup(before);
     const shared = await SharedThreads.open(store);
     const told: { to: string; text: string }[] = [];
+    /** What waits for the next turn of a chat that sleeps. */
+    const kept: { to: string; text: string }[] = [];
+    const sleeping = new Set<ThreadId>();
+    const tell = async (threadId: ThreadId, text: string) => {
+      if (threadId === "chat-gone") throw new Error("that chat ended");
+      told.push({ to: threadId, text });
+    };
     const relay = {
-      tell: async (threadId: ThreadId, text: string) => {
-        if (threadId === "chat-gone") throw new Error("that chat ended");
-        told.push({ to: threadId, text });
+      tell,
+      news: async (threadId: ThreadId, text: string) => {
+        if (!sleeping.has(threadId)) await tell(threadId, text);
+        else kept.push({ to: threadId, text });
+        return sleeping.has(threadId);
       },
       known: async (threadId: ThreadId) => threadId !== "chat-none",
       titleOf: async (threadId: ThreadId) => (threadId === OWNER.threadId ? "omp-app" : null),
@@ -497,8 +506,37 @@ describe("a thread one chat's agent opens for another", () => {
       agent = "main",
       name?: string,
     ) => answerThreadCall(store, chat, { tool, agent, params }, { relay, shared, call: name });
-    return { root, store, call, told };
+    return { root, store, call, told, kept, sleeping };
   }
+
+  test("a chat that sleeps is not woken for news of the thread, which says so to who posts it; its end does wake it", async () => {
+    const { call, told, kept, sleeping } = await relayed();
+    await call(OWNER, "thread_open", {
+      title: "T",
+      kind: "task",
+      text: "x",
+      chat: OTHER.threadId,
+    });
+    told.length = 0;
+    sleeping.add(OWNER.threadId);
+    const posted = words(await call(OTHER, "thread_update", { id: "thread1", text: "Half done." }));
+    expect(posted).toContain(
+      `Chat "omp-app" (${OWNER.threadId}) sleeps and reads it with its next turn: what you need from it before that is a question of its own for it (thread_open with chat).`,
+    );
+    await call(OTHER, "thread_ask", {
+      id: "thread1",
+      questions: [{ id: "q", question: "Keep it?" }],
+    });
+    expect(told).toEqual([]);
+    expect(kept.map(({ to }) => to)).toEqual([OWNER.threadId, OWNER.threadId]);
+    expect(kept[0]?.text).toContain("Half done.");
+    await call(OTHER, "thread_state", { id: "thread1", state: "closed" });
+    expect(told.map(({ to }) => to)).toEqual([OWNER.threadId]);
+    sleeping.clear();
+    expect(
+      words(await call(OTHER, "thread_update", { id: "thread1", text: "More." })),
+    ).not.toContain("sleeps");
+  });
 
   test("a call its host asks again of the next server posts nothing twice, and tells the other chat once", async () => {
     const calls = [
@@ -763,6 +801,10 @@ describe("an agent's chat in Workbench", () => {
     const told: string[] = [];
     const relay = {
       tell: async (threadId: ThreadId) => void told.push(threadId),
+      news: async (threadId: ThreadId) => {
+        told.push(threadId);
+        return false;
+      },
       known: async () => true,
       titleOf: async () => null,
     };

@@ -1,0 +1,246 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  FolderPath,
+  type PersistentChatsResult,
+  type SessionFile,
+  SessionFilePath,
+  ThreadId,
+} from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
+import { NEWS_MAX, PersistentBook } from "./book";
+import { createPersistentChats } from "./runtime";
+
+let appDataDir: string;
+beforeEach(async () => {
+  appDataDir = await mkdtemp(join(tmpdir(), "persistent-"));
+});
+afterEach(() => removeTree(appDataDir));
+
+const file = () => join(appDataDir, "persistent-chats.json");
+const chat = (name: string) => ThreadId.parse(name);
+const [NET, LIST] = [chat("chat-net"), chat("chat-list")];
+
+const rowNamed = (id: ThreadId): SessionFile => ({
+  id,
+  sessionFile: SessionFilePath.parse(`/s/${id}.jsonl`),
+  version: 3,
+  title: `Title of ${id}`,
+  displayTitle: `Title of ${id}`,
+  firstPrompt: null,
+  cwd: FolderPath.parse("/work"),
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-02T00:00:00.000Z",
+  parentSession: null,
+  messageCount: 2,
+  assistantTurns: 1,
+  sizeBytes: 100,
+  status: "complete",
+  liveness: { lease: "free", serverProcess: false },
+  subagents: [],
+  parseWarnings: [],
+});
+
+async function rig() {
+  const clock = { now: 1_000 };
+  let ids = 0;
+  const book = await PersistentBook.open({
+    appDataDir,
+    now: () => clock.now,
+    newId: () => {
+      ids += 1;
+      return `n${ids}`;
+    },
+  });
+  /** What there is of each chat: its file, or only a first reply that runs. */
+  const there = new Map<ThreadId, "file" | "starting">([
+    [NET, "file"],
+    [LIST, "file"],
+  ]);
+  let looks = 0;
+  let told = 0;
+  const events: unknown[] = [];
+  let rowChanged: (chat: ThreadId, gone: boolean) => void = () => undefined;
+  const persistent = createPersistentChats({
+    book,
+    rowOf: async (id) => {
+      looks += 1;
+      const has = there.get(id);
+      return has === undefined ? undefined : has === "starting" ? null : rowNamed(id);
+    },
+    onRowChange: (listener) => {
+      rowChanged = listener;
+      return () => undefined;
+    },
+    isJob: (id) => id === "chat-job",
+    tellAtWork: () => {
+      told += 1;
+    },
+    publish: (_stream, payload) => events.push(payload),
+    now: () => clock.now,
+  });
+  const { handlers } = persistent.registration;
+  const set = async (id: ThreadId, on: boolean): Promise<void> => {
+    clock.now += 1;
+    await (handlers.set as (args: unknown) => Promise<null>)({ chat: id, persistent: on });
+  };
+  const says = async (id: ThreadId, call: unknown) => {
+    const answer = await persistent.marks.agentCall({ threadId: id, folder: null }, call, "c");
+    return {
+      text: answer.content.map((part) => (part.type === "text" ? part.text : "")).join(""),
+      isError: answer.isError === true,
+    };
+  };
+  return {
+    book,
+    there,
+    events,
+    set,
+    says,
+    rowChanged: (id: ThreadId, gone = false) => rowChanged(id, gone),
+    list: async (): Promise<PersistentChatsResult["chats"]> => (await persistent.list()).chats,
+    names: async () => (await persistent.list()).chats.map(({ chat: id }) => id),
+    waits: (id: ThreadId) => book.toTell.waiting(id).map(({ text }) => text),
+    told: () => told,
+    looks: () => looks,
+  };
+}
+
+test("the person makes a chat one and a normal chat again; it is told with its next turn, unless they changed it back", async () => {
+  const { set, names, waits, list, book, events } = await rig();
+  await set(NET, true);
+  await set(LIST, true);
+  expect(await names()).toEqual([NET, LIST]);
+  expect((await list())[0]).toEqual({ chat: NET, since: 1_001, session: rowNamed(NET) });
+  expect(waits(NET)).toEqual([
+    "The user made this chat a persistent agent: its work goes on for good, and it stands under Agents in their chat list. Once that work has ended you may make it a normal chat again (persistent_agent).",
+  ]);
+  expect(events).toHaveLength(2);
+  // Again: nothing changes.
+  await set(NET, true);
+  expect(events).toHaveLength(2);
+  await set(NET, false);
+  expect(await names()).toEqual([LIST]);
+  expect(waits(NET)).toEqual([]);
+  // One that was told is told of the way back too.
+  for (const { id } of book.toTell.waiting(LIST)) book.toTell.told(LIST, id);
+  await set(LIST, false);
+  expect(waits(LIST)).toEqual(["The user made this chat a normal chat again."]);
+});
+
+test("a chat that begins as one has a row before its file and is told nothing; a job of an agent's is none", async () => {
+  const { set, list, waits, there, rowChanged, events } = await rig();
+  const begins = chat("chat-new");
+  there.set(begins, "starting");
+  await set(begins, true);
+  expect(await list()).toEqual([{ chat: begins, since: 1_001, session: null }]);
+  expect(waits(begins)).toEqual([]);
+  there.set(begins, "file");
+  rowChanged(begins);
+  expect(events).toHaveLength(2);
+  expect((await list())[0]?.session?.id).toBe(begins);
+  await expect(set(chat("chat-job"), true)).rejects.toMatchObject({
+    appError: { code: "invalid_args" },
+  });
+});
+
+test("a chat switches itself, and a line in it says so at once", async () => {
+  const { says, names, waits, told } = await rig();
+  expect(await says(NET, { persistent: true })).toEqual({
+    text: "This chat is a persistent agent now: it stands under Agents in the user's chat list.",
+    isError: false,
+  });
+  expect(await names()).toEqual([NET]);
+  expect(waits(NET)).toEqual([
+    "This chat made itself a persistent agent. It stands under Agents in the chat list.",
+  ]);
+  expect(told()).toBe(1);
+  expect((await says(NET, { persistent: true })).text).toBe(
+    "This chat is a persistent agent already.",
+  );
+  expect(told()).toBe(1);
+  expect(await says(NET, { persistent: false })).toMatchObject({
+    text: "This chat is a normal chat again.",
+  });
+  expect(await names()).toEqual([]);
+  expect((await says(NET, { persistent: "yes" })).isError).toBe(true);
+  expect((await says(chat("chat-job"), { persistent: true })).isError).toBe(true);
+});
+
+test("a deleted chat is out of the list, is not looked for at every look, and is back in it with its file", async () => {
+  const { set, names, there, rowChanged, looks, events } = await rig();
+  await set(NET, true);
+  await set(LIST, true);
+  there.delete(NET);
+  const said = events.length;
+  rowChanged(NET, true);
+  expect(events.length).toBe(said + 1);
+  // Its file was taken away beside the app, which has not heard of it.
+  there.delete(LIST);
+  expect(await names()).toEqual([]);
+  const before = looks();
+  await names();
+  expect(looks()).toBe(before);
+  for (const each of [LIST, NET]) {
+    there.set(each, "file");
+    rowChanged(each);
+  }
+  expect(await names()).toEqual([NET, LIST]);
+});
+
+test("news waits for the next turn of one that sleeps, the newest of it", async () => {
+  const { set, book, waits } = await rig();
+  await set(NET, true);
+  for (const { id } of book.toTell.waiting(NET)) book.toTell.told(NET, id);
+  expect(book.sleeps(NET)).toBe(false);
+  book.setAsleep(NET, true);
+  expect(book.sleeps(NET)).toBe(true);
+  for (let each = 1; each <= NEWS_MAX + 2; each += 1)
+    book.keepNews(NET, { source: "chat-thread", text: `News ${each}` });
+  expect(waits(NET)).toHaveLength(NEWS_MAX);
+  expect(waits(NET)[0]).toBe("News 3");
+  // Its turn begins: it reads them, once.
+  const read = book.toTell.waiting(NET);
+  expect(read[0]).toEqual({ id: expect.any(String), source: "chat-thread", text: "News 3" });
+  book.setAsleep(NET, false);
+  for (const { id } of read) book.toTell.told(NET, id);
+  expect(waits(NET)).toEqual([]);
+  expect(book.sleeps(NET)).toBe(false);
+  // Only a persistent agent sleeps.
+  book.setAsleep(LIST, true);
+  expect(book.sleeps(LIST)).toBe(false);
+});
+
+test("all of it is there again after a restart, and goes with a chat whose id changes", async () => {
+  const { set, book } = await rig();
+  await set(NET, true);
+  await set(LIST, true);
+  book.setAsleep(NET, true);
+  book.keepNews(NET, { source: "slow", text: "Slow today." });
+  await book.saved();
+  const next = await rig();
+  expect(await next.names()).toEqual([NET, LIST]);
+  expect(next.book.sleeps(NET)).toBe(true);
+  expect(next.waits(NET)).toHaveLength(2);
+  const moved = chat("chat-moved");
+  next.there.set(moved, "file");
+  next.book.move(NET, moved);
+  expect(await next.names()).toEqual([moved, LIST]);
+  expect(next.book.sleeps(moved)).toBe(true);
+  expect(next.waits(moved)).toHaveLength(2);
+  expect(next.waits(NET)).toEqual([]);
+});
+
+test("an entry this version cannot read costs only itself, and the file as it was stays beside it", async () => {
+  const { set, book } = await rig();
+  await set(NET, true);
+  await book.saved();
+  const kept = JSON.parse(await readFile(file(), "utf8")) as { chats: unknown[] };
+  kept.chats.push({ chat: 7 });
+  await writeFile(file(), JSON.stringify(kept));
+  const next = await rig();
+  expect(await next.names()).toEqual([NET]);
+  expect((await readdir(appDataDir)).some((name) => name.includes(".unreadable-"))).toBe(true);
+});

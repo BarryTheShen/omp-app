@@ -136,6 +136,7 @@ import { AgentNotesTool } from "./agent-notes";
 import { BroadcastTool } from "./broadcast";
 import { LiveSecrets } from "./live-secrets";
 import { NO_MODEL_HINT } from "./no-model";
+import { PersistentAgentTool } from "./persistent";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
 import { SharedTodosTool } from "./shared-todos";
 import { signedOutHint, signedOutModel } from "./signed-out";
@@ -155,6 +156,8 @@ export interface ChatSession {
   readonly agentNotes: AgentNotesTool | undefined;
   /** An agent's messages to all; undefined in every chat but those of an agent the user allows them. */
   readonly broadcast: BroadcastTool | undefined;
+  /** What the chat says it is in the person's list; undefined in an agent's job, which is no chat of theirs. */
+  readonly persistentAgent: PersistentAgentTool | undefined;
   /** The providers the chat's usage pause holds, which its new subagents may not use (#108). */
   readonly providerHolds: ProviderHolds;
   /** What to tell its person as it opens; undefined for a chat that can go on. */
@@ -422,6 +425,7 @@ export async function createChatSession(
     agentNote !== null && initialArgs.tools?.includes(BROADCAST_TOOL) === true
       ? new BroadcastTool()
       : undefined;
+  const persistentAgent = agentNote === null ? new PersistentAgentTool() : undefined;
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();
   let hint: string | undefined;
@@ -444,6 +448,7 @@ export async function createChatSession(
       ...workThreads.definitions,
       ...(agentNotes === undefined ? [] : [agentNotes.definition]),
       ...(broadcast === undefined ? [] : [broadcast.definition]),
+      ...(persistentAgent === undefined ? [] : [persistentAgent.definition]),
     ],
     extensions: [
       ...(sessionOptions.extensions ?? []),
@@ -517,6 +522,7 @@ export async function createChatSession(
     workThreads,
     agentNotes,
     broadcast,
+    persistentAgent,
     providerHolds,
     hint,
   };

@@ -525,7 +525,13 @@ function reply(request: Request): Reply {
       "Write a handoff document for another instance of yourself.",
     )
   )
-    return { text: "## Goal\nGo on with the fake chat.\n\n## State\nNothing is open." };
+    return {
+      text: "## Goal\nGo on with the fake chat.\n\n## State\nNothing is open.",
+      // In a chat that says so, long enough for something to come in between.
+      ...(messages.some((message) => text(message.content).includes("slow_summary"))
+        ? { streamed: true, begins: 6_000 }
+        : {}),
+    };
   if (lastUser >= 0 && text(messages[lastUser]?.content).includes("long_loop")) {
     // One turn of many steps: a tool call per round, each with its own id, no thinking part.
     const done = messages.slice(lastUser + 1).filter((message) => message.role === "tool").length;

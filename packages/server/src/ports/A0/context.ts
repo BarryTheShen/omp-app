@@ -10,7 +10,11 @@ import type {
   UsageLimitsResult,
   UsagePaceResult,
 } from "@omp-app/contracts";
-import type { LeaveNoticeParams, ToolCallAnswer } from "@omp-app/contracts/chat-host";
+import type {
+  LeaveNoticeParams,
+  SummariseWhenQuietParams,
+  ToolCallAnswer,
+} from "@omp-app/contracts/chat-host";
 import type { AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
@@ -45,6 +49,15 @@ export interface ToTell {
   readonly waiting: (threadId: ThreadId) => readonly LeaveNoticeParams[];
   /** It stands in the chat's transcript. */
   readonly told: (threadId: ThreadId, id: string) => void;
+}
+
+/** Which chats are persistent agents, and the calls of a chat that says it is one, or no longer (`app.persistent`). */
+export interface PersistentMarks extends OwnToolAnswers {
+  /** When a chat's program summarises it by itself: a persistent agent's in a quiet hour, any other's never. */
+  readonly quietSummary: (threadId: ThreadId) => SummariseWhenQuietParams;
+  /** It was summarised in a quiet hour, or a turn of it began. */
+  readonly setAsleep: (threadId: ThreadId, asleep: boolean) => void;
+  readonly moved: (from: ThreadId, to: ThreadId) => void;
 }
 
 /** How a chat starts: its id and file (a provisional pair until its host names its own), and omp's launch flags. */
@@ -193,6 +206,8 @@ export interface A0PortContext {
   readonly agentNotes?: OwnToolAnswers;
   /** An agent's messages to all for `broadcast` (`app.broadcast`). */
   readonly broadcasts?: OwnToolAnswers;
+  /** The person's persistent agents (`persistent/`); absent: no chat is one. */
+  readonly persistent?: PersistentMarks;
   /**
    * Asked before a chat goes by what its host says it is: refuses a host in an agent's folder that names another chat's id
    * or file (`agents/fence.ts`).
@@ -203,7 +218,7 @@ export interface A0PortContext {
   ) => Promise<void>;
   /** Whether a chat is an agent's; absent: none is. */
   readonly isAgentsChat?: (threadId: ThreadId) => boolean;
-  /** Messages to all agents and chats (`broadcasts/`): each reaches a chat with its next turn, or in the one that runs. */
+  /** What chats are to hear without a turn of its own for it: messages to all (`broadcasts/`), news of a thread (`persistent/`). */
   readonly toTell?: ToTell;
   /** Hears what the user writes in chats, and over which connection it came (`authority/said.ts`). */
   readonly said?: {

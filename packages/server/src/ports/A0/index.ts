@@ -124,6 +124,8 @@ export interface A0Runtime {
   };
   /** Tells each chat at work what waits for it (`A0PortContext.toTell`). */
   tellAtWork(): void;
+  /** A chat became a persistent agent, or a normal chat again. */
+  persistentChanged(threadId: ThreadId): void;
   /** Queued tasks' messages (#14; see the chat runtime): sent when the chat is free, and each chat settling after a turn. */
   readonly tasks: {
     /**
@@ -192,6 +194,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     hostRead: (threadId, method, params) => chat.runtime.hostRead(threadId, method, params),
     jobChats: chat.runtime.jobChats,
     tellAtWork: () => chat.runtime.tellAtWork(),
+    persistentChanged: (threadId) => chat.runtime.persistentChanged(threadId),
     tasks: {
       deliver: (target, text, options) => chat.runtime.deliverTask(target, text, options),
       resetOf: (threadId) => chat.runtime.taskResetOf(threadId),

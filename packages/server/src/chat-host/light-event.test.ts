@@ -55,7 +55,7 @@ describe("a run's end as the pages and apps get it", () => {
     expect(lightEvent(start)).toBe(start);
   });
 
-  test("a compaction's end goes out without its result, and still says whether it was aborted or retries", () => {
+  test("a compaction's end goes out without what it made, and still says whether it made it, was aborted or retries", () => {
     const end = {
       type: "auto_compaction_end",
       action: "context-full",
@@ -68,10 +68,14 @@ describe("a run's end as the pages and apps get it", () => {
     expect(light).toEqual({
       type: "auto_compaction_end",
       action: "context-full",
-      result: undefined,
+      result: {},
       aborted: false,
       willRetry: true,
     } as unknown as ChatEvent);
+    // It goes through here twice, in the chat's program and in the server.
+    expect(lightEvent(light)).toEqual(light);
+    const none = { ...end, result: undefined, aborted: true } as ChatEvent;
+    expect(lightEvent(none)).toEqual(none);
   });
 });
 

@@ -7,7 +7,11 @@ import { mkdir, mkdtemp, readdir, readlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
-import { type CompositionServer, createCompositionServer } from "../../scripts/dev";
+import {
+  type CompositionServer,
+  type CompositionServerOptions,
+  createCompositionServer,
+} from "../../scripts/dev";
 import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 
 const FAKE_PROVIDER = resolve(import.meta.dir, "../fake-provider/fake-openai-server.ts");
@@ -110,8 +114,9 @@ export async function setup(handbackMs: string, given: Record<string, string> = 
     ...given,
   } as Record<string, string>;
   await startFakeProvider(agentDir, env);
-  const start = async () => {
+  const start = async (options: Pick<CompositionServerOptions, "quietSummary"> = {}) => {
     const server = await createCompositionServer({
+      ...options,
       port: 0,
       env,
       homeDir: home,

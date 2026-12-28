@@ -49,6 +49,10 @@ async function setup(options: { root?: string; quiet?: ReadonlySet<string> } = {
     ALL.find((one) => one.threadId === threadId)?.title ?? null;
   const relay = {
     tell,
+    news: async (threadId: ThreadId, text: string): Promise<boolean> => {
+      await tell(threadId, text);
+      return false;
+    },
     titleOf,
     known: async (threadId: ThreadId) => ALL.some((one) => one.threadId === threadId),
   };

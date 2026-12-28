@@ -89,10 +89,18 @@ const RELAYED_TEXT = 2_000;
 export interface ThreadRelay {
   /** Hands a notice to a chat: now, or once it is free. Throws when the chat is gone. */
   readonly tell: (threadId: ThreadId, text: string) => Promise<void>;
+  /**
+   * Hands it one that asks nothing of it: as `tell`, unless the chat is a persistent agent that sleeps (it was summarised
+   * in a quiet hour), which reads it with its next turn. Whether it waits for that.
+   */
+  readonly news: (threadId: ThreadId, text: string) => Promise<boolean>;
   /** Whether there is such a chat. */
   readonly known: (threadId: ThreadId) => Promise<boolean>;
   readonly titleOf: (threadId: ThreadId) => Promise<string | null>;
 }
+
+/** The posts in a shared thread that ask nothing of its other chats, by the `of` they are told with. */
+const NEWS: ReadonlySet<string> = new Set(["title", "update", "update:unshare", "question"]);
 
 /** The agents a chat can hand a job to (`agents/runtime.ts`). */
 export interface ThreadAgents {
@@ -509,18 +517,23 @@ export async function answerThreadCall(
   /**
    * What one chat of a shared thread posted reaches the others; a thread one chat opened for another is shared by those
    * two. Never the person's words (the port sends those). A notice that cannot be handed over leaves the post in the
-   * thread. `of`: the type of the entry it tells of.
+   * thread. `of`: the type of the entry it tells of. Answers with the names of those that read it later, as they sleep.
    */
-  const relayPost = async (id: WorkThreadId, of: string, what: string): Promise<void> => {
-    if (relay === undefined) return;
+  const relayPost = async (
+    id: WorkThreadId,
+    of: string,
+    what: string,
+  ): Promise<readonly string[]> => {
+    const asleep: string[] = [];
+    if (relay === undefined) return asleep;
     const told = part(of);
-    if (told !== undefined && store.taken(told)?.told === true) return;
+    if (told !== undefined && store.taken(told)?.told === true) return asleep;
     const summary = thread(id);
     const { title } = summary;
     const asker = askerOf(store.read(id)?.entries[0]);
     const all = new Set(chatsOf(summary));
     const [lead = chat.threadId] = all;
-    if (!all.delete(chat.threadId)) return;
+    if (!all.delete(chat.threadId)) return asleep;
     const self = namedChat(chat.threadId, chat.title);
     for (const to of all) {
       const role =
@@ -529,17 +542,16 @@ export async function answerThreadCall(
           : chat.threadId === asker && to === lead
             ? `${self} opened for this chat`
             : `${self} shares with this chat`;
-      await relay
-        .tell(
-          to,
-          withAppNotice(
-            CHAT_THREAD_NOTICE_SOURCE,
-            `Thread ${id} ${titled(title)}, which ${role}: ${what}`,
-          ),
-        )
-        .catch(() => undefined);
+      const text = withAppNotice(
+        CHAT_THREAD_NOTICE_SOURCE,
+        `Thread ${id} ${titled(title)}, which ${role}: ${what}`,
+      );
+      if (!NEWS.has(of)) await relay.tell(to, text).catch(() => undefined);
+      else if (await relay.news(to, text).catch(() => false))
+        asleep.push(namedChat(to, await relay.titleOf(to)));
     }
     if (told !== undefined && all.size > 0) await store.told(told);
+    return asleep;
   };
   /** Shares a thread with another chat, says so in it, and tells that chat; what became of it, in words. */
   const shareWith = async (id: WorkThreadId, other: ThreadId): Promise<string> => {
@@ -871,13 +883,20 @@ export async function answerThreadCall(
         await shared?.setSteps(id, whose);
         const steps = isShared(id) && entry.type === "update" ? entry.progress : undefined;
         const how = steps === undefined ? "" : ` (${steps.done} of ${steps.total} steps done)`;
-        if (typeof text === "string" && text.trim() !== "")
-          await relayPost(
-            id,
-            "update",
-            `it posted an update${how}:\n\n${setIn(cut(text))}${under(theirs)}`,
-          );
-        return withNeeds([`Posted ${entry.id} to thread ${id}.`, ...lines].join(" "), id);
+        const asleep =
+          typeof text === "string" && text.trim() !== ""
+            ? await relayPost(
+                id,
+                "update",
+                `it posted an update${how}:\n\n${setIn(cut(text))}${under(theirs)}`,
+              )
+            : [];
+        // It may have asked the other chat for something in it.
+        const later = asleep.map(
+          (each) =>
+            `${each[0]?.toUpperCase()}${each.slice(1)} sleeps and reads it with its next turn: what you need from it before that is a question of its own for it (thread_open with chat).`,
+        );
+        return withNeeds([`Posted ${entry.id} to thread ${id}.`, ...lines, ...later].join(" "), id);
       }
       case "thread_ask": {
         const parsed = IdParams.safeParse(params);

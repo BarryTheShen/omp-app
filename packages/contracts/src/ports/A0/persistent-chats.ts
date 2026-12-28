@@ -1,0 +1,52 @@
+import { z } from "zod";
+import type { PortClient, PortHandlers } from "../../core/envelope";
+import { definePort } from "../../core/envelope";
+import { ThreadId } from "../../core/ids";
+import { SessionFile } from "../A1/session-file-store";
+
+/**
+ * Persistent agents: chats of the person's whose work goes on for good. Each is a chat like any other, with its one
+ * conversation and the same rights. It stands under Agents in the chat lists, whatever its folder; it is summarised when it
+ * has gone quiet with much in it (`QUIET_SUMMARY_TOKENS`), and mere news of a thread does not wake it after that.
+ */
+
+/** A quiet one that holds more than this is summarised, just before its provider forgets what it has read of it. */
+export const QUIET_SUMMARY_TOKENS = 150_000;
+
+/** One of them, as the chat lists show it. */
+export const PersistentChat = z.object({
+  chat: ThreadId,
+  /** When it became one: they stand in that order. */
+  since: z.int().nonnegative(),
+  /** Its row, its subagents left out; null while its first reply runs, as omp writes its file after that. */
+  session: SessionFile.nullable(),
+});
+export type PersistentChat = z.infer<typeof PersistentChat>;
+
+export const PersistentChatsResult = z.object({ chats: z.array(PersistentChat) });
+export type PersistentChatsResult = z.infer<typeof PersistentChatsResult>;
+
+/** The persistent agents (`PersistentChatsResult`), kept current for the chat lists: a section of the status hub's `app`. */
+export const PERSISTENT_CHATS_SECTION = "persistent-chats";
+
+const capability = "host.persistent-chats";
+
+export const PersistentChatsPort = definePort({
+  name: "A0.persistentChats",
+  methods: {
+    list: { args: z.strictObject({}), result: PersistentChatsResult, capability },
+    /** Makes a chat a persistent agent, or a normal chat again. */
+    set: {
+      args: z.strictObject({ chat: ThreadId, persistent: z.boolean() }),
+      result: z.null(),
+      capability,
+    },
+  },
+  events: {
+    /** One was added or taken out, or the row of one changed: `list` has them. */
+    changed: { payload: z.object({ at: z.number() }), capability },
+  },
+});
+export type PersistentChatsPort = typeof PersistentChatsPort;
+export type PersistentChatsClient = PortClient<PersistentChatsPort>;
+export type PersistentChatsHandlers<Context> = PortHandlers<PersistentChatsPort, Context>;

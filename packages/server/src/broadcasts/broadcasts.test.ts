@@ -49,11 +49,13 @@ async function rig({ paired = true } = {}) {
   if (paired) seal.signedIn("phone", key);
   const book = await BroadcastBook.open({ appDataDir, seal, now: () => clock.now });
   const agents = new Map<ThreadId, AgentId>();
+  const persistent = new Set<ThreadId>();
   const events: unknown[] = [];
   let told = 0;
   const broadcasts = createBroadcasts({
     book,
     agentOf: (chat) => agents.get(chat),
+    isPersistent: (chat) => persistent.has(chat),
     tellAtWork: () => {
       told += 1;
     },
@@ -83,6 +85,7 @@ async function rig({ paired = true } = {}) {
     clock,
     book,
     agents,
+    persistent,
     events,
     ask,
     send,
@@ -120,6 +123,20 @@ test("each chat there is is told once, with its next turn; one begun later, or a
   expect(waits(chatFrom(START + 1))).toEqual([]);
   expect(waits(ThreadId.parse("provisional-1"))).toEqual([]);
   expect(await list()).toMatchObject([{ chats: 3, agents: [], to: BOTH, by: { kind: "person" } }]);
+});
+
+test("a chat that is a persistent agent gets what goes to the agents, not what goes to the chats", async () => {
+  const { send, waits, turn, persistent, list } = await rig();
+  const [goesOn, normal] = [chatFrom(START - HOUR), chatFrom(START - HOUR)];
+  persistent.add(goesOn);
+  await send("For the agents.", { agents: true, chats: false });
+  await send("For the chats.", { agents: false, chats: true });
+  await send("For all.");
+  expect(waits(goesOn)).toEqual(["For the agents.", "For all."]);
+  expect(waits(normal)).toEqual(["For the chats.", "For all."]);
+  turn(goesOn);
+  expect(waits(goesOn)).toEqual([]);
+  expect((await list()).map(({ chats }) => chats)).toEqual([1, 0, 1]);
 });
 
 test("nobody gets one any more once its time is over or it is taken back; who has it keeps it", async () => {

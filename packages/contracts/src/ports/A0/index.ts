@@ -7,6 +7,7 @@ export * from "./chat-session";
 export * from "./device-access";
 export * from "./devices";
 export * from "./moments";
+export * from "./persistent-chats";
 export * from "./pictures";
 export * from "./push";
 export * from "./questions";

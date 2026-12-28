@@ -208,6 +208,10 @@ interface ChatEntry {
   cutOff?: string;
   /** When a reply that was cut off was last told to go on. */
   wentOnAt?: number;
+  /** From how many tokens its program summarises itself in a quiet hour, as it was told; null: not at all. */
+  quietAbove?: number | null;
+  /** The summary under way is one of a quiet hour. */
+  quietSummary?: boolean;
   /** Notices on their way into the chat (`#leaveNotices`), by their ids, until it has read them. */
   readonly leaving: Map<string, Promise<void>>;
 }
@@ -318,13 +322,17 @@ const RESTART_NOTICE_SOURCE = "restart";
 const OWN_TOOLS: Partial<
   Record<
     ChatHostHostMethod,
-    readonly [keeper: "todos" | "threads" | "agentNotes" | "broadcasts", none: string]
+    readonly [
+      keeper: "todos" | "threads" | "agentNotes" | "broadcasts" | "persistent",
+      none: string,
+    ]
   >
 > = {
   "app.todos": ["todos", "This app keeps no to-do list."],
   "app.threads": ["threads", "This app keeps no Workbench."],
   "app.agent_notes": ["agentNotes", "This app keeps no agents."],
   "app.broadcast": ["broadcasts", "This app sends no messages to all."],
+  "app.persistent": ["persistent", "This app keeps no persistent agents."],
 };
 
 /** The methods that give the chat a message, which its host takes once (`PromptParams.sendId`). */
@@ -1677,11 +1685,14 @@ export class ChatSessionPortRuntime {
         retryable: false,
       });
     }
-    // Its notice would read as the app's.
-    if (method === "leave_notice")
+    // Its notice would read as the app's, and which chats are persistent agents says when one is summarised.
+    if (method === "leave_notice" || method === "summarise_when_quiet")
       throw new AppFailure({
         code: "permission",
-        message: "Only the app itself leaves a notice in a chat.",
+        message:
+          method === "leave_notice"
+            ? "Only the app itself leaves a notice in a chat."
+            : "Only the app itself says when a chat is summarised.",
         retryable: false,
       });
     if (method === "prompt" && entry.firstPrompt === undefined) {
@@ -2380,6 +2391,30 @@ export class ChatSessionPortRuntime {
     // A new host knows no holds yet.
     entry.providerHolds = undefined;
     void this.#sendProviderHolds(entry);
+    entry.quietAbove = null;
+    entry.quietSummary = false;
+    void this.#sendQuietSummary(entry);
+  }
+
+  /** A chat became a persistent agent, or a normal chat again: its program summarises it in a quiet hour, or no more. */
+  persistentChanged(threadId: ThreadId): void {
+    const entry = this.#entryOrUndefined(threadId);
+    if (entry !== undefined) void this.#sendQuietSummary(entry);
+  }
+
+  /** Tells the chat's program from how many tokens on it summarises itself in a quiet hour, when that changed. */
+  async #sendQuietSummary(entry: ChatEntry): Promise<void> {
+    if (!this.#isRunning(entry) || !entry.methods.includes("summarise_when_quiet")) return;
+    const { threadId } = entry.bootstrap;
+    const when = this.#context.persistent?.quietSummary(threadId) ?? { above: null };
+    if (entry.quietAbove === when.above) return;
+    entry.quietAbove = when.above;
+    await entry.client.request("summarise_when_quiet", when).catch((error: unknown) => {
+      this.#context.logger?.warn("chat_session.quiet_summary_not_set", {
+        threadId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
 
   /** Sends the chat's host the providers its usage pause holds now, when they changed since the last send (#108). */
@@ -2508,7 +2543,14 @@ export class ChatSessionPortRuntime {
         entry.preparing = undefined;
         // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.
         void this.#leaveNotices(entry);
+        this.#context.persistent?.setAsleep(entry.bootstrap.threadId, false);
       } else if (event.type === "session_settled") entry.working = false;
+      else if (event.type === "auto_compaction_start") entry.quietSummary = event.reason === "idle";
+      else if (event.type === "auto_compaction_end") {
+        if (entry.quietSummary === true && event.result !== undefined && !event.aborted)
+          this.#context.persistent?.setAsleep(entry.bootstrap.threadId, true);
+        entry.quietSummary = false;
+      }
       // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
       payload = { ...payload, event: lightEvent(payload.event) };
     }
@@ -3737,6 +3779,7 @@ export class ChatSessionPortRuntime {
     this.#signInResume?.move(current, identity.threadId);
     this.#context.usageShares?.move(current, identity.threadId);
     this.#context.said?.moved(current, identity.threadId);
+    this.#context.persistent?.moved(current, identity.threadId);
     this.#publish(entry, {
       kind: "moved",
       threadId: identity.threadId,

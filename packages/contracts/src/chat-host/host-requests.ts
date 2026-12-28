@@ -27,6 +27,7 @@ import {
   UriWriteAnswer,
   type UriWriteRequest,
 } from "./host-tools";
+import type { PersistentRequest } from "./persistent";
 import type { SharedTodosRequest } from "./shared-todos";
 import type { WorkThreadToolRequest } from "./work-threads";
 
@@ -57,6 +58,11 @@ export interface ChatHostHostMethodMap {
   };
   /** The `broadcast` tool's call in the chat of an agent that may send to all: the server sends it; no page sees it. */
   readonly "app.broadcast": { readonly params: BroadcastRequest; readonly result: ToolCallAnswer };
+  /** The `persistent_agent` tool's call: the server marks the chat, or takes its mark off; no page sees it. */
+  readonly "app.persistent": {
+    readonly params: PersistentRequest;
+    readonly result: ToolCallAnswer;
+  };
 }
 export type ChatHostHostMethod = keyof ChatHostHostMethodMap;
 
@@ -145,6 +151,7 @@ export const HOST_METHOD_ANSWERS: {
   "app.threads": ToolCallAnswer,
   "app.agent_notes": ToolCallAnswer,
   "app.broadcast": ToolCallAnswer,
+  "app.persistent": ToolCallAnswer,
 };
 
 /** Whether a host's request names one of the host's methods; never an object's inherited names. */

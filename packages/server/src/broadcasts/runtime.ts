@@ -40,6 +40,8 @@ export interface BroadcastsContext {
   readonly book: BroadcastBook;
   /** The agent a chat works for; undefined: it is the user's own. */
   readonly agentOf: (chat: ThreadId) => AgentId | undefined;
+  /** Whether a chat of the user's own is a persistent agent. */
+  readonly isPersistent: (chat: ThreadId) => boolean;
   /** Tells each chat at work what waits for it (`toTell`). */
   readonly tellAtWork: () => void;
   /** Whether what comes over this connection is the user's own word (`authority/seal.ts`). */
@@ -63,11 +65,13 @@ export function createBroadcasts(context: BroadcastsContext): Broadcasts {
   /** The agents with a job that begins: its chat works before it is known to have read them in its first words. */
   const starting = new Set<AgentId>();
 
-  /** The user's chats that were there as it was sent, and every chat of an agent's that did not begin with it. */
+  /** The user's chats that were there as it was sent, and every job of an agent's that did not begin with it. */
   const isFor = (kept: KeptBroadcast, chat: ThreadId, agent: AgentId | undefined): boolean =>
     chat !== kept.from &&
     (agent === undefined
-      ? kept.to.chats && beganAt(chat) <= kept.at && !kept.chats.includes(chat)
+      ? (context.isPersistent(chat) ? kept.to.agents : kept.to.chats) &&
+        beganAt(chat) <= kept.at &&
+        !kept.chats.includes(chat)
       : kept.to.agents && !kept.jobs.includes(chat) && !starting.has(agent));
 
   return {

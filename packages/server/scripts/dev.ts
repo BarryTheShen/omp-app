@@ -12,9 +12,15 @@ import {
   CapabilityMap,
   chatSessionEventStream,
   FolderPath,
+  PERSISTENT_CHATS_SECTION,
+  PersistentChatsPort,
   RunningChatsPort,
+  SessionFile,
+  type SessionFileChanged,
   SessionFilePath,
+  SessionFileStore as SessionFileStorePort,
   SIGN_INS_SECTION,
+  splitAppNotice,
   streamKey,
   ThreadId,
   type UsageLimitsResult,
@@ -27,7 +33,11 @@ import {
   type WorkThreadSummary,
   withAppNotice,
 } from "@omp-app/contracts";
-import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
+import {
+  CHAT_HOST_FEATURES,
+  CHAT_HOST_PROTOCOL_VERSION,
+  type SummariseWhenQuietParams,
+} from "@omp-app/contracts/chat-host";
 import serverPackage from "../package.json";
 import { ChatBook } from "../src/agents/chat-book";
 import { AgentsFence } from "../src/agents/fence";
@@ -127,6 +137,7 @@ import { createPasteFileStore } from "../src/modules/A1/paste-files";
 import { createSessionPinStore } from "../src/modules/A1/pins";
 import { createPlanDocumentStore } from "../src/modules/A1/plans";
 import { type A1PortContext, createA1PortRegistrations } from "../src/modules/A1/ports";
+import { mapSession } from "../src/modules/A1/ports/session-file-store";
 import { createRuleStore } from "../src/modules/A1/rules";
 import { hideSecretsThrough, SecretStoreService } from "../src/modules/A1/secrets";
 import { createSessionImportStore } from "../src/modules/A1/session-import";
@@ -141,6 +152,8 @@ import { MomentLog } from "../src/moment-log";
 import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
+import { PersistentBook } from "../src/persistent/book";
+import { createPersistentChats } from "../src/persistent/runtime";
 import { PicturesAhead } from "../src/pictures/ahead";
 import {
   type A0PortContext,
@@ -257,6 +270,8 @@ export interface CompositionServerOptions {
   readonly token?: string;
   /** How long a chat's omp process lives after the last tab leaves it; the default is 2 minutes. */
   readonly idleCloseMs?: number;
+  /** Test seam: when a persistent agent summarises itself; without it one that holds much, after nearly an hour of quiet. */
+  readonly quietSummary?: SummariseWhenQuietParams;
   /** Test/embedding override for the process launch directory surfaced to the browser. */
   readonly cwd?: string;
   /** The debug log; without one nothing is written (tests and embeddings). */
@@ -687,8 +702,32 @@ export async function createCompositionServer(
   const broadcasts = createBroadcasts({
     book: broadcastBook,
     agentOf: (threadId) => agentChats.agentOf(threadId),
+    isPersistent: (threadId) => persistentBook.has(threadId),
     tellAtWork: () => a0Runtime.tellAtWork(),
     counts: fromUser,
+    publish: (stream, payload) => replay.publish(stream, payload),
+  });
+  // The person's persistent agents: chats of theirs that go on for good, marked in the chat list or by themselves.
+  const persistentBook = await PersistentBook.open({ appDataDir, logger });
+  persistentBook.subscribe((threadId) => a0Runtime.persistentChanged(threadId));
+  const persistent = createPersistentChats({
+    book: persistentBook,
+    rowOf: async (threadId) => {
+      const file = await sessionRowOf(threadId).catch((error: unknown) => {
+        if (error instanceof AppFailure && error.appError.code === "not_found") return undefined;
+        throw error;
+      });
+      if (file === undefined) return processRegistry.has(threadId) ? null : undefined;
+      return SessionFile.safeParse(mapSession({ ...file, subagents: [] })).data;
+    },
+    onRowChange: (listener) =>
+      replay.subscribe(streamKey(SessionFileStorePort.name, "changed"), ({ payload }) => {
+        const { id, kind } = payload as SessionFileChanged;
+        listener(id, kind === "removed");
+      }),
+    isJob: (threadId) => agentChats.agentOf(threadId) !== undefined,
+    ...(options.quietSummary === undefined ? {} : { quietSummary: options.quietSummary }),
+    tellAtWork: () => a0Runtime.tellAtWork(),
     publish: (stream, payload) => replay.publish(stream, payload),
   });
   const threadEtas = await ThreadEtas.open(workThreadStore);
@@ -735,13 +774,20 @@ export async function createCompositionServer(
     const main = workThreadStore.mainChat();
     if (words.length === 0 || main === null) return;
     void threadRelay
-      .tell(main, withAppNotice("slow", words.join("\n")))
+      .news(main, withAppNotice("slow", words.join("\n")))
       .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
   }, REPORT_EVERY_MS);
   alertReportTimer.unref?.();
   // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
   const threadRelay: ThreadRelay = {
     tell: (threadId, text) => taskQueue.tell(threadId, text),
+    news: async (threadId, text) => {
+      const notice = splitAppNotice(text);
+      const waits = notice !== null && persistentBook.sleeps(threadId);
+      if (waits) persistentBook.keepNews(threadId, notice);
+      else await taskQueue.tell(threadId, text);
+      return waits;
+    },
     known: async (threadId) =>
       a0Runtime.sessionFileOf(threadId) !== undefined ||
       (await sessionFileStore.findSession(threadId)) !== undefined,
@@ -790,7 +836,17 @@ export async function createCompositionServer(
     admitChat: (folder, chat) =>
       fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
     isAgentsChat: (threadId) => agentChats.agentOf(threadId) !== undefined,
-    toTell: broadcasts.toTell,
+    persistent: persistent.marks,
+    toTell: {
+      waiting: (threadId) => [
+        ...persistentBook.toTell.waiting(threadId),
+        ...broadcasts.toTell.waiting(threadId),
+      ],
+      told: (threadId, id) => {
+        persistentBook.toTell.told(threadId, id);
+        broadcasts.toTell.told(threadId, id);
+      },
+    },
     said: {
       sent: (threadId, text, connection) => usersWords.sent(threadId, text, deviceOf(connection)),
       moved: (from, to) => void usersWords.moved(from, to),
@@ -1251,6 +1307,13 @@ export async function createCompositionServer(
         read: async () => agents.list(),
         watch: (_threadId, changed) =>
           replay.subscribe(streamKey(AgentsPort.name, "changed"), () => changed()),
+      },
+      {
+        name: PERSISTENT_CHATS_SECTION,
+        scope: "app",
+        read: persistent.list,
+        watch: (_threadId, changed) =>
+          replay.subscribe(streamKey(PersistentChatsPort.name, "changed"), () => changed()),
       },
       ...(["app", "threads"] as const).map((scope) => ({
         name: WORK_THREAD_ETAS_SECTION,
@@ -1744,6 +1807,7 @@ export async function createCompositionServer(
     workThreads.registration,
     agents.registration,
     broadcasts.registration,
+    persistent.registration,
     watches.registration,
     createYourYesRegistration({ list: yourYes, counts: fromUser, publish }),
     questions.registration,

@@ -63,6 +63,7 @@ export * from "./host-requests";
 export * from "./host-tools";
 export * from "./jobs";
 export * from "./live";
+export * from "./persistent";
 export * from "./questions";
 export * from "./shared-todos";
 export * from "./signed-out";
@@ -288,6 +289,16 @@ export const LeaveNoticeParams = z.object({
   text: z.string().trim().min(1).max(APP_NOTICE_TEXT_MAX),
 });
 export type LeaveNoticeParams = z.infer<typeof LeaveNoticeParams>;
+
+/**
+ * `summarise_when_quiet`: how many tokens a chat has to hold for it, null: not at all; and after how much quiet, absent:
+ * shortly before its provider forgets what it has read of it.
+ */
+export const SummariseWhenQuietParams = z.object({
+  above: z.int().positive().nullable(),
+  quietMs: z.int().positive().optional(),
+});
+export type SummariseWhenQuietParams = z.infer<typeof SummariseWhenQuietParams>;
 
 /** How `message_update` events are sent: `full` carries the reply so far (`partial`), `delta` only the increment. */
 export const EventOptions = z.object({ messageUpdates: z.enum(["full", "delta"]) });
@@ -1357,6 +1368,15 @@ export interface ChatHostMethodMap {
    */
   readonly leave_notice: { readonly params: LeaveNoticeParams; readonly result: EmptyParams };
   /**
+   * Whether the chat summarises itself once it has gone quiet with much in it, just before its provider forgets what it has
+   * read of it: until then the summary reads it at a tenth of the price, and the message that comes later reads a tenth of
+   * it. Its last messages stay word for word. The server's own, never a page's.
+   */
+  readonly summarise_when_quiet: {
+    readonly params: SummariseWhenQuietParams;
+    readonly result: EmptyParams;
+  };
+  /**
    * The chat's background jobs (omp's `getAsyncJobTree`): running and recent, its subagents' too; null when the session
    * has no job manager.
    */
@@ -1549,6 +1569,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   steer_subagent: SteerSubagentParams,
   set_provider_holds: SetProviderHoldsParams,
   leave_notice: LeaveNoticeParams,
+  summarise_when_quiet: SummariseWhenQuietParams,
   get_jobs: JobsParams,
   inspect_job: JobIdParams,
   cancel_job: JobIdParams,

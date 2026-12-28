@@ -54,7 +54,7 @@ function parentSessionPath(value: string | undefined): ContractSessionFile["pare
   return parsed.success ? parsed.data : null;
 }
 
-function mapSession(file: InternalSessionFile): ContractSessionFile {
+export function mapSession(file: InternalSessionFile): ContractSessionFile {
   const title = file.title ?? null;
   return {
     id: file.id as ContractSessionFile["id"],
