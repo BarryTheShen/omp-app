@@ -297,6 +297,9 @@ export function Navigator({
   const unlisted = useRef(new Set<string>()).current;
   // A chat the list doesn't hold may still run (a new chat's first reply): the running list comes a moment later.
   const [runningWaited, setRunningWaited] = useState(false);
+  // The chat the app was started for (a notification, the widget), while the chats side by side are not back yet: opened
+  // at once it stood alone, and the others were gone.
+  const linked = useRef<ThreadId | null>(null);
   useEffect(() => {
     const kept = keptOf(chats);
     if (kept !== null) rememberChats(kept);
@@ -613,7 +616,8 @@ export function Navigator({
 
   /** A chat on screen from outside the chat list (a banner, a notification's link): the list closes, back to the chat. */
   function showChat(threadId: ThreadId): void {
-    openChat(threadId);
+    if (current === null && saved !== null && saved.chats.length > 1) linked.current = threadId;
+    else openChat(threadId);
     if (!nav.isReady()) return;
     if (wide) {
       toChats();
@@ -696,6 +700,12 @@ export function Navigator({
   }, [loaded, saved]);
   useEffect(() => {
     if (current !== null || !loaded) return;
+    const openLinked = (): boolean => {
+      const threadId = linked.current;
+      linked.current = null;
+      if (threadId !== null) openChatHere(threadId);
+      return threadId !== null;
+    };
     if (saved !== null) {
       const back = restored(saved, (kept) => {
         const { threadId } = kept;
@@ -714,10 +724,12 @@ export function Navigator({
       });
       if (back.whole || (runningWaited && back.panes.panes.length > 0)) {
         act({ type: "restore", panes: back.panes });
+        openLinked();
         return;
       }
       if (!runningWaited) return;
     }
+    if (openLinked()) return;
     const row = newest(rows);
     if (row !== undefined) act({ type: "open", chat: existing(row, folder) });
     else if (folder !== null)
@@ -729,7 +741,18 @@ export function Navigator({
           threadId: null,
         },
       });
-  }, [current, loaded, rows, folder, saved, running, runningWaited, unlisted, list]);
+  }, [
+    current,
+    loaded,
+    rows,
+    folder,
+    saved,
+    running,
+    runningWaited,
+    unlisted,
+    list,
+    openChatHere,
+  ]);
 
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one), or its window closes when
   // others are open. Only a chat seen on the list counts: a new chat has no row until its first reply, and the list holds
