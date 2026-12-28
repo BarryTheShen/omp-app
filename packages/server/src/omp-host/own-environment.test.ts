@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { installNativeAddon } from "../../scripts/native-addon";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 
 let root = "";
@@ -23,6 +24,11 @@ const FORMS = {
       target: "bun",
       compile: { outfile, autoloadBunfig: false, autoloadDotenv: false },
     });
+    // On Windows omp asks its native addon for a folder's long name as soon as it loads.
+    await installNativeAddon(
+      dirname(dirname(Bun.resolveSync("@oh-my-pi/pi-coding-agent/cli", import.meta.dir))),
+      root,
+    );
     return [outfile];
   },
 };
