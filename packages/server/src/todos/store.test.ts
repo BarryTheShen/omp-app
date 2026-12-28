@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ThreadId, type TodoAuthor, type TodoBoard } from "@omp-app/contracts";
 import { removeTree } from "../modules/A1/fs/remove-tree";
@@ -131,6 +131,32 @@ describe("the to-do list", () => {
     await expect(store.update({ id: "gone", title: "z" }, YOU)).rejects.toThrow(
       "That item is not in the list",
     );
+  });
+
+  test("an item of a newer version is left out, and is in the file again after a change", async () => {
+    const root = await folder();
+    const file = join(root, "todos.json");
+    const first = await open(root);
+    const mine = await first.add({ title: "Water the plants" }, YOU);
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    const newer = { ...saved.items[0], id: "newer", repeats: "weekly" };
+    const change = { ...saved.history[0], id: 7, action: "repeat" };
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...saved,
+        items: [newer, ...saved.items],
+        history: [change, ...saved.history],
+        colours: { Inbox: "red" },
+      }),
+    );
+    const store = await TodoStore.open(root);
+    expect(store.board().items).toEqual([mine]);
+    await store.update({ id: mine.id, state: "done" }, YOU);
+    const after = JSON.parse(await readFile(file, "utf8"));
+    expect(after.items).toEqual([expect.objectContaining({ id: mine.id, state: "done" }), newer]);
+    expect(after.history).toContainEqual(change);
+    expect(after.colours).toEqual({ Inbox: "red" });
   });
 
   test("a file it cannot read is moved aside, and the list starts empty", async () => {
