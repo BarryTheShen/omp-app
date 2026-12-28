@@ -673,15 +673,19 @@ export class ChatStore {
 
   readonly getSnapshot = (): ChatSnapshot => this.#snapshot;
 
-  /** The oldest entry shown, to read the next older window from. */
+  /** The oldest entry shown that came from the session file, to read the next older window from. */
   get oldestId(): string | null {
-    return this.#entries[0]?.id ?? null;
+    return this.#entries.find((entry) => this.#ofFile(entry))?.id ?? null;
   }
 
-  /** The entries shown that came from the session file (not by events, not the message shown since Send), oldest first. */
+  /** The entries shown that came from the session file, oldest first. */
   get fileEntries(): readonly SessionEntry[] {
-    const pending = this.#pending?.entry;
-    return this.#entries.filter((entry) => entry !== pending && !entry.id.startsWith(LIVE_ID));
+    return this.#entries.filter((entry) => this.#ofFile(entry));
+  }
+
+  /** Not by an event, and not the message shown since Send. */
+  #ofFile(entry: SessionEntry): boolean {
+    return entry !== this.#pending?.entry && !entry.id.startsWith(LIVE_ID);
   }
 
   /** Whether anything was said in the chat yet, a message still on its way aside. */
@@ -760,7 +764,8 @@ export class ChatStore {
     const first = entries[0]?.id;
     const at = first === undefined ? -1 : this.#entries.findIndex((entry) => entry.id === first);
     const kept = at > 0 ? this.#entries.slice(0, at) : [];
-    this.#entries = [...kept, ...entries, ...live];
+    const ahead = at < 0 && keepLive && hasOlder ? this.#liveBefore(entries) : [];
+    this.#entries = [...kept, ...ahead, ...entries, ...live];
     // The message shown since Send stays below the window while no file holds it (omp writes it with its turn). Its turn
     // can be over before this page follows the chat (sent while the link was down, a page just loaded): the server then
     // sends no word of it, and the file's copy takes its place here.
@@ -840,6 +845,19 @@ export class ChatStore {
   }
 
   /**
+   * The messages shown that came by events, in front of the window's first, which is one of them: a new chat's first turn
+   * when it is longer than the window (one picture is). They stay until the older windows bring the file's copies of them:
+   * a message with a picture was gone as its reply ended, and came back once the picture was read (2026-12-28).
+   */
+  #liveBefore(window: readonly SessionEntry[]): SessionEntry[] {
+    const first = window.map(messageKey).find((key) => key !== null);
+    if (first === undefined) return [];
+    const at = this.#entries.findIndex((entry) => messageKey(entry) === first);
+    const ahead = this.#entries.slice(0, Math.max(at, 0));
+    return ahead.every((entry) => entry.id.startsWith(LIVE_ID)) ? ahead : [];
+  }
+
+  /**
    * Whether messages came in by events since the file's window was set that the window did not hold: they show without
    * omp's entry ids (which Edit needs) until the window is read again.
    */
@@ -865,11 +883,21 @@ export class ChatStore {
       return true;
     });
     noteStep("older messages landed", { n: fresh.length });
+    // Messages that came by events and stood in front of the file's (`#liveBefore`) go as its copies of them come.
+    const from = this.#entries.findIndex((entry) => entry.id === before);
+    let ahead = hasOlder ? this.#entries.slice(0, from) : [];
+    if (ahead.length > 0) {
+      const oldest = Math.min(Infinity, ...fresh.map((entry) => timeOf(entry) ?? Infinity));
+      const held = new Set(fresh.map(messageKey));
+      ahead = ahead.filter(
+        (entry) => !held.has(messageKey(entry)) && (timeOf(entry) ?? Infinity) < oldest,
+      );
+    }
     for (const entry of fresh) {
       const key = messageKey(entry);
       if (key !== null) this.#keys.add(key);
     }
-    this.#entries = [...fresh, ...this.#entries];
+    this.#entries = [...ahead, ...fresh, ...this.#entries.slice(from)];
     this.#hasOlder = hasOlder;
     this.#olderLoad = "idle";
     this.#publish();
