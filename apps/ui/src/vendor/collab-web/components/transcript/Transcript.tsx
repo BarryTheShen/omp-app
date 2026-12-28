@@ -347,7 +347,7 @@ export function AssistantBody({
 				return <ThinkingBlock key={i} foldKey={thinkingKey(message, partOf(block, i))} text="" redacted />;
 			case "text":
 				// omp-app: one component, so the text keeps its elements as the reply ends.
-				return <Markdown key={i} text={block.text} streaming={pending} />;
+				return <Markdown key={i} text={block.text} streaming={pending} reply={message.timestamp} />;
 			case "toolCall": {
 				const act = active.get(block.id);
 				const result = results.get(block.id);
