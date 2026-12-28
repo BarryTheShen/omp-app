@@ -1712,6 +1712,20 @@ await step(
 );
 
 await step(
+  "Workbench's box stands still as a thread that was typed in goes back (video-wb-back)",
+  async () => {
+    await threadThatAsks("Look at the roof", []);
+    return recorded("wb-back", async () => {
+      const before = jumpsTold().length;
+      const hung = flow("wb-back", { THREAD: "Look at the roof" });
+      const moved = await wentBy(before, "message box (workbench");
+      if (moved !== null) throw new Error(`${hung}its box moved by itself: ${moved}`);
+      return hung;
+    });
+  },
+);
+
+await step(
   "Workbench: your own words under what a chat posts say where you said them, and a tap goes there",
   async () => {
     const words = "The letter may go out on Friday, not before.";
