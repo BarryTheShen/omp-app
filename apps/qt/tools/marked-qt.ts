@@ -1,18 +1,18 @@
 // The web transcript's Markdown parser for the Qt app: `qml/vendor/marked.mjs`, made from the same sources the web's
-// `Markdown.tsx` uses (`@oh-my-pi/pi-utils/marked` and its `math-delimiters`), so both read a reply into the same
-// blocks. Qt's JavaScript has ECMAScript 2016 and a few later parts: the sources are lowered to ES2017 (no private
-// fields, no object spread, no `?.`/`??`) and the few later built-ins they call get small polyfills.
-// Run again after @oh-my-pi/pi-utils changes: `bun tools/marked-qt.ts` (needs `bun install` in the repository's root).
+// `Markdown.tsx` uses (`packages/markdown`), so both read a reply into the same blocks. Qt's JavaScript has ECMAScript
+// 2016 and a few later parts: the sources are lowered to ES2017 (no private fields, no object spread, no `?.`/`??`) and
+// the few later built-ins they call get small polyfills.
+// Run again after that package changes: `bun tools/marked-qt.ts` (needs `bun install` in the repository's root).
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dir, "../../..");
-const utils = dirname(require.resolve("@oh-my-pi/pi-utils/package.json", { paths: [join(ROOT, "apps/ui")] }));
+const reader = join(ROOT, "packages/markdown/src");
 const work = mkdtempSync(join(tmpdir(), "marked-qt-"));
 try {
-	cpSync(join(utils, "src/marked"), join(work, "marked"), { recursive: true });
-	for (const beside of ["math-delimiters.ts", "ansi-escape.ts"]) cpSync(join(utils, "src", beside), join(work, beside));
+	cpSync(join(reader, "marked"), join(work, "marked"), { recursive: true });
+	for (const beside of ["math-delimiters.ts", "ansi-escape.ts"]) cpSync(join(reader, beside), join(work, beside));
 	const sources = [
 		...readdirSync(join(work, "marked")).map((name) => join(work, "marked", name)),
 		join(work, "math-delimiters.ts"),
@@ -40,8 +40,9 @@ try {
 	);
 	const built = await Bun.build({ entrypoints: [join(work, "entry.js")], target: "browser", format: "esm" });
 	if (!built.success) throw new Error(built.logs.join("\n"));
-	let code = await built.outputs[0].text();
-	const polyfills = `// Made by tools/marked-qt.ts from @oh-my-pi/pi-utils's marked and math-delimiters: do not edit.
+	// (Each part's name without the folder it was made in, so that every run writes the same.)
+	let code = (await built.outputs[0].text()).replace(/^\/\/ .*\/out\//gm, "// ");
+	const polyfills = `// Made by tools/marked-qt.ts from packages/markdown: do not edit.
 // Qt's JavaScript lacks these later built-ins, which the sources call.
 const define = (proto, name, value) => { if (!proto[name]) Object.defineProperty(proto, name, { value, writable: true, configurable: true }); };
 define(Array.prototype, "at", function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return this[i]; });

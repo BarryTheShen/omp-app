@@ -1,5 +1,5 @@
 // A reply's Markdown read as the web's transcript reads it (`vendor/collab-web/components/transcript/Markdown.tsx`): the
-// same parser (`vendor/marked.mjs`, from the web's own `@oh-my-pi/pi-utils/marked`), the same options (GFM, a line break
+// same parser (`vendor/marked.mjs`, from the web's own `packages/markdown`), the same options (GFM, a line break
 // for each newline) and the same extensions (math, Hide Secrets placeholders, Workbench thread ids). It gives the blocks
 // `MarkdownText.qml` draws one by one, each with the web's spacing (`transcript.css`, `.tr-md`), and each block's inline
 // text as Qt's rich text.
