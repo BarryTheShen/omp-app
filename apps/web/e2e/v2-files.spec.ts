@@ -319,6 +319,10 @@ realTest.describe("new UI: the Files panel", () => {
       await page.getByRole("button", { name: "More for keep.txt" }).click();
       await page.getByRole("menuitem", { name: "Delete" }).click();
       await expect(row(page, "keep.txt")).toHaveCount(0);
+      // The menu's press is not the row's: the file deleted does not open.
+      await expect(panel(page).getByRole("separator", { name: "Resize the preview" })).toHaveCount(
+        0,
+      );
       await page.getByRole("button", { name: "Undo" }).click();
       await expect(row(page, "keep.txt")).toBeVisible({ timeout: 10_000 });
       expect(await readFile(join(realApp.folder, "keep.txt"), "utf8")).toBe("kept\n");
