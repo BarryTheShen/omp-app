@@ -83,8 +83,8 @@ export const CHAT_THREAD_NOTICE_SOURCE = "chat-thread";
 const RELAYED_TEXT = 2_000;
 
 /**
- * What lets one chat's agent open a thread for another and the two hear of each other's posts in it (the owner, Dec 19:
- * "have it be possible for agents to create threads for other agents"). Absent: a chat opens threads for itself only.
+ * What lets one chat's agent open a thread for another and the two hear of each other's posts in it (Dec 19). Absent: a
+ * chat opens threads for itself only.
  */
 export interface ThreadRelay {
   /** Hands a notice to a chat: now, or once it is free. Throws when the chat is gone. */

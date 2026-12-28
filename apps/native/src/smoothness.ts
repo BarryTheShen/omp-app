@@ -6,14 +6,12 @@ import { type TouchedElement, touchedName, touchedPlace } from "./touched";
 
 /**
  * How smooth the phone app is for its person, counted by the client's `Smoothness` as the web pages count theirs and
- * told to the server's report (the owner, Dec 20: "as much probes as possible, with cause … for all platforms"): a
- * JavaScript thread held 200 ms or more (a 100 ms tick that came that late) is a lag spike, 2 s a freeze; typing from a
- * change of the box's text to the next frame; three taps within a second in one spot. What the person does goes into the
- * app's recording (`recorder.ts`), which says what the app did around each, and how long they use the app is counted
- * here: in front of them. Crashes are told already (`diagnostics.ts`), scrolls where they are drawn (`scrollFrames.ts`),
- * text that moves by itself in the chat (`readingPlace.ts`).
- * The box calls `smoothKey`, the app's root view `smoothTap`, `smoothMoves` and `smoothEnds`, the navigator
- * `smoothScreen`.
+ * told to the server's report: a JavaScript thread held 200 ms or more (a 100 ms tick that came that late) is a lag
+ * spike, 2 s a freeze; typing from a change of the box's text to the next frame; three taps within a second in one
+ * spot. What the person does goes into the app's recording (`recorder.ts`), which says what the app did around each,
+ * and how long they use the app is counted here: in front of them. Crashes are told already (`diagnostics.ts`), scrolls
+ * where they are drawn (`scrollFrames.ts`), text that moves by itself in the chat (`readingPlace.ts`). The box calls
+ * `smoothKey`, the app's root view `smoothTap`, `smoothMoves` and `smoothEnds`, the navigator `smoothScreen`.
  */
 
 const TICK_MS = 100;

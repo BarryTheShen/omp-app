@@ -1,9 +1,8 @@
 /**
  * Keeps the chats a device holds a copy of current while others are on screen, on the web and in the iPhone app: the
  * list's running, pinned and newest chats that changed since they were kept, and every few seconds those whose files
- * grew, a running one's new steps, in one read for all of them. A chat opened afterwards shows what was read here at once
- * (the owner, Dec 22: "all of the actively running sessions should be updated even though it's not being actively
- * viewed").
+ * grew, a running one's new steps, in one read for all of them. A chat opened afterwards shows what was read here at
+ * once (Dec 22).
  */
 import type { AppClient } from "@omp-app/client";
 import {

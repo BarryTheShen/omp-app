@@ -1,10 +1,10 @@
 import { noteStep } from "./recorder";
 
 /**
- * Pings beside the app's own link, to tell a slow network from an app in its own way (the owner, Dec 22: "see if its
- * server design issue or just pure network issue"). A call that waits while a ping beside it comes straight back waited
- * for the server, or for data ahead of it on the one link; one whose ping waits too, waited for the network. They go into
- * the recording (`recorder.ts`): one every 30 s while the app is used, and one every 2 s while a call waits.
+ * Pings beside the app's own link, to tell a slow network from an app in its own way (Dec 22). A call that waits while
+ * a ping beside it comes straight back waited for the server, or for data ahead of it on the one link; one whose ping
+ * waits too, waited for the network. They go into the recording (`recorder.ts`): one every 30 s while the app is used,
+ * and one every 2 s while a call waits.
  */
 const EVERY_MS = 30_000;
 const WHILE_WAITING_EVERY_MS = 2_000;
