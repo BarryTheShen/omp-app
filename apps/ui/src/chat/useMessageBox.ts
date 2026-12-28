@@ -6,7 +6,7 @@ import type { Attachment } from "./attachments";
 import type { BoxFolder } from "./boxUploads";
 import { endUpload } from "./boxUploads";
 import { compactImageMarkers, renumberImageMarkers } from "./imageMarkers";
-import { giveBackTo } from "./keptBoxes";
+import { giveBackTo, wentWithMessage, without } from "./keptBoxes";
 import { expandMentions } from "./mentionLabels";
 import { withRestored } from "./restored";
 import { type BoxFiles, useBoxFiles } from "./useBoxFiles";
@@ -161,10 +161,8 @@ export function useMessageBox({
             return;
           }
           const gone = new Set([...held.pictures, ...held.files].map((each) => each.id));
-          files.change((now) => ({
-            pictures: now.pictures.filter((each) => !gone.has(each.id)),
-            files: now.files.filter((each) => !gone.has(each.id)),
-          }));
+          files.change((now) => without(now, gone));
+          wentWithMessage(gone);
           for (const file of held.files) endUpload(file.id);
         },
         back: () => {
