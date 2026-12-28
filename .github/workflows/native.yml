@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: 'The checks in the simulator to run, of [1, 2, 3, 4, "ipad", "line"]'
+        description: 'The checks in the simulator to run, of [1, 2, 3, 4, "ipad", "line"], or ["robot"]'
         default: '[1, 2, 3, 4, "ipad", "line"]'
       app_run:
         description: "Take the simulator app a run (its number) has built, and build none: only the checks changed"
@@ -55,6 +55,12 @@ on:
       device:
         description: "The simulator, by the beginning of its name; without one an iPhone, and for the iPad's part iPad Pro 13"
         default: ""
+      seed:
+        description: "What the robot does: the same for the same number"
+        default: "1"
+      minutes:
+        description: "How long the robot uses the app"
+        default: "40"
 
 permissions:
   contents: read
@@ -273,9 +279,10 @@ jobs:
   # runtimes: macos-26 has only iOS 26.2, 26.4 and 26.5 (run 47361648294), each too heavy for the runner (below). The
   # fifth, `ipad-check`, is the same app on an iPad: its columns and its chats side by side (`maestro/ipad-*.yaml`). The
   # sixth, `line-check`, opens every place of the app and sends over a bad line, with the longest each may take
-  # (`maestro/line-*.yaml`, `scripts/over-line.ts`).
+  # (`maestro/line-*.yaml`, `scripts/over-line.ts`). `robot`, only when asked for, uses the app by itself for as long as it
+  # is given (`scripts/robot.ts`).
   sim-check:
-    name: ${{ matrix.part == 'ipad' && 'ipad-check' || matrix.part == 'line' && 'line-check' || format('sim-check ({0})', matrix.part) }}
+    name: ${{ matrix.part == 'ipad' && 'ipad-check' || matrix.part == 'line' && 'line-check' || matrix.part == 'robot' && 'robot' || format('sim-check ({0})', matrix.part) }}
     needs: sim-build
     if: ${{ !cancelled() && (needs.sim-build.result == 'success' || (needs.sim-build.result == 'skipped' && inputs.app_run != '' && github.event_name == 'workflow_dispatch')) }}
     runs-on: macos-15
@@ -426,9 +433,11 @@ jobs:
       - name: Check the app against a server in the simulator
         if: ${{ !cancelled() && env.SIM_UDID != '' }}
         env:
-          SIM_PART: ${{ (matrix.part == 'ipad' || matrix.part == 'line') && matrix.part || format('{0}/4', matrix.part) }}
+          SIM_PART: ${{ contains(fromJSON('["ipad", "line", "robot"]'), matrix.part) && matrix.part || format('{0}/4', matrix.part) }}
           SIM_ONLY: ${{ inputs.only }}
           SIM_TIMES: ${{ inputs.times }}
+          SIM_SEED: ${{ inputs.seed }}
+          SIM_MINUTES: ${{ inputs.minutes }}
         run: bun apps/native/scripts/sim-check.ts "$SIM_UDID" apps/native/sim-check
 
       - name: Say how each check went
