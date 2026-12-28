@@ -32,6 +32,17 @@ export const keptEdits = (key: string): Promise<Unsaved | undefined> =>
 
 export const forgetEdits = (key: string): Promise<void> => del(key, store).catch(() => undefined);
 
+/** Files renamed or moved while open: where the edits of the view that still has the old name go. */
+const moved = new Map<string, string>();
+
+/**
+ * The file was renamed or moved from here: what is typed in it goes along, and its viewer under the new name brings it
+ * back. Left under the old name, it was gone from sight, and came back in the next file of that name.
+ */
+export function moveEdits(from: string, to: string): void {
+  moved.set(from, to);
+}
+
 /**
  * Keeps what `now` says is typed, every 2 seconds and once more at the end, until the returned function is called. Edits
  * taken back by hand are forgotten. A view that nothing was typed in leaves the kept ones alone: they are another view's,
@@ -39,12 +50,16 @@ export const forgetEdits = (key: string): Promise<void> => del(key, store).catch
  */
 export function keepEdits(key: string, now: () => Edited): () => void {
   let keeps = false;
+  moved.delete(key);
   const keep = (): void => {
     const { known, dirty, mine, baseHash } = now();
     if (!known) return;
+    const home = moved.get(key) ?? key;
     if (dirty)
-      void set(key, { text: mine, hash: baseHash } satisfies Unsaved, store).catch(() => undefined);
-    else if (keeps) void forgetEdits(key);
+      void set(home, { text: mine, hash: baseHash } satisfies Unsaved, store).catch(
+        () => undefined,
+      );
+    if (keeps && (!dirty || home !== key)) void forgetEdits(key);
     keeps = dirty;
   };
   const timer = setInterval(keep, KEEP_MS);
