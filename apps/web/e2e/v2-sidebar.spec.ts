@@ -41,7 +41,7 @@ realTest.describe("new UI chat list", () => {
       await boxes(page).press("Enter");
       await expect(row).toHaveAccessibleName(/^hello, waiting for you/, { timeout: 60_000 });
       // Answering takes the mark away.
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await questions.getByRole("radio", { name: "Postgres" }).click();
       await questions.getByRole("button", { name: "Submit" }).click();
       await expect(row).not.toHaveAccessibleName(/waiting for you/, { timeout: 60_000 });

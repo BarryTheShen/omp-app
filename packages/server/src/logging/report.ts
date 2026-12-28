@@ -50,10 +50,10 @@ export function buildDebugReport(options: DebugReportOptions): string {
       `log files: ${options.directory}`,
       "",
       "This report holds the app's own log (no prompts, file contents, tokens or keys are written to",
-      "it) and the list of the chats' processes. File paths and error messages can appear in it.",
+      "it) and the list of the processes of the chats and the statistics. File paths and error messages can appear in it.",
     ].join("\n"),
     `--- last ${lines} log lines ---\n${readLogTail(options.directory, lines)}`,
-    `--- the chats' processes ---\n${options.processes ?? "(not collected)"}`,
+    `--- the processes of the chats and the statistics ---\n${options.processes ?? "(not collected)"}`,
   ];
   return `${scrubText(sections.join("\n\n"), secrets)}\n`;
 }
@@ -106,7 +106,7 @@ export async function listProcesses(ownerPid: number | undefined, hosts: string)
     const output = await new Response(child.stdout).text();
     clearTimeout(timer);
     const lines = ompProcessLines(output, ownerPid, hosts).map((line) => truncate(line, 240));
-    return lines.length > 1 ? lines.join("\n") : `(process ${ownerPid} has no process)`;
+    return lines.length > 1 ? lines.join("\n") : `(the server, process ${ownerPid}, runs no chat)`;
   } catch (error) {
     return `(could not list processes: ${error instanceof Error ? error.message : String(error)})`;
   }

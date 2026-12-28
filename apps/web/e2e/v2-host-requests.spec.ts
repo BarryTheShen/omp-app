@@ -72,7 +72,7 @@ realTest.describe("new UI approvals and questions", () => {
     "asks omp's form: what the form ticks starts ticked, and one or several answers go",
     async ({ realApp }) => {
       const page = await newChat(realApp);
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
 
       await send(page, "ask_recommended");
       await expect(questions).toBeVisible({ timeout: 60_000 });
@@ -106,7 +106,7 @@ realTest.describe("new UI approvals and questions", () => {
     "your own answer to omp's question takes several lines: Shift+Enter starts a line, Enter sends both",
     async ({ realApp }) => {
       const page = await newChat(realApp);
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await send(page, "ask_user");
       await expect(questions).toBeVisible({ timeout: 60_000 });
       await questions.getByRole("radio", { name: "Other…" }).click();
@@ -135,7 +135,7 @@ realTest.describe("new UI approvals and questions", () => {
     "shows a question that is still open again after a reload, with the answer chosen before",
     async ({ realApp }) => {
       const page = await newChat(realApp);
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await send(page, "ask_user");
       await expect(questions).toBeVisible({ timeout: 60_000 });
       await questions.getByRole("radio", { name: "Postgres" }).click();
@@ -159,7 +159,7 @@ realTest.describe("new UI approvals and questions", () => {
     "asks several questions in one card, in the order asked, each under its heading, and sends what is answered",
     async ({ realApp }) => {
       const page = await newChat(realApp);
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await send(page, "ask_three");
       await expect(questions).toBeVisible({ timeout: 60_000 });
       const [database, tools, name] = ["Database", "Tools", "Name"].map((title) =>
@@ -192,7 +192,7 @@ realTest.describe("new UI approvals and questions", () => {
     "the card refuses what omp's form refuses, in omp's words, and a number reaches omp as a number",
     async ({ realApp }) => {
       const page = await newChat(realApp);
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await send(page, "ask_checked");
       await expect(questions).toBeVisible({ timeout: 60_000 });
       const submit = questions.getByRole("button", { name: "Submit" });
@@ -227,7 +227,7 @@ realTest.describe("new UI approvals and questions", () => {
       page.on("request", (request) => {
         if (request.url().includes("remote-style")) remote.push(request.url());
       });
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await send(page, "ask_unsafe");
       await expect(questions).toBeVisible({ timeout: 60_000 });
       // The form's own style would hide its text; the card draws it.
@@ -258,8 +258,8 @@ realTest.describe("new UI approvals and questions", () => {
     async ({ realApp }) => {
       const page = await newChat(realApp);
       await page.setViewportSize({ width: 1280, height: 480 });
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
-      const folded = page.getByRole("region", { name: "Questions, hidden" });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
+      const folded = page.getByRole("region", { name: "The chat's questions, hidden" });
       await send(page, "ask_six");
       await expect(questions).toBeVisible({ timeout: 60_000 });
 
@@ -309,7 +309,7 @@ realTest.describe("new UI approvals and questions", () => {
     async ({ realApp }) => {
       const page = await newChat(realApp);
       await page.setViewportSize({ width: 874, height: 402 });
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await send(page, "ask_user");
       await expect(questions).toBeVisible({ timeout: 60_000 });
       // Each choice is the element under its own middle: not cut off by the card, nor under the message box.
@@ -348,7 +348,7 @@ realTest.describe("new UI approvals and questions", () => {
       });
       await box.fill("ask_three");
       await page.getByRole("button", { name: "Send" }).tap();
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await expect(questions).toBeVisible({ timeout: 60_000 });
       const pane = page.locator("[data-chat-pane]").filter({ has: questions });
       const paneBox = await pane.boundingBox();
@@ -362,7 +362,9 @@ realTest.describe("new UI approvals and questions", () => {
         await expect(questions.getByRole("button", { name, exact: true })).toBeInViewport();
       }
       await questions.getByRole("button", { name: "Hide", exact: true }).tap();
-      await expect(page.getByRole("region", { name: "Questions, hidden" })).toBeInViewport();
+      await expect(
+        page.getByRole("region", { name: "The chat's questions, hidden" }),
+      ).toBeInViewport();
       await context.close();
       expect(realApp.problems).toEqual([]);
     },
@@ -382,7 +384,7 @@ realTest.describe("new UI approvals and questions", () => {
       });
       await box.fill("ask_long_word");
       await page.getByRole("button", { name: "Send" }).tap();
-      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
+      const questions = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await expect(questions.getByRole("radio", { name: /^SQLite / })).toBeVisible({
         timeout: 60_000,
       });
@@ -432,7 +434,8 @@ realTest.describe("new UI approvals and questions", () => {
       await expect(second.getByText("count-1 start")).toBeVisible({ timeout: 60_000 });
 
       await send(first, "ask_user");
-      const asked = (page: Page) => page.getByRole("dialog", { name: "Questions", exact: true });
+      const asked = (page: Page) =>
+        page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await expect(asked(first)).toBeVisible({ timeout: 60_000 });
       await expect(asked(second)).toBeVisible({ timeout: 60_000 });
       await asked(second).getByRole("radio", { name: "Postgres" }).click();
@@ -448,7 +451,7 @@ realTest.describe("new UI approvals and questions", () => {
   realTest("a notice shows above omp's question card, never over it", async ({ realApp }) => {
     const page = await newChat(realApp);
     await send(page, "ask_user");
-    const card = page.getByRole("dialog", { name: "Questions", exact: true });
+    const card = page.getByRole("dialog", { name: "The chat's questions", exact: true });
     await expect(card).toBeVisible({ timeout: 60_000 });
     // omp's status line while it waits: Ctrl+P with one role model says so for a moment.
     await page.getByRole("textbox", { name: "Message" }).press("Control+p");

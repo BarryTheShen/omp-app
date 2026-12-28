@@ -51,7 +51,7 @@ export function sizeText(bytes: number): string {
 /** The camera may not be used: iOS asks only once, after that only Settings can allow it. */
 export class CameraRefused extends Error {
   constructor() {
-    super("The camera is not allowed. Allow it on this app's page in the iPhone's Settings.");
+    super("The camera is not allowed. Turn on Camera on this app's page in the device's Settings.");
   }
 }
 
