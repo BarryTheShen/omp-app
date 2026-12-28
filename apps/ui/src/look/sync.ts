@@ -2,7 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import { AppFailure, type AppLook, AppLookStore, type AppLookValues } from "@omp-app/contracts";
 import { useSyncExternalStore } from "react";
 import { groupToolsNow, setGroupTools } from "../chat/groupTools";
-import { follow } from "../follow";
+import { afterOutage, follow } from "../follow";
 import { setStyle, styleNow } from "../theme/style";
 import { readThemeLook, setLiteAppLook, writeThemeLook } from "../theme/theme";
 import { onLookChanged } from "./changes";
@@ -122,20 +122,25 @@ export function startLookSync(next: AppClient): () => void {
     pushing = setTimeout(() => void push().catch(() => undefined), 250);
   });
   const stopServer = follow(next.subscribe(AppLookStore, "changed"), heard);
-  void next
-    .port(AppLookStore)
-    .read({})
-    .then((look) => {
-      if (Object.keys(look.look).length === 0 || read(UNSAVED_KEY) !== null) {
-        server = look;
-        if (scope === "global") void push().catch(() => undefined);
-      } else heard(look);
-    })
-    .catch(() => undefined);
+  const readNow = (): void =>
+    void next
+      .port(AppLookStore)
+      .read({})
+      .then((look) => {
+        if (Object.keys(look.look).length === 0 || read(UNSAVED_KEY) !== null) {
+          server = look;
+          if (scope === "global") void push().catch(() => undefined);
+        } else heard(look);
+      })
+      .catch(() => undefined);
+  readNow();
+  // Another device's change while the link was down, and one made here that could not be saved then.
+  const stopOutages = afterOutage(next, readNow);
   return () => {
     clearTimeout(pushing);
     stopChanges();
     stopServer();
+    stopOutages();
     if (client === next) client = null;
   };
 }
