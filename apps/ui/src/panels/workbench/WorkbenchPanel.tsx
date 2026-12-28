@@ -75,7 +75,6 @@ import { FileChips } from "../../chat/FileChips";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import type { Outgoing } from "../../chat/useMessageBox";
 import { useOnScreen } from "../../dashboard/useSeen";
-import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
 import { useDrawn } from "../../perf/drawn";
 import { timedSend } from "../../perf/sends";
@@ -105,7 +104,14 @@ import {
   NO_DRAFTS,
   withoutAnswers,
 } from "./keptForms";
-import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
+import {
+  listAction,
+  moveThroughThreads,
+  onCtrlEnter,
+  onEnter,
+  pressOf,
+  threadAction,
+} from "./keys";
 import { leftWith, withdrawnFor } from "./leftWords";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
@@ -212,24 +218,6 @@ function StateBadge({ state }: { readonly state: WorkThreadState }): ReactNode {
     </span>
   );
 }
-
-/** Ctrl+Enter (⌘+Enter on a Mac) runs `act`, as the message box sends. */
-const onCtrlEnter =
-  (act: () => void) =>
-  (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || isImeEnter(event)) return;
-    event.preventDefault();
-    act();
-  };
-
-/** Enter sends, as in a chat's message box; Shift+Enter starts a new line. */
-const onEnter =
-  (act: () => void) =>
-  (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.key !== "Enter" || event.shiftKey || isImeEnter(event)) return;
-    event.preventDefault();
-    act();
-  };
 
 type View =
   | { readonly kind: "list" }
@@ -2102,7 +2090,8 @@ export function AskCard({
   const ready = open.filter((record) => decided(drafts.get(record.questionId) as Draft));
   const all = ready.length === open.length;
   const send = (): void => {
-    if (ready.length === 0) return;
+    // (The keys come here also while it is on its way.)
+    if (busy || ready.length === 0) return;
     setBusy(true);
     setProblem(null);
     void (async () => {

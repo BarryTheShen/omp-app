@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { type KeyPress, listAction, pressOf, threadAction } from "./keys";
+import { type KeyPress, listAction, onCtrlEnter, onEnter, pressOf, threadAction } from "./keys";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -60,4 +60,20 @@ describe("Workbench's keys", () => {
     expect(threadAction(pressIn(inThread))).toBe("reply");
     expect(threadAction(pressIn(new Piece()))).toBeNull();
   });
+});
+
+test("Ctrl+Enter in a new thread's title opens one thread: the form around it does not take the key again", () => {
+  const press = {
+    key: "Enter",
+    ctrlKey: true,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    nativeEvent: { isComposing: false, keyCode: 13 },
+  };
+  const open = vi.fn();
+  onEnter(open)(press as unknown as KeyboardEvent<HTMLElement>);
+  onCtrlEnter(open)(press as unknown as KeyboardEvent<HTMLElement>);
+  expect(open).toHaveBeenCalledTimes(1);
 });
