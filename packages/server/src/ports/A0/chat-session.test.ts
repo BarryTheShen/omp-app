@@ -800,7 +800,7 @@ describe("the chat session runtime: opening a chat", () => {
     // The second open started its own host: the refusal did not stop it, and the lease was never asked about it.
     expect(created).toHaveLength(2);
     expect(message).not.toBe(
-      "This chat is open in another omp, for example in a terminal. Close it there, then open it here.",
+      "This chat is open elsewhere, for example in a terminal. Close it there, then open it here.",
     );
     expect(probed).toEqual([authorityThread]);
   });
@@ -2430,7 +2430,8 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     expect(await rejected).toMatchObject({
       appError: {
         code: "conflict",
-        message: "omp did not stop, so this chat was not opened. Try again in a moment.",
+        message:
+          "The chat's program did not stop, so this chat was not opened. Try again in a moment.",
       },
     });
     expect(created).toHaveLength(1);
@@ -2448,7 +2449,8 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     ).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+        message:
+          "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
       },
     });
     // The chat is still open for this tab: its entry and its view are kept, so its next message reaches the host.
@@ -2588,7 +2590,7 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
       appError: {
         code: "conflict",
         message:
-          "Another omp has this chat open, so nothing was sent. Close that omp, then reload this page.",
+          "This chat is open elsewhere, so nothing was sent. Close it there, then reload this page.",
         retryable: true,
       },
     });
@@ -2630,7 +2632,8 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     await expect(deleting).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message: "omp did not stop, so this chat was not deleted. Try again in a moment.",
+        message:
+          "The chat's program did not stop, so this chat was not deleted. Try again in a moment.",
       },
     });
     expect(runtimeContext.processRegistry.has(authorityThread)).toBe(false);
@@ -3578,7 +3581,7 @@ describe("the chat session runtime: renames, whether or not the chat is open", (
     ).rejects.toMatchObject({
       appError: {
         code: "conflict",
-        message: expect.stringMatching(/Another omp is using this chat/),
+        message: expect.stringMatching(/This chat is in use elsewhere/),
       },
     });
     // The fake host reports pid 777: the check must be told it, so the host is not taken for another omp.

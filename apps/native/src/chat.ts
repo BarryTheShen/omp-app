@@ -1023,8 +1023,7 @@ export class NativeChat {
   /** Tests an MCP server through this chat's omp (`/mcp test`): it connects and counts the server's tools. */
   async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
     const threadId = this.#threadId;
-    if (threadId === null)
-      throw new Error("Open a chat first: omp runs MCP servers inside a chat.");
+    if (threadId === null) throw new Error("Open a chat first: MCP servers run inside a chat.");
     return await this.client
       .port(McpCommandsPort)
       .action({ threadId, operationId: `mcp-${callId()}`, operation: "test", name, scope });

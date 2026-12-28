@@ -135,7 +135,7 @@ export function Overview({
         <Tile
           name="Spent in 24 hours"
           value={today === null ? "…" : costWords(today.totals.cost)}
-          note={today === null ? "Reading omp's statistics" : requestWords(today.totals.requests)}
+          note={today === null ? "Reading the statistics" : requestWords(today.totals.requests)}
           tone="accent"
         />
         <Tile

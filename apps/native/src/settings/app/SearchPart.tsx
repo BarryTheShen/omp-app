@@ -115,7 +115,7 @@ export function SearchPart({ client }: { client: AppClient }) {
         <View style={{ gap: 10 }}>
           <Line
             title="Search chats by meaning"
-            detail="Search also finds the chats whose talk is closest to your words, not only their titles. What you and omp wrote in each chat is sent to the embedding service below; tool output is not."
+            detail="Search also finds the chats whose talk is closest to your words, not only their titles. What you and the chat wrote is sent to the embedding service below; tool output is not."
           >
             <AppSwitch
               accessibilityLabel="Search chats by meaning"

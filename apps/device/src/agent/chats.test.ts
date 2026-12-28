@@ -178,7 +178,7 @@ test("the computer keeps the chats allowed to reach it: others are refused and a
   });
   await Bun.sleep(50);
   expect(told).toContain(
-    "omp agent session on this computer (chat \u201cFix the build\u201d): make (omp-app-device watch shows it)",
+    `${brand.name} agent session on this computer (chat \u201cFix the build\u201d): make (omp-app-device watch shows it)`,
   );
   expect(events.find((event) => event.type === "wrapper")).toMatchObject({ chat: "Fix the build" });
   expect(agent.folders.asks).toMatchObject([{ id: folderAsk.id, chat: "Fix the build" }]);
