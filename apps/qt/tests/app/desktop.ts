@@ -4,6 +4,7 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NAME } from "./called";
 import { type Server, until } from "./server";
 import { WAITING } from "./words";
 
@@ -265,7 +266,7 @@ export class Desktop {
 
   #windows(): string[] {
     const pid = String(this.#app?.pid);
-    const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", "omp app"];
+    const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", NAME];
     const found = spawnSync("xdotool", all, { encoding: "utf8" }).stdout.trim();
     return found === "" ? [] : found.split("\n");
   }

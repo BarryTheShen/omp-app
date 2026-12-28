@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { NAME } from "./called";
 import type { Item, Rect } from "./desktop";
 import { HELD, KEPT, OWN, ROOM } from "./kept-apart";
 
@@ -58,9 +59,9 @@ const plainer = (text: string): string =>
       "Jan 1",
     )
     .replaceAll(/\b(?:now|\d+ ?(?:ms|s|m|h|sec|min)(?: ago)?)\b/g, "now")
-    .replaceAll(/omp app (?:dev|[\d.]+)(?: · desktop [\d.]+)?/g, "omp app")
+    .replaceAll(new RegExp(`${NAME} (?:dev|[\\d.]+)(?: · desktop [\\d.]+)?`, "g"), NAME)
     .replace(/^(The newest release could not be looked up): .*$/, "$1")
-    .replace(/^This server runs (?:omp app|a development build).*$/, "This server runs omp app")
+    .replace(new RegExp(`^This server runs (?:${NAME}|a development build).*$`), `This server runs ${NAME}`)
     .replaceAll(/(?:127\.0\.0\.1|desk\.test|localhost):\d+/g, "server")
     .replaceAll(/(?:\/tmp|…|\/work|\/repo)\/[\w./-]+/g, "folder")
     .replaceAll(/\bthread [a-z0-9]{6,}\b/gi, "thread id")

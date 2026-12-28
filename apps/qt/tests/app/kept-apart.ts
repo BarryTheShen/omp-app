@@ -1,3 +1,5 @@
+import { NAME } from "./called";
+
 /** What the desktop app has otherwise than the web app on purpose: the screens, the comparison's lines, and why. */
 export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readonly why: string }[] =
   [
@@ -18,7 +20,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^Settings$/,
-      what: /extra .*word "(?:This desktop app is|omp app [\d.]+, the newest)/,
+      what: new RegExp(`extra .*word "(?:This desktop app is|${NAME} [\\d.]+, the newest)`),
       why: "The desktop app says which release it is itself, beside the server's.",
     },
     {
@@ -298,7 +300,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     },
     {
       on: /^Settings/,
-      what: /word "omp [\d.]+ · omp app/,
+      what: new RegExp(`word "omp [\\d.]+ · ${NAME}`),
       why: "The app's own release stands under the server's.",
     },
   ];

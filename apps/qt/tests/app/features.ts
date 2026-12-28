@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { NAME } from "./called";
 import type { Desktop, Item, Which } from "./desktop";
 import {
   chatRow,
@@ -152,7 +153,9 @@ const SETTINGS: readonly Feature[] = [
   opens(
     "Settings",
     SHEET,
-    /This server runs (?:omp app|a development build)[\s\S]*Theme|Theme[\s\S]*This server runs/,
+    new RegExp(
+      `This server runs (?:${NAME}|a development build)[\\s\\S]*Theme|Theme[\\s\\S]*This server runs`,
+    ),
     openSettings,
   ),
   ...[

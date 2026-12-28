@@ -8,6 +8,7 @@
 #   OMP_TEST_OFFICE    the web tests' stand-ins for LibreOffice, packages/server/test/fixtures/office (`previews.test.ts`)
 #   OMP_TEST_DATA      `made`: made-up data of months of use, for the tests that want it (`own.ts`)
 #   OMP_TEST_CHROME    a Chrome for the server's own browser (`sign-in.test.ts`)
+#   OMP_TEST_BRAND     what the app is called, packages/contracts/src/brand.ts (`called.ts`)
 # OMP_TEST_OUT keeps the pictures of failed checks; OMP_TEST_SCREEN is the screen's size.
 set -uo pipefail
 cd "$(dirname "$0")"
