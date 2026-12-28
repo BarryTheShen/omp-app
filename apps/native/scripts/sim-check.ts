@@ -1420,8 +1420,9 @@ await step(
   async () => flow("g-swipes"),
 );
 
-await step("gestures: two quick swipes go from the panel to the chat list (video-two-swipes)", () =>
-  recorded("two-swipes", async () => flow("two-swipes")),
+await step(
+  "gestures: two quick, slanted swipes go from the panel to the chat list (video-two-swipes)",
+  () => recorded("two-swipes", async () => flow("two-swipes")),
 );
 
 await step(

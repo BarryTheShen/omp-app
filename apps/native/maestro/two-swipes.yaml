@@ -1,5 +1,6 @@
 # From the panel over a chat to the chat list with two quick swipes from the screen's left edge, five times: the first
-# shuts the panel, the second, begun while the panel still slides out, opens the list (sim-check.ts films it).
+# shuts the panel, the second, begun while the panel still slides out, opens the list; a third, to the left, shuts it
+# again. All with a thumb's slant (about 15°), up or down (sim-check.ts films it).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -18,21 +19,21 @@ appId: app.ompapp.native
       - waitForAnimationToEnd
       - swipe:
           start: "1%,60%"
-          end: "75%,60%"
-          duration: 120
+          end: "75%,51%"
+          duration: 80
           waitToSettleTimeoutMs: 50
       - swipe:
-          start: "1%,60%"
-          end: "75%,60%"
-          duration: 120
+          start: "1%,50%"
+          end: "75%,59%"
+          duration: 80
           waitToSettleTimeoutMs: 50
       - extendedWaitUntil:
           visible: "Search chats"
           timeout: 4000
       - swipe:
           start: "85%,60%"
-          end: "5%,60%"
-          duration: 200
+          end: "11%,51%"
+          duration: 80
       - extendedWaitUntil:
           notVisible: "Search chats"
           timeout: 10000

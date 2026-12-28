@@ -74,4 +74,15 @@ describe("a page's smoothness", () => {
     }
     expect(told).toEqual([]);
   });
+
+  test("a swipe that nothing took is told once it is tried again; a single one, or one the other way, is not", () => {
+    const { smooth, told } = watch();
+    smooth.lostSwipe(0, "right", "Chat");
+    smooth.lostSwipe(2_000, "right", "Chat");
+    smooth.lostSwipe(2_400, "left", "Chat");
+    expect(told).toEqual([]);
+    smooth.lostSwipe(2_900, "left", "Chat");
+    smooth.lostSwipe(3_300, "left", "Chat");
+    expect(told).toEqual([{ type: "dead-click", name: "Chat" }]);
+  });
 });

@@ -24,6 +24,7 @@ import { useWatched } from "./inView";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { MessageBox, type MessageBoxHandle } from "./MessageBox";
 import { RowView } from "./Rows";
+import { PanelScroll } from "./sideSwipeScroll";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useToTop } from "./toTop";
@@ -159,6 +160,7 @@ export function AgentView({
             <WholeStepContext.Provider value={log.wholeStep}>
               <WholeEntryContext.Provider value={log.wholeEntry}>
                 <FlashList<TranscriptRow>
+                  renderScrollComponent={PanelScroll}
                   automaticallyAdjustsScrollIndicatorInsets={false}
                   scrollsToTop={atTop}
                   data={rows}
