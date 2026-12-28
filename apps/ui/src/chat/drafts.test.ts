@@ -435,6 +435,18 @@ describe("this device's copy of a draft", () => {
     expect(kept.get(threadId)).toContain("left in this chat's box");
   });
 
+  test("a new chat's words are kept again once its tab is shown, after another tab sent what stood in the same box", async () => {
+    const copy = appCopy("");
+    const here = ChatDraft.forNewChat(copy.client, "new");
+    const other = ChatDraft.forNewChat(copy.client, "new");
+    here.change("still being written");
+    other.change("sent from the other tab");
+    other.change("");
+    other.keepAgain();
+    here.keepAgain();
+    expect(await ChatDraft.forNewChat(copy.client, "new").load()).toBe("still being written");
+  });
+
   test("a message sent just as its copy here is marked written comes back in no box", async () => {
     const copy = appCopy("");
     const draft = ChatDraft.forNewChat(copy.client, "phone");
