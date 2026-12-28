@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { isLeft, nameIn, problem, renamed, SHORT, texts, written } from "../scripts/rename";
 import { type Brand, brand } from "../src/brand";
 import { APP_RELEASES } from "../src/ports/A0/app";
@@ -11,6 +11,9 @@ const MADE_UP: Brand = {
   command: "teahouse",
   repository: "https://github.com/somebody/teahouse",
 };
+
+// The whole tree is read: seconds here, more on a busy machine.
+setDefaultTimeout(60_000);
 
 const files = await Array.fromAsync(texts());
 const textOf = (file: string): string => files.find(([path]) => path === file)?.[1] ?? "";
