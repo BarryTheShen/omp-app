@@ -1,3 +1,5 @@
+import { brand } from "@omp-app/contracts/brand";
+
 /**
  * Why omp app's page did not open in the sidebar, asked of the app once the page has not answered (`onNoAnswer`): a
  * frame that cannot load shows the browser's own error page, which says nothing about omp app. The extension's pages
@@ -53,19 +55,19 @@ export async function whyNotShown(
     const reason = (cause instanceof Error ? cause.message : String(cause)).replace(/\.$/, "");
     return {
       kind: "unreachable",
-      text: `omp app can't be reached at ${app} (${reason}). Check that omp app is running, that the address is right, and that this computer can reach that server.`,
+      text: `${brand.name} can't be reached at ${app} (${reason}). Check that ${brand.name} is running, that the address is right, and that this computer can reach that server.`,
     };
   }
   await response.body?.cancel().catch(() => undefined);
   if (!response.ok)
     return {
       kind: "not-the-app",
-      text: `${app} answered ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of omp app's page. Check that the address is the one you open omp app at in a browser.`,
+      text: `${app} answered ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of ${brand.name}'s page. Check that the address is the one you open ${brand.name} at in a browser.`,
     };
   if (!framesSidebar(response.headers.get("content-security-policy"), extension))
     return {
       kind: "not-allowed",
-      text: `omp app at ${app} doesn't let this sidebar show it: it is older than this extension. Update omp app, then click Try again.`,
+      text: `${brand.name} at ${app} doesn't let this sidebar show it: it is older than this extension. Update ${brand.name}, then click Try again.`,
     };
   return null;
 }
@@ -74,6 +76,6 @@ export async function whyNotShown(
 export function noAnswerText(app: string, why: NotShown | null): string {
   return (
     why?.text ??
-    `omp app at ${app} answers, but its page didn't open in this sidebar. Click Try again; if it stays like this, open ${app} in a tab to see whether it opens there.`
+    `${brand.name} at ${app} answers, but its page didn't open in this sidebar. Click Try again; if it stays like this, open ${app} in a tab to see whether it opens there.`
   );
 }

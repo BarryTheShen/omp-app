@@ -1,6 +1,6 @@
-# omp-app agent access: every agent session runs here, so stopping this slice ends them all.
+# omp app agent access: every agent session runs here, so stopping this slice ends them all.
 [Unit]
-Description=omp-app agent sessions
+Description=omp app agent sessions
 
 [Slice]
 TasksMax=512

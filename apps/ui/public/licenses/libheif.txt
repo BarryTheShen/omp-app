@@ -1,4 +1,4 @@
-The omp app's web page reads HEIC and HEIF pictures with libheif and libde265, compiled to WebAssembly by libheif-js
+omp app's web page reads HEIC and HEIF pictures with libheif and libde265, compiled to WebAssembly by libheif-js
 1.23.7. They are a file of their own in the page (assets/heic.worker-*.js) and are not changed.
 
 libheif    https://github.com/strukturag/libheif
