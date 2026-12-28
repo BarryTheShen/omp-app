@@ -190,6 +190,9 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   // the chat's other requests.
   "set_search_key",
   "test_search",
+  // Both wait for omp's look at each provider's models, 10 to 15 s where one does not answer: Stop came after it.
+  "get_model_menu",
+  "get_available_models",
 ]);
 
 /** How often a host asked to hand its chat back checks that the turn it runs has finished. */
