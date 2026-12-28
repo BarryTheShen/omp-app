@@ -563,7 +563,8 @@ export function Sidebar({
               />
             )}
             {persistent.read && lasting.length + agentsShown.length === 0 && (
-              <p className="px-2 pb-1 text-xs text-t3">{PERSISTENT.none}</p>
+              // (Not on a phone held sideways: the chats need that room.)
+              <p className="px-2 pb-1 text-xs text-t3 short:hidden">{PERSISTENT.none}</p>
             )}
           </Section>
         )}

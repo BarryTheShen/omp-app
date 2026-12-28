@@ -663,7 +663,7 @@ export const Composer = memo(function Composer({
         ) : activity !== null ? (
           <WorkingRow activity={activity} {...(phone ? {} : { onPause: pause })} />
         ) : asksKind ? (
-          <NewChatKind controller={controller} />
+          <NewChatKind controller={controller} phone={phone} />
         ) : (
           // On a computer the line keeps its room while nothing runs, so the chat does not move when a turn starts or ends.
           !phone && <WorkingRowSpace />

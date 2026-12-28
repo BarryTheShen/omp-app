@@ -1,7 +1,9 @@
+import { cn } from "cn";
 import { type ReactNode, useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PERSISTENT } from "../standing/persistentChats";
 import type { ChatController } from "./controller";
+import { WorkingRowSpace } from "./WorkingRow";
 
 const KINDS = [
   { value: "chat", label: PERSISTENT.chat },
@@ -9,13 +11,20 @@ const KINDS = [
 ] as const;
 
 /**
- * What a new chat begins as, right above its message box, in the working line's room: a chat, or a persistent agent, which
- * it becomes with its first message. Gone once something was said in it: from then on its row's menu moves it.
+ * What a new chat begins as, right above its message box: a chat, or a persistent agent, which it becomes with its first
+ * message. Gone once something was said in it: from then on its row's menu moves it. On a computer it takes the working
+ * line's room and reaches over the empty chat's foot, so that nothing moves as that message goes.
  */
-export function NewChatKind({ controller }: { readonly controller: ChatController }): ReactNode {
+export function NewChatKind({
+  controller,
+  phone,
+}: {
+  readonly controller: ChatController;
+  readonly phone: boolean;
+}): ReactNode {
   const [persistent, setPersistent] = useState(controller.beginsPersistent);
-  return (
-    <div className="flex items-center gap-2.5 pb-2">
+  const choice = (
+    <div className={cn("flex items-center gap-2.5 pb-2", !phone && "absolute inset-x-0 bottom-0")}>
       <ToggleGroup
         data-tour="new-chat-kind"
         aria-label="What this new chat is"
@@ -40,6 +49,13 @@ export function NewChatKind({ controller }: { readonly controller: ChatControlle
         ))}
       </ToggleGroup>
       {persistent && <p className="min-w-0 flex-1 truncate text-xs text-t3">{PERSISTENT.means}</p>}
+    </div>
+  );
+  if (phone) return choice;
+  return (
+    <div className="relative">
+      <WorkingRowSpace />
+      {choice}
     </div>
   );
 }
