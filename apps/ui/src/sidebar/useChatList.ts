@@ -18,6 +18,7 @@ import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
 import { pressedSet } from "../pressed";
 import { keepSameList, keepSameSet } from "../same";
 import { useGone, usePresses } from "../useAtPress";
+import { inOrder } from "./inOrder";
 import { chatsOf, firstPageArgs } from "./listArgs";
 import { type OlderChats, useOlderChats } from "./olderChats";
 import { titleOf, withNames } from "./title";
@@ -137,14 +138,16 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       // The same chats, drawn again with their names.
       if (active && named) setStarting((current) => [...current]);
     };
+    const begins = inOrder();
     const read = async (): Promise<void> => {
+      const isNewest = begins();
       void readPaused().catch(() => undefined);
       void readContinuing().catch(() => undefined);
       const asked = firstPageArgs(client);
       const listed = await client
         .port(SessionFileStore)
         .listSessions({ folder, limit: LIMIT, ...asked });
-      if (!active) return;
+      if (!active || !isNewest()) return;
       // Asked before the server had said what it can do (a first visit): once more, for the pinned ones.
       if (asked.withPinned !== firstPageArgs(client).withPinned) soon();
       listedNow.current = listed.sessions;
