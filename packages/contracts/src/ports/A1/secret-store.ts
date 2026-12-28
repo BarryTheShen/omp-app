@@ -21,7 +21,7 @@ export const SECRET_MAX_LENGTH = 16_384;
 
 export const SecretValue = z
   .string()
-  .min(SECRET_MIN_LENGTH, `A saved secret has ${SECRET_MIN_LENGTH} characters or more.`)
+  .min(SECRET_MIN_LENGTH, `A secret needs ${SECRET_MIN_LENGTH} characters or more.`)
   .max(SECRET_MAX_LENGTH, `A secret can be up to ${SECRET_MAX_LENGTH} characters.`);
 
 /** A saved secret as a page gets it: never its value. */

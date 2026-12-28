@@ -54,7 +54,7 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
     return (
       <div className="px-4 pt-2">
         <section
-          aria-label="Questions, folded"
+          aria-label="The chat's questions, folded"
           className="mx-auto flex w-full max-w-[720px] items-center gap-2 rounded-xl border border-l3 bg-card px-3 py-1.5 shadow-md"
         >
           <p className="min-w-0 flex-1 truncate text-sm text-t1">{counted}</p>
@@ -76,7 +76,7 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
       }
     >
       <section
-        aria-label="Questions"
+        aria-label="The chat's questions"
         className="mx-auto flex min-h-0 w-full max-w-[720px] flex-1 flex-col overflow-hidden rounded-xl border border-l3 bg-card shadow-md"
       >
         <header className="flex shrink-0 items-center gap-1 border-b border-l2 py-1 pr-1 pl-3">
