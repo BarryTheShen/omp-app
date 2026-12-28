@@ -24,11 +24,11 @@ export const IDLE_CLOSED_TEXTS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Closes the quick questions that are done with: open threads of kind Question whose last word is the chat's, 15
+ * Closes the quick questions that are done with: open threads of kind Question whose last word is their own chat's, 15
  * minutes old, with no question waiting on the person. The person's own word last (a message, an answer, a reopen)
  * keeps it open until the chat answers: a question is never closed unanswered (the person, 2026-12-01: "Questions should be
- * closed after 15 minutes of inactivity from u (after its answered) rather than from me"). The app's own entries are
- * not words. Bugs, features and tasks hold real work and are never closed on a timer, nor is a thread `atWork` says an
+ * closed after 15 minutes of inactivity from u (after its answered) rather than from me"). So does the word of another
+ * chat, which asked it and waits for the answer. The app's own entries are not words. Bugs, features and tasks hold real work and are never closed on a timer, nor is a thread `atWork` says an
  * agent's job still needs: closed, it would end the job. Answers the threads closed.
  */
 export async function closeIdleQuestions(
@@ -43,7 +43,9 @@ export async function closeIdleQuestions(
       .read(thread.id)
       ?.entries.filter((entry) => entry.by.kind !== "app")
       .at(-1);
-    if (last === undefined || last.by.kind !== "chat" || now - last.at < QUESTION_IDLE_MS) continue;
+    if (last === undefined || now - last.at < QUESTION_IDLE_MS) continue;
+    if (last.by.kind !== "chat" || last.by.threadId !== (thread.owner ?? last.by.threadId))
+      continue;
     if (atWork(thread.id)) continue;
     await store.post(thread.id, { type: "update", text: IDLE_CLOSED_TEXT }, APP);
     await store.post(thread.id, { type: "state", state: "closed" }, APP);
