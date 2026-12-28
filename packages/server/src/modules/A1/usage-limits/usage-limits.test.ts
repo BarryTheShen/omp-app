@@ -383,6 +383,27 @@ describe("the provider usage limits omp reports", () => {
     service.dispose();
   });
 
+  test("watching, the server reads again after a read that failed on its way to a page", async () => {
+    const service = new UsageLimitStoreService({
+      command: await fakeOmp({ stdout: usageJson }),
+      env: { PATH },
+      watchMs: 1,
+      nearWatchMs: 1,
+    });
+    let reads = 0;
+    const second = new Promise<void>((done) => {
+      service.subscribe(() => {
+        reads += 1;
+        if (reads === 1) throw new Error("the page's link is gone");
+        done();
+      });
+    });
+    service.watch();
+    await second;
+    service.dispose();
+    expect(reads).toBe(2);
+  });
+
   test("watching, the server reads by itself, every minute near a limit and every 5 minutes else; disposed, it stops (#2781)", async () => {
     // omp's report with one window at 20%: far from any limit. The fixture above has one at 125%.
     const farJson = JSON.stringify({
