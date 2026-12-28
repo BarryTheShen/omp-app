@@ -718,6 +718,9 @@ export class ChatStore {
   /** Hears that the file held the message shown since Send: whether its reply still runs has to be asked. */
   onSentFound: (() => void) | null = null;
 
+  /** Hears a message whose reply never began while no box is there to take its words back: its chat was left meanwhile. */
+  onNoBox: ((sent: SentMessage) => void) | null = null;
+
   #readsAsked = 0;
   #readShown = 0;
 
@@ -1567,7 +1570,7 @@ export class ChatStore {
         this.#moved("turn");
         this.#stopWorking();
         if (event.status === "aborted" || event.status === "error")
-          for (const listener of this.#sendDropped) listener(pending.sent);
+          if (!this.handBack(pending.sent)) this.onNoBox?.(pending.sent);
         if (event.status === "error" && event.error !== undefined)
           this.#notify(`Not sent: ${event.error.message}`, "error");
         return false;
