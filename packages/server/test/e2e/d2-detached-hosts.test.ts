@@ -8,8 +8,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { ChatSessionPort, FolderPath, ThreadId } from "@omp-app/contracts";
+import { dirname, join } from "node:path";
+import { ChatSessionPort, FolderPath, ThreadId, WorkThreadsPort } from "@omp-app/contracts";
 import { runMaintenance } from "../../src/launcher/maintenance-cli";
 import {
   chatFiles,
@@ -287,6 +287,63 @@ describe("D2: hosts that outlive the server", () => {
       const saved = await toolResultsIn(reopened.sessionFile, "bash");
       expect(saved.filter((text) => text.includes("slow-tool-done")).length).toBe(1);
       await again.close({ threadId: opened.threadId });
+      second.client.dispose();
+    },
+    240_000,
+  );
+
+  realTest(
+    "a thread a chat opens for another one while the server is replaced reaches that chat, and is there once",
+    async () => {
+      const { folder, start, stop, sockets } = await setup("60000");
+      const first = await start();
+      const chat = first.client.port(ChatSessionPort);
+      const [asks, does] = [
+        await chat.open({ folderPath: FolderPath.parse(folder), start: "new" }),
+        await chat.open({ folderPath: FolderPath.parse(folder), start: "new" }),
+      ];
+      const events = await first.client.subscribe(ChatSessionPort, "event", {
+        scope: asks.threadId,
+      });
+      let running = false;
+      events.onEvent((payload) => {
+        if (chatEventOf(payload)?.type === "tool_execution_start") running = true;
+      });
+      const wait = JSON.stringify({ command: "while [ ! -e go ]; do sleep 0.1; done" });
+      const open = JSON.stringify({
+        title: "Relay",
+        kind: "task",
+        text: "Look at the relay.",
+        chat: does.threadId,
+      });
+      await chat.request({
+        threadId: asks.threadId,
+        method: "prompt",
+        params: { text: `call_tools bash ${wait} then thread_open ${open}` },
+      });
+      await until(() => running, 60_000);
+
+      // The chat calls while no server is there: the next one hears of it as soon as it has the chat, which is seconds
+      // before it has made all its parts when another chat's host says nothing yet.
+      await stop(first);
+      const [socket = ""] = await sockets();
+      const silent = Bun.listen({
+        unix: join(dirname(socket), "silent.sock"),
+        socket: { data: () => undefined },
+      });
+      await Bun.write(join(folder, "go"), "");
+      const second = await start();
+      const again = second.client.port(ChatSessionPort);
+      const { sessionFile } = await again.open({ threadId: ThreadId.parse(asks.threadId) });
+      let answers: string[] = [];
+      await until(async () => {
+        answers = await toolResultsIn(sessionFile, "thread_open").catch(() => []);
+        return answers.length > 0;
+      }, 60_000);
+      silent.stop(true);
+      expect(answers).toEqual([expect.stringContaining("it was told")]);
+      const { threads } = await second.client.port(WorkThreadsPort).list({});
+      expect(threads.map(({ title }) => title)).toEqual(["Relay"]);
       second.client.dispose();
     },
     240_000,
