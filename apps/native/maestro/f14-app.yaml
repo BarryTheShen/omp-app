@@ -1,4 +1,4 @@
-# Settings → App, a short list: the server's omp-app and its updates, quick prompts kept on the phone, the omp the chats
+# Settings → App, a short list: the server's omp app and its updates, quick prompts kept on the phone, the omp the chats
 # run on, the paired devices with a one-time code for a new one (one of them, let in by a command, is said to be the
 # person's), what chats ask about first, notifications through Bark, and the debug log, each on a page of its own.
 appId: app.ompapp.native
@@ -58,7 +58,7 @@ appId: app.ompapp.native
 - tapOn: "Pair a new device"
 # A code to scan, and behind it the one to type.
 - extendedWaitUntil:
-    visible: "In the omp app on the new device, press Scan a code .*"
+    visible: "In omp app on the new device, press Scan a code .*"
     timeout: 20000
 - scrollUntilVisible:
     element: "Type a code instead"

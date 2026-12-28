@@ -3,8 +3,10 @@
  * release with Update server (the server installs it and restarts) or how to install it by hand; the update that
  * brought this release, with Go back; Look for a newer release.
  */
+
 import type { AppClient } from "@omp-app/client";
 import { AppPort } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
@@ -64,17 +66,17 @@ export function VersionPart({ client }: { client: AppClient }) {
     update
       .install(version)
       .catch((failure: unknown) =>
-        setProblem(`omp-app ${version} was not installed: ${failureWords(failure)}`),
+        setProblem(`${brand.name} ${version} was not installed: ${failureWords(failure)}`),
       )
       .finally(() => setBusy(false));
   };
   const confirm = (version: string): void =>
     Alert.alert(
-      `Install omp-app ${version}?`,
+      `Install ${brand.name} ${version}?`,
       "The server restarts with it: every chat reconnects, and opening a chat is slow for about a minute.",
       [
         { text: "Cancel", style: "cancel" },
-        { text: `Install omp-app ${version}`, onPress: () => install(version) },
+        { text: `Install ${brand.name} ${version}`, onPress: () => install(version) },
       ],
     );
 
@@ -91,7 +93,7 @@ export function VersionPart({ client }: { client: AppClient }) {
         ? ({ kind: "failed", version: job.version, detail: job.detail ?? null } as const)
         : null;
   return (
-    <Section title="omp-app">
+    <Section title={brand.name}>
       <Text style={kit.text}>
         {server === null ? "Reading…" : `This server runs ${versionWords(server)}.`}
       </Text>
@@ -100,7 +102,7 @@ export function VersionPart({ client }: { client: AppClient }) {
           {newer !== null && job === null ? (
             <View style={kit.row}>
               <Text style={[kit.text, kit.grow]}>
-                omp-app {newer} is out
+                {brand.name} {newer} is out
                 {updates.latest === null ? "" : ` (${dayOf(updates.latest.at)})`}.
               </Text>
               {can ? (
@@ -132,7 +134,7 @@ export function VersionPart({ client }: { client: AppClient }) {
           {last !== null && job === null ? (
             <View style={kit.row}>
               <Text style={[kit.muted, kit.grow]}>
-                Updated from omp-app {last.from} on {dayOf(last.at)}.
+                Updated from {brand.name} {last.from} on {dayOf(last.at)}.
               </Text>
               {can ? (
                 <Button

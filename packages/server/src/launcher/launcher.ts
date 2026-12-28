@@ -4,10 +4,12 @@
  * check that the port is free, and the start that attaches to an instance that took the port first.
  * `scripts/omp-app.ts` wires them to the server.
  */
+
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { AccessAlias, LAUNCH_TICKET_PATH, LaunchTicket, SecretName } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { stateDirectory } from "../logging";
 import { type MaintenanceCommand, parseMaintenance } from "./maintenance-cli";
@@ -15,7 +17,7 @@ import type { SecretCommand } from "./secrets-cli";
 
 export const DEFAULT_PORT = 4317;
 
-export const USAGE = `Usage: omp-app [folder] [options]
+export const USAGE = `Usage: ${brand.command} [folder] [options]${brand.command === "omp-app" ? "" : " (omp-app runs as well)"}
        omp-app tui [folder] [-- omp's options]
        omp-app pair
        omp-app devices [remove <device>]
@@ -26,7 +28,7 @@ export const USAGE = `Usage: omp-app [folder] [options]
        omp-app debug-report
        omp-app maintenance status | hold <minutes> <reason> | release | pause | resume <chat id>... | open <chat id>...
 
-Starts the omp app and opens it in your browser. The app runs the omp release it is built for,
+Starts ${brand.name} and opens it in your browser. The app runs the omp release it is built for,
 which its package holds.
 
   folder         the folder to work in (default: the current folder)
@@ -697,7 +699,7 @@ export function isPortTaken(error: unknown): boolean {
 /** The server's start failed on a taken port and no instance of the app appeared in time: nothing to attach to. */
 export class PortTakenError extends Error {
   constructor(readonly port: number) {
-    super(`port ${port} was taken while omp app was starting. Start it again.`);
+    super(`port ${port} was taken while ${brand.name} was starting. Start it again.`);
     this.name = "PortTakenError";
   }
 }

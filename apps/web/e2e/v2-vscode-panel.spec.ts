@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
 /**
@@ -92,7 +93,7 @@ realTest.describe("new UI lite view in VS Code's panel", () => {
       try {
         const vscode = await context.newPage();
         await vscode.goto(`${WEBVIEW}/webview`);
-        const panel = vscode.frameLocator('iframe[title="omp app"]');
+        const panel = vscode.frameLocator(`iframe[title="${brand.name}"]`);
         const pairing = panel.getByRole("heading", { name: "Pair this device" });
         await expect(pairing).toBeVisible({ timeout: 60_000 });
         await panel.getByRole("button", { name: "Enter a code instead" }).click();

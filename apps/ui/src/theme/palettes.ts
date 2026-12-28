@@ -1253,7 +1253,7 @@ function own(
   colors: PaletteColors,
   syntax: SyntaxColors,
 ): Palette {
-  const source = "omp-app's own (.data/docs/ui-explore/research-landscape.md §4, 2026-11-20)";
+  const source = "The app's own (.data/docs/ui-explore/research-landscape.md §4, 2026-11-20)";
   return { id, name, family: "omp-app", mode, source, colors, syntax };
 }
 

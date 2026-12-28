@@ -4,6 +4,7 @@ import { mkdirSync, rmSync, watch, writeFileSync } from "node:fs";
 import { mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import {
   FileWatchRegistry,
   fileWatchMessage,
@@ -158,7 +159,7 @@ describe("the watch registry", () => {
 
   test("the message says what the person can see, in plain words", () => {
     const message = fileWatchMessage({ state: "limited", reason: "watcher-limit", failing: 2 });
-    expect(message).toContain("omp app can't watch some of its files for changes");
+    expect(message).toContain(`${brand.name} can't watch some of its files for changes`);
     expect(message).toContain("this computer has no file watchers left");
     expect(message).toContain(
       "Closing programs that watch many files, such as editors, may free some.",
@@ -171,13 +172,13 @@ describe("the watch registry", () => {
 
   test("a watch that fails for another reason says what it did, with no cause clause", () => {
     expect(fileWatchMessage({ state: "limited", reason: "watch-failed", failing: 1 })).toBe(
-      "omp app can't watch some of its files for changes. It checks them every second instead, so changes still show, a little later.",
+      `${brand.name} can't watch some of its files for changes. It checks them every second instead, so changes still show, a little later.`,
     );
   });
 
   test("a full computer names its cause in the same message", () => {
     expect(fileWatchMessage({ state: "limited", reason: "watcher-limit", failing: 1 })).toBe(
-      "omp app can't watch some of its files for changes, because this computer has no file watchers left. Closing programs that watch many files, such as editors, may free some. It checks them every second instead, so changes still show, a little later.",
+      `${brand.name} can't watch some of its files for changes, because this computer has no file watchers left. Closing programs that watch many files, such as editors, may free some. It checks them every second instead, so changes still show, a little later.`,
     );
   });
 });
