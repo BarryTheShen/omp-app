@@ -22,6 +22,7 @@ import {
 } from "@omp-app/contracts";
 import { zipOf } from "../../../packages/server/test/fixtures/zip";
 import { sendScan } from "../../ui/src/pairing/scan";
+import { type Moment, pick } from "../../web/robot/choices";
 import {
   type Line,
   limitOf,
@@ -33,7 +34,7 @@ import {
   waitTable,
 } from "./over-line";
 import { pictureOf, plainPdf, plainPng, type Rgb, shareOf } from "./picture";
-import { findDriver, type Moment, pick, robotUses } from "./robot";
+import { findDriver, robotUses } from "./robot";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");

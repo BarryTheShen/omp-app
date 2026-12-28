@@ -7,5 +7,12 @@
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["e2e", "bad-lines", "playwright.config.ts", "bad-lines.config.ts"]
+  "include": [
+    "e2e",
+    "bad-lines",
+    "robot",
+    "playwright.config.ts",
+    "bad-lines.config.ts",
+    "robot.config.ts"
+  ]
 }
