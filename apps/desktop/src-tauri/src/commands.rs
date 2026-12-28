@@ -25,7 +25,7 @@ use crate::{remote, server};
 #[cfg(target_os = "linux")]
 const DESKTOP_ENTRY: &str = "omp-app-desktop";
 #[cfg(target_os = "linux")]
-const APP_NAME: &str = "omp app";
+const APP_NAME: &str = "Lantern Bay";
 /// How long the notification service may take to answer.
 #[cfg(target_os = "linux")]
 const NOTIFY_WAIT_MS: i32 = 5_000;
@@ -140,7 +140,7 @@ pub fn notify(app: AppHandle, summary: String, body: String) {
         let _ = app;
         thread::spawn(move || {
             if let Err(error) = send_notification(&summary, &body, Style::Plain) {
-                eprintln!("omp app: a notification could not be shown: {error}");
+                eprintln!("Lantern Bay: a notification could not be shown: {error}");
             }
         });
     }
@@ -154,7 +154,7 @@ pub fn notify(app: AppHandle, summary: String, body: String) {
             .body(body)
             .show()
         {
-            eprintln!("omp app: a notification could not be shown: {error}");
+            eprintln!("Lantern Bay: a notification could not be shown: {error}");
         }
     }
 }
@@ -166,7 +166,7 @@ pub fn notify_lasting(summary: &str, body: &str) {
     let (summary, body) = (summary.to_owned(), body.to_owned());
     thread::spawn(move || {
         if let Err(error) = send_notification(&summary, &body, Style::Lasting) {
-            eprintln!("omp app: a notification could not be shown: {error}");
+            eprintln!("Lantern Bay: a notification could not be shown: {error}");
         }
     });
 }
@@ -181,7 +181,7 @@ pub fn notify_request(summary: &str, body: &str) -> Option<u32> {
     match send_notification(summary, body, Style::Request) {
         Ok(id) => Some(id),
         Err(error) => {
-            eprintln!("omp app: a notification could not be shown: {error}");
+            eprintln!("Lantern Bay: a notification could not be shown: {error}");
             None
         }
     }
@@ -206,7 +206,7 @@ pub fn close_notification(id: u32) {
                 )
             });
         if let Err(error) = closed {
-            eprintln!("omp app: a notification could not be taken away: {error}");
+            eprintln!("Lantern Bay: a notification could not be taken away: {error}");
         }
     });
 }
@@ -234,7 +234,7 @@ pub fn on_notification_click(clicked: impl Fn(u32) + 'static) {
                 },
             );
         }
-        Err(error) => eprintln!("omp app: notification clicks cannot be followed: {error}"),
+        Err(error) => eprintln!("Lantern Bay: notification clicks cannot be followed: {error}"),
     }
 }
 

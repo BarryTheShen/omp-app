@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=omp app (Qt)
-Comment=omp app's desktop client on Qt Quick
+Name=Lantern Bay (Qt)
+Comment=Lantern Bay's desktop client on Qt Quick
 Exec=omp-desktop %u
 Icon=omp-desktop
 Terminal=false

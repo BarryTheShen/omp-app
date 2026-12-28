@@ -44,7 +44,7 @@ pub async fn notify_as(summary: &str, body: &str, style: Style) -> Result<u32, S
             PATH,
             Some(SERVICE),
             "Notify",
-            &("omp app", 0u32, DESKTOP_ENTRY, summary, body, actions, hints, -1i32),
+            &("Lantern Bay", 0u32, DESKTOP_ENTRY, summary, body, actions, hints, -1i32),
         )
         .await
         .map_err(|error| error.to_string())?;

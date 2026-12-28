@@ -28,7 +28,7 @@ Rectangle {
     color: Theme.card
     border.color: Theme.l2
     Accessible.role: Accessible.Grouping
-    Accessible.name: "omp app update"
+    Accessible.name: "Lantern Bay update"
 
     function later(version) { dismissed = dismissed.concat([version]) }
 
@@ -102,7 +102,7 @@ Rectangle {
         Label {
             visible: card.server.kind === "offer"
             Layout.fillWidth: true
-            text: "omp app " + card.server.version + " is out."
+            text: "Lantern Bay " + card.server.version + " is out."
             font.pixelSize: Theme.px(13)
             font.weight: Font.Medium
             color: Theme.t1
@@ -113,7 +113,7 @@ Rectangle {
             wrapMode: Text.Wrap
             text: card.server.reason === null || card.server.reason === undefined
                 ? "Update installs it on the server, which restarts with it: every chat reconnects."
-                : card.server.reason + " Settings → App → omp app in the web app says what to run."
+                : card.server.reason + " Settings → App → Lantern Bay in the web app says what to run."
             font.pixelSize: Theme.px(12)
             color: Theme.t3
         }
@@ -131,7 +131,7 @@ Rectangle {
         Label {
             visible: card.server.kind === "downloading"
             Layout.fillWidth: true
-            text: "Downloading omp app " + card.server.version
+            text: "Downloading Lantern Bay " + card.server.version
                 + (card.server.fraction === null || card.server.fraction === undefined
                    ? "…" : " (" + Math.round(card.server.fraction * 100) + " %)")
             font.pixelSize: Theme.px(13)
@@ -140,13 +140,13 @@ Rectangle {
         Bar {
             visible: card.server.kind === "downloading"
             fraction: card.server.fraction === null || card.server.fraction === undefined ? -1 : card.server.fraction
-            Accessible.name: "Downloading omp app " + card.server.version
+            Accessible.name: "Downloading Lantern Bay " + card.server.version
         }
         Label {
             visible: card.server.kind === "installing"
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "Installing omp app " + card.server.version + ": the server restarts, and this app reconnects when it is back."
+            text: "Installing Lantern Bay " + card.server.version + ": the server restarts, and this app reconnects when it is back."
             font.pixelSize: Theme.px(13)
             color: Theme.t1
         }
@@ -154,7 +154,7 @@ Rectangle {
             visible: card.server.kind === "failed"
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "omp app " + card.server.version + " did not install"
+            text: "Lantern Bay " + card.server.version + " did not install"
                 + (card.server.detail ? ": " + card.server.detail : ".")
             font.pixelSize: Theme.px(13)
             color: Theme.bad
@@ -179,7 +179,7 @@ Rectangle {
             visible: card.desktopNewer !== ""
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "This desktop app can update to omp app " + card.desktopNewer + "."
+            text: "This desktop app can update to Lantern Bay " + card.desktopNewer + "."
             font.pixelSize: Theme.px(13)
             color: Theme.t1
         }
@@ -210,7 +210,7 @@ Rectangle {
         Bar {
             visible: card.desktopNewer !== "" && card.desktopStep === "installing" && card.desktopProgress !== null
             fraction: Update.fractionOf(card.desktopProgress) === null ? -1 : Update.fractionOf(card.desktopProgress)
-            Accessible.name: "Downloading omp app " + card.desktopNewer + " for this app"
+            Accessible.name: "Downloading Lantern Bay " + card.desktopNewer + " for this app"
         }
 
         // Why an update did not happen (selectable, with the command to run by hand).

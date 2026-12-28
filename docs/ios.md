@@ -1,6 +1,6 @@
 # The iPhone app
 
-omp app for the iPhone and the iPad (#112): a native app ([apps/native](../apps/native/README.md)), connected to your
+Lantern Bay for the iPhone and the iPad (#112): a native app ([apps/native](../apps/native/README.md)), connected to your
 server. It keeps its pairing in the iPhone's Keychain and your chats on the phone, so they show at once, and it is
 installed and kept signed from a Linux or Windows computer with a free Apple ID: no Mac and no paid Apple account. The
 Home Screen web app stays as it is, as a fallback.
@@ -32,12 +32,12 @@ Once, on the computer and the phone:
 6. Open SideStore, sign in with the same Apple ID, and refresh SideStore once before anything else.
    ([SideStore FAQ](https://docs.sidestore.io/docs/faq))
 7. Download `omp-app_<version>.ipa` from the newest release (use the same version as your server's, shown in Settings →
-   App), and in iloader **Import any IPA** and pick it. The app appears on the phone as **omp app**.
+   App), and in iloader **Import any IPA** and pick it. The app appears on the phone as **Lantern Bay**.
 
 ## How do I pair it with my server?
 
 1. On a computer or phone where the app is open: Settings → App → Devices → **Pair a new device**. It shows a QR code.
-2. Open omp app on the iPhone, tap **Scan a code** and point it at the QR code. The first time, iOS asks whether the app
+2. Open Lantern Bay on the iPhone, tap **Scan a code** and point it at the QR code. The first time, iOS asks whether the app
    may use the camera.
 3. The iPhone names the server it is about to pair with: tap **Pair**. Both screens show the same 6 digits; press
    **Allow** on the other one.
@@ -88,17 +88,17 @@ Devices too; the app says so.
 
 The widget shows what waits on you in Workbench: how many questions wait, then your open threads (those with questions
 first, then the newest), each with its kind's colour and its progress. Long-press the Home Screen → **Edit** → **Add
-Widget** → **omp app**:
+Widget** → **Lantern Bay**:
 
 - **Small:** the count and the newest thread.
 - **Medium:** the count and three threads.
 - **Large:** the count, the first waiting question, and six threads.
 - **Lock Screen:** a round one with the count, or a line with the count and the first question.
 
-A tap opens omp app at that thread, in its chat's Workbench. The widget is as new as the app's last look at the server:
+A tap opens Lantern Bay at that thread, in its chat's Workbench. The widget is as new as the app's last look at the server:
 the app looks whenever it opens and whenever Workbench changes while it is open; iOS redraws the widget about every 15
 to 60 minutes on its own. The line at the bottom says when ("as of 5 min ago"), orange once it is more than 6 hours old.
-"Open omp app once" means it has nothing yet: open the app, paired, and it fills in. If it stays like that after the
+"Open Lantern Bay once" means it has nothing yet: open the app, paired, and it fills in. If it stays like that after the
 app was open (the app and its widget could not share their folder after a renewal), install the `.ipa` again with
 iloader (unverified: seen only in the simulator so far).
 
@@ -110,7 +110,7 @@ several questions goes to its chat once each has its answer, as on the page); **
 latest words and progress, **Write in it**, and **Close thread** or **Reopen**.
 
 The watch has no key of its own: it asks the iPhone app, which does it on your server and sends back what is new. So
-the iPhone must be near (Bluetooth or the same Wi-Fi), with omp app installed and paired; it need not be open, iOS wakes
+the iPhone must be near (Bluetooth or the same Wi-Fi), with Lantern Bay installed and paired; it need not be open, iOS wakes
 it. Without the iPhone the watch shows what it last had and says "iPhone not reachable".
 
 SideStore cannot install watch apps. Install it with **WatchBridge**, a version of iloader that can
@@ -120,7 +120,7 @@ SideStore cannot install watch apps. Install it with **WatchBridge**, a version 
    computer for development, as in the install steps above); the watch restarts; confirm.
 2. Computer: install WatchBridge from its releases (a `.deb` on Linux), connect the iPhone by USB, sign in with the
    same Apple ID.
-3. Install `omp-app-watch_<version>.ipa` (the newest release, as your server's version). It replaces omp app on the
+3. Install `omp-app-watch_<version>.ipa` (the newest release, as your server's version). It replaces Lantern Bay on the
    iPhone, with its pairing kept, and puts omp on the watch.
 
 Renew it from the computer with WatchBridge every 7 days, as SideStore cannot. The watch app, the iPhone app and the
@@ -171,7 +171,7 @@ out (the date shows in SideStore). SideStore can also refresh in the background,
 
 ## How do I remove it?
 
-Delete omp app from the Home Screen, and remove the device in Settings → App → Devices on the server, which ends its
+Delete Lantern Bay from the Home Screen, and remove the device in Settings → App → Devices on the server, which ends its
 key. iloader's revoke frees the Apple ID's slots; App IDs cannot be deleted and run out on their own after 7 days.
 
 ## What the free signature cannot do

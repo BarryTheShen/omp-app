@@ -1,6 +1,6 @@
 # @omp-app/embed
 
-The library a host uses to show omp app's chat in its panel: a browser extension's side panel, an editor's webview, a notes app, a web page. `openPanel` makes the frame of the app's lite view, says hello each time the panel loads, sends settings, what is open and tools, answers each call of a tool with its handler, and keeps the panel's key where the host keeps it.
+The library a host uses to show Lantern Bay's chat in its panel: a browser extension's side panel, an editor's webview, a notes app, a web page. `openPanel` makes the frame of the app's lite view, says hello each time the panel loads, sends settings, what is open and tools, answers each call of a tool with its handler, and keeps the panel's key where the host keeps it.
 
 - `src/index.ts`: `openPanel`, and the `HostTool`, `KeyKeeper`, `PanelOptions` and `Panel` types. Only types come from `@omp-app/contracts`, so the built module has no other code.
 - `bun run build` writes `dist/omp-embed.js`, one ES module for a host to load or bundle.

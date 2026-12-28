@@ -121,10 +121,10 @@ export function runsWords(device) {
   const newer = device.newer;
   const has =
     runs === null
-      ? "An older omp app"
+      ? "An older Lantern Bay"
       : typeof runs === "number"
         ? "Update of " + published(runs)
-        : "omp app " + (runs === "0.0.0" ? "dev" : runs);
+        : "Lantern Bay " + (runs === "0.0.0" ? "dev" : runs);
   if (newer === null) return has + ", the newest";
   const out =
     typeof newer.edition === "number" ? "the one of " + published(newer.edition) : newer.edition;
@@ -133,7 +133,7 @@ export function runsWords(device) {
 
 /** What Settings says of Bark (the web's `push/barkWords.ts`). */
 export const BARK_INTRO =
-  "For omp app on an iPhone when it is signed with a free Apple ID, which gives it no notifications of its own: every notification also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in omp app. Bark's server and device key are in the Bark app.";
+  "For Lantern Bay on an iPhone when it is signed with a free Apple ID, which gives it no notifications of its own: every notification also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in Lantern Bay. Bark's server and device key are in the Bark app.";
 
 /** The Bark server set, in words. */
 export function barkSetWords(settings) {

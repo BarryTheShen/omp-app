@@ -731,7 +731,7 @@ export const TOURS = [
   },
   {
     "id": "iphone-2026-10-30",
-    "title": "omp app on your iPhone",
+    "title": "Lantern Bay on your iPhone",
     "minutes": 1,
     "sandbox": true,
     "steps": [
@@ -2657,7 +2657,7 @@ export const TOURS = [
   },
   {
     "id": "vscode-2026-11-09",
-    "title": "omp app in VS Code",
+    "title": "Lantern Bay in VS Code",
     "minutes": 1,
     "sandbox": true,
     "steps": [
@@ -2746,7 +2746,7 @@ export const TOURS = [
       {
         "target": "transcript",
         "title": "VS Code's panel",
-        "text": "With this release's <b>omp-app-vscode</b>, VS Code shows omp app in its right-hand side bar, beside its other chat panels (Ctrl+Alt+B shows it). When the panel cannot show the app, it says why instead of staying blank: the address cannot be reached, or the app is older than the extension. Click <b>Try again</b> in the panel once that is fixed.",
+        "text": "With this release's <b>omp-app-vscode</b>, VS Code shows Lantern Bay in its right-hand side bar, beside its other chat panels (Ctrl+Alt+B shows it). When the panel cannot show the app, it says why instead of staying blank: the address cannot be reached, or the app is older than the extension. Click <b>Try again</b> in the panel once that is fixed.",
         "action": {
           "kind": "next"
         },
@@ -3380,7 +3380,7 @@ export const TOURS = [
       {
         "target": "transcript",
         "title": "The browser panel is safer",
-        "text": "In the Firefox and Zen sidebar, the chat's tools never act on omp app's own pages, so a chat cannot answer its own approval; clicking a field no longer says what it holds; the tab's address goes with your messages without its query and fragment; and the browser's key goes only to the address it paired with. It needs this release's <b>omp-app-zen</b>.",
+        "text": "In the Firefox and Zen sidebar, the chat's tools never act on Lantern Bay's own pages, so a chat cannot answer its own approval; clicking a field no longer says what it holds; the tab's address goes with your messages without its query and fragment; and the browser's key goes only to the address it paired with. It needs this release's <b>omp-app-zen</b>.",
         "action": {
           "kind": "next"
         },
@@ -3398,7 +3398,7 @@ export const TOURS = [
       {
         "target": "transcript",
         "title": "Panel keys stay out of addresses",
-        "text": "The Firefox and Zen sidebar and VS Code's panel now sign in with their key in the connection's handshake, not in its address, which a proxy in between may write to its log. Nothing changes for you: a panel open during the update keeps working, and signs in the new way the next time it loads. The sidebar's tools also stay off omp app's pages under any of its names on the same computer (localhost or 127.0.0.1).",
+        "text": "The Firefox and Zen sidebar and VS Code's panel now sign in with their key in the connection's handshake, not in its address, which a proxy in between may write to its log. Nothing changes for you: a panel open during the update keeps working, and signs in the new way the next time it loads. The sidebar's tools also stay off Lantern Bay's pages under any of its names on the same computer (localhost or 127.0.0.1).",
         "action": {
           "kind": "next"
         },
@@ -3481,7 +3481,7 @@ export const TOURS = [
       {
         "target": "transcript",
         "title": "Panels need no switch",
-        "text": "Settings → App → Integrations is gone. Browser extensions (Firefox, Zen, Chrome) and VS Code may always show omp app in a panel, and each panel still pairs once before it is signed in, so pairing is the lock.",
+        "text": "Settings → App → Integrations is gone. Browser extensions (Firefox, Zen, Chrome) and VS Code may always show Lantern Bay in a panel, and each panel still pairs once before it is signed in, so pairing is the lock.",
         "action": {
           "kind": "next"
         },
@@ -3827,7 +3827,7 @@ export const TOURS = [
       {
         "target": "transcript",
         "title": "The sidebar says why",
-        "text": "When omp app doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar now says why instead of showing the browser's error page: omp app can't be reached at its address (with the browser's reason), the address answers with something else, or omp app is too old to let the sidebar show it. <b>Try again</b> loads it again, and <b>Set the address</b> opens the extension's options. It needs this release's <b>omp-app-zen</b>.",
+        "text": "When Lantern Bay doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar now says why instead of showing the browser's error page: Lantern Bay can't be reached at its address (with the browser's reason), the address answers with something else, or Lantern Bay is too old to let the sidebar show it. <b>Try again</b> loads it again, and <b>Set the address</b> opens the extension's options. It needs this release's <b>omp-app-zen</b>.",
         "action": {
           "kind": "next"
         },
@@ -4226,13 +4226,13 @@ export const TOURS = [
   },
   {
     "id": "setup-2026-11-23",
-    "title": "Set up omp app",
+    "title": "Set up Lantern Bay",
     "minutes": 1,
     "sandbox": false,
     "steps": [
       {
         "target": null,
-        "title": "Set up omp app",
+        "title": "Set up Lantern Bay",
         "text": "Settings → App → Set up (or the palette) asks a few questions about how you work, shows every setting that would change, and changes nothing before Apply. Undo setup puts them back. Fine-tune in a chat goes on in one that proposes settings for you to review.",
         "action": {
           "kind": "next"
@@ -4324,7 +4324,7 @@ export const TOURS = [
       {
         "target": null,
         "title": "Talk instead of typing",
-        "text": "Settings → App → <b>Voice input</b> takes your own transcription server (llama.cpp's server with Qwen3-ASR, or any server with OpenAI's transcriptions); omp app comes with no model. Then the message box has a microphone (Alt+V): the box turns into a recording bar, the text comes in as you pause, and <b>Done</b> puts it in the box.",
+        "text": "Settings → App → <b>Voice input</b> takes your own transcription server (llama.cpp's server with Qwen3-ASR, or any server with OpenAI's transcriptions); Lantern Bay comes with no model. Then the message box has a microphone (Alt+V): the box turns into a recording bar, the text comes in as you pause, and <b>Done</b> puts it in the box.",
         "action": {
           "kind": "next"
         },
@@ -4864,7 +4864,7 @@ export const TOURS = [
     "steps": [
       {
         "target": "side-panel-rail",
-        "title": "omp app on the iPhone",
+        "title": "Lantern Bay on the iPhone",
         "text": "Each release now has an iPhone app (<b>omp-app_&lt;version&gt;.ipa</b>), installed with a free Apple ID from your computer and paired with a one-time code. It keeps your server's address and its key in the iPhone's Keychain, and takes your server's newest pages by itself: <b>Reload</b> on its banner opens them.",
         "action": {
           "kind": "next"
@@ -5044,8 +5044,8 @@ export const TOURS = [
     "steps": [
       {
         "target": "side-panel-rail",
-        "title": "omp app's own icon",
-        "text": "The iPhone app now shows omp app's icon on the Home Screen instead of a placeholder. Install the new release's .ipa to get it.",
+        "title": "Lantern Bay's own icon",
+        "text": "The iPhone app now shows Lantern Bay's icon on the Home Screen instead of a placeholder. Install the new release's .ipa to get it.",
         "action": {
           "kind": "next"
         },
@@ -5314,8 +5314,8 @@ export const TOURS = [
     "steps": [
       {
         "target": "side-panel-rail",
-        "title": "Match omp app",
-        "text": "In a side panel (SiYuan, VS Code, the browser), the sun or moon at the top now offers <b>Match omp app</b>: the panel takes the app's look kept for every device, and changes when you change it here.",
+        "title": "Match Lantern Bay",
+        "text": "In a side panel (SiYuan, VS Code, the browser), the sun or moon at the top now offers <b>Match Lantern Bay</b>: the panel takes the app's look kept for every device, and changes when you change it here.",
         "action": {
           "kind": "next"
         },
@@ -6010,13 +6010,13 @@ export const TOURS = [
   },
   {
     "id": "device-versions",
-    "title": "Which omp app each device runs",
+    "title": "Which Lantern Bay each device runs",
     "minutes": 1,
     "sandbox": false,
     "steps": [
       {
         "target": null,
-        "title": "Which omp app each device runs",
+        "title": "Which Lantern Bay each device runs",
         "text": "Settings → App → <b>Devices</b> says which version each of your devices runs, and what brings the newest one there: a reload, a restart of the app or its update.",
         "action": {
           "kind": "next"
@@ -7474,7 +7474,7 @@ export const UPDATES = [
   {
     "id": "2026-12-01-lite-match-app",
     "when": "2026-12-01T08:10:00Z",
-    "summary": "Side panels can match the app: Match omp app in a panel's theme menu takes the look kept for every device and follows it when you change it.",
+    "summary": "Side panels can match the app: Match Lantern Bay in a panel's theme menu takes the look kept for every device and follows it when you change it.",
     "tours": [
       "lite-match-app-2026-12-01"
     ]
@@ -7594,7 +7594,7 @@ export const UPDATES = [
   {
     "id": "2026-12-01-iphone-icon",
     "when": "2026-12-01T01:13:00Z",
-    "summary": "The iPhone app shows omp app's own icon on the Home Screen instead of a placeholder (from the new release's .ipa).",
+    "summary": "The iPhone app shows Lantern Bay's own icon on the Home Screen instead of a placeholder (from the new release's .ipa).",
     "tours": [
       "iphone-icon-2026-12-01"
     ]
@@ -8010,7 +8010,7 @@ export const UPDATES = [
   {
     "id": "2026-11-15-zen-no-answer",
     "when": "2026-11-15T22:50:00-06:00",
-    "summary": "When omp app doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar says why instead of showing the browser's error page: omp app can't be reached at its address (with the browser's reason), the address answers with something else, or omp app is too old to let the sidebar show it. Try again loads it again, and Set the address opens the extension's options. It needs this release's omp-app-zen.",
+    "summary": "When Lantern Bay doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar says why instead of showing the browser's error page: Lantern Bay can't be reached at its address (with the browser's reason), the address answers with something else, or Lantern Bay is too old to let the sidebar show it. Try again loads it again, and Set the address opens the extension's options. It needs this release's omp-app-zen.",
     "tours": [
       "zen-no-answer-2026-11-15"
     ]
@@ -8146,7 +8146,7 @@ export const UPDATES = [
   {
     "id": "2026-11-12-integrations-gone",
     "when": "2026-11-12T03:06:00-06:00",
-    "summary": "Settings → App → Integrations is gone: browser extensions (Firefox, Zen, Chrome) and VS Code may always show omp app in a panel, and each panel still pairs once before it is signed in, so pairing is the lock. Other pages that show the app in a frame are named in the server's OMP_APP_FRAME_ANCESTORS, as before.",
+    "summary": "Settings → App → Integrations is gone: browser extensions (Firefox, Zen, Chrome) and VS Code may always show Lantern Bay in a panel, and each panel still pairs once before it is signed in, so pairing is the lock. Other pages that show the app in a frame are named in the server's OMP_APP_FRAME_ANCESTORS, as before.",
     "tours": [
       "integrations-gone-2026-11-12"
     ]
@@ -8170,7 +8170,7 @@ export const UPDATES = [
   {
     "id": "2026-11-12-panel-key",
     "when": "2026-11-12T00:15:00-06:00",
-    "summary": "The Firefox and Zen sidebar and VS Code's panel sign in with their key in the connection's handshake instead of its address, after a security review: an address can end up in the log of a proxy in between, and the key is what signs a panel in. A panel open during the update keeps working, and signs in the new way the next time it loads. The sidebar's tools now also stay off omp app's pages when the app runs on the same computer and a tab names it differently (localhost instead of 127.0.0.1).",
+    "summary": "The Firefox and Zen sidebar and VS Code's panel sign in with their key in the connection's handshake instead of its address, after a security review: an address can end up in the log of a proxy in between, and the key is what signs a panel in. A panel open during the update keeps working, and signs in the new way the next time it loads. The sidebar's tools now also stay off Lantern Bay's pages when the app runs on the same computer and a tab names it differently (localhost instead of 127.0.0.1).",
     "tours": [
       "panel-key-2026-11-12"
     ]
@@ -8178,7 +8178,7 @@ export const UPDATES = [
   {
     "id": "2026-11-11-zen-safety",
     "when": "2026-11-11T21:44:00-06:00",
-    "summary": "The Firefox and Zen sidebar is safer, after a security review: its tools never act on omp app's own pages, so a chat cannot answer its own approval or a pairing request; clicking a field no longer reports what it holds (a password the browser filled stays unread); the tab's address goes with your messages without its query and fragment, where sign-in codes travel; the browser's key goes only to the address it paired with (a new address pairs again); page reading is capped; and Chat about this tab binds the tab you are looking at. It needs this release's omp-app-zen.",
+    "summary": "The Firefox and Zen sidebar is safer, after a security review: its tools never act on Lantern Bay's own pages, so a chat cannot answer its own approval or a pairing request; clicking a field no longer reports what it holds (a password the browser filled stays unread); the tab's address goes with your messages without its query and fragment, where sign-in codes travel; the browser's key goes only to the address it paired with (a new address pairs again); page reading is capped; and Chat about this tab binds the tab you are looking at. It needs this release's omp-app-zen.",
     "tours": [
       "zen-safety-2026-11-11"
     ]
@@ -8346,7 +8346,7 @@ export const UPDATES = [
   {
     "id": "2026-11-09-vscode-right",
     "when": "2026-11-09T16:30:00-06:00",
-    "summary": "VS Code's omp app panel sits in VS Code's right-hand side bar, beside its other chat panels, and says what is wrong instead of staying blank: omp app can't be reached, or it doesn't let VS Code show it yet, with Try again. When VS Code's own proxy can't reach the app, the panel names the proxy and Connect without the proxy opens the app. The address other devices open the app at can be any HTTPS address, not only a Tailscale one.",
+    "summary": "VS Code's Lantern Bay panel sits in VS Code's right-hand side bar, beside its other chat panels, and says what is wrong instead of staying blank: Lantern Bay can't be reached, or it doesn't let VS Code show it yet, with Try again. When VS Code's own proxy can't reach the app, the panel names the proxy and Connect without the proxy opens the app. The address other devices open the app at can be any HTTPS address, not only a Tailscale one.",
     "tours": [
       "vscode-right-2026-11-09"
     ]
@@ -8378,7 +8378,7 @@ export const UPDATES = [
   {
     "id": "2026-11-09-vscode",
     "when": "2026-11-09T11:00:00-06:00",
-    "summary": "omp app in VS Code: its extension shows the chat in VS Code's side bar for the folder open there, on the computer VS Code runs on. The chat reads, searches and changes that folder's files and runs its commands, each change shown as a diff to accept or reject and each command asked first; omp's own tools for the server's files stay out of those chats. A panel's tools are now offered to the model by name.",
+    "summary": "Lantern Bay in VS Code: its extension shows the chat in VS Code's side bar for the folder open there, on the computer VS Code runs on. The chat reads, searches and changes that folder's files and runs its commands, each change shown as a diff to accept or reject and each command asked first; omp's own tools for the server's files stay out of those chats. A panel's tools are now offered to the model by name.",
     "tours": [
       "vscode-2026-11-09"
     ]

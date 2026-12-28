@@ -1,6 +1,6 @@
-# Install omp app
+# Install Lantern Bay
 
-This page covers installing, starting, updating and removing omp app on Linux, and the desktop window on macOS and Windows. To open the app from your phone or another computer afterwards, see [Other devices](devices.md).
+This page covers installing, starting, updating and removing Lantern Bay on Linux, and the desktop window on macOS and Windows. To open the app from your phone or another computer afterwards, see [Other devices](devices.md).
 
 ## What do I need?
 
@@ -12,8 +12,8 @@ Each release has two packages of the same version:
 
 | Package | Take it if you want | What it installs |
 |---|---|---|
-| `omp-app-desktop_<version>_amd64.deb` | the app in a window of its own, opened from the applications menu | The window `omp-app-desktop`, the server it starts (`omp-app-desktop-server`), the chat host, omp's native addon and the web app under `/usr/lib/omp-app-desktop`, and the applications-menu entry "omp app", which also offers "New Window" |
-| `omp-app_<version>_amd64.deb` | the app in your browser, started from a terminal or at login | The command `omp-app`, the chat host (`/usr/lib/omp-app/chat-host`), the web app (`/usr/share/omp-app/ui`), the user service `omp-app.service`, an icon, and a menu entry "omp app" that runs `omp-app` in a terminal window |
+| `omp-app-desktop_<version>_amd64.deb` | the app in a window of its own, opened from the applications menu | The window `omp-app-desktop`, the server it starts (`omp-app-desktop-server`), the chat host, omp's native addon and the web app under `/usr/lib/omp-app-desktop`, and the applications-menu entry "Lantern Bay", which also offers "New Window" |
+| `omp-app_<version>_amd64.deb` | the app in your browser, started from a terminal or at login | The command `omp-app`, the chat host (`/usr/lib/omp-app/chat-host`), the web app (`/usr/share/omp-app/ui`), the user service `omp-app.service`, an icon, and a menu entry "Lantern Bay" that runs `omp-app` in a terminal window |
 
 The two packages share no file, so you can install both. Both recommend `xdg-utils` (it opens your browser). The terminal command's package also recommends `tmux`, which `omp-app tui` needs (see [Using the app](using.md#omp-in-the-terminal-on-the-same-chats)), and the window's package recommends `gstreamer1.0-tools`. apt installs recommended packages unless you tell it not to.
 
@@ -24,12 +24,12 @@ Two features need something more, and neither is needed to chat:
 
 ## Where do I download it?
 
-Releases are built from `main` and published on the [releases page](https://github.com/BarryTheShen/omp-app/releases). A release is named "omp app" followed by its version (`0.3.` and a number that only goes up), and holds both packages and one `SHA256SUMS` file. The scheduled build runs twice a day and releases only when something in the product changed since the last release; see [Releasing](releasing.md).
+Releases are built from `main` and published on the [releases page](https://github.com/BarryTheShen/lantern-bay/releases). A release is named "Lantern Bay" followed by its version (`0.3.` and a number that only goes up), and holds both packages and one `SHA256SUMS` file. The scheduled build runs twice a day and releases only when something in the product changed since the last release; see [Releasing](releasing.md).
 
 With the GitHub command line, one command downloads both packages and the checksums:
 
 ```bash
-gh release download --repo BarryTheShen/omp-app --pattern '*.deb' --pattern SHA256SUMS
+gh release download --repo BarryTheShen/lantern-bay --pattern '*.deb' --pattern SHA256SUMS
 ```
 
 Without it, download the files from the releases page in your browser.
@@ -43,7 +43,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 Each package you downloaded must print `OK`. That shows the download is whole. Whose it is shows the signature beside it, `SHA256SUMS.sig` (releases from December 28, 2026 on), which must print `Signature Verified Successfully`; the app checks it by itself when it updates:
 
 ```bash
-gh release download --repo BarryTheShen/omp-app --pattern SHA256SUMS.sig
+gh release download --repo BarryTheShen/lantern-bay --pattern SHA256SUMS.sig
 printf '%s\n' '-----BEGIN PUBLIC KEY-----' \
   MCowBQYDK2VwAyEAr7iju7YdDspD6Xjic2s4JrEkNEUVsUF58jvv1C4lAYU= '-----END PUBLIC KEY-----' > omp-app-key.pem
 openssl pkeyutl -verify -rawin -pubin -inkey omp-app-key.pem -sigfile SHA256SUMS.sig -in SHA256SUMS
@@ -60,10 +60,10 @@ sudo apt install ./omp-app_<version>_amd64.deb           # the terminal command
 
 Replace `<version>` with the version in the file name. Then:
 
-- **The window:** open "omp app" from the applications menu, or run `omp-app-desktop`.
+- **The window:** open "Lantern Bay" from the applications menu, or run `omp-app-desktop`.
 - **The terminal command:** run `omp-app`. It opens the app in your browser.
 
-If you installed both, the menu has two entries named "omp app". The window's one opens a window; the command's one opens a terminal that runs `omp-app`.
+If you installed both, the menu has two entries named "Lantern Bay". The window's one opens a window; the command's one opens a terminal that runs `omp-app`.
 
 ## Can I use it on macOS or Windows?
 
@@ -80,12 +80,12 @@ Releases also carry the panels that show a chat in other apps: `omp-app-zen_*` f
 
 ## What happens the first time I start it?
 
-**The window** opens at once on a starting page that says "Starting omp app". This can take a few seconds, and up to a minute the first time. If a server is already running for your account, the window opens the app on it. Otherwise the window starts one on your home folder, in a session of its own, and opens the app when it answers. Closing the window never stops that server, so running chats keep going.
+**The window** opens at once on a starting page that says "Starting Lantern Bay". This can take a few seconds, and up to a minute the first time. If a server is already running for your account, the window opens the app on it. Otherwise the window starts one on your home folder, in a session of its own, and opens the app when it answers. Closing the window never stops that server, so running chats keep going.
 
 **The terminal command** starts the server in the terminal, prints a link and opens it with `xdg-open`:
 
 ```text
-omp app <version>
+Lantern Bay <version>
 
   http://127.0.0.1:4317/#token=<token>
 
@@ -96,7 +96,7 @@ If no browser opens by itself, the command says so: open the address it printed.
 
 The link opens the app on this computer only, and it stays the same when the app restarts or the computer reboots. The app keeps the token in a file that only your account can read, `~/.local/state/omp-app/launch-token` (under `$XDG_STATE_HOME/omp-app` instead when that variable is set to an absolute path). Every other device pairs once instead; see [Other devices](devices.md).
 
-If the app is already running, `omp-app` prints "omp app <version> is already running." with the running server's version and its link, and opens the browser on it. `omp-app --no-open` prints the link without opening a browser, which is how you get it again when the service started the app. `omp-app <folder>` opens the running app on that folder.
+If the app is already running, `omp-app` prints "Lantern Bay <version> is already running." with the running server's version and its link, and opens the browser on it. `omp-app --no-open` prints the link without opening a browser, which is how you get it again when the service started the app. `omp-app <folder>` opens the running app on that folder.
 
 **Signing in, the first time.** A new install has no model. Start a new chat (it opens without a model), open Settings → Providers → Sign-in, and sign in to a provider, or set an API key there. Then choose a model in the message box and send your message. A message sent before that is answered with these same steps. If you already use omp on this computer, the app uses its sign-ins and models (`~/.omp/agent`), and there is nothing to set up.
 
@@ -132,7 +132,7 @@ To give the service environment variables, such as the address for other devices
 
 ## How do I update it?
 
-**From inside the app.** When a newer release is out, a card says so at the corner of the app (at the top on a phone), with **Update** when this server can install it itself and **Later**, which hides it until the page loads again; after Update it shows the download with a progress bar, then the install. In the desktop window the same card offers **Update this app** for the window's own package. Settings → App → omp app says the same (a dot on the Settings button too) and when the server last looked; **Look for a newer release** looks now. The iPhone app updates the server from Settings → App and shows the same steps, there and under the bar at the top of its other screens, until the server is back.
+**From inside the app.** When a newer release is out, a card says so at the corner of the app (at the top on a phone), with **Update** when this server can install it itself and **Later**, which hides it until the page loads again; after Update it shows the download with a progress bar, then the install. In the desktop window the same card offers **Update this app** for the window's own package. Settings → App → Lantern Bay says the same (a dot on the Settings button too) and when the server last looked; **Look for a newer release** looks now. The iPhone app updates the server from Settings → App and shows the same steps, there and under the bar at the top of its other screens, until the server is back.
 
 - **Update server** downloads the release's `omp-app` package, checks it against the release's signed `SHA256SUMS`, installs it and restarts the server; open pages reload into the new release. It is offered where the server is the installed package running as the `omp-app` user service and `sudo` needs no password; elsewhere the section says why and shows the command to run. After an update, **Go back** installs the release before it.
 - **Update this app**, in the desktop window, installs a newer desktop window the same way, asking your password (Linux only).

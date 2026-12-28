@@ -344,7 +344,7 @@ Popup {
                     Layout.fillWidth: true
                     leftPadding: 4
                     text: sheet.listed === null ? "" : [Omp.OMP + " " + sheet.listed.omp,
-                        sheet.serverVersion !== "" ? "omp app " + (sheet.serverVersion === "0.0.0" ? "dev" : sheet.serverVersion) : "",
+                        sheet.serverVersion !== "" ? "Lantern Bay " + (sheet.serverVersion === "0.0.0" ? "dev" : sheet.serverVersion) : "",
                         session.appVersion === "" ? "" : "desktop " + (session.appVersion === "0.0.0" ? "dev" : session.appVersion)].filter((part) => part !== "").join(" · ")
                     color: Theme.t3
                     font.pixelSize: Theme.small

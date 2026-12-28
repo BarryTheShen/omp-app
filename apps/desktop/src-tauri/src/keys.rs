@@ -58,13 +58,13 @@ pub fn forward_super_keys(window: &WebviewWindow) {
                 return Propagation::Proceed;
             };
             if let Err(error) = page.eval(press_script(&pressed)) {
-                eprintln!("omp app: a key with Super did not reach the page: {error}");
+                eprintln!("Lantern Bay: a key with Super did not reach the page: {error}");
             }
             Propagation::Stop
         });
     });
     if let Err(error) = installed {
-        eprintln!("omp app: keys with Super do not reach the page: {error}");
+        eprintln!("Lantern Bay: keys with Super do not reach the page: {error}");
     }
 }
 

@@ -1,6 +1,6 @@
-# omp app: your omp chats on your own server, on every device
+# Lantern Bay: your omp chats on your own server, on every device
 
-omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on your own computer, the server, so they keep working when every window is closed, for as long as the server runs. Every device you pair reaches the same chats: the Linux, macOS and Windows windows, a browser, the iPhone app and its Apple Watch app, and panels in VS Code, Firefox, Zen, Chrome, Edge, and a SiYuan page you allow. Work and questions are asynchronous: a chat keeps its work in Workbench threads, its questions wait until you answer them, and notifications tell you when a chat needs you. omp is the coding agent inside; this app is its interface.
+Lantern Bay keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on your own computer, the server, so they keep working when every window is closed, for as long as the server runs. Every device you pair reaches the same chats: the Linux, macOS and Windows windows, a browser, the iPhone app and its Apple Watch app, and panels in VS Code, Firefox, Zen, Chrome, Edge, and a SiYuan page you allow. Work and questions are asynchronous: a chat keeps its work in Workbench threads, its questions wait until you answer them, and notifications tell you when a chat needs you. omp is the coding agent inside; this app is its interface.
 
 **Setting it up with an AI agent?** Point it at [AGENTS.md](AGENTS.md): installing for someone and working on the code, step by step.
 
@@ -40,7 +40,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 
 ### Looks, updates and tours
 
-- **Looks and updates.** Themes and styles in Settings → App → Look. Settings → App → omp app shows the newer releases: **Update server** installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-it)).
+- **Looks and updates.** Themes and styles in Settings → App → Look. Settings → App → Lantern Bay shows the newer releases: **Update server** installs one, checked against the release's signed `SHA256SUMS`, and restarts the server; **Update this app** does the same for the desktop window on Linux ([docs/install.md](docs/install.md#how-do-i-update-it)).
 - **Guided tours and What's new.** Click-through tours of the basics, and a list of every update with the tours it brought.
 
 <table>
@@ -62,16 +62,16 @@ Each app has its own list of releases:
 
 | App | Releases |
 | --- | --- |
-| The server with its web app, the window for Linux, macOS and Windows, and the extensions | [BarryTheShen/omp-app](https://github.com/BarryTheShen/omp-app/releases) |
+| The server with its web app, the window for Linux, macOS and Windows, and the extensions | [BarryTheShen/lantern-bay](https://github.com/BarryTheShen/lantern-bay/releases) |
 | The iPhone and iPad app | [omp-app-iphone](https://github.com/BarryTheShen/omp-app-iphone/releases) |
 | The new desktop app for Linux (Qt), still being tested | [omp-app-desktop](https://github.com/BarryTheShen/omp-app-desktop/releases) |
 
 On Linux (amd64), the first list holds two Debian packages of the same version, with one `SHA256SUMS` file:
 
 ```bash
-gh release download --repo BarryTheShen/omp-app --pattern '*.deb' --pattern SHA256SUMS   # both packages and their checksums
+gh release download --repo BarryTheShen/lantern-bay --pattern '*.deb' --pattern SHA256SUMS   # both packages and their checksums
 sha256sum -c --ignore-missing SHA256SUMS                                                   # each file must say OK
-sudo apt install ./omp-app-desktop_*_amd64.deb   # the window: then open "omp app" from the applications menu
+sudo apt install ./omp-app-desktop_*_amd64.deb   # the window: then open "Lantern Bay" from the applications menu
 sudo apt install ./omp-app_*_amd64.deb           # the terminal command: then run omp-app
 ```
 

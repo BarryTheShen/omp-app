@@ -1,4 +1,4 @@
-//! omp app as a desktop window. The window opens the app on the app's own server (in its resource folder): on the
+//! Lantern Bay as a desktop window. The window opens the app on the app's own server (in its resource folder): on the
 //! one that already runs, or on one it starts itself, detached (see `server.rs`). Closing a window, or quitting
 //! the app, never stops a server, so running chats keep going. The app can have several windows (see `windows.rs`):
 //! closing one that is not the last closes it alone, and the last one's close ends the app. A second launch focuses
@@ -63,7 +63,7 @@ fn main() {
     // Keeps or forgets the link of a server on another computer before anything starts (see `remote.rs`).
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(reason) = server::apply_choice(&args) {
-        eprintln!("omp app: {reason}");
+        eprintln!("Lantern Bay: {reason}");
         std::process::exit(2);
     }
     // A link to a chat that started the app opens with the first window (see `chat_link.rs`).
@@ -145,7 +145,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("omp app could not be prepared");
+        .expect("Lantern Bay could not be prepared");
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             server::quitting(app);

@@ -3,7 +3,7 @@
 #
 #   packaging/build-desktop-deb.sh <version>      for example 0.1.451
 #
-# The package holds the "omp app" window (/usr/bin/omp-app-desktop) and, in /usr/lib/omp-app-desktop, the server that
+# The package holds the "Lantern Bay" window (/usr/bin/omp-app-desktop) and, in /usr/lib/omp-app-desktop, the server that
 # window starts (omp-app-desktop-server: the omp-app command's server, compiled with Bun), the chat host that runs every
 # chat and answers omp's own commands (chat-host: omp's own command line, built from the pinned package), omp's native
 # addon, one file per CPU variant, which both load from their own folder (packages/server/scripts/native-addon.ts), the
@@ -125,15 +125,15 @@ clash=$(grep -E '^usr/(bin/omp-app$|share/omp-app(/|$)|share/applications/omp-ap
   exit 1
 }
 entry=$(dpkg-deb --fsys-tarfile "$out/$package" | tar -xOf - ./usr/share/applications/omp-app-desktop.desktop)
-grep -Fxq 'Name=omp app' <<<"$entry" || {
-  echo "the applications-menu entry is not named omp app" >&2
+grep -Fxq 'Name=Lantern Bay' <<<"$entry" || {
+  echo "the applications-menu entry is not named Lantern Bay" >&2
   exit 1
 }
 grep -Fxq 'Actions=new-window;' <<<"$entry" && grep -Eq '^Exec=.+ --new-window$' <<<"$entry" || {
   echo "the applications-menu entry lacks its New Window action" >&2
   exit 1
 }
-# The server package's launcher is also named "omp app": without its window class, GNOME may give the desktop app's
+# The server package's launcher is also named "Lantern Bay": without its window class, GNOME may give the desktop app's
 # window to that one.
 grep -Fxq 'StartupWMClass=omp-app-desktop' <<<"$entry" || {
   echo "the applications-menu entry does not name its window (StartupWMClass=omp-app-desktop)" >&2

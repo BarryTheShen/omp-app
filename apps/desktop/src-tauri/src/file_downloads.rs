@@ -233,7 +233,7 @@ fn open_folder(app: &AppHandle, folder: PathBuf) -> Result<(), String> {
         if let Err(error) =
             gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>)
         {
-            eprintln!("omp app: could not open {}: {error}", folder.display());
+            eprintln!("Lantern Bay: could not open {}: {error}", folder.display());
         }
     })
     .map_err(|error| error.to_string())

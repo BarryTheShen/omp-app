@@ -21,7 +21,7 @@ shot() { import -window root "/out/$1.png"; echo "shot $1"; }
 run_app() {
   omp-desktop >>/out/app.log 2>&1 &
   app=$!
-  for _ in $(seq 1 50); do xdotool search --name "omp app" >/dev/null 2>&1 && break; sleep 0.2; done
+  for _ in $(seq 1 50); do xdotool search --name "Lantern Bay" >/dev/null 2>&1 && break; sleep 0.2; done
   sleep "${1:-2}"
 }
 
@@ -33,7 +33,7 @@ dbus-run-session -- bash -c '
   run_app 3
   shot L1-pairing-local
   # The button under Pair: the card grew by one button, so it sits about 519 px down, in the middle.
-  xdotool search --name "omp app" windowfocus --sync
+  xdotool search --name "Lantern Bay" windowfocus --sync
   xdotool mousemove 600 519 click 1
   sleep 25
   shot L2-local-paired

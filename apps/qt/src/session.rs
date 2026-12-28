@@ -4508,7 +4508,7 @@ fn relay_name() -> String {
 fn device_name() -> String {
     let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
     let host = host.trim();
-    if host.is_empty() { "omp desktop".into() } else { format!("omp desktop on {host}") }
+    if host.is_empty() { "Lantern desktop".into() } else { format!("Lantern desktop on {host}") }
 }
 
 /// The list QML draws, from `listSessions`' answer: newest first, running chats marked.
@@ -5156,7 +5156,7 @@ fn this_computers_server() -> Result<LocalServer, String> {
         return Ok(server);
     }
     let command = local::installed_command()
-        .ok_or("omp app is not installed on this computer: install its package, or pair with a server.")?;
+        .ok_or("Lantern Bay is not installed on this computer: install its package, or pair with a server.")?;
     local::start(&command, Duration::from_secs(30))
 }
 
@@ -10102,7 +10102,7 @@ impl qobject::Session {
                     &qt,
                     &generation,
                     mine,
-                    vec![Change::UpdateProblem(format!("omp app {version} was not installed: {why}"))],
+                    vec![Change::UpdateProblem(format!("Lantern Bay {version} was not installed: {why}"))],
                 ),
             }
         });

@@ -1,7 +1,7 @@
 # The Qt desktop app
 
-`omp-desktop`, "omp app (Qt)": omp app as a native Qt 6 window for Linux, written in Rust (cxx-qt) and QML. Like the
-iPhone app it is a client: it pairs with a server of omp app and talks to it over the same WebSocket ports as the web app. On a computer with the `omp-app` package, the pairing screen also offers **Use this computer's server**, which
+`omp-desktop`, "Lantern Bay (Qt)": Lantern Bay as a native Qt 6 window for Linux, written in Rust (cxx-qt) and QML. Like the
+iPhone app it is a client: it pairs with a server of Lantern Bay and talks to it over the same WebSocket ports as the web app. On a computer with the `omp-app` package, the pairing screen also offers **Use this computer's server**, which
 starts that server and pairs with it by itself.
 
 ## Layout
@@ -51,7 +51,7 @@ The version given is the package's; the app compares it with a newer release's t
   jobs (a click opens the job's thread in its chat), what wakes it, what it does, its notes, and what it may use. A change
   shows at once and goes on if another device changed the agent meanwhile (`qml/agents.mjs`, `qml/AgentState.qml`,
   `qml/AgentPage.qml`).
-- **Updates:** a card at the foot of the chat list offers a newer omp app for the server (or says why the server cannot
+- **Updates:** a card at the foot of the chat list offers a newer Lantern Bay for the server (or says why the server cannot
   install it itself) and for this app. **Update this app** downloads the package with a bar that fills as it comes,
   then installs it with the system's password prompt; a failure says why, with the command to run by hand. The app
   looks again every hour.
@@ -206,7 +206,7 @@ The version given is the package's; the app compares it with a newer release's t
   `mcpForm.ts` cases by `tools/mcp.test.ts`). The settings list is
   `data/omp-settings.json`, a copy of `apps/ui/src/settings/omp-settings.json` (the Qt build has only this folder):
   `tools/settings.test.ts` fails until it is copied again after omp's list changes.
-- **Settings → App**, the first tab (the web's App page): **omp app** (the server's release and this app's, a newer
+- **Settings → App**, the first tab (the web's App page): **Lantern Bay** (the server's release and this app's, a newer
   release with **Update server** after a question, its download and install, **Go back**, **Look for a newer
   release**, this app's own update), **Look** (every device's look, kept by the server, or **This device**'s own,
   kept on this computer; light, dark or the system's; the style; the dark and the light themes, each behind a line
@@ -216,7 +216,7 @@ The version given is the package's; the app compares it with a newer release's t
   connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where a job
   updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
   did), **Search by meaning** (on or off, the embedding service, **Test**, how far the index is), **Devices**
-  (requests to Allow or Deny, each with where it comes from, the devices paired, each with the version of omp app it runs and what brings the newest, Rename
+  (requests to Allow or Deny, each with where it comes from, the devices paired, each with the version of Lantern Bay it runs and what brings the newest, Rename
   and Remove, one whose words do not count as yours yet with **It is mine** on a device that counts, **Pair a new device**: a code to scan, in whose place the device that scanned it then asks to be let in, or one
   to type), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
   `ThemesSection.qml`, `GroupToolsSection.qml`,

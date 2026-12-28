@@ -40,7 +40,7 @@ common = {
   'MARKETING_VERSION' => '1.0',
   'CURRENT_PROJECT_VERSION' => '1',
   'GENERATE_INFOPLIST_FILE' => 'YES',
-  'INFOPLIST_KEY_CFBundleDisplayName' => 'omp',
+  'INFOPLIST_KEY_CFBundleDisplayName' => 'Lantern',
   'SKIP_INSTALL' => 'YES',
   'CODE_SIGN_STYLE' => 'Automatic',
 }

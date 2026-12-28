@@ -7,7 +7,7 @@ import "tours.mjs" as Tours
 // The card at the foot of the chat list for what came since the person last looked, as the web's
 // (`apps/ui/src/tour/WhatsNew.tsx`): on a first visit the guided tours, after an update the tours it brought, by name.
 // "Take the tour" (or "tours") shows them one after another; "Later" leaves them in the What's new list; either way the
-// card does not come back for them. "All updates" opens the list, and on a first visit "Set up omp app" the few
+// card does not come back for them. "All updates" opens the list, and on a first visit "Set up Lantern Bay" the few
 // questions that fit the app to how the person works. Offered tours are kept on this computer
 // (`tours.json`, as the What's new list keeps them).
 Rectangle {
@@ -131,7 +131,7 @@ Rectangle {
             Layout.fillWidth: true
             variant: "secondary"
             size: "sm"
-            text: "Set up omp app"
+            text: "Set up Lantern Bay"
             onClicked: {
                 card.dismiss()
                 card.setUp()

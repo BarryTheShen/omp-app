@@ -6,7 +6,7 @@ name = "omp-desktop"
 version = "0.0.3"
 edition = "2021"
 license = "MIT"
-description = "omp app's desktop client drawn by Qt Quick, with no web engine"
+description = "Lantern Bay's desktop client drawn by Qt Quick, with no web engine"
 
 [dependencies]
 cxx = "1.0.176"

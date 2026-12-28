@@ -7,7 +7,7 @@ Please do not open a public issue for it. Only the latest release gets fixes.
 
 ## What the app guards
 
-omp app runs omp, a coding agent that reads and changes files and runs commands as your account. Whoever can use the
+Lantern Bay runs omp, a coding agent that reads and changes files and runs commands as your account. Whoever can use the
 app can do what your account can do on the computer it runs on, so the app is built to be reachable by you alone:
 
 - **The server listens on this computer only** (127.0.0.1, port 4317 by default).

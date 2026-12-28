@@ -1,4 +1,4 @@
-//! omp app's desktop client on Qt Quick, with no web engine: the window is QML (`qml/`), drawn in the web app's theme
+//! Lantern Bay's desktop client on Qt Quick, with no web engine: the window is QML (`qml/`), drawn in the web app's theme
 //! colours (`qml/Theme.qml`); the link to the server and everything else is Rust (`omp_core`, `session.rs`).
 //!
 //! One app at a time (`omp_core::instance`): a second launch hands its `omp-app://` link (or nothing) to the app already

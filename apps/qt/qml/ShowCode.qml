@@ -79,7 +79,7 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     textFormat: Text.StyledText
-                    text: "In omp app on the new device, press <b>Scan a code</b> and point it at this one. For its browser, use the device's camera."
+                    text: "In Lantern Bay on the new device, press <b>Scan a code</b> and point it at this one. For its browser, use the device's camera."
                     color: Theme.t2
                     font.pixelSize: Theme.body
                     wrapMode: Text.Wrap

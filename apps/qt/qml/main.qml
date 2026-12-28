@@ -15,7 +15,7 @@ import "zoom.mjs" as Zoom
 import "dashboard.mjs" as Dash
 import "filetree.mjs" as Files
 
-// omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
+// Lantern Bay's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
 ApplicationWindow {
     id: root
@@ -24,7 +24,7 @@ ApplicationWindow {
     minimumWidth: 640
     minimumHeight: 420
     visible: true
-    title: "omp app"
+    title: "Lantern Bay"
     color: Theme.page
     // The web's faces and body size for every control in the window and its popups (`Theme.sans`, `index.css`).
     font.family: Theme.sans
@@ -697,7 +697,7 @@ ApplicationWindow {
                     run: () => keysSheet.open() })
         rows.push({ key: "app:whatsNew", group: "Commands", label: "What's new",
                     detail: "Every update and its tours", run: () => whatsNewDialog.open() })
-        rows.push({ key: "app:setup", group: "Commands", label: "Set up omp app",
+        rows.push({ key: "app:setup", group: "Commands", label: "Set up Lantern Bay",
                     detail: "A few questions, then the settings that fit",
                     run: () => settingsSheet.openSetup() })
         // The chat's modes (`chatModes`): plan mode, its pause, a goal, the models, a secret.
@@ -939,7 +939,7 @@ ApplicationWindow {
                 spacing: 12
 
                 Label {
-                    text: session.state === "starting" ? "omp app" : "Pair with your server"
+                    text: session.state === "starting" ? "Lantern Bay" : "Pair with your server"
                     color: Theme.t1
                     font.pixelSize: Theme.px(20)
                     font.weight: Font.Medium

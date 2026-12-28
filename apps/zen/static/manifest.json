@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "omp app",
+  "name": "Lantern Bay",
   "version": "0.1.0",
-  "description": "omp app's chat in the sidebar, pointed at the tab in front: it reads and acts on that tab, and on tabs it opens, and no other.",
+  "description": "Lantern Bay's chat in the sidebar, pointed at the tab in front: it reads and acts on that tab, and on tabs it opens, and no other.",
   "browser_specific_settings": {
     "gecko": {
       "id": "zen-panel@omp-app.dev",
@@ -22,11 +22,11 @@
     "scripts": ["background.js"]
   },
   "action": {
-    "default_title": "omp app: open the sidebar",
+    "default_title": "Lantern Bay: open the sidebar",
     "default_icon": "icon.svg"
   },
   "sidebar_action": {
-    "default_title": "omp app",
+    "default_title": "Lantern Bay",
     "default_panel": "panel.html",
     "default_icon": "icon.svg",
     "open_at_install": false

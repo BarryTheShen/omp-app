@@ -120,7 +120,7 @@ A paired device keeps its key in a cookie that only the app's own pages send. Th
 
 ## How do I manage the paired devices?
 
-**Settings → App → Devices** lists the paired devices with their kind (Home Screen app, desktop window or browser), when each was paired, and when it last connected ("Last seen" and the time, or "Not connected yet"). The device you are using is marked "This device". Under each stands which omp app it runs, and, when a newer one is out, what brings it there: reload the page, close and open the app, press Update in it, or install it again.
+**Settings → App → Devices** lists the paired devices with their kind (Home Screen app, desktop window or browser), when each was paired, and when it last connected ("Last seen" and the time, or "Not connected yet"). The device you are using is marked "This device". Under each stands which Lantern Bay it runs, and, when a newer one is out, what brings it there: reload the page, close and open the app, press Update in it, or install it again.
 
 - **Rename** names a device (up to 60 characters); **Save** keeps the name.
 - **Remove** asks "Remove <name>?" and, once you confirm with **Remove**, closes the device's open windows and ends its sessions, including on every shared port. It pairs again to come back. Removing the device you are using closes this page the same way. The next time a removed device's page reaches the app, it forgets the chats it kept for opening them quickly (the newest part of up to 40 chats, kept in that browser).
@@ -172,7 +172,7 @@ Open Settings → App → Notifications on that device and turn on **Notificatio
 
 ### Notifications through Bark
 
-An iPhone app that cannot get notifications of its own (omp app, when a free Apple ID signs it, which gives no push) can get them through [Bark](https://github.com/Finb/Bark), an iPhone app that takes pushes from a server. In Settings → App → Notifications → **Bark**, give the Bark server (`https://api.day.app`, or your own bark-server) and the device key the Bark app shows; if you turned on encryption in the Bark app, give its key too (AES-CBC, 16, 24 or 32 characters), and the notifications' words then travel encrypted end to end. Every notification the app sends then also goes to Bark: the same ones, at the same moments, a newer one about a chat replacing the older. Tapping one opens that chat in the omp RN app. **Send a test** sends one to every device and to Bark. The keys stay on the server, in `push.json`; the page never shows them again.
+An iPhone app that cannot get notifications of its own (Lantern Bay, when a free Apple ID signs it, which gives no push) can get them through [Bark](https://github.com/Finb/Bark), an iPhone app that takes pushes from a server. In Settings → App → Notifications → **Bark**, give the Bark server (`https://api.day.app`, or your own bark-server) and the device key the Bark app shows; if you turned on encryption in the Bark app, give its key too (AES-CBC, 16, 24 or 32 characters), and the notifications' words then travel encrypted end to end. Every notification the app sends then also goes to Bark: the same ones, at the same moments, a newer one about a chat replacing the older. Tapping one opens that chat in the omp RN app. **Send a test** sends one to every device and to Bark. The keys stay on the server, in `push.json`; the page never shows them again.
 
 **Undo:** **Remove** in the same place.
 
@@ -189,7 +189,7 @@ You can do the same inside the window. In **Settings → App → Server**, type 
 
 The window keeps the address in `~/.config/omp-app/desktop-server` (under `$XDG_CONFIG_HOME` when that is an absolute path), a file only your account can read, and opens that server at every launch, starting nothing on this computer. The first time, it pairs with that server like any other device. Only an `https://` address is accepted.
 
-If the other computer does not answer, the window shows "omp app could not reach" with its name: it may be off, out of this computer's reach, or not serving the app at that address. If it answers but the app does not open there, the window says "omp app did not open on" that computer, with the reason.
+If the other computer does not answer, the window shows "Lantern Bay could not reach" with its name: it may be off, out of this computer's reach, or not serving the app at that address. If it answers but the app does not open there, the window says "Lantern Bay did not open on" that computer, with the reason.
 
 **Undo:** run `omp-app-desktop --local`, or choose "Use this computer's server". Remove the window from the other computer's Devices list if you no longer want it paired.
 

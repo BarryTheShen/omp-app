@@ -1,6 +1,6 @@
 # Architecture
 
-How omp app is put together: the processes, the wire between the page and the server, the protocol between the server and each chat, where data is kept, and the checks that keep the app reachable by its owner alone. To install or use the app, start from the [README](../README.md). To build or test it, see [development.md](development.md) and [testing.md](testing.md).
+How Lantern Bay is put together: the processes, the wire between the page and the server, the protocol between the server and each chat, where data is kept, and the checks that keep the app reachable by its owner alone. To install or use the app, start from the [README](../README.md). To build or test it, see [development.md](development.md) and [testing.md](testing.md).
 
 ## Overview
 

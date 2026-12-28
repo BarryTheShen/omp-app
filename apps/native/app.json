@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "omp app",
+    "name": "Lantern Bay",
     "slug": "omp-app-native",
     "scheme": "ompapp-native",
     "version": "0.1.0",
@@ -47,22 +47,22 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "omp shows your photos in its own picker, so you attach one with a tap.",
-          "cameraPermission": "omp attaches the photos you take to your message, and scans the code that pairs this device with your server.",
-          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+          "photosPermission": "Lantern shows your photos in its own picker, so you attach one with a tap.",
+          "cameraPermission": "Lantern attaches the photos you take to your message, and scans the code that pairs this device with your server.",
+          "microphonePermission": "Lantern writes what you say into the message box, through your own transcription server."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "omp attaches the photos you take to your message, and scans the code that pairs this device with your server.",
-          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+          "cameraPermission": "Lantern attaches the photos you take to your message, and scans the code that pairs this device with your server.",
+          "microphonePermission": "Lantern writes what you say into the message box, through your own transcription server."
         }
       ],
       [
         "expo-media-library",
         {
-          "photosPermission": "omp shows your photos in its own picker, so you attach one with a tap.",
+          "photosPermission": "Lantern shows your photos in its own picker, so you attach one with a tap.",
           "savePhotosPermission": false,
           "isAccessMediaLocationEnabled": false
         }
@@ -71,7 +71,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "omp writes what you say into the message box, through your own transcription server."
+          "microphonePermission": "Lantern writes what you say into the message box, through your own transcription server."
         }
       ],
       "expo-sharing",

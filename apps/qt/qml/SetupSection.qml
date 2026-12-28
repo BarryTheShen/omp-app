@@ -23,7 +23,7 @@ ColumnLayout {
         Accessible.role: Accessible.Heading
     }
     AppLine {
-        title: "Set up omp app"
+        title: "Set up Lantern Bay"
         words: {
             let message = "A few questions about how you work, then the settings that fit, shown before anything changes."
             try {

@@ -128,7 +128,7 @@ button.quiet {
   display: none;
 }
 
-/* omp app's page did not open: the note covers the frame, which keeps loading under it. */
+/* Lantern Bay's page did not open: the note covers the frame, which keeps loading under it. */
 .note {
   position: absolute;
   inset: 0;

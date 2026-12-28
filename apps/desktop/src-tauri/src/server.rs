@@ -124,9 +124,9 @@ const PAGE_PERMISSIONS: [&str; 41] = [
     "allow-access-add-chat",
     "allow-access-share-folder",
     "core:webview:allow-set-webview-zoom",
-    // The desktop app's version, for Settings → App → omp app (read only).
+    // The desktop app's version, for Settings → App → Lantern Bay (read only).
     "core:app:allow-version",
-    // Update this app, in Settings → App → omp app: only a newer release, and Ubuntu asks the password (update.rs).
+    // Update this app, in Settings → App → Lantern Bay: only a newer release, and Ubuntu asks the password (update.rs).
     "allow-update-desktop-app",
     // Your own browser from this computer, carried to the window's server (relay.rs).
     "allow-relay-carry",
@@ -139,7 +139,7 @@ const PAGE_PERMISSIONS: [&str; 41] = [
     "allow-download-cancel",
     "allow-download-show",
 ];
-const WINDOW_TITLE: &str = "omp app";
+const WINDOW_TITLE: &str = "Lantern Bay";
 /// How long a server that was started has to record itself and answer. The server answers only after its omp checks,
 /// and the first start of the omp the package holds also sets that omp up (it unpacks its native parts into the home
 /// folder), which on a busy computer took more than 30 s; the window shows the starting page meanwhile.
@@ -238,7 +238,7 @@ fn launch<S: LaunchSteps>(steps: &mut S) {
             }
         }
         Err(problem) => {
-            eprintln!("omp app: the server did not start: {problem}");
+            eprintln!("Lantern Bay: the server did not start: {problem}");
             steps.open_window(ERROR_PAGE);
         }
     }
@@ -274,7 +274,7 @@ impl LaunchSteps for AppSteps {
         match build_window(&self.app, windows::MAIN, WebviewUrl::App(page.into())) {
             Ok(_) => true,
             Err(error) => {
-                eprintln!("omp app: the window did not open: {error}");
+                eprintln!("Lantern Bay: the window did not open: {error}");
                 self.app.exit(1);
                 false
             }
@@ -404,7 +404,7 @@ fn remember_server(link: &Url) {
         return;
     };
     if let Err(error) = remote::remember(&list, link) {
-        eprintln!("omp app: the server could not be remembered: {error}");
+        eprintln!("Lantern Bay: the server could not be remembered: {error}");
     }
 }
 
@@ -444,7 +444,7 @@ pub fn second_launch(app: &AppHandle, args: &[String]) {
     }
     if windows::asks_for_new_window(args) {
         if let Err(reason) = open_window_like(app, &source) {
-            eprintln!("omp app: a new window did not open: {reason}");
+            eprintln!("Lantern Bay: a new window did not open: {reason}");
         }
     } else {
         focus(app, &source);
@@ -469,7 +469,7 @@ fn open_chat_link(app: &AppHandle, link: &ChatLink) {
         focus(app, &label);
         if let (Some(chat), Some(window)) = (&link.chat, app.get_webview_window(&label)) {
             if let Err(error) = window.eval(chat_link::open_script(chat)) {
-                eprintln!("omp app: the chat did not open in the window: {error}");
+                eprintln!("Lantern Bay: the chat did not open in the window: {error}");
             }
         }
         return;
@@ -483,7 +483,7 @@ fn open_chat_link(app: &AppHandle, link: &ChatLink) {
             Some(address) => (address, Some(link.server.clone())),
             None => {
                 eprintln!(
-                    "omp app: a link named a server this app has not opened, so nothing opened"
+                    "Lantern Bay: a link named a server this app has not opened, so nothing opened"
                 );
                 if let Some(label) = pick_window(app) {
                     focus(app, &label);
@@ -572,7 +572,7 @@ fn open_local(app: AppHandle, label: String) {
         match spawn(&app) {
             Ok(child) => watch(app, label, child),
             Err(problem) => {
-                eprintln!("omp app: the server did not start: {problem}");
+                eprintln!("Lantern Bay: the server did not start: {problem}");
                 show_error(&app);
             }
         }
@@ -620,7 +620,7 @@ fn grant_page_commands(app: &AppHandle, origin: &str) {
         capability = capability.permission(permission);
     }
     if let Err(error) = app.add_capability(capability) {
-        eprintln!("omp app: the server's pages could not be given the window's commands: {error}");
+        eprintln!("Lantern Bay: the server's pages could not be given the window's commands: {error}");
     }
 }
 
@@ -799,7 +799,7 @@ fn web_data_folder(app: &AppHandle) -> Option<PathBuf> {
             // It holds the cookie with the key a server paired the window with: this account's alone.
             if let Err(error) = webdata::make_private(&folder) {
                 eprintln!(
-                    "omp app: the window's data folder {} could not be made private: {error}",
+                    "Lantern Bay: the window's data folder {} could not be made private: {error}",
                     folder.display()
                 );
             }
@@ -823,11 +823,11 @@ fn web_data_folder(app: &AppHandle) -> Option<PathBuf> {
             let earlier = webdata::earlier_folders(data_home.as_deref(), home.as_deref(), &names);
             match webdata::adopt(&earlier, &folder) {
                 Ok(Some(from)) => eprintln!(
-                    "omp app: the pages' storage was copied from {}",
+                    "Lantern Bay: the pages' storage was copied from {}",
                     from.display()
                 ),
                 Ok(None) => {}
-                Err(error) => eprintln!("omp app: the pages' storage was not copied: {error}"),
+                Err(error) => eprintln!("Lantern Bay: the pages' storage was not copied: {error}"),
             }
             Some(folder)
         })
@@ -936,7 +936,7 @@ fn open_window_on(app: &AppHandle, address: &Url, origin: Option<String>) {
             let _ = window.set_focus();
         }
         Err(error) => {
-            eprintln!("omp app: the new window did not open: {error}");
+            eprintln!("Lantern Bay: the new window did not open: {error}");
             destroyed(app, &label);
         }
     }
@@ -1001,7 +1001,7 @@ fn watch_page_loads(window: &WebviewWindow) {
         });
     });
     if let Err(error) = watched {
-        eprintln!("omp app: the window's page loads are not watched: {error}");
+        eprintln!("Lantern Bay: the window's page loads are not watched: {error}");
     }
 }
 
@@ -1016,7 +1016,7 @@ fn remote_page_failed(app: &AppHandle, label: &str, uri: &str, problem: &str) ->
     let Some(host) = remote_page_host(uri, remote.as_deref()) else {
         return false;
     };
-    eprintln!("omp app: the app on {host} did not open: {problem}");
+    eprintln!("Lantern Bay: the app on {host} did not open: {problem}");
     show_remote_error(app, label, &host, Some(problem));
     true
 }
@@ -1044,12 +1044,12 @@ fn choose_destination(app: &AppHandle, destination: &mut PathBuf) -> bool {
     let folder =
         downloads::download_folder(app.path().download_dir().ok(), app.path().home_dir().ok());
     let Some(folder) = folder else {
-        eprintln!("omp app: a download was not saved: the account has no home folder");
+        eprintln!("Lantern Bay: a download was not saved: the account has no home folder");
         return false;
     };
     if let Err(error) = fs::create_dir_all(&folder) {
         eprintln!(
-            "omp app: a download was not saved: {}: {error}",
+            "Lantern Bay: a download was not saved: {}: {error}",
             folder.display()
         );
         return false;
@@ -1091,7 +1091,7 @@ fn open_server_page(app: &AppHandle, label: &str, url: Url) {
     let _ = app.run_on_main_thread(move || match handle.get_webview_window(&label) {
         Some(window) => {
             if let Err(error) = window.navigate(url) {
-                eprintln!("omp app: the app did not open in the window: {error}");
+                eprintln!("Lantern Bay: the app did not open in the window: {error}");
             }
         }
         None => open_in_a_window_if_none(&handle, &label, WebviewUrl::External(url)),
@@ -1109,7 +1109,7 @@ fn open_in_a_window_if_none(app: &AppHandle, label: &str, page: WebviewUrl) {
     }
     if let Err(error) = build_window(app, label, page) {
         // Without a window nothing can be shown: quit.
-        eprintln!("omp app: the window did not open: {error}");
+        eprintln!("Lantern Bay: the window did not open: {error}");
         app.exit(1);
     }
 }
@@ -1215,7 +1215,7 @@ fn open_externally(url: &Url) {
                 let _ = child.wait();
             });
         }
-        Err(error) => eprintln!("omp app: could not open a link: {error}"),
+        Err(error) => eprintln!("Lantern Bay: could not open a link: {error}"),
     }
 }
 

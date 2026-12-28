@@ -7,7 +7,7 @@ A release holds:
 | File | What it is |
 |---|---|
 | `omp-app_<version>_amd64.deb` | The terminal command, `omp-app`, with its user service |
-| `omp-app-desktop_<version>_amd64.deb` | The "omp app" window with its bundled server, for Linux |
+| `omp-app-desktop_<version>_amd64.deb` | The "Lantern Bay" window with its bundled server, for Linux |
 | `omp-app-desktop_<version>_aarch64.dmg`, `omp-app-desktop_<version>_x64-setup.exe` | The window for macOS (Apple silicon) and Windows (x64), each with a `.sha256` file; added after the release is published |
 | `omp-app-chrome_<version>.zip` | The Chrome and Edge side panel, to load unpacked |
 | `omp-app-zen_<version>_unsigned.zip`, `omp-app-zen_<version>.xpi` | The Firefox and Zen sidebar; the `.xpi` only when Mozilla signed it ([apps/zen](../apps/zen/README.md)) |
@@ -48,7 +48,7 @@ It only ever builds `main` and never starts from a pull request. Only one run go
 6. Builds the extensions: the Chrome and Edge panel (`bun run --cwd apps/zen build <version> --chrome`, zipped), the Firefox and Zen sidebar with Mozilla's checks (and Mozilla's signature when the repository has its key), and the VS Code panel (`vsce package`, at the versions `packaging/vsce/bun.lock` holds), each added to `SHA256SUMS`.
 7. Writes the release notes, and hands everything over to `release`, which publishes it with checksums of exactly what goes out. The server's package it takes as it was right after its own check (step 2), before anything else was built.
 
-Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. `release` creates the GitHub release `v<version>`, titled `omp app <version>`, with the files above attached, tagged on the commit that was built.
+Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. `release` creates the GitHub release `v<version>`, titled `Lantern Bay <version>`, with the files above attached, tagged on the commit that was built.
 
 **macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come.
 
@@ -100,7 +100,7 @@ It builds the UI (`bun run build`), compiles `packages/server/scripts/omp-app.ts
 CHAT_HOST_BUN=/path/to/bun-1.5.0/bun bash packaging/build-desktop-deb.sh 0.3.1
 ```
 
-It needs Rust and the Linux libraries listed in [apps/desktop/README.md](../apps/desktop/README.md). It builds the UI, puts the UI, the compiled server (`omp-app-desktop-server`), the chat host and omp's native addon files into `apps/desktop/src-tauri/resources/` (git-ignored), and has Tauri build the package (`bun run tauri build --bundles deb`), which it recompresses with xz. It then checks the package's name, version and contents, that it shares no file with the terminal command's package (so both can be installed), and that its menu entry is named "omp app" with a New Window action. The result is `dist/desktop/omp-app-desktop_<version>_amd64.deb` and `dist/desktop/SHA256SUMS`. If you set `CARGO_TARGET_DIR`, it must be an absolute path.
+It needs Rust and the Linux libraries listed in [apps/desktop/README.md](../apps/desktop/README.md). It builds the UI, puts the UI, the compiled server (`omp-app-desktop-server`), the chat host and omp's native addon files into `apps/desktop/src-tauri/resources/` (git-ignored), and has Tauri build the package (`bun run tauri build --bundles deb`), which it recompresses with xz. It then checks the package's name, version and contents, that it shares no file with the terminal command's package (so both can be installed), and that its menu entry is named "Lantern Bay" with a New Window action. The result is `dist/desktop/omp-app-desktop_<version>_amd64.deb` and `dist/desktop/SHA256SUMS`. If you set `CARGO_TARGET_DIR`, it must be an absolute path.
 
 ## Checking a package
 
@@ -116,7 +116,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
 
 ## How an installed app gets an update
 
-**From inside the app** (Settings → App → omp app, `packages/server/src/ports/A0/app-updates.ts`): the server looks for the newest release on GitHub. **Update server** downloads the release's `omp-app` package into the app data folder (`updates/`), checks it against the release's `SHA256SUMS` and those against the release's signature, and runs the install and the restart in a unit of its own outside the service (`systemd-run --user`), since restarting the service ends every process in it. It needs the installed package running as the `omp-app` user service and `sudo` without a password; elsewhere the section gives the reason and the command to run. While omp's own update job has an omp waiting to be switched to, nothing installs. **Go back** installs the release before the one an update brought, from its package kept in `updates/`; one no longer there is downloaded and checked as an update is. In the desktop window, **Update this app** downloads the newer desktop package, checks it and installs it with `pkexec` (your password), then restarts the window and the agent-access program (`apps/desktop/src-tauri/src/update.rs`).
+**From inside the app** (Settings → App → Lantern Bay, `packages/server/src/ports/A0/app-updates.ts`): the server looks for the newest release on GitHub. **Update server** downloads the release's `omp-app` package into the app data folder (`updates/`), checks it against the release's `SHA256SUMS` and those against the release's signature, and runs the install and the restart in a unit of its own outside the service (`systemd-run --user`), since restarting the service ends every process in it. It needs the installed package running as the `omp-app` user service and `sudo` without a password; elsewhere the section gives the reason and the command to run. While omp's own update job has an omp waiting to be switched to, nothing installs. **Go back** installs the release before the one an update brought, from its package kept in `updates/`; one no longer there is downloaded and checked as an update is. In the desktop window, **Update this app** downloads the newer desktop package, checks it and installs it with `pkexec` (your password), then restarts the window and the agent-access program (`apps/desktop/src-tauri/src/update.rs`).
 
 **By hand,** an update is a new release's packages, installed over the old ones (`sudo apt install ./<file>.deb`). What the code does around either:
 

@@ -36,7 +36,7 @@ ColumnLayout {
         rightPadding: 8
         font.pixelSize: Theme.px(13)
         font.weight: Font.Medium
-        text: session.folder === "" ? "omp app" : Folder.folderName(session.folder, picker.home)
+        text: session.folder === "" ? "Lantern Bay" : Folder.folderName(session.folder, picker.home)
         Accessible.name: "Folder: " + Folder.shownFolder(session.folder, picker.home)
         pressedLook: menu.opened
         onClicked: menu.under(trigger)

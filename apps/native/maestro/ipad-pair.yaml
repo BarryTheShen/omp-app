@@ -19,16 +19,16 @@ appId: app.ompapp.native
       - takeScreenshot: ipad-pairing
       - tapOn: "Pair"
 - extendedWaitUntil:
-    visible: "Hide the chat list|Welcome to omp app"
+    visible: "Hide the chat list|Welcome to Lantern Bay"
     timeout: 30000
 - extendedWaitUntil:
-    visible: "Welcome to omp app"
+    visible: "Welcome to Lantern Bay"
     timeout: 25000
     optional: true
 - takeScreenshot: ipad-welcome
 - repeat:
     while:
-      visible: "Welcome to omp app"
+      visible: "Welcome to Lantern Bay"
     times: 6
     commands:
       - waitForAnimationToEnd:

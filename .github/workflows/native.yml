@@ -134,7 +134,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print NSExtension:NSExtensionPointIdentifier' "Payload/$XC_NAME.app/PlugIns/OmpWidget.appex/Info.plist"
           lipo -info "Payload/$XC_NAME.app/$XC_NAME" "Payload/$XC_NAME.app/Watch/OmpWatch.app/OmpWatch"
           # SideStore and iloader register the capabilities a binary declares, and an unsigned binary declares none: the
-          # App Group the widget reads the app's glance from was never granted, and the widget only said "Open omp app
+          # App Group the widget reads the app's glance from was never granted, and the widget only said "Open Lantern Bay
           # once" (test iPhone, 2026-12-04). Each piece is signed ad hoc, the inner ones first, the widget and the app
           # with their entitlements; the installer signs it again with its certificate and keeps them.
           APP="Payload/$XC_NAME.app"

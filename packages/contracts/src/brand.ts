@@ -20,8 +20,8 @@ export interface Brand {
 }
 
 export const brand: Brand = {
-  name: "omp app",
-  short: "omp",
-  command: "omp-app",
-  repository: "https://github.com/BarryTheShen/omp-app",
+  name: "Lantern Bay",
+  short: "Lantern",
+  command: "lantern-bay",
+  repository: "https://github.com/BarryTheShen/lantern-bay",
 };

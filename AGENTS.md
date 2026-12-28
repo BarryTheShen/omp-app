@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Instructions for an AI coding agent (Codex, Claude Code, omp, Cursor and the like) asked to **set up omp app for someone**
+Instructions for an AI coding agent (Codex, Claude Code, omp, Cursor and the like) asked to **set up Lantern Bay for someone**
 or to **work on its code**. People can read it too; [README.md](README.md) and [docs/](docs/README.md) are the full
 documentation, and this page links into them instead of repeating them.
 
-omp app is a chat app for [omp](https://github.com/can1357/oh-my-pi), the coding agent: a server that runs omp's chats
+Lantern Bay is a chat app for [omp](https://github.com/can1357/oh-my-pi), the coding agent: a server that runs omp's chats
 on one computer, a web app for every device, a desktop window (Linux, macOS, Windows) and panels for browsers and
 VS Code. omp is bundled; nothing else needs installing to chat.
 
@@ -16,7 +16,7 @@ login service), or both. Linux amd64 only for the server packages; macOS and Win
 ### Linux (Ubuntu 24.04 or newer, amd64)
 
 ```bash
-gh release download --repo BarryTheShen/omp-app --pattern '*.deb' --pattern SHA256SUMS
+gh release download --repo BarryTheShen/lantern-bay --pattern '*.deb' --pattern SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS            # every file must print OK; stop if one does not
 sudo apt install ./omp-app_*_amd64.deb              # server + `omp-app` command + user service
 sudo apt install ./omp-app-desktop_*_amd64.deb      # optional: the desktop window
@@ -24,7 +24,7 @@ systemctl --user start omp-app                      # the service starts by itse
 omp-app --no-open                                   # prints the link: http://127.0.0.1:4317/#token=…
 ```
 
-Without `gh`, download the same files from the [releases page](https://github.com/BarryTheShen/omp-app/releases).
+Without `gh`, download the same files from the [releases page](https://github.com/BarryTheShen/lantern-bay/releases).
 Check it worked: `systemctl --user is-active omp-app` prints `active`, and the link opens the app. Details, files and
 removal: [docs/install.md](docs/install.md).
 
@@ -46,7 +46,7 @@ and "Update this app" are Linux-only there ([apps/desktop/README.md](apps/deskto
   ([docs/integrations.md](docs/integrations.md)).
 - **Agent access** (agents running commands on another of the person's computers): [docs/agent-access.md](docs/agent-access.md).
   It asks for the person's password on that computer; set it up only when they ask for it.
-- **Updating later:** Settings → App → omp app → Update server (or Update this app in the window), or install the new
+- **Updating later:** Settings → App → Lantern Bay → Update server (or Update this app in the window), or install the new
   `.deb` files the same way ([docs/install.md](docs/install.md#how-do-i-update-it)).
 
 Things that need the person, not you: their password for `sudo` and polkit dialogs, signing in to a model provider,
@@ -59,7 +59,7 @@ pairing a device (a code shown on screen), and allowing agent access on a comput
 Needs [Bun](https://bun.sh) **1.3.14**, the version CI and the releases use (`curl -fsSL https://bun.sh/install | bash -s bun-v1.3.14`): the app runs on newer Bun, but one server test measures memory and is set for 1.3.14. Rust only for `apps/desktop`; Google Chrome only for the end-to-end tests.
 
 ```bash
-git clone https://github.com/BarryTheShen/omp-app.git omp-app && cd omp-app
+git clone https://github.com/BarryTheShen/lantern-bay.git omp-app && cd omp-app
 bun install            # every workspace, and the omp release the app pins
 bun run typecheck      # should print no errors
 bun run test           # unit tests
@@ -68,7 +68,7 @@ bun run dev            # builds the UI and starts the server: open the printed h
 
 `bun run dev` uses the real `~/.omp/agent` of the account that runs it (chats, settings, sign-ins). To keep a trial run
 apart, give it a throwaway folder: `PI_CODING_AGENT_DIR=$(mktemp -d) OMP_APP_PORT=4399 bun run dev`. **In a chat of
-omp app**, the shell also inherits that app's own settings, and `OMP_APP_DATA_DIR` wins over `PI_CODING_AGENT_DIR`, so
+Lantern Bay**, the shell also inherits that app's own settings, and `OMP_APP_DATA_DIR` wins over `PI_CODING_AGENT_DIR`, so
 the trial would use the person's real app data and agent access. Unset them first:
 
 ```bash

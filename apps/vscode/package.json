@@ -1,14 +1,14 @@
 {
   "name": "omp-app-vscode",
-  "displayName": "omp app",
-  "description": "omp app's chat in VS Code: it reads, searches and changes the folder you have open, and runs its commands, with each change shown to you first.",
+  "displayName": "Lantern Bay",
+  "description": "Lantern Bay's chat in VS Code: it reads, searches and changes the folder you have open, and runs its commands, with each change shown to you first.",
   "version": "0.0.0",
   "publisher": "omp-app",
   "private": true,
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/BarryTheShen/omp-app.git",
+    "url": "https://github.com/BarryTheShen/lantern-bay.git",
     "directory": "apps/vscode"
   },
   "type": "commonjs",
@@ -28,7 +28,7 @@
       "secondarySidebar": [
         {
           "id": "ompApp",
-          "title": "omp app",
+          "title": "Lantern Bay",
           "icon": "media/chat.svg"
         }
       ]
@@ -46,24 +46,24 @@
       {
         "command": "ompApp.openInEditor",
         "title": "Open in an editor tab",
-        "category": "omp app"
+        "category": "Lantern Bay"
       },
       {
         "command": "ompApp.acceptChange",
         "title": "Accept this change",
-        "category": "omp app",
+        "category": "Lantern Bay",
         "icon": "$(check)"
       },
       {
         "command": "ompApp.rejectChange",
         "title": "Reject this change",
-        "category": "omp app",
+        "category": "Lantern Bay",
         "icon": "$(close)"
       },
       {
         "command": "ompApp.forgetKey",
         "title": "Forget this computer's key",
-        "category": "omp app"
+        "category": "Lantern Bay"
       }
     ],
     "menus": {
@@ -91,13 +91,13 @@
       ]
     },
     "configuration": {
-      "title": "omp app",
+      "title": "Lantern Bay",
       "properties": {
         "ompApp.address": {
           "type": "string",
           "scope": "application",
           "default": "",
-          "markdownDescription": "omp app's address, as you open it in a browser: an HTTPS address such as `https://omp.example.com`, or `http://127.0.0.1` with its port when the app runs on this computer."
+          "markdownDescription": "Lantern Bay's address, as you open it in a browser: an HTTPS address such as `https://omp.example.com`, or `http://127.0.0.1` with its port when the app runs on this computer."
         },
         "ompApp.reviewEdits": {
           "type": "boolean",

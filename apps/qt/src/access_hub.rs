@@ -102,7 +102,7 @@ fn take(event: Value) {
         Some("wrapper") => {
             if let Some(body) = access::session_notice(&event) {
                 runtime().spawn(async move {
-                    let _ = notify::notify_as("omp agent is controlling this computer", &body, Style::Lasting).await;
+                    let _ = notify::notify_as("Lantern agent is controlling this computer", &body, Style::Lasting).await;
                 });
             }
         }

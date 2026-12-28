@@ -767,7 +767,7 @@ fn take(app: &AppHandle, event: Value) {
                 ),
                 None => command,
             };
-            commands::notify_lasting("omp agent is controlling this computer", &body);
+            commands::notify_lasting("Lantern agent is controlling this computer", &body);
         }
         // A request's own notification comes from the `chats` and `folders` events below, so its notice is not shown.
         Some("notice") if event["kind"].as_str() == Some("request") => {}
@@ -987,7 +987,7 @@ fn show_tray(app: &AppHandle) {
                         if let Err(error) =
                             ask(json!({ "op": "extend", "pid": pid, "minutes": 60 }))
                         {
-                            eprintln!("omp app: agent access was not extended: {error}");
+                            eprintln!("Lantern Bay: agent access was not extended: {error}");
                         }
                     });
                 }
@@ -996,14 +996,14 @@ fn show_tray(app: &AppHandle) {
                     thread::spawn(move || {
                         if let Err(error) = ask(json!({ "op": "sudo", "pid": pid, "minutes": 30 }))
                         {
-                            eprintln!("omp app: sudo was not allowed: {error}");
+                            eprintln!("Lantern Bay: sudo was not allowed: {error}");
                         }
                     });
                 }
                 "access-off" => {
                     thread::spawn(|| {
                         if let Err(error) = ask(json!({ "op": "off" })) {
-                            eprintln!("omp app: agent access could not be turned off: {error}");
+                            eprintln!("Lantern Bay: agent access could not be turned off: {error}");
                         }
                     });
                 }
@@ -1013,7 +1013,7 @@ fn show_tray(app: &AppHandle) {
         Ok(())
     })();
     if let Err(error) = built {
-        eprintln!("omp app: the agent access icon could not be shown: {error}");
+        eprintln!("Lantern Bay: the agent access icon could not be shown: {error}");
     }
 }
 

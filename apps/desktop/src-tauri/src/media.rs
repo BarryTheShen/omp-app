@@ -30,6 +30,6 @@ pub fn allow_microphone(window: &WebviewWindow) {
         });
     });
     if let Err(error) = installed {
-        eprintln!("omp app: voice input cannot use the microphone: {error}");
+        eprintln!("Lantern Bay: voice input cannot use the microphone: {error}");
     }
 }

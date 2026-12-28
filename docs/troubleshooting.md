@@ -129,21 +129,21 @@ Two more messages come from the same part:
 
 - "Port 4317 is in use; using a free one." The default port, or the one `OMP_APP_PORT` names, is held by another program. The app starts on a free port, and the link it prints has that port.
 - "port N is in use. Pick another with --port." You gave `--port`, and that port is held. The app does not start.
-- "port N was taken while omp app was starting. Start it again." Another start took the port in the moment between the check and the start.
+- "port N was taken while Lantern Bay was starting. Start it again." Another start took the port in the moment between the check and the start.
 
-**Why.** Something else listens on the port. Usually it is the app itself, already running, in which case `omp-app` does not start a second one: it prints "omp app <version> is already running." and its link.
+**Why.** Something else listens on the port. Usually it is the app itself, already running, in which case `omp-app` does not start a second one: it prints "Lantern Bay <version> is already running." and its link.
 
 **What to do.** Stop the program that holds the port, or choose another with `--port` or `OMP_APP_PORT`. A page keeps its settings (theme, sidebar, last chat) per address, so on a new port they start afresh; keep one port to keep them. For other devices, serve the port the app really uses (see [Other devices](devices.md#how-do-i-open-the-app-from-other-devices)).
 
-## The window says "omp app could not start"
+## The window says "Lantern Bay could not start"
 
-**What you see.** The desktop window shows "omp app could not start": "The app's server did not start, or it stopped on its own. Close this window and open omp app again."
+**What you see.** The desktop window shows "Lantern Bay could not start": "The app's server did not start, or it stopped on its own. Close this window and open Lantern Bay again."
 
-**Why.** The window starts the server for you when none runs, and the server did not start or it ended while the window was open. While it starts, the window says "Starting omp app", which can take a few seconds, and up to a minute the first time.
+**Why.** The window starts the server for you when none runs, and the server did not start or it ended while the window was open. While it starts, the window says "Starting Lantern Bay", which can take a few seconds, and up to a minute the first time.
 
-**What to do.** Close the window and open "omp app" again. If it keeps happening, the log says what went wrong: `omp-app logs` prints it, and it is in `~/.local/state/omp-app/omp-app.log`.
+**What to do.** Close the window and open "Lantern Bay" again. If it keeps happening, the log says what went wrong: `omp-app logs` prints it, and it is in `~/.local/state/omp-app/omp-app.log`.
 
-The window can also say "omp app could not reach" a computer, or "omp app did not open on" one. That means it is set to open a server on another computer; see [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window) to check that computer or to go back with `omp-app-desktop --local`.
+The window can also say "Lantern Bay could not reach" a computer, or "Lantern Bay did not open on" one. That means it is set to open a server on another computer; see [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window) to check that computer or to go back with `omp-app-desktop --local`.
 
 ## Pairing does not work
 

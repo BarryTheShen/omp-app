@@ -1,6 +1,6 @@
-# omp app documentation
+# Lantern Bay documentation
 
-omp app is a chat app for omp, the coding agent: a server and desktop window for Linux, the window for macOS and Windows too, a web app for your other devices, and panels for other apps. The [front page](../README.md) says what it does. These pages say how to use it and how it is built. An AI agent setting it up or changing the code starts at [AGENTS.md](../AGENTS.md).
+Lantern Bay is a chat app for omp, the coding agent: a server and desktop window for Linux, the window for macOS and Windows too, a web app for your other devices, and panels for other apps. The [front page](../README.md) says what it does. These pages say how to use it and how it is built. An AI agent setting it up or changing the code starts at [AGENTS.md](../AGENTS.md).
 
 ## Use the app
 

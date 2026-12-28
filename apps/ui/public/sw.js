@@ -257,7 +257,7 @@ self.addEventListener("push", (event) => {
     message = { body: event.data ? event.data.text() : "" };
   }
   const title =
-    typeof message.title === "string" && message.title !== "" ? message.title : "omp app";
+    typeof message.title === "string" && message.title !== "" ? message.title : "Lantern Bay";
   event.waitUntil(
     self.registration.showNotification(title, {
       body: typeof message.body === "string" ? message.body : "",

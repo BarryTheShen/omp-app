@@ -56,10 +56,10 @@ The window reads these options when it starts:
 
 | Option | What it does |
 |---|---|
-| `--remote <address>`, `--remote=<address>` | Keeps the address of the app's server on another computer, and opens that server in the window now and at every later start, starting nothing on this computer. The address must be an `https://` address, such as `https://omp.example.com/`. It stops with "omp app: --remote needs the server's address" when there is none, and with "omp app: the address must be an https:// address, such as https://omp.example.com/" for any other shape; the exit code is 2. See [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window). |
+| `--remote <address>`, `--remote=<address>` | Keeps the address of the app's server on another computer, and opens that server in the window now and at every later start, starting nothing on this computer. The address must be an `https://` address, such as `https://omp.example.com/`. It stops with "Lantern Bay: --remote needs the server's address" when there is none, and with "Lantern Bay: the address must be an https:// address, such as https://omp.example.com/" for any other shape; the exit code is 2. See [Other devices](devices.md#how-do-i-open-another-computers-server-in-the-desktop-window). |
 | `--local` | Forgets the kept address: the window opens this computer's own server again. When both options are given, the last one counts. |
 | `--new-window` | Opens another window in the app that is already open. The applications-menu entry's "New Window" action runs it. |
-| `omp-app://chat/<chat id>?server=<origin>`, `omp-app://open?server=<origin>` | A link, as the system passes it: the package registers the app for `omp-app:` links. The window on that server comes forward and shows the chat; with no window on it, a new window opens on it at the chat. Only a server the app already opens counts (this computer's, or one on another computer it opened before): a link to any other opens nothing, and the app logs "omp app: a link named a server this app has not opened, so nothing opened". The lite view's **Open in the desktop app** opens these links ([Integrations](integrations.md)). |
+| `omp-app://chat/<chat id>?server=<origin>`, `omp-app://open?server=<origin>` | A link, as the system passes it: the package registers the app for `omp-app:` links. The window on that server comes forward and shows the chat; with no window on it, a new window opens on it at the chat. Only a server the app already opens counts (this computer's, or one on another computer it opened before): a link to any other opens nothing, and the app logs "Lantern Bay: a link named a server this app has not opened, so nothing opened". The lite view's **Open in the desktop app** opens these links ([Integrations](integrations.md)). |
 
 When the app is already open, a second launch with `--remote` or `--local` moves its first window to that server; a second launch with a link shows its chat; a second launch with nothing brings forward the window that had the focus last.
 
@@ -197,7 +197,7 @@ A file the window saves ("Download" in the Files panel, or **Save debug log**, f
 
 ## How do I run a transcription server for voice input?
 
-Voice input sends what you say to a speech recognition server you run, which omp app does not include. It speaks two APIs (Settings → App → **Voice input** → **Add a server**):
+Voice input sends what you say to a speech recognition server you run, which Lantern Bay does not include. It speaks two APIs (Settings → App → **Voice input** → **Add a server**):
 
 - **Chat with audio**: an OpenAI-style `/v1/chat/completions` that takes `input_audio`, as llama.cpp's `llama-server` does. It runs Qwen3-ASR (good at Chinese and English mixed in one sentence) on a small GPU, or slowly on the CPU. With llama.cpp built (with CUDA for an NVIDIA GPU: [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md)):
 

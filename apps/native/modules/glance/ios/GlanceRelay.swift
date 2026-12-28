@@ -57,7 +57,7 @@ final class GlanceRelay: NSObject, WCSessionDelegate {
         guard let paired = PairedServer.read() else {
             GlanceStore.clear()
             WidgetCenter.shared.reloadAllTimelines()
-            return WatchReply(ok: false, problem: "Pair omp app on your iPhone first.")
+            return WatchReply(ok: false, problem: "Pair Lantern Bay on your iPhone first.")
         }
         let reply: WatchReply
         do {

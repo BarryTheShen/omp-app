@@ -86,7 +86,7 @@ public struct WatchHomeView: View {
                     Button("Refresh", action: actions.refresh)
                 }
             }
-            .navigationTitle("omp")
+            .navigationTitle("Lantern")
         }
     }
 }
@@ -110,7 +110,7 @@ struct WatchStatusLine: View {
                     .font(.caption2).foregroundStyle(glance.isStale(now: now) ? .orange : .secondary)
             }
             if !phoneReachable {
-                Text("iPhone not reachable: open omp app on it").font(.caption2).foregroundStyle(.orange)
+                Text("iPhone not reachable: open Lantern Bay on it").font(.caption2).foregroundStyle(.orange)
             }
         }
     }

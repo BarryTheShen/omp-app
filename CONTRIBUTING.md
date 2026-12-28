@@ -2,7 +2,7 @@
 
 ## Status
 
-omp app is a personal project. Issues and pull requests are open to collaborators only. The code is under the [MIT license](LICENSE), so anyone may fork it and work on the fork.
+Lantern Bay is a personal project. Issues and pull requests are open to collaborators only. The code is under the [MIT license](LICENSE), so anyone may fork it and work on the fork.
 
 ## Security reports
 

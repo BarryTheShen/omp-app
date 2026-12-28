@@ -40,7 +40,7 @@ struct AgeLine: View {
     let glance: Glance
     let now: Date
     var body: some View {
-        Text(glance.at == 0 ? "Open omp app once" : "as of \(glance.age(now: now))")
+        Text(glance.at == 0 ? "Open Lantern Bay once" : "as of \(glance.age(now: now))")
             .font(.caption2)
             .foregroundStyle(glance.isStale(now: now) ? .orange : .secondary)
             .lineLimit(1)
@@ -63,7 +63,7 @@ public struct GlanceSmallView: View {
                     .foregroundStyle(glance.waiting > 0 ? .orange : .primary)
                     .minimumScaleFactor(0.5).lineLimit(1)
                 Spacer(minLength: 0)
-                Text("omp").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Lantern").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             }
             Text(glance.waiting == 1 ? "waits on you" : "wait on you").font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -95,7 +95,7 @@ public struct GlanceListView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(glance.at == 0 ? "omp" : waitingText(glance.waiting))
+                Text(glance.at == 0 ? "Lantern" : waitingText(glance.waiting))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(glance.waiting > 0 ? .orange : .primary)
                     .lineLimit(1)
@@ -147,7 +147,7 @@ public struct GlanceCircularView: View {
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .minimumScaleFactor(0.6)
         }
-        .accessibilityLabel(glance.at == 0 ? "Open omp app once" : waitingText(glance.waiting))
+        .accessibilityLabel(glance.at == 0 ? "Open Lantern Bay once" : waitingText(glance.waiting))
     }
 }
 
@@ -157,9 +157,9 @@ public struct GlanceRectangularView: View {
     public init(_ glance: Glance) { self.glance = glance }
     public var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(glance.at == 0 ? "omp" : glance.waiting == 0 ? "omp: nothing waits" : "omp: \(glance.waiting) waiting")
+            Text(glance.at == 0 ? "Lantern" : glance.waiting == 0 ? "Lantern: nothing waits" : "Lantern: \(glance.waiting) waiting")
                 .font(.headline).lineLimit(1)
-            Text(glance.at == 0 ? "Open omp app once"
+            Text(glance.at == 0 ? "Open Lantern Bay once"
                  : glance.questions.first?.question ?? glance.threads.first?.title ?? "No open threads")
                 .font(.caption).lineLimit(2)
         }

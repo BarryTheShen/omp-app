@@ -22,7 +22,7 @@ sleep 1
 # package of the newest few omp-app releases, slowly, from 127.0.0.1, so the update card offers this app's update and
 # its bar fills; the server's own update is offered from what the server read on GitHub.
 if [ -x /t/bun ]; then
-  for v in $(curl -sL "https://api.github.com/repos/BarryTheShen/omp-app/releases?per_page=6" \
+  for v in $(curl -sL "https://api.github.com/repos/BarryTheShen/lantern-bay/releases?per_page=6" \
     | grep -o '"tag_name": *"v[0-9.]*"' | grep -o '[0-9][0-9.]*'); do
     mkdir -p "/tmp/mirror/download/v$v"
     cp "/deb/$deb" "/tmp/mirror/download/v$v/omp-desktop_${v}_amd64.deb"
@@ -53,7 +53,7 @@ open_chat_by_search() {
 }
 run_app() {
   omp-desktop >>/out/app.log 2>&1 &
-  for _ in $(seq 1 50); do xdotool search --name "omp app" >/dev/null 2>&1 && break; sleep 0.2; done
+  for _ in $(seq 1 50); do xdotool search --name "Lantern Bay" >/dev/null 2>&1 && break; sleep 0.2; done
   sleep "${1:-2}"
 }
 
@@ -69,12 +69,12 @@ dbus-run-session -- bash -s <<'INNER'
   run_app 2
   shot 1-pairing
   # The window takes the keys (no window manager here gives it focus); the address field has focus already.
-  xdotool search --name "omp app" windowfocus --sync
+  xdotool search --name "Lantern Bay" windowfocus --sync
   xdotool type --delay 20 "$origin"; xdotool key Tab; xdotool type --delay 20 "$code"; xdotool key Return
   sleep 5
   shot 2-paired-list
   # A new chat: its box has the keys; Enter sends, and the fake model answers.
-  xdotool search --name "omp app" windowfocus --sync
+  xdotool search --name "Lantern Bay" windowfocus --sync
   xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "hello from the desktop"
@@ -367,7 +367,7 @@ dbus-run-session -- bash -s <<'INNER'
   # to pair (the prompt shows too).
   xmessage -geometry 300x60+60+760 elsewhere &
   sleep 1
-  xdotool search --name "omp app" windowfocus --sync
+  xdotool search --name "Lantern Bay" windowfocus --sync
   xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "slow_tool 4"
@@ -380,7 +380,7 @@ dbus-run-session -- bash -s <<'INNER'
   shot 20-complete-notified
   # The chat starts waiting while the window is in the background: the fake model runs a slow step, then asks (a
   # steered message would not do: omp moves the running step to the background and answers at once).
-  xdotool search --name "omp app" windowfocus --sync
+  xdotool search --name "Lantern Bay" windowfocus --sync
   xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "slow_then_ask 5"
@@ -395,7 +395,7 @@ dbus-run-session -- bash -s <<'INNER'
   sleep 3
   shot 22-pair-asked
   # Esc puts the prompt away (the request waits in the list, and ends by itself).
-  xdotool search --name "omp app" windowfocus --sync
+  xdotool search --name "Lantern Bay" windowfocus --sync
   xdotool key Escape
   sleep 1
   shot 23-pair-put-away
@@ -404,7 +404,7 @@ dbus-run-session -- bash -s <<'INNER'
   convert -size 64x48 xc:skyblue /tmp/sky.png
   printf "the attached notes\n" > "/tmp/notes one.txt"
   xdotool mousemove 640 400
-  xdotool search --name "omp app" windowfocus --sync
+  xdotool search --name "Lantern Bay" windowfocus --sync
   xdotool key ctrl+o
   sleep 1
   xdotool type --delay 20 "compare "
@@ -1143,7 +1143,7 @@ dbus-run-session -- bash -s <<'INNER'
   # launch ends at once.
   timeout 10 omp-desktop --new-window >>/out/app.log 2>&1 && echo "new-window launch ended"
   sleep 6
-  echo "windows named omp app: $(xdotool search --onlyvisible --name "^omp app$" | wc -l)"
+  echo "windows named Lantern Bay: $(xdotool search --onlyvisible --name "^Lantern Bay$" | wc -l)"
   shot 24-new-window
   # Shut down every app instance from the new-window step before checking persistence across a fresh launch.
   pkill -x omp-desktop 2>/dev/null || true
@@ -1154,4 +1154,4 @@ dbus-run-session -- bash -s <<'INNER'
   pkill -x omp-desktop 2>/dev/null || true
 INNER
 echo "app log:"; tail -20 /out/app.log
-echo "notifications (summary, body):"; grep -E "^ *string \"" /out/notify.log | grep -v -E "string \"(omp app|omp-desktop|desktop-entry)\"" || true
+echo "notifications (summary, body):"; grep -E "^ *string \"" /out/notify.log | grep -v -E "string \"(Lantern Bay|omp-desktop|desktop-entry)\"" || true

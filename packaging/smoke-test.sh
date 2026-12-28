@@ -119,7 +119,7 @@ grep -q -F "Log file: $logfile" <<<"$logs" || { echo "FAIL: 'omp-app logs' does 
 (cd "$work/folder" && "$app" debug-report >/dev/null)
 [[ ! -e $work/ran ]] || { echo "FAIL: the folder it was started in had a file of its own run" >&2; exit 1; }
 report=$(find "$work/folder" -maxdepth 1 -name 'omp-app-debug-*.log' | head -1)
-[[ -n $report ]] && grep -q 'omp app debug report' "$report" || { echo "FAIL: 'omp-app debug-report' wrote no report" >&2; exit 1; }
+[[ -n $report ]] && grep -q 'Lantern Bay debug report' "$report" || { echo "FAIL: 'omp-app debug-report' wrote no report" >&2; exit 1; }
 grep -q -F -x "omp: $omp_version at $chat_host" "$report" || { echo "FAIL: the debug report does not name the chat host's omp $omp_version:" >&2; grep '^omp: ' "$report" >&2; exit 1; }
 ! grep -q -F -- "$token" "$report" || { echo "FAIL: the launch token is in the debug report" >&2; exit 1; }
 # omp in the terminal: `omp-app tui` checks the packaged chat host first, then stops, since this run has no terminal.

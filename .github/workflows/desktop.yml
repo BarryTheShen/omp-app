@@ -1,4 +1,4 @@
-# Desktop app (#1036): builds the omp-app-desktop package (the "omp app" window, its bundled server
+# Desktop app (#1036): builds the omp-app-desktop package (the "Lantern Bay" window, its bundled server
 # and the web app), checks the Rust code, and uploads the .deb. Runs by hand, and on pull requests
 # that change the desktop app or its packaging. Only GitHub-owned actions are used, so
 # Rust and Bun are installed by run steps, as release.yml installs Bun.

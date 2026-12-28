@@ -5,7 +5,7 @@
 #
 #   packaging/build-desktop-bundle.sh <version>      for example 0.3.1700
 #
-# The bundle holds the "omp app" window and, as its resources, what the Linux package installs in
+# The bundle holds the "Lantern Bay" window and, as its resources, what the Linux package installs in
 # /usr/lib/omp-app-desktop (packaging/build-desktop-deb.sh): the server the window starts (omp-app-desktop-server), the
 # chat host (chat-host), omp's native addon for this system (packages/server/scripts/native-addon.ts) and the built web
 # app (ui). Agent access is Linux's alone (platforms PLAN, P4), so nothing of it is bundled here. The bundles are not

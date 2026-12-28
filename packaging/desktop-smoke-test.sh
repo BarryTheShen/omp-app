@@ -115,7 +115,7 @@ wait_gone() { # waits up to $2 seconds for pid $1 to end
   done
   return 1
 }
-window_ids() { xdotool search --onlyvisible --name '^omp app$' 2>/dev/null || true; }
+window_ids() { xdotool search --onlyvisible --name '^Lantern Bay$' 2>/dev/null || true; }
 wait_window() { # waits up to $1 seconds for the app's window, and prints its id
   local n id
   for n in $(seq 1 $(($1 * 5))); do

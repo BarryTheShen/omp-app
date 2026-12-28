@@ -1,6 +1,6 @@
 # Release: builds the installable packages of main twice a day, and only when
 # the product changed since the last release. There are two packages of the same version: the window
-# (omp-app-desktop: the "omp app" window with its bundled server) and the terminal command (omp-app,
+# (omp-app-desktop: the "Lantern Bay" window with its bundled server) and the terminal command (omp-app,
 # which opens the app in the browser). The release page lists both, and what changed. The window is also built for
 # macOS (.dmg) and Windows (an installer) on those systems after the release is published (desktop-other).
 #
@@ -367,7 +367,7 @@ jobs:
           printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$public" >../public.pem
           openssl pkeyutl -verify -rawin -pubin -inkey ../public.pem -sigfile ../SHA256SUMS.sig -in ../SHA256SUMS
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
-            --title "omp app $VERSION" --notes-file ../notes.md -- * ../SHA256SUMS ../SHA256SUMS.sig
+            --title "Lantern Bay $VERSION" --notes-file ../notes.md -- * ../SHA256SUMS ../SHA256SUMS.sig
 
   # The window for macOS (.dmg) and Windows (an installer), built on those systems from the released tag, started (it
   # must start its server, whose page then loads; packaging/smoke-desktop.ts) and added to the release with a checksum
@@ -455,7 +455,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The iPhone app (apps/native, the React Native "omp app"): unsigned .ipa files of the released commit, built on a
+  # The iPhone app (apps/native, the React Native "Lantern Bay"): unsigned .ipa files of the released commit, built on a
   # macOS runner with no Apple account, as native.yml builds them; the person's SideStore or iloader signs one when it
   # installs it. Each piece is signed ad hoc with its entitlements first, so the installer registers the App Group the
   # widget reads from. omp-app_<version>.ipa holds the app and its widget; omp-app-watch_<version>.ipa the Apple Watch

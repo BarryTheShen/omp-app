@@ -14,13 +14,13 @@ notes=${3:?usage: packaging/release-notes.sh <version> <last tag, or empty> <not
   echo
   echo "Two packages of the same version. Take the one you want. Each brings the omp release the app runs, so omp needs no separate install. If omp has no model set up yet, open a chat, then sign in to a provider (or set an API key) under Settings → Providers → Sign-in and choose a model in the message box."
   echo
-  echo "**The window** (\"omp app\" in the applications menu): \`omp-app-desktop_${version}_amd64.deb\`"
+  echo "**The window** (\"Lantern Bay\" in the applications menu): \`omp-app-desktop_${version}_amd64.deb\`"
   echo
   echo '```'
   echo "sudo apt install ./omp-app-desktop_${version}_amd64.deb"
   echo '```'
   echo
-  echo 'Then open "omp app" from the applications menu. Remove it with `sudo apt remove omp-app-desktop`.'
+  echo 'Then open "Lantern Bay" from the applications menu. Remove it with `sudo apt remove omp-app-desktop`.'
   echo
   echo "**The terminal command** (\`omp-app\`, which opens the app in your browser): \`omp-app_${version}_amd64.deb\`"
   echo
@@ -30,7 +30,7 @@ notes=${3:?usage: packaging/release-notes.sh <version> <last tag, or empty> <not
   echo
   echo 'Then run `omp-app`. Remove it with `sudo apt remove omp-app`.'
   echo
-  echo 'SHA256SUMS lists the checksum of both packages. More in the [installation guide](https://github.com/BarryTheShen/omp-app/blob/main/docs/install.md).'
+  echo 'SHA256SUMS lists the checksum of both packages. More in the [installation guide](https://github.com/BarryTheShen/lantern-bay/blob/main/docs/install.md).'
   echo
   if [[ -n $last ]]; then
     echo "## What changed since $last"

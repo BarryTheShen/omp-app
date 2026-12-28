@@ -15,7 +15,7 @@ extension Glance {
         ]
         let question = GlanceQuestion(
             thread: "d1", threadTitle: "Install the iPhone app", ask: "e1", questionId: "q",
-            question: "Install omp app on your iPhone now?", header: "Install",
+            question: "Install Lantern Bay on your iPhone now?", header: "Install",
             options: ["Installed, works", "Something is wrong", "Later"], recommended: 0, multi: false)
         return Glance(at: now - 60_000, waiting: 1, open: 3, threads: threads, questions: [question])
     }

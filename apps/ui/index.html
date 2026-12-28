@@ -8,18 +8,18 @@
     <!-- Add to Home Screen: the app's name, icon and full-screen launch. -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="apple-mobile-web-app-title" content="omp" />
+    <meta name="apple-mobile-web-app-title" content="Lantern" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <!-- Older iOS: drawn under the status bar, as iOS 26 and later draw every Home Screen app. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>omp</title>
+    <title>Lantern</title>
     <script>
       // The kept theme before the first paint; src/theme/theme.ts keeps it current afterwards (same keys and rule): the
       // choice, the mode of a chosen theme, and the light and the dark theme that "system" follows. The lite view (#2843)
       // matches the mode its framing page asks for (`?theme=`), else the system's, unless a theme was chosen in the lite
       // view itself (`omp-app.lite.theme`, with its mode): then that theme, without the framing app's colours. "app"
-      // matches omp app's look (#144): the theme it showed last (`omp-app.lite.theme.app`) until the server's comes.
+      // matches Lantern Bay's look (#144): the theme it showed last (`omp-app.lite.theme.app`) until the server's comes.
       (() => {
         const read = (key) => {
           try {

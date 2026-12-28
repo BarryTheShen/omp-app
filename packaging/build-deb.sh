@@ -60,7 +60,7 @@ Architecture: amd64
 Installed-Size: $size
 Maintainer: Barry Shen <BarryTheShen@users.noreply.github.com>
 Recommends: xdg-utils, tmux
-Homepage: https://github.com/BarryTheShen/omp-app
+Homepage: https://github.com/BarryTheShen/lantern-bay
 Description: Browser app for the omp coding agent
  Run omp-app: it starts a local server and opens the app in your browser.
  It runs the omp release it is built for, which the package holds. omp-app tui

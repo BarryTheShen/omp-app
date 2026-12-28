@@ -76,7 +76,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         guard session.activationState == .activated, session.isReachable else {
             log.notice("not sent: activation \(session.activationState.rawValue), reachable \(session.isReachable)")
             if let file { Self.record(Data(#"{"ok":false,"problem":"iPhone not reachable"}"#.utf8), as: file) }
-            status = .failed("iPhone not reachable: open omp app on it and try again.")
+            status = .failed("iPhone not reachable: open Lantern Bay on it and try again.")
             return
         }
         guard let data = try? JSONEncoder().encode(request) else { return }

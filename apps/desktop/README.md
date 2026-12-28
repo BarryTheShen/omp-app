@@ -1,6 +1,6 @@
-# omp app desktop
+# Lantern Bay desktop
 
-A desktop window for omp app. It opens the app in a window on the app's own server: on the one that already runs, or, when none runs, on one it starts itself (inside the package, nothing else to install). The window opens at once on a starting page, and shows the app when the server answers. A second launch brings the open window forward.
+A desktop window for Lantern Bay. It opens the app in a window on the app's own server: on the one that already runs, or, when none runs, on one it starts itself (inside the package, nothing else to install). The window opens at once on a starting page, and shows the app when the server answers. A second launch brings the open window forward.
 
 Closing the window leaves the server running, so chats keep going; stop it with `systemctl --user stop omp-app` when the user service runs it, else `kill $(jq .pid ~/.local/state/omp-app/instance.json)`.
 
@@ -14,7 +14,7 @@ A window showing a server on another computer can bring this computer's browser 
 
 The window bundles the omp coding agent: every chat and every omp command runs omp's own command line, which the app builds from the omp package it pins and the package holds compiled (`/usr/lib/omp-app-desktop/chat-host`), never an omp installed on this computer. There is nothing to install.
 
-The package is `omp-app-desktop` and its menu entry is "omp app". It does not replace or touch the `omp-app` command package.
+The package is `omp-app-desktop` and its menu entry is "Lantern Bay". It does not replace or touch the `omp-app` command package.
 
 ## Prerequisites (Ubuntu 24.04 or newer)
 
@@ -86,8 +86,8 @@ On these systems some parts are Linux's for now: agent access (its panel says so
 
 These three need a person at a real desktop: the automated runs use a virtual display, where the input method and the window manager differ.
 
-1. Open "omp app" from the applications menu. Click New chat, click the message box, press Ctrl+K, and type `deb`. Expected: `deb` appears in the palette's search box (the one that reads "Search commands, files, chats and models" while it is empty). Press Escape. Expected: the palette closes. Write down what you see for each.
-2. In a terminal, run this line. Expected: the input-method and display settings of the window, one per line (for example `XMODIFIERS=...`). If nothing prints, open "omp app" first, then run it again.
+1. Open "Lantern Bay" from the applications menu. Click New chat, click the message box, press Ctrl+K, and type `deb`. Expected: `deb` appears in the palette's search box (the one that reads "Search commands, files, chats and models" while it is empty). Press Escape. Expected: the palette closes. Write down what you see for each.
+2. In a terminal, run this line. Expected: the input-method and display settings of the window, one per line (for example `XMODIFIERS=...`). If nothing prints, open "Lantern Bay" first, then run it again.
 
    ```
    tr '\0' '\n' < /proc/$(pgrep -n omp-app-desktop)/environ | grep -E 'XMODIFIERS|GTK_IM|QT_IM|GDK_BACKEND'

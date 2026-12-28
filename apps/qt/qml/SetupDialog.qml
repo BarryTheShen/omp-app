@@ -128,7 +128,7 @@ Popup {
                 if (applied.length > 0)
                     session.keepSetupRecord(JSON.stringify({ at: new Date().toISOString(), changes: applied }))
                 if (applied.some((change) => change.key === "completion.notify" && change.to === "on"))
-                    session.notify("omp app", "Notifications are on; this is a test.")
+                    session.notify("Lantern Bay", "Notifications are on; this is a test.")
                 page = Setup.QUESTIONS.length + 1
                 savedChanged()
             }
@@ -213,7 +213,7 @@ Popup {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: AppScrollBar {}
         Accessible.role: Accessible.Dialog
-        Accessible.name: "Set up omp app"
+        Accessible.name: "Set up Lantern Bay"
         // Every page: 16 px inside, 16 px between its head, what it asks and its buttons (the web's `DialogContent`).
         ColumnLayout {
             id: body
@@ -229,7 +229,7 @@ Popup {
                 Layout.rightMargin: 24
                 spacing: 8
                 Label {
-                    text: "Set up omp app · " + (setup.page + 1) + " of " + Setup.QUESTIONS.length
+                    text: "Set up Lantern Bay · " + (setup.page + 1) + " of " + Setup.QUESTIONS.length
                     color: Theme.t3
                     font.pixelSize: Theme.small
                 }
@@ -355,7 +355,7 @@ Popup {
                 Layout.fillWidth: true
                 Layout.rightMargin: 24
                 spacing: 8
-                DialogTitle { Layout.fillWidth: true; text: "omp app is set up" }
+                DialogTitle { Layout.fillWidth: true; text: "Lantern Bay is set up" }
                 Label {
                     Layout.fillWidth: true
                     text: setup.problem !== "" ? setup.problem : setup.applied.length === 0 ? "No settings changed."

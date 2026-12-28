@@ -53,7 +53,7 @@ struct OmpGlanceWidget: Widget {
             GlanceWidgetView(entry: entry)
         }
         .configurationDisplayName("What waits on you")
-        .description("Questions waiting on you and your open threads in omp.")
+        .description("Questions waiting on you and your open threads in Lantern.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
     }
 }

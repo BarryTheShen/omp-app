@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn ignores_lines_that_are_not_a_launch_address() {
-        assert_eq!(find("omp app 0.1.9"), None);
+        assert_eq!(find("Lantern Bay 0.1.9"), None);
         assert_eq!(find("http://127.0.0.1:4317/"), None, "no token");
         assert_eq!(find("http://127.0.0.1:4317/#token="), None, "empty token");
         assert_eq!(find("http://localhost:4317/#token=x"), None, "other host");

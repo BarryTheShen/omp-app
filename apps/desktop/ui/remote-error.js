@@ -12,7 +12,7 @@
   // The computer answered, but the app did not open there (see `watch_page_loads` in src-tauri/src/server.rs).
   const problem = query.get("problem");
   if (problem) {
-    document.getElementById("what").textContent = "omp app did not open on";
+    document.getElementById("what").textContent = "Lantern Bay did not open on";
     document.getElementById("why").textContent =
       "This window opens the app's server on another computer. That computer answered, but the app " +
       `did not open there (${problem}). The app's server on it may be stopped, or another program answers at that address.`;
