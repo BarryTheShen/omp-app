@@ -128,9 +128,9 @@ function moments(app: RealApp): Moment[] {
   }
 }
 
-/** What a browser says of a server that is away for a moment. */
+/** What a browser says of a server that is away for a moment, and of a watched box that changed twice in one picture. */
 const AWAY =
-  /WebSocket|Failed to load resource|NetworkError|Load failed|fetch|establish a connection|interrupted while the page was loading/i;
+  /WebSocket|Failed to load resource|NetworkError|Load failed|fetch|establish a connection|interrupted while the page was loading|ResizeObserver loop/i;
 
 const SIZES = [
   { width: 1600, height: 1000 },
@@ -362,13 +362,13 @@ realTest(
           }
           await page.keyboard.press("Enter");
           await page.waitForTimeout(150);
-          // A chat that is still opening keeps the words in its box, and says so.
+          // A chat that is still opening keeps the words in its box, and says so; on a phone's width Enter ends a line.
           const left = await box.inputValue().catch(() => "");
-          if (!left.includes(words)) sent.push({ words, doing: count });
-          note({
-            [left.includes(words) ? "kept" : "sent"]: words,
-            at: page.url().split("#").at(-1),
-          });
+          const kept = left.includes(words);
+          if (!kept && left.trim() !== "")
+            await finds(page, `"${words}" was typed, and the box holds "${left}"`, "letters");
+          else if (!kept) sent.push({ words, doing: count });
+          note({ [kept ? "kept" : "sent"]: words, at: page.url().split("#").at(-1) });
         },
       },
       {
