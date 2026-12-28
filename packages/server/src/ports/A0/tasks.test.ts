@@ -345,6 +345,40 @@ describe("the task queue (#14)", () => {
     });
   });
 
+  test("a message whose chat took it as the server ended is sent by the next one under the same id, which the chat takes once", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omp-app-tasks-"));
+    try {
+      const file = tasksFile(join(dir, "tasks.json"));
+      const ids: string[] = [];
+      const taken = Promise.withResolvers<TaskDelivery>();
+      const { queue } = setup({
+        ...file,
+        deliver: (_target, _text, _steer, _images, sendId) => {
+          ids.push(sendId);
+          return taken.promise;
+        },
+      });
+      await queue.add({ text: "once", target: toChat(A), when: free });
+      queue.close();
+      taken.resolve({ outcome: "sent", threadId: A });
+      await settle();
+      await queue.saved();
+
+      const next = setup({
+        ...file,
+        deliver: async (_target, _text, _steer, _images, sendId) => {
+          ids.push(sendId);
+          return { outcome: "sent", threadId: A };
+        },
+      });
+      await next.queue.restore();
+      await settle();
+      expect(ids).toEqual(["task:task-1", "task:task-1"]);
+    } finally {
+      await removeTree(dir);
+    }
+  });
+
   test("a moved task goes before the one it was put before, and the waiting tasks outlive a restart", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omp-app-tasks-"));
     try {
