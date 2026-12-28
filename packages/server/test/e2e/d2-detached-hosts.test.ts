@@ -9,7 +9,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { ChatSessionPort, FolderPath, ThreadId, WorkThreadsPort } from "@omp-app/contracts";
+import {
+  ChatSessionPort,
+  FolderPath,
+  PushPort,
+  ThreadId,
+  WorkThreadsPort,
+} from "@omp-app/contracts";
 import { runMaintenance } from "../../src/launcher/maintenance-cli";
 import {
   chatFiles,
@@ -345,6 +351,63 @@ describe("D2: hosts that outlive the server", () => {
       const { threads } = await second.client.port(WorkThreadsPort).list({});
       expect(threads.map(({ title }) => title)).toEqual(["Relay"]);
       second.client.dispose();
+    },
+    240_000,
+  );
+
+  realTest(
+    "a turn that ends while no server is there is pushed by the next one, also when its host has gone by then",
+    async () => {
+      const { folder, appDataDir, start, stop, sockets } = await setup("3000");
+      const pushed: { title: string; body: string }[] = [];
+      const bark = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: async (request) => {
+          const form = new URLSearchParams(await request.text());
+          pushed.push({ title: form.get("title") ?? "", body: form.get("body") ?? "" });
+          return Response.json({ code: 200 });
+        },
+      });
+      const first = await start();
+      await first.client
+        .port(PushPort)
+        .setBark({ server: `http://127.0.0.1:${bark.port}`, deviceKey: "abcdefgh" });
+      const chat = first.client.port(ChatSessionPort);
+      const work = async (go: string) => {
+        const { threadId } = await chat.open({
+          folderPath: FolderPath.parse(folder),
+          start: "new",
+        });
+        const events = await first.client.subscribe(ChatSessionPort, "event", { scope: threadId });
+        let running = false;
+        events.onEvent((payload) => {
+          if (chatEventOf(payload)?.type === "tool_execution_start") running = true;
+        });
+        const wait = JSON.stringify({ command: `while [ ! -e ${go} ]; do sleep 0.1; done` });
+        const text = `call_tool bash ${wait}`;
+        await chat.request({ threadId, method: "prompt", params: { text } });
+        await until(() => running, 60_000);
+      };
+      await work("early");
+      await work("late");
+
+      // The first turn ends, and its host hands the chat back; the second goes on into the next server.
+      await stop(first);
+      await Bun.write(join(folder, "early"), "");
+      await until(async () => (await sockets()).length === 1, 60_000);
+      const second = await start();
+      await until(() => pushed.length > 0, 30_000);
+      expect(pushed.map(({ body }) => body)).toEqual(["Complete"]);
+      await Bun.write(join(folder, "late"), "");
+      await until(() => pushed.length > 1, 30_000);
+      expect(pushed.map(({ body }) => body)).toEqual(["Complete", "Complete"]);
+      await stop(second);
+      expect(await Bun.file(join(appDataDir, "push-told.json")).json()).toEqual({
+        waiting: [],
+        working: [],
+      });
+      bark.stop(true);
     },
     240_000,
   );
