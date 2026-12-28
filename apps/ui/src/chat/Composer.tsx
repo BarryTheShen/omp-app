@@ -42,6 +42,7 @@ import { renumberImageMarkers } from "./imageMarkers";
 import { MessageBox, SendKey } from "./MessageBox";
 import { ModelPicker } from "./ModelPicker";
 import { expandMentions, shortenMentions } from "./mentionLabels";
+import { NewChatKind } from "./NewChatKind";
 import { PausedRow } from "./PausedRow";
 import { PHONE_BOX_KEY } from "./phoneBoxKey";
 import { QueuedMessages } from "./QueuedMessages";
@@ -98,6 +99,7 @@ export interface ComposerHandle {
  */
 export const Composer = memo(function Composer({
   controller,
+  asksKind,
   working,
   pausedAt,
   held,
@@ -129,6 +131,8 @@ export const Composer = memo(function Composer({
   widgets,
 }: {
   readonly controller: ChatController;
+  /** A new chat with nothing said in it: what it begins as is chosen here (`NewChatKind`). */
+  readonly asksKind: boolean;
   readonly working: boolean;
   /** When the chat's pause began (omp's `/pause`); null while it runs. */
   readonly pausedAt: number | null;
@@ -658,6 +662,8 @@ export const Composer = memo(function Composer({
           />
         ) : activity !== null ? (
           <WorkingRow activity={activity} {...(phone ? {} : { onPause: pause })} />
+        ) : asksKind ? (
+          <NewChatKind controller={controller} />
         ) : (
           // On a computer the line keeps its room while nothing runs, so the chat does not move when a turn starts or ends.
           !phone && <WorkingRowSpace />

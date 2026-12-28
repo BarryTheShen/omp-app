@@ -10,7 +10,11 @@ export async function withAgent(realApp: RealApp, name: string, brief: string): 
   const id = name.toLowerCase().replaceAll(" ", "-");
   const folder = join(realApp.appDataDir, "agents", id);
   const now = Date.now();
+  const made = join(folder, "made");
   mkdirSync(join(folder, "home"), { recursive: true });
+  mkdirSync(made);
+  writeFileSync(join(made, "instructions.md"), `# ${name}\n\n${brief}\n`);
+  writeFileSync(join(made, "settings.yml"), 'memory:\n  backend: "off"\n');
   writeFileSync(
     join(folder, "agent.json"),
     JSON.stringify({

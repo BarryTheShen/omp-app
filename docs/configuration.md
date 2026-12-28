@@ -164,7 +164,8 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `server-browser/profile/` | The profile of the app's own browser, with the sign-ins and cookies you made in it. |
 | `omp-app-usage-reset-policy.yml` | A small omp settings file the app adds to every chat it runs (see below). |
 | `tasks.json` | The queue of messages for chats (the Tasks list): scheduled messages and notices from programs, each sent when its chat is free. |
-| `agents/` | The agents: each one's folder with its settings, its notes, what its jobs used and its own home folder (`<id>/`); their jobs (`jobs.json`) and what last woke them. |
+| `persistent-chats.json` | Which chats are persistent agents, since when, and what waits for their next turn. |
+| `agents/` | The agents made with a form: each one's folder with its settings, its notes, what its jobs used and its own home folder (`<id>/`); their jobs (`jobs.json`) and what last woke them. |
 | `watches.json`, `watches/` | The programs `omp-app watch` keeps running, and what each wrote and how it ended last. |
 | `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`; `shared.json`, the chats each shared thread is shared with; `quotes.json`, where your own words stand that chats quoted; and `briefing.json`, the day's briefing the server writes at 09:00. |
 | `said/`, `seal/` | What you wrote in each chat (`said/<chat>.jsonl`, up to 5 MB a chat, deleted with it), and the seal that tells what you wrote from what a program put into these files ([Whose words count as yours](devices.md#whose-words-count-as-yours)). `seal/your-yes.json` is [what needs your yes](devices.md#what-needs-your-yes). |

@@ -138,7 +138,7 @@ On this computer, `omp-app devices` lists the same devices, with the start of ea
 
 Chats can pass on what you said, and the app vouches for it ([Your own words, quoted](using.md#workbench)). It does so for what comes from your devices: every device paired before this version, the first one paired on a new server, and each one that such a device let in. A device let in by `omp-app pair`, or on a page opened with the app's own link on its computer, does not count by itself, as any program there could do the same. **Settings → App → Devices** says so under it, and **It is mine**, pressed on a device that counts, makes it count.
 
-While devices are paired, what is written on a page opened with the app's own link reaches the chats with a line that says it did not come from one of your devices. Such a page can change neither your agents nor the [list of what needs your yes](#what-needs-your-yes).
+While devices are paired, what is written on a page opened with the app's own link reaches the chats with a line that says it did not come from one of your devices. Such a page can change neither what an [agent](using.md#agents) may do nor the [list of what needs your yes](#what-needs-your-yes).
 
 "What tells your own words from others' was replaced on the app's computer" means that the key the app checks your words with is another than this device saw before. That is so after the app was set up anew there, or after every device was removed; press **I set it up anew** then. If neither happened, a program on that computer replaced it: do not trust what is quoted as yours, and look at the computer.
 
@@ -162,7 +162,7 @@ Below 640 pixels wide the app uses the phone layout, and a touch screen wider th
 
 ## How do I get notifications on a device?
 
-Open Settings → App → Notifications on that device and turn on **Notifications on this device**; the system asks you to allow them. The device then gets a notification when a chat starts waiting for you (a question, an approval) or a reply ends, while no page of the app shows that chat. An [agent](using.md#agents)'s chat takes many turns by itself, so it is told of when its job asks you something, has failed, or is done and was yours. Tapping one opens the app at that chat. The same section sends a test and lists the other devices that get them, each with Remove.
+Open Settings → App → Notifications on that device and turn on **Notifications on this device**; the system asks you to allow them. The device then gets a notification when a chat starts waiting for you (a question, an approval) or a reply ends, while no page of the app shows that chat. The chat of an [agent made with a form](using.md#agents-made-with-a-form) takes many turns by itself, so it is told of when its job asks you something, has failed, or is done and was yours. Tapping one opens the app at that chat. The same section sends a test and lists the other devices that get them, each with Remove.
 
 - **iPhone and iPad:** only the Home Screen app can get them (see above); in Safari the section says how.
 - **The desktop window** shows its own notifications and needs nothing here.

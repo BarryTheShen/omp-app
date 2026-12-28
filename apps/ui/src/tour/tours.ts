@@ -5192,28 +5192,6 @@ const QUESTION_TYPES_TOUR: Tour = {
   ],
 };
 
-/** The agents (2026-12-26). */
-const AGENTS_TOUR: Tour = {
-  id: "agents",
-  title: "Agents",
-  minutes: 1,
-  sandbox: false,
-  steps: [
-    {
-      target: `${CHAT_LIST} section[aria-label="Agents"]`,
-      title: "Helpers that stay",
-      text: "An agent has a name, a description of what it does and a folder of its own. Under its name stands what it does now, or what wakes it next, and under that the chats of its open jobs.",
-      action: next,
-    },
-    {
-      target: `${CHAT_LIST} [aria-label="New agent"]`,
-      title: "Make one",
-      text: "Give it a name and write what it does. On its page you then give it jobs, and choose what wakes it (a time, a GitHub issue, a program, another chat) and what it may use. Each job is a thread in Workbench.",
-      action: next,
-    },
-  ],
-};
-
 /** A new device scans a code, with nothing to type (2026-12-27). */
 const SCAN_A_CODE_TOUR: Tour = {
   id: "scan-a-code",
@@ -5442,7 +5420,41 @@ const QUESTION_ROUND_TOUR: Tour = {
   ],
 };
 
-/** One message to all agents and chats (2027-01-01). */
+/** A persistent agent is a chat (2026-12-30). */
+const PERSISTENT_AGENTS_TOUR: Tour = {
+  id: "persistent-agents",
+  title: "Persistent agents",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: NEW_CHAT_BUTTON,
+      title: "Begin one",
+      text: "Press <b>＋</b> for a new chat.",
+      action: { kind: "appears", selector: part("new-chat-kind") },
+    },
+    {
+      target: part("new-chat-kind"),
+      title: "A chat, or a persistent agent",
+      text: "Choose <b>Persistent agent</b> for work that goes on for weeks: a project you build, your applications, the machines at home. It is a chat like any other, with its one conversation.",
+      action: next,
+    },
+    {
+      target: `${CHAT_LIST} section[aria-label="Agents"]`,
+      title: "Where they stand",
+      text: "Persistent agents stand under <b>Agents</b>, whatever their folder. A chat you have goes there with <b>Move to Agents</b> in its menu, and back with <b>Move to Chats</b>. A chat can switch itself too, and says so.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "What is different",
+      text: "Left alone for most of an hour, one with a long conversation is summarised, its last messages kept word for word: your next message is then not paid for with all of it read again. News from other chats waits for that message.",
+      action: next,
+    },
+  ],
+};
+
+/** One message to all agents and chats (2026-12-30). */
 const TO_ALL_TOUR: Tour = {
   id: "message-to-all",
   title: "A message to all",
@@ -5458,7 +5470,7 @@ const TO_ALL_TOUR: Tour = {
     {
       target: null,
       title: "How long it counts",
-      text: "Two days, unless you choose otherwise. Under the box you see who has read each one, and <b>Take back</b> keeps it from everybody who has not. An agent sends one only if you allow it on its page.",
+      text: "Two days, unless you choose otherwise. Under the box you see who has read each one, and <b>Take back</b> keeps it from everybody who has not. A persistent agent sends one only if you allow it in its menu.",
       action: next,
     },
   ],
@@ -5470,7 +5482,14 @@ const TO_ALL_TOUR: Tour = {
  */
 export const UPDATES: readonly Update[] = [
   {
-    id: "2027-01-01-message-to-all",
+    id: "2026-12-30-persistent-agents",
+    when: "2026-12-27T19:20:00Z",
+    summary:
+      "Persistent agents are chats now: choose Persistent agent above the message box of a new chat, or Move to Agents in the menu of one you have. They stand under Agents, whatever their folder. The form that made an agent of its own is gone; agents made with it before stay as they are.",
+    tours: [PERSISTENT_AGENTS_TOUR],
+  },
+  {
+    id: "2026-12-30-message-to-all",
     when: "2026-12-27T19:19:00Z",
     summary:
       "One message to all your agents, all your chats or both: the megaphone in the chat list. It wakes nobody, says until when it counts, shows who has read it, and can be taken back.",
@@ -5524,13 +5543,6 @@ export const UPDATES: readonly Update[] = [
     summary:
       "Pair a new device by scanning a code, with nothing to type: Settings → App → Devices → Pair a new device. The screen that shows the code then asks you to allow the device. A device that asks without a code also says where it asks from.",
     tours: [SCAN_A_CODE_TOUR],
-  },
-  {
-    id: "2026-12-26-agents",
-    when: "2026-12-26T18:55:00Z",
-    summary:
-      "Agents: helpers that stay, at the top of the chat list. Each has a page where you give it jobs and choose what wakes it, what it may use and what it may cost. The list is Agents, Pinned and Chats now; a chat that waits for you or runs stands first in its part.",
-    tours: [AGENTS_TOUR],
   },
   {
     id: "2026-12-25-question-types",
