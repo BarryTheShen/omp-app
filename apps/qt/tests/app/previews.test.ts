@@ -281,6 +281,8 @@ office(
     app.picture("previews-sheets");
     writeFileSync(join(server.folder, "table.xlsx"), "sheets\nand more\n");
     await app.one(await inPanel(app, { text: "Updated" }), 30_000);
+    // The new pages stand over the ones before once they are drawn.
+    await app.settle();
     expect(await chosen(app)).toBe("Numbers");
   },
 );

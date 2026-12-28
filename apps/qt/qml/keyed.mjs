@@ -23,6 +23,21 @@ export function part(held, next, most) {
   return end === next.length ? next : next.slice(0, end);
 }
 
+/** Rows (`[key, JSON]` each) that the list makes one after another, each in a turn of its own. */
+export function takeLong(rows) {
+  return rows.length > 6 || rows.reduce((sum, row) => sum + row[1].length, 0) > 4000;
+}
+
+/**
+ * How many of `front`, a chat's rows before the first one that stays, go in with it: those that come for as many that go
+ * from there (`gone`), the nearest first. The others are older ones, which wait for a turn of their own. Among them, omp's
+ * copy of a new chat's first message came 0.2 s after the message itself was gone.
+ */
+export function inPlace(front, gone) {
+  const near = gone > 0 ? front.slice(-gone) : [];
+  return near.length === 1 || !takeLong(near) ? near.length : 0;
+}
+
 /**
  * What to do, in order, to make the rows `held` into `next`: `remove` and `insert` one `at` its place, `move` one `from` a
  * place `to` another, `set` what one says. A row whose key stays is never made again.

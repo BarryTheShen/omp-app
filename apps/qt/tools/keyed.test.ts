@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { named, part, steps } from "../qml/keyed.mjs";
+import { inPlace, named, part, steps } from "../qml/keyed.mjs";
 
 type Row = { key: string; json: string };
 const rows = (keys: string): Row[] => named(keys.split(""), (key: string) => key);
@@ -67,5 +67,22 @@ describe("a list's rows by their keys", () => {
 
   test("two of one name stay apart", () => {
     expect(rows("aba").map((row) => row.key)).toEqual(["a", "b", "a 2"]);
+  });
+});
+
+describe("a chat's rows before the first that stays", () => {
+  const row = (letters = 200): [string, string] => ["key", "x".repeat(letters)];
+
+  test("go in at once for those that go: omp's copy of a new chat's first message, also a long one", () => {
+    expect(inPlace([row()], 1)).toBe(1);
+    expect(inPlace([row(50_000)], 1)).toBe(1);
+    expect(inPlace([row(), row()], 2)).toBe(2);
+    expect(inPlace([row(), row(), row()], 1)).toBe(1);
+  });
+
+  test("wait for turns of their own when they are older ones, or many or long ones at once", () => {
+    expect(inPlace([row()], 0)).toBe(0);
+    expect(inPlace([row(3000), row(3000)], 2)).toBe(0);
+    expect(inPlace(Array.from({ length: 40 }, () => row()), 40)).toBe(0);
   });
 });

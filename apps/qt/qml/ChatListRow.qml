@@ -106,7 +106,9 @@ Rectangle {
     TapHandler {
         acceptedDevices: Theme.pointers
         acceptedButtons: Qt.RightButton
-        onTapped: if (row.entries.length > 0) row.popMenu()
+        // On the press, as other apps here do: the rows move as chats work, and a click whose row went on under the
+        // pointer before the release opened nothing.
+        onPressedChanged: if (pressed && row.entries.length > 0) row.popMenu()
     }
     TapHandler {
         acceptedDevices: PointerDevice.TouchScreen
