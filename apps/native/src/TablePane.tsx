@@ -17,6 +17,7 @@ import { Icon } from "./chrome";
 import { FileFoot } from "./FileFoot";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 
 const ROW = 40;
 /** The cells' type, a point larger than the web's, for whose the columns are measured; and the most it grows in a row. */
@@ -68,6 +69,7 @@ export function TablePane({
     [table, order],
   );
   const [room, setRoom] = useState<{ width: number; height: number } | null>(null);
+  const atTop = useToTop();
   const spanAt = (x: number, wide: number): Span => {
     const from = edges.findIndex(
       (_, at) => (edges[at + 1] ?? Number.POSITIVE_INFINITY) > x - ASIDE,
@@ -160,6 +162,7 @@ export function TablePane({
                 data={rows}
                 extraData={span}
                 automaticallyAdjustsScrollIndicatorInsets={false}
+                scrollsToTop={atTop}
                 keyExtractor={(_, at) => String(at)}
                 renderItem={({ item }) => (
                   <TableRow
