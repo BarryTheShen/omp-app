@@ -240,24 +240,23 @@ export function Navigator({
     toTop.clock = clock;
   }, [clock]);
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
-  // details panel on the right (`RightPanel`), and under that panel it waits; open, it takes both ways (a swipe left
-  // shuts it). Shut, it decides as `sideRule` does, alongside the transcript's scroll (`sideSwipeScroll.tsx`): by the
-  // touch's whole path, and a clear sideways run takes over a scroll already going (a wide code block still scrolls
-  // sideways first: its scroll view starts on a sideways move). Open, it starts after 30 pt, so a chat row's own swipe
-  // (Pin, Delete) comes first, and gives up once the touch is a scroll (`SCROLL_FIRST`): React Navigation's own limit,
-  // 5 pt up or down, ended most swipes.
+  // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). Shut, it decides as
+  // `sideRule` does, alongside the transcript's scroll (`sideSwipeScroll.tsx`): by the touch's whole path, and a clear
+  // sideways run takes over a scroll already going (a wide code block still scrolls sideways first: its scroll view starts
+  // on a sideways move). Open, it starts after 30 pt, so a chat row's own swipe (Pin, Delete) comes first, and gives up
+  // once the touch is a scroll (`SCROLL_FIRST`): React Navigation's own limit, 5 pt up or down, ended most swipes.
   const drawerTrack = useSwipeTrack();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // The chat's details panel is open (`ChatScreen`): the update's banner is not over the chat then.
+  // The chat's details panel is open: its own swipe right shuts it, and the chats list's swipe waits (`ChatScreen`).
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // The drawer makes its pan again whenever an option it is made from changes (open or shut, `swipeEdgeWidth`): the
-  // transcript renders again with the new one.
-  const side = useSideSwipeScrollState(`${drawerOpen}|${width}`);
+  // The drawer makes its pan again whenever an option it is made from changes (open or shut, `swipeEnabled` as the
+  // details panel opens, `swipeEdgeWidth`): the transcript renders again with the new one.
+  const side = useSideSwipeScrollState(`${drawerOpen}|${detailsOpen}|${width}`);
   const rightwardOnly = useCallback(
     (gesture: DrawerPan) => {
       const pan = drawerOpen
         ? gesture.activeOffsetX([-30, 30]).failOffsetY(SCROLL_FIRST)
-        : sideRule(gesture, 1, side.taken, drawerTrack, side.covered);
+        : sideRule(gesture, 1, side.taken, drawerTrack);
       // Kept for the transcript's scroll, which names it as a gesture to run alongside (`sideSwipeScroll.tsx`).
       side.drawerPan.current = pan;
       return pan;
@@ -979,10 +978,12 @@ export function Navigator({
                         <Drawer.Screen
                           name="Main"
                           // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
-                          // details panel it shuts the panel (`covered` of the side swipes).
+                          // details panel it shuts the panel.
                           options={({ route }) => ({
                             swipeEnabled:
-                              !wide && (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat",
+                              !wide &&
+                              (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" &&
+                              !detailsOpen,
                           })}
                         >
                           {pages}

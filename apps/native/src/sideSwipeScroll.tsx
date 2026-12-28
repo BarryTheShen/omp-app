@@ -39,12 +39,6 @@ export interface SideSwipeScroll {
   /** A side swipe took the touch: the transcript does not scroll until the finger lifts. */
   readonly taken: SharedValue<boolean>;
   /**
-   * The details panel stands over the chat: a swipe right shuts it, and the chats list's waits. Let go of as that swipe
-   * ends: it was the drawer's `swipeEnabled` once, which came back only when all was drawn again, and a quick second
-   * swipe fell into that gap (owner's phone, 2026-12-28: three swipes from the panel to the list).
-   */
-  readonly covered: SharedValue<boolean>;
-  /**
    * The chats drawer's pan, as the drawer made it (`configureGestureHandler` keeps it here while the drawer renders,
    * before the transcript below it does), and a key that changes with it, so the transcript renders again then.
    */
@@ -60,12 +54,8 @@ export const PanelSwipeContext = createContext<LegacyPanGesture | null>(null);
 /** Made once where both the swipes and the transcript are below (`Navigator`); `drawerVersion` as the drawer's pan changes. */
 export function useSideSwipeScrollState(drawerVersion: string): SideSwipeScroll {
   const taken = useSharedValue(false);
-  const covered = useSharedValue(false);
   const drawerPan = useRef<LegacyPanGesture | null>(null);
-  return useMemo(
-    () => ({ taken, covered, drawerPan, drawerVersion }),
-    [taken, covered, drawerVersion],
-  );
+  return useMemo(() => ({ taken, drawerPan, drawerVersion }), [taken, drawerVersion]);
 }
 
 export function SideSwipeProvider({
@@ -93,7 +83,7 @@ export const widgetTouch: SharedValue<boolean> = makeMutable(false);
 /**
  * `pan` as a side swipe the `way` it goes (1 right, -1 left): it starts only when `sideStep` says so, and stops the
  * transcript's scroll when it takes over. Its own fail limits are lifted: the decision is `sideStep`'s. `track` keeps
- * the touch's path (one per swipe); while `waits` holds the touch is not its own.
+ * the touch's path (one per swipe).
  *
  * Its callbacks are worklets, as the drawer's own: a gesture with a callback that is not runs on JavaScript, and
  * `GestureDetector` draws a JavaScript gesture in another wrapper than a worklet one. The drawer's pan is this one shut
@@ -105,23 +95,19 @@ export function sideRule<G extends LegacyPanGesture>(
   way: 1 | -1,
   taken: SharedValue<boolean>,
   track: SharedValue<SwipeTrack>,
-  waits?: SharedValue<boolean>,
 ): G {
   return pan
     .manualActivation(true)
     .failOffsetX([-100_000, 100_000])
     .failOffsetY([-100_000, 100_000])
-    .onTouchesDown((event, manager) => {
+    .onTouchesDown((event) => {
       "worklet";
-      if (waits?.value) return manager.fail();
       const touch = event.allTouches[0];
       if (touch !== undefined) track.value = trackFrom(touch.absoluteX, touch.absoluteY);
     })
     .onTouchesMove((event, manager) => {
       "worklet";
       const touch = event.allTouches[0];
-      // (The touch-down does not always reach a side swipe.)
-      if (waits?.value) return;
       if (touch === undefined || event.allTouches.length > 1 || widgetTouch.value) return;
       const step = sideStep(track.value, touch.absoluteX, touch.absoluteY, way);
       track.value = step.track;
