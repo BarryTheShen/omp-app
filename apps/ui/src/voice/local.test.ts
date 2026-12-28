@@ -104,3 +104,35 @@ describe("a recording a page left behind", () => {
     expect(kept.get("r1/recording")).toEqual({ id: "r1", startedAt: 1, pieceCount: 2 });
   });
 });
+
+describe("what this device still has to send", () => {
+  beforeEach(() => kept.clear());
+
+  it("goes with the pieces kept while an earlier one waited for the line", async () => {
+    vi.stubGlobal("navigator", {});
+    const records = await openWindow();
+    vi.unstubAllGlobals();
+    const line = Promise.withResolvers<void>();
+    const taken: string[] = [];
+    const client = {
+      port: () => ({
+        putPiece: async ({ recordingId, index }: { recordingId: string; index: number }) => {
+          await line.promise;
+          taken.push(`${recordingId}/${index}`);
+          return { complete: true };
+        },
+        finish: async ({ pieceCount }: { pieceCount: number }) => {
+          taken.push(`${pieceCount} pieces`);
+        },
+      }),
+    } as unknown as Parameters<Local["drain"]>[0];
+    await records.keepPiece("r1", 1, 0, second);
+    const first = records.drain(client);
+    await records.keepPiece("r1", 1, 1, second);
+    await records.endRecording("r1", 1, 2);
+    const next = records.drain(client);
+    line.resolve();
+    await Promise.all([first, next]);
+    expect(taken).toEqual(["r1/0", "r1/1", "2 pieces"]);
+  });
+});

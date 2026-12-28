@@ -4,19 +4,26 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const local = vi.hoisted(() => ({
   beginRecording: vi.fn(async () => undefined),
-  endRecording: vi.fn(async () => undefined),
+  endRecording: vi.fn(async (_id: string, _startedAt: number, _pieces: number) => undefined),
   keepPartial: vi.fn(async () => undefined),
-  keepPiece: vi.fn(async () => undefined),
+  keepPiece: vi.fn(async (_id: string, _startedAt: number, _index: number) => undefined),
   recoverUnfinished: vi.fn(async () => []),
   drain: vi.fn(async () => true),
   unsentCount: vi.fn(async () => 0),
 }));
 vi.mock("./local", () => local);
 /** Whether the microphone is on, and a second of speech for whoever stops it. */
-const mic = vi.hoisted(() => ({ on: false }));
+const mic = vi.hoisted(() => ({
+  on: false,
+  /** What the browser's question for the microphone waits for. */
+  allowed: Promise.resolve(),
+  cut: (_samples: Int16Array): void => undefined,
+}));
 vi.mock("./capture", () => ({
-  startCapture: async () => {
+  startCapture: async (events: { onPiece: (samples: Int16Array) => void }) => {
+    await mic.allowed;
     mic.on = true;
+    mic.cut = events.onPiece;
     return {
       stop: () => {
         mic.on = false;
@@ -55,6 +62,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   written = [];
   mic.on = false;
+  mic.allowed = Promise.resolve();
+  vi.clearAllMocks();
+  local.drain.mockResolvedValue(true);
   const events = { addEventListener: () => undefined, removeEventListener: () => undefined };
   vi.stubGlobal("window", events);
   vi.stubGlobal("document", { ...events, visibilityState: "visible" });
@@ -145,4 +155,51 @@ describe("a recording whose box goes", () => {
     session.boxAt(reply);
     expect(await session.done(true)).toBe("said");
   });
+});
+
+describe("a recording without a line", () => {
+  test("keeps each piece on this device, also behind one that waits for the line", async () => {
+    local.drain.mockReturnValue(new Promise(() => undefined));
+    const { session } = withBox();
+    await session.start(reply);
+    const id = session.getSnapshot().recordingId;
+    mic.cut(new Int16Array(16_000));
+    mic.cut(new Int16Array(16_000));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(local.keepPiece.mock.calls.map(([of, , index]) => [of, index])).toEqual([
+      [id, 0],
+      [id, 1],
+    ]);
+  });
+
+  test("gives the box back at Cancel, and leaves the next recording alone", async () => {
+    local.drain.mockReturnValue(new Promise(() => undefined));
+    const { session } = withBox();
+    await session.start(reply);
+    const first = session.getSnapshot().recordingId;
+    mic.cut(new Int16Array(16_000));
+    void session.cancel();
+    expect(session.getSnapshot().phase).toBe("idle");
+    await session.start(reply);
+    const second = session.getSnapshot().recordingId;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(session.getSnapshot()).toMatchObject({ phase: "recording", recordingId: second });
+    // The piece cut before and the one Cancel cut.
+    expect(local.endRecording.mock.calls.map(([of, , pieces]) => [of, pieces])).toEqual([
+      [first, 2],
+    ]);
+  });
+});
+
+test("a recording cancelled while the browser asks for the microphone leaves it off", async () => {
+  const { session } = withBox();
+  const allowed = Promise.withResolvers<void>();
+  mic.allowed = allowed.promise;
+  const starting = session.start(reply);
+  await vi.advanceTimersByTimeAsync(0);
+  await session.cancel();
+  allowed.resolve();
+  await starting;
+  expect(mic.on).toBe(false);
+  expect(session.getSnapshot().phase).toBe("idle");
 });
