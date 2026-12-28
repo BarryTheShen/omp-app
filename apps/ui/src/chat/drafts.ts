@@ -342,6 +342,14 @@ export class ChatDraft {
   }
 
   /**
+   * Keeps what was typed here for a new chat once more, as its page is shown again: two tabs share New chat's box, and
+   * what was written in the other one stands over this one's words, or was sent and took them along.
+   */
+  keepAgain(): void {
+    if (this.#scope === null && this.#unsentHere && this.#text) this.#keepHere(this.#text, true);
+  }
+
+  /**
    * The chat has this id now (omp opened it, or moved it to its real one): from here every change is kept under it
    * too, and the text held now is written there. Called again with another id, it adds that one.
    */
