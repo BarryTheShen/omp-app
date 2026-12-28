@@ -1,5 +1,8 @@
-import { describe, expect, test } from "vitest";
-import { type KeyPress, listAction, threadAction } from "./keys";
+import type { KeyboardEvent } from "react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { type KeyPress, listAction, pressOf, threadAction } from "./keys";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const press = (key: string, more: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -37,5 +40,24 @@ describe("Workbench's keys", () => {
     expect(threadAction(press("r", { typing: true }))).toBeNull();
     expect(threadAction(press("R", { shiftKey: true }))).toBeNull();
     expect(threadAction(press("ç", { code: "KeyC", altKey: true, typing: true }))).toBe("toggle");
+  });
+
+  test("a letter in a menu opened from a thread picks in that menu", () => {
+    class Piece extends EventTarget {
+      readonly dataset = {};
+    }
+    vi.stubGlobal("HTMLElement", Piece);
+    for (const field of ["HTMLTextAreaElement", "HTMLInputElement"])
+      vi.stubGlobal(field, class extends Piece {});
+    const inThread = new Piece();
+    const thread = { contains: (target: unknown) => target === inThread };
+    const pressIn = (target: Piece): KeyPress =>
+      pressOf({
+        ...press("r"),
+        target,
+        currentTarget: thread,
+      } as unknown as KeyboardEvent<HTMLElement>);
+    expect(threadAction(pressIn(inThread))).toBe("reply");
+    expect(threadAction(pressIn(new Piece()))).toBeNull();
   });
 });
