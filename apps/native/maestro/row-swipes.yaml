@@ -1,0 +1,69 @@
+# The rows of the chat list and the swipe that shuts the list, each with a thumb's slant (12° to 17°, up or down): a slow
+# swipe right opens a row, a quick one back shuts the row and leaves the list, and the next one, over the shut row, shuts
+# the list. Three times; then a row opened so is pinned. (A row that did not open leaves the way back to the list's own
+# swipe: the list is gone where it should still stand.) There must be ten chats or so: the touches begin in the
+# screen's lower half.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 60000
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: "45%,45%"
+          end: "95%,45%"
+          duration: 300
+      - extendedWaitUntil:
+          visible: "Search chats"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - swipe:
+          start: "25%,60%"
+          end: "60%,65%"
+          duration: 800
+      - waitForAnimationToEnd
+      - swipe:
+          start: "70%,60%"
+          end: "20%,55%"
+          duration: 80
+      - waitForAnimationToEnd
+      - assertVisible: "Search chats"
+      - swipe:
+          start: "70%,60%"
+          end: "10%,65%"
+          duration: 80
+      - extendedWaitUntil:
+          notVisible: "Search chats"
+          timeout: 10000
+- swipe:
+    start: "45%,45%"
+    end: "95%,45%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Search chats"
+    timeout: 10000
+- waitForAnimationToEnd
+- swipe:
+    start: "25%,60%"
+    end: "60%,55%"
+    duration: 800
+- waitForAnimationToEnd
+- takeScreenshot: row-swipes-open
+- tapOn:
+    point: "11%,60%"
+- extendedWaitUntil:
+    visible: "Pinned"
+    timeout: 10000
+- longPressOn:
+    text: ".*, .*"
+    below:
+      text: "Pinned"
+- tapOn: "Unpin"
+- extendedWaitUntil:
+    notVisible: "Pinned"
+    timeout: 15000

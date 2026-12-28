@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { noTrack, SIDE_START, sideStep, trackFrom } from "../src/sideSwipe";
+import { isScroll, noTrack, SIDE_START, sideStep, trackFrom } from "../src/sideSwipe";
 
 /** Walks a touch from (0, 0) through `points` (relative); the first point where the swipe (`way`) takes over, or -1. */
 function takesOverAt(points: readonly (readonly [number, number])[], way: 1 | -1): number {
@@ -73,4 +73,17 @@ test("a quick swipe with a slant is one at the first look at it, which is far up
   // As steep as a scroll it is none, and neither is one the other way.
   expect(sideStep(trackFrom(3, 500), 30, 460, 1, SIDE_START).takeOver).toBe(false);
   expect(sideStep(trackFrom(103, 500), 56, 483, 1, SIDE_START).takeOver).toBe(false);
+});
+
+test("a row leaves a touch steeper than a side swipe to its list, however far its first point is", () => {
+  const row = trackFrom(0, 0);
+  for (const far of [12, 60]) {
+    // 36 degrees: the row's. 50 degrees, up or down, either way: the list's.
+    expect(isScroll(row, far * 0.81, -far * 0.59)).toBe(false);
+    expect(isScroll(row, far * 0.64, -far * 0.77)).toBe(true);
+    expect(isScroll(row, -far * 0.64, far * 0.77)).toBe(true);
+  }
+  // Too short to tell, and one whose start was never seen.
+  expect(isScroll(row, 0, 8)).toBe(false);
+  expect(isScroll(noTrack(), 300, 300)).toBe(false);
 });

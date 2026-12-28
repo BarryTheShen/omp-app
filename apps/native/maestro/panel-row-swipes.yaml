@@ -1,0 +1,51 @@
+# The rows of a chat's Workbench and the swipe that shuts the panel, each with a thumb's slant (10° to 17°, up or down):
+# a slow swipe left opens a thread's row, a quick one back shuts the row and leaves the panel. Three times; then a row
+# opened so is pinned, and a quick swipe over it shuts the panel. (After f10-workbench: one open thread, at the top.)
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 60000
+- tapOn: "Details"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Open 1"
+    timeout: 20000
+- waitForAnimationToEnd
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: "75%,24%"
+          end: "40%,28%"
+          duration: 800
+      - waitForAnimationToEnd
+      - swipe:
+          start: "30%,24%"
+          end: "80%,20%"
+          duration: 80
+      - waitForAnimationToEnd
+      - assertVisible: "Search threads"
+- swipe:
+    start: "75%,24%"
+    end: "40%,20%"
+    duration: 800
+- waitForAnimationToEnd
+- takeScreenshot: panel-row-open
+- tapOn: "Pin Check the sign-in page"
+- extendedWaitUntil:
+    visible: "Unpin Check the sign-in page"
+    timeout: 10000
+- waitForAnimationToEnd
+- swipe:
+    start: "20%,24%"
+    end: "85%,29%"
+    duration: 80
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 10000
+- assertNotVisible: "Search threads"

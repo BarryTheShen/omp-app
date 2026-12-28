@@ -55,6 +55,7 @@ import { InboxSheet } from "./InboxSheet";
 import { SightContext, useInSight, useMinutes, usePart } from "./inView";
 import { useLatest } from "./latest";
 import { SwipeRow } from "./SwipeRow";
+import { PanelScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
 import { AgentLine, JobLine } from "./standing/AgentLines";
 import { MessageToAllSheet } from "./standing/MessageToAllSheet";
@@ -333,6 +334,7 @@ const ChatDrawer = memo(function ChatDrawer({
           </View>
         ) : (
           <FlashList
+            renderScrollComponent={PanelScroll}
             automaticallyAdjustsScrollIndicatorInsets={false}
             scrollsToTop={atTop}
             data={items}

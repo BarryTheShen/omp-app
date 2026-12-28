@@ -2,13 +2,14 @@
  * A list row that a swipe opens on its actions, as iOS's lists do; a swipe back, a tap on the row, or one of the
  * actions shuts it. The actions sit at the row's right and a swipe to the left opens it, or (`side` "left") at its left
  * and a swipe to the right: the chats list in the drawer shuts with a swipe to the left, so its rows open the other way
- * (owner's phone, 2026-12-04). Judged as the side swipes are (`sideSwipe.ts`): shut, it takes only a swipe the row's
- * way, open, only one back, so every other touch is the list's or the panel's the list sits in. ReanimatedSwipeable's
- * pan, still undecided, held such a touch until the list's own scrolling took it: the right panel would not swipe shut
- * from a Workbench row (test iPhone, 2026-12-03).
+ * (owner's phone, 2026-12-04). Shut, it takes only a swipe the row's way, and any touch that turns out steeper than a
+ * side swipe is no longer its own (`isScroll`), so it reaches the list or the panel the list sits in. It lets go of a
+ * touch at once or takes it, and never holds one undecided: ReanimatedSwipeable's pan did, and so does one that waits
+ * for its own word to start (`sideRule`), and the right panel would not swipe shut from a Workbench row (test iPhone,
+ * 2026-12-03; simulator, 2026-12-28).
  */
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -17,8 +18,8 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { SIDE_START } from "./sideSwipe";
-import { sideRule, useSwipeTrack } from "./sideSwipeScroll";
+import { isScroll, SIDE_START, trackFrom } from "./sideSwipe";
+import { ShutSwipeContext, useSwipeTrack } from "./sideSwipeScroll";
 
 /** How fast (points a second) a swipe the row's way opens it however short it is. */
 const FLING = 500;
@@ -45,6 +46,9 @@ export function SwipeRow({
   const x = useSharedValue(0);
   const start = useSharedValue(0);
   const track = useSwipeTrack();
+  const going = useSharedValue(false);
+  // The swipe that shuts what the list is in, which runs beside this one and waits while the row has the touch.
+  const around = useContext(ShutSwipeContext);
   const opened = useCallback((now: boolean): void => {
     setOpen(now);
     if (now) void Haptics.selectionAsync();
@@ -54,14 +58,27 @@ export function SwipeRow({
     setOpen(false);
   }, [x]);
   const gesture = useMemo(() => {
-    const takes = (open ? -way : way) as 1 | -1;
-    const pan = sideRule(Gesture.Pan(), takes, { track, soon: SIDE_START })
-      .onStart((event) => {
-        "worklet";
-        start.value = x.value - event.translationX;
+    const held = around?.held;
+    const pan = Gesture.Pan()
+      .onBegin(() => {
+        // Open, a swipe back is the row's, though it goes the way that shuts the list.
+        if (open && held !== undefined) held.value = true;
+      })
+      .onTouchesDown((event) => {
+        const touch = event.allTouches[0];
+        if (touch !== undefined) track.value = trackFrom(touch.absoluteX, touch.absoluteY);
+      })
+      .onTouchesMove((event, manager) => {
+        const touch = event.allTouches[0];
+        if (touch === undefined || going.value) return;
+        if (isScroll(track.value, touch.absoluteX, touch.absoluteY)) manager.fail();
+      })
+      .onStart(() => {
+        going.value = true;
+        if (held !== undefined) held.value = true;
+        start.value = x.value;
       })
       .onChange((event) => {
-        "worklet";
         const moved = start.value + event.translationX;
         x.value =
           way === 1
@@ -69,11 +86,19 @@ export function SwipeRow({
             : Math.min(0, Math.max(-room.value, moved));
       })
       .onEnd((event) => {
-        "worklet";
         const opening = x.value * way > room.value / 2 || event.velocityX * way > FLING;
         x.value = withTiming(opening ? room.value * way : 0, { duration: SLIDE_MS });
         runOnJS(opened)(opening);
+      })
+      .onFinalize(() => {
+        going.value = false;
+        if (held !== undefined) held.value = false;
       });
+    // Shut, only a move the row's way is the row's: one the other way goes to the list's or the panel's swipe.
+    if (open) pan.activeOffsetX([-SIDE_START, SIDE_START]);
+    else if (way === 1) pan.activeOffsetX(SIDE_START).failOffsetX(-SIDE_START);
+    else pan.activeOffsetX(-SIDE_START).failOffsetX(SIDE_START);
+    if (around !== null) pan.simultaneousWithExternalGesture(around.pan);
     // Open, a tap on the row shuts it rather than acting on the row.
     const tap = Gesture.Tap()
       .enabled(open)
@@ -81,7 +106,7 @@ export function SwipeRow({
         if (done) runOnJS(shut)();
       });
     return Gesture.Race(pan, tap);
-  }, [open, room, x, start, track, opened, shut, way]);
+  }, [open, room, x, start, track, going, around, opened, shut, way]);
   const faceMoved = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (
     <View style={styles.row}>

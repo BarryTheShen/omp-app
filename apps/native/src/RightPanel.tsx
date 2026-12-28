@@ -80,7 +80,7 @@ export function useRightPanel(
   const covered = side?.covered ?? null;
   // The chats list's swipe, made by the drawer as it rendered above this screen: the two swipes watch the same touch
   // (each takes over only its own way), else whichever saw it first cancelled the other (test iPhone, 2026-12-04).
-  const drawerPan = side?.drawerPan.current ?? null;
+  const drawerPan = side?.drawerPan.current;
   const track = useSwipeTrack();
   const openSwipe = useMemo(() => {
     const swipe = sideRule(Gesture.Pan(), -1, { track, taken })
@@ -105,7 +105,7 @@ export function useRightPanel(
         if (covered !== null) covered.value = open;
         if (!open) runOnJS(closed)();
       });
-    return drawerPan === null ? swipe : swipe.simultaneousWithExternalGesture(drawerPan);
+    return drawerPan === undefined ? swipe : swipe.simultaneousWithExternalGesture(drawerPan);
   }, [width, x, dragging, opened, closed, stands, taken, covered, track, drawerPan, swipes]);
   return { x, width, dragging, covered, openSwipe, stands, standing };
 }
@@ -155,11 +155,12 @@ export function RightPanel({
   const uncovers = useLatest(() => onCovers(false));
   // Made once per width, as the opening swipe (`useRightPanel`).
   const taken = useSharedValue(false);
+  const held = useSharedValue(false);
   const track = useSwipeTrack();
   const from = useSharedValue(0);
   const shutSwipe = useMemo(
     () =>
-      sideRule(Gesture.Pan(), 1, { track, taken, soon: SIDE_START })
+      sideRule(Gesture.Pan(), 1, { track, taken, waits: held, soon: SIDE_START })
         .onStart((event) => {
           "worklet";
           dragging.value = true;
@@ -178,9 +179,9 @@ export function RightPanel({
           if (covered !== null) covered.value = !shut;
           if (shut) runOnJS(closed)();
         }),
-    [width, x, dragging, covered, closed, stands, uncovers, taken, track, from],
+    [width, x, dragging, covered, closed, stands, uncovers, taken, held, track, from],
   );
-  const shutting = useMemo(() => ({ pan: shutSwipe, taken }), [shutSwipe, taken]);
+  const shutting = useMemo(() => ({ pan: shutSwipe, taken, held }), [shutSwipe, taken, held]);
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));
   return (

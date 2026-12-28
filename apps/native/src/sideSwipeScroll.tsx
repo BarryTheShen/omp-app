@@ -44,11 +44,13 @@ export interface SideSwipeScroll {
    * swipe fell into that gap (owner's phone, 2026-12-28: three swipes from the panel to the list).
    */
   readonly covered: SharedValue<boolean>;
+  /** A row of the open chats list has the touch (`SwipeRow`): the swipe that shuts the list waits. */
+  readonly held: SharedValue<boolean>;
   /**
    * The chats drawer's pan, as the drawer made it (`configureGestureHandler` keeps it here while the drawer renders,
    * before the transcript below it does), and a key that changes with it, so the transcript renders again then.
    */
-  readonly drawerPan: RefObject<LegacyPanGesture | null>;
+  readonly drawerPan: RefObject<LegacyPanGesture | undefined>;
   readonly drawerVersion: string;
 }
 
@@ -61,10 +63,11 @@ export const PanelSwipeContext = createContext<LegacyPanGesture | null>(null);
 export function useSideSwipeScrollState(drawerVersion: string): SideSwipeScroll {
   const taken = useSharedValue(false);
   const covered = useSharedValue(false);
-  const drawerPan = useRef<LegacyPanGesture | null>(null);
+  const held = useSharedValue(false);
+  const drawerPan = useRef<LegacyPanGesture | undefined>(undefined);
   return useMemo(
-    () => ({ taken, covered, drawerPan, drawerVersion }),
-    [taken, covered, drawerVersion],
+    () => ({ taken, covered, held, drawerPan, drawerVersion }),
+    [taken, covered, held, drawerVersion],
   );
 }
 
@@ -169,7 +172,7 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
   function TranscriptScroll(props, ref) {
     const side = useSideSwipeScroll();
     const panelPan = useContext(PanelSwipeContext);
-    const drawerPan = side?.drawerPan.current ?? null;
+    const drawerPan = side?.drawerPan.current;
     const boxEdge = useContext(BoxEdgeContext);
     const edge = useCallback(() => {
       "worklet";
@@ -180,7 +183,7 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
       () =>
         closing(
           Gesture.Native().simultaneousWithExternalGesture(
-            ...[drawerPan, panelPan].filter((pan) => pan !== null),
+            ...[drawerPan, panelPan].filter((pan) => pan != null),
           ),
         ),
       [drawerPan, panelPan, closing],
@@ -194,11 +197,32 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
   },
 );
 
-/** The swipe that shuts the panel something is in (`RightPanel` gives it), and whether it has the touch; null outside one. */
+/**
+ * The swipe that shuts what something stands in: the details panel (`RightPanel` gives it) or the open chats list
+ * (`ListShutSwipe`); null in neither. What takes a touch in there names it as one to run beside. Until its rule has
+ * decided, such a swipe holds the touch (iOS counts it as begun after 5 or 10 points, any way it goes), and nothing it
+ * is not linked with starts: a chat's row did not open by a slow swipe, nor the list shut by a quick one over a row
+ * (simulator, 2026-12-28).
+ */
 export const ShutSwipeContext = createContext<{
-  readonly pan: LegacyPanGesture;
+  readonly pan: LegacyPanGesture | RefObject<LegacyPanGesture | undefined>;
+  /** It has the touch: the list under it stops scrolling. */
   readonly taken: SharedValue<boolean>;
+  /** A row in there has the touch (`SwipeRow`): it waits. */
+  readonly held: SharedValue<boolean>;
 } | null>(null);
+
+/** Around the chats list where a swipe shuts it: its rows and its scroll run beside that swipe, as the panel's do. */
+export function ListShutSwipe({ children }: { readonly children: ReactNode }): ReactNode {
+  const side = useSideSwipeScroll();
+  // The drawer's pan is made again as it opens and shuts, and keeps its place: named by the place, nothing is drawn anew.
+  const [pan, taken, held] = [side?.drawerPan, side?.taken, side?.held];
+  const shut = useMemo(
+    () => (pan === undefined || !taken || !held ? null : { pan, taken, held }),
+    [pan, taken, held],
+  );
+  return <ShutSwipeContext.Provider value={shut}>{children}</ShutSwipeContext.Provider>;
+}
 
 /**
  * A scroll view that ends at a message box, a thread's or a question's (FlashList's `renderScrollComponent`, too): its
@@ -241,9 +265,9 @@ export const OverBoxScroll = forwardRef<ScrollView, ScrollViewProps>(
 );
 
 /**
- * A list of the details panel (FlashList's `renderScrollComponent`, too): its scroll runs alongside the swipe that shuts
- * the panel and stops while that one has the touch, as the chat's does. Alone, it took a thumb's swipe that began a
- * little steep, and the panel stayed. Outside the panel it is a plain scroll view.
+ * A list of the details panel, or the chats list (FlashList's `renderScrollComponent`, too): its scroll runs alongside
+ * the swipe that shuts the two and stops while that one has the touch, as the chat's does. Alone, it took a thumb's
+ * swipe that began a little steep, and the panel stayed. Anywhere else it is a plain scroll view.
  */
 export const PanelScroll = forwardRef<ScrollViewInstance, ScrollViewProps>(
   function PanelScroll(props, ref) {

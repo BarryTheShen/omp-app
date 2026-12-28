@@ -1426,6 +1426,11 @@ await step(
 );
 
 await step(
+  "gestures: a slanted swipe opens a row of the chat list, one back shuts it, and one over it shuts the list",
+  async () => flow("row-swipes"),
+);
+
+await step(
   "gestures: a sideways swipe that starts on a wide table is the table's; neither the chat list nor the panel opens",
   async () => flow("g-table-swipes"),
 );
@@ -1546,6 +1551,11 @@ await step(
 await step(
   "F10: Workbench in full: New thread, its kind, a tag, Close, the Closed tab, a thread from the box, and the search",
   async () => flow("f10-workbench"),
+);
+
+await step(
+  "gestures: a slanted swipe opens a row of Workbench, one back shuts it, and one over it shuts the panel",
+  async () => flow("panel-row-swipes"),
 );
 
 await step(

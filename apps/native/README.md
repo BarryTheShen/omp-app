@@ -86,12 +86,15 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
   pictures, 10 MB) and put files into the folder of the chat that gets them (`src/threadMessage.ts`; a server without
   `host.chat-folder` gets no files). A running agent's (`src/AgentView.tsx`) takes words, typed or said.
 - **Side swipes:** the chats list comes from the left and the details panel from the right, each shut the way it
-  came; the details panel only from a swipe that starts at the screen's right edge (32 pt). For each, and for a row's
-  own swipe, the whole path decides, not its first points: a touch that goes flatter than about 42° is a swipe, steeper
-  is the list's scroll, so a thumb that curls a little up or down at its start still swipes, and so does a quick one with
-  a slant. Once the chat scrolls, a sideways run of about 60 pt that stays level still opens the side it goes to, and the
-  chat stops under the finger (`src/sideSwipe.ts`, `src/sideSwipeScroll.tsx`). The callbacks of a swipe are worklets, as
-  one that is none has the whole swipe wait for JavaScript (`test/gestures.test.ts`).
+  came; the details panel only from a swipe that starts at the screen's right edge (32 pt). For each, the whole path
+  decides, not its first points: a touch that goes flatter than about 42° is a swipe, steeper is the list's scroll, so a
+  thumb that curls a little up or down at its start still swipes, and so does a quick one with a slant. Once the chat
+  scrolls, a sideways run of about 60 pt that stays level still opens the side it goes to, and the chat stops under the
+  finger (`src/sideSwipe.ts`, `src/sideSwipeScroll.tsx`). A row's own swipe goes by the same angle, but takes a touch or
+  gives it up at once, never waits undecided: iOS starts no swipe beside one that waits unless the two are linked. Those
+  in a list and the one that shuts what the list stands in are (`ShutSwipeContext`), and that one stays out of a touch a
+  row has. The callbacks of a swipe are worklets, as one that is none has the whole swipe wait for JavaScript
+  (`test/gestures.test.ts`).
 - **Row actions:** a chat row in the chats list opens on Pin and Delete with a swipe to the right (the list itself
   shuts with a swipe to the left); a Workbench row opens on Pin and Close with a swipe to the left (`src/SwipeRow.tsx`).
 - **Voice input:** recordings are cut into parts as the microphone hears them; Done waits for the text and puts it in the box, Send now sends it, failed parts can be retried, and an iOS background stop leaves the recording resumable. **Recent recordings** plays any device's recordings (`src/voicePlayer.ts`): fetched once into the cache, and on with the phone locked. The web's **Attach audio** is not there.

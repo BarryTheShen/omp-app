@@ -1,7 +1,7 @@
 /**
  * The side swipes (the chats list from the left, the details panel from the right, each shut the way it came), a row's
- * own (Pin and Close) and the lists under them: which one a touch is. A swipe watches the whole touch, also while the
- * chat scrolls under it (`useSideSwipeScroll`), and takes over:
+ * own (Pin and Close) and the lists under them: which one a touch is. A side swipe watches the whole touch, also while
+ * the chat scrolls under it (`useSideSwipeScroll`), and takes over:
  * - from the start, once the touch has gone `SIDE_DECIDE` the swipe's way and its whole path so far is flatter than
  *   about 42° (`SIDE_RATIO`): a thumb that starts a little steep and then goes sideways still swipes, where the first
  *   points alone read as a scroll (2026-12-03);
@@ -10,7 +10,8 @@
  * The list stops scrolling once the swipe takes over.
  *
  * Never by which of two lines the finger crosses first, one sideways and one up or down: a quick swipe with a slant is
- * past both at the first look at it, and was none (a thumb's from the details panel's left edge, 2026-12-28).
+ * past both at the first look at it, and was none (a thumb's from the details panel's left edge, 2026-12-28). A row's
+ * own swipe goes by the same angle, but gives a steeper touch up for good (`isScroll`).
  */
 
 /**
@@ -18,8 +19,11 @@
  * (`SIDE_START`) and the details panel's, both before such a list starts to scroll by itself...
  */
 export const SIDE_START = 10;
-/** ...and the open chats list's, after the swipe of a row in it that stands open. */
+/** ...and the open chats list's. */
 export const LIST_START = 14;
+
+/** How far up or down a touch on a row goes before it can be a scroll: before a list starts to scroll by itself. */
+const SCROLL_START = 9;
 
 /**
  * The details panel's swipe starts only this close to the screen's right edge: a swipe left across the middle of the
@@ -86,4 +90,11 @@ export function sideStep(
   const runY = restart ? y : track.runY;
   const next = { startX: track.startX, startY: track.startY, runX, runY, scrolled };
   return { track: next, takeOver: scrolled && (x - runX) * way >= RUN_START };
+}
+
+/** The touch, now at (`x`, `y`), is steeper than a side swipe: a row leaves it to the list. */
+export function isScroll({ startX, startY }: SwipeTrack, x: number, y: number): boolean {
+  "worklet";
+  const upDown = Math.abs(y - startY);
+  return upDown >= SCROLL_START && Math.abs(x - startX) < upDown * SIDE_RATIO;
 }
