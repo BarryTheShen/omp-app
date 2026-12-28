@@ -281,6 +281,8 @@ office(
     app.picture("previews-sheets");
     writeFileSync(join(server.folder, "table.xlsx"), "sheets\nand more\n");
     await app.one(await inPanel(app, { text: "Updated" }), 30_000);
+    // The new pages stand over the ones before once they are drawn.
+    await app.settle();
     expect(await chosen(app)).toBe("Numbers");
   },
 );
@@ -293,8 +295,9 @@ office("a file without pages says why, with the other ways to it", async ({ app 
     }),
     30_000,
   );
-  // Under the words, beside Download; the viewer's head has it for every file.
-  const ways = (text: string) => inPanel(app, { text, kind: "PanelButton" });
-  expect(await app.all(await ways("Open with the system's app"))).toHaveLength(2);
-  expect(await app.all(await ways("Download"))).toHaveLength(1);
+  // In words under why; the viewer's head has the same two as icons.
+  for (const way of ["Open with the system's app", "Download"]) {
+    expect(await app.all(await inPanel(app, { text: way, kind: "PanelButton" }))).toHaveLength(1);
+    expect(await app.all(await inPanel(app, { name: way, kind: "PanelButton" }))).toHaveLength(2);
+  }
 });

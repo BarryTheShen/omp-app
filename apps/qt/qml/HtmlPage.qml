@@ -67,6 +67,8 @@ Item {
             } else if (!/^(?:https?|data|blob|about):/i.test(url)) request.reject()
         }
         onNewWindowRequested: (request) => view.openOutside(request.requestedUrl)
+        // What a page says to its console is its own: it went into the app's log, among the app's own errors.
+        onJavaScriptConsoleMessage: {}
         // The engine's own menu goes back, reloads and saves: nothing for a page that is only looked at.
         onContextMenuRequested: (request) => {
             request.accepted = true

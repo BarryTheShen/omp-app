@@ -533,7 +533,15 @@ Rectangle {
                 }
                 PanelButton {
                     visible: viewer.ready && !viewer.textual
-                    text: "Open with the system's app"
+                    // An icon as the others beside it: its words took the row's width, and × stood on a line of its own.
+                    tip: "Open with the system's app"
+                    leftPadding: 6
+                    rightPadding: 6
+                    contentItem: Icon {
+                        shape: "external-link"
+                        size: 16
+                        color: Theme.t1
+                    }
                     onClicked: viewer.session.openFileWithSystem()
                 }
                 PanelButton {

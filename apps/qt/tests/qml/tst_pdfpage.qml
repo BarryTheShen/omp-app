@@ -94,6 +94,10 @@ Item {
             // The last one is chosen though it cannot come to the top.
             page.goToSheet(11)
             compare(page.sheet, 11)
+            // Also in the file's next version.
+            const next = open("sheets.pdf", { sheets: true, from: page.place() })
+            compare(next.names[next.sheet].name, page.names[11].name)
+            next.retire()
             page.retire()
             compare(open("letters.pdf").names.length, 0)
         }
