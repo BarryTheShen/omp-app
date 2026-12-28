@@ -743,6 +743,37 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().olderLoad).toBe("idle");
   });
 
+  test("a new chat's first turn, longer than the window, stays shown until the older windows bring the file's copies", () => {
+    const store = new ChatStore();
+    const said = (n: number) => ({ role: "user" as const, content: `m${n}`, timestamp: T + n });
+    const ids = () => store.getSnapshot().entries.map((entry) => entry.id);
+    for (const n of [1, 2, 3, 4])
+      store.apply(event({ type: "message_end", messageId: `m${n}`, message: said(n) }));
+    const [first, second] = ids();
+    // The turn's end reads the file: its last window holds only the newest message.
+    store.setWindow([fileEntry("e4", said(4))], true, true);
+    expect(ids()).toEqual([first, second, expect.stringMatching(/^live-m3/), "e4"]);
+    // The older windows are read from the file's oldest entry shown, not from one that came by an event.
+    expect(store.oldestId).toBe("e4");
+    expect(store.fileEntries.map((entry) => entry.id)).toEqual(["e4"]);
+    store.prependWindow("e4", [fileEntry("e3", said(3))], true);
+    expect(ids()).toEqual([first, second, "e3", "e4"]);
+    // A turn's end read since the file's newest entry leaves them there too.
+    store.extendWindow("e4", [fileEntry("e5", said(5))]);
+    expect(ids()).toEqual([first, second, "e3", "e4", "e5"]);
+    store.prependWindow("e3", [fileEntry("e1", said(1)), fileEntry("e2", said(2))], false);
+    expect(ids()).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+  });
+
+  test("messages from before a gap make way for a window that does not reach them", () => {
+    const store = new ChatStore();
+    const said = (n: number) => ({ role: "user" as const, content: `m${n}`, timestamp: T + n });
+    store.apply(event({ type: "message_end", messageId: "m1", message: said(1) }));
+    // The link was away for longer than the server keeps events: what came between is only in the file.
+    store.setWindow([fileEntry("e50", said(50)), fileEntry("e51", said(51))], true, true);
+    expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual(["e50", "e51"]);
+  });
+
   test("a window read again keeps the older entries shown in front of it, and a branch's keeps its ancestors (#2768)", () => {
     const store = new ChatStore();
     const message = (n: number) =>
