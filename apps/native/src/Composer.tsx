@@ -345,7 +345,7 @@ export const Composer = memo(function Composer({
       quick={{ sent }}
       gutter={gutter}
       label="Message"
-      placeholder="Ask omp"
+      placeholder="Write a message"
       testID="message-box"
       onSend={(message, by) => void send(message, by)}
       onQuick={sendQuick}

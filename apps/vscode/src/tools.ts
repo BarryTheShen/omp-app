@@ -22,7 +22,7 @@ export const TOOLS: readonly EmbedTool[] = [
   {
     name: "vscode_read",
     description:
-      "Reads a file of the project open in VS Code, on the person's computer (not the server's files, which omp's own tools reach), each line with its number. What an open editor shows is read, unsaved changes too. Give start_line and end_line to read part of a long file.",
+      "Reads a file of the project open in VS Code, on the person's computer (not the server's files, which your own tools reach), each line with its number. What an open editor shows is read, unsaved changes too. Give start_line and end_line to read part of a long file.",
     parameters: object(
       {
         path: PATH,
@@ -79,7 +79,7 @@ export const TOOLS: readonly EmbedTool[] = [
   {
     name: "vscode_run",
     description:
-      "Runs a shell command on the person's computer, in the folder of the project open in VS Code (or in folder, a folder in it), not on the server where omp's own bash runs, and gives its exit code and output (long output is cut in the middle). The person is asked first, unless they let commands run at once. timeout_seconds: 120 if left out, 600 at most.",
+      "Runs a shell command on the person's computer, in the folder of the project open in VS Code (or in folder, a folder in it), not on the server where your own bash runs, and gives its exit code and output (long output is cut in the middle). The person is asked first, unless they let commands run at once. timeout_seconds: 120 if left out, 600 at most.",
     parameters: object(
       {
         command: { type: "string" },

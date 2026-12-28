@@ -70,7 +70,7 @@ export function UsagePart({
   const control = useUsageControl(client, running);
   return (
     <View style={kit.part}>
-      <Part title="Usage windows" hint="Your accounts' windows as omp reports them.">
+      <Part title="Usage windows" hint="Your accounts' windows as their providers report them.">
         <AccountsSection client={client} />
       </Part>
       <Part

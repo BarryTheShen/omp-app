@@ -85,7 +85,7 @@ function ChatProgress({
         }
       >
         {tasks.length === 0 ? (
-          <p className="text-[0.8125rem] text-t3">omp keeps no todo list in this chat.</p>
+          <p className="text-[0.8125rem] text-t3">There is no to-do list in this chat.</p>
         ) : (
           <>
             {now !== null && (
@@ -102,8 +102,8 @@ function ChatProgress({
           <div className="flex items-center gap-3">
             <p className="min-w-0 flex-1 text-[0.8125rem] text-t2">
               {plan.enabled
-                ? "On: omp plans and changes nothing until you approve."
-                : "Off: omp works on the chat directly."}
+                ? "On: the chat plans and changes nothing until you approve."
+                : "Off: the chat works right away."}
             </p>
             <Button
               type="button"

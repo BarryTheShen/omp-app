@@ -858,7 +858,7 @@ export class Agent {
           this.#sudoTold = sudoUntil;
           this.#tally.sudo = true;
           this.#notice(
-            `The omp agent account may use sudo on this computer until ${new Date(sudoUntil).toLocaleTimeString()}.`,
+            `The ${brand.name} agent account may use sudo on this computer until ${new Date(sudoUntil).toLocaleTimeString()}.`,
           );
         }
       } else if (this.#tally !== null) {
@@ -911,7 +911,7 @@ export class Agent {
       }
       const tell = this.#options.tellTerminals ?? tellTerminals;
       void tell(
-        `omp agent session on this computer${chat === undefined ? "" : ` (chat \u201c${chat}\u201d)`}: ${event.command.slice(0, 200)} (omp-app-device watch shows it)`,
+        `${brand.name} agent session on this computer${chat === undefined ? "" : ` (chat \u201c${chat}\u201d)`}: ${event.command.slice(0, 200)} (omp-app-device watch shows it)`,
       );
     }
     if (event.type === "end") this.#endRecord(event);

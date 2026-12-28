@@ -54,7 +54,7 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
     return (
       <div className="px-4 pt-2">
         <section
-          aria-label="Questions from omp, folded"
+          aria-label="Questions, folded"
           className="mx-auto flex w-full max-w-[720px] items-center gap-2 rounded-xl border border-l3 bg-card px-3 py-1.5 shadow-md"
         >
           <p className="min-w-0 flex-1 truncate text-sm text-t1">{counted}</p>
@@ -76,13 +76,13 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
       }
     >
       <section
-        aria-label="Questions from omp"
+        aria-label="Questions"
         className="mx-auto flex min-h-0 w-full max-w-[720px] flex-1 flex-col overflow-hidden rounded-xl border border-l3 bg-card shadow-md"
       >
         <header className="flex shrink-0 items-center gap-1 border-b border-l2 py-1 pr-1 pl-3">
           <p className="min-w-0 flex-1 truncate text-sm">
             <span className="text-t1">{counted}</span>
-            <span className="text-t3"> · omp keeps working</span>
+            <span className="text-t3"> · the chat keeps working</span>
           </p>
           {answerable && controller.client.hasCapability("host.threads-waiting") && (
             <Button size="sm" variant="ghost" onClick={() => setAsks("answer")}>

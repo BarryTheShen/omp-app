@@ -609,7 +609,7 @@ export const Composer = memo(function Composer({
       ? `${model.name.length > 24 ? `${model.name.slice(0, 23)}…` : model.name}${
           thinkingLevel !== null && thinkingLevel !== "off" ? ` · ${thinkingLevel}` : ""
         }`
-      : "Message omp");
+      : "Write a message");
   /** Queue for later (#14) takes typed words alone, for a chat that is open. */
   const canQueue =
     text.trim().length > 0 &&
@@ -659,7 +659,7 @@ export const Composer = memo(function Composer({
           waiting
             ? "Sending…"
             : queueing
-              ? "Queue (Enter): omp takes it in without stopping"
+              ? "Queue (Enter): taken in without stopping"
               : "Send (Enter)"
         }
         outlined={queueing}

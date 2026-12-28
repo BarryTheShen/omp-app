@@ -1689,8 +1689,7 @@ export class ChatController {
   /** Tests an MCP server through this chat's omp (`/mcp test`, #16): it connects and counts the server's tools. */
   async mcpTest(name: string, scope: McpCommandScope): Promise<McpCommandActionResult> {
     const threadId = this.#threadId;
-    if (threadId === null)
-      throw new Error("Open a chat first: omp runs MCP servers inside a chat.");
+    if (threadId === null) throw new Error("Open a chat first: MCP servers run inside a chat.");
     return await this.client
       .port(McpCommandsPort)
       .action({ threadId, operationId: crypto.randomUUID(), operation: "test", name, scope });
@@ -2958,7 +2957,7 @@ function olderServer(failure: unknown, cannot: string): unknown {
 function olderSearch(failure: unknown): unknown {
   if (failure instanceof AppFailure && failure.appError.omp?.code === "unknown_method") {
     return new Error(
-      "This chat still runs the omp from before the update, which has no search engine keys. It moves to the new one once this reply ends.",
+      "This chat still runs on the version from before the update, which has no search engine keys. It moves to the new one once this reply ends.",
     );
   }
   return olderServer(failure, "set search engine keys");
@@ -2966,8 +2965,8 @@ function olderSearch(failure: unknown): unknown {
 
 /** The words for a chat still on an omp from before pause: the server moves it to the new omp once its reply ends. */
 const OLDER_OMP =
-  "This chat still runs the omp from before the update. It moves to the new one once this reply ends; Stop ends the reply now.";
+  "This chat still runs on the version from before the update. It moves to the new one once this reply ends; Stop ends the reply now.";
 
 /** The words for a file attached in a chat still on an omp from before files: it moves to the new omp once settled. */
 const OLDER_OMP_FILES =
-  "This chat still runs the omp from before the update, which takes no files. It moves to the new one once this reply ends; attach the file again then.";
+  "This chat still runs on the version from before the update, which takes no files. It moves to the new one once this reply ends; attach the file again then.";

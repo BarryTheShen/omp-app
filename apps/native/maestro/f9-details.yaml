@@ -42,7 +42,7 @@ appId: app.ompapp.native
     timeout: 90000
 - takeScreenshot: f9-usage
 - tapOn: "Subagents"
-- assertVisible: "No subagents in this chat yet. omp starts them with its task tool."
+- assertVisible: "No subagents in this chat yet. The chat starts them itself, each for a piece of its work."
 # The bar holds Progress, Workbench, Subagents and Files; the rest are under More modules (PanelTabBar's sheet).
 - tapOn: "More modules"
 - tapOn: "Jobs"

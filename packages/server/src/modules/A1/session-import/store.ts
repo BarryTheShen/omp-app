@@ -33,10 +33,10 @@ function validateArgs(args: SessionImportArgsValue): SessionImportArgsValue {
     try {
       url = new URL(sourceRef);
     } catch {
-      throw invalidArgs("The omp share reference must be a valid HTTPS URL.");
+      throw invalidArgs("A share's address must be a valid HTTPS URL.");
     }
     if (url.protocol !== "https:") {
-      throw invalidArgs("The omp share reference must be a valid HTTPS URL.");
+      throw invalidArgs("A share's address must be a valid HTTPS URL.");
     }
   } else if (!isAbsolute(sourceRef)) {
     throw invalidArgs("The foreign session reference must be an absolute file path.");
@@ -47,7 +47,7 @@ function validateArgs(args: SessionImportArgsValue): SessionImportArgsValue {
 function unsupportedImport(): AppFailure {
   return failure(
     "unavailable",
-    "The running omp does not expose a non-interactive session import operation.",
+    "The chat's program cannot import a session by itself.",
     false,
     IMPORT_CAPABILITY,
   );

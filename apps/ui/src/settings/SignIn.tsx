@@ -28,6 +28,7 @@ import type { ChatController } from "../chat/controller";
 import { useSignInEnds } from "../chat/signInSoon";
 import { timeWords } from "../chat/taskTime";
 import { ownLastSeen } from "../lastSeen";
+import { OMP } from "../ompName";
 import { SignInProgress } from "./SignInProgress";
 
 const words = (failure: unknown): string =>
@@ -48,9 +49,9 @@ function sourceWords(source: ProviderAuthSource): string {
         ? "Signed in through an environment variable: unset it to sign out."
         : `Signed in through the environment variable ${source.envVar}: unset it to sign out.`;
     case "config":
-      return "Signed in through a key in omp's models.yml: remove it there to sign out.";
+      return `Signed in through a key in ${OMP}'s models.yml: remove it there to sign out.`;
     case "runtime":
-      return "Signed in through the key omp was started with (--api-key).";
+      return `Signed in through the key ${OMP} was started with (--api-key).`;
   }
 }
 
@@ -64,7 +65,7 @@ export function SignIn({ controller }: { readonly controller: ChatController | n
     <section aria-label="Sign-in" className="mt-6">
       <h3 className="text-xs font-medium text-t3">Sign-in</h3>
       {controller === null ? (
-        <p className="mt-2 text-sm text-t3">Open a chat to sign in: omp signs in inside a chat.</p>
+        <p className="mt-2 text-sm text-t3">Open a chat to sign in: it is done inside a chat.</p>
       ) : (
         <Providers controller={controller} />
       )}
@@ -96,7 +97,7 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
         },
         (failure: unknown) => {
           setProviders((shown) => shown ?? []);
-          setProblem(`omp could not list its providers: ${words(failure)}`);
+          setProblem(`The providers could not be listed: ${words(failure)}`);
         },
       ),
     [controller],
@@ -123,7 +124,7 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
       )
       .finally(() => setBusy(null));
   };
-  if (providers === null) return <p className="mt-2 text-sm text-t3">Reading omp's providers…</p>;
+  if (providers === null) return <p className="mt-2 text-sm text-t3">Reading the providers…</p>;
   // omp lists dozens of providers: those signed in are shown with their accounts, any is one choice away.
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
@@ -241,7 +242,7 @@ function ProviderAccountsRow({
         setProblem(null);
       },
       (failure: unknown) => {
-        if (current) setProblem(`omp could not list the accounts: ${words(failure)}`);
+        if (current) setProblem(`The accounts could not be listed: ${words(failure)}`);
       },
     );
     return () => {
@@ -341,8 +342,7 @@ function ProviderAccountsRow({
           <AlertDialogHeader>
             <AlertDialogTitle>Sign out {leaving?.label ?? ""}?</AlertDialogTitle>
             <AlertDialogDescription>
-              omp stops using this {provider.name} account in every chat. You can sign in to it
-              again here.
+              Chats stop using this {provider.name} account. You can sign in to it again here.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

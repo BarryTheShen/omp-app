@@ -35,9 +35,9 @@ const weekday = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 
 /** When a window resets, as a clock time: "at 4:30 PM" on the same day, "on Tuesday at 4:30 PM" otherwise. */
 export function resetAtWords(resetsAt: string | null, now: Date): string {
-  if (resetsAt === null) return "omp did not say when it resets";
+  if (resetsAt === null) return "it is not known when it resets";
   const at = new Date(resetsAt);
-  if (Number.isNaN(at.getTime())) return "omp did not say when it resets";
+  if (Number.isNaN(at.getTime())) return "it is not known when it resets";
   if (at.toDateString() === now.toDateString()) return `resets at ${clock.format(at)}`;
   return `resets on ${weekday.format(at)} at ${clock.format(at)}`;
 }

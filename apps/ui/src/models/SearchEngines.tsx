@@ -110,7 +110,7 @@ export function SearchEngines({
 
   if (listed === null) {
     return problem === null ? (
-      <p className="px-0.5 text-[0.8125rem] text-t3">Reading omp's search engines…</p>
+      <p className="px-0.5 text-[0.8125rem] text-t3">Reading the search engines…</p>
     ) : (
       <>
         <p role="alert" className="text-xs text-bad-ink">
@@ -170,8 +170,8 @@ export function SearchEngines({
       >
         <p className="text-xs text-t2">
           {order.length === 0
-            ? "omp has no engine to search with."
-            : `omp searches with the first; when it fails, it tries the next, in order${fallbacksSet ? "" : " (omp's default fallbacks)"}:`}
+            ? "There is no engine to search with."
+            : `The first is used; when it fails, the next is tried, in order${fallbacksSet ? "" : " (the default fallbacks)"}:`}
         </p>
         <ol className="flex flex-col sm:max-h-32 sm:overflow-y-auto">
           {order.map((selector, index) => {
@@ -190,7 +190,7 @@ export function SearchEngines({
                 </span>
                 {index === 0 ? (
                   <span className="shrink-0 text-xs text-t3">
-                    {role.value === null ? "omp's choice" : "searches first"}
+                    {role.value === null ? "automatic choice" : "searches first"}
                   </span>
                 ) : (
                   engine !== undefined &&
@@ -247,7 +247,7 @@ export function SearchEngines({
             disabled={disabled}
             onClick={() => onFallbacks([])}
           >
-            Back to omp's default fallbacks
+            Back to the default fallbacks
           </Button>
         )}
       </section>
@@ -573,9 +573,7 @@ function EngineDetails({
       {engine.access === "key" && saved && !replacing && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-t2">
-            {engine.savedKeys > 1
-              ? `${engine.savedKeys} keys are saved in omp.`
-              : "A key is saved in omp."}
+            {engine.savedKeys > 1 ? `${engine.savedKeys} keys are saved.` : "A key is saved."}
           </span>
           <Button
             type="button"
@@ -588,7 +586,7 @@ function EngineDetails({
           </Button>
           {confirming ? (
             <span className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-t1">Remove it? omp stops using it.</span>
+              <span className="text-xs text-t1">Remove it? It is not used any more then.</span>
               <Button
                 type="button"
                 size="xs"

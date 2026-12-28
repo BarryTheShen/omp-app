@@ -19,16 +19,16 @@ appId: app.ompapp.native
       - takeScreenshot: ipad-pairing
       - tapOn: "Pair"
 - extendedWaitUntil:
-    visible: "Hide the chat list|Welcome to omp"
+    visible: "Hide the chat list|Welcome to omp app"
     timeout: 30000
 - extendedWaitUntil:
-    visible: "Welcome to omp"
+    visible: "Welcome to omp app"
     timeout: 25000
     optional: true
 - takeScreenshot: ipad-welcome
 - repeat:
     while:
-      visible: "Welcome to omp"
+      visible: "Welcome to omp app"
     times: 6
     commands:
       - waitForAnimationToEnd:

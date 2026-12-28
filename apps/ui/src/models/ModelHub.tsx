@@ -20,6 +20,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatController } from "../chat/controller";
 import { FOLDERS_KEPT, ownLastSeenOf } from "../lastSeen";
+import { OMP } from "../ompName";
 import { SignInProgress } from "../settings/SignInProgress";
 import {
   assignLevel,
@@ -109,8 +110,8 @@ function Fallbacks({
     >
       <p className="text-xs text-t3">
         {chain.length === 0
-          ? `No fallbacks: when ${label}'s model fails, omp retries it alone.`
-          : `When ${label}'s model fails, omp tries these, in order:`}
+          ? `No fallbacks: when ${label}'s model fails, it is tried again alone.`
+          : `When ${label}'s model fails, these are tried, in order:`}
       </p>
       {chain.length > 0 && (
         <ol className="flex flex-col sm:max-h-48 sm:overflow-y-auto">
@@ -408,15 +409,15 @@ function compactionWords(model: HubModel, point: HubCompactionPoint): string {
     point.tokens !== null
       ? `Compacts at ${tokenText(point.tokens)}${point.basis === null ? "" : ` · ${point.basis}`}`
       : model.contextWindow === null
-        ? "Its window is unknown, so omp does not compact it by itself"
+        ? "Its window is unknown, so it is not compacted by itself"
         : "Auto-compaction is off";
   const by =
     point.source === keyOf(model)
       ? "its own limit"
       : point.source === "global"
-        ? "omp's compaction setting"
+        ? "the compaction setting"
         : point.source === "default"
-          ? "omp's default"
+          ? "the default"
           : `the limit for ${point.source}`;
   return `${where} (${by})`;
 }
@@ -729,7 +730,7 @@ function ModelBrowser({
               <p className="text-xs text-t3">
                 {provider.signIn?.kind === "env"
                   ? `Set ${provider.signIn.vars.join(" or ")} to sign in.`
-                  : "Add an API key in omp's config to sign in."}
+                  : `Add an API key in ${OMP}'s config to sign in.`}
               </p>
             )}
             {signingIn !== null && <SignInProgress controller={controller} name={signingIn} />}
@@ -1102,7 +1103,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
         >
           <DialogTitle className="text-sm font-semibold text-t1">Models</DialogTitle>
           <DialogDescription className="min-w-0 flex-1 text-xs text-t3 max-sm:sr-only">
-            Which model each of omp's roles uses; giving Default a model also switches this chat.
+            Which model each role uses; giving Default a model also switches this chat.
           </DialogDescription>
           {/* A host before the Models view (#2838) sends no providers: the roles alone. */}
           {hub?.providers !== undefined && (
@@ -1285,7 +1286,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
                         >
                           Clear role
                         </TooltipTrigger>
-                        <TooltipContent>Back to omp's auto-selection (X)</TooltipContent>
+                        <TooltipContent>Back to the automatic choice (X)</TooltipContent>
                       </Tooltip>
                     )}
                   </div>

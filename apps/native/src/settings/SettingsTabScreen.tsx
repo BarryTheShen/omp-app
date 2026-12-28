@@ -55,7 +55,7 @@ export function SettingsTabScreen({
       automaticallyAdjustKeyboardInsets={place !== null}
     >
       {tab === undefined ? (
-        <Text style={styles.muted}>{settings.problem ?? "Reading omp's settings…"}</Text>
+        <Text style={styles.muted}>{settings.problem ?? "Reading the settings…"}</Text>
       ) : (
         <>
           <Text style={styles.lead}>{tab.lead}</Text>
@@ -81,8 +81,8 @@ export function SettingsTabScreen({
           ) : tab.id === "model" ? (
             <View style={styles.part}>
               <Text style={styles.note}>
-                Which model each of omp's roles uses (default, slow, smol, …), its thinking level,
-                its fallbacks and the presets. A chat's own model and level are also in its ＋ menu.
+                Which model each role uses (default, slow, smol, …), its thinking level, its
+                fallbacks and the presets. A chat's own model and level are also in its ＋ menu.
               </Text>
               <View style={styles.links}>
                 <Button label="Roles and models" onPress={onRoles} />
