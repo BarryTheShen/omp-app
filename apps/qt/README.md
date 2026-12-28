@@ -162,6 +162,14 @@ The version given is the package's; the app compares it with a newer release's t
   to the web's by `tools/threads.test.ts`). Your own words that a chat put under what it posted stand there on cards, as the
   server looked them up (`EntryQuotes.qml`, `host.quotes`), and a press goes to where you said them; what they and the rest of
   whose word counts say is the web's own (`qml/vendor/authority.mjs`, made by `tools/authority-qt.ts`).
+- **The questions that wait, one at a time** (`Round.qml`, `RoundDialog.qml`, `RoundQuestion.qml`, `RoundStop.qml`,
+  `RoundEnd.qml`), as the web asks them, in a window over the app: from the amber **N questions** over a chat's message
+  box, **Answer N questions** on top of its Workbench, and **N questions** at the dashboard's head for every chat's. It is
+  offered where the server sorts the questions (`host.question-types`). Its rules are the web's own
+  (`qml/vendor/round.mjs`, made by `tools/round-qt.ts`: run it again after `round.ts`, `roundRun.ts`, `keptForms.ts` or
+  `confetti.ts` change in `apps/ui`, `tools/round.test.ts` says when); `qml/roundlink.mjs` stands for what they ask of the
+  web app around them. An answer goes the way of Workbench's posts (`core/src/outbox.rs`), so it is kept on this computer
+  until the server has it, and goes on after a restart of the app.
 - **Resizing:** the chat list's right edge and the side panel's left edge drag to resize them, as the web's splitters;
   the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths
   are kept for the next start (`Edge.qml`, `core/src/kept.rs`).
