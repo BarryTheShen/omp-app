@@ -11,7 +11,7 @@ import {
 import { type ReactNode, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CodeCopyContext } from "../vendor/collab-web/components/transcript/Markdown";
 import { buildElapsed, notePlaceholder } from "./live";
-import { figureTheme, renderMermaid } from "./mermaid";
+import { followFigureTheme, renderMermaid } from "./mermaid";
 import { UiCard } from "./UiCard";
 import { Widget } from "./Widget";
 import "./visuals.css";
@@ -177,12 +177,18 @@ function useDrawnSvg(
     }
     let alive = true;
     const element = frame.current ?? document.documentElement;
-    renderMermaid(fence.body, figureTheme(element)).then(
-      (text) => alive && setSvg({ key, text }),
-      () => alive && setSvg({ key, failed: true }),
-    );
+    let latest: Promise<string> | undefined;
+    const stop = followFigureTheme(element, (theme) => {
+      const drawing = renderMermaid(fence.body, theme);
+      latest = drawing;
+      drawing.then(
+        (text) => alive && latest === drawing && setSvg({ key, text }),
+        () => alive && latest === drawing && setSvg({ key, failed: true }),
+      );
+    });
     return () => {
       alive = false;
+      stop();
     };
   }, [wanted, fence.kind, fence.body, key, frame]);
   const elapsed = useMemo(
