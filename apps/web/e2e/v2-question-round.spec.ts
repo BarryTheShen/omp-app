@@ -160,7 +160,9 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const plan = await opened("The plan");
       await call("thread_ask", { id: plan, questions: [name] }, /Asked in thread/);
       const other = await opened("The other");
-      await call("thread_ask", { id: other, questions: [choice("When")] }, /Asked in thread/);
+      // What only the person knows comes after what they decide.
+      const when = choice("When", { type: "tell" });
+      await call("thread_ask", { id: other, questions: [when] }, /Asked in thread/);
       // The round in a window of its own: in the first one the chat is told what to do meanwhile.
       const page = await realApp.open({ path: "/" });
       await page.setViewportSize({ width: 1600, height: 1000 });
