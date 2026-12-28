@@ -2,6 +2,8 @@
 //! something to a given value, as asking twice leaves the server as asking once does. The list is the web's
 //! (`packages/contracts/src/ports/again.ts`); `tools/again.test.ts` holds the two together.
 
+use serde_json::Value;
+
 const AGAIN: &[&str] = &[
     "A0.agents.list",
     "A0.agents.read",
@@ -217,6 +219,40 @@ pub fn asked_again(port: &str, method: &str, asked: Option<&str>) -> bool {
     AGAIN.iter().any(|call| call.strip_prefix(port).and_then(|rest| rest.strip_prefix('.')) == Some(method))
 }
 
+/// Whether this queues a task. It carries no id, so made again it would be there twice: the queue tells whether it came
+/// (`queued_task`).
+pub fn adds_task(port: &str, method: &str) -> bool {
+    port == "A0.tasks" && method == "add"
+}
+
+/// How far this computer's clock may be off the server's.
+const CLOCKS_APART_MS: f64 = 60_000.0;
+
+/// The id of the task `asked` for (`A0.tasks.add`) at `at` (ms), if the queue (`listed`, `A0.tasks.list`) has it.
+pub fn queued_task(listed: &Value, asked: &Value, at: f64) -> Option<String> {
+    let task = listed["tasks"].as_array()?.iter().find(|task| {
+        task["createdAt"].as_f64().is_some_and(|created| created >= at - CLOCKS_APART_MS)
+            && task["text"].as_str() == asked["text"].as_str().map(str::trim)
+            && alike(&task["target"], &asked["target"])
+            && alike(&task["when"], &asked["when"])
+    })?;
+    task["id"].as_str().map(str::to_owned)
+}
+
+/// The same value: a number of a page's comes as `1.0`, the server's as `1`.
+fn alike(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Number(one), Value::Number(other)) => one.as_f64() == other.as_f64(),
+        (Value::Object(one), Value::Object(other)) => {
+            one.len() == other.len() && one.iter().all(|(key, value)| other.get(key).is_some_and(|same| alike(value, same)))
+        }
+        (Value::Array(one), Value::Array(other)) => {
+            one.len() == other.len() && one.iter().zip(other).all(|(one, other)| alike(one, other))
+        }
+        _ => one == other,
+    }
+}
+
 /// Whether one made again that finds nothing there (`not_found`) was done by the one whose answer was lost.
 pub fn gone_is_done(port: &str, method: &str) -> bool {
     matches!((port, method), ("A0.agents", "remove") | ("A0.chatSession", "answer") | ("A0.runningChats", "stop") | ("A0.shares", "stop"))
@@ -225,6 +261,7 @@ pub fn gone_is_done(port: &str, method: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn what_reads_or_sets_goes_again_and_what_does_something_does_not() {
@@ -236,5 +273,20 @@ mod tests {
         assert!(asked_again("A0.chatSession", "request", Some("local_folder")));
         assert!(!asked_again("A0.chatSession", "request", Some("prompt")));
         assert!(!asked_again("A0.chatSession", "request", None));
+    }
+
+    #[test]
+    fn a_task_whose_answer_was_lost_is_looked_for_in_the_queue() {
+        let listed = json!({ "tasks": [
+            { "id": "old", "createdAt": 1_000, "text": "Look again", "target": { "kind": "chat", "threadId": "c" }, "when": { "kind": "at", "at": 5_000_000 } },
+            { "id": "it", "createdAt": 2_000_000, "text": "Look again", "target": { "threadId": "c", "kind": "chat" }, "when": { "kind": "at", "at": 5_000_000 } },
+        ] });
+        let asked = |text: &str, at: f64| json!({ "text": text, "target": { "kind": "chat", "threadId": "c" }, "when": { "kind": "at", "at": at } });
+        assert_eq!(queued_task(&listed, &asked(" Look again\n", 5_000_000.0), 2_030_000.0).as_deref(), Some("it"));
+        assert_eq!(queued_task(&listed, &asked("Look again", 6_000_000.0), 2_030_000.0), None);
+        assert_eq!(queued_task(&listed, &asked("Look", 5_000_000.0), 2_030_000.0), None);
+        // One the same as this, queued long before it.
+        assert_eq!(queued_task(&listed, &asked("Look again", 5_000_000.0), 9_000_000.0), None);
+        assert!(adds_task("A0.tasks", "add") && !adds_task("A0.tasks", "list"));
     }
 }

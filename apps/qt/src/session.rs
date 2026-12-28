@@ -3759,6 +3759,7 @@ async fn ask(shared: &Shared, port: &str, method: &str, args: Value) -> Result<V
     let of_chat = (port == "A0.chatSession" && method == "request").then(|| args["method"].as_str()).flatten();
     let again = again::asked_again(port, method, of_chat);
     let started = std::time::Instant::now();
+    let asked_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1_000.0;
     let server = shared.server.lock().unwrap().clone();
     let mut lost: Option<Arc<Connection>> = None;
     let mut not_open = 0;
@@ -3774,6 +3775,13 @@ async fn ask(shared: &Shared, port: &str, method: &str, args: Value) -> Result<V
         match connection.call(port, method, args.clone()).await {
             Ok(answer) => return Ok(answer),
             Err(CallError::Ended(_)) if again => lost = Some(connection),
+            // "Not queued" of a task that was, and the second press, left two of it.
+            Err(CallError::Ended(_)) if again::adds_task(port, method) => {
+                let listed = Box::pin(ask(shared, "A0.tasks", "list", json!({}))).await?;
+                if let Some(id) = again::queued_task(&listed, &args, asked_at) {
+                    return Ok(json!({ "id": id }));
+                }
+            }
             Err(CallError::App(error)) if error.code == "not_found" => {
                 if lost.is_some() && again::gone_is_done(port, method) {
                     return Ok(Value::Null);
