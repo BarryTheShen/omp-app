@@ -188,6 +188,12 @@ export async function run(): Promise<void> {
     await rejected,
     "The person rejected the new file src/rejected.ts; it was not made.",
   );
+
+  // The diff closed by hand is a rejection too, not a call that waits for ever.
+  const closed = call("vscode_write", { path: "src/closed.ts", content: "no\n" });
+  await until(activeIsReview, "the diff to be closed");
+  await vscode.window.tabGroups.close(reviewTabs());
+  assert.match(await closed, /rejected the new file src\/closed.ts/);
   assert.equal(existsSync(join(root, "src/rejected.ts")), false);
 
   // omp giving the call up closes the diff and changes nothing.
