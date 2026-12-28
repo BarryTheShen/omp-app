@@ -139,6 +139,11 @@ interface ChatEntry {
    * took up to 30 s, 2026-11-26). Cleared by `agent_start`, or by the mark being taken back when no run follows.
    */
   promptPending?: boolean;
+  /**
+   * The message such a turn is prepared for, until it begins: it stands in no file yet, and the page let go of it once omp
+   * `took` it. It goes to the next process should this one end first.
+   */
+  preparing?: { readonly message: PromptParams; took: boolean };
   /** The methods the chat's host answers (`hello.methods`). */
   methods: readonly string[];
   /** The omp release the chat's host was built from (`hello.ompVersion`); undefined until its host has said hello. */
@@ -1710,6 +1715,9 @@ export class ChatSessionPortRuntime {
       entry.promptPending = true;
       this.#context.processRegistry.setBusy(threadId, true);
     }
+    const preparing = { message: params.value as PromptParams, took: false };
+    // A slash command is no message: it is not run a second time.
+    if (markedFromPrompt && !preparing.message.text.startsWith("/")) entry.preparing = preparing;
     /** No run follows the prompt after all: the mark goes, unless the run started meanwhile. */
     const unmark = (): void => {
       if (!markedFromPrompt || entry.promptPending !== true) return;
@@ -1727,9 +1735,11 @@ export class ChatSessionPortRuntime {
           : params.value) as ChatHostMethodMap[typeof method]["params"],
       );
     } catch (error) {
+      if (entry.preparing === preparing) entry.preparing = undefined;
       unmark();
       throw error;
     }
+    preparing.took = true;
     if (markedFromPrompt && (result as { readonly resultFollows?: unknown }).resultFollows !== true)
       unmark();
     if (MESSAGE_METHODS.has(method)) {
@@ -2422,6 +2432,20 @@ export class ChatSessionPortRuntime {
     if (payload.kind === "process" && payload.status === "exited" && entry.rekeyed) {
       if (entry.working === true) entry.cutOff = payload.error?.message ?? "it ended";
       entry.working = false;
+      const { preparing, queue } = entry;
+      entry.preparing = undefined;
+      if (preparing?.took === true) {
+        const { text, images = [] } = preparing.message;
+        const steering = queue?.steering ?? [];
+        entry.queue = {
+          steering: [text, ...steering],
+          followUp: queue?.followUp ?? [],
+          images: {
+            steering: [images, ...steering.map((_, at) => queue?.images?.steering[at] ?? [])],
+            followUp: queue?.images?.followUp ?? [],
+          },
+        };
+      }
       // One that ended while it was being started again is that start's to try once more.
       if (entry.respawning === undefined) this.#startAgainSoon(entry);
     }
@@ -2430,9 +2454,16 @@ export class ChatSessionPortRuntime {
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
       const { event } = payload;
       if (event.type === "pause_changed") entry.pausedAt = event.pausedAt;
-      else if (event.type === "queue_update") entry.queue = event;
-      else if (event.type === "agent_start") entry.working = true;
-      else if (event.type === "session_settled") entry.working = false;
+      else if (event.type === "queue_update") {
+        entry.queue = event;
+        // In a paused chat it waits there.
+        if (entry.preparing !== undefined && event.steering.includes(entry.preparing.message.text))
+          entry.preparing = undefined;
+      } else if (event.type === "prompt_result") entry.preparing = undefined;
+      else if (event.type === "agent_start") {
+        entry.working = true;
+        entry.preparing = undefined;
+      } else if (event.type === "session_settled") entry.working = false;
       // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
       payload = { ...payload, event: lightEvent(payload.event) };
     }
@@ -2768,6 +2799,7 @@ export class ChatSessionPortRuntime {
     entry.uiState.clear();
     // The reply it was stopped in is over, and nothing of a stopped process says so.
     entry.working = false;
+    entry.preparing = undefined;
     entry.appliedLevel = undefined;
     entry.appliedMessageUpdates = undefined;
     entry.bootstrap = { ...entry.bootstrap, args };
