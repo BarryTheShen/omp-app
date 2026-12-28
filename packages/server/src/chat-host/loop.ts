@@ -139,7 +139,7 @@ import {
   steerSubagent,
   wakeSubagent,
 } from "./subagents";
-import { nameUntitledChat } from "./title";
+import { LastingName, nameUntitledChat } from "./title";
 import { HostRequests, HostUIContext } from "./ui-context";
 import { Waiting } from "./waiting";
 
@@ -310,7 +310,20 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   options.askWaiting?.(() => waiting.size > 0);
   const turnToCome = (): boolean => scheduledTurn() || waiting.size > 0;
   const results = new PromptResults(session, emit, turnToCome);
-  const settle = new SettleWatcher(session, emit, log, turnToCome);
+  const lastingName = new LastingName(session);
+  const settle = new SettleWatcher(
+    session,
+    (event) => {
+      emit(event);
+      void lastingName
+        .settled()
+        .catch((error: unknown) =>
+          log(`chat host: the chat did not get its lasting name: ${errorMessage(error)}`),
+        );
+    },
+    log,
+    turnToCome,
+  );
   // omp's `/btw` (`btw.ts`, a port of omp's own): one side question at a time beside the chat, its turns saved in the
   // session's BTW history, where omp's terminal reads them too; its answers and records go out as chat events, and a
   // history that cannot be saved as omp's `notice`.
