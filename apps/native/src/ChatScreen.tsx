@@ -31,6 +31,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  type GestureResponderEvent,
   Keyboard,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -111,7 +112,7 @@ import {
   SelectTextContext,
   ShellStopContext,
 } from "./Rows";
-import { ReaderHand } from "./readerHand";
+import { GLIDES_WITHIN_MS, ReaderHand } from "./readerHand";
 import { ReadingPlace } from "./readingPlace";
 import {
   type KeptPlace,
@@ -1188,8 +1189,15 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
+  /** The reader takes the list: no place the app had in mind for it holds any more. */
+  const taken = () => {
+    wantedPlace.current = null;
+    held.letGo();
+    reading.moves();
+  };
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    if (hand.scrolls(nativeEvent)) taken();
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
     if (!placing) {
@@ -1209,10 +1217,8 @@ export const ChatScreen = memo(function ChatScreen({
   });
   const dragBegan = useLatest(() => {
     hand.pulls();
-    wantedPlace.current = null;
-    held.letGo();
+    taken();
     scrollFrames.began();
-    reading.moves();
   });
   // A drag let go without a flick rests here; a flick rests at its momentum's end.
   const dragEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1249,6 +1255,12 @@ export const ChatScreen = memo(function ChatScreen({
   // A tap on the clock takes the list to its top, as everywhere in iOS; not while the details lie over it, whose × is
   // right under the clock (11,152 pt, Dec 23).
   const toTop = front && details === null;
+  const touched = useLatest(({ nativeEvent }: GestureResponderEvent) => {
+    if (!toTop || nativeEvent.pageY > insets.top) return;
+    hand.onClock();
+    // No glide came of it: a line that came meanwhile has its end in view now.
+    setTimeout(pinEnd, GLIDES_WITHIN_MS);
+  });
   const transcriptView = useMemo(
     () => (
       <FlashList<TranscriptRow>
@@ -1365,7 +1377,10 @@ export const ChatScreen = memo(function ChatScreen({
                           <ReaderToggleContext.Provider value={readerToggled}>
                             <SightContext.Provider value={sight}>
                               {/* The list and the box move up with the keyboard; the box stays right above it. */}
-                              <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
+                              <Animated.View
+                                style={[styles.screen, keyboardRoom.screenStyle]}
+                                onTouchStart={touched}
+                              >
                                 <View style={styles.listArea}>
                                   <BoxEdgeContext.Provider value={boxEdge}>
                                     <PanelSwipeContext.Provider value={panel.openSwipe}>

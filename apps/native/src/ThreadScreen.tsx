@@ -389,6 +389,7 @@ export function ThreadScreen({
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
+                hand.scrolls(nativeEvent);
                 swing.moved(nativeEvent, hand.moves);
                 lookForWaiting();
                 if (!hand.moves) return;
@@ -403,6 +404,7 @@ export function ThreadScreen({
               onMomentumScrollEnd={() => {
                 hand.momentumEnded();
               }}
+              onScrollToTop={() => hand.rests()}
               onContentSizeChange={() => {
                 stand();
                 lookForWaiting();
