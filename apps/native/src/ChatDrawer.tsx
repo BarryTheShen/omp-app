@@ -82,6 +82,9 @@ import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
 import { type WakeUpsFor, WakeUpsSheet } from "./wakeUps/WakeUpsSheet";
 
+/** This long after a tap the list's moves are that tap's. */
+const OWN_TOUCH_MS = 500;
+
 /** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
 export function ago(iso: string, now = Date.now()): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
@@ -307,13 +310,16 @@ const ChatDrawer = memo(function ChatDrawer({
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
   const finger = useRef(false);
+  const touchedAt = useRef(Number.NEGATIVE_INFINITY);
   /** The finger left the list, or the list came to rest. */
   const mayRest = () => {
     if (!finger.current && !scrolling.current) helpers.rests();
   };
   const firstJumps = useViewJumps(client, "chat-list-first", {
-    // While they search, the list is what their words find: it moves with each letter.
-    scrolling: () => scrolling.current || searching,
+    // While they search, the list is what their words find: it moves with each letter. What a tap folds or opens moves
+    // the rest of it.
+    scrolling: () =>
+      scrolling.current || searching || performance.now() - touchedAt.current < OWN_TOUCH_MS,
     // A section folded at its end makes it shorter, and it goes down to its new end.
     of: searching ? "found" : ["all", ...folded].join(" "),
   });
@@ -433,6 +439,7 @@ const ChatDrawer = memo(function ChatDrawer({
         }}
         onTouchEnd={({ nativeEvent }) => {
           finger.current = nativeEvent.touches.length > 0;
+          touchedAt.current = performance.now();
           mayRest();
         }}
         onTouchCancel={() => {
