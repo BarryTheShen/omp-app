@@ -361,7 +361,9 @@ export class ChatDraft {
 
   /**
    * The app's copy has `text` now: each copy here that still holds it is marked written. A copy gone meanwhile (a new
-   * chat's pane closed, `forgetNewChatDraft`) stays gone, and one typed on since keeps its `unsent`.
+   * chat's pane closed, `forgetNewChatDraft`) stays gone, and one typed on since keeps its `unsent`. Reading it takes a
+   * moment: what was typed, sent or let go in it (`leaveNewChatKey`) stands, or a message just sent came back in the box
+   * of the next new chat.
    */
   #markSent(text: string): void {
     for (const key of this.#keys)
@@ -369,6 +371,7 @@ export class ChatDraft {
         .get(key)
         .then((raw) => {
           const kept = decodeKept(raw);
+          if (this.#text !== text || !this.#keys.includes(key)) return;
           if (kept?.unsent === true && kept.text === text)
             return deviceKeeper().set(key, encodeKept({ text, unsent: false }));
         })

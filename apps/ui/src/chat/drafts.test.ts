@@ -4,9 +4,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // This device's copy (IndexedDB in a browser): a map, emptied before each test.
 const kept = vi.hoisted(() => new Map<string, string>());
+/** Reading a copy takes as long as this: what it held as it was asked for comes then. */
+const reading = vi.hoisted(() => ({ until: Promise.resolve() }));
 vi.mock("idb-keyval", () => ({
   createStore: () => ({}),
-  get: async (key: string) => kept.get(key),
+  get: async (key: string) => {
+    const held = kept.get(key);
+    await reading.until;
+    return held;
+  },
   set: async (key: string, text: string) => {
     kept.set(key, text);
   },
@@ -392,5 +398,23 @@ describe("this device's copy of a draft", () => {
     expect(await ChatDraft.forNewChat(copy.client, "phone").load()).toBe("");
     // The chat keeps it under its id.
     expect(kept.get(threadId)).toContain("left in this chat's box");
+  });
+
+  test("a message sent just as its copy here is marked written comes back in no box", async () => {
+    const copy = appCopy("");
+    const draft = ChatDraft.forNewChat(copy.client, "phone");
+    await draft.load();
+    draft.change("hello");
+    draft.keepFor(threadId);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    reading.until = promise;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(copy.text).toBe("hello");
+    draft.leaveNewChatKey();
+    draft.change("");
+    resolve();
+    await vi.runAllTimersAsync();
+    expect(kept.has("new-chat:phone")).toBe(false);
+    expect(kept.get(threadId)).not.toContain("hello");
   });
 });
