@@ -94,8 +94,11 @@ Item {
             // The last one is chosen though it cannot come to the top.
             page.goToSheet(11)
             compare(page.sheet, 11)
-            // Also in the file's next version.
+            // Also in the file's next version, and as "Updated" over it takes a line of its room, before it comes or after.
+            page.anchors.topMargin = 20
             const next = open("sheets.pdf", { sheets: true, from: page.place() })
+            compare(next.names[next.sheet].name, page.names[11].name)
+            next.anchors.topMargin = 20
             compare(next.names[next.sheet].name, page.names[11].name)
             next.retire()
             page.retire()

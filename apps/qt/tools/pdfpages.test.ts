@@ -89,7 +89,8 @@ test("the sheet in view is marked, a short last one once it was gone to", () => 
   ];
   const layout = layOut(sizes, 1016, 1, true);
   const sheets = sizes.map((_, page) => ({ name: `S${page}`, page }));
-  const shown = (top: number, before: number) => sheetAt(sheets, layout, top, 700, before);
+  const shown = (top: number, before: number, moved = true) =>
+    sheetAt(sheets, layout, top, 700, before, moved);
   expect(shown(0, 0)).toBe(0);
   expect(shown((layout.tops[1] ?? 0) - 48, 0)).toBe(1);
   const end = layout.height - 700;
@@ -97,4 +98,7 @@ test("the sheet in view is marked, a short last one once it was gone to", () => 
   expect(shown(end, 2)).toBe(2);
   expect(shown(end, 3)).toBe(3);
   expect(shown(end - 60, 3)).toBe(1);
+  // Nobody moved: the view got lower. One that is out of it is not marked all the same.
+  expect(shown(end - 60, 3, false)).toBe(3);
+  expect(shown(end - 700, 3, false)).toBe(1);
 });
