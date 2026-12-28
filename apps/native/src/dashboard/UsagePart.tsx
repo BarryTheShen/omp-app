@@ -331,8 +331,7 @@ function Rules({
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };
-  if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
-  if (rules === null) return <Text style={kit.muted}>Reading…</Text>;
+  if (rules === null) return <Text style={kit.muted}>{problem ?? "Reading…"}</Text>;
   const editor = (rule: UsageRule) => (
     <RuleEditor
       key={rule.id}
@@ -402,6 +401,7 @@ function Rules({
         </View>
       ) : null}
       <Text style={kit.note}>Hours are the server's time ({rules.timeZone}).</Text>
+      {problem === null ? null : <Text style={kit.note}>{problem}</Text>}
       {failure === null ? null : <Text style={kit.problem}>{failure}</Text>}
     </>
   );
