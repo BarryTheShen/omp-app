@@ -244,3 +244,46 @@ test("for a reader at the end, the end is brought in view until the rows are lai
   jest.advanceTimersByTime(200);
   expect(state.rested).toEqual([0]);
 });
+
+test("a chat iOS is behind with shows only once it has moved to its place, however long that takes; or once it is let go of", () => {
+  let asked = 0;
+  let offset = 16_243;
+  const list = new HeldPlace(
+    {
+      top: () => offset,
+      lowest: () => 40_000,
+      layout: () => ({ y: 20_243, height: 570, measured: true }),
+      scrollTo: (y) => {
+        asked = y;
+      },
+      toEnd: () => undefined,
+    },
+    () => undefined,
+  );
+  let shows = 0;
+  const place: Place = { row: () => 69, into: () => 0 };
+  list.keep(place, () => shows++);
+  list.hold();
+  jest.advanceTimersByTime(1_500);
+  expect([asked, shows]).toEqual([20_243, 0]);
+  offset = asked;
+  jest.advanceTimersByTime(64);
+  expect(shows).toBe(1);
+  jest.advanceTimersByTime(5_000);
+  expect(shows).toBe(1);
+
+  // One that iOS never moves is shown where it is in the end, and so is one the reader takes.
+  offset = 0;
+  list.keep(place, () => shows++);
+  list.hold();
+  jest.advanceTimersByTime(3_200);
+  expect([shows, list.held]).toEqual([2, false]);
+  list.keep(place);
+  list.whenThere(() => shows++);
+  expect(shows).toBe(2);
+  list.letGo();
+  expect(shows).toBe(3);
+  // With no place held there is nothing to wait for.
+  list.whenThere(() => shows++);
+  expect(shows).toBe(4);
+});

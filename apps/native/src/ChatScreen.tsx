@@ -170,10 +170,10 @@ const TO_TOP_MS = 1_000;
 const PLACE_WINDOWS = 10;
 const PLACE_WITHIN_MS = 5_000;
 /**
- * The list of a chat that opens at such a place is not shown until it stands there, at most this long: it is laid out at
- * its end first, which was seen for a frame or more. A place further up than this takes shows the end meanwhile. Counted
- * from when the list is on the screen: an iPad's app drew nothing for a second as it started, the time was over by then,
- * and at each start its first picture showed the chat 457 pt off (the simulator, 2026-12-28).
+ * The list of a chat that opens at such a place is not shown until it stands there: it is laid out at its end first, which
+ * was seen for a frame or more. A place that older messages have to be read for takes at most this long, and shows the end
+ * meanwhile. Counted from when the list is on the screen: an iPad's app drew nothing for a second as it started, the time
+ * was over by then, and at each start its first picture showed the chat 457 pt off (the simulator, 2026-12-28).
  */
 const PLACE_HIDDEN_MS = 600;
 
@@ -687,13 +687,6 @@ export const ChatScreen = memo(function ChatScreen({
         keepReadingPlace(chat.threadId, null);
     };
   }, [chat]);
-  const hasRows = rows.length > 0;
-  useEffect(() => {
-    if (!placing || !hasRows || !laidOut) return;
-    const timer = setTimeout(() => setPlacing(false), PLACE_HIDDEN_MS);
-    return () => clearTimeout(timer);
-  }, [placing, hasRows, laidOut]);
-  useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
   const swing = useSwingWatch(client, "chat");
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
@@ -767,6 +760,16 @@ export const ChatScreen = memo(function ChatScreen({
     [client, pinEnd, reading, swing],
   );
   useEffect(() => () => held.letGo(), [held]);
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    if (!placing || !hasRows || !laidOut) return;
+    // Not one on its way to its place: it is shown when it stands there. Only iOS is behind then, at work on the first rows
+    // for longer than this as the app started: it showed the list first and moved it after (the iPad's simulator,
+    // 2026-12-28: 4,000 pt off for 86 ms).
+    const timer = setTimeout(() => held.whenThere(() => setPlacing(false)), PLACE_HIDDEN_MS);
+    return () => clearTimeout(timer);
+  }, [placing, hasRows, laidOut, held]);
+  useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
   /** The list's foot: room for the box that floats over it, and for what the chat's end lost while omp works. */
   const end = useMemo(
     () =>

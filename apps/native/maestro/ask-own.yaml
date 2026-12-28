@@ -24,20 +24,21 @@ appId: app.ompapp.native
     visible: "radio button, checked"
     timeout: 5000
 - takeScreenshot: ask-slipped
-- tapOn: "Other…"
-- extendedWaitUntil:
-    notVisible: "radio button, checked"
-    timeout: 5000
-- takeScreenshot: ask-own-back
-- tapOn: "SQLite"
-- extendedWaitUntil:
-    visible: "radio button, checked"
-    timeout: 5000
 - inputText: ", later"
 - extendedWaitUntil:
     notVisible: "radio button, checked"
     timeout: 5000
 - takeScreenshot: ask-own-typed-on
+# (The tap comes last: iOS opens its menu over the answers for one on a field that has the keyboard.)
+- tapOn: "SQLite"
+- extendedWaitUntil:
+    visible: "radio button, checked"
+    timeout: 5000
+- tapOn: "Other…"
+- extendedWaitUntil:
+    notVisible: "radio button, checked"
+    timeout: 5000
+- takeScreenshot: ask-own-back
 - tapOn: "Submit"
 - extendedWaitUntil:
     notVisible: "Submit"

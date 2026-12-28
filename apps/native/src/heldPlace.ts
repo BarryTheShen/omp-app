@@ -38,6 +38,11 @@ const LOOK_MS = 32;
 const STANDS_MS = 500;
 /** The longest a place is held. */
 const MOST_MS = 3_000;
+/**
+ * The list stands at a place when so many looks in a row found it there: the scroll that took it there is told before the
+ * one that takes it away again.
+ */
+const THERE = 2;
 
 export class HeldPlace {
   readonly #list: HeldList;
@@ -61,12 +66,22 @@ export class HeldPlace {
     return this.#place !== null;
   }
 
-  /** The place to hold, unless one is held already. `arrived` is called once the list stands there. */
+  /** The place to hold, unless one is held already; `arrived` as for `whenThere`. */
   keep(place: Place, arrived?: () => void): void {
-    if (this.#place !== null) return;
-    this.#place = place;
-    this.#arrived = arrived ?? null;
-    this.#there = 0;
+    if (this.#place === null) {
+      this.#place = place;
+      this.#there = 0;
+    }
+    if (arrived !== undefined) this.whenThere(arrived);
+  }
+
+  /**
+   * Calls `arrived` once the list stands at the place held, or it is let go of, so a list out of sight until then never
+   * stays so; at once when no place is held.
+   */
+  whenThere(arrived: () => void): void {
+    if (this.#place === null || this.#there >= THERE) arrived();
+    else this.#arrived ??= arrived;
   }
 
   /** Holds the kept place, or the end, from now until the list stands still. */
@@ -98,7 +113,13 @@ export class HeldPlace {
   letGo(): void {
     this.#stop();
     this.#place = null;
+    this.#hasArrived();
+  }
+
+  #hasArrived(): void {
+    const arrived = this.#arrived;
     this.#arrived = null;
+    arrived?.();
   }
 
   #stop(): void {
@@ -138,11 +159,7 @@ export class HeldPlace {
     }
     if (!layout.measured) return null;
     this.#there++;
-    // Once more: the scroll that took it here is told before the one that takes it away again.
-    if (this.#there === 2) {
-      this.#arrived?.();
-      this.#arrived = null;
-    }
+    if (this.#there === THERE) this.#hasArrived();
     return 0;
   }
 }
