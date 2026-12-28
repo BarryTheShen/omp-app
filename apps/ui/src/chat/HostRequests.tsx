@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { approvalChoices, approvalDetails } from "./asks";
 import type { ChatController } from "./controller";
 import { FormDialog } from "./FormDialog";
-import { type HalfAnswer, halfAnswers } from "./keptAnswers";
+import { type HalfAnswer, halfAnswers, writtenText } from "./keptAnswers";
 import { CHOICE_ROW, OptionText, QuestionsDialog } from "./QuestionsDialog";
 import { SignInPage } from "./SignInPage";
 
@@ -176,6 +176,7 @@ function RequestCard({
       const { signIn, placeholder } = request.params;
       const box = (
         <TextAnswer
+          half={half()}
           initial=""
           placeholder={placeholder}
           multiline={false}
@@ -207,6 +208,7 @@ function RequestCard({
       title = request.params.title;
       body = (
         <TextAnswer
+          half={half()}
           initial={request.params.prefill ?? ""}
           multiline
           busy={busy}
@@ -355,19 +357,26 @@ function Choices({
 
 /** A text omp asks for: one line, or a longer text in an editor, filled with omp's draft. */
 function TextAnswer({
+  half,
   initial,
   placeholder,
   multiline,
   busy,
   onAnswer,
 }: {
+  /** What was typed before the card was drawn anew, and its keeper. */
+  readonly half: HalfAnswer<string | undefined> | null;
   readonly initial: string;
   readonly placeholder?: string | undefined;
   readonly multiline: boolean;
   readonly busy: boolean;
   readonly onAnswer: Answer;
 }): ReactNode {
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(half?.given ?? initial);
+  const type = (next: string): void => {
+    setText(next);
+    half?.keep(next, writtenText(next));
+  };
   return (
     <form
       className="flex flex-col gap-2"
@@ -381,14 +390,14 @@ function TextAnswer({
           aria-label="Your answer"
           className="max-h-72 min-h-24"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => type(event.target.value)}
         />
       ) : (
         <Input
           aria-label="Your answer"
           placeholder={placeholder}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => type(event.target.value)}
         />
       )}
       <div className="flex gap-2">
