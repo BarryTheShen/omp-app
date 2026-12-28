@@ -686,7 +686,7 @@ export function Palette({
                 )}
                 {group === "Commands" && typedOnly && (
                   <p className="px-2 py-1.5 text-xs text-t3">
-                    Type to find a theme, a tour or one of omp's commands
+                    Type to find a theme, a tour or a command
                   </p>
                 )}
               </CommandGroup>

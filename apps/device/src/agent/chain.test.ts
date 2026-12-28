@@ -9,6 +9,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { AccessActivity } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import type { AccessLink } from "../../../../packages/server/src/devices/access/link";
 import {
   type DeviceAccess,
@@ -179,8 +180,8 @@ describe.skipIf(!ready)("agent access end to end (#20)", () => {
     expect(await session.exited).toBe(3);
     expect(await new Response(session.stdout).text()).toBe("hello from the machine\n");
     await c.until("both records", () => c.heard.length >= 2);
-    expect(c.told.filter((each) => each.startsWith("omp agent session"))).toEqual([
-      "omp agent session on this computer: echo hello from the machine; exit 3 (omp-app-device watch shows it)",
+    expect(c.told.filter((each) => each.startsWith(`${brand.name} agent session`))).toEqual([
+      `${brand.name} agent session on this computer: echo hello from the machine; exit 3 (omp-app-device watch shows it)`,
     ]);
     expect(
       c.heard.map((each) => [

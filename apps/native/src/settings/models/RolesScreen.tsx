@@ -22,7 +22,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
     return (
       <View style={styles.screen}>
         <Text style={[kit.muted, styles.pad]}>
-          Open a chat to set omp's roles: its model hub reads them in the chat's folder.
+          Open a chat to set the roles: its model hub reads them in the chat's folder.
         </Text>
       </View>
     );
@@ -59,7 +59,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
       contentContainerStyle={styles.content}
     >
       <Text style={styles.words}>
-        Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level
+        Which model each role uses (default, slow, smol, …) and at which thinking level
         {hub === null
           ? ""
           : hub.storage === "session"
@@ -70,7 +70,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
         .
       </Text>
       {hub === null ? (
-        <Text style={styles.words}>{problem ?? "Reading omp's models…"}</Text>
+        <Text style={styles.words}>{problem ?? "Reading the models…"}</Text>
       ) : (
         <>
           <Section title="Presets">

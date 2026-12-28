@@ -75,7 +75,10 @@ export class HostRequests {
     }
     const answer = HOST_METHOD_ANSWERS[pending.method].safeParse(response.result);
     if (answer.success) pending.resolve(answer.data);
-    else pending.reject(new Error(`The app's answer to ${pending.method} is not one omp takes`));
+    else
+      pending.reject(
+        new Error(`The app's answer to ${pending.method} is not one the chat's program takes`),
+      );
     return true;
   }
 

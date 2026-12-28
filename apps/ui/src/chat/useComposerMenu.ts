@@ -251,7 +251,7 @@ export function useComposerMenu(
     kind: trigger.kind,
     label:
       trigger.kind === "command"
-        ? "omp's commands"
+        ? "Commands"
         : items.some((item) => item.kind === "extension")
           ? "Files and more to mention"
           : "Files to mention",
@@ -260,7 +260,7 @@ export function useComposerMenu(
     empty:
       trigger.kind === "command"
         ? commands === null
-          ? "Reading omp's commands…"
+          ? "Reading the commands…"
           : "No command matches."
         : searching
           ? "Searching the folder…"

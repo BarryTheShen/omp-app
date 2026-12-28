@@ -51,8 +51,8 @@ export function PlanChip({
       </TooltipTrigger>
       <TooltipContent>
         {status.enabled
-          ? "Plan mode is on: omp plans and changes nothing until you approve. Alt+Shift+P"
-          : "Plan mode: omp plans first and changes nothing until you approve. Alt+Shift+P"}
+          ? "Plan mode is on: the chat plans and changes nothing until you approve. Alt+Shift+P"
+          : "Plan mode: the chat plans first and changes nothing until you approve. Alt+Shift+P"}
       </TooltipContent>
     </Tooltip>
   );

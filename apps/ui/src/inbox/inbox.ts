@@ -25,8 +25,8 @@ export const INBOX_SAID: Record<InboxEntry["state"], string> = {
   waiting: "Waiting for you",
   done: "Done",
   error: "Stopped with error",
-  crashed: "omp quit unexpectedly",
-  unstarted: "omp could not start",
+  crashed: "The chat's program quit unexpectedly",
+  unstarted: "The chat's program could not start",
 };
 
 const newestFirst = (entries: Iterable<InboxEntry>): InboxEntry[] =>

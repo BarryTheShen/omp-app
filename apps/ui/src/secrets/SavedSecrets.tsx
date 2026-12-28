@@ -72,7 +72,7 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
         </Button>
       </div>
       <p className="mt-1 text-xs text-pretty text-t3">
-        Keys and passwords the AI is shown only as placeholders: omp puts the value in a command
+        Keys and passwords the AI is shown only as placeholders: the value is put into a command
         that uses it. Also in a chat's message box (the key button) and with omp-app secret in a
         terminal.
       </p>
@@ -83,7 +83,7 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
         </p>
       )}
       {list === null ? (
-        <p className="mt-2 text-sm text-t3">{readProblem ?? "Reading omp's secrets…"}</p>
+        <p className="mt-2 text-sm text-t3">{readProblem ?? "Reading the secrets…"}</p>
       ) : list.secrets.length === 0 ? (
         <p className="mt-2 text-sm text-pretty text-t3">No secrets saved yet.</p>
       ) : (
@@ -105,7 +105,7 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
                     className="truncate font-mono text-xs text-t3"
                     title={secret.placeholder ?? ""}
                   >
-                    {secret.placeholder ?? "omp does not hide this value"}
+                    {secret.placeholder ?? "This value is not hidden"}
                   </p>
                   {shown[secret.name] !== undefined && (
                     <output
@@ -227,7 +227,7 @@ export function SavedSecrets({ client }: { readonly client: AppClient }): ReactN
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {removing?.name ?? ""}?</AlertDialogTitle>
             <AlertDialogDescription className="text-pretty">
-              omp drops it from its secrets file: chats see the value as it is again wherever it
+              It is taken out of the secrets file: chats see the value as it is again wherever it
               shows, and its placeholder stops working. To have it back, add it again.
             </AlertDialogDescription>
           </AlertDialogHeader>

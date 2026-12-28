@@ -1526,7 +1526,7 @@ export const ChatScreen = memo(function ChatScreen({
                                                 style={[styles.center, { paddingTop: topHeight }]}
                                               >
                                                 <Text style={styles.hello}>
-                                                  What should omp do?
+                                                  What do you want to do?
                                                 </Text>
                                               </View>
                                             ) : (

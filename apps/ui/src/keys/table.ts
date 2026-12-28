@@ -154,7 +154,7 @@ const TABLE = {
     hotkey: "enter",
     scope: "box",
     group: "Message box",
-    label: "Send (while omp works: steer)",
+    label: "Send (while the chat works: steer)",
   },
   newline: {
     hotkey: "shift+enter, alt+enter",
@@ -211,7 +211,7 @@ const TABLE = {
     hotkey: "alt+h",
     scope: "pane",
     group: "Message box",
-    label: "Hide or show the questions omp asks",
+    label: "Hide or show a chat's questions",
   },
   nextRole: {
     hotkey: "ctrl+p",
