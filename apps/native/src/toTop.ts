@@ -54,6 +54,7 @@ export class ToTop {
   #set(may: boolean): void {
     if (may === this.#may) return;
     this.#may = may;
+    (globalThis as { zz?: (...what: unknown[]) => void }).zz?.("may", may);
     for (const hearer of this.#hearers) hearer();
   }
 }

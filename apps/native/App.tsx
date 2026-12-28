@@ -11,7 +11,7 @@ import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { lookForBundleUpdate } from "./src/bundleUpdates";
 import { NativeChat } from "./src/chat";
 import { connect } from "./src/connection";
-import { crumb, reportWith } from "./src/diagnostics";
+import { crumb, reportWith, zz } from "./src/diagnostics";
 import { enterServer, leaveServer } from "./src/leaving";
 import { watchLink } from "./src/linkWatch";
 import { Navigator } from "./src/Navigator";
@@ -98,6 +98,7 @@ export default function App() {
       onStartShouldSetResponderCapture={(event) => {
         const { pageX, pageY, touches } = event.nativeEvent;
         const on = touchedElement(event);
+        zz("finger", Math.round(pageX), Math.round(pageY), touches.length);
         // Several fingers at once are no tap: iPadOS's swipe to another app was told as three quick ones in one spot.
         if (touches.length > 1) smoothScrolls();
         else smoothTap(pageX, pageY, on);

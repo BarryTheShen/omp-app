@@ -85,6 +85,7 @@ import { setFocusedChat } from "./focusedChat";
 import { Held } from "./held";
 import { HeldPlace } from "./heldPlace";
 import { SightContext, useChatPart, useInSight, useThreads } from "./inView";
+import { zz } from "./diagnostics";
 import { KeyboardKey } from "./KeyboardKey";
 import { useKeyboardRoom } from "./keyboard";
 import { BoxEdgeContext } from "./keyboardPull";
@@ -640,6 +641,7 @@ export const ChatScreen = memo(function ChatScreen({
     layoutMeasurement: { height: number };
   }) => {
     const { contentSize, contentOffset, layoutMeasurement } = nativeEvent;
+    zz("rests at", Math.round(contentOffset.y), Math.round(contentSize.height));
     hand.rests();
     // (A tap on the clock moves the list without a finger on it.)
     held.letGo();
@@ -713,13 +715,21 @@ export const ChatScreen = memo(function ChatScreen({
   /** The layouts waited for: the rows' true heights may bring others to the end. */
   const drawingEnd = useRef(0);
   const pinEnd = useCallback(() => {
-    if (!following.current || hand.moves || jumping.current) return;
-    const { offset, content, view } = metrics.current;
-    if (view > 0 && offset + view > content + 1) return;
-    if (drawingEnd.current < DRAWS_OF_END && list.current?.drawEnd() === true) {
-      drawingEnd.current += 1;
+    if (!following.current || hand.moves || jumping.current) {
+      zz("pin no", following.current, hand.moves, jumping.current);
       return;
     }
+    const { offset, content, view } = metrics.current;
+    if (view > 0 && offset + view > content + 1) {
+      zz("pin past", Math.round(offset), Math.round(content), Math.round(view));
+      return;
+    }
+    if (drawingEnd.current < DRAWS_OF_END && list.current?.drawEnd() === true) {
+      drawingEnd.current += 1;
+      zz("pin draws first");
+      return;
+    }
+    zz("pin", Math.round(offset), Math.round(content), Math.round(view));
     drawingEnd.current = 0;
     swing.put("end");
     // FlashList types the ref as ScrollView's component; it holds the instance.
@@ -748,6 +758,7 @@ export const ChatScreen = memo(function ChatScreen({
           },
           scrollTo: (y) => {
             swing.put("held");
+            zz("held to", Math.round(y));
             (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
               y,
               animated: false,
@@ -1244,7 +1255,18 @@ export const ChatScreen = memo(function ChatScreen({
   };
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-    if (hand.scrolls(nativeEvent)) taken();
+    const glides = hand.scrolls(nativeEvent);
+    zz(
+      "scroll",
+      Math.round(contentOffset.y),
+      Math.round(contentSize.height),
+      (nativeEvent as { responderIgnoreScroll?: boolean }).responderIgnoreScroll === false
+        ? "theirs"
+        : "ours",
+      hand.moves ? "moves" : "",
+      glides ? "GLIDES" : "",
+    );
+    if (glides) taken();
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
     if (!placing) {
@@ -1278,11 +1300,13 @@ export const ChatScreen = memo(function ChatScreen({
     if (hand.letGo(nativeEvent.velocity?.y)) settledAt(nativeEvent);
   });
   const momentumEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    zz("momentum end", Math.round(nativeEvent.contentOffset.y), hand.moves);
     if (hand.momentumEnded()) settledAt(nativeEvent);
   });
-  const wentToTop = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
-    settledAt(nativeEvent),
-  );
+  const wentToTop = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    zz("went to top");
+    settledAt(nativeEvent);
+  });
   // While older messages are left, a screen of room above the first one read: a finger dragging at the very top kept
   // FlashList from holding the reader's place as a window landed, and the text moved to the new rows (test iPhone,
   // 2026-12-09).
