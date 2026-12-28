@@ -1,6 +1,6 @@
 # The iPhone app (React Native)
 
-omp app as a native iPhone app, built with Expo and React Native. It talks to an omp app server over the same
+omp app as a native iPhone app, built with Expo and React Native. It talks to omp app's server over the same
 WebSocket ports as the web app (`@omp-app/client`, `@omp-app/contracts`); it has no server of its own.
 
 ## Building and installing

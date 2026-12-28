@@ -19,11 +19,16 @@ const isNode = (value: unknown): value is Node =>
 
 /** Fields and attributes that are shown: a single word in one of them is a text, too. */
 const SHOWN =
-  /^(aria-label|title|label|placeholder|alt|heading|text|body|header|about|description|subtitle|name|detail)$/;
+  /^(aria-label|accessibilityLabel|accessibilityHint|title|default_title|label|placeholder|alt|heading|text|body|header|about|description|subtitle|name|detail)$/;
 
-function fieldOf(parent: Node | null): string | undefined {
-  if (parent?.type !== "JSXAttribute" && parent?.type !== "ObjectProperty") return undefined;
-  const { name, value } = (parent.type === "JSXAttribute" ? parent.name : parent.key) as Node;
+/** What a value may be wrapped in on its way to the field it stands in: `title={open ? "Close" : "Open"}`. */
+const WRAPS = /^(JSXExpressionContainer|ConditionalExpression|LogicalExpression|TSAsExpression)$/;
+
+/** The field or attribute what is in `node` stands in: the one around `node` where that only wraps it. */
+function fieldIn(node: Node, around: string | undefined): string | undefined {
+  if (WRAPS.test(node.type)) return around;
+  if (node.type !== "JSXAttribute" && node.type !== "ObjectProperty") return undefined;
+  const { name, value } = (node.type === "JSXAttribute" ? node.name : node.key) as Node;
   return String(name ?? value ?? "");
 }
 
@@ -62,23 +67,24 @@ export function shownTexts(file: string, code: string): readonly ShownText[] {
     if (text === "" || !(single || text.includes(" ") || SHOWN.test(field ?? ""))) return;
     texts.push({ line: node.loc.start.line, text, ...(field === undefined ? {} : { field }) });
   };
-  const visit = (node: Node, parent: Node | null): void => {
+  const visit = (node: Node, field: string | undefined): void => {
     if (/^(ImportDeclaration|ExportAllDeclaration|TSLiteralType)$/.test(node.type)) return;
     if (node.type === "JSXElement" || node.type === "JSXFragment") {
       const text = inElement(node.children as readonly Node[]);
       if (text !== null) add(node, text, undefined, true);
-    } else if (node.type === "StringLiteral") add(node, String(node.value), fieldOf(parent));
-    else if (node.type === "TemplateLiteral") add(node, inTemplate(node), fieldOf(parent));
+    } else if (node.type === "StringLiteral") add(node, String(node.value), field);
+    else if (node.type === "TemplateLiteral") add(node, inTemplate(node), field);
+    const inside = fieldIn(node, field);
     for (const [part, held] of Object.entries(node)) {
       if (APART.has(part)) continue;
       for (const child of Array.isArray(held) ? held : [held])
-        if (isNode(child)) visit(child, node);
+        if (isNode(child)) visit(child, inside);
     }
   };
   const { program } = parse(code, {
     sourceType: "module",
     plugins: file.endsWith("x") ? ["typescript", "jsx"] : ["typescript"],
   });
-  visit(program as unknown as Node, null);
+  visit(program as unknown as Node, undefined);
   return texts;
 }
