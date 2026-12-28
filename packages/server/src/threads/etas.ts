@@ -1,13 +1,12 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type ThreadId,
   type WorkThreadEtas,
-  WorkThreadId,
+  type WorkThreadId,
   withAppNotice,
 } from "@omp-app/contracts";
 import { z } from "zod";
-import { writeFileAtomic } from "../modules/A1/fs";
+import { readKeptEntries, writeFileAtomic } from "../modules/A1/fs";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 import { titled } from "./words";
 
@@ -30,17 +29,14 @@ export const ETA_NOTICE_SOURCE = "thread-eta";
 export const ETA_FORMS =
   '"+90m", "+2h", "+3d", an ISO time with its zone ("2026-12-24T04:30Z"), or "none"';
 
-const Kept = z.record(
-  z.string(),
-  z.object({
-    at: z.number(),
-    /** The time first promised, once this one is later. */
-    was: z.number().optional(),
-    /** Its chat was told that this time passed. */
-    told: z.literal(true).optional(),
-  }),
-);
-type Eta = z.infer<typeof Kept>[string];
+const Eta = z.object({
+  at: z.number(),
+  /** The time first promised, once this one is later. */
+  was: z.number().optional(),
+  /** Its chat was told that this time passed. */
+  told: z.literal(true).optional(),
+});
+type Eta = z.infer<typeof Eta>;
 
 /** The time an agent wrote (`ETA_FORMS`); null for none. Throws `WorkThreadRefused` for anything else. */
 export function readEta(written: string, now: number): number | null {
@@ -99,6 +95,8 @@ export class ThreadEtas {
   readonly #store: WorkThreadStore;
   readonly #now: () => number;
   readonly #etas = new Map<WorkThreadId, Eta>();
+  /** Those this version cannot read, or whose thread it cannot: written back as they were. */
+  readonly #unread = new Map<string, unknown>();
   readonly #listeners = new Set<() => void>();
   readonly #stop: () => void;
   #writing: Promise<unknown> = Promise.resolve();
@@ -113,19 +111,15 @@ export class ThreadEtas {
     });
   }
 
-  /** The times kept in the threads' folder; a file it cannot read keeps none. */
+  /** The times kept in the threads' folder; what it cannot read of them stays in the file. */
   static async open(store: WorkThreadStore, now: () => number = Date.now): Promise<ThreadEtas> {
     const etas = new ThreadEtas(store, now);
-    const text = await readFile(join(store.folder, FILE), "utf8").catch(() => "{}");
-    try {
-      for (const [id, eta] of Object.entries(Kept.parse(JSON.parse(text)))) {
-        const thread = WorkThreadId.safeParse(id);
-        const kept = thread.success ? store.read(thread.data) : null;
-        if (thread.success && kept !== null && kept.summary.state !== "closed")
-          etas.#etas.set(thread.data, eta);
-      }
-    } catch {
-      // Not readable: no times, and the next one writes the file anew.
+    const kept = await readKeptEntries(join(store.folder, FILE), "record", Eta);
+    for (const [id, eta] of kept?.unread ?? []) etas.#unread.set(id, eta);
+    for (const [id, eta] of kept?.read ?? []) {
+      const summary = store.read(id as WorkThreadId)?.summary;
+      if (summary === undefined) etas.#unread.set(id, eta);
+      else if (summary.state !== "closed") etas.#etas.set(summary.id, eta);
     }
     return etas;
   }
@@ -200,7 +194,7 @@ export class ThreadEtas {
       .then(() =>
         writeFileAtomic(
           join(this.#store.folder, FILE),
-          `${JSON.stringify(Object.fromEntries(this.#etas))}\n`,
+          `${JSON.stringify(Object.fromEntries([...this.#unread, ...this.#etas]))}\n`,
         ),
       );
     return this.#writing;

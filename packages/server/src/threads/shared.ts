@@ -1,14 +1,13 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type ThreadId,
   WORK_THREAD_SHARES_MAX,
   type WorkThreadEntry,
-  WorkThreadId,
+  type WorkThreadId,
   WorkThreadShares,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
-import { writeFileAtomic } from "../modules/A1/fs";
+import { readKeptEntries, writeFileAtomic } from "../modules/A1/fs";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 
 /**
@@ -48,6 +47,8 @@ interface Share {
 export class SharedThreads {
   readonly #store: WorkThreadStore;
   readonly #shares = new Map<WorkThreadId, Share>();
+  /** Those this version cannot read, or whose thread it cannot: written back as they were. */
+  readonly #unread = new Map<string, unknown>();
   readonly #listeners = new Set<() => void>();
   readonly #stop: () => void;
   #writing: Promise<unknown> = Promise.resolve();
@@ -81,22 +82,23 @@ export class SharedThreads {
     });
   }
 
-  /** The sharing kept in the threads' folder; a file it cannot read shares none. */
+  /** The sharing kept in the threads' folder; what it cannot read of it stays in the file. */
   static async open(store: WorkThreadStore): Promise<SharedThreads> {
     const shared = new SharedThreads(store);
-    const text = await readFile(join(store.folder, FILE), "utf8").catch(() => "{}");
-    let kept: WorkThreadShares = {};
-    try {
-      kept = WorkThreadShares.parse(JSON.parse(text));
-    } catch {
-      // Not readable: only what chats opened for each other is shared, and the file is written anew.
+    const kept = await readKeptEntries(
+      join(store.folder, FILE),
+      "record",
+      WorkThreadShares.valueType,
+    );
+    for (const [id, share] of kept?.unread ?? []) shared.#unread.set(id, share);
+    for (const [id, share] of kept?.read ?? []) {
+      const summary = store.read(id as WorkThreadId)?.summary;
+      if (summary === undefined) shared.#unread.set(id, share);
+      else if (share.with.length > 0)
+        shared.#shares.set(summary.id, { ...share, steps: share.steps ?? {} });
     }
-    for (const [id, share] of Object.entries(kept)) {
-      const thread = WorkThreadId.safeParse(id);
-      if (thread.success && store.read(thread.data) !== null && share.with.length > 0)
-        shared.#shares.set(thread.data, { with: share.with, steps: share.steps ?? {} });
-    }
-    if (kept[ASKERS] === undefined) await shared.#withAskers();
+    // Its own entry is among those of no thread.
+    if (!shared.#unread.has(ASKERS)) await shared.#withAskers();
     return shared;
   }
 
@@ -170,6 +172,7 @@ export class SharedThreads {
     const share = this.#shares.get(id);
     if (share?.with.includes(chat) !== true) return false;
     await this.#set(id, {
+      ...share,
       with: share.with.filter((one) => one !== chat),
       steps: Object.fromEntries(Object.entries(share.steps).filter(([, whose]) => whose !== chat)),
     });
@@ -196,7 +199,10 @@ export class SharedThreads {
     this.#writing = this.#writing
       .catch(() => undefined)
       .then(() =>
-        writeFileAtomic(file, `${JSON.stringify({ [ASKERS]: { with: [] }, ...this.all() })}\n`),
+        writeFileAtomic(
+          file,
+          `${JSON.stringify({ [ASKERS]: { with: [] }, ...Object.fromEntries([...this.#unread, ...this.#shares]) })}\n`,
+        ),
       );
     await this.#writing;
   }
