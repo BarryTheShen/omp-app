@@ -3,9 +3,13 @@ import * as vscode from "vscode";
 /**
  * A change the chat asks to make, shown to the person before it is made: VS Code's diff of the file as the chat read it
  * and as it would be, with ✓ Accept and ✗ Reject in the diff's title bar (`ompApp.acceptChange`, `ompApp.rejectChange`)
- * and in a notification. The call waits for the answer; omp giving the call up closes the diff.
+ * and in a notification. The call waits for the answer; a diff the person closes is a rejection, and omp giving the call
+ * up closes the diff.
  */
 export const REVIEW_SCHEME = "omp-app-review";
+
+/** A tab moved to another group is closed in one and opened in the other: this long after, a closed one is closed. */
+const MOVED_MS = 500;
 
 interface Pending {
   readonly before: string;
@@ -35,6 +39,17 @@ export class Reviews implements vscode.TextDocumentContentProvider {
     });
     const onAbort = (): void => this.#decide(id, false);
     signal.addEventListener("abort", onAbort, { once: true });
+    const onClosed = (tabs: readonly vscode.Tab[]): void => {
+      if (tabs.some((tab) => shows(tab, id)))
+        setTimeout(() => {
+          if (tabsOf(id).length === 0) this.#decide(id, false);
+        }, MOVED_MS);
+    };
+    const { tabGroups } = vscode.window;
+    const closings = [
+      tabGroups.onDidChangeTabs(({ closed }) => onClosed(closed)),
+      tabGroups.onDidChangeTabGroups(({ closed }) => onClosed(closed.flatMap(({ tabs }) => tabs))),
+    ];
     try {
       await vscode.commands.executeCommand(
         "vscode.diff",
@@ -51,6 +66,7 @@ export class Reviews implements vscode.TextDocumentContentProvider {
       return await decided;
     } finally {
       signal.removeEventListener("abort", onAbort);
+      for (const closing of closings) closing.dispose();
       this.#pending.delete(id);
       await closeTabsOf(id);
     }
@@ -80,17 +96,17 @@ function activeDiffUri(): vscode.Uri | undefined {
   return input instanceof vscode.TabInputTextDiff ? input.modified : undefined;
 }
 
+/** Whether a tab is the diff of one change. */
+const shows = ({ input }: vscode.Tab, id: string): boolean =>
+  input instanceof vscode.TabInputTextDiff &&
+  input.modified.scheme === REVIEW_SCHEME &&
+  input.modified.path.startsWith(`/${id}/`);
+
+const tabsOf = (id: string): vscode.Tab[] =>
+  vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs.filter((tab) => shows(tab, id)));
+
 /** Closes the diff of one change. */
 async function closeTabsOf(id: string): Promise<void> {
-  const tabs = vscode.window.tabGroups.all.flatMap((group) =>
-    group.tabs.filter((tab) => {
-      const input = tab.input;
-      return (
-        input instanceof vscode.TabInputTextDiff &&
-        input.modified.scheme === REVIEW_SCHEME &&
-        input.modified.path.startsWith(`/${id}/`)
-      );
-    }),
-  );
+  const tabs = tabsOf(id);
   if (tabs.length > 0) await vscode.window.tabGroups.close(tabs);
 }
