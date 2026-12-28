@@ -31,11 +31,14 @@ class FakePort {
   holdTranscription = false;
   /** The line is away: nothing is taken. */
   away = false;
+  /** No line at all: what is sent waits for one (`waitForOpen` of the client). */
+  noLine: Promise<void> | null = null;
   linkBack: () => void = () => undefined;
   /** The bytes of each piece taken, by recording and number. */
   readonly taken = new Map<string, Uint8Array>();
   readonly listed = Promise.withResolvers<void>();
   async putPiece(args: { recordingId: string; startedAt: number; index: number; data: string }) {
+    if (this.noLine !== null) await this.noLine;
     if (this.away) throw new Error("Connection to the app server closed");
     this.taken.set(
       `${args.recordingId} ${args.index}`,
@@ -362,6 +365,50 @@ describe("NativeVoice lifecycle", () => {
     port.linkBack();
     await until(() => port.finishIds.length > 0);
     expect(port.finishIds).toEqual([id]);
+  });
+
+  test("✕ with no line frees the box at once, and the next recording keeps its own sound", async () => {
+    const { voice, port, onText, start } = setup();
+    const line = Promise.withResolvers<void>();
+    port.noLine = line.promise;
+    await start();
+    // Two pieces, and what is spoken since.
+    speak(voice, 70);
+    const first = voice.getSnapshot().recordingId;
+    const cancelled = voice.cancel();
+    expect(voice.getSnapshot().phase).toBe("idle");
+    await start();
+    speak(voice, 2);
+    const second = voice.getSnapshot().recordingId;
+    port.noLine = null;
+    line.resolve();
+    await cancelled;
+    // It goes on, and none of the first one's pieces went up as its own.
+    expect(voice.getSnapshot()).toMatchObject({ phase: "recording", recordingId: second });
+    expect([...port.taken.keys()].every((piece) => piece.startsWith(`${first} `))).toBe(true);
+    expect(port.finishIds).toEqual([first!]);
+    await voice.done();
+    expect(onText).toEqual([["piece 0", false]]);
+    expect(port.taken.has(`${second} 0`)).toBe(true);
+  });
+
+  test("a recording cancelled while it waits for the line puts nothing in the next one's box", async () => {
+    const { voice, port, onText, start } = setup();
+    const line = Promise.withResolvers<void>();
+    port.noLine = line.promise;
+    await start();
+    speak(voice, 2);
+    const sent = voice.done(true);
+    expect(voice.getSnapshot().phase).toBe("finishing");
+    await voice.cancel();
+    await start();
+    const second = voice.getSnapshot().recordingId;
+    port.noLine = null;
+    line.resolve();
+    expect(await sent).toBeNull();
+    expect(onText).toEqual([]);
+    expect(voice.getSnapshot()).toMatchObject({ phase: "recording", recordingId: second });
+    await voice.cancel();
   });
 
   test("pieces an earlier version left on the phone still get to the server, the same sound", async () => {

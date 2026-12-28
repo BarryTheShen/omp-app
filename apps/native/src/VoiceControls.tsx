@@ -451,7 +451,6 @@ export function RecordingKeys({
         label="Cancel: keep the recording in Recent recordings"
         icon="xmark"
         style={[keyStyle, styles.keyOutline]}
-        disabled={finishing}
         onPress={() => {
           tap();
           void voice.cancel();
@@ -560,7 +559,6 @@ export function RecordingElsewhere({ client, owner }: { client: AppClient; owner
         label="Cancel: keep the recording in Recent recordings"
         icon="xmark"
         style={styles.elsewhereKey}
-        disabled={finishing}
         onPress={() => void voice.cancel()}
       />
       <Key

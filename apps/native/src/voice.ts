@@ -156,7 +156,7 @@ export class NativeVoice {
 
   async start(owner: VoiceOwner, onText: (text: string, send: boolean) => void): Promise<void> {
     if (!["idle", "error"].includes(this.#snapshot.phase)) return;
-    if (this.#snapshot.phase === "error" && this.#snapshot.recordingId !== null) await this.#end();
+    if (this.#snapshot.phase === "error" && this.#snapshot.recordingId !== null) void this.#end();
     this.#id = `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     this.#startedAt = Date.now();
     this.#recordedMs = 0;
@@ -211,10 +211,12 @@ export class NativeVoice {
     if (samples.length < MIN_PIECE) return;
     const index = this.#pieces++;
     const wav = encodeWav(samples);
-    void voiceLocal.piece(this.#id, this.#startedAt, index, wav);
+    // Its own recording's: when its turn comes, another one may be under way.
+    const [id, startedAt] = [this.#id, this.#startedAt];
+    void voiceLocal.piece(id, startedAt, index, wav);
     this.#set({ pieces: this.#pieces });
     this.#sending = this.#sending
-      .then(() => this.#uploadPiece(this.#id, this.#startedAt, index, wav))
+      .then(() => this.#uploadPiece(id, startedAt, index, wav))
       .catch(async () => this.#set({ unsent: unsentIn(await voiceLocal.pending()) }));
   }
   #stopMic(next: "paused" | "stopped"): void {
@@ -282,9 +284,12 @@ export class NativeVoice {
     const id = this.#snapshot.recordingId;
     if (id === null || this.#snapshot.phase === "finishing") return null;
     const ending = this.#end();
+    const pieces = this.#pieces;
     this.#set({ phase: "finishing" });
     await ending;
-    const recording = await this.#waitForText(id, this.#pieces);
+    const recording = await this.#waitForText(id, pieces);
+    // Cancelled while it was written out: another one may be under way.
+    if (this.#snapshot.recordingId !== id) return null;
     if (recording === null && this.#snapshot.phase === "error") return null;
     const failed = recording?.pieces.some((piece) => piece.state === "failed") ?? false;
     if (failed && !anyway) {
@@ -296,9 +301,12 @@ export class NativeVoice {
     this.#onText?.(text, send);
     return text;
   }
+  /** The box is free at once; what was said goes to Recent recordings, with no line as soon as there is one. */
   async cancel(): Promise<void> {
-    if (this.#snapshot.recordingId !== null && !this.#ended) await this.#end();
+    const ending =
+      this.#snapshot.recordingId !== null && !this.#ended ? this.#end() : Promise.resolve();
     this.#reset();
+    await ending;
   }
   async retry(index: number): Promise<void> {
     const id = this.#snapshot.recordingId;
@@ -366,11 +374,13 @@ export class NativeVoice {
     const deadline = Date.now() + WRITING_MS;
     while (Date.now() < deadline) {
       await this.#drain();
+      if (this.#snapshot.recordingId !== id) return null;
       const recording = await this.#client
         .port(SpeechToTextPort)
         .list({})
         .then((result) => result.recordings.find((each) => each.id === id) ?? null)
         .catch(() => null);
+      if (this.#snapshot.recordingId !== id) return null;
       if (recording !== null) this.#set({ recording, unsent: 0 });
       if (
         recording !== null &&
@@ -380,6 +390,7 @@ export class NativeVoice {
         return recording;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
+    if (this.#snapshot.recordingId !== id) return null;
     this.#set({ phase: "error", error: "The text did not come back in time." });
     return null;
   }
