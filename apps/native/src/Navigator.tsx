@@ -120,6 +120,7 @@ import {
   useSwipeTrack,
 } from "./sideSwipeScroll";
 import { smoothScreen } from "./smoothness";
+import { startLink } from "./startLink";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
 import { phoneThreadKeep } from "./threadKeep";
@@ -600,7 +601,7 @@ export function Navigator({
     });
   };
   useEffect(() => {
-    void Linking.getInitialURL().then((url) => fromLink.current(url ?? null));
+    void startLink().then((url) => fromLink.current(url));
     const watch = Linking.addEventListener("url", ({ url }) => fromLink.current(url));
     return () => watch.remove();
   }, []);

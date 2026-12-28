@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test, vi } from "bun:test";
+import "./fakeFiles";
+import "./fakeReactNative";
 
 // The update look before the phone can reach the server (launch before Tailscale is up) is retried quietly and
 // reported only when it lasts; any other failure is reported at once.

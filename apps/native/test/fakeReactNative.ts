@@ -9,6 +9,8 @@ export const shared: string[] = [];
 /** The addresses opened outside the app, and the words of the alerts shown. */
 export const opened: string[] = [];
 export const alerts: string[] = [];
+/** The link iOS started the app with. */
+export const startedWith: { link: string | null } = { link: null };
 
 const appListeners = new Set<(state: string) => void>();
 /** Whether the app is in front: "active", or "background" once it was put away. */
@@ -34,6 +36,7 @@ mock.module("react-native", () => ({
   I18nManager: { isRTL: false },
   Image: { getSize: async () => ({ width: 1200, height: 600 }) },
   Linking: {
+    getInitialURL: async () => startedWith.link,
     openSettings: async () => undefined,
     openURL: async (url: string) => void opened.push(url),
   },
