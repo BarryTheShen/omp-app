@@ -58,19 +58,23 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
      // Initialize view holder collection ref
      const viewHolderCollectionRef = useRef(null);
      // Hook to handle list loading
-@@ -125,8 +125,9 @@
+@@ -125,8 +125,13 @@
          if (hasExceededMaxRendersWithoutCommit) {
              console.warn(WarningMessages.exceededMaxRendersWithoutCommit);
          }
 -        if (recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0) &&
 -            !hasExceededMaxRendersWithoutCommit) {
 +        const layoutModified = recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0);
++        if (globalThis.zz && !horizontal) {
++            const ids = layoutInfo.map(({ index }) => index);
++            globalThis.zz("effect", layoutModified ? "again" : "done", "rows", Math.min(...ids), Math.max(...ids), "of", data === null || data === void 0 ? void 0 : data.length, "high", recyclerViewManager.hasLayout() ? Math.round(recyclerViewManager.getChildContainerDimensions().height) : "-", "at", Math.round(recyclerViewManager.getAbsoluteLastScrollOffset()), "wide", recyclerViewManager.hasLayout() ? Math.round(recyclerViewManager.getWindowSize().width) : "-");
++        }
 +        onWillCommitLayout === null || onWillCommitLayout === void 0 ? void 0 : onWillCommitLayout();
 +        if (layoutModified && !hasExceededMaxRendersWithoutCommit) {
              // Trigger re-render if layout modifications were made
              setRenderId((prev) => prev + 1);
          }
-@@ -354,7 +355,11 @@
+@@ -354,7 +359,11 @@
                      recyclerViewContext.layout();
                  }
              } },
@@ -83,6 +87,17 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
                  scrollAnchor,
                  isHorizontalRTL && viewToMeasureBoundedSize,
                  renderHeader,
+diff --git a/dist/recyclerview/components/ScrollAnchor.js b/dist/recyclerview/components/ScrollAnchor.js
+--- a/dist/recyclerview/components/ScrollAnchor.js
++++ b/dist/recyclerview/components/ScrollAnchor.js
+@@ -16,6 +16,7 @@
+     // Expose scrollBy method through ref
+     useImperativeHandle(scrollAnchorRef, () => ({
+         scrollBy: (offset) => {
++            globalThis.zz === undefined ? undefined : globalThis.zz("anchor", Math.round(offset));
+             setScrollOffset((prev) => prev + offset);
+         },
+     }), []);
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
