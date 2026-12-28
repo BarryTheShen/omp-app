@@ -3634,6 +3634,45 @@ test("a chat whose program has grown gets a new one once it rests, resumed from 
   expect(runtimeContext.processRegistry.watcherCount(authorityThread)).toBe(1);
 });
 
+test("a message sent as a grown chat says it rests is answered by the program it went to, replaced after that", async () => {
+  const created: FakeChatHost[] = [];
+  const timer = firingTimer();
+  let own = 1_400;
+  const handlers = handlersFor({
+    ...context(created),
+    chatMemory: {
+      now: () => Date.now() + 24 * 3_600_000,
+      timer,
+      memoryOf: () => ({ own, highest: own, limit: 8_192 }),
+    },
+  });
+  await getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+  timer.fireAll();
+  await ticks(30);
+  const [first] = created;
+  if (first === undefined) throw new Error("missing fake host");
+  own = 1_900;
+  const said = Promise.withResolvers<void>();
+  const answered = Promise.withResolvers<void>();
+  first.holdState = said.promise;
+  first.holdPrompt = answered.promise;
+  timer.fireAll();
+  await ticks(30);
+  const sent = getHandler(handlers, "request")(
+    { threadId: authorityThread, method: "prompt", params: { text: "hello" } },
+    call("one"),
+  );
+  await ticks(30);
+  expect(first.methods).toContain("prompt");
+  said.resolve();
+  await ticks(30);
+  expect(created).toHaveLength(1);
+  answered.resolve();
+  await sent;
+  first.emitEvent({ type: "session_settled" });
+  await until(() => created.length === 2);
+});
+
 describe("the chat session runtime: a new chat kept ready (#2760)", () => {
   /** A server started in the folder with new chats kept ready, the refresh's timer driven by the test. */
   async function readyInFolder() {
