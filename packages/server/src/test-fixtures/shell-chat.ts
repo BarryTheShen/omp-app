@@ -1,4 +1,7 @@
-/** The program of a chat whose harness runs what is typed after `!`: a command that ends once it is stopped. */
+/**
+ * The program of a chat whose harness runs what is typed after `!`: a command that ends once it is stopped. Where its models
+ * are read, nobody answers.
+ */
 import { runProgram } from "../chat-program/program";
 
 void runProgram({ harness: "shell", version: "1", features: ["typed"] }, () => {
@@ -17,6 +20,7 @@ void runProgram({ harness: "shell", version: "1", features: ["typed"] }, () => {
             ended({ output: "", exitCode: undefined, cancelled: true, truncated: false });
         }),
       abort_bash: stopIt,
+      get_model_menu: () => new Promise(() => undefined),
     },
     outsideTheOrder: ["bash", "abort_bash"],
     close: async () => void (await stopIt()),

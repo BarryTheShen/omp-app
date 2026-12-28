@@ -66,8 +66,14 @@ export async function runProgram(
     const stopHandback = link.handBackWhenAlone(() => turns.idle);
     for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, link.stopInput);
     await frame.serve({
-      // A page or a server that joins is shown what is live at once, whatever else is being answered.
-      outsideTheOrder: new Set<ChatHostMethod>(["replay_live", "live_events", ...outsideTheOrder]),
+      // A page or a server that joins is shown what is live at once, whatever else is being answered. And a menu whose
+      // providers do not answer keeps no Stop waiting.
+      outsideTheOrder: new Set<ChatHostMethod>([
+        "replay_live",
+        "live_events",
+        "get_model_menu",
+        ...outsideTheOrder,
+      ]),
       close: async () => {
         await Promise.all([turns.close(), close?.()]);
       },
