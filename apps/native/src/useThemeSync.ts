@@ -3,7 +3,7 @@
  * colours read from the web app's stylesheet on the server. A theme other than the one shown is kept, then shown by
  * reloading the app: at once when it is heard just after launch or the person picked it on this phone (Settings → App →
  * Look, which opens again after the reload), else the next time the app comes back to the front (a reload mid-use would
- * lose the reading place), and never while a file has unsaved changes.
+ * lose the reading place), and never while a file has unsaved changes or a recording is under way.
  */
 import type { AppClient } from "@omp-app/client";
 import { AppLookStore, type AppLookValues } from "@omp-app/contracts";
@@ -17,6 +17,7 @@ import { reloadApp } from "./reload";
 import { takeWebLook, themeWeb } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
 import { chosenTheme, nativeTheme, themeTokens, webWhole } from "./themeCss";
+import { recordingUnderWay } from "./voice";
 
 /** A theme heard this soon after launch is shown at once: the person has hardly started reading. */
 const AT_LAUNCH_MS = 8_000;
@@ -49,6 +50,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
     let look: AppLookValues | null = null;
     let waiting = false;
     let alive = true;
+    const mayReload = (): boolean => !hasUnsaved() && !recordingUnderWay(client);
     const check = async (): Promise<void> => {
       if (look === null) return;
       const id = chosenTheme(look, SYSTEM);
@@ -75,7 +77,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
         asked = null;
         reopenLookAfterReload();
       }
-      if ((byHand !== null || Date.now() - started < AT_LAUNCH_MS) && !hasUnsaved())
+      if ((byHand !== null || Date.now() - started < AT_LAUNCH_MS) && mayReload())
         await reloadForTheme();
       else waiting = true;
     };
@@ -93,7 +95,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       .read({})
       .then(take, () => undefined);
     const front = AppState.addEventListener("change", (state) => {
-      if (state === "active" && waiting && !hasUnsaved()) reloadForTheme().catch(() => undefined);
+      if (state === "active" && waiting && mayReload()) reloadForTheme().catch(() => undefined);
     });
     return () => {
       alive = false;
