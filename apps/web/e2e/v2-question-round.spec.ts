@@ -201,7 +201,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await expect(thread).toContainText("Atlas, as the old one was", { timeout: 30_000 });
       await thread.getByRole("textbox", { name: "Your answer" }).fill("Half a na");
       await call("thread_resolve", back, /Withdrew/);
-      await expect(thread.getByRole("textbox", { name: /^Reply/ })).toHaveValue(
+      await expect(thread.getByRole("textbox", { name: "Write in the thread" })).toHaveValue(
         `> ${question}\n\nHalf a na`,
         { timeout: 15_000 },
       );
