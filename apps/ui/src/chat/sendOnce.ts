@@ -3,16 +3,17 @@
  * server and the link die before the answer comes back, and the app took that for a failed send, put the text back in
  * the box, and the person sent it again (the owner's iPhone, 2026-12-20: one message three times). Here the message
  * keeps one id; a lost answer sends it again with that id once the link is back, and the server takes it once. The same
- * holds for a Workbench post (`host.threads-send-once`): one was posted three times from China the same day.
+ * holds for a Workbench post (`host.threads-send-once`): one was posted three times over a cross-border link the same
+ * day.
  */
 import { type AppClient, LinkLost, Tries } from "@omp-app/client";
 import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
 
 /**
  * For how long after the press a lost answer sends the message again before the failure stands. Three minutes were not
- * enough: a link from China stalled for four and a half, the box said "Not sent" of a post the server had, and the person
- * posted it again (Dec 22). The server knows the last few hundred ids, so a late repeat is still taken once; and the box
- * is free meanwhile, so nobody waits for it.
+ * enough: a cross-border link stalled for four and a half, the box said "Not sent" of a post the server had, and the
+ * person posted it again (Dec 22). The server knows the last few hundred ids, so a late repeat is still taken once; and
+ * the box is free meanwhile, so nobody waits for it.
  */
 export const SEND_WITHIN_MS = 30 * 60_000;
 /** A link that is lost at once each time still ends it: far more tries than half an hour of drops needs. */

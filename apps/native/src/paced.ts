@@ -1,8 +1,8 @@
 /**
  * Runs `run` at most once every `everyMs`: the first poke at once, the pokes after it as one run at the end of the
  * window, so the last change is never lost. The widget and watch refresh (`Glance.refresh`) went through this after
- * each Workbench change made them open a connection of their own and read the list and its threads: one every 12 s on
- * the owner's link from China while the app's own link was reconnecting (Dec 21).
+ * each Workbench change made them open a connection of their own and read the list and its threads: one every 12 s on a
+ * cross-border link while the app's own link was reconnecting (Dec 21).
  */
 export function paced(
   run: () => void,

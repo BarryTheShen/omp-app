@@ -92,9 +92,9 @@ export interface StreamPlace {
 }
 
 /**
- * One client's link, never given more than it carries. The server used to hand every frame to the socket at once: over a
- * slow link they queued on the way, and an answer waited behind all of them. A new thread took 12 to 170 s to be answered
- * while a chat was busy, though the server had it done in 10 ms (the owner, from China, Dec 22).
+ * One client's link, never given more than it carries. The server used to hand every frame to the socket at once: over
+ * a slow link they queued on the way, and an answer waited behind all of them. A new thread took 12 to 170 s to be
+ * answered while a chat was busy, though the server had it done in 10 ms (on a cross-border link, Dec 22).
  *
  * Here the answers of calls and small news (threads, drafts, statuses) go first, in their order. The chats' events, by
  * turns, go only while less is on its way than the link carries in its own round trip and `QUEUE_MS` more; the rest waits
