@@ -420,7 +420,13 @@ const ChatDrawer = memo(function ChatDrawer({
                     </View>
                   );
                 }
-                if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
+                if (item.kind === "note")
+                  // Held in size: in the largest type it filled the list, and no chat was on the screen.
+                  return (
+                    <Text style={styles.empty} maxFontSizeMultiplier={1.6}>
+                      {item.text}
+                    </Text>
+                  );
                 if (item.kind === "agent") {
                   const { agent } = item;
                   return (
