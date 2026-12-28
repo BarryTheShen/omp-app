@@ -3,7 +3,7 @@
  * and renames, case by case. The same cases ran against A0's RPC runtime until H5.6b deleted it; the real chat host runs
  * them end to end in `test/e2e/sdk-chat-session-*.test.ts`.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,6 +95,8 @@ class FakeChatHost implements OmpProcess {
   failBash = false;
   /** How many more times the host refuses each method named, like a request that fails once. */
   readonly refuse = new Map<string, number>();
+  /** The code those refusals carry. */
+  refusal = "failed";
   /** When set, the host's answer to `get_state` waits for this, like a host busy with a long request. */
   holdState: Promise<void> | undefined = undefined;
   /** When set, the host answers `prompt` only after this, like omp preparing a turn (its memory recall) first. */
@@ -218,7 +220,7 @@ class FakeChatHost implements OmpProcess {
           kind: "response",
           id: request.id,
           ok: false,
-          error: { code: "failed", message: `the host refused ${request.method}` },
+          error: { code: this.refusal, message: `the host refused ${request.method}` },
         });
         return;
       }
@@ -872,11 +874,37 @@ describe("the chat session runtime: opening a chat", () => {
     // No turn runs by the state read: the notice still goes as a steer, which omp starts a turn with when none runs
     // and queues when one started since the read (two notices told at once).
     host.extraState = { ...host.extraState, isStreaming: false };
-    await runtime.tasks.deliver(target, "later", { steer: true });
-    expect(paramsOf(host, "prompt").at(-1)).toEqual({ text: "later", streamingBehavior: "steer" });
+    await runtime.tasks.deliver(target, "later", { steer: true, sendId: "task:1" });
+    expect(paramsOf(host, "prompt").at(-1)).toEqual({
+      text: "later",
+      streamingBehavior: "steer",
+      sendId: "task:1",
+    });
     // Compacting: nothing joins, steer or not.
     host.extraState = { ...host.extraState, isCompacting: true };
     expect(await runtime.tasks.deliver(target, "x", { steer: true })).toEqual({ outcome: "busy" });
+    await runtimeContext.processRegistry.closeAll();
+  });
+
+  test("a task that meets a reply that just began, or an omp that ends as it takes it, waits and does not fail", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = created[0];
+    if (host === undefined) throw new Error("missing fake host");
+    const target = { kind: "chat", threadId: authorityThread } as const;
+
+    host.refuse.set("prompt", 1);
+    host.refusal = "agent_busy";
+    expect(await runtime.tasks.deliver(target, "a queued task")).toEqual({ outcome: "busy" });
+
+    host.holdPrompt = new Promise(() => undefined);
+    const ending = runtime.tasks.deliver(target, "a queued task");
+    await until(() => paramsOf(host, "prompt").length === 2);
+    host.crash();
+    expect(await ending).toMatchObject({ outcome: "shut" });
     await runtimeContext.processRegistry.closeAll();
   });
 
@@ -1970,6 +1998,52 @@ describe("the chat session runtime: viewers and closes", () => {
     // A connection that never opened anything, or closes twice, changes nothing.
     await chatPort.onConnectionClosed?.("two");
     await chatPort.onConnectionClosed?.("never-opened");
+  });
+
+  test("a closed connection lets go of all its chats at once, also when the host of one does not answer", async () => {
+    const created: FakeChatHost[] = [];
+    const other = ThreadId.parse("omp-session-a0-7-b");
+    const fileOf = (threadId: ThreadId) =>
+      SessionFilePath.parse(hostPath(`/workspace/a0-7/.omp/${threadId}.jsonl`));
+    const processRegistry = new OmpProcessRegistry({
+      createProcess: fakeHost(created, undefined, {
+        onCreate: (process) => {
+          const threadId = created.length === 1 ? authorityThread : other;
+          process.identity = { threadId, sessionFile: fileOf(threadId) };
+        },
+      }),
+    });
+    const [chatPort] = createA0Runtime({
+      ...context(created),
+      processRegistry,
+      resolveThread: async (threadId) => ({
+        ...bootstrap,
+        threadId,
+        sessionFile: fileOf(threadId),
+        args: ["--resume", fileOf(threadId)],
+      }),
+    }).registrations;
+    if (chatPort === undefined) throw new Error("missing registration");
+    const handlers = chatPort.handlers as HandlerSet;
+    const open = getHandler(handlers, "open");
+    await open({ threadId: authorityThread }, call("one"));
+    await open({ threadId: other }, call("one"));
+    await getHandler(handlers, "request")(
+      registration("set_host_tools", "owner-one", { tools: [toolOne] }),
+      call("one"),
+    );
+    const silent = created[0];
+    if (silent === undefined) throw new Error("no host was started");
+    const answer = Promise.withResolvers<void>();
+    silent.holdHostTools = answer.promise;
+
+    const closed = chatPort.onConnectionClosed?.("one");
+    await until(() => paramsOf(silent, "set_host_tools").length === 2);
+    expect(processRegistry.watcherCount(authorityThread)).toBe(0);
+    expect(processRegistry.watcherCount(other)).toBe(0);
+    answer.resolve();
+    await closed;
+    await processRegistry.closeAll();
   });
 
   test("an unwatched chat keeps its host while omp is still working, is stopped once settled, and opens again on a fresh host", async () => {
@@ -3699,6 +3773,80 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([{ text: "what happened?" }]);
   });
 
+  test("restarted by hand in the middle of a reply, then ending at rest, it is not told to go on", async () => {
+    const { created, handlers, timer, first } = await opened();
+    first.emitEvent({ type: "agent_start" });
+    await getHandler(handlers, "restart")({ threadId: authorityThread }, call("one"));
+    expect(created).toHaveLength(2);
+
+    created[1]?.crash();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await ticks();
+    expect(paramsOf(created[2], "prompt")).toEqual([]);
+  });
+
+  test("ending while it prepares a message's turn, it gets the message again; not one it answered or never took", async () => {
+    const { created, handlers, timer, first } = await opened();
+    const send = (text: string) =>
+      getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one"));
+    await send("answered");
+    // omp took it, and says nothing of its turn yet.
+    first.emitEvent = () => undefined;
+    await send("in the works");
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    expect(paramsOf(created[1], "prompt")).toEqual([
+      { text: "in the works", streamingBehavior: "steer" },
+    ]);
+
+    await ticks();
+    const second = created[1];
+    if (second === undefined) throw new Error("missing fake host");
+    second.holdPrompt = new Promise(() => undefined);
+    const untaken = send("the page sends this again itself");
+    await until(() => paramsOf(second, "prompt").length === 2);
+    second.crash();
+    await expect(untaken).rejects.toThrow();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await ticks();
+    expect(paramsOf(created[2], "prompt")).toEqual([]);
+  });
+
+  test("ending again while it is given what waited, it is started once more and gets the rest, and none twice", async () => {
+    let starts = 0;
+    const { created, timer, first } = await opened((process) => {
+      starts += 1;
+      if (starts !== 2) return;
+      const write = process.writeLine.bind(process);
+      process.writeLine = (line) => {
+        process.exitOnWrite = paramsOf(process, "prompt").length === 1;
+        return write(line);
+      };
+    });
+    const image = { type: "image", data: "AA==", mimeType: "image/png" };
+    first.emitEvent({
+      type: "queue_update",
+      steering: ["one", "two"],
+      followUp: ["three"],
+      liveSteered: 0,
+      images: { steering: [[], [image]], followUp: [[]] },
+    });
+    first.crash();
+    timer.fireAll();
+    await until(() => created[1]?.status === "exited");
+    await ticks();
+    timer.fireAll();
+    await until(() => paramsOf(created[2], "prompt").length === 2);
+    expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual(["one"]);
+    expect(paramsOf(created[2], "prompt")).toEqual([
+      { text: "two", images: [image], streamingBehavior: "steer" },
+      { text: "three", streamingBehavior: "followUp" },
+    ]);
+  });
+
   test("gets the waiting messages before a new one that is what starts it again, and none twice", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "queue_update", steering: [], followUp: ["first"], liveSteered: 0 });
@@ -3818,6 +3966,27 @@ describe("the chat session runtime: the app's own continue after a usage limit (
     await until(() => next.timer.pending() > 0);
     return { ...next, created };
   }
+
+  test("a limit that ends in more than 24 days is waited for: no timer is asked for more than it can wait", async () => {
+    const usageResumeFile = join(scratch, crypto.randomUUID(), "usage-resume.json");
+    await Bun.write(
+      usageResumeFile,
+      JSON.stringify({
+        version: 1,
+        chats: { [authorityThread]: { at: Date.now() + 30 * 24 * 3_600_000, folder } },
+        paused: [],
+      }),
+    );
+    const timers = spyOn(globalThis, "setTimeout");
+    try {
+      const runtime = createA0Runtime({ ...context([]), usageResumeFile });
+      await until(() => runtime.continuing.continuingIn(folder).length > 0);
+      expect(Math.max(...timers.mock.calls.map(([, ms]) => ms ?? 0))).toBe(2 ** 31 - 1);
+      await runtime.dispose();
+    } finally {
+      timers.mockRestore();
+    }
+  });
 
   test("a chat whose omp went with the computer is in the list as before, is opened once it is due, goes on, and is let go", async () => {
     const { runtimeContext, runtime, timer, created } = await restarted();

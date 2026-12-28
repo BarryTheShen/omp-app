@@ -1,8 +1,8 @@
 /**
  * One question at a time, over the whole screen: everything the agents ask in every chat, one after another, for a
- * person whom twelve questions at once are too much for. A tap answers and brings the next; for five seconds it can be
- * taken back, and only then does it go. A question can wait until the end, or until later, or be skipped. The rules are
- * `round.ts`, what goes to the server and when `roundRun.ts`; here is what one sees.
+ * person whom twelve questions at once are too much for. A tap marks an answer, and Next gives it and brings the next
+ * question; for five seconds it can be taken back, and only then does it go. A question can wait until the end, or until
+ * later, or be skipped. The rules are `round.ts`, what goes to the server and when `roundRun.ts`; here is what one sees.
  *
  * It covers everything, on an iPad the columns too, and has pages of its own: a question's thread opens over it, and
  * closing the thread comes back to the same question. The dashboard asks every chat's questions, a chat only its own.
@@ -49,6 +49,7 @@ import { baseName } from "../../ui/src/panels/files/names";
 import {
   answerOf,
   askedNow,
+  EMPTY_DRAFT,
   endWords,
   heldWords,
   type OmpItem,
@@ -68,7 +69,7 @@ import { LinkPlace } from "./links";
 import { QuestionCard } from "./Questions";
 import { ReminderSheet } from "./ReminderSheet";
 import { Confetti, RoundEnd } from "./RoundEnd";
-import { canAnswer, RoundQuestion } from "./RoundQuestion";
+import { RoundQuestion } from "./RoundQuestion";
 import { ThreadScreen } from "./ThreadScreen";
 import { clockStyle, colors } from "./theme";
 import type { ThreadToOpen } from "./threadLinks";
@@ -216,8 +217,7 @@ function RoundScreen({
     if (items !== null) run.heard(items);
   }, [items, run]);
   useFocusEffect(useCallback(() => run.lookBack(), [run]));
-  const state = useSyncExternalStore(run.subscribe, run.getSnapshot);
-  const { round } = state;
+  const round = useSyncExternalStore(run.subscribe, run.getSnapshot);
   const chats = useThreads(client, ({ list }) => list?.chats);
   const folderOf = (chat: ThreadId | null): FolderPath | null =>
     chats?.find((each) => each.threadId === chat)?.folder ?? null;
@@ -231,13 +231,10 @@ function RoundScreen({
   const [reminding, setReminding] = useState<string | null>(null);
   if (reminding !== null && reminding !== item?.key) setReminding(null);
 
-  const answerNow = () => {
-    const draft = item === undefined ? undefined : round?.drafts[item.key];
-    const answer = draft === undefined ? null : answerOf(draft);
-    if (answer === null) return;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    run.answer(answer);
-  };
+  const draft = (item === undefined ? undefined : round?.drafts[item.key]) ?? EMPTY_DRAFT;
+  const answer = answerOf(draft);
+  /** A tap opened the field for words (Other…, Add a note): it takes the keyboard as it comes. */
+  const opensField = useRef(false);
   const ended = round !== null && round.endedAt !== null;
   const last = (round?.left.length ?? 0) < 2;
   return (
@@ -289,8 +286,9 @@ function RoundScreen({
                   <RoundQuestion
                     client={client}
                     run={run}
-                    state={state}
+                    round={round}
                     item={item}
+                    opensField={opensField}
                     below={room.below}
                     onLayout={() => setDrawn(true)}
                     onType={(type) =>
@@ -318,19 +316,30 @@ function RoundScreen({
         </Animated.View>
         {round === null || ended || item === undefined ? null : (
           <>
-            {item.kind === "thread" && canAnswer(item.asked.question, round.drafts[item.key]) ? (
-              <Animated.View entering={FadeIn.duration(160)} style={styles.answerRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Answer"
-                  onPress={answerNow}
-                  style={({ pressed }) => [styles.answer, pressed && styles.pressed]}
-                >
-                  <Text style={styles.answerText}>Answer</Text>
-                </Pressable>
-              </Animated.View>
-            ) : null}
-            <View style={styles.foot}>
+            {/* Always there, so that nothing moves as an answer is marked. */}
+            {item.kind === "omp" ? null : (
+              <View style={styles.keys}>
+                {item.asked.question.options.length === 0 ? null : (
+                  <Key
+                    label="Add a note"
+                    off={answer === null || draft.typed !== undefined || draft.note !== undefined}
+                    onPress={() => {
+                      opensField.current = true;
+                      run.change({ ...draft, note: "" });
+                    }}
+                  />
+                )}
+                <Key
+                  label={last ? "Send" : "Next"}
+                  goesOn
+                  off={answer === null}
+                  onPress={() => {
+                    if (answer !== null) run.answer(answer);
+                  }}
+                />
+              </View>
+            )}
+            <View style={[styles.keys, styles.foot]}>
               {last ? null : <Key label="At the end" onPress={() => run.toTheEnd()} />}
               {item.kind === "omp" ? null : (
                 <>
@@ -404,12 +413,19 @@ function Line({ round, run }: { round: Round | null; run: RoundRun }) {
           <Text style={styles.lineText} numberOfLines={1} maxFontSizeMultiplier={1.4}>
             {heldWords(held, Date.now())}
           </Text>
-          {held.given.kind === "answer" &&
-          held.given.answer.picked.length > 0 &&
-          held.given.answer.note === undefined ? (
-            <LineKey label="Add a note" onPress={() => run.takeBack(true)} />
-          ) : null}
-          <LineKey label="Take back" onPress={() => run.takeBack()} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Take back"
+            onPress={() => {
+              void Haptics.selectionAsync();
+              run.takeBack();
+            }}
+            style={({ pressed }) => [styles.lineKey, pressed && styles.pressed]}
+          >
+            <Text style={styles.lineKeyText} maxFontSizeMultiplier={1.4}>
+              Take back
+            </Text>
+          </Pressable>
         </Animated.View>
       ) : round?.elsewhere === true ? (
         <Animated.View
@@ -428,24 +444,6 @@ function Line({ round, run }: { round: Round | null; run: RoundRun }) {
         </Animated.View>
       ) : null}
     </View>
-  );
-}
-
-function LineKey({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={() => {
-        void Haptics.selectionAsync();
-        onPress();
-      }}
-      style={({ pressed }) => [styles.lineKey, pressed && styles.pressed]}
-    >
-      <Text style={styles.lineKeyText} maxFontSizeMultiplier={1.4}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -479,12 +477,26 @@ function OmpQuestion({
 /** The second tap of a double one was meant for the question before: it does nothing to the next. */
 const DOUBLE_TAP_MS = 400;
 
-function Key({ label, onPress }: { label: string; onPress: () => void }) {
+function Key({
+  label,
+  goesOn = false,
+  off = false,
+  onPress,
+}: {
+  label: string;
+  /** It gives the answer: the one to press. */
+  goesOn?: boolean;
+  /** There is nothing for it to do yet. */
+  off?: boolean;
+  onPress: () => void;
+}) {
   const pressedAt = useRef(0);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: off }}
+      disabled={off}
       onPress={() => {
         const now = Date.now();
         if (now - pressedAt.current < DOUBLE_TAP_MS) return;
@@ -492,10 +504,14 @@ function Key({ label, onPress }: { label: string; onPress: () => void }) {
         void Haptics.selectionAsync();
         onPress();
       }}
-      style={({ pressed }) => [styles.key, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.key,
+        goesOn && styles.next,
+        (pressed || off) && styles.pressed,
+      ]}
     >
       <Text
-        style={styles.keyText}
+        style={[styles.keyText, goesOn && styles.nextText]}
         numberOfLines={1}
         adjustsFontSizeToFit
         maxFontSizeMultiplier={1.6}
@@ -531,16 +547,8 @@ const styles = StyleSheet.create({
   lineKey: { minHeight: 44, justifyContent: "center" },
   lineKeyText: { color: colors.accent, fontSize: 15, fontWeight: "600" },
   from: { color: colors.muted, fontSize: 14, paddingHorizontal: 20, paddingVertical: 13 },
-  answerRow: { paddingHorizontal: 20, paddingTop: 8 },
-  answer: {
-    minHeight: 56,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.accent,
-  },
-  answerText: { color: colors.onAccent, fontSize: 18, fontWeight: "700" },
-  foot: { flexDirection: "row", gap: 8, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6 },
+  keys: { flexDirection: "row", gap: 8, paddingHorizontal: 20, paddingTop: 8 },
+  foot: { paddingBottom: 6 },
   key: {
     flex: 1,
     minHeight: 52,
@@ -550,6 +558,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: colors.surface,
   },
+  /** As wide as two of the keys under it and the gap between them. */
+  next: { flexGrow: 2, flexBasis: 8, minHeight: 56, backgroundColor: colors.accent },
   keyText: { color: colors.text, fontSize: 15, fontWeight: "500" },
+  nextText: { color: colors.onAccent, fontSize: 18, fontWeight: "700" },
   pressed: { opacity: 0.5 },
 });

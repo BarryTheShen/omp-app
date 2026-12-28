@@ -139,6 +139,11 @@ interface ChatEntry {
    * took up to 30 s, 2026-11-26). Cleared by `agent_start`, or by the mark being taken back when no run follows.
    */
   promptPending?: boolean;
+  /**
+   * The message such a turn is prepared for, until it begins: it stands in no file yet, and the page let go of it once omp
+   * `took` it. It goes to the next process should this one end first.
+   */
+  preparing?: { readonly message: PromptParams; took: boolean };
   /** The methods the chat's host answers (`hello.methods`). */
   methods: readonly string[];
   /** The omp release the chat's host was built from (`hello.ompVersion`); undefined until its host has said hello. */
@@ -239,10 +244,15 @@ const ownCall = (): PortHandlerContext => ({
   requestId: `task-${crypto.randomUUID()}` as RequestId,
   portContext: undefined,
 });
-/** The global timer, which does not keep the server running by itself: a spare's refresh, a continue after a limit. */
+/** The longest a timer waits: asked for more, as until a monthly limit's end, it would run at once. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+/**
+ * The global timer, which does not keep the server running by itself: a spare's refresh, a continue after a limit. One
+ * further away than `LONGEST_TIMER_MS` runs then, and is set anew by what it finds.
+ */
 const SPARE_TIMER: ProcessTimer = {
   setTimeout: (handler, delayMs) => {
-    const handle = globalThis.setTimeout(handler, delayMs);
+    const handle = globalThis.setTimeout(handler, Math.min(delayMs, LONGEST_TIMER_MS));
     handle.unref?.();
     return handle;
   },
@@ -1733,6 +1743,9 @@ export class ChatSessionPortRuntime {
       entry.promptPending = true;
       this.#context.processRegistry.setBusy(threadId, true);
     }
+    const preparing = { message: params.value as PromptParams, took: false };
+    // A slash command is no message: it is not run a second time.
+    if (markedFromPrompt && !preparing.message.text.startsWith("/")) entry.preparing = preparing;
     /** No run follows the prompt after all: the mark goes, unless the run started meanwhile. */
     const unmark = (): void => {
       if (!markedFromPrompt || entry.promptPending !== true) return;
@@ -1754,9 +1767,11 @@ export class ChatSessionPortRuntime {
           : params.value) as ChatHostMethodMap[typeof method]["params"],
       );
     } catch (error) {
+      if (entry.preparing === preparing) entry.preparing = undefined;
       unmark();
       throw error;
     }
+    preparing.took = true;
     if (markedFromPrompt && (result as { readonly resultFollows?: unknown }).resultFollows !== true)
       unmark();
     if (MESSAGE_METHODS.has(method)) {
@@ -2218,19 +2233,24 @@ export class ChatSessionPortRuntime {
     // A refused delete's chat opening again for this connection gives it no view back.
     const pending = this.#pendingReopens.get(connectionId);
     if (pending !== undefined) pending.closed = true;
-    const stillWatched: ChatEntry[] = [];
-    for (const entry of [...new Set(this.#entries.values())]) {
+    const left = [...new Set(this.#entries.values())].filter((entry) =>
+      entry.viewers.has(connectionId),
+    );
+    // Every view first: a chat whose host does not answer must not keep the others watched.
+    for (const entry of left) {
       const count = entry.viewers.get(connectionId) ?? 0;
-      if (count === 0) continue;
       entry.viewers.delete(connectionId);
       entry.preferences.delete(connectionId);
       for (let view = 0; view < count; view += 1) {
         this.#context.processRegistry.release(entry.bootstrap.threadId);
       }
-      await this.#releaseRegistrations(entry, connectionId);
-      if (entry.viewers.size > 0) stillWatched.push(entry);
     }
-    await Promise.all(stillWatched.map((entry) => this.#arbitrateQuietly(entry)));
+    await Promise.all(
+      left.map(async (entry) => {
+        await this.#releaseRegistrations(entry, connectionId);
+        if (entry.viewers.size > 0) await this.#arbitrateQuietly(entry);
+      }),
+    );
   }
 
   /** How many views one connection holds on a chat. */
@@ -2461,6 +2481,20 @@ export class ChatSessionPortRuntime {
     if (payload.kind === "process" && payload.status === "exited" && entry.rekeyed) {
       if (entry.working === true) entry.cutOff = payload.error?.message ?? "it ended";
       entry.working = false;
+      const { preparing, queue } = entry;
+      entry.preparing = undefined;
+      if (preparing?.took === true) {
+        const { text, images = [] } = preparing.message;
+        const steering = queue?.steering ?? [];
+        entry.queue = {
+          steering: [text, ...steering],
+          followUp: queue?.followUp ?? [],
+          images: {
+            steering: [images, ...steering.map((_, at) => queue?.images?.steering[at] ?? [])],
+            followUp: queue?.images?.followUp ?? [],
+          },
+        };
+      }
       // One that ended while it was being started again is that start's to try once more.
       if (entry.respawning === undefined) this.#startAgainSoon(entry);
     }
@@ -2471,9 +2505,15 @@ export class ChatSessionPortRuntime {
       if (event.type === "pause_changed") {
         entry.pausedAt = event.pausedAt;
         this.#tellPaused(entry.bootstrap.threadId);
-      } else if (event.type === "queue_update") entry.queue = event;
+      } else if (event.type === "queue_update") {
+        entry.queue = event;
+        // In a paused chat it waits there.
+        if (entry.preparing !== undefined && event.steering.includes(entry.preparing.message.text))
+          entry.preparing = undefined;
+      } else if (event.type === "prompt_result") entry.preparing = undefined;
       else if (event.type === "agent_start") {
         entry.working = true;
+        entry.preparing = undefined;
         // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.
         void this.#leaveNotices(entry);
       } else if (event.type === "session_settled") entry.working = false;
@@ -2818,6 +2858,9 @@ export class ChatSessionPortRuntime {
     // The replaced process's questions can never be answered, and its UI state goes with it.
     this.#closeRequests(entry);
     entry.uiState.clear();
+    // The reply it was stopped in is over, and nothing of a stopped process says so.
+    entry.working = false;
+    entry.preparing = undefined;
     entry.appliedLevel = undefined;
     entry.appliedMessageUpdates = undefined;
     entry.bootstrap = { ...entry.bootstrap, args };
@@ -2843,7 +2886,7 @@ export class ChatSessionPortRuntime {
 
   /**
    * Gives a chat's new process what the one before it left undone: word of the reply it was cut off in, then the messages
-   * that waited in its queue. One it does not take is kept for the next process.
+   * that waited in its queue. What it does not take is kept for the next process.
    */
   async #takeUp(entry: ChatEntry): Promise<void> {
     const { queue, cutOff } = entry;
@@ -2866,6 +2909,8 @@ export class ChatSessionPortRuntime {
         streamingBehavior: "steer",
       });
     }
+    /** The app's own word, which is no message of the queue's. */
+    const words = left.length;
     for (const [texts, images, streamingBehavior] of [
       [queue?.steering ?? [], queue?.images?.steering, "steer"],
       [queue?.followUp ?? [], queue?.images?.followUp, "followUp"],
@@ -2880,16 +2925,38 @@ export class ChatSessionPortRuntime {
       waiting: left.length,
       cutOff: cutOff ?? null,
     });
-    for (const message of left)
+    for (const [at, message] of left.entries())
       try {
         await entry.client.request("prompt", message);
       } catch (error) {
-        entry.queue ??= queue;
+        // Behind what this process said waits in it: what it took of these stands there, or is said already.
+        const told = entry.queue as WaitingQueue | undefined;
+        const rest = left.slice(Math.max(at, words));
+        const behind = (kind: "steering" | "followUp", as: PromptParams["streamingBehavior"]) => {
+          const mine = rest.filter(({ streamingBehavior }) => streamingBehavior === as);
+          const before = told?.[kind] ?? [];
+          return {
+            texts: [...before, ...mine.map(({ text }) => text)],
+            images: [
+              ...before.map((_, index) => told?.images?.[kind][index] ?? []),
+              ...mine.map(({ images }) => images ?? []),
+            ],
+          };
+        };
+        const steering = behind("steering", "steer");
+        const followUp = behind("followUp", "followUp");
+        entry.queue = {
+          steering: steering.texts,
+          followUp: followUp.texts,
+          images: { steering: steering.images, followUp: followUp.images },
+        };
         entry.cutOff ??= cutOff;
         this.#context.logger?.warn("chat_session.take_up_failed", {
           threadId,
           error: error instanceof Error ? error.message : String(error),
         });
+        // Its end during a start is that start's to say: the chat is then started once more (`#startAgainSoon`).
+        if (entry.process.status === "exited" || entry.process.status === "error") throw error;
         return;
       }
   }
@@ -3033,7 +3100,11 @@ export class ChatSessionPortRuntime {
   async deliverTask(
     target: TaskTarget,
     text: string,
-    options: { readonly steer?: boolean; readonly images?: readonly ChatHostImage[] } = {},
+    options: {
+      readonly steer?: boolean;
+      readonly images?: readonly ChatHostImage[];
+      readonly sendId?: string;
+    } = {},
   ): Promise<TaskDelivery> {
     // While an omp update moves the chats to the new omp, a task waits: it would open a chat or start a turn mid-move.
     await this.#updateHoldRestored;
@@ -3094,12 +3165,21 @@ export class ChatSessionPortRuntime {
       // A steer goes as one whatever the state read said: omp takes it into a running turn, or starts a turn when none
       // runs. Notices told together (a burst of alerts) each read "idle", and the second, sent plain, met the turn the
       // first had started: "Agent is already processing" (Dec 19).
-      await entry.client.send(
-        "prompt",
-        options.steer === true
-          ? { text, ...images, streamingBehavior: "steer" }
-          : { text, ...images },
-      ).answer;
+      try {
+        await entry.client.request("prompt", {
+          text,
+          ...images,
+          ...(options.steer === true ? { streamingBehavior: "steer" } : {}),
+          // The host takes it once by this: a server that ended before it kept that this went sends it again.
+          ...(options.sendId === undefined ? {} : { sendId: options.sendId }),
+        });
+      } catch (failure) {
+        // A reply began since the state was read, or omp ended before it took the message: it goes at a later look.
+        const code = failure instanceof ChatHostRequestError ? failure.code : undefined;
+        if (code === "agent_busy") return { outcome: "busy" };
+        if (code === "closed") return { outcome: "shut", problem: (failure as Error).message };
+        throw failure;
+      }
       this.#context.logger?.info("chat_session.task_sent", { threadId });
       return { outcome: "sent", threadId };
     } finally {

@@ -117,7 +117,7 @@ import {
 import { createDraftStore } from "../src/modules/A1/drafts";
 import { createExtensionCatalog } from "../src/modules/A1/extensions";
 import { searchWorkspaceFiles } from "../src/modules/A1/file-search";
-import { FileWatchRegistry } from "../src/modules/A1/fs";
+import { FileWatchRegistry, readKept, writeKept } from "../src/modules/A1/fs";
 import { type CommandSession, createOmpCommandGateway } from "../src/modules/A1/gateway";
 import { readWorkspaceState } from "../src/modules/A1/git";
 import { neverRunGitIn, wallGitIn } from "../src/modules/A1/git/trust";
@@ -816,6 +816,8 @@ export async function createCompositionServer(
     },
     threads: {
       agentCall: async (chat, call, id) => {
+        // Chats an earlier server left running call as soon as they are taken over, before the queue of messages is made.
+        await agentsThere.promise;
         const agent = chat.folder === null ? undefined : agentStore.ofFolder(chat.folder);
         return answerThreadCall(
           workThreadStore,
@@ -843,7 +845,9 @@ export async function createCompositionServer(
         );
       },
     },
-    agentNotes: { agentCall: (chat, call, id) => agents.notesCall(chat, call, id) },
+    agentNotes: {
+      agentCall: async (chat, call, id) => (await agentsThere.promise).notesCall(chat, call, id),
+    },
     broadcasts: answerAgentSends({
       book: broadcastBook,
       agentOf: (threadId) => {
@@ -1335,8 +1339,8 @@ export async function createCompositionServer(
   const taskQueue = new TaskQueue({
     now: Date.now,
     ...tasksFile(join(appDataDir, "tasks.json")),
-    deliver: (target, text, steer, images) =>
-      a0Runtime.tasks.deliver(target, text, { steer, images }),
+    deliver: (target, text, steer, images, sendId) =>
+      a0Runtime.tasks.deliver(target, text, { steer, images, sendId }),
     resetOf: (threadId) => a0Runtime.tasks.resetOf(threadId),
     changed: () => publish(TASKS_CHANGED, { at: Date.now() }),
     logger,
@@ -1688,8 +1692,22 @@ export async function createCompositionServer(
     },
   });
   signInReminders.start((error) => logger.warn("push.sign_in_failed", { message: String(error) }));
+  // The waiting chats told of, for the next server: it would tell of each again, and not of one that asked in between.
+  const toldFile = join(appDataDir, "push-told.json");
+  const toldBefore = await readKept<readonly string[]>(toldFile, [], (saved) =>
+    (saved as { waiting: unknown[] }).waiting.map(String),
+  ).catch(() => []);
+  let toldKept: Promise<unknown> = Promise.resolve();
   // Pushed: a chat that starts waiting for you, or a turn that ends, while no page shows that chat.
-  watchForPush({
+  const stopPushes = watchForPush({
+    told: {
+      before: toldBefore,
+      keep: (waiting) => {
+        toldKept = toldKept
+          .then(() => writeKept(toldFile, { waiting }))
+          .catch((error: unknown) => logger.warn("push.told_not_kept", { message: String(error) }));
+      },
+    },
     send: (message) => push.send(message),
     running: () => processRegistry.held(),
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
@@ -1828,6 +1846,8 @@ export async function createCompositionServer(
     async stop() {
       clearTimeout(statsEarly);
       closing.abort();
+      // Before the chats are let go: they still wait.
+      stopPushes();
       try {
         stats.stop();
         taskQueue.close();
@@ -1878,6 +1898,7 @@ export async function createCompositionServer(
           signInReminders.stop();
           workThreads.stop();
           await workThreadStore.settled();
+          await toldKept;
           siyuanCopy.stop();
           chatIndex.stop();
           speechRecordings.stop();

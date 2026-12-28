@@ -11,7 +11,7 @@ vi.mock("idb-keyval", () => ({
 }));
 
 import { EMPTY_DRAFT, itemsOf, type ThreadItem } from "./round";
-import { CHOSEN_MS, RoundRun, TAKE_BACK_MS } from "./roundRun";
+import { RoundRun, TAKE_BACK_MS } from "./roundRun";
 
 const asked = (id: string, multi = false): WaitingQuestion =>
   ({
@@ -74,8 +74,10 @@ function server() {
   return { client, drafts, told, stopped, state };
 }
 const left = (run: RoundRun) =>
-  run.getSnapshot().round?.left.map((item) => (item as ThreadItem).asked.question.id);
+  run.getSnapshot()?.left.map((item) => (item as ThreadItem).asked.question.id);
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+/** What a tap on an answer makes. */
+const marked = (label: string) => ({ ...EMPTY_DRAFT, picked: [label] });
 
 beforeEach(() => {
   device.clear();
@@ -83,20 +85,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-test("a tap shows as chosen, brings the next question, and goes once it can no longer be taken back", async () => {
+test("an answer brings the next question, and goes once it can no longer be taken back", async () => {
   const { client, told } = server();
   const run = new RoundRun(client, () => undefined);
   run.heard(items("a", "b"));
-  run.choose("Left");
-  // A second tap in the same moment is not a second answer.
-  run.choose("Right");
-  expect(run.getSnapshot().chosen).toBe("Left");
-  await wait(CHOSEN_MS);
-  expect(left(run)).toEqual(["b"]);
-  expect(told).toEqual([]);
+  run.answer({ picked: ["Left"], skipped: false });
+  expect([left(run), told]).toEqual([["b"], []]);
   await wait(TAKE_BACK_MS);
   expect(told).toEqual([["a", { picked: ["Left"], skipped: false }]]);
-  expect(run.getSnapshot().round?.held).toBeNull();
+  expect(run.getSnapshot()?.held).toBeNull();
+});
+
+test("an answer only marked stays on the screen, and leaving sends nothing", async () => {
+  const { client, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  run.change(marked("Left"));
+  run.change(marked("Right"));
+  await wait(TAKE_BACK_MS);
+  expect(left(run)).toEqual(["a", "b"]);
+  run.close();
+  await wait(TAKE_BACK_MS);
+  expect(told).toEqual([]);
 });
 
 test("a question that goes ahead by itself waits from the first letter written, and from a tap on", async () => {
@@ -123,10 +133,11 @@ test("a question that goes ahead by itself waits from the first letter written, 
   // Once, not with every letter.
   expect(written.stopped).toEqual(["a"]);
   const tapped = begin();
-  tapped.run.choose("Right");
-  await wait(CHOSEN_MS);
-  // The answer is still held here, and could be taken back.
+  tapped.run.change(marked("Right"));
+  await wait(0);
+  // Only marked, and not given yet.
   expect(tapped.stopped).toEqual(["a"]);
+  tapped.run.answer({ picked: ["Right"], skipped: false });
   // One without a time has nothing to stop.
   tapped.run.change({ ...EMPTY_DRAFT, typed: "N" });
   await wait(0);
@@ -145,8 +156,7 @@ test("taken back it never went; the next answer sends the one before, and leavin
   run.putAway(99);
   await wait(0);
   expect(told).toEqual([["a", { picked: [], skipped: true }]]);
-  // A tap whose choice still shows is an answer too.
-  run.choose("Right");
+  run.answer({ picked: ["Right"], skipped: false });
   run.close();
   await wait(0);
   expect(told.slice(1)).toEqual([
@@ -160,7 +170,7 @@ test("a question moved out of the round leaves it, can be taken back, and goes a
   const run = new RoundRun(client, () => undefined);
   run.heard(items("a", "b", "c"));
   await run.move("do", false);
-  expect([left(run), run.getSnapshot().round?.held?.given]).toEqual([
+  expect([left(run), run.getSnapshot()?.held?.given]).toEqual([
     ["b", "c"],
     { kind: "moved", type: "do" },
   ]);
@@ -186,7 +196,7 @@ test("an answer the server refuses comes back with its words; one answered elsew
   run.answer({ picked: [], typed: "Up", skipped: false });
   await wait(TAKE_BACK_MS);
   expect(left(run)).toEqual(["a", "b", "c"]);
-  const { round } = run.getSnapshot();
+  const round = run.getSnapshot();
   expect(round?.refused?.reason).toBe("No room");
   expect(round?.drafts["t-a:e2:a"]).toMatchObject({ typed: "Up" });
   state.waits = ["b", "c"];
@@ -216,7 +226,7 @@ test("what was written in the thread's own card is there, and goes once it is se
   const run = new RoundRun(client, () => undefined);
   run.heard(items("a", "b"));
   await wait(10);
-  expect(run.getSnapshot().round?.drafts["t-a:e2:a"]?.typed).toBe("Half an ans");
+  expect(run.getSnapshot()?.drafts["t-a:e2:a"]?.typed).toBe("Half an ans");
   run.answer({ picked: [], typed: "Half an answer", skipped: false });
   await wait(TAKE_BACK_MS + 1_000);
   expect(told).toHaveLength(1);
@@ -236,7 +246,7 @@ test("written and left for a thread, it is kept there, and read again on the way
   });
   run.lookBack();
   await wait(10);
-  expect(run.getSnapshot().round?.drafts["t-a:e2:a"]?.typed).toBe("So far");
+  expect(run.getSnapshot()?.drafts["t-a:e2:a"]?.typed).toBe("So far");
 });
 
 test("asked while the end shows, a question waits for the next round, or for the last to be taken back", async () => {
@@ -245,7 +255,7 @@ test("asked while the end shows, a question waits for the next round, or for the
   run.heard(items("a"));
   run.skip();
   run.heard(items("b", "a"));
-  expect(run.getSnapshot().round?.endedAt).not.toBeNull();
+  expect(run.getSnapshot()?.endedAt).not.toBeNull();
   run.takeBack();
   expect(left(run)).toEqual(["a", "b"]);
 });
@@ -259,7 +269,7 @@ test("words said for a question answered by then are not lost without a word", a
   const add = () => ({ ...EMPTY_DRAFT, typed: "said" });
   expect(run.addWords(second, add)).toBe(true);
   run.skip();
-  expect(run.getSnapshot().round?.drafts["t-b:e2:b"]?.typed).toBe("said");
+  expect(run.getSnapshot()?.drafts["t-b:e2:b"]?.typed).toBe("said");
   expect(run.addWords(first, add)).toBe(false);
 });
 

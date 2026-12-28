@@ -21,6 +21,7 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: ipad-asks-first
 - tapOn: "This one"
+- tapOn: "Next"
 - extendedWaitUntil:
     visible: "2 of 2"
     timeout: 10000

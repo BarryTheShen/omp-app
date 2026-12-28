@@ -16,6 +16,8 @@ const MAX_FILE_SEARCH_TIMEOUT_MS = 60_000;
 const MAX_ERROR_BYTES = 64 * 1024;
 const WINDOWS_ABSOLUTE_PATH = /^[A-Za-z]:[\\/]/;
 
+/** How many of git's paths are looked at on the disk at the same time. */
+const PATHS_AT_ONCE = 100;
 const CANDIDATE_CACHE_TTL_MS = 30_000;
 const CANDIDATE_CACHE_FOLDERS = 8;
 /**
@@ -353,9 +355,14 @@ async function collectFromGit(
   }
 
   const candidates = new Map<string, SearchKind>();
-  for (const listedPath of listed.paths) {
+  // Many at once: a folder of 10,000 files, looked at one after the other, was never listed within the 2 s.
+  for (let at = 0; at < listed.paths.length; at += PATHS_AT_ONCE) {
     budget.assert();
-    await addGitPath(listedPath, repositoryRoot, folder, candidates, budget);
+    await Promise.all(
+      listed.paths
+        .slice(at, at + PATHS_AT_ONCE)
+        .map((path) => addGitPath(path, repositoryRoot, folder, candidates, budget)),
+    );
   }
   return {
     candidates: [...candidates].map(([path, kind]) => ({ path, kind })),
@@ -408,10 +415,7 @@ async function addGitPath(
   await addGitPathAsync(absolute, folder, candidates, budget);
 }
 
-/**
- * Git paths are processed serially by the caller's event loop. Keeping this helper separate makes
- * the path checks explicit while allowing the asynchronous lstat/realpath operations to be awaited.
- */
+/** Adds one of git's paths and the folders above it, as they are on the disk. */
 async function addGitPathAsync(
   absolute: string,
   folder: string,
@@ -425,7 +429,8 @@ async function addGitPathAsync(
   let parent = dirname(absolute);
   while (isInside(folder, parent)) {
     budget.assert();
-    if (parent === folder) break;
+    // One that is there already came with all above it.
+    if (parent === folder || candidates.has(toRelativePath(folder, parent) ?? "")) break;
     const parentCandidate = await inspectCandidate(parent, folder, budget);
     if (parentCandidate !== null) candidates.set(parentCandidate.path, parentCandidate.kind);
     const next = dirname(parent);
@@ -458,7 +463,13 @@ async function collectByWalk(
     for (const directory of level) {
       if (scan.truncated) break;
       budget.assert();
-      const entries = await budget.wait(readdir(directory.absolute, { withFileTypes: true }));
+      const entries = await budget
+        .wait(readdir(directory.absolute, { withFileTypes: true }))
+        .catch((error: unknown) => {
+          // Another account's folder, or one just removed, is left out; the search folder itself is not.
+          if (directory.relative === "" || error instanceof AppFailure) throw error;
+          return [];
+        });
       entries.sort((left, right) => LOCALE_ORDER.compare(left.name, right.name));
       for (const entry of entries) {
         budget.assert();

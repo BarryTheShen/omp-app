@@ -4,9 +4,10 @@ import type { PushMessage } from "./service";
 import { type JobNews, watchForPush } from "./triggers";
 
 /** A server with chats, a clock the test moves, and the pushes sent. */
-function world() {
+function world(before: readonly string[] = [], alreadyWaiting: readonly string[] = []) {
   const sent: PushMessage[] = [];
-  const waiting = new Set<string>();
+  const waiting = new Set<string>(alreadyWaiting);
+  let kept = before;
   const watchers = new Map<string, number>();
   let waitingListener: () => void = () => {};
   let turnListener: (id: ThreadId) => void = () => {};
@@ -40,6 +41,12 @@ function world() {
     shown: () => shown,
     titleOf: async (id) => (id === "t-1" ? "Fix the build" : null),
     completionOn: async () => completion,
+    told: {
+      before,
+      keep: (threadIds) => {
+        kept = threadIds;
+      },
+    },
     graceMs: 8_000,
     timers: {
       set: (run, ms) => {
@@ -61,6 +68,7 @@ function world() {
   };
   return {
     sent,
+    kept: () => kept,
     stop,
     advance,
     ask: (id: string) => {
@@ -104,6 +112,28 @@ test("a chat that starts waiting while no page shows it is pushed after the grac
   expect(w.sent).toEqual([
     { title: "Fix the build", body: "Waiting for you", chat: "t-1", tag: "chat-t-1" },
   ]);
+});
+
+test("a server that takes over pushes no chat again that was told of, and one that asked in between by itself", async () => {
+  const first = world();
+  first.ask("t-1");
+  await first.advance(8_000);
+  first.ask("t-2");
+  // Replaced before the second was told.
+  first.stop();
+  expect(first.kept()).toEqual(["t-1"]);
+
+  const next = world(first.kept(), ["t-1", "t-2"]);
+  await next.advance(8_000);
+  await next.advance(8_000);
+  expect(next.sent.map((each) => each.chat)).toEqual(["t-2"]);
+  expect(next.kept()).toEqual(["t-1", "t-2"]);
+
+  // Its next question is told of again.
+  next.answer("t-1");
+  next.ask("t-1");
+  await next.advance(8_000);
+  expect(next.sent.map((each) => each.chat)).toEqual(["t-2", "t-1"]);
 });
 
 test("nothing is pushed for a chat a page shows, or one answered within the grace", async () => {

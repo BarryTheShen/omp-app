@@ -4,6 +4,8 @@
  * and compiled (`sdk-chat-host-harness.ts`).
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { appendFile } from "node:fs/promises";
+import { join } from "node:path";
 import { chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
 const chats = chatHostChats();
@@ -47,6 +49,55 @@ describe("the chat host's model menu", () => {
         ]);
         // Recent names only models the menu lists.
         for (const key of after.recent) expect(ids).toContain(key);
+      },
+      60_000,
+    );
+
+    programTest(
+      `${program.name}: opened while a provider is slow to list its models, it holds up neither Stop nor the rest`,
+      async () => {
+        const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+        const { promise: listed, resolve: list } = Promise.withResolvers<void>();
+        const provider = Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          idleTimeout: 0,
+          fetch: async () => {
+            ask();
+            await listed;
+            return Response.json({ data: [{ id: "late-model" }] });
+          },
+        });
+        try {
+          const folders = await chats.prepare();
+          await appendFile(
+            join(folders.agentDir, "models.yml"),
+            [
+              "  slow:",
+              `    baseUrl: http://127.0.0.1:${provider.port}/v1`,
+              "    auth: none",
+              "    api: openai-completions",
+              "    discovery: { type: openai-models-list, timeoutMs: 10000 }",
+              "",
+            ].join("\n"),
+          );
+          const chat = await chats.start(command, { folders });
+          await chat.client.hello;
+          await asked;
+          let shown = false;
+          const menu = chat.client.request("get_model_menu", {}).finally(() => {
+            shown = true;
+          });
+          await chat.client.request("abort", {});
+          expect(shown).toBe(false);
+          list();
+          expect((await menu).models).toContainEqual(
+            expect.objectContaining({ provider: "slow", modelId: "late-model" }),
+          );
+        } finally {
+          list();
+          void provider.stop(true);
+        }
       },
       60_000,
     );

@@ -152,6 +152,8 @@ export interface ChatLoopOptions {
   readonly log: (message: string) => void;
   /** Ends the server's lines: an extension asked the chat to shut down. */
   readonly stopInput: () => void;
+  /** Takes the way to ask whether messages wait in the paused chat (`waiting.ts`): they are in this process only. */
+  readonly askWaiting?: (waits: () => boolean) => void;
   /**
    * Tells the loop each time another server attaches to the running chat (D2, a host on a socket): the loop sends its
    * hello again, then what is live. Returns the function that stops telling.
@@ -198,6 +200,9 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   // the chat's other requests.
   "set_search_key",
   "test_search",
+  // Both wait for omp's look at each provider's models, 10 to 15 s where one does not answer: Stop came after it.
+  "get_model_menu",
+  "get_available_models",
   // Answered once the turn that runs has read it.
   "leave_notice",
 ]);
@@ -299,6 +304,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       );
     },
   });
+  options.askWaiting?.(() => waiting.size > 0);
   const turnToCome = (): boolean => scheduledTurn() || waiting.size > 0;
   const results = new PromptResults(session, emit, turnToCome);
   const settle = new SettleWatcher(session, emit, log, turnToCome);

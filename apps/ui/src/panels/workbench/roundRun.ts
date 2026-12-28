@@ -39,8 +39,6 @@ import {
 
 /** How long an answer can be taken back; it goes to the server then. */
 export const TAKE_BACK_MS = 5_000;
-/** How long the choice shows as chosen before the next question comes. */
-export const CHOSEN_MS = 200;
 
 const ON_THE_WAY = new WeakMap<AppClient, Set<string>>();
 /** The questions whose answer this page is sending: a round left and opened again at once does not ask them again. */
@@ -54,20 +52,12 @@ const keptAt = ({ asked }: ThreadItem): WorkDraftKey => `answers:${asked.thread}
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-export interface RunState {
-  /** Null until the questions are read. */
-  readonly round: Round | null;
-  /** The choice just tapped, while it shows as chosen. */
-  readonly chosen: string | null;
-}
-
 export class RoundRun {
-  #state: RunState = { round: null, chosen: null };
+  /** Null until the questions are read. */
+  #round: Round | null = null;
   readonly #listeners = new Set<() => void>();
   readonly #client: AppClient;
   readonly #onLost: (reason: string) => void;
-  /** The tap whose choice still shows. */
-  #choosing: ReturnType<typeof setTimeout> | undefined;
   #holding: ReturnType<typeof setTimeout> | undefined;
   #telling: ReturnType<typeof setTimeout> | undefined;
   /** omp's questions whose own card is sending their answer. */
@@ -90,7 +80,7 @@ export class RoundRun {
     this.#onLost = onLost;
   }
 
-  readonly getSnapshot = (): RunState => this.#state;
+  readonly getSnapshot = (): Round | null => this.#round;
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
@@ -99,28 +89,13 @@ export class RoundRun {
   /** The questions that wait, as they are now: the first call begins the round. */
   heard(items: readonly RoundItem[]): void {
     this.#items = items;
-    const { round } = this.#state;
+    const round = this.#round;
     const now = Date.now();
     const waiting = this.#waiting();
     this.#set(
       round === null ? beginRound(waiting, now) : follow(round, waiting, this.#answering, now),
     );
   }
-
-  /** The one answer to give was tapped: it shows as chosen for a moment, then the next question comes. */
-  choose(label: string): void {
-    if (this.#state.chosen !== null) return;
-    this.#show({ ...this.#state, chosen: label });
-    this.#choosing = setTimeout(this.#chosen, CHOSEN_MS);
-  }
-  readonly #chosen = (): void => {
-    clearTimeout(this.#choosing);
-    const { chosen, round } = this.#state;
-    if (chosen === null) return;
-    this.#show({ ...this.#state, chosen: null });
-    const note = this.#draft(round)?.note?.trim() ?? "";
-    this.answer({ picked: [chosen], ...(note === "" ? {} : { note }), skipped: false });
-  };
 
   answer(answer: WorkThreadAnswer): void {
     this.#give({ kind: "answer", answer });
@@ -136,7 +111,7 @@ export class RoundRun {
    * too, and the change goes at once; else it leaves, and can be taken back as an answer can.
    */
   async move(type: WorkThreadQuestionType, stays: boolean): Promise<void> {
-    const item = this.#state.round?.left[0];
+    const item = this.#round?.left[0];
     if (item?.kind !== "thread" || item.type === type) return;
     if (stays) await this.#move(item, type);
     else this.#give({ kind: "moved", type });
@@ -149,20 +124,20 @@ export class RoundRun {
     this.#sendHeld();
     this.#begun();
     this.#change((round) => give(round, given, Date.now()));
-    if (this.#state.round?.held != null) this.#holding = setTimeout(this.#sendHeld, TAKE_BACK_MS);
+    if (this.#round?.held != null) this.#holding = setTimeout(this.#sendHeld, TAKE_BACK_MS);
   }
 
   toTheEnd(): void {
     this.#change(toTheEnd);
   }
 
-  takeBack(note = false): void {
+  takeBack(): void {
     clearTimeout(this.#holding);
-    this.#change((round) => takeBack(round, note));
+    this.#change(takeBack);
   }
 
   /** The person began with a question: the one on the screen, or the one their words were said for. */
-  #begun(item = this.#state.round?.left[0]): void {
+  #begun(item = this.#round?.left[0]): void {
     if (item?.kind !== "thread") return;
     const { thread, ask, question } = item.asked;
     begunWith(this.#client, { thread, ask, question: question.id }, item.clock);
@@ -178,7 +153,7 @@ export class RoundRun {
 
   /** Words said for a question, which come seconds after: false when it has its answer by then. */
   addWords(item: ThreadItem, add: (draft: Draft) => Draft): boolean {
-    const { round } = this.#state;
+    const round = this.#round;
     if (round === null || !round.left.some(({ key }) => key === item.key)) return false;
     this.#begun(round.left.find(({ key }) => key === item.key));
     this.#set(setDraft(round, item.key, add(round.drafts[item.key] ?? EMPTY_DRAFT)));
@@ -201,7 +176,6 @@ export class RoundRun {
   /** The person looks away (a thread opened over it, another app): the held answer goes, and what is written is kept. */
   lookAway(): void {
     this.#lookedAway = true;
-    this.#chosen();
     this.#sendHeld();
     this.#keepDrafts();
   }
@@ -220,7 +194,7 @@ export class RoundRun {
 
   readonly #sendHeld = (): void => {
     clearTimeout(this.#holding);
-    const held = this.#state.round?.held;
+    const held = this.#round?.held;
     if (held == null) return;
     this.#change(sent);
     const { asked, key } = held.item;
@@ -255,8 +229,6 @@ export class RoundRun {
 
   async #refused(done: DoneThread, reason: string): Promise<void> {
     if (!(await this.#waits(done.item))) return;
-    // A choice that still shows is an answer to the question on the screen, not to the one that comes back.
-    this.#chosen();
     this.#change((round) => refuse(round, done, reason));
     if (!this.#closed) return;
     this.#keepDrafts();
@@ -278,11 +250,6 @@ export class RoundRun {
     }
   }
 
-  #draft(round: Round | null): Draft | undefined {
-    const item = round?.left[0];
-    return item === undefined ? undefined : round?.drafts[item.key];
-  }
-
   /** Reads what was kept of the question on the screen, once. */
   #readKept(item: ThreadItem): void {
     if (this.#read.has(item.key)) return;
@@ -291,7 +258,7 @@ export class RoundRun {
       const draft = this.#drafts(held)[question.id];
       if (draft === undefined) return held;
       this.#kept.add(item.key);
-      const { round } = this.#state;
+      const round = this.#round;
       // What was picked or written since wins.
       if (round === null || round.drafts[item.key] !== undefined) return held;
       if (round.left.some(({ key }) => key === item.key) && worthKeeping(draft, question))
@@ -312,7 +279,7 @@ export class RoundRun {
   }
   /** Keeps what is written and not sent, as the thread's own card does. */
   #keepDrafts(): void {
-    const { round } = this.#state;
+    const round = this.#round;
     for (const item of round?.left ?? []) {
       const draft = round?.drafts[item.key];
       if (item.kind === "thread" && draft !== undefined) this.#keep(item, draft);
@@ -337,7 +304,7 @@ export class RoundRun {
   }
 
   #change(next: (round: Round) => Round): void {
-    const { round } = this.#state;
+    const round = this.#round;
     if (round === null) return;
     const changed = next(round);
     // One came back from the end: what was asked while the end showed is behind it.
@@ -345,12 +312,10 @@ export class RoundRun {
     this.#set(goesOn ? follow(changed, this.#waiting(), this.#answering, Date.now()) : changed);
   }
   #set(round: Round): void {
-    if (round === this.#state.round) return;
-    const was = this.#state.round;
-    // The question under a choice that still shows went away meanwhile: there is nothing left to answer.
-    const same = was?.left[0]?.key === round.left[0]?.key;
-    if (!same) clearTimeout(this.#choosing);
-    this.#show({ round, chosen: same ? this.#state.chosen : null });
+    if (round === this.#round) return;
+    const was = this.#round;
+    this.#round = round;
+    for (const listener of [...this.#listeners]) listener();
     if (round.elsewhere && was?.elsewhere !== true) {
       clearTimeout(this.#telling);
       this.#telling = setTimeout(
@@ -360,9 +325,5 @@ export class RoundRun {
     }
     const item = round.left[0];
     if (item?.kind === "thread" && !this.#closed) this.#readKept(item);
-  }
-  #show(state: RunState): void {
-    this.#state = state;
-    for (const listener of [...this.#listeners]) listener();
   }
 }

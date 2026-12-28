@@ -14,6 +14,7 @@ import {
   type FormSpan,
   type HostDialogAnswer,
   type HostDialogRequest,
+  type SelectDialog,
   signInWord,
 } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
@@ -108,25 +109,7 @@ function Card({
       body = <AskCard dialog={request.params} sending={sending} onSubmit={answer} onSkip={skip} />;
       break;
     case "ui.select":
-      body = (
-        <>
-          <Text style={styles.title}>{request.params.title}</Text>
-          {request.params.options.map((option, index) => (
-            <Choice
-              // omp's options can repeat a label; their order is their identity.
-              // biome-ignore lint/suspicious/noArrayIndexKey: as above
-              key={index}
-              label={option}
-              description={request.params.optionDetails?.[index]?.description}
-              picked={false}
-              multi={false}
-              disabled={sending}
-              onPress={() => void answer({ value: option })}
-            />
-          ))}
-          <Buttons onSkip={skip} skipLabel="Cancel" sending={sending} />
-        </>
-      );
+      body = <PickOne dialog={request.params} sending={sending} onSubmit={answer} onSkip={skip} />;
       break;
     case "ui.confirm":
       body = (
@@ -196,6 +179,53 @@ function Card({
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       </ScrollView>
     </Animated.View>
+  );
+}
+
+/** One of omp's options: a tap marks it, Send gives it. */
+function PickOne({
+  dialog,
+  sending,
+  onSubmit,
+  onSkip,
+}: {
+  dialog: SelectDialog;
+  sending: boolean;
+  onSubmit: (answer: HostDialogAnswer) => void;
+  onSkip: () => void;
+}) {
+  // By its place: omp's options can repeat a label.
+  const [marked, setMarked] = useCardField<number | null>("marked", () => null);
+  const value = marked === null ? undefined : dialog.options[marked];
+  return (
+    <>
+      <Text style={styles.title}>{dialog.title}</Text>
+      {dialog.options.map((option, index) => (
+        <Choice
+          // biome-ignore lint/suspicious/noArrayIndexKey: as above
+          key={index}
+          label={option}
+          description={dialog.optionDetails?.[index]?.description}
+          picked={marked === index}
+          multi={false}
+          disabled={sending}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setMarked(() => index);
+          }}
+        />
+      ))}
+      <Buttons
+        sending={sending}
+        submitLabel="Send"
+        ready={value !== undefined}
+        onSubmit={() => {
+          if (value !== undefined) onSubmit({ value });
+        }}
+        skipLabel="Cancel"
+        onSkip={onSkip}
+      />
+    </>
   );
 }
 
@@ -477,9 +507,8 @@ function Approval({
 /**
  * omp's questions as its own question dialog asks them: one at a time, a tab for each and Review with two or more; the
  * answers with their descriptions and the recommended one marked, Other… for your own, a preview of the answer in
- * focus, a note; Hide folds the card to one line; the button to go on says Skip, Next or Submit (`goOnStep`). A tap on a
- * single answer chooses it and moves on, as Enter does in omp. With omp's Ask Timeout the time left shows: at zero omp
- * takes the recommended answer.
+ * focus, a note; Hide folds the card to one line; the button to go on says Skip, Next or Submit (`goOnStep`), and a tap
+ * on an answer only marks it. With omp's Ask Timeout the time left shows: at zero omp takes the recommended answer.
  */
 function AskCard({
   dialog,
@@ -594,9 +623,6 @@ function AskCard({
             else {
               void Haptics.selectionAsync();
               update(tab, (now) => ({ ...now, picked: [label], typed: undefined }));
-              // As Enter in omp: chosen, and on to the next question or Review; never sent from here.
-              if (tab < count - 1) setTab(tab + 1);
-              else if (reviewTab !== null) setTab(reviewTab);
             }
           }}
           onOther={(on) =>
@@ -890,10 +916,13 @@ function Buttons({
   onSubmit,
   onSkip,
   onHide,
+  ready = true,
   submitLabel = "Submit",
   skipLabel = "Skip",
 }: {
   sending: boolean;
+  /** There is something to submit. */
+  ready?: boolean;
   onSubmit?: () => void;
   onSkip: () => void;
   /** Hide, at the left as the web's footer has it (omp's form). */
@@ -930,12 +959,12 @@ function Buttons({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={submitLabel}
-          disabled={sending}
+          disabled={sending || !ready}
           onPress={onSubmit}
           style={({ pressed }) => [
             styles.button,
             styles.primary,
-            (pressed || sending) && styles.dim,
+            (pressed || sending || !ready) && styles.dim,
           ]}
         >
           <Text style={styles.primaryLabel}>{submitLabel}</Text>

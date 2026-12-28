@@ -6801,8 +6801,8 @@ export const TOURS = [
       },
       {
         "target": null,
-        "title": "A click is the answer",
-        "text": "Click an answer, or press <b>1</b> to <b>9</b>, and the next question comes. For five seconds <b>Take back</b> undoes it. <b>At the end</b> leaves a question for later in the round, <b>Remind me</b> for another day. The thread's name over the question opens its thread.",
+        "title": "Pick an answer, then press Next",
+        "text": "Click an answer, or press <b>1</b> to <b>9</b>: it is marked, and you can still pick another. <b>Next</b> or Enter gives it, and for five seconds <b>Take back</b> undoes that. <b>At the end</b> leaves a question for later in the round, <b>Remind me</b> for another day. The thread's name over the question opens its thread.",
         "action": {
           "kind": "next"
         },
@@ -6919,6 +6919,15 @@ export const TOURS = [
           "kind": "next"
         },
         "qtTarget": null
+      },
+      {
+        "target": null,
+        "title": "In the browser",
+        "text": "There the <b>Files</b> panel folds JSON, web pages and code too, with the arrows beside the line numbers, and shows a photo as an iPhone takes it (HEIC).",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": null
       }
     ],
     "supported": true
@@ -6929,7 +6938,7 @@ export const UPDATES = [
   {
     "id": "2027-01-02-iphone-files",
     "when": "2026-12-27T21:10:00Z",
-    "summary": "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too.",
+    "summary": "The iPhone app shows more kinds of files as what they are: CSV as a table you can sort, notebooks with their results, what is inside a ZIP or TAR, web pages, SVG, OpenDocument, and JSON that folds. In the browser, JSON and code fold too, and photos as an iPhone takes them (HEIC) show.",
     "tours": [
       "iphone-files"
     ]
@@ -6953,7 +6962,7 @@ export const UPDATES = [
   {
     "id": "2026-12-29-question-round",
     "when": "2026-12-27T19:18:00Z",
-    "summary": "Go through a chat's questions one at a time, from the chat: the amber number above its message box, or the button on top of its Workbench. A click answers and brings the next. The dashboard does it for every chat, in the browser now too, not only on the iPhone.",
+    "summary": "Go through a chat's questions one at a time, from the chat: the amber number above its message box, or the button on top of its Workbench. Pick an answer, then press Next: on the iPhone too, a tap alone no longer sends it. The dashboard does it for every chat, in the browser now as well.",
     "tours": [
       "question-round"
     ]

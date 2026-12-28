@@ -33,13 +33,14 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     notVisible: "Goes ahead with .*"
     timeout: 10000
+- tapOn: "Leave them"
 - tapOn:
-    text: "Leave them"
+    text: "Next"
     waitToSettleTimeoutMs: 400
 - extendedWaitUntil:
     visible: "Does it ring on your own phone\\?"
     timeout: 10000
-# The answer leaves five seconds after the tap.
+# The answer leaves five seconds after Next.
 - waitForAnimationToEnd
 - takeScreenshot: clock-answered
 - extendedWaitUntil:
