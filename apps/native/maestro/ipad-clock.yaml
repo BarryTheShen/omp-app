@@ -1,0 +1,89 @@
+# Buttons right under the clock leave the chat where it is read. iPadOS 26.1 and later take a tap on the upper half of one
+# for a tap on the clock, too, and half a second later the chat went off to its top. Each is tapped there, and looked at two
+# seconds on; then the clock itself is.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Hide the chat list"
+    timeout: 60000
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 60000
+- waitForAnimationToEnd
+# At its end: the panel comes and goes.
+- tapOn:
+    text: "Details"
+    point: "50%,30%"
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-panel
+- assertVisible: "(?s)Answer 100\\..*"
+- tapOn:
+    text: "Close the details"
+    point: "50%,30%"
+- extendedWaitUntil:
+    notVisible: "Close the details"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-shut
+- assertVisible: "(?s)Answer 100\\..*"
+# Read further up.
+- swipe:
+    start: "800, 300"
+    end: "800, 900"
+    duration: 300
+- waitForAnimationToEnd
+- takeScreenshot: ipad-clock-up
+- assertVisible: "(?s).*Question (8|9)\\d:.*"
+- assertNotVisible: "(?s)Answer 100\\..*"
+- tapOn:
+    text: "Details"
+    point: "50%,30%"
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-up-panel
+- assertVisible: "(?s).*Question (8|9)\\d:.*"
+- assertNotVisible: "(?s)Answer 100\\..*"
+- tapOn:
+    text: "Close the details"
+    point: "50%,30%"
+- extendedWaitUntil:
+    notVisible: "Close the details"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-up-shut
+- assertVisible: "(?s).*Question (8|9)\\d:.*"
+- assertNotVisible: "(?s)Answer 100\\..*"
+# The clock.
+- tapOn:
+    point: "60%,1%"
+- extendedWaitUntil:
+    notVisible: "(?s).*Question (8|9)\\d:.*"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 2000
+    optional: true
+- takeScreenshot: ipad-clock-top
+- assertNotVisible: "(?s).*Question (8|9)\\d:.*"
+- assertVisible: "Jump to latest"

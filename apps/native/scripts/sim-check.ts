@@ -2373,6 +2373,18 @@ await step(
 );
 
 await step(
+  "iPad: buttons right under the clock leave the chat where it is, and the clock takes it to its top (video-ipad-clock)",
+  () =>
+    recorded("ipad-clock", async () => {
+      const before = jumpsTold().length;
+      const hung = flow("ipad-clock");
+      const moved = await wentBy(before, "the text", "chat: the text went back");
+      if (moved !== null) throw new Error(`${hung}the chat went by itself: ${moved}`);
+      return hung;
+    }),
+);
+
+await step(
   "iPad: Open beside puts two, then three chats side by side; the line between two is dragged; the panel follows the one in front",
   async () => flow("ipad-beside"),
 );
