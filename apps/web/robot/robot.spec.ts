@@ -130,7 +130,7 @@ function moments(app: RealApp): Moment[] {
 
 /** What a browser says of a server that is away for a moment. */
 const AWAY =
-  /WebSocket|Failed to load resource|NetworkError|Load failed|fetch|establish a connection/i;
+  /WebSocket|Failed to load resource|NetworkError|Load failed|fetch|establish a connection|interrupted while the page was loading/i;
 
 const SIZES = [
   { width: 1600, height: 1000 },
@@ -287,6 +287,8 @@ realTest(
     const sent: { readonly words: string; readonly doing: number }[] = [];
     /** Those that came back into a box, and were written over there. */
     const back = new Set<string>();
+    /** Those the robot took back into the box itself, to send them once more. */
+    const again = new Set<string>();
     const pressed = new Map<string, number>();
     const seldom = (thing: Thing) => 1 / (1 + (pressed.get(plain(thing.name)) ?? 0));
     const doings: readonly {
@@ -306,6 +308,11 @@ realTest(
           if (thing === undefined) return;
           pressed.set(plain(thing.name), (pressed.get(plain(thing.name)) ?? 0) + 1);
           await press(thing, random() < 0.06 ? "right" : "left");
+          if (thing.name !== "Edit this message") return;
+          await page.waitForTimeout(300);
+          const box = messageBox(page).first();
+          const there = await box.inputValue({ timeout: 1_000 }).catch(() => "");
+          for (const { words } of sent) if (holds(there, words)) again.add(words);
         },
       },
       { name: "scrolls", often: 18, run: wheel },
@@ -522,7 +529,7 @@ realTest(
     for (const { words, doing } of missing())
       if (!waits.has(words)) found.push(`"${words}" is in no chat, at doing ${doing}`);
     for (const { words, doing } of sent)
-      if (said(realApp, words) > 1)
+      if (!again.has(words) && said(realApp, words) > 1)
         found.push(`"${words}" is in its chat more than once, at doing ${doing}`);
 
     // The page tells what it saw as it leaves the front.
