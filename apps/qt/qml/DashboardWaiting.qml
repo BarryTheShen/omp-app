@@ -18,37 +18,15 @@ ColumnLayout {
     property bool wide: false
     signal opened(string thread, string ask)
 
-    /** The waiting questions as the server gave them (`WaitingQuestion`); null until read. */
-    property var questions: null
-    /** Why they could not be read, and why the last one moved stayed where it was. */
-    property string problem: ""
+    /** The waiting questions as the server gave them; null until read. */
+    property alias questions: list.questions
+    property alias list: list
+    WaitingQuestions { id: list; bench: part.bench; calls: part.calls; live: part.live }
+    /** Why the last one moved stayed where it was. */
     property string refused: ""
     readonly property var groups: T.waitingGroups(questions ?? [], bench.types, bench.clocks)
     /** The groups shown whole. */
     property var whole: []
-    property bool reading: false
-    /** What waited as they were last asked for: a question the server does not name is not asked for again and again. */
-    property string readFor: ""
-    readonly property string waits: bench.session.questionTypes
-    readonly property bool wanted: live && bench.types !== null
-        && (questions === null || problem !== "" || (readFor !== waits && T.isMissing(questions, bench.types)))
-    onWantedChanged: Qt.callLater(read)
-    onWaitsChanged: Qt.callLater(read)
-    Component.onCompleted: read()
-    function read() {
-        if (!wanted || reading) return
-        reading = true
-        readFor = waits
-        calls.call("A0.threads", "waiting", {}, (answer) => {
-            part.questions = answer.questions
-            part.problem = ""
-            part.reading = false
-            Qt.callLater(part.read)
-        }, (words) => {
-            part.problem = words
-            part.reading = false
-        })
-    }
     /** Here, not in the question's own row: that one is gone once it moved, and nothing would hear the refusal. */
     function move(asked, type) {
         bench.setType(asked.thread, asked.ask, asked.question.id, type, (words) => part.refused = words)
@@ -58,11 +36,11 @@ ColumnLayout {
     Label {
         Layout.fillWidth: true
         visible: part.questions === null || part.groups.length === 0
-        text: part.questions !== null ? "No thread waits for you." : part.problem !== "" ? part.problem : "Reading…"
+        text: part.questions !== null ? "No thread waits for you." : list.problem !== "" ? list.problem : "Reading…"
         color: Theme.t3
         font.pixelSize: Theme.body
         wrapMode: Text.Wrap
-        WaitProbe { name: "dashboard: questions in threads"; screen: "dashboard"; waiting: part.questions === null && part.problem === "" }
+        WaitProbe { name: "dashboard: questions in threads"; screen: "dashboard"; waiting: part.questions === null && list.problem === "" }
     }
     Label {
         Layout.fillWidth: true

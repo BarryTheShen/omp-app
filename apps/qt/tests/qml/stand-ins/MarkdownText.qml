@@ -12,6 +12,8 @@ Text {
     property bool programs: true
     property int formats: 0
     property bool gradual: false
+    property real leading: 1.55
+    property int weight: Font.Normal
     signal openThread(string id)
     signal anchorAt(var item, real y)
     signal said(string text)

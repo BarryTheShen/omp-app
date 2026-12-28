@@ -25,6 +25,8 @@ FocusScope {
     required property string threadId
     /** The list stands beside it (the dashboard): there is nowhere to go back to. */
     property bool listBeside: false
+    /** What stands behind it, which its first button goes back to. */
+    property string backTo: "Threads"
     /** The page shows it by itself: it is read once you take it up (`used`). */
     property bool glance: false
     /** Its part of the page is on the screen. */
@@ -225,7 +227,9 @@ FocusScope {
         function onAskWantedChanged() { view.toWanted() }
     }
     readonly property var waiting: T.waitingIn(entries, asks)
-    onWaitingChanged: Qt.callLater(view.lookForWaiting)
+    onWaitingChanged: looks.restart()
+    // Not `Qt.callLater`, which calls also once the thread is gone.
+    Timer { id: looks; interval: 0; onTriggered: view.lookForWaiting() }
     /** The row of the nearest question that waits, while none is in view (-1: one is, or none waits), and its side. */
     property int away: -1
     property bool awayAbove: false
@@ -251,9 +255,9 @@ FocusScope {
     Connections {
         target: timeline
         enabled: view.waiting.asks.length > 0
-        function onContentYChanged() { Qt.callLater(view.lookForWaiting) }
-        function onContentHeightChanged() { Qt.callLater(view.lookForWaiting) }
-        function onHeightChanged() { Qt.callLater(view.lookForWaiting) }
+        function onContentYChanged() { looks.restart() }
+        function onContentHeightChanged() { looks.restart() }
+        function onHeightChanged() { looks.restart() }
     }
     // What you wrote goes: the box keeps what was typed meanwhile, and what you wrote comes into view.
     Connections {
@@ -316,7 +320,7 @@ FocusScope {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                PanelButton { Layout.leftMargin: -4; visible: !view.listBeside; shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
+                PanelButton { Layout.leftMargin: -4; visible: !view.listBeside; shape: "arrow-left"; text: view.backTo; tip: view.backTo; onClicked: view.bench.back() }
                 Item { Layout.fillWidth: true }
                 PanelButton {
                     visible: view.summary !== null && view.summary.owner !== null && !view.ofHere

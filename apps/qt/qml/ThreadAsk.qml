@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "threads.mjs" as T
-import "mdblocks.mjs" as Md
 
 // A thread's ask, as the web app's (`AskCard` of `WorkbenchPanel.tsx` with `QuestionFields` of `btw/QuestionCard.tsx`):
 // each question not yet sent, the agent's context above it, with its answer (choices with Other…, or a box to write in; a
@@ -145,35 +144,12 @@ ColumnLayout {
                     }
                     Words { markdown: fields.question.question; color: fields.draft.skipped ? Theme.t3 : Theme.t1; fontSize: Theme.body }
                     // Goes ahead by itself: when and with what, how that is taken back, and the way to keep it.
-                    GridLayout {
-                        id: ahead
-                        readonly property var clock: T.clockOf(card.bench.clocks, { thread: card.threadId, ask: card.entry.id, question: fields.question.id })
+                    GoesAhead {
+                        clock: T.clockOf(card.bench.clocks, { thread: card.threadId, ask: card.entry.id, question: fields.question.id })
+                        now: card.bench.now
                         visible: clock !== null && !fields.draft.skipped
                         Layout.fillWidth: true
-                        columns: width >= Theme.px(224) + 12 + waits.implicitWidth ? 2 : 1
-                        columnSpacing: 12
-                        rowSpacing: 6
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-                            Icon { Layout.alignment: Qt.AlignTop; Layout.topMargin: 1; shape: "clock"; size: 14; color: Theme.t3 }
-                            Label {
-                                Layout.fillWidth: true
-                                text: ahead.clock === null ? "" : Md.escapeHtml(T.clockWords(ahead.clock, card.bench.now))
-                                    + " <font color=\"" + Theme.t3 + "\">To take it back: " + Md.escapeHtml(ahead.clock.undo) + "</font>"
-                                textFormat: Text.StyledText
-                                color: Theme.t2
-                                font.pixelSize: Theme.small
-                                wrapMode: Text.Wrap
-                            }
-                        }
-                        AppButton {
-                            id: waits
-                            variant: "outline"
-                            size: "sm"
-                            text: "Wait for me"
-                            onClicked: card.bench.waitForMe(card.threadId, card.entry.id, fields.question.id, (words) => card.bench.askSaid(card.entry.id, words))
-                        }
+                        onWaitWanted: card.bench.waitForMe(card.threadId, card.entry.id, fields.question.id, (words) => card.bench.askSaid(card.entry.id, words))
                     }
                     Label {
                         visible: fields.draft.skipped

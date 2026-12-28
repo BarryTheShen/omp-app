@@ -1,8 +1,8 @@
-//! What the person posted in Workbench (a thread, a message in one) that the server has not answered yet, as the web
-//! app keeps it (`panels/workbench/outbox.ts`). It shows at once where it belongs, marked "Sending…" (`sending`): over a
-//! slow link the answer took up to 170 s, in which the box was busy or empty and nothing said where the words had gone
-//! (the owner, from China, Dec 22). A post goes until the server has it, under one id, and is kept on this computer
-//! meanwhile, so it also goes on after a restart of the app.
+//! What the person posted in Workbench (a thread, a message in one, what they gave a question) that the server has not
+//! answered yet, as the web app keeps it (`panels/workbench/outbox.ts`). It shows at once where it belongs, marked
+//! "Sending…" (`sending`): over a slow link the answer took up to 170 s, in which the box was busy or empty and nothing
+//! said where the words had gone (the owner, from China, Dec 22). A post goes until the server has it, under one id, and is
+//! kept on this computer meanwhile, so it also goes on after a restart of the app.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,8 @@ const CLOCKS_APART_MS: u64 = 60_000;
 /// Before the ids that stand in for a thread or an entry the server has not answered for; no server gives one out.
 const STAND_IN: &str = "sending";
 
-/// One post: `method` is `open` (a thread) or `message`, `args` the call's own.
+/// One post: `method` is `open` (a thread), `message`, or what a question was given (`answer`, `putAway`), `args` the
+/// call's own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outgoing {
     /// Stands in for the thread's (or the entry's) id until the server has given it one.
@@ -60,6 +61,15 @@ impl Outgoing {
 
     fn opens(&self) -> bool {
         self.method == "open"
+    }
+
+    /// The question it answers or puts away, `<thread>:<ask>:<question>`; none for words.
+    pub fn question(&self) -> Option<String> {
+        if !matches!(self.method.as_str(), "answer" | "putAway") {
+            return None;
+        }
+        let [thread, ask, question] = ["id", "ask", "questionId"].map(|name| self.args[name].as_str().unwrap_or_default());
+        Some(format!("{thread}:{ask}:{question}"))
     }
 
     /// The box it came from (`Workbench.qml`'s kept texts), which gets the words back when it does not go.
@@ -301,7 +311,7 @@ impl Outbox {
         };
         let held: Vec<Value> = thread["entries"].as_array().cloned().unwrap_or_default();
         let going = self.posts.iter().filter(|post| {
-            !post.opens()
+            post.method == "message"
                 && (post.args["id"] == id || self.arrived.get(post.args["id"].as_str().unwrap_or_default()).is_some_and(|real| real == id))
                 && !held.iter().any(|entry| {
                     entry["type"] == "message"
@@ -398,6 +408,24 @@ mod tests {
         assert_eq!(outbox.picture(&read, "e3-1.png"), Some(large));
         // One sent from elsewhere is read from the server.
         assert_eq!(outbox.picture(&read, "e4-1.png"), None);
+    }
+
+    #[test]
+    fn an_answer_on_its_way_names_its_question_and_is_no_message() {
+        let folder = std::env::temp_dir().join(format!("omp-outbox-answers-{}", std::process::id()));
+        let file = folder.join(FILE);
+        let (mut outbox, _) = Outbox::resume(Some(file.clone()), |server| server == HERE, HOUR);
+        let args = json!({ "id": "t1", "ask": "e2", "questionId": "name", "answer": { "picked": [], "typed": "Atlas", "skipped": false } });
+        outbox.add(HERE, "answer", args.clone(), "send-1".into(), HOUR);
+        outbox.add(HERE, "message", json!({ "id": "t1", "text": "Hello" }), "send-2".into(), HOUR);
+        let read = json!({ "summary": { "id": "t1" }, "entries": [] });
+        assert_eq!(outbox.with_messages("t1", Some(&read)).unwrap()["entries"].as_array().unwrap().len(), 1);
+        // After a restart it goes on as it was.
+        let (again, _) = Outbox::resume(Some(file), |server| server == HERE, 2 * HOUR);
+        let questions: Vec<Option<String>> = again.posts().iter().map(Outgoing::question).collect();
+        assert_eq!(questions, [Some("t1:e2:name".to_owned()), None]);
+        assert_eq!(again.posts()[0].args, args);
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

@@ -4,19 +4,20 @@ import QtQuick.Layouts
 import app.omp.desktop
 import "threads.mjs" as T
 
-// What Workbench does wherever it shows: the side panel (`Workbench.qml`, one chat's threads) and the dashboard
-// (`DashboardThreads.qml`, every chat's). It has the list and the open thread as the session follows them, and sends what
-// the person changes, writes or answers; what the boxes hold is `Boxes`'. A thread (`ThreadView`), a row (`ThreadRow`)
-// and an ask (`ThreadAsk`) work with this and look the same in both places.
+// What Workbench does wherever it shows: the side panel (`Workbench.qml`, one chat's threads), the dashboard
+// (`DashboardThreads.qml`, every chat's) and the round of questions (`Round.qml`). It has the list and the open thread as
+// the session follows them, and sends what the person changes, writes or answers; what the boxes hold is `Boxes`'. A
+// thread (`ThreadView`), a row (`ThreadRow`) and an ask (`ThreadAsk`) work with this and look the same in each place.
 Item {
     id: bench
     visible: false
     required property var session
     /** The session of the chat whose Workbench it is: its questions. */
     property var chat: session
-    /** Its thread is the dashboard's, open beside whatever the side panel shows. */
-    property bool dashboard: false
-    /** The chat whose Workbench it is; "" on the dashboard. */
+    /** Where it shows: the side "panel", the "dashboard" or the "round"; each has a thread of its own open. */
+    property string place: "panel"
+    readonly property bool panel: place === "panel"
+    /** The chat whose Workbench it is; "" for every chat's. */
     property string here: ""
     /** The chat's folder, which file links in threads open in. */
     property string folder: ""
@@ -115,7 +116,7 @@ Item {
     function nameOf(chat) { return names[chat] || T.chatName(list, chat) }
     /** The folder a chat works in; "" when the list does not say. */
     function folderOf(chat) { return (list?.chats ?? []).find((one) => one.threadId === chat)?.folder ?? "" }
-    readonly property string shownJson: dashboard ? session.dashboardThread : session.thread
+    readonly property string shownJson: panel ? session.thread : place === "dashboard" ? session.dashboardThread : session.roundThread
     readonly property var shown: {
         try {
             return shownJson === "" ? null : JSON.parse(shownJson)
@@ -124,7 +125,7 @@ Item {
         }
     }
     readonly property var chatAsks: {
-        if (dashboard) return []
+        if (!panel) return []
         try {
             return JSON.parse(chat.asks || "[]")
         } catch (error) {
@@ -133,7 +134,7 @@ Item {
     }
     /** A plan that waits for you, as its chat shows it over the message box (`ChatView`); null for none. */
     readonly property var plan: {
-        if (dashboard) return null
+        if (!panel) return null
         try {
             const mode = JSON.parse(chat.plan || "null")
             return mode !== null && mode.enabled === true && chat.proposal !== "" ? JSON.parse(chat.proposal) : null
@@ -152,7 +153,7 @@ Item {
     }
     /** Opens a thread in this place, or none (""). */
     function show(id) {
-        session.showThread(dashboard, id)
+        session.showThread(place, id)
         threadProblem = ""
     }
 
@@ -171,7 +172,7 @@ Item {
 
 
     // —— Calls to the server: each with what to do on its answer and on a refusal ——
-    readonly property string prefix: dashboard ? "db" : "wb"
+    readonly property string prefix: place + "-"
     property int callCount: 0
     property var pending: ({})
     function call(method, args, done, failed) { calls([{ method: method, args: args }], done, failed) }

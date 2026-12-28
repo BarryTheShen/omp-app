@@ -223,7 +223,9 @@ ApplicationWindow {
     /** The id of the chat before `chatId`'s last change; "" for a new one that had none yet. */
     property string chatWas: ""
     readonly property var viewed: Files.viewedFile(session.viewedFile)
-    readonly property bool fileInPanel: panel === "files" && (viewed === null || viewed.folder === chatFolder)
+    /** It was opened from the round of questions, in whose window it shows. */
+    readonly property bool fileInRound: fileIn === "round"
+    readonly property bool fileInPanel: !fileInRound && panel === "files" && (viewed === null || viewed.folder === chatFolder)
     readonly property bool fileShown: fileIn !== "" && fileIn === here && !fileInPanel
     Connections {
         target: session
@@ -236,9 +238,11 @@ ApplicationWindow {
         function onViewedFileChanged() {
             const file = Files.viewedFile(session.viewedFile)
             if (file === null) root.fileIn = ""
-            else if (file.state === "reading") root.fileIn = root.panel === "files" && file.folder === root.chatFolder ? "" : root.here
+            else if (file.state === "reading")
+                root.fileIn = round.opened ? "round" : root.panel === "files" && file.folder === root.chatFolder ? "" : root.here
         }
     }
+    onFileInRoundChanged: if (fileInRound) fileViewer.forceActiveFocus()
     onFileShownChanged: {
         session.noteFileOver(fileShown)
         if (chatView.keysTaken(false)) return
@@ -252,6 +256,7 @@ ApplicationWindow {
     }
     /** A chat from the list, the palette, a search, the bell, a thread, the dashboard or a link. */
     function openChat(id, file) {
+        round.close()
         session.openChat(id, file)
         chatView.focusBox()
     }
@@ -533,6 +538,16 @@ ApplicationWindow {
     function showAgent(id) {
         panel = "agents"
         Qt.callLater(() => agentsPanel.openId = id)
+    }
+    /** The questions that wait, one at a time: a chat's, or with "" every chat's (`Round.qml`). */
+    function askOneByOne(chat, asks) { round.open(chat, asks) }
+    Round {
+        id: round
+        session: root.appSession
+        folder: root.chatFolder
+        inSight: root.visibility !== Window.Minimized && root.visibility !== Window.Hidden
+        onSaid: (text) => chatView.say(text)
+        onFileLeft: if (root.fileInRound) fileViewer.closeNow()
     }
     /** A picture as large as the window allows (`PictureViewer`): `{url, label}`, a figure with its `width` and `height`. */
     function showPicture(picture) { pictureViewer.show(picture) }
@@ -1732,11 +1747,16 @@ ApplicationWindow {
                     // while Files shows, else over what is shown.
                     FileViewer {
                         id: fileViewer
-                        parent: root.fileInPanel ? filesPanel.preview : overPlace
+                        parent: root.fileInRound && round.filePlace !== null ? round.filePlace : root.fileInPanel ? filesPanel.preview : overPlace
                         anchors.fill: parent
                         session: root.appSession
                         knownIds: workbench.knownIds
                         onOpenThread: (id) => {
+                            if (root.fileInRound) {
+                                closeNow()
+                                round.openThread(id)
+                                return
+                            }
                             root.panel = "workbench"
                             workbench.openThread(id)
                         }
@@ -1902,19 +1922,16 @@ ApplicationWindow {
                 id: dashboardButton
                 readonly property string tipSide: "left"
                 objectName: "dashboard-button"
-                property int questions: 0
+                readonly property int questions: round.stops === null ? 0 : Dash.openQuestionsIn(round.stops)
                 property int due: 0
                 readonly property int waiting: questions + due + session.threadsWaiting
                 readonly property PortCalls calls: PortCalls {}
-                function readQuestions() {
-                    calls.call("A0.questions", "list", {}, (listed) => dashboardButton.questions = Dash.openQuestionsIn(listed), () => {})
-                }
                 function readTodos() {
                     calls.call("A0.todos", "list", {}, (board) => dashboardButton.due = Dash.dueIn(board), () => {})
                 }
                 Connections {
                     target: session
-                    function onWaitingChanged() { dashboardButton.readQuestions(); dashboardButton.readTodos() }
+                    function onWaitingChanged() { dashboardButton.readTodos() }
                 }
                 Timer { interval: 3600000; repeat: true; running: root.paired; onTriggered: dashboardButton.readTodos() }
                 Layout.alignment: Qt.AlignHCenter

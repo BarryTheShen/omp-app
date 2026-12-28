@@ -176,9 +176,12 @@ pub mod qobject {
         /// `on` an item of the `kind` and `makes` what it is from the press on (`pressed.mjs`); empty for none.
         #[qproperty(QString, presses)]
         /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown: the side
-        /// panel's, and the dashboard's, which shows one of its own beside it.
+        /// panel's, the dashboard's, which shows one of its own beside it, and that of the round of questions over both.
         #[qproperty(QString, thread)]
         #[qproperty(QString, dashboard_thread, cxx_name = "dashboardThread")]
+        #[qproperty(QString, round_thread, cxx_name = "roundThread")]
+        /// The questions whose answer is on its way (`post`): their keys, `<thread>:<ask>:<question>`, with spaces between.
+        #[qproperty(QString, answers_going, cxx_name = "answersGoing")]
         /// Why Workbench's list could not be read, empty when it was.
         #[qproperty(QString, threads_problem, cxx_name = "threadsProblem")]
         /// The search by meaning for the chat list's words (JSON `{query, kind, matches | message}`, `kind` one of
@@ -1447,11 +1450,11 @@ pub mod qobject {
         #[cxx_name = "giveJob"]
         fn give_job(self: Pin<&mut Session>, tag: &QString, agent: &QString, text: &QString, images: &QString);
 
-        /// Shows one Workbench thread in the side panel, or on the dashboard (`thread` or `dashboardThread` holds it once
-        /// read, then keeps it current); an empty id shows none.
+        /// Shows one Workbench thread in a place: the side `panel`, the `dashboard` or the `round` of questions (`thread`,
+        /// `dashboardThread` or `roundThread` holds it once read, then keeps it current); an empty id shows none.
         #[qinvokable]
         #[cxx_name = "showThread"]
-        fn show_thread(self: Pin<&mut Session>, dashboard: bool, id: &QString);
+        fn show_thread(self: Pin<&mut Session>, place: &QString, id: &QString);
 
         /// The person's side of Workbench (`A0.threads`): `method` with `args` (JSON). The result comes back as
         /// `threadsAnswered` with `tag`, a refusal as `threadsFailed`; a thread it changed shows at once.
@@ -1461,13 +1464,20 @@ pub mod qobject {
 
         /// Posts in Workbench: `method` is `open` (a thread from the box) or `message` (one in a thread), `args` the call's
         /// (JSON). It shows at once, as on its way, and goes until the server has it (`posted`), also after a restart of
-        /// the app; one that does not go is `postFailed`. Returns the id it shows under meanwhile.
+        /// the app; one that does not go is `postFailed`. Returns the id it shows under meanwhile. What a question is given
+        /// (`answer`, `putAway`) goes the same way, and ends as `answerPosted`.
         #[qinvokable]
         fn post(self: Pin<&mut Session>, method: &QString, args: &QString) -> QString;
 
         /// The server has a post: the id it showed under, the thread it is or is in, and how long it took (ms).
         #[qsignal]
         fn posted(self: Pin<&mut Session>, id: QString, thread: QString, ms: i32);
+
+        /// What became of what a question was given (`post`, of this run of the app or one before): its id, why the server
+        /// did not take it (empty when it did), and the call's arguments (JSON).
+        #[qsignal]
+        #[cxx_name = "answerPosted"]
+        fn answer_posted(self: Pin<&mut Session>, id: QString, problem: QString, args: QString);
 
         /// A post that did not go: the kept text it came from (`compose:<chat>`, `reply:<thread>`), its words, why, and its
         /// pictures (JSON, each as `attachToBox` adds one).
@@ -2141,13 +2151,20 @@ struct OpenThread {
     thread: Option<Value>,
 }
 
-/// Where a thread is open: the side panel, or the dashboard.
+/// Where a thread is open: the side panel, the dashboard, or the round of questions over them.
 #[derive(Clone, Copy, PartialEq)]
 enum Place {
     Panel,
     Dashboard,
+    Round,
 }
-const PLACES: [Place; 2] = [Place::Panel, Place::Dashboard];
+const PLACES: [Place; 3] = [Place::Panel, Place::Dashboard, Place::Round];
+
+/// No thread is shown anywhere, as with another server or none.
+fn no_threads() -> impl Iterator<Item = Change> {
+    let none = PLACES.into_iter().map(|place| Change::Thread(place, String::new()));
+    std::iter::once(Change::Threads(ListShown::default())).chain(none)
+}
 
 /// Workbench as the window shows it: the list, and the thread open in each place.
 #[derive(Default)]
@@ -2822,6 +2839,11 @@ static LAST_SENDS: LazyLock<Mutex<HashMap<(String, String), tokio::task::JoinHan
 
 /// Workbench's posts among them.
 const POSTS: &str = "posts";
+/// What its questions are given goes beside those: a tap does not wait for the pictures of a message.
+const GIVEN: &str = "given";
+fn lane_of(post: &Outgoing) -> &'static str {
+    if post.question().is_some() { GIVEN } else { POSTS }
+}
 
 /// This computer's own server has another address each time it starts: it goes by one name.
 fn one_name(server: &str) -> &str {
@@ -3432,6 +3454,7 @@ async fn post_once(
     let kind = match method {
         "open" => "workbench thread",
         "answer" => "workbench answer",
+        "putAway" => "question put away",
         _ => "workbench reply",
     };
     let (args, inside) = (&args, inside.as_ref());
@@ -3439,7 +3462,7 @@ async fn post_once(
     let server = shared.server.lock().unwrap().clone();
     once(shared, &server, kind, "host.threads-send-once", known_id, |connection, send_id| async move {
         // An answer names its question; only a thread and a message take an id.
-        let send_id = send_id.filter(|_| method != "answer");
+        let send_id = send_id.filter(|_| matches!(method, "open" | "message"));
         let with_id = |args: &Value| {
             let mut args = args.clone();
             if let Some(id) = &send_id {
@@ -3743,6 +3766,8 @@ pub struct SessionRust {
     threads_waiting: i32,
     thread: QString,
     dashboard_thread: QString,
+    round_thread: QString,
+    answers_going: QString,
     threads_problem: QString,
     meaning: QString,
     reading_older: bool,
@@ -3990,6 +4015,7 @@ enum Change {
     SignInEnds(String),
     ThreadShares(String),
     QuestionTypes(String),
+    AnswersGoing(String),
     QuestionClocks(String),
     /// The agents (`AgentsResult`); null: the server has none.
     Agents(Value),
@@ -4112,6 +4138,8 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 }
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
+                Change::Thread(Place::Round, shown) => session.as_mut().set_round_thread(QString::from(shown.as_str())),
+                Change::AnswersGoing(questions) => session.as_mut().set_answers_going(QString::from(questions.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
                 Change::ThreadsAnswered(tag, result) => {
                     session.as_mut().threads_answered(QString::from(tag.as_str()), QString::from(result.as_str()))
@@ -4931,10 +4959,10 @@ async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
             Change::Folder(String::new()),
             Change::ServerHome(String::new()),
             Change::FolderNotice(String::new()),
-            Change::Threads(ListShown::default()),
-            Change::Thread(Place::Panel, String::new()),
-            Change::Thread(Place::Dashboard, String::new()),
-        ],
+        ]
+        .into_iter()
+        .chain(no_threads())
+        .collect(),
     );
 }
 
@@ -6301,7 +6329,7 @@ impl qobject::Session {
         shared.folder.send_replace(String::new());
         self.as_mut().server_added();
         runtime().spawn(async move {
-            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(ListShown::default()), Change::Thread(Place::Panel, String::new()), Change::Thread(Place::Dashboard, String::new())]);
+            apply(&qt, &generation, mine, std::iter::once(Change::Folder(String::new())).chain(no_threads()).collect());
             keep_and_connect(qt, shared, chats, generation, mine, saved).await;
         });
     }
@@ -6437,7 +6465,7 @@ impl qobject::Session {
                     saved.origin = server.origin;
                 }
             }
-            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(ListShown::default()), Change::Thread(Place::Panel, String::new()), Change::Thread(Place::Dashboard, String::new())]);
+            apply(&qt, &generation, mine, std::iter::once(Change::Folder(String::new())).chain(no_threads()).collect());
             keep_and_connect(qt, shared, chats, generation, mine, saved).await;
         });
     }
@@ -6504,10 +6532,8 @@ impl qobject::Session {
                 Change::Folder(String::new()),
                 Change::ServerHome(String::new()),
                 Change::FolderNotice(String::new()),
-                Change::Threads(ListShown::default()),
-                Change::Thread(Place::Panel, String::new()),
-            Change::Thread(Place::Dashboard, String::new()),
             ];
+            changes.extend(no_threads());
             if let Ok(Err(error)) = result {
                 changes.push(Change::Problem(error.to_string()));
             }
@@ -9661,8 +9687,12 @@ impl qobject::Session {
         });
     }
 
-    pub fn show_thread(self: Pin<&mut Self>, dashboard: bool, id: &QString) {
-        let place = if dashboard { Place::Dashboard } else { Place::Panel };
+    pub fn show_thread(self: Pin<&mut Self>, place: &QString, id: &QString) {
+        let place = match place.to_string().as_str() {
+            "dashboard" => Place::Dashboard,
+            "round" => Place::Round,
+            _ => Place::Panel,
+        };
         let id = id.to_string();
         let shared = Arc::clone(&self.rust().shared);
         let connection = shared.connection();
@@ -9889,7 +9919,7 @@ impl qobject::Session {
         pictures_ahead(&server).claim(post.images());
         let id = QString::from(post.id.as_str());
         show_posts(&qt, &shared, &generation, mine);
-        in_order(&server, POSTS, send_post(qt, Arc::clone(&shared), generation, mine, post));
+        in_order(&server, lane_of(&post), send_post(qt, Arc::clone(&shared), generation, mine, post));
         id
     }
 
@@ -11533,11 +11563,12 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
             *outbox = kept;
         }
         for post in going {
-            in_order(&server, POSTS, send_post(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, post));
+            in_order(&server, lane_of(&post), send_post(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, post));
         }
         for post in late {
             post_back(&qt, &post, "it waited for a day");
         }
+        apply(&qt, &generation, mine, vec![going_now(&shared)]);
     }
     // Workbench's own sections, followed from the stream's start and read once; the events up to the read's seq are in it.
     let mut status = if connection.has_capability("host.threads-shared") {
@@ -11689,6 +11720,12 @@ fn clocks_now(shared: &Shared) -> Change {
     Change::QuestionClocks(json_or_empty(&threads::with_clocks(&workbench.clocks, presses.now())))
 }
 
+/// The questions whose answer is on its way.
+fn going_now(shared: &Shared) -> Change {
+    let questions: Vec<String> = shared.outbox.lock().unwrap().posts().iter().filter_map(Outgoing::question).collect();
+    Change::AnswersGoing(questions.join(" "))
+}
+
 /// The thread open in `place`, with the messages on their way into it and what was pressed on it; empty for none.
 fn thread_shown(shared: &Shared, place: Place) -> String {
     let workbench = shared.workbench.lock().unwrap();
@@ -11710,6 +11747,7 @@ fn show_posts(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) 
     changes.extend(shares_now(shared));
     changes.push(types_now(shared));
     changes.push(clocks_now(shared));
+    changes.push(going_now(shared));
     apply(qt, generation, mine, changes);
 }
 
@@ -11720,9 +11758,21 @@ fn again_in_box(shared: &Arc<Shared>, images: &[Value]) {
     }
 }
 
-/// A post that did not go is for its box again, with its pictures.
+/// A post that did not go is for its box again, with its pictures; what a question was given, for the page that asks it.
 fn post_back(qt: &Qt, post: &Outgoing, why: &str) {
+    if post.question().is_some() {
+        return answer_ended(qt, post, why);
+    }
     for_box_again(qt, post.from_box(), post.words(), why, post.images());
+}
+
+/// Says what became of what a question was given; `why` is empty when the server has it.
+fn answer_ended(qt: &Qt, post: &Outgoing, why: &str) {
+    let ended = [post.id.clone(), why.to_owned(), post.args.to_string()];
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+        let [id, problem, args] = ended.map(|text| QString::from(text.as_str()));
+        session.answer_posted(id, problem, args);
+    });
 }
 
 /// The jobs given that the server has not taken yet, kept on this computer as Workbench's posts are (`outbox.rs`).
@@ -11811,6 +11861,10 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
     {
         let mut workbench = shared.workbench.lock().unwrap();
         shared.outbox.lock().unwrap().done(&post.id, opens.then_some(thread.as_str()));
+        if post.question().is_some() {
+            // The server's word on it comes on its own (`question-types`), maybe later than its answer.
+            threads::waits_no_more(&mut workbench.types, &post.args);
+        }
         if opens {
             // The thread opened under its stand-in goes on as it was, and one not opened yet opens with no read.
             let read = Outbox::opened(&post, &summary);
@@ -11819,12 +11873,18 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
                 *open = OpenThread { id: thread.clone(), thread: Some(read.clone()) };
             }
         }
-        let change = json!({ "id": summary["id"], "at": summary["updatedAt"], "summary": summary });
-        if let Some(next) = workbench.list.as_ref().and_then(|list| threads::with_change(list, &change)) {
-            workbench.list = Some(next);
+        // What an answer comes back with counts the questions put away too: the change told beside it does not.
+        if post.question().is_none() {
+            let change = json!({ "id": summary["id"], "at": summary["updatedAt"], "summary": summary });
+            if let Some(next) = workbench.list.as_ref().and_then(|list| threads::with_change(list, &change)) {
+                workbench.list = Some(next);
+            }
         }
     }
     show_posts(&qt, &shared, &generation, mine);
+    if post.question().is_some() {
+        return answer_ended(&qt, &post, "");
+    }
     let took = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
         session.posted(QString::from(post.id.as_str()), QString::from(thread.as_str()), took);
