@@ -403,12 +403,19 @@ async function startServer(
   const script = join(root, "app-root-server.ts");
   await writeFile(
     script,
-    `import { mkdir, utimes, writeFile } from "node:fs/promises";
+    `import { existsSync } from "node:fs";
+import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
 import { createLogger } from ${JSON.stringify(LOGGING)};
 import { sessionBucketName } from ${JSON.stringify(SESSION_PATHS)};
 import { FileWatchRegistry } from ${JSON.stringify(FILE_WATCH_REGISTRY)};
+// Not as the server starts again: what was said in the chat since is in the file.
+const chatFile = async (file, lines, when) => {
+  if (existsSync(file)) return;
+  await writeFile(file, lines.map((line) => JSON.stringify(line)).join("\\n") + "\\n");
+  await utimes(file, when, when);
+};
 // Old chats written the way omp writes them, before the app starts.
 const seed = ${options.seedSessions};
 if (seed > 0) {
@@ -424,8 +431,7 @@ if (seed > 0) {
       { type: "message", id: "m" + index, parentId: null, timestamp: stamp, message: { role: "user", content: [{ type: "text", text: "Seeded chat " + (index + 1) }], timestamp: when.getTime() } },
     ];
     const file = join(bucket, stamp.replace(/[:.]/g, "-") + "_" + id + ".jsonl");
-    await writeFile(file, lines.map((line) => JSON.stringify(line)).join("\\n") + "\\n");
-    await utimes(file, when, when);
+    await chatFile(file, lines, when);
   }
 }
 // One chat with a single very long turn: a user prompt, then this many bash steps, then an answer.
@@ -453,8 +459,7 @@ if (longTurn > 0) {
   }
   add({ role: "assistant", content: [{ type: "text", text: "All " + longTurn + " steps are done." }], api: "openai-completions", provider: "fake", model: "fake-model", usage, stopReason: "stop", timestamp: when.getTime() });
   const file = join(bucket, stamp.replace(/[:.]/g, "-") + "_" + id + ".jsonl");
-  await writeFile(file, lines.map((line) => JSON.stringify(line)).join("\\n") + "\\n");
-  await utimes(file, when, when);
+  await chatFile(file, lines, when);
 }
 // One chat from real tool results (a list of { toolName, args, result: { content, details }, isError }):
 // every sample is its own turn, so the cards are rendered by the real history loader and the real registry.
@@ -484,8 +489,7 @@ if (samples.length > 0) {
     add({ ...base, role: "assistant", content: [{ type: "text", text: "end of sample " + index }], stopReason: "stop" });
   });
   const file = join(bucket, stamp.replace(/[:.]/g, "-") + "_" + id + ".jsonl");
-  await writeFile(file, lines.map((line) => JSON.stringify(line)).join("\\n") + "\\n");
-  await utimes(file, when, when);
+  await chatFile(file, lines, when);
 }
 // One chat of raw session entries (the harness adds id and parentId, and a time to an entry without one).
 const seededEntries = ${JSON.stringify(options.seedEntries?.entries ?? [])};
@@ -504,8 +508,7 @@ if (seededEntries.length > 0) {
     parent = entryId;
   });
   const file = join(bucket, stamp.replace(/[:.]/g, "-") + "_" + id + ".jsonl");
-  await writeFile(file, lines.map((line) => JSON.stringify(line)).join("\\n") + "\\n");
-  await utimes(file, when, when);
+  await chatFile(file, lines, when);
 }
 const fileWatch = ${
       options.fileWatchFailure === "watcher-limit"
