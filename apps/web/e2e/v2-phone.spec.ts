@@ -1354,7 +1354,10 @@ realTest.describe("new UI on a phone", () => {
       const banner = page.getByRole("status").filter({ hasText: "The app was updated" });
       await expect(banner).toBeVisible({ timeout: 30_000 });
       await page.unroute(/\/$/);
+      // The page that was there shows the chat until the new one comes, and a reload of the test's own would meet its.
+      const landed = page.waitForEvent("load", { timeout: 60_000 });
       await banner.getByRole("button", { name: "Reload" }).tap();
+      await landed;
       await expect(reply).toBeVisible({ timeout: 120_000 });
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
 
