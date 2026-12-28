@@ -5,6 +5,7 @@
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { figureKey } from "@omp-app/visuals";
 import { Directory, File, Paths } from "expo-file-system";
+import { deleteWhole, readWhole, writeWhole } from "./wholeFile";
 
 export interface FileEdit {
   readonly text: string;
@@ -40,23 +41,20 @@ export const keepEdit = (
     const directory = edits();
     if (!directory.exists) directory.create({ intermediates: true });
     const kept: Kept = { folder, path, ...edit, at: Date.now() };
-    await fileOf(folder, path).write(JSON.stringify(kept));
+    await writeWhole(fileOf(folder, path), JSON.stringify(kept));
   });
 
 export const dropEdit = (folder: FolderPath, path: WorkspaceRelativePath): Promise<void> =>
-  next(() => {
-    const file = fileOf(folder, path);
-    if (file.exists) file.delete();
-  });
+  next(() => deleteWhole(fileOf(folder, path)));
 
 export const keptEdit = (
   folder: FolderPath,
   path: WorkspaceRelativePath,
 ): Promise<FileEdit | null> =>
-  next(async () => {
-    const file = fileOf(folder, path);
-    if (!file.exists) return null;
-    const kept = JSON.parse(await file.text()) as Kept;
+  next(() => {
+    const text = readWhole(fileOf(folder, path));
+    if (text === null) return null;
+    const kept = JSON.parse(text) as Kept;
     return kept.folder === folder && kept.path === path ? kept : null;
   }).catch(() => null);
 

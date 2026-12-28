@@ -5,6 +5,7 @@
  */
 import { Directory, File, Paths } from "expo-file-system";
 import { type DraftKeeper, keepDraftsIn } from "../../ui/src/chat/drafts";
+import { deleteWhole, readWhole, writeWhole } from "./wholeFile";
 
 const folder = new Directory(Paths.document, "drafts");
 
@@ -20,21 +21,13 @@ function next<T>(step: () => T | Promise<T>): Promise<T> {
 }
 
 const files: DraftKeeper = {
-  get: (key) =>
-    next(async () => {
-      const file = fileOf(key);
-      return file.exists ? await file.text() : undefined;
-    }),
+  get: (key) => next(() => readWhole(fileOf(key)) ?? undefined),
   set: (key, text) =>
     next(async () => {
       if (!folder.exists) folder.create({ intermediates: true });
-      await fileOf(key).write(text);
+      await writeWhole(fileOf(key), text);
     }),
-  del: (key) =>
-    next(() => {
-      const file = fileOf(key);
-      if (file.exists) file.delete();
-    }),
+  del: (key) => next(() => deleteWhole(fileOf(key))),
 };
 
 keepDraftsIn(files);
