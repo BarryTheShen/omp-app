@@ -251,6 +251,7 @@ if (serverHas("host.question-types")) {
       app.key("Escape", "Escape");
       await app.gone(FIELD);
       await app.press(PILL);
+      await come(app, "Which day?");
       await until("the words again", async () => (await app.one(FIELD)).text === "The third");
       app.key("Return");
       await app.one(END("All done"));
