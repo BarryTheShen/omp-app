@@ -157,16 +157,55 @@ export const formBack = (
   form: NewThreadForm,
 ): Promise<void> => changeKept(client, key, (held) => withFormBack(held, form));
 
-/** Changes what the box `key` keeps, while that box is not shown. */
+/** The boxes being changed while they are not shown. */
+const CHANGING = new WeakMap<
+  AppClient,
+  Map<WorkDraftKey, { readonly kept: ChatDraft; by: number }>
+>();
+
+/**
+ * Changes what the box `key` keeps, while that box is not shown: on this device at once (`ChatDraft.rewrite`). Changes
+ * made at the same time share one draft: each with its own read the same text, and the last one's was all that stayed.
+ */
 export async function changeKept(
   client: AppClient,
   key: WorkDraftKey,
   change: (held: string) => string,
 ): Promise<void> {
+  const home = homeOf(key);
+  const boxes = CHANGING.get(client) ?? new Map();
+  CHANGING.set(client, boxes);
+  const box = boxes.get(home) ?? { kept: ChatDraft.forWork(client, home), by: 0 };
+  boxes.set(home, box);
+  box.by += 1;
+  try {
+    await box.kept.rewrite(change);
+  } finally {
+    box.by -= 1;
+    if (box.by === 0) {
+      boxes.delete(home);
+      box.kept.dispose();
+    }
+  }
+}
+
+/**
+ * Reads what the box `key` keeps, while that box is not shown: `hear` gets this device's copy at once, then the app's when
+ * that holds another text.
+ */
+export async function readKept(
+  client: AppClient,
+  key: WorkDraftKey,
+  hear: (held: string) => void,
+): Promise<void> {
   const kept = ChatDraft.forWork(client, homeOf(key));
-  const held = await kept.load();
-  const next = change(held);
-  if (next !== held) kept.change(next);
+  let heard: string | null = null;
+  const tell = (held: string): void => {
+    if (held === heard) return;
+    heard = held;
+    hear(held);
+  };
+  tell(await kept.load(tell));
   kept.dispose();
 }
 

@@ -13,7 +13,7 @@ import {
 } from "@omp-app/contracts";
 import type { HostDialogAnswer } from "@omp-app/contracts/chat-host";
 import { timedSend } from "../../perf/sends";
-import { changeKept } from "./kept";
+import { changeKept, readKept } from "./kept";
 import { type Draft, keptDrafts, NO_DRAFTS, withoutAnswers } from "./keptForms";
 import { begunWith } from "./questionClocks";
 import { setQuestionType } from "./questionTypes";
@@ -35,6 +35,7 @@ import {
   takeBack,
   toTheEnd,
   worthKeeping,
+  writtenFor,
 } from "./round";
 
 /** How long an answer can be taken back; it goes to the server then. */
@@ -199,6 +200,10 @@ export class RoundRun {
     this.#change(sent);
     const { asked, key } = held.item;
     const { given } = held;
+    // Until the server has it, what was written is kept here: an app ended on the way took the words along, and the
+    // question came back empty.
+    const written = writtenFor(held);
+    if (written !== null) this.#keep(held.item, written);
     const port = this.#client.port(WorkThreadsPort);
     const at = { id: asked.thread, ask: asked.ask, questionId: asked.question.id };
     const going =
@@ -216,9 +221,8 @@ export class RoundRun {
     going.then(
       () => {
         keys.delete(key);
-        if (given.kind === "answer") void this.#forget(held.item);
         // Half an answer is there when the question is back.
-        else if (held.before !== null) this.#keep(held.item, held.before);
+        if (given.kind === "answer") void this.#forget(held.item);
       },
       (failure: unknown) => {
         keys.delete(key);
@@ -254,16 +258,17 @@ export class RoundRun {
   #readKept(item: ThreadItem): void {
     if (this.#read.has(item.key)) return;
     const { question } = item.asked;
-    const reading = changeKept(this.#client, keptAt(item), (held) => {
+    let shown: Draft | undefined;
+    const reading = readKept(this.#client, keptAt(item), (held) => {
       const draft = this.#drafts(held)[question.id];
-      if (draft === undefined) return held;
-      this.#kept.add(item.key);
+      if (draft !== undefined) this.#kept.add(item.key);
       const round = this.#round;
       // What was picked or written since wins.
-      if (round === null || round.drafts[item.key] !== undefined) return held;
-      if (round.left.some(({ key }) => key === item.key) && worthKeeping(draft, question))
-        this.#set(setDraft(round, item.key, draft));
-      return held;
+      if (round === null || round.drafts[item.key] !== shown) return;
+      if (!round.left.some(({ key }) => key === item.key)) return;
+      if (draft === undefined ? shown === undefined : !worthKeeping(draft, question)) return;
+      shown = draft ?? EMPTY_DRAFT;
+      this.#set(setDraft(round, item.key, shown));
     });
     this.#read.set(
       item.key,
