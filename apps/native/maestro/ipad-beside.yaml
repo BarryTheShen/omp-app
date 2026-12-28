@@ -8,6 +8,11 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Plan the trip, .*"
     timeout: 60000
+# Whatever chat the step before left there.
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 20000
 - longPressOn: "Plan the trip, .*"
 - extendedWaitUntil:
     visible: "Open beside"

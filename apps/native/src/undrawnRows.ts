@@ -2,7 +2,8 @@
  * Whether the screen shows a part of the chat where no row is drawn: its list was taken to another place than the one its
  * rows were drawn for. An iPad's chat stood empty so each time a column beside it closed, for 40 to 60 ms (the simulator,
  * Dec 28), and nothing told of it. Told with how much stood empty, once the rows are there. Under the reader's own finger
- * it is not told: a list flung fast shows its room before its rows.
+ * it is not told: a list flung fast shows its room before its rows. Nor when the rows came before the screen could show
+ * it, nor as the iPad is turned, whose picture iOS draws over the list meanwhile.
  */
 
 /** A part of the list, in points from its first row's top. */
@@ -13,12 +14,17 @@ export interface Stretch {
 
 /** Less than this may be the space between two rows. */
 const LEAST_PT = 40;
+/** One picture of the screen: rows that come sooner were never missed. */
+const LEAST_MS = 16;
+/** iOS's own way from one width of the window to the next. */
+const TURNS_MS = 1_000;
 
 export class UndrawnRows {
   readonly #tell: (px: number, ms: number) => void;
   #drawn: Stretch | undefined;
   #shown: Stretch = { from: 0, to: 0 };
   #empty: { readonly px: number; readonly at: number } | null = null;
+  #turnsUntil = 0;
 
   constructor(tell: (px: number, ms: number) => void) {
     this.#tell = tell;
@@ -30,14 +36,20 @@ export class UndrawnRows {
     if (this.#empty === null || this.#missing() >= LEAST_PT) return;
     const { px, at } = this.#empty;
     this.#empty = null;
-    this.#tell(px, performance.now() - at);
+    const ms = performance.now() - at;
+    if (ms >= LEAST_MS) this.#tell(px, ms);
+  }
+
+  /** The window has another width: it was turned, or given another part of the screen. */
+  turned(): void {
+    this.#turnsUntil = performance.now() + TURNS_MS;
   }
 
   /** The list stands with `shown` on the screen, all its rows being `high`; `reader`: by the reader's own hand. */
   stands(shown: Stretch, high: number, reader: boolean): void {
     this.#shown = { from: Math.max(0, shown.from), to: Math.min(high, shown.to) };
     const px = this.#missing();
-    if (reader) this.#empty = null;
+    if (reader || performance.now() < this.#turnsUntil) this.#empty = null;
     else if (px >= LEAST_PT)
       this.#empty = {
         px: Math.max(px, this.#empty?.px ?? 0),

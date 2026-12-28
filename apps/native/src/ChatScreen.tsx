@@ -864,7 +864,12 @@ export const ChatScreen = memo(function ChatScreen({
    * It is held until the list has been quiet for a moment, not put back at set times: the list is laid out more than
    * once then, and a chat left at one question came back seven further down (iPad, 2026-12-23).
    */
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const windowWas = useRef(windowWidth);
+  useLayoutEffect(() => {
+    if (windowWas.current !== windowWidth) undrawn.turned();
+    windowWas.current = windowWidth;
+  }, [undrawn, windowWidth]);
   const headRoom = topHeight + windowHeight;
   const drawnSize = useRef({ width, headRoom });
   const resizing = drawnSize.current.width !== width || drawnSize.current.headRoom !== headRoom;

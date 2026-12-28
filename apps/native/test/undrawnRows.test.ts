@@ -1,9 +1,31 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { UndrawnRows } from "../src/undrawnRows";
 
+let now = 0;
+const clock = spyOn(performance, "now").mockImplementation(() => now);
+beforeEach(() => {
+  now = 0;
+});
+afterAll(() => clock.mockRestore());
+
+/** The rows of a list, each change of it a few pictures of the screen after the one before. */
 function watched() {
   const told: number[] = [];
-  return { told, rows: new UndrawnRows((px) => told.push(px)) };
+  const rows = new UndrawnRows((px) => told.push(px));
+  return {
+    told,
+    turned: () => rows.turned(),
+    rows: {
+      laidOut: (...drawn: Parameters<UndrawnRows["laidOut"]>) => {
+        now += 40;
+        rows.laidOut(...drawn);
+      },
+      stands: (...shown: Parameters<UndrawnRows["stands"]>) => {
+        now += 40;
+        rows.stands(...shown);
+      },
+    },
+  };
 }
 
 test("a list taken to where no row is drawn is told of once its rows are there, with how much stood empty", () => {
@@ -43,6 +65,28 @@ test("the reader's own fling is not told, nor what it left open", () => {
   rows.stands({ from: 9_000, to: 9_800 }, 30_000, true);
   rows.laidOut({ from: 8_500, to: 10_500 });
   expect(told).toEqual([]);
+});
+
+test("rows that came before the screen could show the room were never missed", () => {
+  const { told, rows } = watched();
+  rows.laidOut({ from: 0, to: 2_000 });
+  rows.stands({ from: 5_000, to: 5_800 }, 30_000, false);
+  now -= 32;
+  rows.laidOut({ from: 4_000, to: 6_000 });
+  expect(told).toEqual([]);
+});
+
+test("what an iPad's turn leaves open under iOS's own picture of it is not told; what comes after it is", () => {
+  const { told, rows, turned } = watched();
+  rows.laidOut({ from: 0, to: 2_000 });
+  turned();
+  rows.stands({ from: 5_000, to: 5_800 }, 30_000, false);
+  rows.laidOut({ from: 4_000, to: 6_000 });
+  expect(told).toEqual([]);
+  now += 1_000;
+  rows.stands({ from: 9_000, to: 9_800 }, 30_000, false);
+  rows.laidOut({ from: 8_000, to: 10_000 });
+  expect(told).toEqual([800]);
 });
 
 test("before any row was drawn there is nothing to miss", () => {
