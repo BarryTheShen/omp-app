@@ -57,3 +57,14 @@ test("a picture of the folder on a line of its own stands between the text, one 
     "text",
   ]);
 });
+
+test("a link by reference finds its address in each run its reply is cut in; a remark in brackets is no address", () => {
+  const address = '[1]: https://example.com/docs "The docs"';
+  const text = `As [the docs][1] say.\n\n\`\`\`svg\n<svg></svg>\n\`\`\`\n\nSee [them][1].\n\n[note]: only a remark\n\n${address}\n`;
+  const runs = replyParts(text, false).flatMap((part) => (part.kind === "text" ? [part.text] : []));
+  expect(runs).toHaveLength(2);
+  for (const run of runs) expect(run.startsWith(`${address}\n\n`)).toBe(true);
+  expect(replyParts("As [the docs][1] say.\n\n[1]: https://example.com", false)).toEqual([
+    { kind: "text", text: "As [the docs][1] say.\n\n[1]: https://example.com" },
+  ]);
+});
