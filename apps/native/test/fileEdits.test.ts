@@ -3,7 +3,9 @@ import { expect, test } from "bun:test";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { phone } from "./fakeFiles";
 
-const { dropEdit, hasUnsaved, keepEdit, keptEdit, markUnsaved } = await import("../src/fileEdits");
+const { boxAfterRead, dropEdit, hasUnsaved, keepEdit, keptEdit, markUnsaved } = await import(
+  "../src/fileEdits"
+);
 const folder = "/work" as FolderPath;
 const path = "src/a.ts" as WorkspaceRelativePath;
 
@@ -31,4 +33,12 @@ test("the app knows whether a file with unsaved changes is open", () => {
   expect(hasUnsaved()).toBe(true);
   saved();
   expect(hasUnsaved()).toBe(false);
+});
+
+test("a file changed on disk as Edit was pressed: the box takes it, or keeps what was typed", () => {
+  expect(boxAfterRead({ draft: "old", dirty: false }, "new")).toEqual({ draft: "new" });
+  expect(boxAfterRead({ draft: "old, and mine", dirty: true }, "new")).toBe("typed");
+  // Not being edited, or no text any more.
+  expect(boxAfterRead({ draft: null, dirty: false }, "new")).toEqual({ draft: null });
+  expect(boxAfterRead({ draft: "old", dirty: false }, null)).toEqual({ draft: null });
 });

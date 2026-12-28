@@ -43,7 +43,14 @@ import { sizeText } from "./attachments";
 import { CodeView } from "./CodeView";
 import { serverOrigin } from "./connection";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
-import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./fileEdits";
+import {
+  boxAfterRead,
+  dropEdit,
+  type FileEdit,
+  keepEdit,
+  keptEdit,
+  markUnsaved,
+} from "./fileEdits";
 import { type FileHere, failureText, readFile, writeBytes } from "./fileTransfer";
 import { keepFile, keptFile } from "./keptFiles";
 import { LinkPlace } from "./links";
@@ -248,6 +255,13 @@ export function FileContent({
           }
         }
         const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
+        // Edit was pressed, and maybe something typed, while this read was on its way.
+        const box = boxAfterRead(now.current, read);
+        if (box === "typed") {
+          setChangedOnDisk(stat.hash !== now.current.base);
+          return;
+        }
+        setDraft(box.draft);
         setShown({ kind: "open", stat, choice, text: read, image, preview: previewed, partial });
         setDeleted(false);
         if (kept === null || kept.text === read) {
@@ -349,8 +363,8 @@ export function FileContent({
   }
 
   // A change on disk: its own save is no change; with nothing typed it shows at once, while editing it waits.
-  const now = useRef({ base, dirty, load });
-  now.current = { base, dirty, load };
+  const now = useRef({ base, draft, dirty, load });
+  now.current = { base, draft, dirty, load };
   useEffect(() => {
     const hub = watchHub(client, folder);
     const owner = {};
@@ -391,7 +405,8 @@ export function FileContent({
     try {
       const written = await writeBytes(client, folder, path, encodeUtf8(mine), expected);
       if (written.kind === "conflict") {
-        conflict(mine);
+        // With what was typed since the press.
+        conflict(typed.current?.text ?? mine);
         return;
       }
       openedFiles(client).drop(folder, path);

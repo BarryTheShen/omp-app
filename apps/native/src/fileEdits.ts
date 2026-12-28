@@ -60,6 +60,19 @@ export const keptEdit = (
     return kept.folder === folder && kept.path === path ? kept : null;
   }).catch(() => null);
 
+/**
+ * What the box a file is edited in holds once the file was read again. With nothing changed in it, what was read: the
+ * older text left there would go over an agent's change, as a save of the version read last. `"typed"`: it stays, with
+ * the version it was changed from.
+ */
+export function boxAfterRead(
+  box: { readonly draft: string | null; readonly dirty: boolean },
+  read: string | null,
+): "typed" | { readonly draft: string | null } {
+  if (box.draft === null) return { draft: null };
+  return box.dirty ? "typed" : { draft: read };
+}
+
 /** The screens with something unsaved: the app is not started again by itself under them. */
 const unsaved = new Set<object>();
 export function markUnsaved(screen: object): () => void {
