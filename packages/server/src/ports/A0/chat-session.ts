@@ -2931,7 +2931,11 @@ export class ChatSessionPortRuntime {
   async deliverTask(
     target: TaskTarget,
     text: string,
-    options: { readonly steer?: boolean; readonly images?: readonly ChatHostImage[] } = {},
+    options: {
+      readonly steer?: boolean;
+      readonly images?: readonly ChatHostImage[];
+      readonly sendId?: string;
+    } = {},
   ): Promise<TaskDelivery> {
     // While an omp update moves the chats to the new omp, a task waits: it would open a chat or start a turn mid-move.
     await this.#updateHoldRestored;
@@ -2992,12 +2996,13 @@ export class ChatSessionPortRuntime {
       // runs. Notices told together (a burst of alerts) each read "idle", and the second, sent plain, met the turn the
       // first had started: "Agent is already processing" (Dec 19).
       try {
-        await entry.client.request(
-          "prompt",
-          options.steer === true
-            ? { text, ...images, streamingBehavior: "steer" }
-            : { text, ...images },
-        );
+        await entry.client.request("prompt", {
+          text,
+          ...images,
+          ...(options.steer === true ? { streamingBehavior: "steer" } : {}),
+          // The host takes it once by this: a server that ended before it kept that this went sends it again.
+          ...(options.sendId === undefined ? {} : { sendId: options.sendId }),
+        });
       } catch (failure) {
         // A reply began since the state was read, or omp ended before it took the message: it goes at a later look.
         const code = failure instanceof ChatHostRequestError ? failure.code : undefined;

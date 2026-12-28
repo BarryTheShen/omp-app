@@ -122,11 +122,18 @@ export interface A0Runtime {
   };
   /** Queued tasks' messages (#14; see the chat runtime): sent when the chat is free, and each chat settling after a turn. */
   readonly tasks: {
-    /** With `steer`, a chat in a turn takes the message at its next step instead of answering `busy`. */
+    /**
+     * With `steer`, a chat in a turn takes the message at its next step instead of answering `busy`. A chat takes one sent
+     * again under its `sendId` once.
+     */
     deliver(
       target: TaskTarget,
       text: string,
-      options?: { readonly steer?: boolean; readonly images?: readonly ChatHostImage[] },
+      options?: {
+        readonly steer?: boolean;
+        readonly images?: readonly ChatHostImage[];
+        readonly sendId?: string;
+      },
     ): Promise<TaskDelivery>;
     /** When the 5-hour window of the chat's provider next resets, by the last usage reading; null: not known. */
     resetOf(threadId: ThreadId): Promise<number | null>;
