@@ -2818,6 +2818,8 @@ export class ChatSessionPortRuntime {
     // The replaced process's questions can never be answered, and its UI state goes with it.
     this.#closeRequests(entry);
     entry.uiState.clear();
+    // The reply it was stopped in is over, and nothing of a stopped process says so.
+    entry.working = false;
     entry.appliedLevel = undefined;
     entry.appliedMessageUpdates = undefined;
     entry.bootstrap = { ...entry.bootstrap, args };
