@@ -179,7 +179,7 @@ export function LookPart({ client }: { client: AppClient }) {
 
       <Line
         title="Group tool calls"
-        detail="Two or more tool calls in a row show as one card, with omp's short lines between them. Tap it to see each call."
+        detail="Two or more tool calls in a row show as one card, with the short lines written between them. Tap it to see each call."
       >
         <AppSwitch
           accessibilityLabel="Group tool calls"

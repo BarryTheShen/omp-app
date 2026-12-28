@@ -229,7 +229,7 @@ describe("OmpProcess spawn and stdio", () => {
     await expect(process.start()).rejects.toMatchObject({
       appError: {
         code: "omp_exited",
-        message: "Failed to start omp: no folder for the app's data",
+        message: "The chat's program could not start: no folder for the app's data",
         retryable: true,
       },
     });
@@ -401,7 +401,7 @@ describe("OmpProcess crash handling", () => {
     );
     await process.start();
     const exited = await waitForEvent(process, (event) => event.status === "exited");
-    expect(exited.error?.message).toBe("omp exited (exit code 3)");
+    expect(exited.error?.message).toBe("The chat's program exited (exit code 3)");
     expect(process.stderrTail).toContain(key);
   });
 

@@ -1740,7 +1740,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               ) : nothingSaid ? (
                                                 <Animated.View style={[styles.center, middle]}>
                                                   <Text style={styles.hello}>
-                                                    What should omp do?
+                                                    What do you want to do?
                                                   </Text>
                                                 </Animated.View>
                                               ) : (

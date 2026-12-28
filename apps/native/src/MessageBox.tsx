@@ -963,7 +963,7 @@ export function MessageBox({
                 ? {}
                 : {
                     files: {
-                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder for omp`,
+                      detail: `Put a file in ${kind === "thread" ? "its" : "this"} chat's folder`,
                       onPick: () => void attachFrom(filesTo),
                     },
                   })}
