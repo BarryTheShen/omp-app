@@ -1226,7 +1226,10 @@ export const ChatScreen = memo(function ChatScreen({
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     zz("scrolled", Math.round(contentOffset.y), Math.round(contentSize.height), Math.round(layoutMeasurement.height), Math.round(layoutMeasurement.width));
-    if (hand.scrolls(nativeEvent)) taken();
+    if (hand.scrolls(nativeEvent)) {
+      zz("glide");
+      taken();
+    }
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
     if (!placing) {
@@ -1285,6 +1288,7 @@ export const ChatScreen = memo(function ChatScreen({
   // right under the clock (11,152 pt, Dec 23).
   const toTop = front && details === null;
   const mayGo = useToTop();
+  useLayoutEffect(() => zz("may drawn", mayGo, toTop), [mayGo, toTop]);
   const touched = useLatest(({ nativeEvent }: GestureResponderEvent) => {
     if (!toTop || nativeEvent.pageY > insets.top) return;
     hand.onClock();
