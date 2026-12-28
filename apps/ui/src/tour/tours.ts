@@ -5436,8 +5436,8 @@ const QUESTION_ROUND_TOUR: Tour = {
     },
     {
       target: null,
-      title: "A click is the answer",
-      text: "Click an answer, or press <b>1</b> to <b>9</b>, and the next question comes. For five seconds <b>Take back</b> undoes it. <b>At the end</b> leaves a question for later in the round, <b>Remind me</b> for another day. The thread's name over the question opens its thread.",
+      title: "Pick an answer, then press Next",
+      text: "Click an answer, or press <b>1</b> to <b>9</b>: it is marked, and you can still pick another. <b>Next</b> or Enter gives it, and for five seconds <b>Take back</b> undoes that. <b>At the end</b> leaves a question for later in the round, <b>Remind me</b> for another day. The thread's name over the question opens its thread.",
       action: next,
     },
     {
@@ -5566,7 +5566,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-29-question-round",
     when: "2026-12-27T19:18:00Z",
     summary:
-      "Go through a chat's questions one at a time, from the chat: the amber number above its message box, or the button on top of its Workbench. A click answers and brings the next. The dashboard does it for every chat, in the browser now too, not only on the iPhone.",
+      "Go through a chat's questions one at a time, from the chat: the amber number above its message box, or the button on top of its Workbench. Pick an answer, then press Next: on the iPhone too, a tap alone no longer sends it. The dashboard does it for every chat, in the browser now as well.",
     tours: [QUESTION_ROUND_TOUR],
   },
   {

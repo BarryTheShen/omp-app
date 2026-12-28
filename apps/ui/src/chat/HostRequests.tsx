@@ -9,12 +9,13 @@ import {
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { approvalChoices, approvalDetails } from "./asks";
 import type { ChatController } from "./controller";
 import { FormDialog } from "./FormDialog";
 import { type HalfAnswer, halfAnswers } from "./keptAnswers";
-import { OptionText, QuestionsDialog } from "./QuestionsDialog";
+import { CHOICE_ROW, OptionText, QuestionsDialog } from "./QuestionsDialog";
 import { SignInPage } from "./SignInPage";
 
 type Answer = (answer: HostDialogAnswer) => void;
@@ -142,6 +143,7 @@ function RequestCard({
       title = request.params.title;
       body = (
         <Choices
+          title={title}
           options={request.params.options}
           details={request.params.optionDetails}
           busy={busy}
@@ -288,47 +290,65 @@ function Keycap({ children }: { readonly children: ReactNode }): ReactNode {
   );
 }
 
-/** A plain choice among omp's options. */
+/** One of omp's options: a click marks it, Send (or Enter) gives it. */
 function Choices({
+  title,
   options,
   details,
   busy,
   onAnswer,
 }: {
+  readonly title: string;
   readonly options: readonly string[];
   readonly details: readonly { readonly description?: string }[] | undefined;
   readonly busy: boolean;
   readonly onAnswer: Answer;
 }): ReactNode {
+  /** By its place: omp's options can repeat a label. */
+  const [marked, setMarked] = useState<number | null>(null);
+  const value = marked === null ? undefined : options[marked];
+  const send = (): void => {
+    if (value !== undefined && !busy) onAnswer({ value });
+  };
   return (
     <>
-      <div className="flex flex-col gap-1">
+      <RadioGroup
+        className="max-sm:gap-0"
+        aria-label={title}
+        value={marked}
+        onValueChange={(place) => setMarked(Number(place))}
+        onKeyDownCapture={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          send();
+        }}
+      >
         {options.map((option, index) => (
-          <Button
-            // biome-ignore lint/suspicious/noArrayIndexKey: omp's options can repeat a label; their order is their identity
-            key={index}
-            variant="ghost"
-            className="h-auto justify-start py-1.5 text-left whitespace-normal"
-            disabled={busy}
-            onClick={() => onAnswer({ value: option })}
-          >
+          // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
+          // biome-ignore lint/suspicious/noArrayIndexKey: their order is their identity, as above
+          <label key={index} className={CHOICE_ROW}>
+            <RadioGroupItem className="mt-0.5" value={index} aria-label={option} />
             <OptionText
               label={option}
               description={details?.[index]?.description}
               recommended={false}
             />
-          </Button>
+          </label>
         ))}
+      </RadioGroup>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={busy || value === undefined} onClick={send}>
+          Send
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={busy}
+          onClick={() => onAnswer({ cancelled: true })}
+        >
+          Cancel
+        </Button>
       </div>
-      <Button
-        size="sm"
-        variant="secondary"
-        className="self-start"
-        disabled={busy}
-        onClick={() => onAnswer({ cancelled: true })}
-      >
-        Cancel
-      </Button>
     </>
   );
 }

@@ -109,7 +109,7 @@ export type Given =
   | { readonly kind: "moved"; readonly type: WorkThreadQuestionType };
 
 export type Done =
-  /** `before`: what was picked and written as a tap, a skip or a wait took its place. */
+  /** `before`: what was picked and written by then. */
   | { readonly item: ThreadItem; readonly given: Given; readonly before: Draft | null }
   /** Answered on omp's own card. */
   | { readonly item: OmpItem; readonly given: null };
@@ -217,7 +217,9 @@ const draftOf = ({ picked, typed, note }: WorkThreadAnswer): Draft => ({
   skipped: false,
 });
 
-function backInFront(round: Round, { item }: DoneThread, draft: Draft | null): Round {
+/** A question that was done is on the screen again, with what was picked and written. */
+function backInFront(round: Round, { item, given, before }: DoneThread): Round {
+  const draft = given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
   return {
     ...round,
     endedAt: null,
@@ -232,29 +234,15 @@ function backInFront(round: Round, { item }: DoneThread, draft: Draft | null): R
   };
 }
 
-/**
- * The held one is on the screen again, as it was before: pressed by mistake, the one answer to give is not chosen any
- * more; what took more than a tap (several picked, words) is there. With `note` the choice stays, and the field for a
- * note is open.
- */
-export function takeBack(round: Round, note = false): Round {
-  const { held } = round;
-  if (held === null) return round;
-  const { given, item, before } = held;
-  if (given.kind !== "answer" || given.answer.skipped) return backInFront(round, held, before);
-  const draft = draftOf(given.answer);
-  if (note) return backInFront(round, held, { ...draft, note: draft.note ?? "" });
-  const oneTap =
-    !item.asked.question.multi && draft.typed === undefined && draft.note === undefined;
-  return backInFront(round, held, oneTap ? before : draft);
-}
+/** The held one is on the screen again, as it was. */
+export const takeBack = (round: Round): Round =>
+  round.held === null ? round : backInFront(round, round.held);
 
-/** An answer did not go through: its question is on the screen again, with what was picked and written, and why. */
-export function refuse(round: Round, done: DoneThread, reason: string): Round {
-  const { given, item, before } = done;
-  const draft = given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
-  return { ...backInFront(round, done, draft), refused: { key: item.key, reason } };
-}
+/** An answer did not go through: its question is on the screen again, as it was, and why. */
+export const refuse = (round: Round, done: DoneThread, reason: string): Round => ({
+  ...backInFront(round, done),
+  refused: { key: done.item.key, reason },
+});
 
 /**
  * The round after the questions that wait changed: a new one goes behind the last, one answered, withdrawn or closed

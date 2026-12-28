@@ -1,4 +1,5 @@
-# On the question `wb-reason.yaml` opened: More shows the whole reason and goes; a tap answers, and leaving sends it.
+# On the question `wb-reason.yaml` opened: More shows the whole reason and goes; an answer is marked and given, and leaving
+# sends it.
 appId: app.ompapp.native
 ---
 - assertVisible: "More"
@@ -13,6 +14,7 @@ appId: app.ompapp.native
     direction: DOWN
     centerElement: true
 - tapOn: "The old one, recommended"
+- tapOn: "Next|Send"
 - extendedWaitUntil:
     notVisible: "Which disk goes first\\?"
     timeout: 10000
