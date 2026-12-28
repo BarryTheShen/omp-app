@@ -50,6 +50,9 @@ realTest.describe("new UI: editing MCP servers", () => {
       // Exact labels: "Command" is also in "By starting a command", "Name" in "Variable 1 name".
       await editor.getByLabel("Name", { exact: true }).fill("files");
       await editor.getByLabel("Command", { exact: true }).fill("node");
+      // A click beside the form does not throw away what is filled in.
+      await page.mouse.click(8, 8);
+      await expect(editor.getByLabel("Name", { exact: true })).toHaveValue("files");
       await editor.getByLabel("Arguments", { exact: true }).fill("server.js\n--root\n/srv");
       await editor.getByRole("button", { name: "Add a variable" }).click();
       await editor.getByLabel("Variable 1 name", { exact: true }).fill("TOKEN");

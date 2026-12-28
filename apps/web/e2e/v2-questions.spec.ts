@@ -121,13 +121,21 @@ realTest.describe("questions that wait for you", () => {
       await card.getByRole("button", { name: "Show the questions above the message box" }).click();
       await expect.poll(async () => (await card.boundingBox())?.y ?? 0).toBeGreaterThan(120);
 
-      // Answered here: the recommended choice is picked, and the answer reaches the chat from the thread.
+      // Answered here, over the chat: the recommended choice is picked, and the answer reaches the chat from the thread.
+      await card.getByRole("button", { name: "Show the questions over the chat" }).click();
       await expect(card.getByRole("radio", { name: "SQLite" })).toBeChecked();
       await card.getByRole("button", { name: "Send answers" }).click();
       // It stands there folded to one line: which thread, what was asked, and the answer.
       const notice = transcript(page).getByText(/^Notes store: .*SQLite/);
       await expect(notice).toBeVisible({ timeout: 60_000 });
       await expect(card).toHaveCount(0);
+
+      // The next question stands above the box again, clear of what is typed there.
+      const next = { ...one.questions[0], id: "again", question: "And for the tests?" };
+      await box(page).fill(`call_tool thread_ask ${JSON.stringify({ id, questions: [next] })}`);
+      await box(page).press("Enter");
+      await expect(card).toContainText("And for the tests?", { timeout: 90_000 });
+      expect((await card.boundingBox())?.y ?? 0).toBeGreaterThan(120);
       expect(realApp.problems).toEqual([]);
     },
   );
