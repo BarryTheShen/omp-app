@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight, Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { writeClipboard } from "../../clipboard";
+import { keepReading } from "../../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useShareLink } from "../../shares/link";
@@ -58,22 +59,7 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
     }
   }, [client, setList]);
   useWaitProbe(client, "ports", list === null && problem === null, "ports");
-  useEffect(() => {
-    void read();
-    let live = true;
-    let stop: (() => void) | null = null;
-    client
-      .subscribe(SharesPort, "changed", { onEvent: () => void read() })
-      .then((subscription) => {
-        stop = () => void subscription.unsubscribe();
-        if (!live) stop();
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [client, read]);
+  useEffect(() => keepReading(client, SharesPort, () => void read()), [client, read]);
   // A share stopped is gone from the press on, and a port being shared says so, until the list is read with it.
   const { gone: pressed, away } = useGone<string>();
   const act = (on: string, send: () => Promise<unknown>, done: string): void => {
