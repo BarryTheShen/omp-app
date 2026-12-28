@@ -771,6 +771,11 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [client, held, hand, swing],
   );
+  /** With another width the list draws its last rows at once, as `pinEnd` goes to them, not once it was told it is there. */
+  const roomAtEnd = useCallback(
+    () => (following.current && !hand.moves && !jumping.current ? end.foot() : undefined),
+    [end, hand],
+  );
   // What stays empty under the last line of a chat at rest, just opened or done with a turn, is there until the next
   // one: a lot of it goes to the server's log.
   useEffect(() => {
@@ -1316,6 +1321,7 @@ export const ChatScreen = memo(function ChatScreen({
         onMomentumScrollEnd={momentumEnded}
         // Before each layout FlashList draws the room under its rows, after it the end.
         onWillCommitLayout={() => end.laidOut()}
+        roomAtEnd={roomAtEnd}
         onCommitLayoutEffect={() => rowsLaidOut(false)}
         onLoad={() => rowsLaidOut(true)}
         ListHeaderComponent={
@@ -1352,6 +1358,7 @@ export const ChatScreen = memo(function ChatScreen({
       olderLoad,
       beginning,
       end,
+      roomAtEnd,
       pinEnd,
       drawRow,
       settling,

@@ -12,6 +12,8 @@ import "./fakeReactNative";
 interface Row {
   readonly key: string;
   height: number;
+  /** One that wraps: as high as this, divided by the list's width. */
+  readonly wraps?: number;
 }
 
 /** A list as the hook sees it: rows one under the other below a header, and a scroll view that moves by `scrollBy`. */
@@ -143,7 +145,13 @@ const ROOM = 994;
  * their true height and corrects the place, as the list does after each layout. Thirty rows are read, `rest` points
  * down; `land` puts twelve taller ones above them.
  */
-async function realListAt(rest: number) {
+async function realListAt(
+  rest: number,
+  {
+    rows = Array.from({ length: 30 }, (_, at) => ({ key: `r${at}`, height: 45 + (at % 5) * 60 })),
+    roomAtEnd,
+  }: { rows?: Row[]; readonly roomAtEnd?: () => number | undefined } = {},
+) {
   const dist = "../node_modules/@shopify/flash-list/dist";
   const { PlatformConfig } = await import(`${dist}/native/config/PlatformHelper.js`);
   PlatformConfig.supportsOffsetCorrection = true;
@@ -151,15 +159,15 @@ async function realListAt(rest: number) {
   const { useRecyclerViewController } = await import(
     `${dist}/recyclerview/hooks/useRecyclerViewController.js`
   );
-  let rows: Row[] = Array.from({ length: 30 }, (_, at) => ({
-    key: `r${at}`,
-    height: 45 + (at % 5) * 60,
-  }));
+  let view = VIEW;
+  /** The width the rows were drawn at last. */
+  let wide = view.width;
   const props = () => ({
     data: rows,
     keyExtractor: (row: Row) => row.key,
     renderItem: () => null,
     maintainVisibleContentPosition: {},
+    roomAtEnd,
   });
   const manager = new RecyclerViewManager(props());
   let native = 0;
@@ -167,6 +175,7 @@ async function realListAt(rest: number) {
     | {
         applyOffsetCorrection: () => void;
         releaseHeldItem: () => void;
+        followWidth: () => void;
         handlerMethods: { holdBelow: (key: string, by: number) => void };
       }
     | undefined;
@@ -187,15 +196,16 @@ async function realListAt(rest: number) {
     ).sort((a, b) => a - b);
   /** One pass; true while the list has another one to do. */
   const pass = (): boolean => {
-    manager.updateLayoutParams(VIEW, ROOM);
+    manager.updateLayoutParams(view, ROOM);
     const before = drawn();
     const measured = before.flatMap((index) => {
       const row = rows[index];
-      return row === undefined
-        ? []
-        : [{ index, dimensions: { width: VIEW.width, height: row.height } }];
+      if (row === undefined) return [];
+      const height = row.wraps === undefined ? row.height : row.wraps / wide;
+      return [{ index, dimensions: { width: view.width, height } }];
     });
-    if (manager.modifyChildrenLayout(measured, rows.length)) return true;
+    wide = view.width;
+    if (manager.modifyChildrenLayout(measured, rows.length, hook?.followWidth)) return true;
     hook?.applyOffsetCorrection();
     return drawn().join() !== before.join();
   };
@@ -206,7 +216,7 @@ async function realListAt(rest: number) {
       if (!manager.ignoreScrollEvents) manager.updateScrollOffset(native);
     }
   };
-  manager.updateLayoutParams(VIEW, ROOM);
+  manager.updateLayoutParams(view, ROOM);
   manager.modifyChildrenLayout([], rows.length);
   settle(0);
   manager.isFirstPaintOnUiComplete = true;
@@ -239,6 +249,25 @@ async function realListAt(rest: number) {
       hook?.releaseHeldItem();
       native += by;
       manager.updateScrollOffset(native);
+    },
+    /** The list gets another width; its passes are over before the scroll view tells anything. */
+    turn: (width: number) => {
+      view = { ...view, width };
+      for (let left = 40; left > 0 && pass(); left--);
+    },
+    /** The app takes the list to its end. */
+    toEnd: () => {
+      native =
+        ROOM + manager.getChildContainerDimensions().height + (roomAtEnd?.() ?? 0) - view.height;
+    },
+    /** The rows on screen, by their places, that are not drawn. */
+    missing: (): string[] => {
+      const there = new Set(drawn());
+      return rows.flatMap((row, index) => {
+        const { y, height } = manager.getLayout(index);
+        const top = ROOM + y - native;
+        return top < view.height && top + height > 0 && !there.has(index) ? [row.key] : [];
+      });
     },
     /** The row at the top of the screen. */
     first: (): string | undefined =>
@@ -306,6 +335,51 @@ describe("a diagram that takes its true height above the screen's top edge", () 
         list.settle(60);
         expect(list.onScreen("r3")).toBeCloseTo(before);
       });
+});
+
+describe("a column beside the chat comes or goes, and every row wraps anew", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const long = (): Row[] =>
+    Array.from({ length: 80 }, (_, at) => ({
+      key: `r${at}`,
+      height: 0,
+      wraps: 100_000 + (at % 7) * 60_000,
+    }));
+
+  for (const [from, to] of [
+    [520, 900],
+    [900, 520],
+  ] as const) {
+    test(`from ${from} to ${to} points: what is read stays, and is drawn before the list tells where it is`, async () => {
+      jest.useFakeTimers();
+      const list = await realListAt(0, { rows: long() });
+      list.turn(from);
+      list.drag(ROOM + 9_000);
+      list.settle(0);
+      const read = list.first() ?? "";
+      const before = list.onScreen(read);
+      list.turn(to);
+      expect(list.missing()).toEqual([]);
+      expect(list.onScreen(read)).toBeCloseTo(before);
+      expect(list.stands().list).toBeCloseTo(list.stands().view);
+    });
+
+    test(`from ${from} to ${to} points: a chat at its end has its last rows drawn as it goes there`, async () => {
+      jest.useFakeTimers();
+      const list = await realListAt(0, { rows: long(), roomAtEnd: () => 121 });
+      list.turn(from);
+      list.toEnd();
+      list.drag(0);
+      list.settle(0);
+      list.turn(to);
+      list.toEnd();
+      expect(list.missing()).toEqual([]);
+      expect(list.stands().list).toBeCloseTo(list.stands().view);
+    });
+  }
 });
 
 test("the list knows where it stands after rows landed, though it hears no scroll of its own correction", async () => {
