@@ -277,40 +277,57 @@ test('every "omp" a person sees is the app\'s short name, on the list, or omp it
   expect(unlisted("apps/ui/index.html", "<title>omp</title><p>omp</p>")).toHaveLength(1);
 });
 
-/** Where an app says "omp" for good: a command and a name of omp's own, and a word Settings is found by. */
-const OMPS_OWN: Readonly<Record<string, readonly string[]>> = {
-  "apps/native/src/goTo.ts": ["options preferences omp"],
-  "apps/ui/src/panels/browser/BrowserPanel.tsx": ['grouped as "omp"', "omp browser-relay install"],
+/** Whose texts must not call a chat "omp": the apps', and those of the server's parts that run every harness's program. */
+const OF_ANY_CHAT = /^(?:apps\/(?!qt\/)|packages\/server\/src\/(?:process|chat-program|harness)\/)/;
+
+/** Where "omp" is written out for good. */
+const OMPS_OWN: Readonly<Record<string, readonly RegExp[]>> = {
+  // A word Settings is found by.
+  "apps/native/src/goTo.ts": [/^options preferences omp$/],
+  // The group omp's extension puts its tabs in, and a command of omp's own.
+  "apps/ui/src/panels/browser/BrowserPanel.tsx": [
+    /grouped as "omp"/,
+    /^omp browser-relay install$/,
+  ],
+  // What a widget's script calls.
+  "packages/server/src/chat-program/access-note.ts": [/Its kit `omp`/],
+  "packages/server/src/harness/omp.ts": [/^omp$/],
 };
 
 /** The tour that comes with an update of omp, as the job that updates it writes it. */
 const UPDATE_TOUR = /^const OMP_[\d_]+_TOUR: Tour = \{.*?^\};/gms;
 
 /**
- * An app's texts that say "omp" though the chat is meant: another program may run it. A text about omp itself takes its
+ * The texts that say "omp" though a chat is meant: another program may run it. An app's text about omp itself takes its
  * name from `OMP` (`apps/ui/src/ompName.ts`). What's new is history. (The new desktop app has no TypeScript of its own.)
  */
 function saysOmp(file: string, text: string): readonly string[] {
-  if (!READ.test(file) || !file.startsWith("apps/") || file.startsWith("apps/qt/")) return [];
+  if (!READ.test(file) || !OF_ANY_CHAT.test(file)) return [];
   const code = text.replace(UPDATE_TOUR, "");
   // (Most files name it in their comments alone, and reading all takes long.)
   if (!ALONE.test(code.replace(/^\s*(?:\/\/|\/?\*).*$/gm, ""))) return [];
   return shownTexts(file, code)
     .filter(({ field }) => field !== "summary" || !file.endsWith("/tours.ts"))
-    .map((shown) =>
-      (OMPS_OWN[file] ?? []).reduce((now, known) => now.replaceAll(known, ""), shown.text),
-    )
+    .map((shown) => (OMPS_OWN[file] ?? []).reduce((now, own) => now.replace(own, ""), shown.text))
     .filter((words) => ALONE.test(words))
     .map((words) => `${file}: ${words}`);
 }
 
-test("the apps' texts speak of the chat, and of omp only where it is meant itself", () => {
+test("the texts speak of the chat, and of omp only where it is meant itself", () => {
   expect(files.flatMap(([file, text]) => saysOmp(file, text))).toEqual([]);
+  const stale = Object.entries(OMPS_OWN).flatMap(([file, own]) => {
+    const texts = shownTexts(file, textOf(file)).map((shown) => shown.text);
+    return own.filter((words) => !texts.some((text) => words.test(text))).map(String);
+  });
+  expect(stale).toEqual([]);
   // What it has to find, and what it has to let pass.
   const found = (code: string, file = "apps/ui/src/new.tsx") => saysOmp(file, code).length;
   expect(found('const said = "Ask omp";')).toBe(1);
   expect(found("const said = <p>omp works</p>;")).toBe(1);
   expect(found('const said = { title: "omp" };')).toBe(1);
+  expect(found('const said = "Failed to start omp";', "packages/server/src/process/new.ts")).toBe(
+    1,
+  );
   // biome-ignore lint/suspicious/noTemplateCurlyInString: a template as the code has it.
   expect(found("const said = `omp ${version} is ready`;")).toBe(1);
   // biome-ignore lint/suspicious/noTemplateCurlyInString: a template as the code has it.
