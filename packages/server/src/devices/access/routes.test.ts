@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { parseLauncherArgs } from "../../launcher/launcher";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { PairingDesk } from "../pairing";
@@ -119,7 +120,7 @@ describe("enrolling a machine (#20)", () => {
           onMachinesChanged: () => undefined,
           onActivity: () => undefined,
         }),
-      ).rejects.toThrow("another omp-app server of this account runs agent access");
+      ).rejects.toThrow(`another ${brand.name} server of this account runs agent access`);
       // The first server's socket still answers, and its ssh files are as it wrote them.
       const still = await Bun.connect({ unix: socket, socket: { data() {} } });
       still.end();

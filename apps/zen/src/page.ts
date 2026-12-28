@@ -43,7 +43,7 @@ export function readPage(
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null
   )
-    throw new Error("omp app's own pages are off limits to this panel.");
+    throw new Error("The app's own pages are off limits to this panel.");
   // A title, an address or a link of any length would make one reading as long as the page wants.
   const LONGEST = 2_000;
   const collapse = (value: string): string =>
@@ -83,7 +83,7 @@ export function clickTarget(
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null
   )
-    throw new Error("omp app's own pages are off limits to this panel.");
+    throw new Error("The app's own pages are off limits to this panel.");
   const visible = (element: Element): boolean => {
     const box = element.getBoundingClientRect();
     const style = getComputedStyle(element);
@@ -164,7 +164,7 @@ export function typeInto(
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null
   )
-    throw new Error("omp app's own pages are off limits to this panel.");
+    throw new Error("The app's own pages are off limits to this panel.");
   let field: Element | null = null;
   if (selector !== null) {
     try {
@@ -229,7 +229,7 @@ export function scrollPage(
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null
   )
-    throw new Error("omp app's own pages are off limits to this panel.");
+    throw new Error("The app's own pages are off limits to this panel.");
   if (selector !== null) {
     let target: Element | null;
     try {
@@ -253,7 +253,7 @@ export function hasText(blocked: readonly string[], text: string): boolean {
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null
   )
-    throw new Error("omp app's own pages are off limits to this panel.");
+    throw new Error("The app's own pages are off limits to this panel.");
   return (document.body?.innerText ?? "").toLowerCase().includes(text.toLowerCase());
 }
 
@@ -266,7 +266,7 @@ export function refuseApp(blocked: readonly string[]): void {
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null
   )
-    throw new Error("omp app's own pages are off limits to this panel.");
+    throw new Error("The app's own pages are off limits to this panel.");
 }
 
 export interface TranscriptReading {
@@ -299,7 +299,7 @@ export async function videoTranscript(
     blocked.includes(location.origin) ||
     document.querySelector("[data-app-root], [data-omp-app]") !== null
   )
-    throw new Error("omp app's own pages are off limits to this panel.");
+    throw new Error("The app's own pages are off limits to this panel.");
   const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
   const clock = (seconds: number): string => {
     const whole = Math.max(0, Math.floor(seconds));

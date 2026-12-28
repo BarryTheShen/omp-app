@@ -3,6 +3,7 @@ import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { type AddressInfo, connect, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   ATTACH_POLL_MS,
@@ -474,7 +475,7 @@ describe("startOrAttach", () => {
       clock,
     });
     await expect(attempt).rejects.toThrow(
-      "port 4317 was taken while omp app was starting. Start it again.",
+      `port 4317 was taken while ${brand.name} was starting. Start it again.`,
     );
     await expect(attempt).rejects.toBeInstanceOf(PortTakenError);
     expect(clock.sleeps.reduce((total, ms) => total + ms, 0)).toBe(ATTACH_WAIT_MS);

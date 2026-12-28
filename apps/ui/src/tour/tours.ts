@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import type { KEYS } from "../keys/table";
 
 export type KeyId = keyof typeof KEYS;
@@ -647,7 +648,7 @@ const LITE_FIND_TOUR: Tour = {
 /** omp app in VS Code: its extension, for the folder open there (2026-11-09). */
 const VSCODE_TOUR: Tour = {
   id: "vscode-2026-11-09",
-  title: "omp app in VS Code",
+  title: `${brand.name} in VS Code`,
   minutes: 1,
   sandbox: true,
   steps: [
@@ -670,7 +671,7 @@ const VSCODE_RIGHT_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "VS Code's panel",
-      text: "With this release's <b>omp-app-vscode</b>, VS Code shows omp app in its right-hand side bar, beside its other chat panels (Ctrl+Alt+B shows it). When the panel cannot show the app, it says why instead of staying blank: the address cannot be reached, or the app is older than the extension. Click <b>Try again</b> in the panel once that is fixed.",
+      text: `With this release's <b>omp-app-vscode</b>, VS Code shows ${brand.name} in its right-hand side bar, beside its other chat panels (Ctrl+Alt+B shows it). When the panel cannot show the app, it says why instead of staying blank: the address cannot be reached, or the app is older than the extension. Click <b>Try again</b> in the panel once that is fixed.`,
       action: next,
     },
   ],
@@ -686,7 +687,7 @@ const INTEGRATIONS_GONE_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "Panels need no switch",
-      text: "Settings → App → Integrations is gone. Browser extensions (Firefox, Zen, Chrome) and VS Code may always show omp app in a panel, and each panel still pairs once before it is signed in, so pairing is the lock.",
+      text: `Settings → App → Integrations is gone. Browser extensions (Firefox, Zen, Chrome) and VS Code may always show ${brand.name} in a panel, and each panel still pairs once before it is signed in, so pairing is the lock.`,
       action: next,
     },
   ],
@@ -966,7 +967,7 @@ const PANEL_KEY_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "Panel keys stay out of addresses",
-      text: "The Firefox and Zen sidebar and VS Code's panel now sign in with their key in the connection's handshake, not in its address, which a proxy in between may write to its log. Nothing changes for you: a panel open during the update keeps working, and signs in the new way the next time it loads. The sidebar's tools also stay off omp app's pages under any of its names on the same computer (localhost or 127.0.0.1).",
+      text: `The Firefox and Zen sidebar and VS Code's panel now sign in with their key in the connection's handshake, not in its address, which a proxy in between may write to its log. Nothing changes for you: a panel open during the update keeps working, and signs in the new way the next time it loads. The sidebar's tools also stay off ${brand.name}'s pages under any of its names on the same computer (localhost or 127.0.0.1).`,
       action: next,
     },
   ],
@@ -982,7 +983,7 @@ const ZEN_SAFETY_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "The browser panel is safer",
-      text: "In the Firefox and Zen sidebar, the chat's tools never act on omp app's own pages, so a chat cannot answer its own approval; clicking a field no longer says what it holds; the tab's address goes with your messages without its query and fragment; and the browser's key goes only to the address it paired with. It needs this release's <b>omp-app-zen</b>.",
+      text: `In the Firefox and Zen sidebar, the chat's tools never act on ${brand.name}'s own pages, so a chat cannot answer its own approval; clicking a field no longer says what it holds; the tab's address goes with your messages without its query and fragment; and the browser's key goes only to the address it paired with. It needs this release's <b>omp-app-zen</b>.`,
       action: next,
     },
   ],
@@ -2920,8 +2921,8 @@ const LITE_MATCH_APP_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "Match omp app",
-      text: "In a side panel (SiYuan, VS Code, the browser), the sun or moon at the top now offers <b>Match omp app</b>: the panel takes the app's look kept for every device, and changes when you change it here.",
+      title: `Match ${brand.name}`,
+      text: `In a side panel (SiYuan, VS Code, the browser), the sun or moon at the top now offers <b>Match ${brand.name}</b>: the panel takes the app's look kept for every device, and changes when you change it here.`,
       action: next,
     },
   ],
@@ -3336,8 +3337,8 @@ const IPHONE_ICON_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "omp app's own icon",
-      text: "The iPhone app now shows omp app's icon on the Home Screen instead of a placeholder. Install the new release's .ipa to get it.",
+      title: `${brand.name}'s own icon`,
+      text: `The iPhone app now shows ${brand.name}'s icon on the Home Screen instead of a placeholder. Install the new release's .ipa to get it.`,
       action: next,
     },
   ],
@@ -3528,7 +3529,7 @@ const IPHONE_APP_TOUR: Tour = {
   steps: [
     {
       target: SIDE_PANEL_RAIL,
-      title: "omp app on the iPhone",
+      title: `${brand.name} on the iPhone`,
       text: "Each release now has an iPhone app (<b>omp-app_&lt;version&gt;.ipa</b>), installed with a free Apple ID from your computer and paired with a one-time code. It keeps your server's address and its key in the iPhone's Keychain, and takes your server's newest pages by itself: <b>Reload</b> on its banner opens them.",
       action: next,
     },
@@ -3899,7 +3900,7 @@ const ZEN_NO_ANSWER_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "The sidebar says why",
-      text: "When omp app doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar now says why instead of showing the browser's error page: omp app can't be reached at its address (with the browser's reason), the address answers with something else, or omp app is too old to let the sidebar show it. <b>Try again</b> loads it again, and <b>Set the address</b> opens the extension's options. It needs this release's <b>omp-app-zen</b>.",
+      text: `When ${brand.name} doesn't open in the Firefox and Zen sidebar within 10 seconds, the sidebar now says why instead of showing the browser's error page: ${brand.name} can't be reached at its address (with the browser's reason), the address answers with something else, or ${brand.name} is too old to let the sidebar show it. <b>Try again</b> loads it again, and <b>Set the address</b> opens the extension's options. It needs this release's <b>omp-app-zen</b>.`,
       action: next,
     },
   ],
@@ -4169,13 +4170,13 @@ const ONE_PIECE_TOUR: Tour = {
 /** Set up omp-app: one centred step. */
 const SETUP_TOUR: Tour = {
   id: "setup-2026-11-23",
-  title: "Set up omp-app",
+  title: `Set up ${brand.name}`,
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Set up omp-app",
+      title: `Set up ${brand.name}`,
       text: "Settings → App → Set up (or the palette) asks a few questions about how you use omp, shows every setting that would change, and changes nothing before Apply. Undo setup puts them back. Fine-tune with omp continues in a chat that proposes omp settings for you to review.",
       action: next,
     },
@@ -4265,7 +4266,7 @@ const VOICE_TOUR: Tour = {
     {
       target: null,
       title: "Talk instead of typing",
-      text: "Settings → App → <b>Voice input</b> takes your own transcription server (llama.cpp's server with Qwen3-ASR, or any server with OpenAI's transcriptions); omp-app comes with no model. Then the message box has a microphone (Alt+V): the box turns into a recording bar, the text comes in as you pause, and <b>Done</b> puts it in the box.",
+      text: `Settings → App → <b>Voice input</b> takes your own transcription server (llama.cpp's server with Qwen3-ASR, or any server with OpenAI's transcriptions); ${brand.name} comes with no model. Then the message box has a microphone (Alt+V): the box turns into a recording bar, the text comes in as you pause, and <b>Done</b> puts it in the box.`,
       action: next,
     },
     {
@@ -5068,13 +5069,13 @@ const RUNNING_AGENTS_TOUR: Tour = {
 
 const DEVICE_VERSIONS_TOUR: Tour = {
   id: "device-versions",
-  title: "Which omp app each device runs",
+  title: `Which ${brand.name} each device runs`,
   minutes: 1,
   sandbox: false,
   steps: [
     {
       target: null,
-      title: "Which omp app each device runs",
+      title: `Which ${brand.name} each device runs`,
       text: "Settings → App → <b>Devices</b> says which version each of your devices runs, and what brings the newest one there: a reload, a restart of the app or its update.",
       action: next,
     },

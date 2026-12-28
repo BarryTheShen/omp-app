@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import * as vscode from "vscode";
 import type { ReplyChanges } from "./places";
 import type { Reviews } from "./review";
@@ -271,7 +272,7 @@ export class WorkspaceTools {
     const where = folder?.relative ?? ".";
     if (setting("askBeforeCommands", true)) {
       const choice = await vscode.window.showWarningMessage(
-        `omp app wants to run a command in ${where === "." ? "the project's folder" : where}.`,
+        `${brand.name} wants to run a command in ${where === "." ? "the project's folder" : where}.`,
         { modal: true, detail: command },
         "Run",
       );

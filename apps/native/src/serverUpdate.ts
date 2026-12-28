@@ -5,8 +5,10 @@
  * web app's (`apps/ui/src/settings/appUpdates.ts`), with the two the phone adds: a page loads again once the server is
  * back, the app stays and says so.
  */
+
 import { type AppClient, LinkLost } from "@omp-app/client";
 import { AppPort, type AppUpdateProgress, type AppUpdates } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { updatePopupState, versionWords } from "../../ui/src/settings/appUpdates";
@@ -247,16 +249,16 @@ export function serverUpdateWords(step: Exclude<ServerUpdateStep, { kind: "none"
   const { version } = step;
   switch (step.kind) {
     case "downloading":
-      return `Downloading omp-app ${version}${
+      return `Downloading ${brand.name} ${version}${
         step.fraction === null ? "…" : ` (${Math.round(step.fraction * 100)} %)`
       }${step.away ? ". The connection is lost: this is how far it was." : ""}`;
     case "installing":
-      return `Installing omp-app ${version}: the server restarts, and the app reconnects when it is back.`;
+      return `Installing ${brand.name} ${version}: the server restarts, and the app reconnects when it is back.`;
     case "restarting":
-      return `The server restarts with omp-app ${version}. The app reconnects when it is back.`;
+      return `The server restarts with ${brand.name} ${version}. The app reconnects when it is back.`;
     case "back":
-      return `The server is back, on omp-app ${version}.`;
+      return `The server is back, on ${brand.name} ${version}.`;
     case "failed":
-      return `omp-app ${version} did not install${step.detail === null ? "." : `: ${step.detail}`}`;
+      return `${brand.name} ${version} did not install${step.detail === null ? "." : `: ${step.detail}`}`;
   }
 }

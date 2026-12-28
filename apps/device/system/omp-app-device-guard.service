@@ -1,6 +1,6 @@
-# omp-app agent access: the root-owned guard (sessions as the agent account, the deadline, the log).
+# omp app agent access: the root-owned guard (sessions as the agent account, the deadline, the log).
 [Unit]
-Description=omp-app agent access guard
+Description=omp app agent access guard
 After=network.target
 # Installed with the app but idle: it runs only once `omp-app-device setup` wrote its settings (and enabled it).
 ConditionPathExists=/etc/omp-app-device/guard.json

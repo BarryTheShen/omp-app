@@ -3,6 +3,7 @@
  * (`<app data>/push.json`, the keys made at first use), and sending a notification to every device. A device whose
  * push service says it is gone (404, 410) is dropped.
  */
+
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -14,6 +15,7 @@ import {
   PushPort,
   type PushSubscribeArgs,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { replaceFile } from "../modules/A1/fs";
 import type { PortHandlerContext, PortRegistration } from "../registry/ports";
@@ -339,7 +341,7 @@ export function createPushRegistration(
       const { endpoint } = args as { endpoint?: string };
       const { sent, failed } = await push.send(
         {
-          title: "omp app",
+          title: brand.name,
           body: "Notifications from this app reach this device. Tap to open it.",
           path: "/",
           tag: "test",

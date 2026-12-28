@@ -7,9 +7,11 @@
  * - `keys/<alias>`: the session key while the machine is on; removed when it turns off or its link ends.
  * Aliases are checked by the contract (letters, digits and dashes), so nothing in a block reads as a pattern or option.
  */
+
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AccessAlias } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 
 export interface SshFilesMachine {
   readonly alias: string;
@@ -63,7 +65,7 @@ export class SshFiles {
         "",
       ].join("\n");
     });
-    const header = "# Written by omp-app (agent access); changes here are replaced.\n\n";
+    const header = `# Written by ${brand.name} (agent access); changes here are replaced.\n\n`;
     await writeFile(this.configPath, header + blocks.join("\n"), { mode: 0o600 });
     const hosts = machines
       .map((machine) => `omp-access-${AccessAlias.parse(machine.alias)} ${machine.hostKey}`)

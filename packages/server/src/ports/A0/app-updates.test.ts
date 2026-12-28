@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppUpdates } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { AppUpdater, type AppUpdaterOptions, RELEASE_KEY } from "./app-updates";
 
@@ -159,7 +160,7 @@ test("Update downloads the package, checks it, keeps the way back, and hands the
   expect(unit?.join(" ")).toContain("systemctl --user restart omp-app.service");
   // One at a time.
   await expect(one.update("0.3.1700")).rejects.toThrow(
-    "omp-app 0.3.1700 is being installed already.",
+    `${brand.name} 0.3.1700 is being installed already.`,
   );
 });
 
@@ -180,7 +181,10 @@ test("a release that its key did not sign is never installed, nor is its package
     await Bun.sleep(50);
     expect({ what, job: (await one.read()).job }).toMatchObject({
       what,
-      job: { step: "failed", detail: expect.stringContaining("not signed with omp-app's key") },
+      job: {
+        step: "failed",
+        detail: expect.stringContaining(`not signed with ${brand.name}'s key`),
+      },
     });
     expect(hub.asked.some((url) => url.endsWith(".deb"))).toBe(false);
     expect(machine.ran.some((each) => each[0] === "systemd-run")).toBe(false);

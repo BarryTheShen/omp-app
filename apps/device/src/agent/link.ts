@@ -3,6 +3,7 @@
  * with the machine's identity key and the server's pinned address, tells the switch's state, and carries each session
  * stream between the server and the guard within each stream's window. A frame the contract refuses ends the link.
  */
+
 import {
   ACCESS_LIMITS,
   type AccessRecord,
@@ -12,6 +13,7 @@ import {
   type MachineAccessFrame,
   ServerAccessFrame,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import type { GuardStream } from "./guard-client";
 
 export interface LinkDeps {
@@ -259,7 +261,7 @@ export class MachineLink {
         return this.#send({
           type: "refused",
           stream: id,
-          reason: "only a chat in omp-app can reach this computer",
+          reason: `only a chat in ${brand.name} can reach this computer`,
         });
       this.#deps.onAsk?.(threadId, chat ?? "A chat");
       return this.#send({

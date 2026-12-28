@@ -8,6 +8,7 @@ import {
   accessRecordSigningText,
   type ServerAccessFrame,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { AccessLink, LINK_CLOSE, type StreamSink } from "./link";
 import type { SavedMachine } from "./store";
 
@@ -210,7 +211,7 @@ describe("a machine's access link (#20)", () => {
       });
     grants([]);
     expect(h.link.openStream(null, sink().value)).toBe(
-      "only a chat in omp-app can reach this computer",
+      `only a chat in ${brand.name} can reach this computer`,
     );
     expect(h.link.openStream("thread-1", sink().value, "Fix the build")).toContain(
       "its owner was asked",

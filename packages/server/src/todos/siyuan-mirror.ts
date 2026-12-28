@@ -7,6 +7,7 @@ import {
   type TodoItem,
   type TodoMirror,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { writeFileAtomic } from "../modules/A1/fs";
 import type { TodoStore } from "./store";
@@ -113,7 +114,7 @@ export function copyMarkdown(
     minute: "2-digit",
   });
   lines.push(
-    `- *Copied from omp-app ${time}. Tick items here or in omp-app; change them in omp-app.*`,
+    `- *Copied from ${brand.name} ${time}. Tick items here or in ${brand.name}; change them in ${brand.name}.*`,
   );
   return { text: lines.join("\n"), written };
 }

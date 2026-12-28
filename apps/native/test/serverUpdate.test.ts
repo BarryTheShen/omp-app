@@ -3,9 +3,11 @@
  * the app put away meanwhile, refused, or begun by another device. The server is a stand-in that is gone and comes back;
  * as with the real link, a read made meanwhile is answered once it is there again.
  */
+
 import { afterEach, expect, test } from "bun:test";
 import { type AppClient, LinkLost } from "@omp-app/client";
 import { AppFailure, type AppUpdateProgress, type AppUpdates } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { appState } from "./fakeReactNative";
 
 const { ServerUpdate, serverUpdateWords } = await import("../src/serverUpdate");
@@ -112,11 +114,11 @@ test("an update from the tap to the server's return: its share, its install, the
   comes();
   await soon();
   expect(steps).toEqual([
-    "Downloading omp-app 1.1.0…",
-    "Downloading omp-app 1.1.0 (43 %)",
-    "Installing omp-app 1.1.0: the server restarts, and the app reconnects when it is back.",
-    "The server restarts with omp-app 1.1.0. The app reconnects when it is back.",
-    "The server is back, on omp-app 1.1.0.",
+    `Downloading ${brand.name} 1.1.0…`,
+    `Downloading ${brand.name} 1.1.0 (43 %)`,
+    `Installing ${brand.name} 1.1.0: the server restarts, and the app reconnects when it is back.`,
+    `The server restarts with ${brand.name} 1.1.0. The app reconnects when it is back.`,
+    `The server is back, on ${brand.name} 1.1.0.`,
   ]);
   // It ended: nothing is asked any more.
   const { asked } = state;
@@ -140,7 +142,7 @@ test("a server that comes back on the release before says that the update did no
   expect(update.getSnapshot().step).toEqual({
     kind: "failed",
     version: "1.1.0",
-    detail: "the server runs omp-app 1.0.0.",
+    detail: `the server runs ${brand.name} 1.0.0.`,
   });
 });
 

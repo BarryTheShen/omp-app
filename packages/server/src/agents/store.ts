@@ -1,6 +1,7 @@
 import { copyFile, link, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { AGENTS_AT_WORK, AGENTS_AT_WORK_MAX, Agent, AgentId } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { readKept, writeFileAtomic, writeKept } from "../modules/A1/fs";
 import { repositoryAt } from "./copies";
@@ -247,7 +248,7 @@ export class AgentStore {
       const port = ownPorts(given.can.hosts).find((each) => this.#appPorts.includes(each));
       if (port !== undefined)
         throw new AgentRefused(
-          `Port ${port} of this computer is omp app's own, with your chats or your browser behind it: no agent reaches it.`,
+          `Port ${port} of this computer is ${brand.name}'s own, with your chats or your browser behind it: no agent reaches it.`,
         );
       const now = this.#now();
       const agent: Agent = {

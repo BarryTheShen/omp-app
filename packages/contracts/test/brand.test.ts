@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { isLeft, nameIn, renamed, SHORT, texts, written } from "../scripts/rename";
 import { type Brand, brand } from "../src/brand";
+import { shownTexts } from "./shown-texts";
 
 /** A name nothing here has, of two words, with a character a pattern would read otherwise. */
 const MADE_UP: Brand = {
@@ -86,6 +87,104 @@ function unlisted(file: string, text: string): readonly string[] {
     .filter((line) => ALONE.test(line))
     .map((line) => `${file}: ${line.trim()}`);
 }
+
+/** What `omp-app` is called with: before one of these words it is the command. */
+const CALLED =
+  /omp-app (?=(?:agent|browser|debug-report|device-ssh|devices|logs|maintenance|pair|relay|scan|seal|secret|thread|tui|watch)\b)/g;
+
+/** Where it is the command by itself, the package, the service or what a program looks for. */
+const NO_NAME: Readonly<Record<string, readonly string[]>> = {
+  "apps/native/modules/glance/ios/GlanceKit/Sources/GlanceKit/ServerClient.swift": [
+    '"omp-app, omp-app.device.',
+  ],
+  "apps/ui/src/App.tsx": ["the link omp-app printed"],
+  "apps/ui/src/ConnectionBanner.tsx": ["the link omp-app printed", "Run omp-app again"],
+  // Settings is searched by these words: who knows only the command finds its version, too.
+  "apps/ui/src/settings/appSections.ts": ["omp-app release"],
+  "docs/troubleshooting.md": [
+    "the link omp-app printed",
+    "systemctl --user start omp-app",
+    "or omp-app)",
+  ],
+  "packages/server/scripts/omp-app.ts": [
+    "systemctl --user start omp-app",
+    "or omp-app)",
+    "Run omp-app on this computer",
+  ],
+  "packages/server/src/agents/issues.ts": ["<!-- omp-app -->"],
+  "packages/server/src/launcher/launcher.ts": ["(omp-app runs as well)"],
+  "packages/server/src/ports/A0/app-updates.ts": [
+    "the omp-app service",
+    "the installed omp-app package",
+  ],
+};
+
+/** "omp-app" as a word of a sentence: no part of a path, a link or a longer name, nor the log's mark `[omp-app]`. */
+const HYPHENED = /(?<![\w@/.\-$=[])omp-app(?![\w/:]|-\w|\.\w)/i;
+
+/** TypeScript whose texts a person reads: neither tests, nor what only runs while the app is built or tested. */
+const READ =
+  /^(apps|packages)\/(?!.*(\.test\.tsx?$|\.gen\.ts$|\/(test|e2e|testing|bad-lines|fixtures|libs)\/|\/scripts\/(build|sim-check|smoke)|\/server\/vendor\/|contracts\/src\/brand\.ts)).*\.tsx?$/;
+
+/**
+ * What a person reads of a file. A doc says "omp-app" in code, where it is the command or a path. What's new is history:
+ * its summaries (`summary`) name the app as it was called that day.
+ */
+function read(file: string, text: string): readonly string[] {
+  if (READ.test(file))
+    // (Reading all of them takes a minute: only those that hold it.)
+    return /omp[ -]app(?!\/)/i.test(text)
+      ? shownTexts(file, text)
+          .filter(({ field }) => field !== "summary" || !file.endsWith("/tours.ts"))
+          .map((shown) => shown.text)
+      : [];
+  if (file.endsWith(".md") && !file.includes("/vendor/"))
+    return text.replace(/^ *```.*?^ *```|`[^`\n]*`/gms, "").split("\n");
+  if (/maestro\/.*\.yaml$/.test(file))
+    return text.split("\n").filter((line) => !line.trimStart().startsWith("#"));
+  const lines = shown(file, text);
+  // (Of a script that makes a package: what its description says.)
+  if (file.endsWith(".sh")) return lines.filter((line) => /^(Description:| \S)/.test(line));
+  return lines.filter((line) => !/^\s*(?:Exec=|Icon=|"publisher":)|^["']omp-app["']$/.test(line));
+}
+
+/** The texts with the app's name written as the command is, or, in TypeScript, written out where `brand` has it. */
+function misnamed(file: string, text: string): readonly string[] {
+  return read(file, text)
+    .filter((words) => {
+      const left = (NO_NAME[file] ?? []).reduce((now, known) => now.replaceAll(known, ""), words);
+      return (
+        HYPHENED.test(left.replace(CALLED, "").replace(/^Description=/, "")) ||
+        (READ.test(file) && nameIn(brand.name).test(left))
+      );
+    })
+    .map((words) => `${file}: ${words.trim()}`);
+}
+
+test("the app's name is written as a name, and taken from brand.ts where TypeScript shows it", () => {
+  expect(files.flatMap(([file, text]) => misnamed(file, text))).toEqual([]);
+  const stale = Object.entries(NO_NAME).flatMap(([file, known]) => {
+    const text = files.find(([path]) => path === file)?.[1] ?? "";
+    return known.filter((words) => !text.includes(words)).map((words) => `${file}: ${words}`);
+  });
+  expect(stale).toEqual([]);
+  // What it has to find, and what it has to let pass.
+  const found = (code: string) => misnamed("apps/ui/src/new.tsx", code).length;
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a template as the code has it.
+  expect(found("const said = `omp-app ${version} is out.`;")).toBe(1);
+  expect(found("const said = <p>omp-app {version} is out.</p>;")).toBe(1);
+  expect(found('const said = "This chat runs in omp-app.";')).toBe(1);
+  expect(found('const said = "In omp app on the new device";')).toBe(1);
+  expect(found('const said = { title: "omp app" };')).toBe(1);
+  expect(found("const said = <b>omp-app</b>;")).toBe(1);
+  const tours = (code: string) => misnamed("apps/ui/src/tour/tours.ts", code).length;
+  expect(tours('const tour = { steps: [{ text: "Match omp app here" }] };')).toBe(1);
+  expect(tours('const entry = { summary: "Match omp app is new." };')).toBe(0);
+  expect(found('// omp app\nconst done = "Run omp-app pair, then open omp-app/docs.";')).toBe(0);
+  expect(misnamed("docs/new.md", "Settings → App → omp-app")).toHaveLength(1);
+  expect(misnamed("docs/new.md", "Run `omp-app`:\n```sh\nomp-app\n```\n")).toEqual([]);
+  expect(misnamed("packaging/new.service", "Description=omp-app agents")).toHaveLength(1);
+});
 
 test('every "omp" a person sees is the app\'s short name, on the list, or omp itself', () => {
   expect(files.flatMap(([file, text]) => unlisted(file, text))).toEqual([]);

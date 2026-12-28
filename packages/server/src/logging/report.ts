@@ -1,5 +1,6 @@
 import { arch, platform, release } from "node:os";
 import { basename } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { CHAT_HOST_SOCKET_ARG } from "@omp-app/contracts/chat-host";
 import { readLogTail } from "./files";
 import { scrubText, truncate } from "./scrub";
@@ -40,7 +41,7 @@ export function buildDebugReport(options: DebugReportOptions): string {
   const lines = options.lines ?? REPORT_LOG_LINES;
   const sections = [
     [
-      "omp app debug report",
+      `${brand.name} debug report`,
       `generated: ${now.toISOString()}`,
       `app version: ${options.version}`,
       `system: ${platform()} ${release()} ${arch()}`,
@@ -94,7 +95,8 @@ export function ompProcessLines(psOutput: string, ownerPid: number, hosts: strin
  * when no server is running.
  */
 export async function listProcesses(ownerPid: number | undefined, hosts: string): Promise<string> {
-  if (ownerPid === undefined) return "(no omp-app server is running, so no omp process is listed)";
+  if (ownerPid === undefined)
+    return `(no ${brand.name} server is running, so no omp process is listed)`;
   try {
     const child = Bun.spawn(["ps", "-eo", "pid,ppid,rss,etime,args"], {
       stdout: "pipe",

@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { ConfigEntry, FolderPath, ThreadId } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { useEffect, useMemo, useRef } from "react";
 import type { InboxEntry } from "../inbox/inbox";
 import { useConfigKeys } from "../settings/useConfig";
@@ -39,7 +40,7 @@ const entryKey = (entry: InboxEntry): string => `${entry.threadId} ${entry.at}`;
 /**
  * The notices for the inbox's new entries, as omp's terminal raises them (`sendCompletionNotification`,
  * `sendErrorNotification`): a turn done, "Complete", while `completion.notify` is on; a turn stopped by an error,
- * "Stopped with error", while `error.notify` is on; titled with the chat's title, or "omp". Only while the window is in
+ * "Stopped with error", while `error.notify` is on; titled with the chat's title, or the app's name. Only while the window is in
  * the background (`focused` false); an omp that quit or could not start stays in the inbox alone, as omp's terminal
  * raises nothing for it. `seen` holds the entries already looked at, and gains the new ones.
  */
@@ -55,7 +56,7 @@ export function settledNotices(
     if (seen.has(key)) continue;
     seen.add(key);
     if (focused) continue;
-    const summary = entry.title === "" ? "omp" : entry.title;
+    const summary = entry.title === "" ? brand.short : entry.title;
     if (entry.state === "done" && settings.completion) notices.push({ summary, body: "Complete" });
     if (entry.state === "error" && settings.error)
       notices.push({ summary, body: "Stopped with error" });
