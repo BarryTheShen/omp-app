@@ -12,7 +12,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { isImeEnter } from "../keys/ime";
 import { KEYS, keycap } from "../keys/table";
 import { matchesHotkey } from "../tour/keys";
 import { clock, useSecondsLeft } from "./asks";
@@ -25,6 +24,7 @@ import {
   type TextValue,
   withOther,
 } from "./form-answer";
+import { formKey } from "./formKeys";
 import { type HalfAnswer, writtenText } from "./keptAnswers";
 
 /** The round mark of Other…: no option index is a string. */
@@ -181,17 +181,12 @@ export function FormDialog({
   }, [inPanel]);
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>): void => {
-    if (busy) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      skip();
-      return;
-    }
     // Enter sends, Shift+Enter starts a new line, as in every box of the app.
-    if (event.key === "Enter" && !event.shiftKey && !isImeEnter(event)) {
-      event.preventDefault();
-      submit();
-    }
+    const does = busy ? null : formKey(event);
+    if (does === null) return;
+    event.preventDefault();
+    if (does === "skip") skip();
+    else submit();
   };
 
   const timer =
