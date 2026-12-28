@@ -11,6 +11,16 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  ASKED,
+  LEFT_ALONE,
+  type Moment,
+  momentTable,
+  notWords,
+  numbers,
+  pick,
+  plain,
+} from "../../web/robot/choices";
 
 export const APP = "app.ompapp.native";
 
@@ -95,40 +105,6 @@ export function inReach(things: readonly Thing[]): Thing[] {
   });
 }
 
-/** The same numbers for the same seed, each from 0 up to 1. */
-export function numbers(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-/** One of `all`, each as likely as `weight` says. */
-export function pick<T>(
-  random: () => number,
-  all: readonly T[],
-  weight: (one: T) => number = () => 1,
-): T | undefined {
-  let left = random() * all.reduce((sum, one) => sum + weight(one), 0);
-  return all.find((one) => {
-    left -= weight(one);
-    return left < 0;
-  });
-}
-
-/**
- * What ends the run rather than the app's part in it: the pairing, the way to the system's own pages (a picture of the
- * camera, another app's sheet), the server stopped for good.
- */
-const LEFT_ALONE =
-  /forget|sign out|unpair|^remove .*(phone|ipad|device)|camera|photo|scan|record|dictat|voice|safari|share|update (now|to|the)|restart|shut/i;
-/** A name without what counts up or tells the time in it: "3 min, 2 tool calls" and "4 min, 3 tool calls" are one. */
-export const plain = (name: string): string =>
-  name.replace(/\d+/g, "0").replace(/\s+/g, " ").slice(0, 60);
-
 export const pressable = (things: readonly Thing[]): Thing[] =>
   inReach(things).filter(
     ({ kind, name, enabled }) =>
@@ -137,11 +113,6 @@ export const pressable = (things: readonly Thing[]): Thing[] =>
       name !== "" &&
       !LEFT_ALONE.test(name),
   );
-
-/** Words that no screen should show: something that was not there, written out. */
-const NOT_WORDS = /\bundefined\b|\bNaN\b|\[object \w+\]|Invalid Date/;
-export const notWords = (things: readonly Thing[]): string[] =>
-  things.map(({ name }) => name).filter((name) => name.length < 120 && NOT_WORDS.test(name));
 
 /** Maestro's driver in the simulator (`maestro-ios-xctest-runner`): JSON over HTTP. */
 export class Driver {
@@ -209,17 +180,6 @@ export async function findDriver(ms = 240_000): Promise<Driver> {
   throw new Error("Maestro's driver did not come up in the simulator");
 }
 
-/** What the app told of itself (`moments` of the server's log). */
-export interface Moment {
-  readonly t: string;
-  readonly type: string;
-  readonly name?: string;
-  readonly px?: number;
-  readonly ms?: number;
-  readonly screen?: string;
-  readonly why?: string;
-}
-
 /** What the robot's simulator and server are to it. */
 export interface Around {
   /** The simulator, for `simctl`. */
@@ -243,26 +203,6 @@ interface Found {
   readonly doing: number;
 }
 
-/** What a message asks of the fake model, so the chats fill with all it can answer. */
-const ASKED = [
-  "",
-  "",
-  "stream_steady",
-  "long_reply_probe",
-  "stream_code",
-  "stream_figures",
-  "stream_reasoning",
-  "stream_math",
-  "math_shapes",
-  "file_links",
-  "ask_user",
-  "ask_three",
-  "make_todos",
-  "spawn_subagent",
-  "spawn_steps_subagent",
-  "run_background_job",
-  "long_word_probe",
-];
 const SIZES = ["medium", "large", "large", "extra-large", "extra-extra-extra-large"];
 
 export async function robotUses(
@@ -543,7 +483,7 @@ export async function robotUses(
       await Bun.sleep(3_000);
     }
     const things = await driver.shown();
-    for (const words of notWords(things))
+    for (const words of notWords(things.map(({ name }) => name)))
       if (!bad.has(words)) {
         bad.add(words);
         finds(`shows "${words}"`, "words");
@@ -612,26 +552,10 @@ export async function robotUses(
     if (around.said(words) > 1)
       found.push({ what: `"${words}" is in its chat more than once`, at: Date.now(), doing });
 
-  const moments = around.moments().slice(before);
-  const kinds = new Map<string, Moment[]>();
-  for (const moment of moments) {
-    if (moment.type === "rage-click") continue;
-    const kind = `${moment.type}: ${plain(moment.name ?? moment.screen ?? "")}`;
-    kinds.set(kind, [...(kinds.get(kind) ?? []), moment]);
-  }
-  const size = ({ px, ms }: Moment) => px ?? ms ?? 0;
   const report = [
     `${count} doings in ${lasted.toFixed(0)} minutes, seed ${seed}; ${sent.length} messages sent.`,
     "",
-    "| What the app told of itself | Times | Most | First |",
-    "|---|---|---|---|",
-    ...[...kinds.entries()]
-      .sort(([, one], [, other]) => other.length - one.length)
-      .map(([kind, all]) => {
-        const most = all.reduce((worst, each) => (size(each) > size(worst) ? each : worst));
-        const unit = most.px === undefined ? "ms" : "pt";
-        return `| ${kind} | ${all.length} | ${size(most)} ${unit} (${most.t.slice(11, 19)}) | ${all[0]?.t.slice(11, 19)} |`;
-      }),
+    ...momentTable(around.moments().slice(before)),
     "",
     "| What the robot did | Times |",
     "|---|---|",
