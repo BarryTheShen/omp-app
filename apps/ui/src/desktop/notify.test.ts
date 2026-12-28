@@ -1,4 +1,5 @@
 import { SessionFilePath, ThreadId } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { describe, expect, test } from "vitest";
 import type { InboxEntry } from "../inbox/inbox";
 import { settledNotices } from "./notify";
@@ -56,9 +57,9 @@ describe("settledNotices: omp's notifications for turns that end while the windo
     expect(settledNotices(new Set(), entries, all, false)).toEqual([]);
   });
 
-  test("a chat without a title is named omp, as omp names a session without one", () => {
+  test("a chat without a title goes by the app's short name", () => {
     expect(settledNotices(new Set(), [entry("a", "done", 1, "")], defaults, false)).toEqual([
-      { summary: "omp", body: "Complete" },
+      { summary: brand.short, body: "Complete" },
     ]);
   });
 });
