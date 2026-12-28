@@ -56,7 +56,8 @@ beforeAll(async () => {
     });
   }
   await writer.end();
-});
+  // A slow disk takes longer than a hook's five seconds for all of it (Windows on the build machines).
+}, 60_000);
 afterAll(() => removeTree(folder));
 
 const open = (path: string) =>
