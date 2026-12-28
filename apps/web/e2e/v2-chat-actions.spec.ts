@@ -50,6 +50,24 @@ realTest.describe("new UI chat rename and delete", () => {
     },
   );
 
+  realTest(
+    "pressed while a chat's menu is open, the message box has every letter typed right after",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      const row = chats(page).getByRole("listitem").filter({ hasText: "Seeded chat 2" });
+      await row.hover();
+      await row.getByRole("button", { name: "More" }).click();
+      await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+      await boxes(page).click();
+      // The menu is gone a tenth of a second later: it took the caret then.
+      await page.keyboard.type("typed at once, and on", { delay: 20 });
+      await expect(boxes(page)).toHaveValue("typed at once, and on");
+      await expect(boxes(page)).toBeFocused();
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
   /** The page has drawn what a key changed. */
   const frame = (page: Page) =>
     page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
