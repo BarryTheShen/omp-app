@@ -18,7 +18,7 @@ import {
   newDraft,
   SERVERS_MAX,
 } from "../../../../ui/src/voice/serverDrafts";
-import { useVoiceSettings } from "../../../../ui/src/voice/settings";
+import { useVoiceSettings, useWords } from "../../../../ui/src/voice/settings";
 import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { colors } from "../../theme";
@@ -38,6 +38,7 @@ export function VoicePart({ client }: { client: AppClient }) {
   const [drafts, setDrafts] = useState<readonly Draft[] | null>(null);
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});
   const [error, setError] = useState<string | null>(null);
+  const [words, typeWords] = useWords(read?.settings.context ?? "");
   if (read === null)
     return (
       <Section title="Voice input">
@@ -199,10 +200,10 @@ export function VoicePart({ client }: { client: AppClient }) {
         label="Words to recognise: names and jargon the server should expect (omp, Kubernetes, Claude), sent with each part"
         multiline
         maxLength={2000}
-        defaultValue={settings.context}
-        onEndEditing={(event) => {
-          const context = event.nativeEvent.text;
-          if (context !== settings.context) void save({ context });
+        value={words}
+        onChangeText={typeWords}
+        onEndEditing={() => {
+          if (words !== settings.context) void save({ context: words });
         }}
       />
       <Line title="Keep recordings for" detail="Each recording's audio and text, on the server.">
