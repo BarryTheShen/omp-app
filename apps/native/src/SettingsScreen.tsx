@@ -9,6 +9,7 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { OMP } from "../../ui/src/ompName";
 import { appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, firstFound, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
@@ -92,7 +93,7 @@ export function Sections({
   return (
     <View style={styles.list}>
       <SectionRow label="App" chosen={lit("app")} onPress={onApp} />
-      <Text style={styles.heading}>omp</Text>
+      <Text style={styles.heading}>{OMP}</Text>
       {(data?.tabs ?? []).map((tab) => {
         const changed = changedIn(tab.id);
         return (
@@ -105,8 +106,12 @@ export function Sections({
           />
         );
       })}
-      {data === null ? <Text style={styles.muted}>Reading omp's settings…</Text> : null}
-      {data === null ? null : <Text style={styles.foot}>omp {data.omp}</Text>}
+      {data === null ? <Text style={styles.muted}>Reading the settings…</Text> : null}
+      {data === null ? null : (
+        <Text style={styles.foot}>
+          {OMP} {data.omp}
+        </Text>
+      )}
     </View>
   );
 }
@@ -184,7 +189,7 @@ export function ScopeSwitch({
       <Text style={styles.muted}>
         {settings.thisFolder
           ? `Saved in ${folder}/.omp, for this folder only`
-          : "Saved in omp's settings file, for every folder"}
+          : "Saved for every folder"}
       </Text>
     </View>
   );

@@ -582,7 +582,8 @@ export async function createCompositionServer(
           .map((each) => each.command),
         features: CHAT_HOST_FEATURES,
       },
-      problem: health.status === "ok" ? null : (health.detail ?? "omp is unavailable"),
+      problem:
+        health.status === "ok" ? null : (health.detail ?? "The chat's program is unavailable"),
       lease: leaseProbe,
       signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
       beside: ({ folder }) => {

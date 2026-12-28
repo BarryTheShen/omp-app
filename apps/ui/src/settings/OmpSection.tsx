@@ -19,6 +19,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { atMoment, day } from "../clock";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { OMP } from "../ompName";
 import { HourDial } from "./HourDial";
 import { Line } from "./Line";
 import {
@@ -151,7 +152,8 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
     app.ompUpdates({}).then(
       (next) => alive && setUpdates(next),
       (failure: unknown) =>
-        alive && setProblem(`What the omp updates last did could not be read: ${words(failure)}`),
+        alive &&
+        setProblem(`What the ${OMP} updates last did could not be read: ${words(failure)}`),
     );
     return () => {
       alive = false;
@@ -207,31 +209,31 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
   const ahead = useHoursAhead(client);
   const window = schedule === undefined ? "" : windowWords(schedule.installHour, ahead);
   return (
-    <section aria-label="omp" data-tour="omp-updates">
-      <h3 className="mt-6 text-xs font-medium text-t3">omp</h3>
+    <section aria-label={OMP} data-tour="omp-updates">
+      <h3 className="mt-6 text-xs font-medium text-t3">{OMP}</h3>
       <p className="mt-2 text-sm text-t2">
         {version === undefined
           ? "\u00a0"
           : version === null
-            ? "This server found no omp to run."
-            : `Your chats run on omp ${version}.`}
+            ? `This server found no ${OMP} to run.`
+            : `Your chats run on ${OMP} ${version}.`}
       </p>
       {updates !== null && schedule !== undefined && job !== null && (
         <>
           <Line
             title="Automatic updates"
-            words={`${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move.`}
+            words={`${everyWords(schedule.everyNights)} a newer ${OMP} is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move.`}
           >
             <Switch
-              aria-label="Automatic omp updates"
+              aria-label={`Automatic ${OMP} updates`}
               checked={updates.enabled}
               disabled={saving}
               onCheckedChange={(enabled) => save({ enabled }, "The switch was not saved")}
             />
           </Line>
           <ScheduleRow
-            label="Look for a new omp"
-            detail="How often the job looks for a newer omp to test."
+            label={`Look for a new ${OMP}`}
+            detail={`How often the job looks for a newer ${OMP} to test.`}
             value={schedule.everyNights}
             presets={NIGHT_PRESETS}
             choiceLabel={nightsLabel}
@@ -245,7 +247,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           />
           <Line
             title="Install from"
-            words={`A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it.`}
+            words={`A new ${OMP} that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it.`}
           >
             <HourDial
               label="Install from"
@@ -266,7 +268,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           </Line>
           <Line
             title="Update now"
-            words={`Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off.`}
+            words={`Looks for a newer ${OMP} now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off.`}
           >
             <Button size="sm" variant="outline" disabled={saving || following} onClick={updateNow}>
               Update now
@@ -288,8 +290,8 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           {job.pending !== undefined && (
             <p className="mt-1 text-xs text-t2">
               {updates.enabled || job.byRequest === true
-                ? `omp ${job.pending} is ready: the app moves to it ${window}.`
-                : `omp ${job.pending} is ready, and waits until automatic updates are on.`}
+                ? `${OMP} ${job.pending} is ready: the app moves to it ${window}.`
+                : `${OMP} ${job.pending} is ready, and waits until automatic updates are on.`}
             </p>
           )}
           {job.blocked !== undefined && (

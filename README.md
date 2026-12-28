@@ -40,7 +40,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 ### Other computers and browsers
 
 - **Agent access to your other computers.** Chats can run commands on another computer of yours while you allow it there: only the chats you allow, as a separate account, with every command shown and kept ([docs/agent-access.md](docs/agent-access.md)).
-- **A browser for chats.** Choose the browser they use: omp's hidden one, a Chrome on the app's computer shown live in the panel, or your own browser through omp's relay.
+- **A browser for chats.** Choose the browser they use: a hidden one, a Chrome on the app's computer shown live in the panel, or your own browser through omp's relay.
 
 ### Looks, updates and tours
 

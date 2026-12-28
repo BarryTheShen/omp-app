@@ -95,7 +95,7 @@ export function interviewPrompt(defs: readonly SettingDef[]): string {
   const tabs = new Set(["model", "interaction", "context", "tasks", "tools"]);
   const listed = proposable(defs).filter((def) => tabs.has(def.tab));
   return [
-    "Help me fine-tune omp for how I work. Ask me a few short questions (at most 6, a few at a time, with choices; with the tool you ask me with, if you have one), about the work I do with omp and how I like it to behave. Do not change any setting yourself.",
+    "Help me fine-tune your settings for how I work. Ask me a few short questions (at most 6, a few at a time, with choices; with the tool you ask me with, if you have one), about the work I do here and how I like you to behave. Do not change any setting yourself.",
     `When you have my answers, reply with one fenced code block in the language ${PROPOSAL_LANGUAGE}: a JSON list of the settings you propose, each {"key": "<setting>", "value": <value>, "why": "<one short reason>"}, only from the list below and only with a value it takes. Propose only what my answers call for (at most 10). Before the block, say in two or three sentences what you propose and why; I review the changes in the app before anything changes.`,
     "Settings you may propose:",
     ...listed.map(line),

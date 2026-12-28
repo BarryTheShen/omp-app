@@ -4,6 +4,7 @@
  * own page, so they are named, to take in a browser. It shows by itself once at launch (`WhatsNewAtLaunch`): on a phone
  * that never had it, offering the basics tour, and after an update, the updates since marked New.
  */
+import { brand } from "@omp-app/contracts/brand";
 import { FlashList } from "@shopify/flash-list";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -53,7 +54,7 @@ export function WhatsNewSheet({
   return (
     <Sheet visible={open} onClose={close}>
       <SheetHead
-        title={welcome ? "Welcome to omp" : "What's new"}
+        title={welcome ? `Welcome to ${brand.name}` : "What's new"}
         right={{ label: "Done", onPress: close }}
       />
       <FlashList

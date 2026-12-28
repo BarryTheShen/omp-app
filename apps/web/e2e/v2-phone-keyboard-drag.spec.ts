@@ -145,7 +145,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       });
       await box.fill("checkbox_ask_two");
       await page.getByRole("button", { name: "Send" }).tap();
-      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
       await expect(questions).toBeVisible({ timeout: 60_000 });
       // The second question's Other…, low in the card: its box is near the bottom of the screen.
       await questions.getByRole("checkbox", { name: "Other…" }).last().tap();
@@ -243,7 +243,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       });
       await box.fill("checkbox_ask_two");
       await page.getByRole("button", { name: "Send" }).tap();
-      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
       await expect(questions).toBeVisible({ timeout: 60_000 });
       await questions.getByRole("checkbox", { name: "Other…" }).last().tap();
       const own = questions.getByRole("textbox", { name: /^Your own answer: Which tools/ });

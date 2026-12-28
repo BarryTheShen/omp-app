@@ -362,7 +362,7 @@ export const Composer = memo(function Composer({
       panelHeight={panelHeight}
       startsTaller={startsTaller}
       label="Message"
-      placeholder="Ask omp"
+      placeholder="Write a message"
       testID="message-box"
       onSend={(message, by) => void send(message, by)}
       onQuick={sendQuick}

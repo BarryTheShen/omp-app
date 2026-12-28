@@ -650,7 +650,7 @@ realTest.describe("new UI on a phone", () => {
 
       await box(page).fill("ask_user");
       await page.getByRole("button", { name: "Send" }).tap();
-      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
       await expect(questions).toBeVisible({ timeout: 60_000 });
       expect(await smallTargets(questions)).toEqual([]);
       expect(realApp.problems).toEqual([]);

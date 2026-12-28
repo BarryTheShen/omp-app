@@ -281,7 +281,7 @@ export function QuestionsDialog({
       <div ref={root} className="flex min-h-0 flex-col">
         <section
           data-tour="questions-hidden"
-          aria-label="Questions from omp, hidden"
+          aria-label="Questions, hidden"
           className="flex items-center gap-2 rounded-xl border border-l3 bg-card px-3 py-1.5 shadow-md"
         >
           {timer}
@@ -315,7 +315,7 @@ export function QuestionsDialog({
       <section
         role={inPanel ? undefined : "dialog"}
         data-tour={inPanel ? undefined : "questions"}
-        aria-label="Questions from omp"
+        aria-label="Questions"
         className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-l3 bg-card shadow-md"
         onKeyDownCapture={onKeyDownCapture}
       >

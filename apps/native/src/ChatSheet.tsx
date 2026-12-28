@@ -117,7 +117,7 @@ export function ChatSheet({
               </View>
             )}
             <Text style={styles.hint}>
-              Plan mode: omp plans first and changes nothing until you approve the plan.
+              Plan mode: the chat plans first and changes nothing until you approve the plan.
             </Text>
           </>
         )}

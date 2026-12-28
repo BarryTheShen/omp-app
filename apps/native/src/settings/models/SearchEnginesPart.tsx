@@ -66,7 +66,7 @@ export function SearchEnginesPart({
     };
   }, [chat, roleKey]);
   if (listed === null)
-    return <Text style={kit.muted}>{problem ?? "Reading omp's search engines…"}</Text>;
+    return <Text style={kit.muted}>{problem ?? "Reading the search engines…"}</Text>;
 
   const { engines, order, fallbacksSet } = listed;
   const base = fallbacksSet ? role.fallbacks : order.slice(1);
@@ -96,7 +96,7 @@ export function SearchEnginesPart({
   const saveKey = (engine: SearchEngine): void =>
     Alert.prompt(
       `${engine.name} key`,
-      "Kept in omp's own store on the server; this phone keeps no copy.",
+      "Kept on the server; this phone keeps no copy.",
       (key) => {
         if (key.trim() === "") return;
         run(engine, async () => {

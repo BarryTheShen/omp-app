@@ -697,7 +697,7 @@ function commandEvent(event: ChatEvent): CommandSessionEvent | undefined {
 function failedStart(): AppError {
   return {
     code: "omp_exited",
-    message: "omp stopped while it was starting. Try again.",
+    message: "The chat's program stopped while it was starting. Try again.",
     retryable: true,
   };
 }
@@ -748,7 +748,7 @@ function renameRefusedForAnotherOmp(): AppFailure {
   return new AppFailure({
     code: "conflict",
     message:
-      "Another omp is using this chat, so it can't be renamed right now. Close that omp, then try again.",
+      "This chat is in use elsewhere, so it can't be renamed right now. Close it there, then try again.",
     retryable: true,
   });
 }
@@ -771,7 +771,7 @@ function requestFailure(method: string, error: unknown): AppFailure {
     case "closed":
       return new AppFailure({
         code: "omp_exited",
-        message: "omp stopped before it answered. Try again.",
+        message: "The chat's program stopped before it answered. Try again.",
         retryable: true,
         omp,
       });
@@ -787,7 +787,7 @@ function requestFailure(method: string, error: unknown): AppFailure {
       // The words A0's RPC port used for omp's refusal: plain words, never omp's own text.
       return new AppFailure({
         code: "agent_busy",
-        message: "omp is still working on something.",
+        message: "The chat is still working on something.",
         retryable: true,
         omp,
       });
@@ -2507,7 +2507,7 @@ export class ChatSessionPortRuntime {
       if (held === "yes") throw renameRefusedForAnotherOmp();
       if (held === "unknown") {
         throw unavailable(
-          "The app can't tell whether another omp is using this chat, so nothing was renamed.",
+          "The app can't tell whether this chat is in use elsewhere, so nothing was renamed.",
         );
       }
       const entry = this.#entry(args.threadId);
@@ -2518,7 +2518,7 @@ export class ChatSessionPortRuntime {
         throw new AppFailure({
           code: "conflict",
           message:
-            "Another omp started writing this chat during the rename, so the new title went to a copy. The original keeps its old title, and the copy is listed as its own chat.",
+            "This chat was written to from elsewhere during the rename, so the new title went to a copy. The original keeps its old title, and the copy is listed as its own chat.",
           retryable: false,
         });
       }
@@ -3582,7 +3582,7 @@ export class ChatSessionPortRuntime {
     throw new AppFailure({
       code: "conflict",
       message:
-        "This chat is open in another omp, for example in a terminal. Close it there, then open it here.",
+        "This chat is open elsewhere, for example in a terminal. Close it there, then open it here.",
       retryable: true,
       conflictReason: "held_elsewhere",
     });
@@ -3629,7 +3629,7 @@ export class ChatSessionPortRuntime {
       throw new AppFailure({
         code: "omp_exited",
         message:
-          "omp stopped before this chat was saved, so it can't be continued. Start a new chat.",
+          "The chat's program stopped before this chat was saved, so it can't be continued. Start a new chat.",
         retryable: false,
       });
     }
@@ -3755,7 +3755,7 @@ export class ChatSessionPortRuntime {
       {
         text: withAppNotice(
           RESTART_NOTICE_SOURCE,
-          `omp ended in the middle of your reply (${cutOff}) and the app started it again. The step you were at may be half done, and background jobs and subagents ended with it: look at what is there, then go on.`,
+          `The chat's program ended in the middle of your reply (${cutOff}) and the app started it again. The step you were at may be half done, and background jobs and subagents ended with it: look at what is there, then go on.`,
         ),
         streamingBehavior: "steer",
       },
@@ -4650,7 +4650,7 @@ export class ChatSessionPortRuntime {
     throw new AppFailure({
       code: "conflict",
       message:
-        "Another omp has this chat open, so nothing was sent. Close that omp, then reload this page.",
+        "This chat is open elsewhere, so nothing was sent. Close it there, then reload this page.",
       retryable: true,
     });
   }
@@ -4783,7 +4783,7 @@ export class ChatSessionPortRuntime {
         result.reject(
           new AppFailure({
             code: "omp_exited",
-            message: "omp stopped before the command finished. Try again.",
+            message: "The chat's program stopped before the command finished. Try again.",
             retryable: true,
           }),
         );
@@ -4845,7 +4845,7 @@ export class ChatSessionPortRuntime {
     if (existing !== undefined && existing !== entry) {
       throw new AppFailure({
         code: "conflict",
-        message: "omp switched to a session already open in another chat.",
+        message: "The chat's program switched to a session already open in another chat.",
         retryable: false,
       });
     }

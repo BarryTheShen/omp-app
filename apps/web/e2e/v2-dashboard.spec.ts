@@ -145,9 +145,9 @@ realTest.describe("new UI: the dashboard", () => {
         await expect(thirty).toHaveAttribute("aria-pressed", "true");
         await expect(term("Requests")).toBeVisible({ timeout: 60_000 });
         await expect(stats.getByRole("alert")).toHaveCount(0);
-        await stats.getByRole("button", { name: "Show omp's statistics" }).click();
+        await stats.getByRole("button", { name: "Show the statistics" }).click();
         // omp's page starts on the server and builds itself the first time.
-        const open = stats.getByRole("link", { name: "Open omp's statistics" });
+        const open = stats.getByRole("link", { name: "Open the statistics" });
         await expect(open).toBeVisible({ timeout: 120_000 });
         const [shown] = await Promise.all([
           page.context().waitForEvent("page", { timeout: 30_000 }),

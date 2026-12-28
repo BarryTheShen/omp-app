@@ -3,6 +3,7 @@
  * (`apps/ui/src/tour/tours.ts`), so the phone has these instead. A step's `target` names a `TourTarget`; with none (or
  * when that part is not on screen) its words show in the middle. `before` names an action to run first (`useTourAction`).
  */
+import { brand } from "@omp-app/contracts/brand";
 
 export interface PhoneTourStep {
   readonly target: string | null;
@@ -23,7 +24,7 @@ export const BASICS_TOUR: PhoneTour = {
   steps: [
     {
       target: null,
-      title: "omp on your iPhone",
+      title: `${brand.name} on your iPhone`,
       text: "Your chats run on your own server and keep working while the app is closed. This app shows the same chats as your other devices, live.",
     },
     {
@@ -44,12 +45,12 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: "message-box",
       title: "The message box",
-      text: "Write to omp here. While omp works, what you send steers the reply. ＋ opens a panel under the box: the camera and your newest photos (a tap attaches one), Files, a secret and this chat's settings. With voice input on, the mic at the end of an empty box records.",
+      text: "Write your message here. While the chat works, what you send steers the reply. ＋ opens a panel under the box: the camera and your newest photos (a tap attaches one), Files, a secret and this chat's settings. With voice input on, the mic at the end of an empty box records.",
     },
     {
       target: "model",
       title: "Model and thinking",
-      text: "The chat's model and how hard it thinks. Tap to change either, or pick one of omp's roles.",
+      text: "The chat's model and how hard it thinks. Tap to change either, or pick a role.",
     },
     {
       target: "details",

@@ -198,7 +198,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("ask_user");
       await box(page).press("Enter");
-      const inChat = page.getByRole("dialog", { name: "Questions from omp" });
+      const inChat = page.getByRole("dialog", { name: "Questions", exact: true });
       await expect(inChat).toBeVisible({ timeout: 60_000 });
 
       const button = page.getByRole("button", { name: /^Dashboard(,|$)/ });
@@ -206,10 +206,10 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
         timeout: 30_000,
       });
       await button.click();
-      // The chat's section ("Questions from <its name>"), not omp's card in it ("Questions from omp").
-      const chat = questions(page).getByRole("region", { name: /^Questions from (?!omp$)/ });
+      // The chat's section ("Questions from <its name>"), not the card in it ("Questions").
+      const chat = questions(page).getByRole("region", { name: /^Questions from / });
       await expect(chat).toHaveCount(1, { timeout: 30_000 });
-      const card = chat.getByRole("region", { name: "Questions from omp" });
+      const card = chat.getByRole("region", { name: "Questions", exact: true });
       await card.getByRole("radio", { name: "Postgres" }).click();
       await card.getByRole("button", { name: "Submit" }).click();
       await expect(chat).toHaveCount(0, { timeout: 30_000 });

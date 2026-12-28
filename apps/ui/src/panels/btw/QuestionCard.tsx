@@ -134,7 +134,7 @@ export function QuestionFields({
       </Clamped>
       {!skipped && ahead}
       {skipped ? (
-        <p className="text-xs text-t3">Skipped: nothing goes to omp for it.</p>
+        <p className="text-xs text-t3">Skipped: no answer is sent for it.</p>
       ) : (
         <>
           {!choices ? (
@@ -252,7 +252,7 @@ export function QuestionFields({
             <Textarea
               ref={opened("note")}
               aria-label="Note on your answer"
-              placeholder="A note omp gets with your answer"
+              placeholder="A note that goes with your answer"
               className="scroll-mb-12 max-h-[40dvh] min-h-16 resize-none"
               value={note}
               onChange={(event) => onChange({ ...draft, note: event.target.value })}

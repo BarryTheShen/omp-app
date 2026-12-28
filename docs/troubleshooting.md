@@ -19,8 +19,8 @@ A chat whose provider is signed out opens too, on its own model, and says "Claud
 In a chat that cannot open, the page says "Could not open this chat:" and one of these:
 
 - "its model is not set up. Sign in to a provider under Settings → Providers → Sign-in, choose a model in the message box, then start a new chat."
-- "omp cannot sign in to its model. Sign in again under Settings → Providers → Sign-in, then start a new chat."
-- "omp stopped as it started. Open a terminal and run “omp-app tui” to see why, then start a new chat."
+- "its model's sign-in does not work any more. Sign in again under Settings → Providers → Sign-in, then start a new chat."
+- "its program stopped as it started. Open a terminal and run “omp-app tui” to see why, then start a new chat."
 
 **Why.** Every chat runs on the omp the package holds, started without its terminal. A chat with no model opens, so that you can sign in from the app (omp signs in inside a chat); a chat whose model omp does not know any more, or whose provider refuses the sign-in, stops. Any other reason, such as a damaged install or a computer that is too busy to start omp in time, appears in the app's log.
 
@@ -94,9 +94,9 @@ The pairing page may add "The link this page was opened with no longer works." a
 
 **What to do.** Restart the server so the server and the page are the same release: [How do I update the app and its server?](install.md#how-do-i-update-the-app-and-its-server). Then reload the page.
 
-## "This chat is open in another omp"
+## "This chat is open elsewhere"
 
-**What you see.** When you open a chat: "Could not open this chat: This chat is open in another omp, for example in a terminal. Close it there, then open it here."
+**What you see.** When you open a chat: "Could not open this chat: This chat is open elsewhere, for example in a terminal. Close it there, then open it here."
 
 **Why.** omp lets one omp write a chat at a time, and another omp, usually the one in a terminal, holds this chat.
 

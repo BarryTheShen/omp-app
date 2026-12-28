@@ -77,7 +77,7 @@ export interface LiteChoices {
   readonly greeting: string | null;
   /** Rows under the greeting that send their text (`?suggest=a|b|c`); none when none are given. */
   readonly suggestions: readonly string[];
-  /** The empty message box's text (`?placeholder=`), in place of "Message omp". */
+  /** The empty message box's text (`?placeholder=`), in place of "Write a message". */
   readonly placeholder: string | null;
 }
 

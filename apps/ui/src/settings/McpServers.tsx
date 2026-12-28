@@ -103,7 +103,7 @@ export function McpServers({
           setServers(read);
           setWhole(true);
         },
-        (failure: unknown) => setProblem(`omp's MCP files could not be read: ${words(failure)}`),
+        (failure: unknown) => setProblem(`The MCP files could not be read: ${words(failure)}`),
       );
     await Promise.all([files, readLive()]);
   }, [client, folder, readLive]);
@@ -203,12 +203,12 @@ export function McpServers({
         </Button>
       </div>
       <p className="mt-1 text-xs text-pretty text-t3">
-        Programs that give omp more tools. Yours reach every folder; a folder's own reach the chats
-        in it.
+        Programs that give chats more tools. Yours reach every folder; a folder's own reach the
+        chats in it.
         {controller === null ? " Open a chat to see which connect." : ""}
       </p>
       {servers === null ? (
-        problem === null && <p className="mt-2 text-sm text-t3">Reading omp's MCP servers…</p>
+        problem === null && <p className="mt-2 text-sm text-t3">Reading the MCP servers…</p>
       ) : servers.length === 0 && elsewhere.length === 0 ? (
         <p className="mt-2 text-sm text-pretty text-t3">
           None added yet. Add one, or paste its JSON from the server's page.
@@ -350,7 +350,7 @@ export function McpServers({
                     </span>
                   </p>
                   <p className="text-xs text-pretty text-t3">
-                    Found by omp in another app's settings: it can be turned on or off here.
+                    Found in another app's settings: it can be turned on or off here.
                   </p>
                 </div>
                 <Switch
@@ -407,7 +407,7 @@ export function McpServers({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {removing?.name ?? ""}?</AlertDialogTitle>
             <AlertDialogDescription className="text-pretty">
-              omp drops it from{" "}
+              It is taken out of{" "}
               {removing?.scope === "project" ? "this folder's MCP file" : "your MCP file"}, with its
               settings and keys. To have it back, add it again.
             </AlertDialogDescription>

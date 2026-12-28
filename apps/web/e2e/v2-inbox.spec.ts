@@ -98,7 +98,7 @@ realTest.describe("new UI inbox", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await newChat(page);
-      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
       await send(page, 0, "ask_user");
       await expect(questions).toBeVisible({ timeout: 60_000 });
 

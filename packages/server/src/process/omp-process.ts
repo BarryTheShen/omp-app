@@ -100,7 +100,7 @@ function spawnFailure(cause: unknown): AppFailure {
   const message = cause instanceof Error ? cause.message : String(cause);
   return new AppFailure({
     code: "omp_exited",
-    message: `Failed to start omp: ${message}`,
+    message: `The chat's program could not start: ${message}`,
     retryable: true,
   });
 }
@@ -109,7 +109,7 @@ function writeFailure(cause: unknown): AppFailure {
   const message = cause instanceof Error ? cause.message : String(cause);
   return new AppFailure({
     code: "omp_exited",
-    message: `Failed to write to omp: ${message}`,
+    message: `Not sent to the chat's program: ${message}`,
     retryable: true,
   });
 }
@@ -127,7 +127,9 @@ function crashFailure(
   const reason = signal !== null ? `signal ${signal}` : `exit code ${exitCode}`;
   const lastLine = (stderrTail.trim().split("\n").at(-1) ?? "").trim().slice(0, 200);
   const safe = lastLine.length > 0 && checkScrubbed(lastLine).length === 0;
-  const message = safe ? `omp exited (${reason}): ${lastLine}` : `omp exited (${reason})`;
+  const message = safe
+    ? `The chat's program exited (${reason}): ${lastLine}`
+    : `The chat's program exited (${reason})`;
   return new AppFailure({ code: "omp_exited", message, retryable: true });
 }
 
@@ -186,8 +188,7 @@ class SpawnedOmpProcess implements OmpProcess {
   }
 
   start(): Promise<void> {
-    if (this.#terminal)
-      return Promise.reject(conflictFailure("This omp process was already stopped"));
+    if (this.#terminal) return Promise.reject(conflictFailure("This process was already stopped"));
     this.#startPromise ??= this.#spawnChild();
     return this.#startPromise;
   }
@@ -244,7 +245,8 @@ class SpawnedOmpProcess implements OmpProcess {
 
   async #writeNow(line: string): Promise<void> {
     const stdin = this.#child?.stdin;
-    if (stdin === undefined) throw writeFailure(new Error("omp has not been started"));
+    if (stdin === undefined)
+      throw writeFailure(new Error("The chat's program has not been started"));
     try {
       stdin.write(line);
       await stdin.flush();

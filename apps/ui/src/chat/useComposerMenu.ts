@@ -304,13 +304,13 @@ export function useComposerMenu(
   const searching = trigger.kind === "file" && (inFolder || !others.answered);
   const menu: ComposerMenuState = {
     kind: trigger.kind,
-    label: trigger.kind === "command" ? "omp's commands" : mentionsLabel(items),
+    label: trigger.kind === "command" ? "Commands" : mentionsLabel(items),
     items,
     active,
     empty:
       trigger.kind === "command"
         ? commands === null
-          ? "Reading omp's commands…"
+          ? "Reading the commands…"
           : "No command matches."
         : searching
           ? inFolder
