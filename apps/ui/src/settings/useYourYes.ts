@@ -3,6 +3,7 @@ import { YOUR_YES_LINE_MAX, YOUR_YES_LINES_MAX, YourYes, YourYesPort } from "@om
 import { useEffect, useState } from "react";
 import { afterOutage, follow } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { useTyped } from "../standing/typed";
 
 const kept = lastSeen("your-yes", checkedBy(YourYes));
 
@@ -52,7 +53,7 @@ export function useYourYes(client: AppClient): {
   readonly reset: () => void;
 } {
   const [last, setList] = useLastSeen(kept);
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useTyped<string>("your-yes");
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
