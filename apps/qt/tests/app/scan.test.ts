@@ -74,10 +74,13 @@ class Scanner {
 /** Scrolls Settings until all of it is in sight. */
 async function reach(app: Desktop, which: Which): Promise<Item> {
   const page = await app.one({ id: "settings-page" });
+  let looks = 0;
   return until("it in sight", async () => {
     const found = (await app.all(which)).at(0);
     if (found !== undefined && found.seen === undefined) return found;
-    app.wheel(page, 2);
+    // Down to the end, then back up: it may stand above, or a slow computer's turn of the wheel went past it.
+    app.wheel(page, Math.floor(looks / 8) % 2 === 0 ? 2 : -2);
+    looks += 1;
     await app.settle();
     return undefined;
   });
