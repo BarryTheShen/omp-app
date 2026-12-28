@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { players } from "./fakeAudio";
-import { files } from "./fakeFiles";
+import { files, phone } from "./fakeFiles";
 
 const { backInFront, setStayMinutes, stayOn } = await import("../src/stayConnected");
 const { silentWav, stayFrom, stillStays } = await import("../src/stayMinutes");
@@ -37,6 +37,18 @@ describe("staying connected after the app is left", () => {
     // The next leaving starts its own.
     await stayOn();
     expect(players).toHaveLength(2);
+  });
+
+  test("the first time, and after an app that ended as it wrote it, the silence is all there as it plays", async () => {
+    files.set("caches/silence-60.wav", "");
+    phone.writesLater = true;
+    try {
+      await stayOn();
+      expect(players).toHaveLength(1);
+      expect(files.get("caches/silence-60.wav")?.length).toBe(silentWav(60).length);
+    } finally {
+      phone.writesLater = false;
+    }
   });
 
   test("the return ends it and says whether the app went on all the while, by its clock", async () => {

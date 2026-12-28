@@ -88,6 +88,10 @@ export class FakeFile {
   get exists(): boolean {
     return files.has(this.key);
   }
+  /** As Expo has it: none for a file that is not there. */
+  get size(): number {
+    return this.textSync().length;
+  }
   get lastModified(): number | null {
     return written.get(this.key) ?? null;
   }

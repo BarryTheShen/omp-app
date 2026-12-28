@@ -63,10 +63,9 @@ export function useStayMinutes(): StayMinutes {
 /** The address of a stretch of silence on the phone. */
 function silence(): string {
   const file = new File(Paths.cache, `silence-${STRETCH_SECONDS}.wav`);
-  if (!file.exists) {
-    file.create();
-    file.write(silentWav(STRETCH_SECONDS));
-  }
+  // Whole before it is played: iOS gives up on a file with nothing in it (an app ended as it wrote left one), and
+  // freezes the app.
+  if (file.size === 0) file.writeSync(silentWav(STRETCH_SECONDS));
   return file.uri;
 }
 
