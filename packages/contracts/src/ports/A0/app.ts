@@ -140,9 +140,8 @@ export type ShownAnswer = z.infer<typeof ShownAnswer>;
 export const MOST_MOMENT_STEPS = 48;
 
 /**
- * One thing an app did around a moment its person could notice, from the recording it keeps of its last minute (the
- * owner, Dec 22: "it should have logs, what happened during those lag spikes … Simply telling u that its slow doesn't do
- * much"). Names, times and sizes only: never anything typed or shown.
+ * One thing an app did around a moment its person could notice, from the recording it keeps of its last minute: that a
+ * moment was slow says nothing of why it was. Names, times and sizes only: never anything typed or shown.
  */
 export const MomentStep = z
   .object({
