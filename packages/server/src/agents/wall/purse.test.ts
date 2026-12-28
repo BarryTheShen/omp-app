@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Purse, SPENT_WITHIN_MS, SpentBook } from "./purse";
@@ -30,6 +30,18 @@ describe("the book of what an agent's chats used", () => {
     await appendFile(file, "5\n");
     await book.look();
     expect(book.week(NOW)).toBe(3.75);
+  });
+
+  // Windows keeps nobody from a file by its mode.
+  test.skipIf(process.platform === "win32")("reads on after a look that failed", async () => {
+    const file = join(await folder(), "spent.txt");
+    await writeFile(file, `${NOW - 1} a 2\n`);
+    const book = new SpentBook(file);
+    await chmod(file, 0o000);
+    await expect(book.look()).rejects.toThrow();
+    await chmod(file, 0o600);
+    await book.look();
+    expect(book.week(NOW)).toBe(2);
   });
 
   test("forgets what no sum needs, and goes on from there", async () => {
