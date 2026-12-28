@@ -1,5 +1,15 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
-import { headingFor, headingIndex, headingSlug, renderStreamingMarkdown, withThreads } from "./Markdown";
+import {
+	FigureContext,
+	headingFor,
+	headingIndex,
+	headingSlug,
+	Markdown,
+	renderStreamingMarkdown,
+	withThreads,
+} from "./Markdown";
 
 /** The transcript's markup for a whole text, as a finished message gets it. */
 const render = (text: string): string => renderStreamingMarkdown(text, { source: "", html: "" }).html;
@@ -23,6 +33,24 @@ describe("images in a reply", () => {
       expect(html).toContain("Image: x");
     }
   });
+});
+
+test("a link by reference finds its address past a figure or a picture, which cuts the text in runs", () => {
+  const drawing = {
+    Figure: () => "<figure>",
+    Picture: () => "<picture>",
+    chartsDrawn: () => undefined,
+    chartPending: () => undefined,
+  };
+  const drawn = (text: string): string =>
+    renderToStaticMarkup(createElement(FigureContext, { value: drawing }, createElement(Markdown, { text })));
+  const words = "As [the docs][1] say.";
+  const end = "```sh\n[not]: https://in.code/\n```\n\n[1]: https://example.com/docs\n";
+  for (const between of ["```svg\n<svg></svg>\n```", "![plot](out/plot.png)"]) {
+    const html = drawn(`${words}\n\n${between}\n\nMore, [again][1].\n\n${end}`);
+    expect(html.match(/href="https:\/\/example.com\/docs"/g)).toHaveLength(2);
+    expect(html).not.toContain("[1]");
+  }
 });
 
 describe("references to a SiYuan block", () => {

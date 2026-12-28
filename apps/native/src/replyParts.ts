@@ -12,6 +12,7 @@ import {
   type VisualFence,
 } from "@omp-app/visuals";
 import {
+  addressesOf,
   cutPictures,
   type TextPicture,
 } from "../../ui/src/vendor/collab-web/components/transcript/pictureText";
@@ -84,13 +85,18 @@ function withCharts(text: string, streaming: boolean): ReplyPart[] {
   return parts;
 }
 
-/** A reply's parts, in order. */
+/** A reply's parts, in order; each run of Markdown with the addresses of the reply's links by reference. */
 export function replyParts(text: string, streaming: boolean): ReplyPart[] {
-  return splitFigures(text, streaming).flatMap((segment): ReplyPart[] => {
+  const parts = splitFigures(text, streaming).flatMap((segment): ReplyPart[] => {
     if (segment.kind === "figure") return [segment];
     const cut = cutPictures(segment.text);
     return cut.flatMap((part, at) =>
       part.kind === "picture" ? [part] : withCharts(part.text, streaming && at === cut.length - 1),
     );
   });
+  const addresses = parts.length === 1 ? "" : addressesOf(text);
+  if (addresses === "") return parts;
+  return parts.map((part) =>
+    part.kind === "text" ? { ...part, text: addresses + part.text } : part,
+  );
 }
