@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { Agent, AgentId, AgentWake } from "@omp-app/contracts";
 import { Alarms, rung } from "./alarms";
 
@@ -85,4 +85,24 @@ test("it goes on from where the last server looked, and keeps how far it came", 
   expect(rings).toEqual(["w@09:00"]);
   expect(kept).toBe(now);
   second.close();
+});
+
+test("a job that could not be given, as on a full disk, is given a minute later and not without a break", async () => {
+  const now = at("2026-12-28T09:00:30Z");
+  const timers = spyOn(globalThis, "setTimeout");
+  try {
+    const alarms = new Alarms({
+      now: () => now,
+      agents: () => [agent("a")],
+      lookedUntil: async () => at("2026-12-28T08:59:00Z"),
+      keepLookedUntil: async () => undefined,
+      ring: () => Promise.reject(new Error("no space left on device")),
+      onProblem: () => undefined,
+    });
+    await alarms.start();
+    alarms.close();
+    expect(timers.mock.calls.map(([, ms]) => ms)).toEqual([60_000]);
+  } finally {
+    timers.mockRestore();
+  }
 });
