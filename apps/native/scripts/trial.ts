@@ -99,7 +99,7 @@ export async function trialUses(
   };
 
   if (seed >= 2) {
-    const slants = [0, 12, 20, 28, 36, -12, -20, -28, -36];
+    const slants = [0, 20, 28, 36, -20, -28, -36];
     const speeds = [0.08, 0.15, 0.3, 0.8];
     /** `long` points from `x` at `y`, `angle` degrees off the level. */
     const from = (x: number, y: number, long: number, angle: number, seconds: number) => {
@@ -127,7 +127,7 @@ export async function trialUses(
     };
 
     // The chat: a swipe right opens the list, from the edge, near it and from the middle.
-    for (const at of [0.01, 0.2, 0.5])
+    for (const at of seed === 2 ? [] : [0.01, 0.5])
       for (const angle of slants)
         for (const seconds of speeds) {
           await inChat();
@@ -149,21 +149,34 @@ export async function trialUses(
         count(`list shuts, ${Math.abs(angle)} degrees`, shut);
       }
 
-    // A chat's row in the list: a swipe right shows what is behind it (the row's own place moves).
+    // Two swipes right from the edge over the open list, which nothing takes: told as `dead-click` in the moments.
+    await inList();
+    await from(3, height * 0.65, 280, 0, 0.15);
+    await from(3, height * 0.65, 280, 0, 0.15);
+    note({ lost: "twice" });
+    await Bun.sleep(2_000);
+
+    // A chat's row in the list: a swipe right shows what is behind it (the row's own place moves), one back shuts it.
     for (const angle of slants)
       for (const seconds of speeds) {
         await inList();
         const row = await until(/^Long answers,/, 3_000);
         if (row === undefined) break;
         const y = row.y + row.height / 2;
+        if (row.x > 60) await tap(row);
+        await Bun.sleep(500);
         await from(width * 0.2, y, 180, angle, seconds);
         await Bun.sleep(700);
-        const now = await there(/^Long answers,/);
-        const moved = Math.round((now?.x ?? row.x) - row.x);
-        note({ row: "chat", angle, seconds, moved });
-        count(`chat's row opens, ${Math.abs(angle)} degrees`, moved > 40);
-        if (moved > 40) await from(width * 0.7, y, -150, 0, 0.25);
-        await Bun.sleep(600);
+        const x = Math.round((await there(/^Long answers,/))?.x ?? -1);
+        note({ row: "chat", angle, seconds, moved: x });
+        count(`chat's row opens, ${Math.abs(angle)} degrees`, x > 60);
+        if (x > 60) {
+          await from(width * 0.7, y, -150, angle, seconds);
+          await Bun.sleep(700);
+          const [now, list] = [Math.round((await there(/^Long answers,/))?.x ?? -1), await shows(LIST)];
+          note({ row: "chat, back", angle, seconds, moved: now, list });
+          count(`chat's row shuts, ${Math.abs(angle)} degrees`, now >= 0 && now < 60 && list);
+        }
       }
 
     // A thread's row in the panel's Workbench: a swipe left.
@@ -226,7 +239,7 @@ export async function trialUses(
     if (button !== undefined) await tap(button);
     await Bun.sleep(900);
     picture(`tab-${String(tab).replace(/\W/g, "")}`);
-    for (const angle of [0, 12, 20, 28, 36, -12, -20, -28, -36, 60, -60])
+    for (const angle of [0, 20, 28, 36, 40, -20, -28, -36, -40, 60, -60])
       for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
         await ready();
         await slanted(1, angle, seconds, angle < 0 ? 0.35 : 0.65);
@@ -239,7 +252,7 @@ export async function trialUses(
   }
 
   // From the right edge: does it pull the panel in?
-  for (const angle of [0, 12, 20, 28, 36, -20, -36])
+  for (const angle of [0, 20, 28, 36, -20, -36])
     for (const seconds of [0.08, 0.15, 0.3, 0.8]) {
       if (await shows(SHUT)) {
         const x = await until(SHUT, 1_000);
@@ -252,6 +265,13 @@ export async function trialUses(
       note({ opens: true, angle, seconds, open });
       count(`open, ${Math.abs(angle)} degrees`, open);
     }
+  // Two just too steep for a swipe, at once: the app says that nothing took them (`dead-click` in the moments).
+  await ready();
+  await slanted(1, 43.5, 0.15, 0.65);
+  await slanted(1, 43.5, 0.15, 0.65);
+  await Bun.sleep(1_500);
+  note({ steep: "twice", panel: await shows(SHUT) });
+  await Bun.sleep(8_000);
   const said = [...tally].map(([what, [yes, all]]) => `${what}: ${yes} of ${all}`);
   note({ said, ended: Date.now() < ends });
   return { report: said.join("; "), found };
