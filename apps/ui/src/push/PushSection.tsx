@@ -38,6 +38,8 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
     let alive = true;
     void currentSubscription().then(
       (subscription) => alive && setMine(subscription?.endpoint ?? null),
+      // A browser whose push service does not answer: turning them on asks it again, and says why it cannot.
+      () => alive && setMine(null),
     );
     client
       .port(PushPort)
