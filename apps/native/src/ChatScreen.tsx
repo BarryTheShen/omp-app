@@ -473,6 +473,10 @@ export const ChatScreen = memo(function ChatScreen({
   // copy shows meanwhile), an older window at the top they scrolled to.
   const [reached] = useState(() => new Held({ top: false }));
   const opening = target.kind === "existing" && snapshot.phase === "connecting" && problem === null;
+  /** A new chat, also one the app was closed on before anything was said: opened again, its screen was empty. */
+  const nothingSaid =
+    rows.length === 0 &&
+    (target.kind === "new" || (snapshot.phase === "live" && !snapshot.hasOlder));
   /** The rows as last drawn, for work that runs after a render (a place put back by timer). */
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
@@ -1539,7 +1543,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               >
                                                 <ActivityIndicator color={colors.muted} />
                                               </View>
-                                            ) : rows.length === 0 && target.kind === "new" ? (
+                                            ) : nothingSaid ? (
                                               <View
                                                 style={[styles.center, { paddingTop: topHeight }]}
                                               >

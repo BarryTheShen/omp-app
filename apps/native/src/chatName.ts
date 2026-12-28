@@ -1,9 +1,10 @@
 /**
  * A chat's name in its top bar: the list's; for a chat the list does not hold (older than its newest ones, opened from a
  * search, a notification or a link), the one its own file gives, as on the web (`apps/ui/src/chat/chatTitle.ts`). It
- * said "Chat".
+ * said "Chat". One without a file is a new chat still, though the app was closed and opened since.
  */
-import { useEffect } from "react";
+import { AppFailure } from "@omp-app/contracts";
+import { useEffect, useState } from "react";
 import { noteSavedTitles, useSavedTitle } from "../../ui/src/chat/savedTitles";
 import type { ChatTarget, NativeChat } from "./chat";
 import { titleOf } from "./chatRows";
@@ -17,14 +18,16 @@ export function useChatName(
 ): string {
   const existing = kind === "existing";
   const saved = useSavedTitle(existing ? chat.threadId : null);
+  const [unwritten, setUnwritten] = useState(false);
   const unknown = existing && open && listed === null && saved === undefined;
   useEffect(() => {
     if (!unknown) return;
     chat.readRow().then(
       (row) => noteSavedTitles([[row.id, titleOf(row)]]),
       // A file that cannot be read leaves "Chat".
-      () => undefined,
+      (failure: unknown) =>
+        setUnwritten(failure instanceof AppFailure && failure.appError.code === "not_found"),
     );
   }, [chat, unknown]);
-  return listed ?? saved ?? (existing ? "Chat" : "New chat");
+  return listed ?? saved ?? (existing && !unwritten ? "Chat" : "New chat");
 }
