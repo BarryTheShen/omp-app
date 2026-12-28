@@ -1166,10 +1166,8 @@ export const ChatScreen = memo(function ChatScreen({
       reading.changed();
       held.laid();
     }
-    // (A foot that changes with them brings the end in view itself, once it has its new height.)
-    const footChanges = end.laidOut();
     swing.laid(end.left);
-    if (!footChanges) pinEnd();
+    pinEnd();
     if (!loaded) return;
     laidOutAt.current = Date.now();
     setLaidOut(true);
@@ -1314,7 +1312,8 @@ export const ChatScreen = memo(function ChatScreen({
         onScrollBeginDrag={dragBegan}
         onScrollEndDrag={dragEnded}
         onMomentumScrollEnd={momentumEnded}
-        // After every layout FlashList commits (a row measured, the window read again): the end.
+        // Before each layout FlashList draws the room under its rows, after it the end.
+        onWillCommitLayout={() => end.laidOut()}
         onCommitLayoutEffect={() => rowsLaidOut(false)}
         onLoad={() => rowsLaidOut(true)}
         ListHeaderComponent={

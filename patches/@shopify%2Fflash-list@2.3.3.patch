@@ -10,24 +10,45 @@ diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
      } | null | undefined;
      /**
       * Used to extract a unique key for a given item at the specified index.
+@@ -318,6 +320,11 @@
+      * Doing set state inside the callback can lead to infinite loops. Make sure FlashList's props are memoized.
+      */
+     onCommitLayoutEffect?: () => void;
++    /**
++     * omp-app: the rows have their new places, and nothing is drawn there yet. What this sets, the height of the footer
++     * say, is drawn with them, in one commit; `onCommitLayoutEffect` comes after it, and what that sets is drawn apart.
++     */
++    onWillCommitLayout?: () => void;
+     /**
+      * Callback invoked when the currently displayed sticky header changes.
+      * Receives the current sticky header index and the previous sticky header index.
 diff --git a/dist/FlashListRef.d.ts b/dist/FlashListRef.d.ts
 --- a/dist/FlashListRef.d.ts
 +++ b/dist/FlashListRef.d.ts
-@@ -198,6 +198,11 @@
+@@ -197,6 +197,11 @@
+      * @returns The pixel offset of the first item
       */
      getFirstItemOffset: () => number;
-     /**
++    /**
 +     * omp-app: something in the item with this key grows by `by` with the next layout, above what is read of that item:
 +     * what stands under it stays where it is on the screen.
 +     */
 +    holdBelow: (key: string, by: number) => void;
-+    /**
+     /**
       * Returns the current viewport dimensions.
       *
-      * @returns An object with width and height properties representing viewport size
 diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.js
 --- a/dist/recyclerview/RecyclerView.js
 +++ b/dist/recyclerview/RecyclerView.js
+@@ -28,7 +28,7 @@
+ const RecyclerViewComponent = (props, ref) => {
+     var _a, _b, _c, _d, _e;
+     // Destructure props and initialize refs
+-    const { horizontal, renderItem, data, extraData, onLoad, CellRendererComponent, overrideProps, refreshing, onRefresh, progressViewOffset, ListEmptyComponent, ListHeaderComponent, ListHeaderComponentStyle, ListFooterComponent, ListFooterComponentStyle, ItemSeparatorComponent, renderScrollComponent, style, stickyHeaderIndices, maintainVisibleContentPosition, onCommitLayoutEffect, onChangeStickyIndex, stickyHeaderConfig, inverted, ...rest } = props;
++    const { horizontal, renderItem, data, extraData, onLoad, CellRendererComponent, overrideProps, refreshing, onRefresh, progressViewOffset, ListEmptyComponent, ListHeaderComponent, ListHeaderComponentStyle, ListFooterComponent, ListFooterComponentStyle, ItemSeparatorComponent, renderScrollComponent, style, stickyHeaderIndices, maintainVisibleContentPosition, onCommitLayoutEffect, onWillCommitLayout, onChangeStickyIndex, stickyHeaderConfig, inverted, ...rest } = props;
+     const [renderTimeTracker] = useState(() => new RenderTimeTracker());
+     renderTimeTracker.startTracking();
+     // Sticky header config
 @@ -59,7 +59,7 @@
      const refHolder = useMemo(() => new Map(), []);
      // Initialize core RecyclerView manager and content offset management
@@ -37,7 +58,19 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
      // Initialize view holder collection ref
      const viewHolderCollectionRef = useRef(null);
      // Hook to handle list loading
-@@ -354,7 +354,11 @@
+@@ -125,8 +125,9 @@
+         if (hasExceededMaxRendersWithoutCommit) {
+             console.warn(WarningMessages.exceededMaxRendersWithoutCommit);
+         }
+-        if (recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0) &&
+-            !hasExceededMaxRendersWithoutCommit) {
++        const layoutModified = recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0);
++        onWillCommitLayout === null || onWillCommitLayout === void 0 ? void 0 : onWillCommitLayout();
++        if (layoutModified && !hasExceededMaxRendersWithoutCommit) {
+             // Trigger re-render if layout modifications were made
+             setRenderId((prev) => prev + 1);
+         }
+@@ -354,7 +355,11 @@
                      recyclerViewContext.layout();
                  }
              } },
@@ -218,12 +251,6 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 -                skipFirstItemOffset: false,
 -            });
 -            setTimeout(() => {
--                handlerMethods.scrollToOffset({
--                    offset,
--                    animated: false,
--                    skipFirstItemOffset: false,
--                });
--            }, 0);
 +            // omp-app: where the item is by then. Its place of a layout ago, gone to after the newer one, flung the text
 +            // back by what the rows above it had grown.
 +            const toItem = () => {
@@ -234,11 +261,12 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +                }
 +                const layout = recyclerViewManager.getLayout(at);
 +                const offset = (horizontal ? layout.x : layout.y) + additionalOffset;
-+                handlerMethods.scrollToOffset({
-+                    offset,
-+                    animated: false,
-+                    skipFirstItemOffset: false,
-+                });
+                 handlerMethods.scrollToOffset({
+                     offset,
+                     animated: false,
+                     skipFirstItemOffset: false,
+                 });
+-            }, 0);
 +                // It stands at its very top from the start and tells no scroll for it: counted at its first item, it
 +                // said it was the header's height further down, and the text stayed hidden until that was given up.
 +                if (offset + recyclerViewManager.firstItemOffset < 1) {
