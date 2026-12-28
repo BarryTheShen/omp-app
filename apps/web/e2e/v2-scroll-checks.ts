@@ -609,7 +609,9 @@ export function defineScrollChecks(engine: string): void {
         const box = page.getByRole("textbox", { name: "Message" });
         await box.fill("ask_user");
         await box.press("Enter");
-        await expect(page.getByRole("dialog", { name: "Questions", exact: true })).toBeVisible({
+        await expect(
+          page.getByRole("dialog", { name: "The chat's questions", exact: true }),
+        ).toBeVisible({
           timeout: 60_000,
         });
         await page.waitForTimeout(1_000);

@@ -26,12 +26,12 @@ realTest.describe("questions that wait for you", () => {
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("ask_user");
       await box(page).press("Enter");
-      const inChat = page.getByRole("dialog", { name: "Questions", exact: true });
+      const inChat = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await expect(inChat).toBeVisible({ timeout: 60_000 });
       await rail(page).getByRole("button", { name: "Workbench, 1 waiting for you" }).click();
       const listed = side(page, "Workbench")
         .getByRole("region", { name: "The chat waits for you" })
-        .getByRole("region", { name: "Questions", exact: true });
+        .getByRole("region", { name: "The chat's questions", exact: true });
       await listed.getByRole("radio", { name: "Postgres" }).click();
       await listed.getByRole("button", { name: "Submit" }).click();
       await expect(inChat).toHaveCount(0);
@@ -54,7 +54,9 @@ realTest.describe("questions that wait for you", () => {
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("ask_user");
       await box(page).press("Enter");
-      await expect(page.getByRole("dialog", { name: "Questions", exact: true })).toBeVisible({
+      await expect(
+        page.getByRole("dialog", { name: "The chat's questions", exact: true }),
+      ).toBeVisible({
         timeout: 60_000,
       });
       // The Questions button counts nothing: what stops the chat is counted on Workbench's.
@@ -65,7 +67,7 @@ realTest.describe("questions that wait for you", () => {
       const panel = side(page, "Questions");
       await expect(panel).toBeVisible();
       await expect(panel.getByRole("tab")).toHaveCount(0);
-      await expect(panel.getByRole("region", { name: "Questions", exact: true })).toHaveCount(0);
+      await expect(panel.getByRole("region", { name: "The chat's questions" })).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -98,14 +100,14 @@ realTest.describe("questions that wait for you", () => {
       };
       await box(page).fill(`call_tool thread_ask ${JSON.stringify(one)}`);
       await box(page).press("Enter");
-      const card = page.getByRole("region", { name: "Questions", exact: true });
+      const card = page.getByRole("region", { name: "The chat's questions", exact: true });
       await expect(card).toContainText("1 question waits for you", { timeout: 90_000 });
       await expect(card).toContainText("Which database should the notes use?");
 
       // Folded to one line, and shown again.
       await card.getByRole("button", { name: "Fold the questions" }).click();
       await expect(card).toHaveCount(0);
-      const folded = page.getByRole("region", { name: "Questions, folded" });
+      const folded = page.getByRole("region", { name: "The chat's questions, folded" });
       await expect(folded).toContainText("1 question waits for you");
       await folded.getByRole("button", { name: "Show" }).click();
       await expect(card).toBeVisible();

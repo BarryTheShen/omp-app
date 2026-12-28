@@ -282,7 +282,9 @@ const OF_ANY_CHAT = /^(?:apps\/(?!qt\/)|packages\/server\/src\/(?:process|chat-p
 
 /** Where "omp" is written out for good. */
 const OMPS_OWN: Readonly<Record<string, readonly RegExp[]>> = {
-  // A word Settings is found by.
+  // The id of its part of Settings, what is kept under it, and a word it is found by.
+  "apps/native/src/settings/appParts.ts": [/^omp$/],
+  "apps/native/src/settings/app/OmpPart.tsx": [/^omp$/],
   "apps/native/src/goTo.ts": [/^options preferences omp$/],
   // The group omp's extension puts its tabs in, and a command of omp's own.
   "apps/ui/src/panels/browser/BrowserPanel.tsx": [
@@ -306,7 +308,7 @@ function saysOmp(file: string, text: string): readonly string[] {
   const code = text.replace(UPDATE_TOUR, "");
   // (Most files name it in their comments alone, and reading all takes long.)
   if (!ALONE.test(code.replace(/^\s*(?:\/\/|\/?\*).*$/gm, ""))) return [];
-  return shownTexts(file, code)
+  return shownTexts(file, code, true)
     .filter(({ field }) => field !== "summary" || !file.endsWith("/tours.ts"))
     .map((shown) => (OMPS_OWN[file] ?? []).reduce((now, own) => now.replace(own, ""), shown.text))
     .filter((words) => ALONE.test(words))
@@ -316,7 +318,7 @@ function saysOmp(file: string, text: string): readonly string[] {
 test("the texts speak of the chat, and of omp only where it is meant itself", () => {
   expect(files.flatMap(([file, text]) => saysOmp(file, text))).toEqual([]);
   const stale = Object.entries(OMPS_OWN).flatMap(([file, own]) => {
-    const texts = shownTexts(file, textOf(file)).map((shown) => shown.text);
+    const texts = shownTexts(file, textOf(file), true).map((shown) => shown.text);
     return own.filter((words) => !texts.some((text) => words.test(text))).map(String);
   });
   expect(stale).toEqual([]);
@@ -325,6 +327,9 @@ test("the texts speak of the chat, and of omp only where it is meant itself", ()
   expect(found('const said = "Ask omp";')).toBe(1);
   expect(found("const said = <p>omp works</p>;")).toBe(1);
   expect(found('const said = { title: "omp" };')).toBe(1);
+  expect(found('notify("omp", { body: "Done" });')).toBe(1);
+  expect(found('const said = <p>{late ? "omp" : name}</p>;')).toBe(1);
+  expect(found('const said = "Ask " + "omp";')).toBe(1);
   expect(found('const said = "Failed to start omp";', "packages/server/src/process/new.ts")).toBe(
     1,
   );

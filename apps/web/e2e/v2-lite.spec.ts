@@ -92,7 +92,7 @@ realTest.describe("new UI lite view", () => {
 
       // A question, answered.
       await send(page, "ask_user");
-      const asked = page.getByRole("dialog", { name: "Questions", exact: true });
+      const asked = page.getByRole("dialog", { name: "The chat's questions", exact: true });
       await expect(asked).toBeVisible({ timeout: 60_000 });
       await asked.getByRole("radio", { name: "Postgres" }).click();
       await asked.getByRole("button", { name: "Submit" }).click();
