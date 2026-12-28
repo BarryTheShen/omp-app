@@ -1128,6 +1128,15 @@ await step("answers omp's question form; omp goes on with the answer", async () 
 });
 
 await step(
+  "words of your own for omp's question outlive a tap on an option beside them",
+  async () => {
+    const hung = flow("ask-own");
+    await chatHolds("ask_user once more", "MySQL for now");
+    return `${hung}omp got the words`;
+  },
+);
+
+await step(
   "Workbench: a chat's thread, its question answered and a reply sent from the phone",
   async () => {
     const hungOpen = flow("wb-open");

@@ -23,6 +23,7 @@ import {
   formErrors,
   initialValues,
   type TextValue,
+  withOther,
 } from "./form-answer";
 import { type HalfAnswer, writtenText } from "./keptAnswers";
 
@@ -117,7 +118,11 @@ export function FormDialog({
         values: values.map((value) =>
           "text" in value
             ? { text: writtenText(value.text) }
-            : { checked: value.checked, other: writtenText(value.other) },
+            : {
+                checked: value.checked,
+                other: writtenText(value.other),
+                own: writtenText(value.own),
+              },
         ),
         verdicts,
       },
@@ -551,9 +556,7 @@ function Choice({
                 className="mt-0.5"
                 aria-label="Other…"
                 checked={otherOn}
-                onCheckedChange={(on) =>
-                  onChange({ ...value, other: on === true ? "" : undefined })
-                }
+                onCheckedChange={(on) => onChange(withOther(value, on === true, value.checked))}
               />
               {otherRow}
             </label>
@@ -566,9 +569,9 @@ function Choice({
           aria-invalid={invalid || undefined}
           value={otherOn ? OTHER : value.checked[0] === undefined ? null : String(value.checked[0])}
           onValueChange={(picked) => {
-            if (picked === OTHER) onChange({ checked: [], other: "" });
+            if (picked === OTHER) onChange(withOther(value, true, []));
             else if (typeof picked === "string")
-              onChange({ checked: [Number(picked)], other: undefined });
+              onChange(withOther(value, false, [Number(picked)]));
           }}
         >
           {field.options.map((option, index) => (

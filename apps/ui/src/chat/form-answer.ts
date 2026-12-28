@@ -15,6 +15,18 @@ import type {
 export interface ChoiceValue {
   readonly checked: readonly number[];
   readonly other: string | undefined;
+  /** What Other… held when it was let go of: a slip onto an option beside it takes no words away. */
+  readonly own?: string | undefined;
+}
+
+/** Other… chosen (`on`), with what it held before, or let go of; `checked`: the options ticked then. */
+export function withOther(
+  value: ChoiceValue,
+  on: boolean,
+  checked: readonly number[],
+): ChoiceValue {
+  const own = value.other ?? value.own;
+  return { checked, other: on ? (own ?? "") : undefined, own };
 }
 
 /** A text field's text. */
