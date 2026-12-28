@@ -835,9 +835,9 @@ export function MessageBox({
               </Pressable>
             )}
             <View style={styles.beside}>{chips}</View>
-            {/* Every key keeps its place (owner, Dec 21: "make it so that it's always the same"): ⚡ and Send/Stop
-                always at the end; the owner's keys and the mic in places of their own to their left, left empty when not
-                offered, so neither moves the others when a reply starts or voice input's settings arrive. */}
+            {/* Every key keeps its place: ⚡ and Send/Stop always at the end; the owner's keys and the mic in places of
+                their own to their left, left empty when not offered, so neither moves the others when a reply starts or
+                voice input's settings arrive. */}
             {keys}
             {voiceOn ? (
               <MicButton

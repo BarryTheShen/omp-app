@@ -1,13 +1,12 @@
 /**
  * Watches a message box on screen, every frame on the UI thread, and tells each jump of it (a `jump` event, with what
- * the app did around it), so a box that moves by itself is seen in real use, not only when someone notices it (2026-12-02:
- * "a detector that just looks at when the text bar teleport around"). The rule: the box stands on what is under it (the
- * keyboard, the home indicator, the ⚡ panel) and moves only as that does (`watchBox`); a frame where its height changes
- * by more than `GROW_PT` (more than a line at once) is a jump too. Each report names the box, the edge, how far, what the
- * keyboard did, and what happened on the box just before (`tag`: a send, the ⚡ panel, the `@` menu). It watches only
- * when turned on (Settings → App →
- * Debug log, `boxJumpsSwitch.ts`), while the box is laid out and its screen is in front: a box under another screen,
- * or not yet laid out, has no place to measure (Reanimated warned on each such frame, `LayoutMetrics`, 2026-12-02).
+ * the app did around it), so a box that moves by itself is seen in real use, not only when someone notices it. The
+ * rule: the box stands on what is under it (the keyboard, the home indicator, the ⚡ panel) and moves only as that does
+ * (`watchBox`); a frame where its height changes by more than `GROW_PT` (more than a line at once) is a jump too. Each
+ * report names the box, the edge, how far, what the keyboard did, and what happened on the box just before (`tag`: a
+ * send, the ⚡ panel, the `@` menu). It watches only when turned on (Settings → App → Debug log, `boxJumpsSwitch.ts`),
+ * while the box is laid out and its screen is in front: a box under another screen, or not yet laid out, has no place to
+ * measure (Reanimated warned on each such frame, `LayoutMetrics`, 2026-12-02).
  */
 import type { AppClient } from "@omp-app/client";
 import { useCallback, useMemo, useRef } from "react";
