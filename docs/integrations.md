@@ -88,6 +88,7 @@ openPanel(options: PanelOptions): Panel
 | `keys` | `{ get(), set(key) }`: where the host keeps the panel's key. Give it for a panel inside another app; leave it out for a page on the app's own site, which keeps the app's cookie. |
 | `params` | The address's parameters for the first paint (`theme`, `greeting`, `placeholder`, the look's colours). |
 | `chat` | The chat to open, as `onReady` named it before: a host that keeps one chat per tab or document gives it back, and the panel opens it again (the lite view's `?chat=<id>`). A chat the server no longer has (one nobody wrote in is stopped 30 seconds after it was left, and is gone) is replaced by a new chat with nothing said. Left out, the panel starts a new chat. |
+| `onAnswer` | Called when the panel's page says it listens, at each load: the app opened, at its chat or first at its pairing screen. A note `onNoAnswer` put up goes here. |
 | `onReady` | Called with `{ chat, tools }` when the panel shows a chat. |
 | `onTurn` | Called with `(working, sent)` at each `turn` (above). |
 | `onNoAnswer` | Called once when the panel's page has not said it listens 10 seconds after the panel opened: the app is not at the address, cannot be reached from there, or does not let this host frame it. The frame stays, in case the page still comes. |
