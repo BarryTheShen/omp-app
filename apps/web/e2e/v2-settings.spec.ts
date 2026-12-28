@@ -192,6 +192,22 @@ realTest.describe("new UI settings", () => {
   );
 
   realTest(
+    "a setting being typed is written also when Settings is closed by its key",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await openSettings(page);
+      await tab(page, "Model").click();
+      await sheet(page).getByRole("textbox", { name: "Image URL Lifetime (hours)" }).fill("48");
+      await page.keyboard.press("Control+,");
+      await expect(sheet(page)).toHaveCount(0);
+      await expect
+        .poll(() => readFile(join(realApp.agentDir, "config.yml"), "utf8"))
+        .toMatch(/ttlHours: 48/);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a switch, a choice, a menu and a number are written to omp's file, marked with Reset, and kept after a restart",
     async ({ realApp }) => {
       let page = await realApp.open({ path: "/" });
