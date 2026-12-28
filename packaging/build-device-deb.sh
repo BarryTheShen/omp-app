@@ -32,8 +32,8 @@ Priority: optional
 Depends: libc6 (>= 2.39), $depends
 Conflicts: omp-app-desktop
 Replaces: omp-app-desktop
-Description: agent access for the omp app on this computer
- Lets the omp app's agents run commands on this computer over the app's own
+Description: agent access for omp app on this computer
+ Lets omp app's agents run commands on this computer over the app's own
  connection, only while a person turns it on with their password. Installed
  idle: sudo omp-app-device setup makes it ready.
 EOF

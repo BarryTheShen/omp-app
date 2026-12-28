@@ -1,3 +1,5 @@
+import { brand } from "@omp-app/contracts/brand";
+
 /**
  * Whether omp app at an address would show in VS Code's panel, asked of the app before its page is framed: a frame
  * that is refused, or that never loads, leaves VS Code's panel blank, with nothing to say why.
@@ -43,19 +45,19 @@ export async function whyNotShown(app: string, signal?: AbortSignal): Promise<No
     const reason = cause instanceof Error ? cause.message : String(cause);
     return {
       kind: "unreachable",
-      text: `omp app can't be reached at ${app} (${reason}). Check the address, and that this computer can reach that server.`,
+      text: `${brand.name} can't be reached at ${app} (${reason}). Check the address, and that this computer can reach that server.`,
     };
   }
   await response.body?.cancel().catch(() => undefined);
   if (!response.ok)
     return {
       kind: "not-the-app",
-      text: `${app} answered ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of omp app's page. Check that the address is the one you open omp app at in a browser.`,
+      text: `${app} answered ${response.status}${response.statusText === "" ? "" : ` ${response.statusText}`} instead of ${brand.name}'s page. Check that the address is the one you open ${brand.name} at in a browser.`,
     };
   if (!framesVsCode(response.headers.get("content-security-policy")))
     return {
       kind: "not-allowed",
-      text: `omp app at ${app} doesn't let VS Code show it: it is older than this extension. Update omp app, then click Try again.`,
+      text: `${brand.name} at ${app} doesn't let VS Code show it: it is older than this extension. Update ${brand.name}, then click Try again.`,
     };
   return null;
 }

@@ -5,7 +5,9 @@
  * password: Allow in the panel does. Uses `notify-send` (libnotify 0.8: `--print-id`, `--action`, which waits) and
  * `gdbus` to take a notification away, both in the person's desktop session.
  */
+
 import { spawn } from "node:child_process";
+import { brand } from "@omp-app/contracts/brand";
 
 export interface Popup {
   /** Takes the notification away (answered elsewhere, or a window now shows the requests). */
@@ -27,7 +29,7 @@ export const showPopup: ShowPopup = (summary, body, clicked) => {
   const child = spawn(
     "notify-send",
     [
-      "--app-name=omp app",
+      `--app-name=${brand.name}`,
       "--urgency=critical",
       "--hint=string:sound-name:dialog-question",
       "--hint=string:desktop-entry:omp-app-desktop",

@@ -3,6 +3,7 @@
  * the machine) and each machine's access link (`/devices/access/link`, WebSocket). `openDeviceAccess` opens the store,
  * the history, the ssh files, the hub and the proxy socket together.
  */
+
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -12,6 +13,7 @@ import {
   type AccessMachine,
   DEVICE_ACCESS_PATHS,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import type { Logger } from "../../logging";
 import { callerOf } from "../machine";
 import type { PairingDesk } from "../pairing";
@@ -63,7 +65,7 @@ export async function openDeviceAccess(options: {
   // Another server of this account holds agent access in this folder: its socket and ssh files stay its own.
   if (await socketAnswers(accessProxySocket(runtime))) {
     throw new Error(
-      `another omp-app server of this account runs agent access in ${runtime}; this one runs without it`,
+      `another ${brand.name} server of this account runs agent access in ${runtime}; this one runs without it`,
     );
   }
   const store = await AccessStore.open({

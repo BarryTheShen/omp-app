@@ -24,7 +24,7 @@ writes `apps/vscode/omp-app-vscode-<version>.vsix`. **Each release** attaches it
    **Behind a proxy.** VS Code sends the panel's connections, and the extension's, through the proxy in its `http.proxy` setting, else one named in the environment it was started with (`https_proxy`, `http_proxy`), whatever the system's proxy settings say; a browser on the same computer may connect directly. A proxy often can't reach an address on your own network, such as a Tailscale name, which only this computer's resolver knows: the connection is reset, and the panel then names the proxy and offers **Connect without the proxy**, which adds the app's host name to VS Code's `http.noProxy` setting, so VS Code connects to it directly and the panel opens. To undo it, remove that entry from **Settings → http.noProxy**.
 2. Show the secondary side bar (Ctrl+Alt+B), open its **omp app** tab, and pair: allow the panel in omp app, or type a one-time code from **Settings → App → Devices**. **omp app: Forget this computer's key** makes it pair again.
 
-**What it sends where.** What you are looking at (the file's or notebook's path, the cell, your selection or the cell's text), and what its tools read and what commands print, go to the omp app at the address you set, and nowhere else.
+**What it sends where.** What you are looking at (the file's or notebook's path, the cell, your selection or the cell's text), and what its tools read and what commands print, go to omp app at the address you set, and nowhere else.
 
 ## Checks
 

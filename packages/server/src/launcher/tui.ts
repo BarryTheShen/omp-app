@@ -5,8 +5,10 @@
  * a chat (`session-manager.ts:1096-1128` at 18.12.6). One tmux session per folder: a second start attaches to it, so a
  * terminal left with tmux's detach, or a lost SSH connection, comes back with its turn still running.
  */
+
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 
 /**
  * The variables that decide where omp keeps its chats and their leases (`@oh-my-pi/pi-utils`' `dirs.ts` at 18.12.6), passed to the
@@ -30,7 +32,7 @@ const STORAGE_VARIABLES = [
  * omp's self-update (`update.auto`, omp 18.17) stays off and never replaces it.
  */
 export const TUI_SETTINGS = [
-  "# Written by omp-app for `omp-app tui`: the app's omp is updated with the app, not by itself.",
+  `# Written by ${brand.name} for \`omp-app tui\`: the app's omp is updated with the app, not by itself.`,
   "update:",
   "  auto: false",
   "",

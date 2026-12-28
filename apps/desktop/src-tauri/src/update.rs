@@ -1,4 +1,4 @@
-//! Settings → App → omp-app → Update this app: the desktop app installs a newer release of itself. It downloads the
+//! Settings → App → omp app → Update this app: the desktop app installs a newer release of itself. It downloads the
 //! release's package and checksums from omp-app's releases, checks that the release's key signed the checksums and that
 //! the package is the one they name, and installs it through `pkexec`, so Ubuntu asks the person's password: only because
 //! they pressed Update, never on its own. Then the computer's agent (`omp-app-device`, in the same package) restarts, and
@@ -97,7 +97,7 @@ fn install(version: &str, folder: &Path) -> Result<(), String> {
     download(&from, &sums)?;
     download(&format!("{from}.sig"), &sums.with_extension("sig"))?;
     check_signature(&sums, RELEASE_KEY).map_err(|error| {
-        format!("the release {version} is not signed with omp-app's key ({error}): nothing was installed")
+        format!("the release {version} is not signed with omp app's key ({error}): nothing was installed")
     })?;
     let text = std::fs::read_to_string(&sums).map_err(|error| error.to_string())?;
     let expected =

@@ -1,6 +1,6 @@
 # @omp-app/server
 
-The omp app's server: a Bun process that listens on 127.0.0.1, serves the built UI, speaks to each page over a WebSocket of typed ports, and runs one chat host (omp's SDK in its own process) per open chat. It also holds the stores behind the ports and the `omp-app` command.
+omp app's server: a Bun process that listens on 127.0.0.1, serves the built UI, speaks to each page over a WebSocket of typed ports, and runs one chat host (omp's SDK in its own process) per open chat. It also holds the stores behind the ports and the `omp-app` command.
 
 The package is private and has no build step: scripts and sources run on Bun. How it fits with the rest is in [docs/architecture.md](../../docs/architecture.md).
 

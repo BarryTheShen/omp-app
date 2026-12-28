@@ -3,6 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { Agent, type AgentEvent } from "./agent";
 
 let dir: string | null = null;
@@ -136,7 +137,7 @@ test("the computer keeps the chats allowed to reach it: others are refused and a
   await Bun.sleep(50);
   expect(link.last("refused")).toMatchObject({
     stream: 2,
-    reason: "only a chat in omp-app can reach this computer",
+    reason: `only a chat in ${brand.name} can reach this computer`,
   });
 
   // Allowed with the password: the server hears the grant; the chat's next stream goes to the guard.

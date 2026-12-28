@@ -7,7 +7,9 @@
  * for the next start. Over a chat only (`overChat`): on every other screen they lay on its first rows, the chat list's
  * search among them, and in Settings on the row that leads to the same (Settings → App → Version and updates).
  */
+
 import type { AppClient } from "@omp-app/client";
+import { brand } from "@omp-app/contracts/brand";
 import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -92,7 +94,7 @@ function ServerUpdateBanner({ client, overChat }: { client: AppClient; overChat:
   }, [back, update]);
   if (step.kind === "none" || !overChat) return null;
   return (
-    <View style={styles.banner} accessibilityLabel="omp-app update">
+    <View style={styles.banner} accessibilityLabel={`${brand.name} update`}>
       <View style={styles.words}>
         <ServerUpdateLine step={step} largest={LARGEST} />
       </View>

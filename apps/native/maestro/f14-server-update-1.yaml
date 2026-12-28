@@ -17,12 +17,12 @@ appId: app.ompapp.native
 - takeScreenshot: f14-server-list
 - tapOn: "Version and updates, 0.4.1 is out"
 - extendedWaitUntil:
-    visible: "omp-app 0.4.1 is out.*"
+    visible: "omp app 0.4.1 is out.*"
     timeout: 20000
 - tapOn: "Update server"
-- tapOn: "Install omp-app 0.4.1"
+- tapOn: "Install omp app 0.4.1"
 - extendedWaitUntil:
-    visible: "Downloading omp-app 0.4.1 .*%.*"
+    visible: "Downloading omp app 0.4.1 .*%.*"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: f14-server-downloading
@@ -47,14 +47,14 @@ appId: app.ompapp.native
     end: "95%,55%"
     duration: 300
 - extendedWaitUntil:
-    visible: "Downloading omp-app 0.4.1 .*%.*"
+    visible: "Downloading omp app 0.4.1 .*%.*"
     timeout: 10000
 - takeScreenshot: f14-server-banner
 - tapOn: "Chats"
 - extendedWaitUntil:
     visible: "Search chats"
     timeout: 10000
-- assertNotVisible: "Downloading omp-app.*"
+- assertNotVisible: "Downloading omp app.*"
 - tapOn: "Settings"
 - tapOn: "App"
 - tapOn: "Version and updates(, .*)?"
@@ -62,6 +62,6 @@ appId: app.ompapp.native
     visible: "This server runs .*"
     timeout: 20000
 - extendedWaitUntil:
-    visible: "Installing omp-app 0.4.1: .*"
+    visible: "Installing omp app 0.4.1: .*"
     timeout: 150000
 - takeScreenshot: f14-server-installing
