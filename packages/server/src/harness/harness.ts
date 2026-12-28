@@ -70,10 +70,13 @@ const OMPS_VARIABLE = /^(?:PI_|OMP_(?!APP_))/;
 export class Harnesses {
   readonly omp: Harness;
   readonly others: readonly Harness[];
+  readonly #ompsOwn: ReadonlySet<string>;
 
-  constructor(omp: Harness, others: readonly Harness[] = []) {
+  /** `ompsOwn`: what omp's own files put into the server's environment (a provider's key kept for omp), by name. */
+  constructor(omp: Harness, others: readonly Harness[] = [], ompsOwn: readonly string[] = []) {
     this.omp = omp;
     this.others = others;
+    this.#ompsOwn = new Set(ompsOwn);
   }
 
   /** The harness a chat names; undefined for one this server does not have. */
@@ -86,13 +89,18 @@ export class Harnesses {
     return id === this.omp.id ? undefined : id;
   }
 
-  /** What starts a chat, as its harness says. What the server's own environment tells omp reaches omp's programs alone. */
+  /**
+   * What starts a chat, as its harness says. What the server's own environment tells omp, and what omp's files put into it,
+   * reaches omp's programs alone.
+   */
   async start(chat: ChatStart): Promise<ChatProgram> {
     const harness = this.named(chat.harness);
     if (harness === undefined) throw new Error(`this server has no "${chat.harness}"`);
     const program = await harness.start(chat);
     if (harness === this.omp) return program;
-    const omps = Object.keys(Bun.env).filter((name) => OMPS_VARIABLE.test(name));
+    const omps = Object.keys(Bun.env).filter(
+      (name) => OMPS_VARIABLE.test(name) || this.#ompsOwn.has(name),
+    );
     return {
       ...program,
       env: { ...Object.fromEntries(omps.map((name) => [name, undefined])), ...program.env },

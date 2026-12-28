@@ -3,7 +3,7 @@ import { ChatSessionPort, FolderPath } from "@omp-app/contracts";
 import type { Page } from "@playwright/test";
 import { chatList, chatRow, messageBox, shownChat, transcript, welcome } from "./middle";
 import { png } from "./png";
-import { codeToType, expect, type RealApp, realTest } from "./real-omp";
+import { codeToType, expect, type RealApp, realTest, startNewChat } from "./real-omp";
 
 /**
  * Chats of another program than omp in the web app, beside the real omp's: the echo
@@ -339,4 +339,21 @@ realTest.describe("a chat of another program than omp", () => {
       expect(realApp.problems).toEqual([]);
     },
   );
+
+  echoTest.describe("with a provider's key in the .env of omp's folder", () => {
+    echoTest.use({ seedAgentDotEnv: "OF_OMPS_FILE=kept-for-omp\n" });
+    echoTest(
+      "omp's chats have it, and the other program's have not",
+      async ({ realApp, newEcho }) => {
+        const page = await open(realApp, await newEcho());
+        await send(page, "env OF_OMPS_FILE");
+        await answered(page, "OF_OMPS_FILE: not there");
+        await startNewChat(page);
+        await live(page);
+        const command = "echo it is $OF_OMPS_FILE";
+        await send(page, `call_tool bash ${JSON.stringify({ command })}`);
+        await expect(transcript(page)).toContainText("it is kept-for-omp", { timeout: MINUTE });
+      },
+    );
+  });
 });
