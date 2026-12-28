@@ -1,21 +1,16 @@
 /**
  * Questions that ended without what the person had written to them: their chat withdrew them, went ahead, or had the answer
- * from the chat. The words go into the thread's reply box, where they can still be sent: kept with a question nobody asks
- * any more, no one saw them again.
+ * from the chat. The words go into the thread's reply box (`useLeftWords.ts`), where they can still be sent: kept with a
+ * question nobody asks any more, no one saw them again.
  */
-import type { AppClient } from "@omp-app/client";
 import {
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_WITHDRAWN,
   type WorkThreadAnswer,
-  type WorkThreadId,
   type WorkThreadQuestion,
 } from "@omp-app/contracts";
-import { useEffect, useRef } from "react";
-import { keepBack } from "./kept";
-import { type Draft, type KeptDrafts, withoutAnswers } from "./keptForms";
+import type { Draft, KeptDrafts } from "./keptForms";
 import { wentAhead } from "./questionClocks";
-import { asMessage } from "./round";
 
 /** The reason of a question its chat took back (`thread_resolve` with `withdraw`): no answer of the person's. */
 export const withdrawnFor = (answer: WorkThreadAnswer | undefined): string | null =>
@@ -45,21 +40,3 @@ export const leftWith = (
       ? [{ question, draft }]
       : [];
   });
-
-/** On a thread's question card: moves such words to the thread's reply box. `change`: of what the card keeps. */
-export function useLeftWords(
-  client: AppClient,
-  thread: WorkThreadId,
-  left: ReturnType<typeof leftWith>,
-  change: (next: (now: KeptDrafts) => KeptDrafts | null) => void,
-): void {
-  const moved = useRef(new Set<string>());
-  useEffect(() => {
-    for (const { question, draft } of left) {
-      if (moved.current.has(question.id)) continue;
-      moved.current.add(question.id);
-      change((now) => withoutAnswers(now, [question.id]));
-      void keepBack(client, `reply:${thread}`, asMessage(question, draft));
-    }
-  });
-}

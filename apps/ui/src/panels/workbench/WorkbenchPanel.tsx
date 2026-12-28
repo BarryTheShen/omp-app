@@ -106,7 +106,7 @@ import {
   withoutAnswers,
 } from "./keptForms";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
-import { leftWith, useLeftWords, withdrawnFor } from "./leftWords";
+import { leftWith, withdrawnFor } from "./leftWords";
 import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture, uploadsOf } from "./pictures";
@@ -148,6 +148,7 @@ import {
   useWorkThreadList,
   waitsOnYou,
 } from "./threads";
+import { useLeftWords } from "./useLeftWords";
 import { useUndrawn } from "./useUndrawn";
 import { showEntry, WaitingAway } from "./WaitingAway";
 import { WorkbenchBox } from "./WorkbenchBox";
