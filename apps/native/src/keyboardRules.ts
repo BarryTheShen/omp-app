@@ -19,6 +19,12 @@ export function trueHeight(state: number, height: number, was: number, stays: bo
   return saysNothing(state, height) && !stays ? was : height;
 }
 
+/** Whether the keyboard, up at `height`, has all the room a panel in its place had: nothing is left of the `panel`. */
+export function tookPlace(state: number, height: number, panel: number): boolean {
+  "worklet";
+  return state === OPEN && height > 0 && panel <= 0;
+}
+
 /**
  * The height as a part that may be covered takes it. Covered, it goes down with the keyboard that was its own, and never
  * up: a chat went up and down, its whole list laid out in every frame, for each word typed in the thread over it.

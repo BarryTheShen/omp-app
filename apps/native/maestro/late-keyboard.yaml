@@ -1,0 +1,31 @@
+# The panels in the keyboard's place (⚡, ＋) give way to the keyboard, however late it comes: the message box stays where
+# it is. (The step keeps the Mac busy meanwhile.)
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 60000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- repeat:
+    times: 6
+    commands:
+      - tapOn: "Quick prompts"
+      - extendedWaitUntil:
+          visible: "Idk, need to think about this"
+          timeout: 20000
+      - tapOn: "Close quick prompts"
+      - extendedWaitUntil:
+          visible: "Hide keyboard"
+          timeout: 20000
+      - tapOn: "Attach"
+      - extendedWaitUntil:
+          visible: "Close attach"
+          timeout: 20000
+      - tapOn: "Close attach"
+      - extendedWaitUntil:
+          visible: "Hide keyboard"
+          timeout: 20000

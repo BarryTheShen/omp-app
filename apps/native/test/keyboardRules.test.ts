@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { heightUnder, pulledDown, pulledOnto, trueHeight } from "../src/keyboardRules";
+import { heightUnder, pulledDown, pulledOnto, tookPlace, trueHeight } from "../src/keyboardRules";
+import { panelRoom } from "../src/slides";
 
-const [OPENING, OPEN, CLOSING, CLOSED] = [1, 2, 3, 4];
+const [UNKNOWN, OPENING, OPEN, CLOSING, CLOSED] = [0, 1, 2, 3, 4];
 
 /** The heights the app goes by for what Reanimated says of the keyboard, word for word. */
 const followed = (words: readonly (readonly [number, number])[], stays = false): number[] => {
@@ -34,6 +35,21 @@ test("a keyboard that goes, and one that stays without a height, are followed do
     ]),
   ).toEqual([120, 328, 90, 0, 0]);
   expect(trueHeight(OPEN, 0, 328, true)).toBe(0);
+});
+
+test("a panel that gives way to the keyboard is gone only once the keyboard stands in all of its place", () => {
+  // As a busy iPad said it: the keyboard was on the glass, and for a second there was no word of its height.
+  const said = [
+    [CLOSED, 0],
+    [UNKNOWN, 0],
+    [OPEN, 0],
+    [OPENING, 299],
+    [OPEN, 336],
+  ] as const;
+  const gone = said.map(([state, now]) =>
+    tookPlace(state, now, panelRoom({ full: 336, now }, 12, 0, 1)),
+  );
+  expect(gone).toEqual([false, false, false, false, true]);
 });
 
 test("under another page a chat goes down with its own keyboard and never up for the page's", () => {

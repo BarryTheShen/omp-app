@@ -74,8 +74,10 @@ import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { SightContext } from "./inView";
 import { KeyboardKey, useOwnKeyboardKey } from "./KeyboardKey";
+import { useKeyboardNow } from "./KeyboardNow";
 import { boxHome, useKeyboardRoom } from "./keyboard";
 import { useKeysPull } from "./keyboardPull";
+import { tookPlace } from "./keyboardRules";
 import { useLatest } from "./latest";
 import { QuickPanel } from "./QuickPanel";
 import { SidewaysScroll } from "./sideSwipeScroll";
@@ -103,6 +105,9 @@ const INPUT_MIN = 24;
 const INPUT_MAX = 160;
 /** A panel opens and closes in about the keyboard's time, easing out as it does. */
 const PANEL_TIMING = { duration: 250, easing: Easing.bezier(0.2, 0.8, 0.2, 1) } as const;
+/** How long a panel that closed waits for the keyboard that is to take its place: for its first word, and from then on. */
+const COMES_MS = 1_000;
+const RISES_MS = 2_000;
 /** The room under the box, over the keyboard or the home indicator. */
 const UNDER = 8;
 /** How soon after a send a change to the field is the keyboard's own autocorrection on its way down (`emptiedAt`). */
@@ -398,6 +403,7 @@ export function MessageBox({
   /** The panel goes without the keyboard: what its row opens takes the screen. */
   function leavePanel() {
     setPanel(null);
+    setClosing(false);
     setLeaving(true);
     panelOpen.value = withTiming(0, PANEL_TIMING, (finished) => {
       if (finished) runOnJS(setLeaving)(false);
@@ -435,8 +441,9 @@ export function MessageBox({
   const panelOpen = useSharedValue(0);
   useEffect(() => {
     if (panel === null) return;
-    // Opened again while the last one glided away: that glide is over.
+    // Opened again while the last one glided away or gave way to the keyboard: that is over.
     setLeaving(false);
+    setClosing(false);
     // With the keyboard up the panel takes exactly the room it leaves, frame by frame, so the box stays put; with none,
     // it rises over the keyboard's own time.
     panelOpen.value = room.height.value > 0 ? 1 : withTiming(1, PANEL_TIMING);
@@ -450,20 +457,36 @@ export function MessageBox({
       field.current?.focus();
     } else leavePanel();
   }, [recording]);
+  // The panel is gone once the keyboard stands in all of its place, by the height the box goes by: iOS's word that it is
+  // up came before that height on a busy device, and a keyboard that took longer than expected found the panel gone. The
+  // box fell the panel's whole height, behind the keyboard, and leapt back (324, 336 and 489 pt; the robot on an iPhone
+  // and an iPad, 2026-12-28).
+  const { state: keyboardState } = useKeyboardNow();
+  function placeTaken() {
+    setClosing(false);
+    panelOpen.value = 0;
+  }
+  useAnimatedReaction(
+    () => closing && tookPlace(keyboardState.value, room.height.value, panelHeight.value),
+    (taken, was) => {
+      if (taken && !was) runOnJS(placeTaken)();
+    },
+    [closing],
+  );
+  // None comes (one of the device's own, one that floats): the panel glides down, as with nothing to follow.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: waits once for each time the panel closes
   useEffect(() => {
     if (!closing) return;
-    // Once the keyboard is all the way up (or after a while, with no keyboard coming), the panel is gone.
-    const done = () => {
-      setClosing(false);
-      panelOpen.value = withTiming(0, PANEL_TIMING);
-    };
-    const shown = Keyboard.addListener("keyboardDidShow", done);
-    const later = setTimeout(done, 700);
+    let late = setTimeout(leavePanel, COMES_MS);
+    const comes = Keyboard.addListener("keyboardWillShow", () => {
+      clearTimeout(late);
+      late = setTimeout(leavePanel, RISES_MS);
+    });
     return () => {
-      shown.remove();
-      clearTimeout(later);
+      comes.remove();
+      clearTimeout(late);
     };
-  }, [closing, panelOpen]);
+  }, [closing]);
   // The panel takes the room the keyboard leaves, so the box stays where it is.
   useAnimatedReaction(
     () =>

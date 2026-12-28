@@ -1556,6 +1556,25 @@ await step(
 );
 
 await step(
+  "⚡ and ＋ closed for a keyboard that is slow to come: the box keeps its place (video-late-keyboard)",
+  () =>
+    recorded("late-keyboard", async () => {
+      const before = jumpsTold().length;
+      // A Mac with too much to do: the keyboard comes a second late, as on a phone or an iPad with its hands full.
+      const busy = Array.from({ length: 10 }, () => spawn("yes", { stdio: "ignore" }));
+      let hung: string;
+      try {
+        hung = flow("late-keyboard");
+      } finally {
+        for (const each of busy) each.kill("SIGKILL");
+      }
+      const moved = await wentBy(before, "message box (chat, its bottom");
+      if (moved !== null) throw new Error(`${hung}the box moved by itself: ${moved}`);
+      return hung;
+    }),
+);
+
+await step(
   "F11: Files: a folder, a Markdown file rendered and as source, a text file edited and saved, a delete taken back",
   async () => {
     const written = await writeNotes();
