@@ -1,13 +1,22 @@
 import { expect, test } from "bun:test";
 import type { ThreadId } from "@omp-app/contracts";
 import type { PushMessage } from "./service";
-import { type JobNews, watchForPush } from "./triggers";
+import { type JobNews, type Stands, type Told, watchForPush } from "./triggers";
 
 /** A server with chats, a clock the test moves, and the pushes sent. */
-function world(before: readonly string[] = [], alreadyWaiting: readonly string[] = []) {
+function world(
+  before: Partial<Told> = {},
+  alreadyWaiting: readonly string[] = [],
+  stands: Readonly<Record<string, Stands>> = {},
+) {
   const sent: PushMessage[] = [];
   const waiting = new Set<string>(alreadyWaiting);
-  let kept = before;
+  let kept: Told = { waiting: [], working: [], ...before };
+  const busy = new Set<string>();
+  let busyListener: () => void = () => {};
+  /** The devices the next pushes do not get out to, and to which each went. */
+  let unreached: string[] = [];
+  const to: (readonly string[] | undefined)[] = [];
   const watchers = new Map<string, number>();
   let waitingListener: () => void = () => {};
   let turnListener: (id: ThreadId) => void = () => {};
@@ -18,10 +27,18 @@ function world(before: readonly string[] = [], alreadyWaiting: readonly string[]
   const timers: { run: () => void; at: number }[] = [];
   let now = 0;
   const stop = watchForPush({
-    send: async (message) => {
+    send: async (message, only) => {
       sent.push(message);
+      to.push(only);
+      const devices = only ?? ["phone", "laptop"];
+      const again = devices.filter((device) => unreached.includes(device));
+      return { sent: devices.length - again.length, again };
     },
-    running: () => [{ threadId: "t-1" as ThreadId }, { threadId: "t-2" as ThreadId }],
+    running: () => ["t-1", "t-2"].map((id) => ({ threadId: id as ThreadId, busy: busy.has(id) })),
+    onBusyChange: (listener) => {
+      busyListener = listener;
+      return () => {};
+    },
     waitingFor: (id) => waiting.has(id),
     onWaitingChange: (listener) => {
       waitingListener = listener;
@@ -42,9 +59,10 @@ function world(before: readonly string[] = [], alreadyWaiting: readonly string[]
     titleOf: async (id) => (id === "t-1" ? "Fix the build" : null),
     completionOn: async () => completion,
     told: {
-      before,
-      keep: (threadIds) => {
-        kept = threadIds;
+      before: kept,
+      stands: async (id) => stands[id] ?? "cut",
+      keep: (told) => {
+        kept = told;
       },
     },
     graceMs: 8_000,
@@ -54,8 +72,10 @@ function world(before: readonly string[] = [], alreadyWaiting: readonly string[]
         timers.push(timer);
         return timer;
       },
-      clear: (handle) =>
-        timers.splice(timers.indexOf(handle as { run: () => void; at: number }), 1),
+      clear: (handle) => {
+        const at = timers.indexOf(handle as (typeof timers)[number]);
+        if (at !== -1) timers.splice(at, 1);
+      },
     },
   });
   const advance = async (ms: number) => {
@@ -68,7 +88,15 @@ function world(before: readonly string[] = [], alreadyWaiting: readonly string[]
   };
   return {
     sent,
+    to,
     kept: () => kept,
+    works: (id: string) => {
+      busy.add(id);
+      busyListener();
+    },
+    outOfReach: (...devices: string[]) => {
+      unreached = devices;
+    },
     stop,
     advance,
     ask: (id: string) => {
@@ -80,6 +108,8 @@ function world(before: readonly string[] = [], alreadyWaiting: readonly string[]
       waitingListener();
     },
     endTurn: async (id: string) => {
+      busy.delete(id);
+      busyListener();
       turnListener(id as ThreadId);
       await Bun.sleep(5);
     },
@@ -121,19 +151,104 @@ test("a server that takes over pushes no chat again that was told of, and one th
   first.ask("t-2");
   // Replaced before the second was told.
   first.stop();
-  expect(first.kept()).toEqual(["t-1"]);
+  expect(first.kept().waiting).toEqual(["t-1"]);
 
   const next = world(first.kept(), ["t-1", "t-2"]);
   await next.advance(8_000);
   await next.advance(8_000);
   expect(next.sent.map((each) => each.chat)).toEqual(["t-2"]);
-  expect(next.kept()).toEqual(["t-1", "t-2"]);
+  expect(next.kept().waiting).toEqual(["t-1", "t-2"]);
 
   // Its next question is told of again.
   next.answer("t-1");
   next.ask("t-1");
   await next.advance(8_000);
   expect(next.sent.map((each) => each.chat)).toEqual(["t-2", "t-1"]);
+});
+
+test("a turn that ended as the server was replaced, or just before, is told of by the next one, once", async () => {
+  const first = world();
+  first.works("t-1");
+  first.works("t-2");
+  await first.endTurn("t-2");
+  // Replaced within the grace of the one, in the turn of the other.
+  first.stop();
+  expect(first.kept().working.toSorted()).toEqual(["t-1", "t-2"]);
+
+  const next = world(first.kept(), [], { "t-1": "ended", "t-2": "ended" });
+  await next.advance(8_000);
+  await next.advance(0);
+  expect(next.sent.map(({ chat, body }) => [chat, body])).toEqual([
+    ["t-1", "Complete"],
+    ["t-2", "Complete"],
+  ]);
+  expect(next.kept().working).toEqual([]);
+  next.stop();
+
+  const third = world(next.kept(), [], { "t-1": "ended", "t-2": "ended" });
+  await third.advance(8_000);
+  await third.advance(0);
+  expect(third.sent).toEqual([]);
+});
+
+test("a chat that worked as the server was replaced is told of at its own end, and not when it was cut off or is on a screen", async () => {
+  const before = { working: ["t-1", "t-2", "gone"] };
+  const next = world(before, [], { "t-1": "works", "t-2": "ended", gone: "cut" });
+  next.works("t-1");
+  next.watch("t-2", 1);
+  await next.advance(8_000);
+  await next.advance(0);
+  await next.advance(22_000);
+  expect(next.sent).toEqual([]);
+  expect(next.kept().working).toEqual(["t-1"]);
+  await next.endTurn("t-1");
+  await next.advance(8_000);
+  expect(next.sent.map(({ chat }) => chat)).toEqual(["t-1"]);
+  expect(next.kept().working).toEqual([]);
+});
+
+test("a push that got out to no device is sent again while it holds, and to those alone it did not reach", async () => {
+  const w = world();
+  w.outOfReach("phone", "laptop");
+  w.ask("t-1");
+  await w.advance(8_000);
+  expect(w.sent).toHaveLength(1);
+  // Not told yet: a server that took over now would tell of it.
+  expect(w.kept().waiting).toEqual([]);
+  w.outOfReach("phone");
+  await w.advance(22_000);
+  expect(w.kept().waiting).toEqual(["t-1"]);
+  w.outOfReach();
+  await w.advance(120_000);
+  await w.advance(600_000);
+  expect(w.to).toEqual([undefined, ["phone", "laptop"], ["phone"]]);
+
+  // Answered meanwhile, or a turn that goes on: nothing is sent again.
+  w.outOfReach("phone", "laptop");
+  w.ask("t-2");
+  await w.advance(8_000);
+  w.answer("t-2");
+  await w.endTurn("t-1");
+  w.answer("t-1");
+  await w.endTurn("t-1");
+  await w.advance(8_000);
+  w.works("t-1");
+  await w.advance(22_000);
+  expect(w.sent).toHaveLength(5);
+  await w.advance(600_000);
+  expect(w.sent).toHaveLength(5);
+});
+
+test("a second turn's end within the wait of the first is told, also when the first was on a screen", async () => {
+  const w = world();
+  w.says(10);
+  await w.endTurn("t-1");
+  w.shows(10);
+  await w.advance(7_000);
+  w.says(20);
+  await w.endTurn("t-1");
+  await w.advance(8_000);
+  expect(w.sent.map(({ body }) => body)).toEqual(["Complete"]);
 });
 
 test("nothing is pushed for a chat a page shows, or one answered within the grace", async () => {

@@ -145,6 +145,7 @@ import { hideSecretsThrough, SecretStoreService } from "../src/modules/A1/secret
 import { createSessionImportStore } from "../src/modules/A1/session-import";
 import { createServerSessionFileStore } from "../src/modules/A1/sessions";
 import { newestContinuableChat } from "../src/modules/A1/sessions/latest";
+import { statusAtEnd } from "../src/modules/A1/sessions/summary";
 import { sessionDisplayTitle } from "../src/modules/A1/sessions/title-card";
 import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-to-text";
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
@@ -210,7 +211,7 @@ import {
   systemdUserScopes,
 } from "../src/process";
 import { createPushRegistration, PushService } from "../src/push/service";
-import { watchForPush } from "../src/push/triggers";
+import { type Told, watchForPush } from "../src/push/triggers";
 import { readWaitingQuestions } from "../src/questions/open-questions";
 import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
@@ -1784,24 +1785,41 @@ export async function createCompositionServer(
     },
   });
   signInReminders.start((error) => logger.warn("push.sign_in_failed", { message: String(error) }));
-  // The waiting chats told of, for the next server: it would tell of each again, and not of one that asked in between.
+  // What was told of and what is still to be, for the next server: it would tell of a waiting chat again, and not of one
+  // that asked, or whose turn ended, in between.
   const toldFile = join(appDataDir, "push-told.json");
-  const toldBefore = await readKept<readonly string[]>(toldFile, [], (saved) =>
-    (saved as { waiting: unknown[] }).waiting.map(String),
-  ).catch(() => []);
+  const toldBefore = await readKept<Told>(toldFile, { waiting: [], working: [] }, (saved) => {
+    const { waiting, working = [] } = saved as { waiting: unknown[]; working?: unknown[] };
+    return { waiting: waiting.map(String), working: working.map(String) };
+  }).catch((): Told => ({ waiting: [], working: [] }));
+  let toldNow = toldBefore;
   let toldKept: Promise<unknown> = Promise.resolve();
   // Pushed: a chat that starts waiting for you, or a turn that ends, while no page shows that chat.
   const stopPushes = watchForPush({
     told: {
       before: toldBefore,
-      keep: (waiting) => {
+      stands: async (threadId) => {
+        const state = await a0Runtime.hostRead(threadId, "get_state", {});
+        if (state !== undefined) return state.isSettled ? "ended" : "works";
+        // No host of it here: it handed its chat back when its turn was over, or was cut off in it.
+        const file = await sessionFileStore.findSession(threadId);
+        if (file === undefined) return "cut";
+        if (file.liveness.lease === "held") return "works";
+        // Read now: a listed row may still say how the chat stood when it was last listed.
+        const status = await statusAtEnd(file.sessionFile);
+        return status === "complete" || status === "error" ? "ended" : "cut";
+      },
+      keep: (told) => {
+        toldNow = told;
         toldKept = toldKept
-          .then(() => writeKept(toldFile, { waiting }))
+          // One write for the changes of a moment, the newest.
+          .then(() => (toldNow === told ? writeKept(toldFile, told) : undefined))
           .catch((error: unknown) => logger.warn("push.told_not_kept", { message: String(error) }));
       },
     },
-    send: (message) => push.send(message),
+    send: (message, only) => push.send(message, only),
     running: () => processRegistry.held(),
+    onBusyChange: (listener) => processRegistry.onBusyChange(() => listener()),
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),

@@ -113,20 +113,22 @@ test("the server keeps Bark's keys to itself, sends every notification there too
 
   expect(
     await service.send({ title: "Fix the build", body: "Waiting for you", chat: "t-1" }),
-  ).toEqual({ sent: 1, failed: 0 });
+  ).toEqual({ sent: 1, failed: 0, again: [] });
   expect(posted).toEqual(["https://bark.example.com/AbCdEfGh12"]);
   // A push meant for one browser device does not go to Bark.
   expect(
-    await service.send({ title: "Test", body: "Test" }, "https://web.push.apple.com/x"),
+    await service.send({ title: "Test", body: "Test" }, ["https://web.push.apple.com/x"]),
   ).toEqual({
     sent: 0,
     failed: 0,
+    again: [],
   });
   // Bark saying no (a device key it does not know) counts as not delivered.
   answer = { code: 400 };
   expect(await service.send({ title: "Fix the build", body: "Complete" })).toEqual({
     sent: 0,
     failed: 1,
+    again: [],
   });
 
   expect(await service.removeBark()).toBeNull();
@@ -134,6 +136,7 @@ test("the server keeps Bark's keys to itself, sends every notification there too
   expect(await service.send({ title: "Fix the build", body: "Complete" })).toEqual({
     sent: 0,
     failed: 0,
+    again: [],
   });
   expect(posted).toHaveLength(2);
 });
