@@ -1,0 +1,33 @@
+// The questions that wait, one at a time, for the Qt app: `qml/vendor/round.mjs`, the web's own rules, run and paper
+// (`tools/round.ts` says from which files). What those files ask of the web's client, its kept boxes and its clock they get
+// from `qml/roundlink.mjs`; their syntax is lowered to what Qt's engine reads, and the built-ins it lacks are put in.
+// Run again after those files change: `bun tools/round-qt.ts` (`tools/round.test.ts` says when it was forgotten).
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { FLAT_MAP, FROM_ENTRIES } from "./lacking";
+import { webCode } from "./web-qt";
+
+export const ROUND = join(import.meta.dir, "../qml/vendor/round.mjs");
+const LINK = "../roundlink.mjs";
+/** The modules `roundlink.mjs` stands for; one more that a file comes to need stops the build with its name. */
+const LINKED =
+  /from "(?:@omp-app\/contracts(?:\/chat-host)?|\.\.\/\.\.\/perf\/sends|\.\/(?:kept|questionClocks|questionTypes))"/g;
+
+function linked(lowered: string): string {
+  // By a window's client, of which there are few: Qt's engine crashes over a `WeakMap` (`web-qt.ts`).
+  const code = lowered.replace(LINKED, `from "${LINK}"`).replace("new WeakMap()", "new Map()");
+  return /\bsetTimeout\(/.test(code)
+    ? `import { clearTimeout, setTimeout } from "${LINK}";\n${code}`
+    : code;
+}
+
+export async function roundCode(): Promise<string> {
+  const code = await webCode("round.ts", linked, LINK);
+  return `// Made by apps/qt/tools/round-qt.ts from apps/ui/src/panels/workbench (round.ts, roundRun.ts, keptForms.ts, confetti.ts): do not edit.
+${FLAT_MAP}${FROM_ENTRIES}${code}`;
+}
+
+if (import.meta.main) {
+  writeFileSync(ROUND, await roundCode());
+  console.log(ROUND);
+}

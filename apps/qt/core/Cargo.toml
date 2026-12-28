@@ -1,0 +1,50 @@
+[package]
+name = "omp-core"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+description = "The desktop app's logic without Qt: the app protocol, the connection, pairing and the kept key"
+
+[dependencies]
+base64 = "0.22"
+# The server's compressed frames (`frames.rs`, raw deflate), as the iPhone app takes them. flate2 packs in the tests.
+flate2 = "1"
+miniz_oxide = "0.9"
+# A table that is not in UTF-8 (`files.rs`): UTF-16 and GB18030, as browsers read them.
+encoding_rs = "0.8"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+imagesize = "0.13"
+keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }
+# As `keyring` has it: whether the key can be read without a question to the person (`keystore.rs` `at_hand`).
+secret-service = { version = "4", default-features = false, features = ["rt-tokio-crypto-rust"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+libc = "0.2"
+# Whether a release's key signed it (`update.rs`); the TLS above brings it along.
+ring = "0.17"
+# The pairing link's QR code in Settings → App → Devices (`qr.rs`), as the web's `uqr`.
+qrcode = { version = "0.14", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Code's colours in replies (`highlight.rs`): Sublime grammars, with bat's extra ones.
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-onig"] }
+two-face = "0.5"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
+url = "2"
+# Equations in replies (`math.rs`), as the web's KaTeX: RaTeX parses and lays out LaTeX the KaTeX way; its SVG carries
+# the glyphs as outlines from its embedded KaTeX fonts, so nothing needs the fonts installed.
+ratex-parser = { version = "0.1.16", default-features = false }
+ratex-layout = { version = "0.1.16", default-features = false }
+ratex-types = "0.1.16"
+ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
+# Diagrams in replies (`diagram.rs`): Mermaid drawn to SVG in Rust, with no browser, as the web draws it with
+# Mermaid's own code; shown as an image as equations are.
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
+# Cards in replies (`cards.rs`): a card's program runs in QuickJS on a thread of its own, with no network, a memory
+# limit and an interrupt that ends one that stops answering.
+rquickjs = { version = "0.15.0", default-features = false }
+zbus = { version = "4", default-features = false, features = ["tokio"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "test-util"] }

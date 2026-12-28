@@ -1,0 +1,1008 @@
+[
+ {
+  "name": "asked here, answered while shown, then a follow-up put away",
+  "steps": [
+   {
+    "mark": "nothing read"
+   },
+   {
+    "records": [
+     {
+      "id": "a",
+      "question": "What is a?",
+      "answer": "Old answer.",
+      "status": "complete",
+      "createdAt": 100,
+      "updatedAt": 100
+     },
+     {
+      "id": "b",
+      "question": "What is b?",
+      "answer": "",
+      "status": "error",
+      "createdAt": 200,
+      "updatedAt": 200
+     },
+     {
+      "id": "c",
+      "question": "What is c?",
+      "answer": "Tie.",
+      "status": "complete",
+      "createdAt": 200,
+      "updatedAt": 200
+     }
+    ]
+   },
+   {
+    "mark": "read, newest first, a tie by id"
+   },
+   {
+    "asked": {
+     "id": "d",
+     "question": "What is d?",
+     "answer": "",
+     "status": "running",
+     "createdAt": 300,
+     "updatedAt": 300
+    }
+   },
+   {
+    "mark": "asked"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_delta",
+      "recordId": "d",
+      "delta": "Hello"
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_delta",
+      "recordId": "d",
+      "delta": " world"
+     }
+    }
+   },
+   {
+    "mark": "streaming"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_delta",
+      "recordId": "zz",
+      "delta": "lost"
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_delta",
+      "recordId": "a",
+      "delta": "not running"
+     }
+    }
+   },
+   {
+    "mark": "pieces of nothing running"
+   },
+   {
+    "shown": true
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_record",
+      "record": {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300
+      }
+     }
+    }
+   },
+   {
+    "mark": "ended while shown: nothing said"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_record",
+      "record": {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300,
+       "followUps": [
+        {
+         "question": "And `then`?",
+         "answer": "",
+         "status": "running",
+         "createdAt": 400,
+         "updatedAt": 400
+        }
+       ]
+      }
+     }
+    }
+   },
+   {
+    "asked": {
+     "id": "d",
+     "question": "What is d?",
+     "answer": "Hello world.",
+     "status": "complete",
+     "createdAt": 300,
+     "updatedAt": 300,
+     "followUps": [
+      {
+       "question": "And `then`?",
+       "answer": "",
+       "status": "running",
+       "createdAt": 400,
+       "updatedAt": 400
+      }
+     ]
+    }
+   },
+   {
+    "mark": "the follow-up's record came first: asked keeps it"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_delta",
+      "recordId": "d",
+      "delta": "Sure"
+     }
+    }
+   },
+   {
+    "mark": "the follow-up streams"
+   },
+   {
+    "shown": false
+   },
+   {
+    "mark": "put away while answering"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_record",
+      "record": {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300,
+       "followUps": [
+        {
+         "question": "And `then`?",
+         "answer": "Sure.",
+         "status": "complete",
+         "createdAt": 400,
+         "updatedAt": 400
+        }
+       ]
+      }
+     }
+    }
+   },
+   {
+    "mark": "ended while put away"
+   },
+   {
+    "select": "a"
+   },
+   {
+    "mark": "picked"
+   },
+   {
+    "payload": {
+     "kind": "moved",
+     "threadId": "t2",
+     "sessionFile": "/x.jsonl"
+    }
+   },
+   {
+    "mark": "moved to another session"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "nothing read",
+    "view": {
+     "records": null,
+     "selected": null
+    },
+    "said": [],
+    "applied": []
+   },
+   {
+    "name": "read, newest first, a tie by id",
+    "view": {
+     "records": [
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": []
+   },
+   {
+    "name": "asked",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "",
+       "status": "running",
+       "createdAt": 300,
+       "updatedAt": 300
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": []
+   },
+   {
+    "name": "streaming",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world",
+       "status": "running",
+       "createdAt": 300,
+       "updatedAt": 1795000000000
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true,
+     true
+    ]
+   },
+   {
+    "name": "pieces of nothing running",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world",
+       "status": "running",
+       "createdAt": 300,
+       "updatedAt": 1795000000000
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true,
+     true
+    ]
+   },
+   {
+    "name": "ended while shown: nothing said",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true
+    ]
+   },
+   {
+    "name": "the follow-up's record came first: asked keeps it",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300,
+       "followUps": [
+        {
+         "question": "And `then`?",
+         "answer": "",
+         "status": "running",
+         "createdAt": 400,
+         "updatedAt": 400
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true
+    ]
+   },
+   {
+    "name": "the follow-up streams",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300,
+       "followUps": [
+        {
+         "question": "And `then`?",
+         "answer": "Sure",
+         "status": "running",
+         "createdAt": 400,
+         "updatedAt": 1795000000000
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true
+    ]
+   },
+   {
+    "name": "put away while answering",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300,
+       "followUps": [
+        {
+         "question": "And `then`?",
+         "answer": "Sure",
+         "status": "running",
+         "createdAt": 400,
+         "updatedAt": 1795000000000
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [
+     "/btw is still answering in the background · /btw to reopen it"
+    ],
+    "applied": []
+   },
+   {
+    "name": "ended while put away",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300,
+       "followUps": [
+        {
+         "question": "And `then`?",
+         "answer": "Sure.",
+         "status": "complete",
+         "createdAt": 400,
+         "updatedAt": 400
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": null
+    },
+    "said": [
+     "/btw answer ready · /btw to read it"
+    ],
+    "applied": [
+     true
+    ]
+   },
+   {
+    "name": "picked",
+    "view": {
+     "records": [
+      {
+       "id": "d",
+       "question": "What is d?",
+       "answer": "Hello world.",
+       "status": "complete",
+       "createdAt": 300,
+       "updatedAt": 300,
+       "followUps": [
+        {
+         "question": "And `then`?",
+         "answer": "Sure.",
+         "status": "complete",
+         "createdAt": 400,
+         "updatedAt": 400
+        }
+       ]
+      },
+      {
+       "id": "b",
+       "question": "What is b?",
+       "answer": "",
+       "status": "error",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "c",
+       "question": "What is c?",
+       "answer": "Tie.",
+       "status": "complete",
+       "createdAt": 200,
+       "updatedAt": 200
+      },
+      {
+       "id": "a",
+       "question": "What is a?",
+       "answer": "Old answer.",
+       "status": "complete",
+       "createdAt": 100,
+       "updatedAt": 100
+      }
+     ],
+     "selected": "a"
+    },
+    "said": [],
+    "applied": []
+   },
+   {
+    "name": "moved to another session",
+    "view": {
+     "records": null,
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true
+    ]
+   }
+  ],
+  "now": 1795000000000
+ },
+ {
+  "name": "events before the read, and an answer asked elsewhere",
+  "steps": [
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_delta",
+      "recordId": "e",
+      "delta": "early"
+     }
+    }
+   },
+   {
+    "mark": "a piece before anything was read"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_record",
+      "record": {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "",
+       "status": "running",
+       "createdAt": 500,
+       "updatedAt": 500
+      }
+     }
+    }
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_delta",
+      "recordId": "e",
+      "delta": "Hi"
+     }
+    }
+   },
+   {
+    "mark": "a record before the read"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_record",
+      "record": {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "Hi.",
+       "status": "complete",
+       "createdAt": 500,
+       "updatedAt": 500
+      }
+     }
+    }
+   },
+   {
+    "mark": "ended, not asked here: nothing said"
+   },
+   {
+    "asked": {
+     "id": "f",
+     "question": "What is f?",
+     "answer": "",
+     "status": "running",
+     "createdAt": 600,
+     "updatedAt": 600
+    }
+   },
+   {
+    "asked": {
+     "id": "f",
+     "question": "What is f?",
+     "answer": "",
+     "status": "running",
+     "createdAt": 600,
+     "updatedAt": 600
+    }
+   },
+   {
+    "mark": "asked twice"
+   },
+   {
+    "payload": {
+     "kind": "event",
+     "event": {
+      "type": "btw_record",
+      "record": {
+       "id": "f",
+       "question": "What is f?",
+       "answer": "",
+       "status": "cancelled",
+       "createdAt": 600,
+       "updatedAt": 600
+      }
+     }
+    }
+   },
+   {
+    "mark": "cancelled while put away: nothing said"
+   },
+   {
+    "records": [
+     {
+      "id": "e",
+      "question": "What is e?",
+      "answer": "Hi.",
+      "status": "complete",
+      "createdAt": 500,
+      "updatedAt": 500
+     }
+    ]
+   },
+   {
+    "mark": "read again: the read wins"
+   },
+   {
+    "payload": {
+     "kind": "status"
+    }
+   },
+   {
+    "mark": "other payloads"
+   }
+  ],
+  "snaps": [
+   {
+    "name": "a piece before anything was read",
+    "view": {
+     "records": null,
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true
+    ]
+   },
+   {
+    "name": "a record before the read",
+    "view": {
+     "records": [
+      {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "Hi",
+       "status": "running",
+       "createdAt": 500,
+       "updatedAt": 1795000000000
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true,
+     true
+    ]
+   },
+   {
+    "name": "ended, not asked here: nothing said",
+    "view": {
+     "records": [
+      {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "Hi.",
+       "status": "complete",
+       "createdAt": 500,
+       "updatedAt": 500
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true
+    ]
+   },
+   {
+    "name": "asked twice",
+    "view": {
+     "records": [
+      {
+       "id": "f",
+       "question": "What is f?",
+       "answer": "",
+       "status": "running",
+       "createdAt": 600,
+       "updatedAt": 600
+      },
+      {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "Hi.",
+       "status": "complete",
+       "createdAt": 500,
+       "updatedAt": 500
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": []
+   },
+   {
+    "name": "cancelled while put away: nothing said",
+    "view": {
+     "records": [
+      {
+       "id": "f",
+       "question": "What is f?",
+       "answer": "",
+       "status": "cancelled",
+       "createdAt": 600,
+       "updatedAt": 600
+      },
+      {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "Hi.",
+       "status": "complete",
+       "createdAt": 500,
+       "updatedAt": 500
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     true
+    ]
+   },
+   {
+    "name": "read again: the read wins",
+    "view": {
+     "records": [
+      {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "Hi.",
+       "status": "complete",
+       "createdAt": 500,
+       "updatedAt": 500
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": []
+   },
+   {
+    "name": "other payloads",
+    "view": {
+     "records": [
+      {
+       "id": "e",
+       "question": "What is e?",
+       "answer": "Hi.",
+       "status": "complete",
+       "createdAt": 500,
+       "updatedAt": 500
+      }
+     ],
+     "selected": null
+    },
+    "said": [],
+    "applied": [
+     false
+    ]
+   }
+  ],
+  "now": 1795000000000
+ }
+]
