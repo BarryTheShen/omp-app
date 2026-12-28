@@ -17,6 +17,7 @@ import {
   TasksPort,
 } from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
+import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { TakenBack } from "../../ui/src/perf/sends";
 import type { NativeChat as Chat } from "../src/chat";
 import "./fakeFiles";
@@ -286,11 +287,7 @@ const settle = () => new Promise((done) => setTimeout(done, 0));
 /** The phone's own files, empty: what a chat has on its way is kept there. */
 function keepInMemory(): void {
   const kept = new Map<string, string>();
-  keepDraftsIn({
-    get: async (key) => kept.get(key),
-    set: async (key, text) => void kept.set(key, text),
-    del: async (key) => void kept.delete(key),
-  });
+  keepDraftsIn(fakeKeeper(kept));
 }
 /** The messages a chat shows, as they were sent. */
 const texts = (chat: NativeChat): unknown[] =>

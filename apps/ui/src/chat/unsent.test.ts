@@ -1,5 +1,6 @@
 import type { FolderPath, ThreadId } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
+import { fakeKeeper } from "./fakeKeeper";
 import {
   newChatHome,
   threadHome,
@@ -23,12 +24,7 @@ const message = (sendId: string, at = Date.now()): UnsentMessage => ({
 function setUp(kept = new Map<string, string>()) {
   return {
     kept,
-    page: () =>
-      new UnsentMessages(() => ({
-        get: async (key) => kept.get(key),
-        set: async (key, text) => void kept.set(key, text),
-        del: async (key) => void kept.delete(key),
-      })),
+    page: () => new UnsentMessages(() => fakeKeeper(kept)),
   };
 }
 const ids = (messages: readonly UnsentMessage[]) => messages.map(({ sendId }) => sendId);
@@ -77,6 +73,15 @@ describe("messages on their way, kept on the device", () => {
     await there.all();
     here.drop("here");
     expect(ids(await here.of(chat))).toEqual(["there"]);
+  });
+
+  test("two windows keeping one at the same moment both have it kept", async () => {
+    const { page } = setUp();
+    const [here, there] = [page(), page()];
+    here.keep(chat, message("here"));
+    there.keep(chat, message("there"));
+    await there.all();
+    expect(ids(await here.of(chat))).toEqual(["here", "there"]);
   });
 
   test("a chat never opened again does not keep its messages for ever", async () => {

@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { fakeKeeper } from "../chat/fakeKeeper";
 import { AgentBoxes } from "./agentBox";
 
 test("a message to an agent leaves the box at Send, goes once, and comes back in front of newer words if it failed", async () => {
@@ -32,12 +33,7 @@ test("a message to an agent leaves the box at Send, goes once, and comes back in
 
 test("what a box held, and what was on its way, is there again after the app ended", async () => {
   const kept = new Map<string, string>();
-  const run = () =>
-    new AgentBoxes(() => ({
-      get: async (key) => kept.get(key),
-      set: async (key, text) => void kept.set(key, text),
-      del: async (key) => void kept.delete(key),
-    }));
+  const run = () => new AgentBoxes(() => fakeKeeper(kept));
   const before = run();
   before.change("a", { draft: "look at the tests" });
   void before.send("a", () => new Promise(() => undefined));

@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ChatController } from "./controller";
 import { keepDraftsIn } from "./drafts";
+import { fakeKeeper } from "./fakeKeeper";
 
 const THREAD = "01a00000-0000-7000-8000-000000000001" as ThreadId;
 const STREAM = `A0.chatSession/event/${THREAD}`;
@@ -188,11 +189,7 @@ function setUp(
 describe("ChatController", () => {
   beforeEach(() => {
     const kept = new Map<string, string>();
-    keepDraftsIn({
-      get: async (key) => kept.get(key),
-      set: async (key, text) => void kept.set(key, text),
-      del: async (key) => void kept.delete(key),
-    });
+    keepDraftsIn(fakeKeeper(kept));
     // The little of a page it asks for, none of which these tests are about.
     vi.stubGlobal("document", {
       visibilityState: "visible",

@@ -6,6 +6,7 @@ import { beforeEach, expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
 import { ChatDraft, keepDraftsIn } from "../../ui/src/chat/drafts";
+import { fakeKeeper } from "../../ui/src/chat/fakeKeeper";
 import { BoxDraft } from "../src/boxDraft";
 
 const CHAT = "01a00000-0000-7000-8000-000000000001" as ThreadId;
@@ -13,11 +14,7 @@ const phone = new Map<string, string>();
 
 beforeEach(() => {
   phone.clear();
-  keepDraftsIn({
-    get: async (key) => phone.get(key),
-    set: async (key, text) => void phone.set(key, text),
-    del: async (key) => void phone.delete(key),
-  });
+  keepDraftsIn(fakeKeeper(phone));
 });
 
 /** The server's copy of the chat's draft; `answer` lets the reads of it through. */
