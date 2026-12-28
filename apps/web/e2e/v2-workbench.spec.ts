@@ -524,7 +524,7 @@ realTest.describe("Workbench", () => {
     async ({ realApp }) => {
       realApp.allowProblem(/could not be kept/i);
       // The page's link holds the server's answer to a reply in a thread until `release`, or answers the next reply
-      // itself with a failure (a slow link from China kept the sent reply in the box for as long as the answer took).
+      // itself with a failure (a slow cross-border link kept the sent reply in the box for as long as the answer took).
       let release: (() => void) | null = null;
       let failNext = false;
       const page = await realApp.open({

@@ -10,8 +10,8 @@
  *
  * From the press on, the window says "Reloading the app…": it keeps the old page's picture until the new one has
  * something to show, and that picture answers nothing, which over a slow line read as a frozen app (2026-12-23). Of 16
- * reloads from China in five days, 5 never landed and left no word: the start is also kept in local storage, so the next
- * time the app opens it tells of a reload the person gave up on.
+ * reloads over a cross-border link in five days, 5 never landed and left no word: the start is also kept in local
+ * storage, so the next time the app opens it tells of a reload the person gave up on.
  */
 import type { ClientTraceReport } from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";

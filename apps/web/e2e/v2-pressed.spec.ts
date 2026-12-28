@@ -3,8 +3,8 @@ import { expect, realTest, startNewChat } from "./real-omp";
 import { LateAnswers } from "./slow-link";
 
 /**
- * What is pressed shows at the press, while the server's answer is still on its way (`apps/ui/src/pressed.ts`): over the
- * owner's link from China an answer takes 0.3 to 1 s, and a row that had not moved was pressed again (Dec 25). Nothing the
+ * What is pressed shows at the press, while the server's answer is still on its way (`apps/ui/src/pressed.ts`): over a
+ * cross-border link an answer takes 0.3 to 1 s, and a row that had not moved was pressed again (Dec 25). Nothing the
  * server says arrives in these tests until `release`.
  */
 const chats = (page: Page) => page.getByRole("navigation", { name: "Chats" });

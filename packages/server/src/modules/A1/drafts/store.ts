@@ -30,7 +30,7 @@ const DRAFT_VERSION = 1;
 const MAX_FAILED_SENDS = 20;
 /**
  * The longest box text kept, far past anything typed: a draft of 3.16 million characters (a box's text repeated over
- * and over, Dec 20) went to every device at each open and reconnect, 3.1 MB a time over a link from China, and held
+ * and over, Dec 20) went to every device at each open and reconnect, 3.1 MB a time over a cross-border link, and held
  * each chat open behind it for a minute or more.
  */
 export const MAX_DRAFT_TEXT = 500_000;
