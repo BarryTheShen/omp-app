@@ -119,7 +119,11 @@ export function SetupDialog({
 
   useEffect(() => {
     if (!open) return;
-    void currentSubscription().then((subscription) => setNotifying(subscription !== null));
+    void currentSubscription().then(
+      (subscription) => setNotifying(subscription !== null),
+      // A browser whose push service does not answer (Firefox says so by failing): they are not on, as far as it knows.
+      () => undefined,
+    );
     void loadSettingsData().then((data) => setDefs(data.settings));
   }, [open]);
   // A proposal opens on its plan.
