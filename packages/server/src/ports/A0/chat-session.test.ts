@@ -4,7 +4,7 @@
  * them end to end in `test/e2e/sdk-chat-session-*.test.ts`.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -514,6 +514,12 @@ async function ticks(count = 10): Promise<void> {
  */
 async function until(ready: () => boolean, ms = 5_000): Promise<void> {
   for (const end = Date.now() + ms; !ready() && Date.now() < end; ) await Bun.sleep(1);
+}
+
+/** What a file of the runtime's holds now, before its first write `none`. */
+async function keptIn<T>(file: string, none: T): Promise<T> {
+  const text = await readFile(file, "utf8").catch(() => null);
+  return text === null ? none : JSON.parse(text);
 }
 
 /** The payloads replayed on a chat's stream from the start. */
@@ -4031,12 +4037,8 @@ describe("the chat session runtime: the app's own continue after a usage limit (
     if (paused) {
       await getHandler(before.handlers, "request")(request(authorityThread, "pause"), call("one"));
     }
-    const kept = async () => {
-      const file = Bun.file(usageResumeFile);
-      return (await file.exists()) ? await file.json() : { chats: {}, paused: [] };
-    };
     for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(1)) {
-      const marks = await kept();
+      const marks = await keptIn(usageResumeFile, { chats: {}, paused: [] });
       if (authorityThread in marks.chats && marks.paused.length === (paused ? 1 : 0)) break;
     }
     await before.runtime.dispose();
@@ -4451,10 +4453,7 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     const reset = clock.now + 3_600_000;
     read(fiveHour("anthropic", 100, reset));
     await until(() => runtime.usagePauses.usagePausesIn(folder)[0]?.hold != null);
-    const kept = async (): Promise<string[] | undefined> => {
-      const file = Bun.file(usageResumeFile);
-      return (await file.exists()) ? (await file.json()).paused : undefined;
-    };
+    const kept = async () => (await keptIn<{ paused?: string[] }>(usageResumeFile, {})).paused;
     for (const end = Date.now() + 5_000; Date.now() < end && (await kept())?.length !== 0; ) {
       await Bun.sleep(1);
     }
