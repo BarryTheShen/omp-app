@@ -406,7 +406,7 @@ function RuleEditor({
 }
 
 /** The usage rules: each with its conditions and chats, on or off, to edit or remove; and a new one. */
-function RulesSection({
+export function RulesSection({
   client,
   running,
   rules,
@@ -471,8 +471,7 @@ function RulesSection({
     work
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
-  if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
-  if (rules === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (rules === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   return (
     <div className="flex flex-col gap-2">
       {rules.rules.length === 0 && editing === null && (
@@ -554,6 +553,7 @@ function RulesSection({
         )
       )}
       <p className="text-xs text-t3">Hours are the server's time ({rules.timeZone}).</p>
+      {problem !== null && <p className="text-xs text-t3">{problem}</p>}
       {failure !== null && (
         <p role="alert" className="text-xs text-bad-ink">
           {failure}
