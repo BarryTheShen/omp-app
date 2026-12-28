@@ -79,7 +79,7 @@ function GoalForm({ chat, onDone }: { chat: NativeChat; onDone: () => void }) {
   };
   return (
     <View style={styles.card}>
-      <Text style={styles.muted}>omp keeps the goal for this chat and works toward it.</Text>
+      <Text style={styles.muted}>The chat keeps the goal and works toward it.</Text>
       <Text style={styles.label}>Objective</Text>
       <TextInput
         style={[styles.input, styles.objectiveInput]}

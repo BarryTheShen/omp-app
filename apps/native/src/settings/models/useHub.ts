@@ -35,7 +35,7 @@ export function useHub(): Hub {
       modelCache(serverOrigin()).keepHub(await chat.modelHub());
       setProblem(null);
     } catch (failure) {
-      setProblem(`omp's models could not be read: ${sayFailure(failure)}`);
+      setProblem(`The models could not be read: ${sayFailure(failure)}`);
     }
   }, [chat]);
   useEffect(() => {

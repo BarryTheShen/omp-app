@@ -41,11 +41,11 @@ const SETTING_NAMES: Readonly<Record<string, string>> = {
   themeMode: "Light or dark",
   style: "Style",
   groupTools: "Group tool calls",
-  defaultThinkingLevel: "omp: thinking level",
-  "tools.approvalMode": "omp: ask before acting",
-  "todo.eager": "omp: create to-dos by itself",
-  "task.autoParallel": "omp: split work across agents",
-  "retry.waitForUsageReset": "omp: wait out usage limits",
+  defaultThinkingLevel: "Thinking level",
+  "tools.approvalMode": "Ask before acting",
+  "todo.eager": "Create to-dos by itself",
+  "task.autoParallel": "Split work across agents",
+  "retry.waitForUsageReset": "Wait out usage limits",
 };
 
 const VALUE_WORDS: Readonly<Record<string, string>> = {
@@ -57,7 +57,7 @@ const VALUE_WORDS: Readonly<Record<string, string>> = {
   dark: "dark",
   suggest: "suggest",
   off: "off",
-  default: "omp's default",
+  default: "the default",
 };
 
 /** A setting's value in force: what has no entry is as omp has it. A secret's is never sent. */
@@ -185,8 +185,7 @@ export function SetupDialog({
     [proposed, answers, current],
   );
   const label = (name: string): string =>
-    SETTING_NAMES[name] ??
-    `omp: ${defs.find((def) => def.key === name)?.label.toLowerCase() ?? name}`;
+    SETTING_NAMES[name] ?? defs.find((def) => def.key === name)?.label ?? name;
 
   const setters: Setters = {
     browser: (setting, value) => {
@@ -297,7 +296,7 @@ export function SetupDialog({
         {phase === "plan" && (
           <>
             <DialogHeader>
-              <DialogTitle>{proposal === null ? "Your setup" : "omp's proposal"}</DialogTitle>
+              <DialogTitle>{proposal === null ? "Your setup" : "The proposal"}</DialogTitle>
               <DialogDescription>
                 {plan.changes.length === 0
                   ? proposal === null
@@ -426,8 +425,8 @@ export function SetupDialog({
               {proposal === null && (
                 <li className="flex items-center gap-3">
                   <span className="flex-1">
-                    Fine-tune with omp: a new chat where omp asks a few more questions and proposes
-                    omp settings, which you review here before anything changes.
+                    Fine-tune in a chat: a new chat asks a few more questions and proposes settings,
+                    which you review here before anything changes.
                   </span>
                   <Button
                     size="sm"
@@ -437,7 +436,7 @@ export function SetupDialog({
                       onFineTune();
                     }}
                   >
-                    Fine-tune with omp
+                    Fine-tune in a chat
                   </Button>
                 </li>
               )}

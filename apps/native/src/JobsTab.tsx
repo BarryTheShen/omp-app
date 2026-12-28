@@ -253,7 +253,7 @@ function JobView({
         </Text>
       )}
       {detail === null ? (
-        <Text style={styles.muted}>omp no longer keeps this job.</Text>
+        <Text style={styles.muted}>This job is no longer kept.</Text>
       ) : detail === undefined ? (
         <Text style={styles.muted}>{problem ?? "Reading…"}</Text>
       ) : (

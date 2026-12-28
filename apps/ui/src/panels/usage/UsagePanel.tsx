@@ -234,9 +234,7 @@ function WholeChatNumbers({ whole }: { readonly whole: WholeChat | undefined }):
   if ("problem" in whole) return <Numbers title={title} rows={[]} note={whole.problem} />;
   const { chat } = whole;
   if (chat === null)
-    return (
-      <Numbers title={title} rows={[]} note="omp's statistics hold nothing of this chat yet." />
-    );
+    return <Numbers title={title} rows={[]} note="The statistics hold nothing of this chat yet." />;
   const unpriced =
     chat.unpriced === 0
       ? ""
@@ -246,12 +244,12 @@ function WholeChatNumbers({ whole }: { readonly whole: WholeChat | undefined }):
       title={title}
       rows={[
         ["Spent", spendWords(chat.cost), `$${chat.cost.toFixed(4)}`],
-        ["omp's replies", count(chat.requests)],
+        ["Replies", count(chat.requests)],
         ["Tool calls", count(chat.toolCalls)],
         chat.subagents > 0 && ["Subagents", count(chat.subagents)],
         ["Tokens", short.format(chat.tokens), count(chat.tokens)],
       ]}
-      note={`With its subagents, as omp's statistics count it${unpriced}.`}
+      note={`With its subagents${unpriced}.`}
     />
   );
 }
@@ -383,7 +381,7 @@ function ChatUsageSection({
           stats.cost > 0 && ["Spent", spendWords(stats.cost), `$${stats.cost.toFixed(4)}`],
           premium > 0 && ["Premium requests", premium.toLocaleString()],
           ["Your messages", count(stats.userMessages)],
-          ["omp's replies", count(stats.assistantMessages)],
+          ["Replies", count(stats.assistantMessages)],
           ["Tool calls", count(stats.toolCalls)],
         ]}
       />
@@ -417,8 +415,8 @@ function ChatUsageSection({
         />
       )}
       <p className="text-xs text-pretty text-t3">
-        In its context now: omp's /session figures. When omp compacts a chat, a summary takes the
-        place of its older messages; the whole chat still counts them.
+        In its context now, as /session says it. When a chat is compacted, a summary takes the place
+        of its older messages; the whole chat still counts them.
       </p>
       {problem !== null && <p className="text-xs text-bad-ink">{problem}</p>}
     </>
@@ -619,7 +617,7 @@ export function AccountsSection({ client }: { readonly client: AppClient }): Rea
   return (
     <>
       {result.providers.length === 0 && (
-        <p className="text-[0.8125rem] text-t3">omp reports no usage limits for your accounts.</p>
+        <p className="text-[0.8125rem] text-t3">Your accounts report no usage limits.</p>
       )}
       {result.providers.map((provider) => (
         <ProviderLimits

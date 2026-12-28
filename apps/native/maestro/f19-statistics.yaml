@@ -19,14 +19,14 @@ appId: app.ompapp.native
     visible: "Read from the cache"
     timeout: 30000
 - scrollUntilVisible:
-    element: "Show omp's statistics"
+    element: "Show the statistics"
     direction: DOWN
     timeout: 60000
 - takeScreenshot: f19-statistics-offer
-- tapOn: "Show omp's statistics"
+- tapOn: "Show the statistics"
 # Its first start reads every chat.
 - extendedWaitUntil:
-    visible: "Open omp's statistics|Could not start omp's statistics: .*"
+    visible: "Open the statistics|Could not start the statistics: .*"
     timeout: 180000
 - waitForAnimationToEnd
 - takeScreenshot: f19-statistics

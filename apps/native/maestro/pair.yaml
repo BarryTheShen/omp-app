@@ -23,17 +23,17 @@ appId: app.ompapp.native
 # simulator it can be up before "Chats" is seen, covering it (run 48747920692 stopped here in every part). So either one
 # ends the wait; Done puts the welcome away, as a person would, and it does not come back at the next launch.
 - extendedWaitUntil:
-    visible: "Chats|Welcome to omp"
+    visible: "Chats|Welcome to omp app"
     timeout: 30000
 # On a slow simulator the welcome came 8 s and more after "Chats", and a Done tapped while it still slid up did not put
 # it away (runs 48792536563 and 48803314147): wait for it longer, and tap Done until it is gone.
 - extendedWaitUntil:
-    visible: "Welcome to omp"
+    visible: "Welcome to omp app"
     timeout: 25000
     optional: true
 - repeat:
     while:
-      visible: "Welcome to omp"
+      visible: "Welcome to omp app"
     times: 6
     commands:
       - waitForAnimationToEnd:

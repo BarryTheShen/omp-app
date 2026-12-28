@@ -37,7 +37,7 @@ export function SecretsPart({ client }: { client: AppClient }) {
   const remove = (secret: SecretInfo): void =>
     Alert.alert(
       `Remove ${secret.name}?`,
-      "omp drops it from its secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again.",
+      "It is taken out of the secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -56,7 +56,7 @@ export function SecretsPart({ client }: { client: AppClient }) {
   return (
     <Section title="Secrets">
       <Text style={kit.muted}>
-        Keys and passwords the AI is shown only as placeholders: omp puts the value in a command
+        Keys and passwords the AI is shown only as placeholders: the value is put into a command
         that uses it. Also in a chat's ＋ menu.
       </Text>
       <View style={kit.row}>
@@ -75,7 +75,7 @@ export function SecretsPart({ client }: { client: AppClient }) {
           <View key={secret.name} style={kit.card} accessibilityLabel={secret.name}>
             <Text style={kit.text}>{secret.name}</Text>
             <Text style={kit.note} numberOfLines={1}>
-              {secret.placeholder ?? "omp does not hide this value"}
+              {secret.placeholder ?? "This value is not hidden"}
             </Text>
             {shown[secret.name] === undefined ? null : (
               <Text

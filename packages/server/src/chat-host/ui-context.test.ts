@@ -22,7 +22,9 @@ describe("the host's requests", () => {
     const { ui, answer, requests } = harness();
     const typed = ui.input("Name");
     expect(answer(0, { value: 42 })).toBe(true);
-    await expect(typed).rejects.toThrow("The app's answer to ui.input is not one omp takes");
+    await expect(typed).rejects.toThrow(
+      "The app's answer to ui.input is not one the chat's program takes",
+    );
     expect(
       requests.settle({ kind: "response", id: "host-99", ok: true, result: { value: "x" } }),
     ).toBe(false);

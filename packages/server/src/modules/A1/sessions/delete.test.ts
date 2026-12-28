@@ -261,7 +261,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({
         appError: {
           code: "conflict",
-          message: "omp is still finishing this chat. Try again in a moment.",
+          message: "The chat is still being finished. Try again in a moment.",
         },
       });
       expect(await exists(file)).toBe(true);
@@ -574,7 +574,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(error).toMatchObject({
           appError: {
             code: "conflict",
-            message: "omp is still finishing this chat. Try again in a moment.",
+            message: "The chat is still being finished. Try again in a moment.",
           },
         });
         expect(chat.state.released).toEqual([]);
@@ -660,7 +660,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(error).toMatchObject({
           appError: {
             code: "conflict",
-            message: "Close this chat before deleting it: omp has it open.",
+            message: "Close this chat before deleting it: its program has it open.",
           },
         });
         expect(restored).toEqual([]);

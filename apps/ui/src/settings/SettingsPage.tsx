@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatController } from "../chat/controller";
 import { useLate } from "../late";
+import { OMP } from "../ompName";
 import { SavedSecrets } from "../secrets/SavedSecrets";
 import { AppPage } from "./AppPage";
 import { shortVersion, useAppVersions } from "./AppVersionSection";
@@ -222,7 +223,7 @@ function SettingsSheet({
         </button>
       </li>
       <li aria-hidden className="px-2 pt-3 pb-1 text-xs text-t3">
-        omp
+        {OMP}
       </li>
       {(data?.tabs ?? []).map((each) => {
         const count = changedIn(each.id);
@@ -250,7 +251,7 @@ function SettingsSheet({
   const version = data !== null && (
     <p className="px-1 text-xs text-t3">
       {[
-        `omp ${data.omp}`,
+        `${OMP} ${data.omp}`,
         versions.server !== null && `${brand.name} ${shortVersion(versions.server)}`,
         versions.desktop !== null && `desktop ${shortVersion(versions.desktop)}`,
       ]
@@ -288,7 +289,7 @@ function SettingsSheet({
       <span className={`min-w-0 text-xs text-t3 ${phone ? "px-1" : "truncate"}`}>
         {thisFolder
           ? `Saved in ${folder.split("/").filter(Boolean).at(-1) ?? folder}/.omp, for this folder only`
-          : "Saved in omp's settings file, for every folder"}
+          : "Saved for every folder"}
       </span>
     </>
   );

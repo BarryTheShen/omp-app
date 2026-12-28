@@ -48,7 +48,7 @@ export function AppPage({
     <section aria-label="App settings">
       <h2 className="pt-5 text-lg font-medium text-t1">App</h2>
       <p className="mt-1 text-sm text-t2">
-        Its version, how it looks, the server it is connected to, the omp it runs, the devices
+        Its version, how it looks, the server it is connected to, what its chats run on, the devices
         paired with it, {phone ? "and its debug log" : "its debug log, and its keys"}.
       </p>
       <Anchor id="version" />
@@ -92,9 +92,9 @@ export function AppPage({
         ruled
         words={
           <>
-            Two or more tool calls in a row show as one line, with omp's short lines between them
-            (&ldquo;Checking the queue:&rdquo;): what it is doing, and how many calls. Click it to
-            see each call.
+            Two or more tool calls in a row show as one line, with the short lines written between
+            them (&ldquo;Checking the queue:&rdquo;): what the chat is doing, and how many calls.
+            Click it to see each call.
           </>
         }
       >

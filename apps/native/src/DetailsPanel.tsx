@@ -355,7 +355,7 @@ function Progress({ chat }: { chat: NativeChat }) {
         {...(tasks.length > 0 ? { aside: `${done}/${tasks.length} done` } : {})}
       >
         {tasks.length === 0 ? (
-          <Text style={styles.muted}>omp keeps no todo list in this chat.</Text>
+          <Text style={styles.muted}>There is no to-do list in this chat.</Text>
         ) : (
           <>
             {now === null ? null : (
@@ -393,8 +393,8 @@ function Progress({ chat }: { chat: NativeChat }) {
           <View style={styles.row}>
             <Text style={[styles.body2, styles.grow]}>
               {plan.enabled
-                ? "On: omp plans and changes nothing until you approve."
-                : "Off: omp works on the chat directly."}
+                ? "On: the chat plans and changes nothing until you approve."
+                : "Off: the chat works right away."}
             </Text>
             <Pressable
               accessibilityRole="button"

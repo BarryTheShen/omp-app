@@ -35,7 +35,7 @@ export type StopPurpose = "deleted" | "opened" | "renamed" | "stopped";
 function stopRefused(purpose: StopPurpose): AppFailure {
   return new AppFailure({
     code: "conflict",
-    message: `omp did not stop, so this chat was not ${purpose}. Try again in a moment.`,
+    message: `The chat's program did not stop, so this chat was not ${purpose}. Try again in a moment.`,
     retryable: true,
   });
 }
@@ -303,7 +303,7 @@ export class OmpProcessRegistry {
     entry.process = process;
     entry.unsubscribe = this.#forgetWhenStopped(entry);
     await dead.stop().catch((error: unknown) => {
-      console.error("[omp-app] could not stop an omp process that had already exited", error);
+      console.error("[omp-app] could not stop a chat's process that had already exited", error);
     });
     return process;
   }
@@ -840,7 +840,7 @@ export class OmpProcessRegistry {
         this.#idleHooks?.stopped(threadId, process, refusedDelete);
       },
       (error: unknown) => {
-        console.error("[omp-app] could not stop an omp process", error);
+        console.error("[omp-app] could not stop a chat's process", error);
         if (this.#stopping.get(threadId) === stopping) this.#stopping.delete(threadId);
         if (restore !== undefined && this.#closing.get(threadId) === restore) {
           this.#closing.delete(threadId);

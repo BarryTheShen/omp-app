@@ -231,7 +231,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         const smol = roles(page).getByRole("option", { name: /^SMOL Fast: / });
         await smol.click();
         const limit = hub(page).getByRole("group", { name: "Compaction limit" });
-        await expect(limit).toContainText("(omp's default)");
+        await expect(limit).toContainText("(the default)");
 
         await limit.getByRole("button", { name: "Compaction limit…" }).click();
         const field = limit.getByRole("textbox", { name: "Compaction limit for Claude Haiku 3" });
@@ -269,7 +269,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await expect(status(page)).toHaveText(
           /^Compaction limit for fake\/claude-3-haiku-20240307: reset/,
         );
-        await expect(limit).toContainText("(omp's default)");
+        await expect(limit).toContainText("(the default)");
         expect(realApp.problems).toEqual([]);
       },
     );
