@@ -19,6 +19,7 @@ import { sizeText } from "./attachments";
 import { Icon } from "./chrome";
 import { FileFoot } from "./FileFoot";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 
 export function ArchivePane({
   client,
@@ -58,6 +59,7 @@ function Entries({ entries, more }: { entries: readonly WorkspaceArchiveEntry[];
   const tree = useMemo(() => archiveTree(entries), [entries]);
   const [open, setOpen] = useState(() => openAtFirst(tree));
   const rows = useMemo(() => archiveRows(tree, open), [tree, open]);
+  const atTop = useToTop();
   const files = entries.filter(({ directory }) => directory !== true).length;
   const unpacked = tree.reduce((sum, { size }) => sum + size, 0);
   const toggle = (path: string): void => {
@@ -72,6 +74,7 @@ function Entries({ entries, more }: { entries: readonly WorkspaceArchiveEntry[];
           data={rows}
           extraData={open}
           automaticallyAdjustsScrollIndicatorInsets={false}
+          scrollsToTop={atTop}
           keyExtractor={({ node }, at) => `${at} ${node.path}`}
           renderItem={({ item: { node, depth } }) => {
             const isFolder = node.children !== null;

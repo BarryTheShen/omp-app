@@ -10,6 +10,7 @@ import { CodeView, runColor } from "./CodeView";
 import { Icon } from "./chrome";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 
 /** As much of a value as its line holds. */
 const VALUE_LETTERS = 300;
@@ -18,6 +19,7 @@ export function JsonPane({ lines, name }: { lines: readonly JsonLine[]; name: st
   const [folded, setFolded] = useState(() => foldedAtFirst(lines));
   const rows = useMemo(() => jsonRows(lines, folded), [lines, folded]);
   const [open, setOpen] = useState<JsonLine | null>(null);
+  const atTop = useToTop();
   const toggle = (at: number): void => {
     const next = new Set(folded);
     if (!next.delete(at)) next.add(at);
@@ -29,6 +31,7 @@ export function JsonPane({ lines, name }: { lines: readonly JsonLine[]; name: st
         data={rows}
         extraData={folded}
         automaticallyAdjustsScrollIndicatorInsets={false}
+        scrollsToTop={atTop}
         contentContainerStyle={styles.page}
         keyExtractor={String}
         getItemType={(at) => (lines[at]?.ends === null ? "value" : "opens")}
