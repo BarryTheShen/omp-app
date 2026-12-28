@@ -630,7 +630,7 @@ function renameRefusedForAnotherOmp(): AppFailure {
   return new AppFailure({
     code: "conflict",
     message:
-      "This chat is in use elsewhere, so it can't be renamed right now. Close it there, then try again.",
+      "This chat is in use outside the app, for example in a terminal, so it can't be renamed right now. Close it there, then try again.",
     retryable: true,
   });
 }
@@ -2023,7 +2023,7 @@ export class ChatSessionPortRuntime {
       if (held === "yes") throw renameRefusedForAnotherOmp();
       if (held === "unknown") {
         throw unavailable(
-          "The app can't tell whether this chat is in use elsewhere, so nothing was renamed.",
+          "The app can't tell whether this chat is in use outside it, for example in a terminal, so nothing was renamed.",
         );
       }
       const entry = this.#entry(args.threadId);
@@ -2034,7 +2034,7 @@ export class ChatSessionPortRuntime {
         throw new AppFailure({
           code: "conflict",
           message:
-            "This chat was written to from elsewhere during the rename, so the new title went to a copy. The original keeps its old title, and the copy is listed as its own chat.",
+            "This chat was written to from outside the app during the rename, so the new title went to a copy. The original keeps its old title, and the copy is listed as its own chat.",
           retryable: false,
         });
       }
@@ -3035,7 +3035,7 @@ export class ChatSessionPortRuntime {
     throw new AppFailure({
       code: "conflict",
       message:
-        "This chat is open elsewhere, for example in a terminal. Close it there, then open it here.",
+        "This chat is open outside the app, for example in a terminal. Close it there, then open it here.",
       retryable: true,
       conflictReason: "held_elsewhere",
     });
@@ -4007,7 +4007,7 @@ export class ChatSessionPortRuntime {
     throw new AppFailure({
       code: "conflict",
       message:
-        "This chat is open elsewhere, so nothing was sent. Close it there, then reload this page.",
+        "This chat is open outside the app, for example in a terminal, so nothing was sent. Close it there, then reload this page.",
       retryable: true,
     });
   }

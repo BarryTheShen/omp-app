@@ -2,6 +2,8 @@
  * The parts of Settings → App, as its list shows them: those that belong together under each other. Each is a page of
  * its own; one long page of them all was nine screens to scroll through.
  */
+import { OMP } from "../../../ui/src/ompName";
+
 export interface AppPart {
   readonly id: string;
   readonly title: string;
@@ -25,7 +27,7 @@ export const APP_PARTS: readonly (readonly AppPart[])[] = [
     part("sharing", "Sharing"),
   ],
   [
-    part("omp", "omp"),
+    part("omp", OMP),
     part("watches", "Watches"),
     part("search", "Search by meaning"),
     part("debug-log", "Debug log"),
