@@ -45,6 +45,7 @@ import { modelCache } from "./modelCache";
 import { RowView } from "./Rows";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 import { useRecordingHere } from "./VoiceControls";
 
 /** Nothing in its box stands for something else. */
@@ -112,6 +113,7 @@ export function HelperScreen({
   const boxKey = `${threadId}:${id}`;
   const { draft, going, problem } = useAgentBox(boxKey);
   const room = useKeyboardRoom(useSafeAreaInsets().bottom, 0);
+  const atTop = useToTop();
   const box = useRef<MessageBoxHandle>(null);
   const voiceKey = () => `agent:${boxKey}`;
   const name = helperName(id, agents);
@@ -175,6 +177,7 @@ export function HelperScreen({
               <WholeEntryContext.Provider value={log.wholeEntry}>
                 <FlashList<TranscriptRow>
                   automaticallyAdjustsScrollIndicatorInsets={false}
+                  scrollsToTop={atTop}
                   data={rows}
                   keyExtractor={(row) => row.key}
                   getItemType={(row) => row.kind}

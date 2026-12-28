@@ -12,6 +12,7 @@ import { useRowsWidth } from "./panePlace";
 import { Md } from "./Rows";
 import { textBlocks } from "./syntax";
 import { colors, translucent } from "./theme";
+import { useToTop } from "./toTop";
 
 const SIDE = 16;
 /** So many lines of an output show at first. */
@@ -22,6 +23,7 @@ export function NotebookPane({ text }: { text: string }) {
     const notebook = readNotebook(text);
     return notebook === null ? null : notebookParts(notebook);
   }, [text]);
+  const atTop = useToTop();
   if (parts === null)
     return (
       <Text style={styles.said}>
@@ -33,6 +35,7 @@ export function NotebookPane({ text }: { text: string }) {
     <FlashList
       data={parts}
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       contentContainerStyle={styles.page}
       keyExtractor={(_, at) => String(at)}
       getItemType={({ kind }) => kind}
