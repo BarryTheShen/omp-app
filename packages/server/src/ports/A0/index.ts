@@ -65,6 +65,10 @@ export interface A0Runtime {
   ): void;
   /** Notes a chat whose host, on another protocol, was asked to hand it back (D2). */
   handingBack(threadId: ThreadId): void;
+  /** Goes on with the chats whose waiting messages outlived their omp, once those still running are taken over. */
+  goOnWithWaiting(): Promise<void>;
+  /** The chat was deleted, with what waited in it. */
+  forgetWaiting(threadId: ThreadId): void;
   /** The chats the app continues after a usage limit, for the chat list (#2781; see the chat runtime). */
   readonly continuing: {
     continuingIn(
@@ -183,6 +187,8 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     },
     adopt: (process, hello, options) => chat.runtime.adopt(process, hello, options),
     handingBack: (threadId) => chat.runtime.handingBack(threadId),
+    goOnWithWaiting: () => chat.runtime.goOnWithWaiting(),
+    forgetWaiting: (threadId) => chat.runtime.forgetWaiting(threadId),
     continuing: chat.runtime.continuing,
     usagePauses: chat.runtime.usagePauses,
     waiting: chat.runtime.waiting,
