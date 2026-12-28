@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { keepReading } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
+import { inOrder } from "../sidebar/inOrder";
 import { problemWords } from "./problems";
 
 const LATER = "Questions from every chat come with the next server update.";
@@ -42,13 +43,15 @@ export function useOpenQuestions(
     let active = true;
     /** Whether this place counts among those that follow it. */
     let counted = false;
+    const begins = inOrder();
     const read = (): void => {
+      const isNewest = begins();
       client
         .port(QuestionsPort)
         .list({})
         .then(
           (listed) => {
-            if (!active) return;
+            if (!active || !isNewest()) return;
             if (!counted) follows(client, 1);
             counted = true;
             kept.set(listed);
