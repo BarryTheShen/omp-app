@@ -51,6 +51,14 @@ test("while a harness's own work runs, the chat's state is read and the work is 
   expect(await program.exited).toBe(0);
 });
 
+test("a model menu whose providers do not answer keeps nothing else of the chat waiting", async () => {
+  const { program, client } = start();
+  void client.request("get_model_menu", {}).catch(() => undefined);
+  await client.request("abort", {});
+  program.stdin.end();
+  expect(await program.exited).toBe(0);
+});
+
 test("a chat that ends stops the harness's own work and does not wait for it", async () => {
   const { program, client } = start();
   const command = client.request("bash", { command: "tail -f log" });
