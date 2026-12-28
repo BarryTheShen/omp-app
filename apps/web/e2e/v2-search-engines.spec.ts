@@ -73,7 +73,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
       await engine(page, "tinyfish").getByRole("button", { name: "Replace key" }).click();
       await field.fill(`sk-tinyfish-${"r2".repeat(12)}`);
       await engine(page, "tinyfish").getByRole("button", { name: "Save", exact: true }).click();
-      await expect(engine(page, "tinyfish").getByText("A key is saved in omp.")).toBeVisible({
+      await expect(engine(page, "tinyfish").getByText("A key is saved.")).toBeVisible({
         timeout: 60_000,
       });
 
@@ -91,9 +91,9 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await openWebSearch(page);
-      const back = order(page).getByRole("button", { name: "Back to omp's default fallbacks" });
+      const back = order(page).getByRole("button", { name: "Back to the default fallbacks" });
       // No fallbacks of the role's own: omp's defaults follow the first, and nothing to go back from.
-      await expect(order(page)).toContainText("(omp's default fallbacks)");
+      await expect(order(page)).toContainText("(the default fallbacks)");
       await expect(back).toHaveCount(0);
 
       await row(page, "tinyfish").click();
@@ -111,7 +111,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
         timeout: 30_000,
       });
       await expect(back).toBeVisible();
-      await expect(order(page)).not.toContainText("(omp's default fallbacks)");
+      await expect(order(page)).not.toContainText("(the default fallbacks)");
       // Earlier swaps it with the one before it.
       const items = order(page).getByRole("listitem");
       const before = await items.count();
@@ -120,7 +120,7 @@ realTest.describe("new UI: the Web search page of the Models dialog", () => {
 
       await back.click();
       await expect(back).toHaveCount(0, { timeout: 30_000 });
-      await expect(order(page)).toContainText("(omp's default fallbacks)");
+      await expect(order(page)).toContainText("(the default fallbacks)");
       await expect(order(page)).not.toContainText("Keenable");
       expect(realApp.problems).toEqual([]);
     },

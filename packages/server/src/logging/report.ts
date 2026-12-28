@@ -50,10 +50,10 @@ export function buildDebugReport(options: DebugReportOptions): string {
       `log files: ${options.directory}`,
       "",
       "This report holds the app's own log (no prompts, file contents, tokens or keys are written to",
-      "it) and the list of omp processes. File paths and error messages can appear in it.",
+      "it) and the list of the chats' processes. File paths and error messages can appear in it.",
     ].join("\n"),
     `--- last ${lines} log lines ---\n${readLogTail(options.directory, lines)}`,
-    `--- omp processes ---\n${options.processes ?? "(not collected)"}`,
+    `--- the chats' processes ---\n${options.processes ?? "(not collected)"}`,
   ];
   return `${scrubText(sections.join("\n\n"), secrets)}\n`;
 }
@@ -96,7 +96,7 @@ export function ompProcessLines(psOutput: string, ownerPid: number, hosts: strin
  */
 export async function listProcesses(ownerPid: number | undefined, hosts: string): Promise<string> {
   if (ownerPid === undefined)
-    return `(no ${brand.name} server is running, so no omp process is listed)`;
+    return `(no ${brand.name} server is running, so no process is listed)`;
   try {
     const child = Bun.spawn(["ps", "-eo", "pid,ppid,rss,etime,args"], {
       stdout: "pipe",
@@ -106,7 +106,7 @@ export async function listProcesses(ownerPid: number | undefined, hosts: string)
     const output = await new Response(child.stdout).text();
     clearTimeout(timer);
     const lines = ompProcessLines(output, ownerPid, hosts).map((line) => truncate(line, 240));
-    return lines.length > 1 ? lines.join("\n") : `(process ${ownerPid} has no omp process)`;
+    return lines.length > 1 ? lines.join("\n") : `(process ${ownerPid} has no process)`;
   } catch (error) {
     return `(could not list processes: ${error instanceof Error ? error.message : String(error)})`;
   }

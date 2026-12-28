@@ -74,7 +74,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
         },
         (failure: unknown) => {
           setServers((shown) => shown ?? []);
-          setProblem(`omp's MCP files could not be read: ${failureWords(failure)}`);
+          setProblem(`The MCP files could not be read: ${failureWords(failure)}`);
         },
       );
     const running = (chat === null ? Promise.resolve([]) : chat.mcpServers()).then(setLive, () =>
@@ -162,7 +162,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
   const remove = (server: McpConfigServer): void =>
     Alert.alert(
       `Remove ${server.name}?`,
-      `omp drops it from ${server.scope === "project" ? "this folder's MCP file" : "your MCP file"}, with its settings and keys. To have it back, add it again.`,
+      `It is taken out of ${server.scope === "project" ? "this folder's MCP file" : "your MCP file"}, with its settings and keys. To have it back, add it again.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -189,8 +189,8 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
   return (
     <Section title="MCP servers">
       <Text style={kit.muted}>
-        Programs that give omp more tools. Yours reach every folder; a folder's own reach the chats
-        in it.
+        Programs that give chats more tools. Yours reach every folder; a folder's own reach the
+        chats in it.
         {chat === null ? " Open a chat to see which connect." : ""}
       </Text>
       <View style={kit.row}>
@@ -288,7 +288,7 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                       {words === null ? "" : ` · ${words}`}
                     </Text>
                     <Text style={kit.note}>
-                      Found by omp in another app's settings: it can be turned on or off here.
+                      Found in another app's settings: it can be turned on or off here.
                     </Text>
                   </View>
                   <AppSwitch

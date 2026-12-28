@@ -61,8 +61,8 @@ export async function shareStats(client: AppClient): Promise<Share | string> {
   } catch (failure) {
     return problemWords(
       failure,
-      "omp's statistics come with the next server update.",
-      "start omp's statistics",
+      "The statistics come with the next server update.",
+      "start the statistics",
     );
   }
 }

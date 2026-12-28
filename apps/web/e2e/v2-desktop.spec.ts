@@ -513,7 +513,7 @@ realTest.describe("new UI in the desktop window", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/", beforeLoad: fakeWindow });
       const box = await newChat(page);
-      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      const questions = page.getByRole("dialog", { name: "Questions", exact: true });
       const notices = async () =>
         (await windowCalls(page)).filter(([command]) => command === "notify");
       const ask = async () => {
