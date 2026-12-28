@@ -1,3 +1,5 @@
+import { brand } from "@omp-app/contracts/brand";
+
 /**
  * The App page's own sections, for Settings search: omp's settings come with labels and descriptions to search, the
  * app's sections (Voice input, Devices…) did not, and searching "voice input" found nothing (live test, 2026-12-10).
@@ -15,8 +17,12 @@ export interface AppSection {
 }
 
 export const APP_SECTIONS: readonly AppSection[] = [
-  { id: "version", title: "Version and updates", words: "omp-app release update newer what's new" },
-  { id: "setup", title: "Set up omp-app", words: "questions settings that fit setup wizard" },
+  {
+    id: "version",
+    title: "Version and updates",
+    words: `${brand.name} omp-app release update newer what's new`,
+  },
+  { id: "setup", title: `Set up ${brand.name}`, words: "questions settings that fit setup wizard" },
   {
     id: "look",
     title: "Look",

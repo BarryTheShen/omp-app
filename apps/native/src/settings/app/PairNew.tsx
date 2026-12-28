@@ -2,8 +2,10 @@
  * Pairs a new device from the phone, as the web app does (`apps/ui/src/pairing/ShowCode.tsx`): with a code to scan, or for
  * a device without a camera one to type. Only one of them is on the screen: whoever enters a typed code is in at once.
  */
+
 import type { AppClient } from "@omp-app/client";
 import { DevicesPort, formatPairingCode, type PairingCode } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
@@ -103,7 +105,7 @@ function CodeToScan({ client }: { client: AppClient }) {
             </Svg>
           </View>
           <Text style={kit.muted}>
-            In the omp app on the new device, press Scan a code and point it at this one. For its
+            In {brand.name} on the new device, press Scan a code and point it at this one. For its
             browser, use the device's camera.
           </Text>
           <Text style={kit.note}>

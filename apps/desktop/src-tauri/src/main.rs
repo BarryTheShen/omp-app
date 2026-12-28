@@ -145,7 +145,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("the omp app could not be prepared");
+        .expect("omp app could not be prepared");
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             server::quitting(app);

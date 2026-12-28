@@ -12,8 +12,10 @@
  * `bun scripts/build.ts [version] [--chrome]`: a release passes its own version (`0.3.1527`), which goes into the
  * manifest, since Mozilla signs each version once. Without one the manifest keeps its own.
  */
+
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 
 const args = process.argv.slice(2);
 const chrome = args.includes("--chrome");
@@ -59,7 +61,7 @@ if (chrome) {
   manifest.permissions = [...(manifest.permissions as string[]), "sidePanel"];
   manifest.icons = { "128": "icon-192.png" };
   manifest.action = {
-    default_title: "omp app: open the side panel",
+    default_title: `${brand.name}: open the side panel`,
     default_icon: { "128": "icon-192.png" },
   };
   await copyFile(resolve(here, "../ui/public/icon-192.png"), join(out, "icon-192.png"));
