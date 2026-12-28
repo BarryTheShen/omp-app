@@ -4,8 +4,8 @@ import { chatRow, messageBox, transcript } from "./middle";
 import { expect, realTest, waitForFiniteAnimations } from "./real-omp";
 
 /**
- * The most the app can have to show, at every width: a chat with a long list of things to do, a subagent at work, a
- * message that waits and many questions, all with long names; its Workbench, one of its threads, the chat list and the
+ * The most the app can have to show, at every width: a paused chat with a long list of things to do, a subagent at work,
+ * messages that wait and many questions, all with long names; its Workbench, one of its threads, the chat list and the
  * dashboard. What has no room there is found by the app's own look at itself (`apps/ui/src/perf/misfits.ts`).
  */
 const WINDOWS = [
@@ -66,6 +66,20 @@ realTest(
     await messageBox(first).fill("spawn_held_subagent please");
     await messageBox(first).press("Enter");
     await expect(transcript(first).getByText("LongProbe").first()).toBeVisible({ timeout: 60_000 });
+    // Paused, it keeps what is written to it above its box.
+    await first.keyboard.press("Control+k");
+    const search = first
+      .getByRole("dialog", { name: "Palette", exact: true })
+      .getByRole("combobox", { name: "Search the palette" });
+    await search.fill("Pause this chat");
+    await search.press("Enter");
+    await expect(first.locator('[data-tour="paused"]')).toBeVisible({ timeout: 30_000 });
+    const waiting = first.getByRole("list", { name: "Queued messages" }).getByRole("listitem");
+    for (const [at, words] of [LONG, `${LONG}, and on the phone`].entries()) {
+      await messageBox(first).fill(words);
+      await messageBox(first).press("Enter");
+      await expect(waiting).toHaveCount(at + 1, { timeout: 15_000 });
+    }
     const found: string[] = [];
     for (const [width, height] of WINDOWS) {
       const phone = width < 640;
