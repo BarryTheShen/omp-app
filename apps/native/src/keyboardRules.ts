@@ -1,4 +1,5 @@
-/** Reanimated's word for a keyboard that is all the way up (`KeyboardState.OPEN`). */
+/** Reanimated's words for a keyboard that comes up, and for one that is all the way up (`KeyboardState`). */
+const OPENING = 1;
 const OPEN = 2;
 
 /** Whether the keyboard is said to be up and to have no height, both at once. */
@@ -25,13 +26,36 @@ export function tookPlace(state: number, height: number, panel: number): boolean
   return state === OPEN && height > 0 && panel <= 0;
 }
 
+/** How a part of the screen stands to the one keyboard there is. */
+export const PLACE = {
+  /** In front. */
+  front: 0,
+  /** It comes back: what lay over it goes, maybe with the keyboard. */
+  back: 1,
+  /** Something lies over it, or comes over it. */
+  covered: 2,
+  /** Nothing of it is seen any more. */
+  hidden: 3,
+} as const;
+
 /**
- * The height as a part that may be covered takes it. Covered, it goes down with the keyboard that was its own, and never
+ * Whether the keyboard, `now` this high, counts in full for a part of the screen; `did`: whether it did before. As a part
+ * comes back, the keyboard that is still up belongs to what goes, and slides away with it: it counts again once it has
+ * gone, or as one comes up. The Workbench's box stood a keyboard higher for a quarter of a second, and fell, each time a
+ * thread that was being typed in went back (245 pt, the owner's phone, 2026-12-28).
+ */
+export function counts(place: number, state: number, now: number, did: boolean): boolean {
+  "worklet";
+  return place === PLACE.front || (place === PLACE.back && (did || now <= 0 || state === OPENING));
+}
+
+/**
+ * The height as a part of the screen takes it. Where the keyboard does not count in full, it goes down with it and never
  * up: a chat went up and down, its whole list laid out in every frame, for each word typed in the thread over it.
  */
-export function heightUnder(covered: boolean, now: number, was: number): number {
+export function heightHere(place: number, inFull: boolean, now: number, was: number): number {
   "worklet";
-  return covered ? Math.min(now, was) : now;
+  return place === PLACE.hidden ? 0 : inFull ? now : Math.min(now, was);
 }
 
 /** A finger that went less far down than this is not pulling: it scrolls a line, or its tap slipped. */

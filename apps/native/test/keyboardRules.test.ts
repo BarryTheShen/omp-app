@@ -1,5 +1,13 @@
-import { expect, test } from "bun:test";
-import { heightUnder, pulledDown, pulledOnto, tookPlace, trueHeight } from "../src/keyboardRules";
+import { describe, expect, test } from "bun:test";
+import {
+  counts,
+  heightHere,
+  PLACE,
+  pulledDown,
+  pulledOnto,
+  tookPlace,
+  trueHeight,
+} from "../src/keyboardRules";
 import { panelRoom } from "../src/slides";
 
 const [UNKNOWN, OPENING, OPEN, CLOSING, CLOSED] = [0, 1, 2, 3, 4];
@@ -52,14 +60,66 @@ test("a panel that gives way to the keyboard is gone only once the keyboard stan
   expect(gone).toEqual([false, false, false, false, true]);
 });
 
-test("under another page a chat goes down with its own keyboard and never up for the page's", () => {
-  let was = 328;
-  const under = [200, 0, 150, 328].map((now) => {
-    was = heightUnder(true, now, was);
-    return was;
+describe("the keyboard under another page", () => {
+  /** The heights a part takes, picture by picture, for how it stands and what the keyboard does. */
+  const taken = (
+    from: number,
+    pictures: readonly (readonly [place: number, state: number, height: number])[],
+  ): number[] => {
+    let inFull = true;
+    let was = from;
+    return pictures.map(([place, state, height]) => {
+      inFull = counts(place, state, height, inFull);
+      was = heightHere(place, inFull, height, was);
+      return was;
+    });
+  };
+  const { front, back, covered, hidden } = PLACE;
+
+  test("a part goes down with its own keyboard and never up for the page's", () => {
+    expect(
+      taken(328, [
+        [covered, CLOSING, 200],
+        [covered, CLOSED, 0],
+        [covered, OPENING, 150],
+        [covered, OPEN, 328],
+      ]),
+    ).toEqual([200, 0, 0, 0]);
   });
-  expect(under).toEqual([200, 0, 0, 0]);
-  expect(heightUnder(false, 328, was)).toBe(328);
+
+  test("it stands still as that page goes back with the keyboard still up, by a tap or under a finger", () => {
+    const goes = [
+      [back, OPEN, 328],
+      [back, OPEN, 328],
+      [back, CLOSING, 90],
+      [back, CLOSED, 0],
+      [front, CLOSED, 0],
+    ] as const;
+    expect(taken(0, [[covered, OPEN, 328], ...goes])).toEqual([0, 0, 0, 0, 0, 0]);
+    // Its own keyboard was up as the page came: it stood there until nothing of it was seen any more.
+    expect(taken(328, [[covered, OPEN, 328], [hidden, OPEN, 328], ...goes])).toEqual([
+      328, 0, 0, 0, 0, 0, 0,
+    ]);
+  });
+
+  test("a keyboard that comes up for the part itself lifts it at once, however soon", () => {
+    expect(
+      taken(0, [
+        [covered, OPEN, 328],
+        [back, CLOSED, 0],
+        [back, OPENING, 120],
+        [back, OPEN, 328],
+      ]),
+    ).toEqual([0, 0, 120, 328]);
+    // From one field to the other, never down between.
+    expect(
+      taken(0, [
+        [covered, OPEN, 328],
+        [back, OPENING, 328],
+        [back, OPEN, 328],
+      ]),
+    ).toEqual([0, 328, 328]);
+  });
 });
 
 test("the text pulled down onto the box closes the keyboard, and scrolling above it does not", () => {
