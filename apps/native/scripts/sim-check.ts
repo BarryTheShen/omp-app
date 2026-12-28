@@ -2185,6 +2185,16 @@ await step("a working chat's lines go up as omp works, and none goes down (video
   }),
 );
 
+await step("a tap on the clock takes a chat at work to its top, where it stays (video-clock)", () =>
+  recorded("clock", async () => {
+    const before = jumpsTold().length;
+    const hung = flow("break-clock");
+    const moved = await wentBy(before, "the text");
+    if (moved !== null) throw new Error(`${hung}the reader's own way was told as a jump: ${moved}`);
+    return hung;
+  }),
+);
+
 await step("a 1,700-character message sends whole", () =>
   recorded("huge", async () => {
     const hung = flow("break-huge");
