@@ -365,6 +365,22 @@ describe("ChatController", () => {
     await controller.dispose();
   });
 
+  test("Edit gives the message's words back also when the chat cannot be read again at first", async () => {
+    const { controller, answers, entries, file } = setUp({ ids: [] }, "/chats/a.jsonl");
+    file.written = 4;
+    await controller.open();
+    await settle();
+    answers.navigate_tree = { cancelled: false, leafId: "e2", editorText: "m3" };
+    file.answers = async () => {
+      file.answers = async () => undefined;
+      throw new Error("the link dropped");
+    };
+    expect(await controller.rewind("e3")).toEqual({ text: "m3", images: [] });
+    await settle();
+    expect(entries()).toEqual([1, 2]);
+    await controller.dispose();
+  });
+
   describe("after a time away in which more came than one window holds", () => {
     const numbers = (from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, n) => from + n);
