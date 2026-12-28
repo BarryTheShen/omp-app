@@ -30,6 +30,12 @@ describe("the text at a chat's end", () => {
     expect(wentDown(before, [row("reply", "entry", 102, 300)])).toBeNull();
   });
 
+  test("stays where it is when a long reply comes in over the line that omp works", () => {
+    const before = [row("sent", "entry", 66, 74), row("live:working", "working", 140, 38)];
+    const now = [row("reply", "entry", -1_200, 1_900), row("live:working", "working", 700, 38)];
+    expect(wentDown(before, now)).toBeNull();
+  });
+
   test("goes by the topmost row still there; with none there is nothing to go by", () => {
     const before = [row("older", "entry", -400, 500), row("stream", "stream", 100, 42)];
     expect(wentDown(before, [row("stream", "stream", 160, 42)])).toEqual({

@@ -17,6 +17,9 @@ const HAND_MS = 1_000;
 /** At most this many are told in a minute, and as many traces a page. */
 const MOST_A_MINUTE = 10;
 
+/** Under all of a chat's entries: one that comes in over such a row, a long reply, takes it down. */
+const UNDER_ALL = /^live:(working|shell|tools)/;
+
 /** A row as it stood on the screen. */
 export interface SeenRow {
   readonly key: string;
@@ -35,7 +38,7 @@ const word = (...parts: readonly (string | number)[]): string =>
     .slice(0, 60);
 
 /**
- * How far down the text went from one look to the next, by the topmost row seen in both, and what changed meanwhile, as
+ * How far down the text went from one look to the next, by the topmost entry seen in both, and what changed meanwhile, as
  * words: a row's heights (`entry-109-72`), one that came (`came-toolgroup-49`) or went. Null when it did not.
  */
 export function wentDown(
@@ -43,7 +46,7 @@ export function wentDown(
   now: readonly SeenRow[],
 ): { readonly px: number; readonly changed: readonly string[] } | null {
   const was = new Map(before.map((row) => [row.key, row]));
-  const top = now.find((row) => was.has(row.key));
+  const top = now.find((row) => was.has(row.key) && !UNDER_ALL.test(row.key));
   const px = top === undefined ? 0 : Math.round(top.top - (was.get(top.key)?.top ?? top.top));
   if (px < LEAST_PX) return null;
   const is = new Set(now.map((row) => row.key));
