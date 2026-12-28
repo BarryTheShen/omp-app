@@ -26,6 +26,7 @@ import {
   quickTimes,
   timeWords,
 } from "../../../ui/src/chat/taskTime";
+import { addTask } from "../../../ui/src/dashboard/addTask";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   TASKS_LATER,
@@ -136,7 +137,8 @@ export function TasksPart({
           running={running}
           onCancel={() => setAdding(false)}
           onSave={async ({ text, target, name, when }) => {
-            await port.add({ text, target, when, ...(name === null ? {} : { label: name }) });
+            const label = name === null ? {} : { label: name };
+            await addTask(client, { text, target, when, ...label });
             setAdding(false);
           }}
         />
