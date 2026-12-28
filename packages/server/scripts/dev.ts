@@ -1,3 +1,6 @@
+// First: omp's packages, which the files below use, read a `.env` as they load, and not that of the folder it stands in.
+import "../src/omp-host/own-environment";
+
 import { existsSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { arch, cpus, homedir, hostname, platform, release, totalmem } from "node:os";
@@ -156,6 +159,7 @@ import { MomentLog } from "../src/moment-log";
 import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
+import { OMPS_OWN } from "../src/omp-host/own-environment";
 import { OMP_VERSION } from "../src/omp-host/version";
 import { PersistentBook } from "../src/persistent/book";
 import { createPersistentChats } from "../src/persistent/runtime";
@@ -582,6 +586,7 @@ export async function createCompositionServer(
       },
     }),
     options.harnesses?.({ appDataDir, homeDir }),
+    OMPS_OWN,
   );
   // What a chat may hold that its session file does not: an unsent draft, a message queued for it, a usage mark or budget.
   // Set once those stores exist; until then (the hosts an earlier server left are taken over first) a chat counts as
