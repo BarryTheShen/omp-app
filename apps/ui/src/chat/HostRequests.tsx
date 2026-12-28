@@ -57,14 +57,27 @@ export function HostRequests({
 export function OmpQuestionCard({
   request,
   client,
+  chat,
   answerWith,
 }: {
   readonly request: OmpQuestionRequest;
   readonly client: AppClient;
+  /**
+   * The chat it stops: what is half given is kept for it, as on the chat's own card. Left out where the card stays drawn
+   * out of sight (the dashboard): shown again, it would keep its older answer over the one given in the chat since.
+   */
+  readonly chat?: string | null;
   readonly answerWith: (answer: HostDialogAnswer) => Promise<unknown>;
 }): ReactNode {
   return (
-    <RequestCard request={request} client={client} waiting={0} answerWith={answerWith} inPanel />
+    <RequestCard
+      request={request}
+      client={client}
+      chat={chat ?? null}
+      waiting={0}
+      answerWith={answerWith}
+      inPanel
+    />
   );
 }
 
@@ -78,7 +91,7 @@ function RequestCard({
 }: {
   readonly request: HostDialogRequest;
   readonly client: AppClient;
-  /** The chat whose half-given answers are kept: the chat's own card (`keptAnswers`). */
+  /** The chat whose half-given answers are kept (`keptAnswers`). */
   readonly chat?: string | null;
   readonly waiting: number;
   readonly answerWith: (answer: HostDialogAnswer) => Promise<unknown>;
