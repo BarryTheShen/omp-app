@@ -105,7 +105,7 @@ const MENUS: readonly Feature[] = [
   ),
   opens(
     "Commands menu (/)",
-    (page) => page.getByRole("listbox", { name: "omp's commands" }),
+    (page) => page.getByRole("listbox", { name: "Commands" }),
     /\/\w+/,
     typed("/"),
     untyped,

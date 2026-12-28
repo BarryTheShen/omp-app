@@ -107,7 +107,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
         ).rejects.toMatchObject({
           appError: {
             code: "conflict",
-            message: expect.stringContaining("This chat is open elsewhere"),
+            message: expect.stringContaining("This chat is open outside the app"),
           },
         });
         expect(setup.registry.has(threadId)).toBe(false);
@@ -137,7 +137,7 @@ describe("rename and the reopen after a refused delete on the chat session port"
           appError: {
             code: "conflict",
             message:
-              "This chat is in use elsewhere, so it can't be renamed right now. Close it there, then try again.",
+              "This chat is in use outside the app, for example in a terminal, so it can't be renamed right now. Close it there, then try again.",
             retryable: true,
           },
         });
