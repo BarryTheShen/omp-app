@@ -96,9 +96,11 @@ export default function App() {
     <GestureHandlerRootView
       style={styles.app}
       onStartShouldSetResponderCapture={(event) => {
-        const { pageX, pageY } = event.nativeEvent;
+        const { pageX, pageY, touches } = event.nativeEvent;
         const on = touchedElement(event);
-        smoothTap(pageX, pageY, on);
+        // Several fingers at once are no tap: iPadOS's swipe to another app was told as three quick ones in one spot.
+        if (touches.length > 1) smoothScrolls();
+        else smoothTap(pageX, pageY, on);
         toTop.finger(pageY, touchedControl(on));
         return false;
       }}
