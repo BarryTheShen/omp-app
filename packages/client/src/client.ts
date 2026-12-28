@@ -207,9 +207,9 @@ export interface AppClientSubscription<Payload> {
   readonly stream: StreamKey;
   readonly lastSeq: number;
   /**
-   * The server no longer held the history this subscription asked for (it keeps a stream's last events only): nothing
-   * from before the subscription was replayed, so what happened between a read made before it and the subscription
-   * reached neither.
+   * The history this subscription asked for did not come: the server no longer held it (it keeps a stream's last events
+   * only), or another caller here follows the stream already and had it. Nothing from before the subscription was
+   * replayed, so what happened between a read made before it and the subscription reached neither.
    */
   readonly historyLost: boolean;
   onEvent(listener: (payload: Payload, seq: number) => void): () => void;
@@ -391,6 +391,8 @@ interface PendingRequest {
 /** One caller's hold on a stream: the listeners it attached, and whether it has let go. */
 interface SubscriptionHolder {
   readonly listeners: Set<(payload: unknown, seq: number) => void>;
+  /** It joined a stream whose events, which it asked for, had gone by (`historyLost`). */
+  readonly missed: boolean;
   released: boolean;
 }
 
@@ -914,7 +916,10 @@ class AppClientImpl implements AppClient {
     if (existing) {
       // The stream is already subscribed (a chat kept for its running turn): this caller joins it with a hold of its
       // own, and no second request is sent. Letting go of that hold leaves the stream to the other callers.
-      const joined = this.addHolder(existing, listener);
+      const missed =
+        options.afterSeq !== undefined &&
+        (!existing.hasCursor || existing.lastSeq > options.afterSeq);
+      const joined = this.addHolder(existing, listener, missed);
       return this.handleFor(existing, joined) as AppClientSubscription<PortEventValue<P, E>>;
     }
 
@@ -1895,8 +1900,9 @@ class AppClientImpl implements AppClient {
   private addHolder(
     record: SubscriptionRecord,
     listener: ((payload: unknown, seq: number) => void) | undefined,
+    missed = false,
   ): SubscriptionHolder {
-    const holder: SubscriptionHolder = { listeners: new Set(), released: false };
+    const holder: SubscriptionHolder = { listeners: new Set(), missed, released: false };
     if (listener) holder.listeners.add(listener);
     record.holders.add(holder);
     return holder;
@@ -1915,7 +1921,7 @@ class AppClientImpl implements AppClient {
         return record.lastSeq;
       },
       get historyLost() {
-        return record.historyLost;
+        return record.historyLost || holder.missed;
       },
       onEvent: (listener: (payload: unknown, seq: number) => void) => {
         if (holder.released) return () => undefined;
