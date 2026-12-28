@@ -6,26 +6,20 @@ import {
   useCallback,
   useEffect,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
 import { Boundary } from "../Boundary";
 import { ChatPane } from "../chat/ChatPane";
 import type { ComposerHandle } from "../chat/Composer";
 import { useChatTitle } from "../chat/chatTitle";
-import { ChatController, type ChatTarget } from "../chat/controller";
-import { LinkReopens } from "../chat/reopens";
+import type { ChatController } from "../chat/controller";
 import { LinkPlace } from "../links/LinkEngine";
 import type { Caret } from "./caret";
-import { chatCache } from "./chatCache";
+import { type ChatToOpen, useOpenedChat } from "./useOpenedChat";
 
 /** A chat the page draws. `id` is its own for as long as the page is open: a new chat keeps it when it gets the chat's. */
-export interface OpenChat {
+export interface OpenChat extends ChatToOpen {
   readonly id: string;
-  /** What a new chat's words are kept under until it has the chat's id. */
-  readonly box: string;
-  readonly target: ChatTarget;
-  readonly folder: FolderPath;
 }
 
 /** What a chat needs of the window around it. */
@@ -72,10 +66,7 @@ function clickTakesCaret(event: MouseEvent<HTMLElement>): boolean {
   return window.getSelection()?.isCollapsed !== false;
 }
 
-/**
- * One chat: its controller for as long as the page draws it. A chat the page kept open (`chatCache`) is taken from there
- * and shown as it is now; it goes back there when the window moves on.
- */
+/** One chat, open for as long as the page draws it (`useOpenedChat`). */
 export function ShownChat({
   chat,
   host,
@@ -84,16 +75,16 @@ export function ShownChat({
   readonly host: ChatHost;
 }): ReactNode {
   const { client, caret, composers } = host;
-  /** Each fresh open of this chat (Try again, or the link back): a new controller for the same chat. */
-  const [attempt, setAttempt] = useState(0);
-  const [reopens] = useState(() => new LinkReopens());
-  const [opened, setOpened] = useState<{
-    readonly attempt: number;
-    readonly controller: ChatController;
-  } | null>(null);
-  /** Until the next controller is made, the one before is not drawn. */
-  const controller = opened?.attempt === attempt ? opened.controller : null;
   const root = useRef<HTMLDivElement | null>(null);
+  const opened = useOpenedChat(client, chat.id, chat, {
+    onAsk: (ask, shown) => {
+      if (ask.kind === "new-chat") host.onNewChat();
+      else host.onHelper(shown, chat.folder, ask);
+    },
+    onController: (controller) => host.onController(chat, controller),
+    pane: () => root.current,
+  });
+  const controller = opened?.controller ?? null;
   const onComposer = useCallback(
     (handle: ComposerHandle | null) => {
       if (handle === null) composers.delete(chat.id);
@@ -101,42 +92,6 @@ export function ShownChat({
     },
     [composers, chat.id],
   );
-
-  // A controller only when the chat is opened, or opened afresh; the same chat gaining its id keeps it. A chat that could
-  // not open asks for a fresh open (Try again, or the link back) or a new chat.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `chat.id` names the chat; its target and folder go with it
-  useEffect(() => {
-    const kept =
-      chat.target.kind === "existing" ? chatCache.take(client, chat.target.threadId) : undefined;
-    const next = kept ?? new ChatController(client, chat.target, chat.folder, chat.box);
-    setOpened({ attempt, controller: next });
-    host.onController(chat, next);
-    if (kept === undefined) void next.open();
-    const stopFollowing = reopens.follow(next.store);
-    const stopAsks = next.onPaneAsk((ask) => {
-      if (ask.kind === "new-chat") {
-        host.onNewChat();
-        return;
-      }
-      if (ask.kind === "helper") {
-        host.onHelper(next, chat.folder, ask);
-        return;
-      }
-      if (ask.by === "person") reopens.reset();
-      else if (!reopens.take(chat.id)) {
-        next.notReopened();
-        return;
-      }
-      setAttempt((count) => count + 1);
-    });
-    return () => {
-      stopAsks();
-      stopFollowing();
-      host.onController(chat, null);
-      // A chat that never opened is empty: the cache closes it rather than keep it.
-      chatCache.keep(client, next);
-    };
-  }, [client, chat.id, attempt]);
 
   // Once the message box is drawn, the caret can go into it.
   useEffect(() => {
@@ -159,8 +114,8 @@ export function ShownChat({
         if (clickTakesCaret(event)) caret.request(chat.id);
       }}
     >
-      {controller !== null && (
-        <Boundary key={attempt}>
+      {opened !== null && controller !== null && (
+        <Boundary key={opened.times}>
           {chat.target.kind === "new" && (
             <Beginning controller={controller} chat={chat} onSent={host.onSent} />
           )}
