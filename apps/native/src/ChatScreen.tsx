@@ -764,11 +764,11 @@ export const ChatScreen = memo(function ChatScreen({
           client.noteTrace({
             marks: { down_px: px, rows: rowsNow.current.length },
             gaps: [],
-            supported: ["text-down", "native"],
+            supported: ["text-down", "native", ...swing.steps()],
           });
         },
       ),
-    [client, held, hand],
+    [client, held, hand, swing],
   );
   // What stays empty under the last line of a chat at rest, just opened or done with a turn, is there until the next
   // one: a lot of it goes to the server's log.
@@ -1164,7 +1164,9 @@ export const ChatScreen = memo(function ChatScreen({
     if (loaded) stepDone("rows");
     else reading.changed();
     // (A foot that changes with them brings the end in view itself, once it has its new height.)
-    if (!end.laidOut()) pinEnd();
+    const footChanges = end.laidOut();
+    swing.laid(end.left);
+    if (!footChanges) pinEnd();
     if (!loaded) return;
     laidOutAt.current = Date.now();
     setLaidOut(true);
