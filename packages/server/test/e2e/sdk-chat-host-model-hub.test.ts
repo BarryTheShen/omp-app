@@ -293,7 +293,8 @@ describe("the chat host's model hub methods", () => {
         const file = settingsFiles(chat).global;
         const hub = async () => await chat.client.request("get_model_hub", {});
         const presets = async () => (await hub()).presets;
-        const smolValue = async () => (await hub()).roles.find((each) => each.role === "smol")?.value;
+        const smolValue = async () =>
+          (await hub()).roles.find((each) => each.role === "smol")?.value;
         expect(await presets()).toEqual({ names: [], active: null, current: null, edited: false });
         expect((await hub()).storage).toBe("global");
 
@@ -315,7 +316,10 @@ describe("the chat host's model hub methods", () => {
           modelId: "claude-fable-5",
           role: "smol",
         });
-        expect(assigned).toEqual({ applied: true, status: "SMOL model: fake/claude-fable-5 (this session)" });
+        expect(assigned).toEqual({
+          applied: true,
+          status: "SMOL model: fake/claude-fable-5 (this session)",
+        });
         expect(await smolValue()).toBe("fake/claude-fable-5");
         expect(await presets()).toEqual({
           names: ["work"],
