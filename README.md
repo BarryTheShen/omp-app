@@ -62,7 +62,7 @@ Each app has its own list of releases:
 
 | App | Releases |
 | --- | --- |
-| The server with its web app, the window for Linux, macOS and Windows, and the extensions | [omp-app](https://github.com/BarryTheShen/omp-app/releases) |
+| The server with its web app, the window for Linux, macOS and Windows, and the extensions | [BarryTheShen/omp-app](https://github.com/BarryTheShen/omp-app/releases) |
 | The iPhone and iPad app | [omp-app-iphone](https://github.com/BarryTheShen/omp-app-iphone/releases) |
 | The new desktop app for Linux (Qt), still being tested | [omp-app-desktop](https://github.com/BarryTheShen/omp-app-desktop/releases) |
 
