@@ -39,6 +39,11 @@ export interface PushTriggerOptions {
   readonly titleOf: (threadId: ThreadId) => Promise<string | null>;
   /** omp's `completion.notify`: a turn's end is told unless it is off. */
   readonly completionOn: () => Promise<boolean>;
+  /** The waiting chats the server before this one had told of, and what keeps them for the next one. */
+  readonly told?: {
+    readonly before: readonly string[];
+    readonly keep: (threadIds: readonly string[]) => void;
+  };
   /** How long a page may take to come back before the push goes; 8 seconds by default. */
   readonly graceMs?: number;
   readonly timers?: {
@@ -57,7 +62,15 @@ export function watchForPush(options: PushTriggerOptions): () => void {
   const clear =
     options.timers?.clear ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   const pending = new Map<string, unknown>();
-  let waitingBefore = new Set<ThreadId>();
+  let waitingBefore = new Set<string>(options.told?.before);
+  let kept = [...waitingBefore].join();
+  /** Told is what no look waits for any more: a server replaced before that leaves it to the next one. */
+  const keepTold = (): void => {
+    const told = [...waitingBefore].filter((threadId) => !pending.has(`waiting ${threadId}`));
+    if (told.join() === kept) return;
+    kept = told.join();
+    options.told?.keep(told);
+  };
 
   const later = (
     key: string,
@@ -69,15 +82,14 @@ export function watchForPush(options: PushTriggerOptions): () => void {
     if (pending.has(key)) return;
     const look = (last: boolean): void => {
       pending.delete(key);
-      if (!still()) return;
-      if (threadId !== null && options.watchers(threadId) > 0) {
-        if (!last)
-          pending.set(
-            key,
-            set(() => look(true), LOOK_AGAIN_MS),
-          );
-        return;
-      }
+      const isShown = threadId !== null && options.watchers(threadId) > 0;
+      if (isShown && !last && still())
+        pending.set(
+          key,
+          set(() => look(true), LOOK_AGAIN_MS),
+        );
+      keepTold();
+      if (isShown || !still()) return;
       const title =
         named === undefined && threadId !== null
           ? options.titleOf(threadId).catch(() => null)
@@ -100,14 +112,17 @@ export function watchForPush(options: PushTriggerOptions): () => void {
     );
   };
 
-  const stopWaiting = options.onWaitingChange(() => {
-    const now = new Set(
+  /** The chats an earlier server left running say one after another that they wait: till then one may still be missing. */
+  let settled = false;
+  const lookAtWaiting = (): void => {
+    const now = new Set<string>(
       options
         .running()
         .map((each) => each.threadId)
         .filter((threadId) => options.waitingFor(threadId)),
     );
-    for (const threadId of now) {
+    for (const each of now) {
+      const threadId = each as ThreadId;
       if (!waitingBefore.has(threadId)) {
         later(
           `waiting ${threadId}`,
@@ -117,8 +132,14 @@ export function watchForPush(options: PushTriggerOptions): () => void {
         );
       }
     }
-    waitingBefore = now;
-  });
+    waitingBefore = settled ? now : new Set([...waitingBefore, ...now]);
+    keepTold();
+  };
+  const stopWaiting = options.onWaitingChange(lookAtWaiting);
+  const settling = set(() => {
+    settled = true;
+    lookAtWaiting();
+  }, grace);
   const ifCompletionOn = (tell: () => void): void => {
     void options
       .completionOn()
@@ -150,6 +171,7 @@ export function watchForPush(options: PushTriggerOptions): () => void {
     stopWaiting();
     stopTurns();
     stopNews();
+    clear(settling);
     for (const handle of pending.values()) clear(handle);
     pending.clear();
   };
