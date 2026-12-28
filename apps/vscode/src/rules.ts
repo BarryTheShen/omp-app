@@ -52,6 +52,10 @@ export function editedText(
   if (oldText === newText)
     throw new Error("old_text and new_text are the same: nothing would change.");
   const count = occurrences(text, oldText);
+  // The lines were read without their Windows endings (`numberedLines`): text over several of them is asked for so too.
+  const windows = (part: string): string => part.replace(/\r?\n/g, "\r\n");
+  if (count === 0 && text.includes("\r\n") && windows(oldText) !== oldText)
+    return editedText(text, windows(oldText), windows(newText), replaceAll, path);
   if (count === 0)
     throw new Error(
       `old_text is not in ${path}. Read the file again with vscode_read and copy the text exactly, without the line numbers.`,
