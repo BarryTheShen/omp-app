@@ -1,0 +1,51 @@
+// The web's own code as one script for Qt's engine, for the tools that make one (`round-qt.ts`, `helpers-qt.ts`): bundled
+// from an entry, its syntax lowered to what that engine reads.
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+// The repository's own TypeScript has no `transpileModule` (from 7 on); the phone app's has.
+type TypeScript = typeof import("../../native/node_modules/typescript");
+const ts: TypeScript = createRequire(join(import.meta.dir, "../../native/package.json"))(
+  "typescript",
+);
+
+/**
+ * The code of `entry` (beside this file). `own` changes a file's code once it is lowered; `outside` stays a module beside
+ * the made one.
+ */
+export async function webCode(
+  entry: string,
+  own: (code: string) => string,
+  outside?: string,
+): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, entry)],
+    target: "browser",
+    format: "esm",
+    plugins: [
+      {
+        name: "the web's code for Qt",
+        setup(build) {
+          if (outside !== undefined)
+            build.onResolve({ filter: /\.mjs$/ }, ({ path }) =>
+              path === outside ? { path, external: true } : undefined,
+            );
+          build.onLoad({ filter: /\.ts$/ }, ({ path }) => {
+            const { outputText } = ts.transpileModule(readFileSync(path, "utf8"), {
+              compilerOptions: {
+                target: ts.ScriptTarget.ES2016,
+                module: ts.ModuleKind.ESNext,
+                verbatimModuleSyntax: true,
+              },
+            });
+            return { contents: own(outputText), loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  const [output] = built.outputs;
+  if (output === undefined) throw new AggregateError(built.logs, `${entry} did not build`);
+  return (await output.text()).replace(/^\s*\/\/ \S+\.ts\n/gm, "");
+}

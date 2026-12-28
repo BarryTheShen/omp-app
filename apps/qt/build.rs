@@ -289,6 +289,7 @@ fn main() {
         QmlFile::from("qml/vendor/visuals.mjs"),
         QmlFile::from("qml/vendor/authority.mjs"),
         QmlFile::from("qml/vendor/round.mjs"),
+        QmlFile::from("qml/vendor/helpers.mjs"),
         QmlFile::from("qml/segments.mjs"),
         QmlFile::from("qml/working.mjs"),
         QmlFile::from("qml/details.mjs"),
