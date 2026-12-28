@@ -79,7 +79,11 @@ export function ChatSheet({
           <ModelPicker
             chat={chat}
             current={picked ?? model}
-            onBack={() => setPicking(false)}
+            onRole={(role) => {
+              setPicking(false);
+              // From here: the list, gone by then, could not say that it did not go through.
+              void act(() => chat.applyRole(role));
+            }}
             onPick={(next) => {
               // Its mark moves at the press; the list goes once the chat has taken it, and stays to say why not.
               setPicked(next);
@@ -148,13 +152,13 @@ type MenuItem =
 function ModelPicker({
   chat,
   current,
-  onBack,
+  onRole,
   onPick,
   onRoles,
 }: {
   chat: NativeChat;
   current: ChatModel | null;
-  onBack: () => void;
+  onRole: (role: RoleModel) => void;
   onPick: (model: ChatModel) => void;
   /** Opens omp's roles and models (Settings → Model). */
   onRoles: () => void;
@@ -325,14 +329,7 @@ function ModelPicker({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${item.role.role}: ${item.role.name}`}
-                  onPress={() => {
-                    onBack();
-                    chat
-                      .applyRole(item.role)
-                      .catch((error: unknown) =>
-                        setProblem(error instanceof Error ? error.message : String(error)),
-                      );
-                  }}
+                  onPress={() => onRole(item.role)}
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 >
                   <View style={styles.modelText}>
