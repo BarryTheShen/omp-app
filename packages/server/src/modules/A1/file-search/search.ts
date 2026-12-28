@@ -458,7 +458,13 @@ async function collectByWalk(
     for (const directory of level) {
       if (scan.truncated) break;
       budget.assert();
-      const entries = await budget.wait(readdir(directory.absolute, { withFileTypes: true }));
+      const entries = await budget
+        .wait(readdir(directory.absolute, { withFileTypes: true }))
+        .catch((error: unknown) => {
+          // Another account's folder, or one just removed, is left out; the search folder itself is not.
+          if (directory.relative === "" || error instanceof AppFailure) throw error;
+          return [];
+        });
       entries.sort((left, right) => LOCALE_ORDER.compare(left.name, right.name));
       for (const entry of entries) {
         budget.assert();
