@@ -77,6 +77,11 @@ export interface SendingChat {
   /** Where what it has on its way is kept: under its id, or its pane while it has none. */
   readonly home: UnsentHome;
   readonly disposed: boolean;
+  /**
+   * Waits until the chat's own messages are on the screen, or it could not be opened: what it had on its way when the
+   * page ended follows them. Shown before, it stood there alone for a moment, as if it had begun the chat.
+   */
+  whenShown?(): Promise<void>;
   /** Waits until the server takes the chat's messages; `OpensAgain` when this open of it never will. */
   whenTaken(): Promise<void>;
   prompt(message: Prompt, sendId: string): Promise<{ readonly resultFollows: boolean }>;
@@ -275,6 +280,7 @@ export class MessageSender {
 
   async #resume(): Promise<void> {
     const kept = await unsentMessages.of(this.#chat.home);
+    if (kept.length > 0) await this.#chat.whenShown?.();
     if (this.#chat.disposed) return;
     const waiting = kept.filter(
       ({ sendId, withNextReply }) => withNextReply && !this.#onTheWay.has(sendId),
