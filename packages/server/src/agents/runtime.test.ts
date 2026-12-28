@@ -12,6 +12,7 @@ import {
   type WorkThreadId,
   type WorkThreadQuote,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import type { TaskDelivery } from "../ports/A0/tasks";
 import type { JobNews } from "../push/triggers";
@@ -37,7 +38,7 @@ test("no agent's page may name a port of the app's own", async () => {
   const store = await AgentStore.open(dir, { appPorts: [9224] });
   const naming = (host: string) =>
     store.save({ ...scout, can: { ...scout.can, hosts: [host] } }, null);
-  await expect(naming("127.0.0.1:9224")).rejects.toThrow("omp app's own");
+  await expect(naming("127.0.0.1:9224")).rejects.toThrow(`${brand.name}'s own`);
   expect((await naming("127.0.0.1:5173")).can.hosts).toEqual(["127.0.0.1:5173"]);
 });
 

@@ -42,6 +42,7 @@ import {
   UnsubscribeFrame,
   type WelcomeFrame,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { Pings } from "./pings";
 import { noteStep, recorded } from "./recorder";
@@ -1294,7 +1295,7 @@ class AppClientImpl implements AppClient {
         this.terminal = true;
         this.outage = undefined;
         let refusal: ConnectionStateEvent["refusal"];
-        let message = "This page address is not allowed to reach omp-app";
+        let message = `This page address is not allowed to reach ${brand.name}`;
         if (code === 4401) {
           const reason = closeReason(event);
           refusal =

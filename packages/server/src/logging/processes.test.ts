@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { brand } from "@omp-app/contracts/brand";
 import { listProcesses, ompProcessLines } from "./report";
 
 // `ps -eo pid,ppid,rss,etime,args` on a machine where the server (pid 500) started chats on the chat host (installed, and
@@ -80,7 +81,7 @@ describe("the debug report's omp processes", () => {
 
   test("says so when no server is running", async () => {
     expect(await listProcesses(undefined, HOSTS)).toBe(
-      "(no omp-app server is running, so no omp process is listed)",
+      `(no ${brand.name} server is running, so no omp process is listed)`,
     );
   });
 

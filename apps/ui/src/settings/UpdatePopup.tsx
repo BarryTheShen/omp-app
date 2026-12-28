@@ -5,6 +5,7 @@ import {
   type AppUpdates,
   isNewerRelease,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "../desktop/bridge";
@@ -79,7 +80,8 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
           setUpdates(next);
           setProgress(null);
         },
-        (failure: unknown) => setProblem(`omp-app ${version} was not installed: ${words(failure)}`),
+        (failure: unknown) =>
+          setProblem(`${brand.name} ${version} was not installed: ${words(failure)}`),
       )
       .finally(() => setBusy(false));
   };
@@ -113,12 +115,14 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
   return (
     // Above the message box, whose Send and microphone are in that corner; under a dialog (z-50), whose Submit it covered.
     <section
-      aria-label="omp-app update"
+      aria-label={`${brand.name} update`}
       className="fixed right-4 bottom-28 z-40 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-l2 bg-card p-3 text-sm text-t1 shadow-lg max-sm:top-[calc(env(safe-area-inset-top)+3.75rem)] max-sm:bottom-auto"
     >
       {state.kind === "offer" && (
         <>
-          <p className="font-medium">omp-app {state.version} is out.</p>
+          <p className="font-medium">
+            {brand.name} {state.version} is out.
+          </p>
           {state.reason === null ? (
             <p className="mt-1 text-xs text-t3">
               Update installs it on the server, which restarts with it: every chat reconnects, and
@@ -126,7 +130,7 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
             </p>
           ) : (
             <p className="mt-1 text-xs text-t3">
-              {state.reason} Settings → App → omp-app says what to run.
+              {state.reason} Settings → App → {brand.name} says what to run.
             </p>
           )}
           <div className="mt-2 flex justify-end gap-2">
@@ -144,12 +148,12 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       {state.kind === "downloading" && (
         <div role="status">
           <p>
-            Downloading omp-app {state.version}
+            Downloading {brand.name} {state.version}
             {state.fraction === null ? "…" : ` (${Math.round(state.fraction * 100)} %)`}
           </p>
           <div
             role="progressbar"
-            aria-label={`Downloading omp-app ${state.version}`}
+            aria-label={`Downloading ${brand.name} ${state.version}`}
             aria-valuemin={0}
             aria-valuemax={100}
             {...(state.fraction === null
@@ -166,14 +170,14 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       )}
       {state.kind === "installing" && (
         <p role="status">
-          Installing omp-app {state.version}: the server restarts, and this page offers to reload
-          when it is back.
+          Installing {brand.name} {state.version}: the server restarts, and this page offers to
+          reload when it is back.
         </p>
       )}
       {state.kind === "failed" && (
         <>
           <p role="alert" className="text-bad-ink">
-            omp-app {state.version} did not install
+            {brand.name} {state.version} did not install
             {state.detail === null ? "." : `: ${state.detail}`}
           </p>
           <div className="mt-2 flex justify-end">
@@ -185,7 +189,9 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
       )}
       {desktopNewer !== null && (
         <div className={state.kind === "none" ? "" : "mt-3 border-t border-l2 pt-3"}>
-          <p>This desktop app can update to omp-app {desktopNewer}.</p>
+          <p>
+            This desktop app can update to {brand.name} {desktopNewer}.
+          </p>
           {desktopStep === "installing" ? (
             <p role="status" className="mt-1 text-xs text-t3">
               Downloading it; Ubuntu asks your password to install it, then the app restarts.

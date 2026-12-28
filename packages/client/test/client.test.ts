@@ -20,6 +20,7 @@ import {
   serializeFrame,
   ThreadId,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import {
   type AppClient,
@@ -1304,7 +1305,7 @@ describe("createAppClient", () => {
       state: "closed",
       error: {
         code: "permission",
-        message: "This page address is not allowed to reach omp-app",
+        message: `This page address is not allowed to reach ${brand.name}`,
         retryable: false,
       },
       refusal: "origin",
@@ -1314,7 +1315,7 @@ describe("createAppClient", () => {
     expect(sameStream.error).toMatchObject({
       appError: {
         code: "permission",
-        message: "This page address is not allowed to reach omp-app",
+        message: `This page address is not allowed to reach ${brand.name}`,
         retryable: false,
       },
     });

@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
 
@@ -130,7 +131,7 @@ realTest.describe("the browser extension in Chrome", () => {
         // The first open asks for the app's address.
         const setup = await browser.newPage();
         await setup.goto(`chrome-extension://${id}/panel.html`);
-        await setup.getByRole("textbox", { name: "omp app's address" }).fill(app);
+        await setup.getByRole("textbox", { name: `${brand.name}'s address` }).fill(app);
         await setup.getByRole("button", { name: "Save" }).click();
 
         // The panel of the shop's window, in a window of its own (as the side panel is beside the tabs, not one of them).

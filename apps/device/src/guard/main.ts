@@ -12,9 +12,11 @@
  * Turning on asks polkit (action `dev.ompapp.device.turn-on`, `auth_self`, never kept) for the process that asked, which
  * must be the person's.
  */
+
 import { appendFileSync, readFileSync, statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { watchLock } from "../agent/lock-watch";
 import {
@@ -186,7 +188,7 @@ function holdSleep(): () => void {
       inhibit,
       "--what=sleep",
       "--mode=delay",
-      "--who=omp-app agent access",
+      `--who=${brand.name} agent access`,
       "--why=Agent access turns off before this computer sleeps",
       sleep,
       "infinity",
