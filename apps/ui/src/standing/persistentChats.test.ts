@@ -1,0 +1,46 @@
+import { type PersistentChat, type SessionFile, ThreadId } from "@omp-app/contracts";
+import { describe, expect, test } from "vitest";
+import { lastingChats, withOwnRows } from "./persistentChats";
+
+const id = (name: string) => ThreadId.parse(name);
+const row = (name: string, title = name) =>
+  ({ id: id(name), displayTitle: title }) as unknown as SessionFile;
+const told: readonly PersistentChat[] = ["net", "list"].map((name, at) => ({
+  chat: id(name),
+  since: at,
+  session: row(name),
+}));
+const names = (chats: ReturnType<typeof lastingChats>) => chats.map(({ chat }) => chat);
+
+describe("the persistent agents a list shows", () => {
+  test("are the server's until something is pressed; one pressed in stands last, one pressed out is gone", () => {
+    expect(lastingChats(told, [])).toBe(told);
+    expect(names(lastingChats(told, [{ on: id("new"), as: true }]))).toEqual([
+      "net",
+      "list",
+      "new",
+    ]);
+    expect(names(lastingChats(told, [{ on: id("net"), as: false }]))).toEqual(["list"]);
+    // The server has it by now, and the press is still held.
+    expect(names(lastingChats(told, [{ on: id("net"), as: true }]))).toEqual(["net", "list"]);
+    // In and out again before the first was answered.
+    expect(
+      names(
+        lastingChats(told, [
+          { on: id("new"), as: true },
+          { on: id("new"), as: false },
+        ]),
+      ),
+    ).toEqual(["net", "list"]);
+  });
+
+  test("have the row of the app's own list where it has one", () => {
+    const pressedIn = lastingChats(told, [{ on: id("new"), as: true }]);
+    const rows = withOwnRows(pressedIn, [row("net", "Network"), row("new", "New one")]);
+    expect(rows.map(({ session }) => session?.displayTitle)).toEqual([
+      "Network",
+      "list",
+      "New one",
+    ]);
+  });
+});

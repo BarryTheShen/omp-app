@@ -1,5 +1,6 @@
+import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
-import { ChevronDown, PencilLine, Pin, PinOff, Trash2, X } from "lucide-react";
+import { Bot, ChevronDown, MessageSquare, PencilLine, Pin, PinOff, Trash2, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   AlertDialog,
@@ -28,6 +29,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { useSavedTitle } from "../chat/savedTitles";
+import {
+  hasPersistentChats,
+  PERSISTENT,
+  setPersistent,
+  usePersistentChats,
+} from "../standing/persistentChats";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
 
@@ -47,13 +54,16 @@ function shownTitle(list: ChatList, focused: ThreadId | null, named: string | un
 
 /**
  * The phone's top bar's name for the chat shown, the page's heading. A saved chat's name opens a menu with what holding
- * its row in the list offers (Pin or Unpin, Rename, Delete), so those are within reach without that hold.
+ * its row in the list offers (Pin or Unpin, Move to Agents or back, Rename, Delete), so those are within reach without that
+ * hold.
  */
 export function TitleMenu({
+  client,
   list,
   focused,
   onDelete,
 }: {
+  readonly client: AppClient;
   readonly list: ChatList;
   readonly focused: ThreadId | null;
   /** The chat is being deleted: a page that shows it moves on at the press; returns the undo. */
@@ -63,9 +73,15 @@ export function TitleMenu({
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const title = shownTitle(list, focused, useSavedTitle(focused));
+  const agents = usePersistentChats(client);
+  const persistent = focused !== null && agents.ids.has(focused);
   const saved =
-    focused === null ? undefined : searchableChats(list).find((session) => session.id === focused);
-  if (saved === undefined) {
+    focused === null
+      ? undefined
+      : (searchableChats(list).find((session) => session.id === focused) ??
+        // A persistent agent of another folder.
+        agents.chats.find(({ chat }) => chat === focused)?.session);
+  if (saved === undefined || saved === null) {
     return (
       <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium text-t1">{title}</h1>
     );
@@ -82,15 +98,28 @@ export function TitleMenu({
             <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-t3" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center" className="w-56">
-            <DropdownMenuItem
-              onClick={() => {
-                setProblem(null);
-                list.setPinned(saved.id, !pinned).catch(failed("Could not change the pin"));
-              }}
-            >
-              {pinned ? <PinOff /> : <Pin />}
-              {pinned ? "Unpin" : "Pin"}
-            </DropdownMenuItem>
+            {!persistent && (
+              <DropdownMenuItem
+                onClick={() => {
+                  setProblem(null);
+                  list.setPinned(saved.id, !pinned).catch(failed("Could not change the pin"));
+                }}
+              >
+                {pinned ? <PinOff /> : <Pin />}
+                {pinned ? "Unpin" : "Pin"}
+              </DropdownMenuItem>
+            )}
+            {hasPersistentChats(client) && (
+              <DropdownMenuItem
+                onClick={() => {
+                  setProblem(null);
+                  setPersistent(client, saved.id, !persistent).catch(failed("Could not move it"));
+                }}
+              >
+                {persistent ? <MessageSquare /> : <Bot />}
+                {persistent ? PERSISTENT.toChats : PERSISTENT.toAgents}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <PencilLine />
               Rename…

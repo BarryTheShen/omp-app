@@ -1,0 +1,113 @@
+/**
+ * The chats that are persistent agents, for the chat lists: kept current, with what was pressed in them at once. For the
+ * web and the iPhone app, no DOM.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  PERSISTENT_CHATS_SECTION,
+  type PersistentChat,
+  PersistentChatsPort,
+  PersistentChatsResult,
+  type SessionFile,
+  type ThreadId,
+} from "@omp-app/contracts";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { noteSavedTitles } from "../chat/savedTitles";
+import { checkedBy, lastSeen } from "../lastSeen";
+import { type Press, Pressed } from "../pressed";
+import { keepSameList } from "../same";
+import { titleOf } from "../sidebar/title";
+import { useStatusSection } from "../status/useStatus";
+
+/** What the apps call it, wherever a chat is made one or a normal chat again. */
+export const PERSISTENT = {
+  agent: "Persistent agent",
+  chat: "Chat",
+  toAgents: "Move to Agents",
+  toChats: "Move to Chats",
+  /** What a new chat's choice makes of it. */
+  means: "Its work goes on for good: it stands under Agents.",
+  none: "None yet. Start one with New chat, or move a chat here from its menu.",
+} as const;
+
+/** Whether the server has them: one from before has no mark for a chat. */
+export const hasPersistentChats = (client: Pick<AppClient, "hasCapability">): boolean =>
+  client.hasCapability("host.persistent-chats");
+
+const kept = lastSeen<PersistentChatsResult>("persistent-chats", checkedBy(PersistentChatsResult));
+
+/** What was pressed on a chat, in its row, its title's menu or a new chat, until the server has it. */
+const pressed = new Pressed<ThreadId, boolean>();
+
+/** Makes a chat a persistent agent, or a normal chat again: at once here. Rejects with the server's reason. */
+export function setPersistent(
+  client: AppClient,
+  chat: ThreadId,
+  persistent: boolean,
+): Promise<null> {
+  return pressed.press(chat, persistent, () =>
+    client.port(PersistentChatsPort).set({ chat, persistent }),
+  );
+}
+
+/** One of them as a list shows it: its row, or null while it has none. */
+export type LastingChat = Pick<PersistentChat, "chat" | "session">;
+
+/** The list as the presses make it: one pressed out is gone, one pressed in stands last. */
+export function lastingChats(
+  told: readonly PersistentChat[],
+  presses: readonly Press<ThreadId, boolean>[],
+): readonly LastingChat[] {
+  if (presses.length === 0) return told;
+  let shown: readonly LastingChat[] = told;
+  for (const { on, as } of presses) {
+    if (!as) shown = shown.filter(({ chat }) => chat !== on);
+    else if (!shown.some(({ chat }) => chat === on))
+      shown = [...shown, { chat: on, session: null }];
+  }
+  return shown;
+}
+
+/**
+ * The persistent agents in the order they became one, and their ids; none from a server that has none. A chat's row is the
+ * server's; one that a list of the app has too is newer there.
+ */
+export function usePersistentChats(client: AppClient): {
+  readonly chats: readonly LastingChat[];
+  readonly ids: ReadonlySet<ThreadId>;
+} {
+  const { value } = useStatusSection<unknown>(client, "app", PERSISTENT_CHATS_SECTION);
+  const told = useMemo(() => {
+    const parsed = PersistentChatsResult.safeParse(value);
+    return parsed.success ? parsed.data : null;
+  }, [value]);
+  const [before] = useState(() => kept.get()?.chats ?? []);
+  const shown = useRef<readonly PersistentChat[]>(before);
+  if (told !== null) shown.current = keepSameList(shown.current, told.chats);
+  useEffect(() => {
+    if (told === null) return;
+    kept.set(told);
+    // One of another folder is in no list that tells its name (#2829).
+    noteSavedTitles(
+      told.chats.flatMap(({ chat, session }) =>
+        session === null ? [] : [[chat, titleOf(session)] as const],
+      ),
+    );
+  }, [told]);
+  const all = shown.current;
+  const presses = useSyncExternalStore(pressed.subscribe, pressed.getSnapshot);
+  return useMemo(() => {
+    const chats = lastingChats(all, presses);
+    return { chats, ids: new Set(chats.map(({ chat }) => chat)) };
+  }, [all, presses]);
+}
+
+/** Each of them with its row as the app's own list has it, where it does: with the name just given to it. */
+export function withOwnRows(
+  chats: readonly LastingChat[],
+  sessions: readonly SessionFile[],
+): readonly LastingChat[] {
+  if (chats.length === 0) return chats;
+  const own = new Map(sessions.map((session) => [session.id, session]));
+  return chats.map(({ chat, session }) => ({ chat, session: own.get(chat) ?? session }));
+}

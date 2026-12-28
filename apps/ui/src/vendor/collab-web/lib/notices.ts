@@ -130,6 +130,13 @@ const APP_NOTICE_SOURCES: Readonly<Record<string, string>> = {
 	job: "Agent's job",
 	restart: "omp was started again",
 	broadcast: "To all agents and chats",
+	persistent: "Persistent agent",
+};
+
+/** omp-app: whether a chat is a persistent agent now (`markWords`, the server's `persistent/words.ts`), as the person reads it. */
+const switched = (text: string): string => {
+	const said = /^The user made this chat (a persistent agent|a normal chat again)\b/.exec(text);
+	return said === null ? text : `You made this chat ${said[1]}.`;
 };
 
 /** The app's first line of a message to all (`broadcastWords`, the server's `broadcasts/words.ts`), over the words set in. */
@@ -159,7 +166,10 @@ export function describeNotice(customType: string, details: unknown, text: strin
 			// One that was left in the chat without a turn (`leave_notice`) comes in its block.
 			const words = splitAppNotice(text)?.text ?? text;
 			const all = source === "broadcast" ? toAll(words) : null;
-			return note(all?.heading ?? APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`, all?.body ?? words);
+			return note(
+				all?.heading ?? APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`,
+				all?.body ?? (source === "persistent" ? switched(words) : words),
+			);
 		}
 		case "irc:incoming": {
 			const from = said("from");

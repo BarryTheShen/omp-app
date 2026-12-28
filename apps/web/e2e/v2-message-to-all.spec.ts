@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { withAgent } from "./agents";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
 import { LateAnswers } from "./slow-link";
 
@@ -87,12 +88,11 @@ realTest.describe("a message to all", () => {
 
   realTest("comes from an agent in its own name, once its page allows it", async ({ realApp }) => {
     mkdirSync(screenshots, { recursive: true });
+    await withAgent(realApp, "Board keeper", "Looks after the boards.");
     const page = await realApp.open({ path: "/" });
-    await agents(page).getByRole("button", { name: "New agent" }).click();
-    const making = page.getByRole("dialog", { name: "New agent" });
-    await making.getByRole("textbox", { name: "Name" }).fill("Board keeper");
-    await making.getByRole("textbox", { name: "What it does" }).fill("Looks after the boards.");
-    await making.getByRole("button", { name: "Make it" }).click();
+    await agents(page)
+      .getByRole("button", { name: /^Board keeper, / })
+      .click({ timeout: 60_000 });
     const may = page
       .getByRole("region", { name: "What it may use", exact: true })
       .getByRole("checkbox", { name: "Send a message to all agents and chats" });

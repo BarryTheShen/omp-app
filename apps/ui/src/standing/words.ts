@@ -2,17 +2,15 @@
  * What an agent's row, its page and its forms say, on the web and in the iPhone app: no DOM. (`agents/` holds a chat's
  * own helpers; these are the agents that stand in the chat list.)
  */
-import {
-  type Agent,
-  type AgentJob,
-  type AgentNext,
-  type AgentNote,
-  type AgentRow,
-  type AgentWake,
-  type AgentWakeKind,
-  agentIdOf,
-  type FolderPath,
-  type ThreadId,
+import type {
+  AgentJob,
+  AgentNext,
+  AgentNote,
+  AgentRow,
+  AgentWake,
+  AgentWakeKind,
+  FolderPath,
+  ThreadId,
 } from "@omp-app/contracts";
 import { moment, TIME } from "../panels/workbench/etas";
 
@@ -267,31 +265,3 @@ export const REPO = {
 /** The tools an agent has beside those of the groups. */
 export const otherTools = (tools: readonly string[]): readonly string[] =>
   tools.filter((tool) => !TOOL_GROUPS.some((group) => group.tools.includes(tool)));
-
-/** An agent as it is made: enough to do a job in its own folder and to write its notes, and nothing beyond it. */
-export function newAgent(
-  name: string,
-  brief: string,
-  taken: readonly string[],
-  now: number,
-): Agent {
-  return {
-    id: agentIdOf(name, taken),
-    name: name.trim(),
-    about: "",
-    brief: brief.trim(),
-    model: null,
-    on: true,
-    wakes: [],
-    can: {
-      tools: TOOL_GROUPS.slice(0, 3).flatMap(({ tools }) => tools),
-      reads: [],
-      writes: [],
-      hosts: [],
-    },
-    jobsADay: 8,
-    dollarsAWeek: 200,
-    createdAt: now,
-    updatedAt: now,
-  };
-}

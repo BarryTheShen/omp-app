@@ -12,9 +12,9 @@ import {
   withTools,
   withWake,
 } from "./forms";
-import { newAgent, TOOL_GROUPS } from "./words";
+import { scout as agent } from "./testAgent";
+import { TOOL_GROUPS } from "./words";
 
-const agent = newAgent("Scout", "Look around", [], 0);
 const empty = wakeTyped();
 const program: AgentWake = { id: "w1", on: false, text: "Look", kind: "program", name: "backup" };
 

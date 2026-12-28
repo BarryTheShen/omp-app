@@ -1,10 +1,9 @@
-import { Agent, type AgentJob, type AgentWake } from "@omp-app/contracts";
+import type { AgentJob, AgentWake } from "@omp-app/contracts";
 import { describe, expect, it } from "vitest";
 import {
   daysWords,
   jobOf,
   jobsInOrder,
-  newAgent,
   noteWords,
   rowLabel,
   rowLine,
@@ -106,13 +105,5 @@ describe("the agents' words", () => {
     );
     expect(jobOf({ thread: null }, jobs)).toBeUndefined();
     expect(noteWords(note, undefined, NOW)).toMatch(/^Noted yesterday 8:00.AM$/);
-  });
-
-  it("makes an agent the server takes, with an id of its own and only its own folder to work in", () => {
-    const made = newAgent("Büro & Post", "Reads the post.", ["buro-post"], NOW);
-    expect(Agent.parse(made)).toEqual(made);
-    expect(made.id).toBe("buro-post-2");
-    expect(made.can).toMatchObject({ reads: [], writes: [], hosts: [] });
-    expect(made.can.tools).not.toContain("web_search");
   });
 });

@@ -103,7 +103,6 @@ export function AppPage({
           onCheckedChange={(next) => setGroupTools(next)}
         />
       </Line>
-      <Anchor id="agents" />
       <AgentsSection client={client} />
       <Anchor id="your-yes" />
       <YourYesSection client={client} />

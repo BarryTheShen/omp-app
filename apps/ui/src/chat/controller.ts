@@ -79,6 +79,7 @@ import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { followChatServices } from "../shares/chatServices";
 import { slowLink } from "../slowLink";
+import { PERSISTENT, setPersistent } from "../standing/persistentChats";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
 import {
@@ -576,6 +577,22 @@ export class ChatController {
   /** A chat started here from nothing (New chat), as against a saved one opened again. */
   get isNew(): boolean {
     return this.target.kind === "new";
+  }
+
+  /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`). */
+  beginsPersistent = false;
+
+  /** Once something is asked in it: one left with nothing said is no agent. */
+  #becomesPersistent(): void {
+    const threadId = this.#threadId;
+    if (!this.beginsPersistent || threadId === null) return;
+    this.beginsPersistent = false;
+    setPersistent(this.client, threadId, true).catch((failure: unknown) =>
+      this.store.addNotice(
+        `This chat was not made a persistent agent: ${failure instanceof Error ? failure.message : String(failure)} Its menu in the chat list has “${PERSISTENT.toAgents}”.`,
+        "error",
+      ),
+    );
   }
 
   /** What this chat's live runs settle with that may need you: a turn done or failed, omp gone. */
@@ -1333,6 +1350,7 @@ export class ChatController {
         // Named as the server names it: what was typed, or the files' names when only files were sent (#2830).
         if (this.target.kind === "new" && this.#threadId !== null)
           noteFirstPrompt(this.#threadId, firstPromptTextOf(message.text));
+        this.#becomesPersistent();
         return this.#request("prompt", message, sendId);
       },
       bringBack: (failure) => this.#bringBack(failure).catch(() => false),
@@ -2373,6 +2391,8 @@ export class ChatController {
     if (this.#live && payload.event.type === "agent_start") {
       this.#leaf = undefined;
       this.#sender.replyBegan();
+      // Its first turn can come of something else than a message (a goal).
+      this.#becomesPersistent();
     }
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));

@@ -938,7 +938,12 @@ function Shell({
                         <PlaceName place={here.place} controller={null} />
                       </h1>
                     ) : (
-                      <TitleMenu list={list} focused={inTheMiddle.chat} onDelete={forget} />
+                      <TitleMenu
+                        client={client}
+                        list={list}
+                        focused={inTheMiddle.chat}
+                        onDelete={forget}
+                      />
                     )}
                     <PhoneDetailsButton
                       chat={shownChat}

@@ -65,6 +65,8 @@ export interface ChatList extends OlderChats {
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
   /** The chats whose new name is not saved yet. */
   readonly naming: ReadonlySet<ThreadId>;
+  /** Chats as what was pressed here makes them: one just named has its new name, one just deleted is gone. */
+  readonly asPressed: (sessions: readonly SessionFile[]) => readonly SessionFile[];
   /**
    * Deletes a chat and its files. The server refuses a chat whose turn runs or that another tab holds, with its own
    * sentence; this tab's own panes do not count, so a chat may be deleted while one of them shows it.
@@ -330,14 +332,13 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       }),
     [client, drop, away],
   );
-  const left = useMemo(
-    () => withNames(gone.size === 0 ? sessions : sessions.filter(({ id }) => !gone.has(id)), named),
-    [sessions, gone, named],
+  const asPressed = useCallback(
+    (chats: readonly SessionFile[]) =>
+      withNames(gone.size === 0 ? chats : chats.filter(({ id }) => !gone.has(id)), named),
+    [gone, named],
   );
-  const olderLeft = useMemo(
-    () => withNames(gone.size === 0 ? older : older.filter(({ id }) => !gone.has(id)), named),
-    [older, gone, named],
-  );
+  const left = useMemo(() => asPressed(sessions), [asPressed, sessions]);
+  const olderLeft = useMemo(() => asPressed(older), [asPressed, older]);
 
   return {
     sessions: left,
@@ -349,6 +350,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     setPinned,
     rename,
     naming,
+    asPressed,
     remove,
     older: olderLeft,
     readingOlder,

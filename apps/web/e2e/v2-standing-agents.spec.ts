@@ -2,13 +2,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { withAgent } from "./agents";
 import { expect, realTest, screenshots } from "./real-omp";
 import { LateAnswers } from "./slow-link";
 
 /**
- * The agents of the chat list (`apps/ui/src/standing`, the server's `A0.agents`), on real omp: one is made from the list,
- * its page stands in a chat's place, a job given there runs in a chat of its own that stands under it, and what wakes it
- * and what it may use change where they stand.
+ * The agents that work job by job (`apps/ui/src/standing`, the server's `A0.agents`), on real omp, where one is there: its
+ * page stands in a chat's place, a job given there runs in a chat of its own that stands under it, and what wakes it and
+ * what it may use change where they stand. The app makes none any more (`v2-persistent-chats.spec.ts`).
  */
 realTest.describe("new UI agents", () => {
   realTest.setTimeout(240_000);
@@ -16,20 +17,20 @@ realTest.describe("new UI agents", () => {
   const agents = (page: Page) => chats(page).getByRole("region", { name: "Agents" });
   const part = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
-  async function make(page: Page, name: string, does: string): Promise<void> {
-    await agents(page).getByRole("button", { name: "New agent" }).click();
-    const dialog = page.getByRole("dialog", { name: "New agent" });
-    await dialog.getByRole("textbox", { name: "Name" }).fill(name);
-    await dialog.getByRole("textbox", { name: "What it does" }).fill(does);
-    await dialog.getByRole("button", { name: "Make it" }).click();
+  async function openPage(page: Page, name: string): Promise<void> {
+    await agents(page)
+      .getByRole("button", { name: new RegExp(`^${name}, `) })
+      .click({ timeout: 60_000 });
     await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible({ timeout: 30_000 });
   }
 
   realTest(
-    "one is made from the list, and a job given on its page runs in a chat that stands under it until it is stopped",
+    "a job given on its page runs in a chat that stands under it until it is stopped",
     async ({ realApp }) => {
+      const does = "Looks after the **boards**. Changes nothing by itself.";
+      await withAgent(realApp, "Board keeper", does);
       const page = await realApp.open({ path: "/" });
-      await make(page, "Board keeper", "Looks after the **boards**. Changes nothing by itself.");
+      await openPage(page, "Board keeper");
       const row = agents(page).getByRole("button", { name: /^Board keeper, / });
       await expect(row).toHaveAccessibleName("Board keeper, When you give it a job");
       await expect(row).toHaveAttribute("aria-current", "true");
@@ -81,9 +82,10 @@ realTest.describe("new UI agents", () => {
   realTest(
     "what wakes it, what it may use and its name change on its page, stay after a reload, and it can be deleted",
     async ({ realApp }) => {
+      await withAgent(realApp, "Night watch", "Reads the logs.");
       const link = new LateAnswers();
       const page = await realApp.open({ path: "/", beforeLoad: link.attach });
-      await make(page, "Night watch", "Reads the logs.");
+      await openPage(page, "Night watch");
       const row = agents(page).getByRole("button", { name: /^Night watch, / });
 
       const wakes = part(page, "What wakes it");
@@ -211,7 +213,7 @@ realTest.describe("new UI agents", () => {
       await expect(leaving).toBeVisible();
       link.release();
       await expect(leaving).toHaveCount(0, { timeout: 30_000 });
-      await expect(agents(page).getByRole("button", { name: "New agent" })).toBeVisible();
+      await expect(agents(page)).toContainText("None yet.");
       await expect(kept).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },

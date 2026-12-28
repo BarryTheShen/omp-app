@@ -12,6 +12,7 @@ import type {
 } from "@omp-app/contracts";
 import { cn } from "cn";
 import {
+  Bot,
   ChevronRight,
   CircleStop,
   Clock,
@@ -21,6 +22,7 @@ import {
   ListPlus,
   type LucideIcon,
   Megaphone,
+  MessageSquare,
   PanelLeftClose,
   Pause,
   PencilLine,
@@ -72,9 +74,16 @@ import { useDrawn } from "../perf/drawn";
 import type { PlaceStore } from "../place/placeStore";
 import { useUpdateAvailable } from "../settings/appUpdates";
 import { AgentRows } from "../standing/AgentRows";
-import { NewAgent } from "../standing/NewAgent";
+import {
+  hasPersistentChats,
+  type LastingChat,
+  PERSISTENT,
+  setPersistent,
+  usePersistentChats,
+  withOwnRows,
+} from "../standing/persistentChats";
 import { TO_ALL } from "../standing/toAll";
-import { hasAgents, useAgents } from "../standing/useAgents";
+import { useAgents } from "../standing/useAgents";
 import { hasToAll } from "../standing/useToAll";
 import { agentHolds } from "../standing/words";
 import { useSwipe } from "../swipe";
@@ -122,12 +131,12 @@ const REVEAL =
   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
 
 /**
- * The agents, each with its open jobs' chats, then the chosen folder's chats: the pinned ones, and the rest. In each part
- * those waiting for you come first, then the running ones, then the others, newest first. Each row has its state (running,
- * waiting for you), and the one shown is marked; search narrows every list. A click opens a chat. Each row's menu renames
- * or deletes its chat. A chat whose first reply still runs has its row before omp has written its file, at the top, with
- * no pin or menu until that file comes. The chats at work in other folders (D1) stand after this folder's running ones,
- * each with its folder's name.
+ * The persistent agents, of every folder and always in one order, then the chosen folder's other chats: the pinned ones,
+ * and the rest. In those two, the ones waiting for you come first, then the running ones, then the others, newest first.
+ * Each row has its state (running, waiting for you), and the one shown is marked; search narrows every list. A click opens
+ * a chat. Each row's menu renames or deletes its chat, or makes it a persistent agent. A chat whose first reply still runs
+ * has its row before omp has written its file, at the top, with no pin or menu until that file comes. The chats at work in
+ * other folders (D1) stand after this folder's running ones, each with its folder's name.
  */
 export function Sidebar({
   client,
@@ -239,9 +248,9 @@ export function Sidebar({
   useEffect(() => {
     if (searching) readOlder();
   }, [searching, readOlder]);
-  const { agents, read: agentsRead } = useAgents(client);
-  /** Making an agent (`NewAgent`). */
-  const [making, setMaking] = useState(false);
+  const { agents } = useAgents(client);
+  const persistent = usePersistentChats(client);
+  const canMove = hasPersistentChats(client);
   /** Agents, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
@@ -253,7 +262,9 @@ export function Sidebar({
   // runs, so a chat that is not running (renamed, or given a notice meanwhile) could pass it: those that wait for you
   // come first, then the running ones, each part in the list's order.
   const matching = (needle === "" ? list.sessions : searchableChats(list)).filter(
-    (session) => needle === "" || titleOf(session).toLowerCase().includes(needle),
+    (session) =>
+      !persistent.ids.has(session.id) &&
+      (needle === "" || titleOf(session).toLowerCase().includes(needle)),
   );
   const goesOn = (session: SessionFile): boolean =>
     waiting.has(session.id) || list.running.has(session.id);
@@ -268,6 +279,7 @@ export function Sidebar({
   const starting = list.starting.filter(
     (chat) =>
       !listed.has(chat.id) &&
+      !persistent.ids.has(chat.id) &&
       (needle === "" || startingTitleOf(chat.id).toLowerCase().includes(needle)),
   );
   const runningTitleOf = (chat: RunningChat): string =>
@@ -280,9 +292,26 @@ export function Sidebar({
       chat.folder !== folder &&
       (chat.state !== "idle" || middle.under === chat.threadId) &&
       !ofAgents.has(chat.folder) &&
+      !persistent.ids.has(chat.threadId) &&
       (needle === "" || runningTitleOf(chat).toLowerCase().includes(needle)),
   );
   const agentsShown = agents.filter((agent) => agentHolds(agent, needle));
+  const runningOf = new Map(running.map((chat) => [chat.threadId, chat]));
+  /** A chat's name when no list has its row: from the server's running chats, else its first message. */
+  const unsavedTitleOf = (id: ThreadId): string => {
+    const chat = runningOf.get(id);
+    return chat === undefined ? startingTitleOf(id) : runningTitleOf(chat);
+  };
+  const lasting = withOwnRows(persistent.chats, searchableChats(list))
+    .flatMap(({ chat, session }): readonly LastingChat[] => {
+      if (session === null) return [{ chat, session }];
+      return list.asPressed([session]).map((now) => ({ chat, session: now }));
+    })
+    .filter(
+      ({ chat, session }) =>
+        needle === "" ||
+        (session === null ? unsavedTitleOf(chat) : titleOf(session)).toLowerCase().includes(needle),
+    );
   const stateOf = (id: ThreadId): ChatState =>
     waiting.has(id)
       ? "waiting"
@@ -310,7 +339,6 @@ export function Sidebar({
       setProblem(`Could not delete it: ${errorText(failure)}`);
     });
   };
-  const runningOf = new Map(running.map((chat) => [chat.threadId, chat]));
   const stopNow = (id: ThreadId): void => {
     setConfirmingStop(false);
     setProblem(null);
@@ -328,12 +356,12 @@ export function Sidebar({
     setConfirmingStop(true);
   };
   const sessionOf = (id: ThreadId): SessionFile | undefined =>
-    shown.find((session) => session.id === id);
+    shown.find((session) => session.id === id) ??
+    lasting.find(({ chat }) => chat === id)?.session ??
+    undefined;
   const shownTitleOf = (id: ThreadId): string => {
     const session = sessionOf(id);
-    if (session !== undefined) return titleOf(session);
-    const chat = runningOf.get(id);
-    return chat === undefined ? startingTitleOf(id) : runningTitleOf(chat);
+    return session === undefined ? unsavedTitleOf(id) : titleOf(session);
   };
   // What the rows do, as the list is now. The rows get one object for good (`does`), so that a row draws again only when
   // something it shows changed: news of any chat drew all fifty, a menu each, up to 160 ms at a time.
@@ -351,6 +379,12 @@ export function Sidebar({
         .setPinned(id, !list.pinned.has(id))
         .catch((failure: unknown) => setProblem(`Could not change the pin: ${errorText(failure)}`));
     },
+    move: (id, toAgents) => {
+      setProblem(null);
+      setPersistent(client, id, toAgents).catch((failure: unknown) =>
+        setProblem(`Could not move it: ${errorText(failure)}`),
+      );
+    },
     rename: (id, typed) => {
       const session = sessionOf(id);
       if (session !== undefined) rename(session, typed);
@@ -358,7 +392,7 @@ export function Sidebar({
     addTodo: (id) => {
       setProblem(null);
       const title = shownTitleOf(id);
-      onAddTodo({ threadId: id, folder, title }).then(
+      onAddTodo({ threadId: id, folder: sessionOf(id)?.cwd ?? folder, title }).then(
         () => setNotice(`Added “${title}” to the to-do list.`),
         (failure: unknown) =>
           setProblem(`Could not add it to the to-do list: ${errorText(failure)}`),
@@ -387,10 +421,34 @@ export function Sidebar({
       swiped={swiped === session.id}
       saved
       pinned={list.pinned.has(session.id)}
+      canMove={canMove}
       canStop={runningOf.has(session.id)}
       does={does}
     />
   );
+  /** A persistent agent's row: its folder's name under it when that is another than the list's. */
+  const lastingRow = ({ chat, session }: LastingChat): ReactNode => {
+    const at = session?.cwd ?? runningOf.get(chat)?.folder ?? folder;
+    return (
+      <ChatRow
+        key={chat}
+        id={chat}
+        sessionFile={session?.sessionFile ?? null}
+        title={session === null ? unsavedTitleOf(chat) : titleOf(session)}
+        {...(at === folder ? {} : { folder: at, place: folderName(at, home) })}
+        saving={list.naming.has(chat)}
+        state={at === folder ? stateOf(chat) : RUNNING_MARK[runningOf.get(chat)?.state ?? "idle"]}
+        current={middle.chat === chat}
+        phone={phone}
+        swiped={swiped === chat}
+        saved={session !== null}
+        persistent
+        canMove={canMove}
+        canStop={session !== null && runningOf.has(chat)}
+        does={does}
+      />
+    );
+  };
   const startingRow = (chat: RunningSession): ReactNode => (
     <ChatRow
       key={chat.id}
@@ -414,6 +472,7 @@ export function Sidebar({
       state={RUNNING_MARK[chat.state]}
       current={middle.chat === chat.threadId}
       phone={phone}
+      canMove={canMove && chat.sessionFile !== null}
       // A chat stopped before omp has written its file would leave no chat behind: Stop waits for the file.
       canStop={chat.sessionFile !== null}
       does={does}
@@ -472,27 +531,30 @@ export function Sidebar({
         data-tour="chat-list"
         className="chat-list-scroll min-h-0 flex-1 overflow-y-auto short:min-h-44"
       >
-        {hasAgents(client) && agentsRead && (needle === "" || agentsShown.length > 0) && (
+        {((canMove && needle === "") || lasting.length + agentsShown.length > 0) && (
           <Section
             label="Agents"
             {...section("Agents")}
             bare
             action={
-              <>
-                {hasToAll(client) && (
-                  <Add icon={Megaphone} label={TO_ALL.title} tour="to-all" onClick={onToAll} />
-                )}
-                <Add label="New agent" onClick={() => setMaking(true)} />
-              </>
+              hasToAll(client) && (
+                <Add icon={Megaphone} label={TO_ALL.title} tour="to-all" onClick={onToAll} />
+              )
             }
           >
-            <AgentRows
-              agents={agentsShown}
-              agentShown={middle.agent}
-              chatShown={middle.chat}
-              onAgent={onAgent}
-              onChat={onOpen}
-            />
+            {lasting.length > 0 && <ul>{lasting.map(lastingRow)}</ul>}
+            {agentsShown.length > 0 && (
+              <AgentRows
+                agents={agentsShown}
+                agentShown={middle.agent}
+                chatShown={middle.chat}
+                onAgent={onAgent}
+                onChat={onOpen}
+              />
+            )}
+            {lasting.length + agentsShown.length === 0 && (
+              <p className="px-2 pb-1 text-xs text-t3">{PERSISTENT.none}</p>
+            )}
           </Section>
         )}
         {pinned.length > 0 && (
@@ -515,7 +577,7 @@ export function Sidebar({
           ]}
         </Section>
         {needle !== "" &&
-          [shown, starting, elsewhere, agentsShown].every((each) => each.length === 0) && (
+          [shown, starting, elsewhere, lasting, agentsShown].every((each) => each.length === 0) && (
             <p className="px-2 py-1 text-xs text-t3">
               {list.readingOlder
                 ? "Looking through older chats…"
@@ -529,6 +591,7 @@ export function Sidebar({
             new Set([
               ...shown.map((session) => session.id),
               ...elsewhere.map((chat) => chat.threadId),
+              ...lasting.map(({ chat }) => chat),
             ])
           }
           home={home}
@@ -547,13 +610,6 @@ export function Sidebar({
           {notice}
         </p>
       )}
-      <NewAgent
-        client={client}
-        open={making}
-        onOpenChange={setMaking}
-        taken={agents.map(({ id }) => id)}
-        onMade={onAgent}
-      />
       <WhatsNew places={places} onAllUpdates={onWhatsNew} />
       {phone ? (
         // A phone's foot: New chat in the thumb's reach, the inbox and Settings (What's new and the theme are there).
@@ -876,14 +932,16 @@ function Section({
   );
 }
 
-/** Pin and Delete behind a phone's row swiped to the left, 72 px each. */
-const SWIPE_WIDTH = 144;
+/** Pin and Delete behind a phone's row swiped to the left, this wide each. */
+const SWIPE_BUTTON = 72;
 
 /** What a row can ask of the list, by the chat's id. */
 interface RowDeeds {
   readonly open: (target: ChatTarget) => void;
   readonly prefetch: (id: ThreadId) => void;
   readonly pin: (id: ThreadId) => void;
+  /** To Agents, as a persistent agent, or back to Chats. */
+  readonly move: (id: ThreadId, toAgents: boolean) => void;
   readonly rename: (id: ThreadId, typed: string) => void;
   readonly addTodo: (id: ThreadId) => void;
   readonly remove: (id: ThreadId) => void;
@@ -896,6 +954,7 @@ const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
   open: (target) => now.current?.open(target),
   prefetch: (id) => now.current?.prefetch(id),
   pin: (id) => now.current?.pin(id),
+  move: (id, toAgents) => now.current?.move(id, toAgents),
   rename: (id, typed) => now.current?.rename(id, typed),
   addTodo: (id) => now.current?.addTodo(id),
   remove: (id) => now.current?.remove(id),
@@ -917,6 +976,8 @@ const ChatRow = memo(function ChatRow({
   swiped = false,
   saved = false,
   pinned = false,
+  persistent = false,
+  canMove = false,
   canStop = false,
   does,
 }: {
@@ -939,10 +1000,14 @@ const ChatRow = memo(function ChatRow({
   readonly swiped?: boolean;
   /**
    * It can be read ahead, pinned, renamed, noted and deleted: not a chat whose first reply still runs, which has no file
-   * yet, nor one of another folder.
+   * yet, nor a normal chat of another folder.
    */
   readonly saved?: boolean;
   readonly pinned?: boolean;
+  /** It is a persistent agent: under Agents, where nothing is pinned. */
+  readonly persistent?: boolean;
+  /** Move to Agents, or back to Chats, in its menu. */
+  readonly canMove?: boolean;
   /** Stop running in its menu, for a chat that runs on the server now (D1). */
   readonly canStop?: boolean;
   readonly does: RowDeeds;
@@ -962,11 +1027,17 @@ const ChatRow = memo(function ChatRow({
   const titleButton = useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The row has a menu: a saved chat's Rename and Delete, a running chat's Stop running, or both. */
-  const hasMenu = saved || canStop;
+  const hasMenu = saved || canMove || canStop;
+  const canPin = saved && !persistent;
   const hold = useLongPress(() => {
     if (hasMenu) setMenuOpen(true);
   });
-  const swipe = useSwipe(SWIPE_WIDTH, swiped, (next) => does.swipe(id, next), hold.onPointerCancel);
+  const swipe = useSwipe(
+    canPin ? 2 * SWIPE_BUTTON : SWIPE_BUTTON,
+    swiped,
+    (next) => does.swipe(id, next),
+    hold.onPointerCancel,
+  );
   /** A phone's row with actions slides on a track, its Pin and Delete just past its right edge. */
   const track = phone && saved;
   useEffect(() => {
@@ -1085,7 +1156,7 @@ const ChatRow = memo(function ChatRow({
         )}
         {!editing && hasMenu && (
           <>
-            {!phone && saved && (
+            {!phone && canPin && (
               <button
                 type="button"
                 // In the row of its chat; the chat's title stays the name of the row's own button.
@@ -1116,10 +1187,16 @@ const ChatRow = memo(function ChatRow({
               {/* Renaming, the closing menu leaves the caret in the title's field. A function here took it from wherever the
                   person had gone meanwhile, the message box too: letters typed there right after went nowhere. */}
               <DropdownMenuContent className="w-auto" finalFocus={editing ? false : undefined}>
-                {phone && saved && (
+                {phone && canPin && (
                   <DropdownMenuItem onClick={() => does.pin(id)}>
                     {pinned ? <PinOff /> : <Pin />}
                     {pinned ? "Unpin" : "Pin"}
+                  </DropdownMenuItem>
+                )}
+                {canMove && (
+                  <DropdownMenuItem onClick={() => does.move(id, !persistent)}>
+                    {persistent ? <MessageSquare /> : <Bot />}
+                    {persistent ? PERSISTENT.toChats : PERSISTENT.toAgents}
                   </DropdownMenuItem>
                 )}
                 {saved && (
@@ -1161,16 +1238,18 @@ const ChatRow = memo(function ChatRow({
                 : "invisible transition-[visibility] delay-200 duration-0",
             )}
           >
-            <button
-              type="button"
-              className="w-18 bg-l3 font-medium text-t1 text-xs"
-              onClick={() => {
-                does.swipe(id, false);
-                does.pin(id);
-              }}
-            >
-              {pinned ? "Unpin" : "Pin"}
-            </button>
+            {canPin && (
+              <button
+                type="button"
+                className="w-18 bg-l3 font-medium text-t1 text-xs"
+                onClick={() => {
+                  does.swipe(id, false);
+                  does.pin(id);
+                }}
+              >
+                {pinned ? "Unpin" : "Pin"}
+              </button>
+            )}
             <button
               type="button"
               className="w-18 bg-(--bad-fill) font-medium text-white text-xs"

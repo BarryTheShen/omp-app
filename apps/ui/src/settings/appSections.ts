@@ -24,7 +24,6 @@ export const APP_SECTIONS: readonly AppSection[] = [
   },
   { id: "group-tools", title: "Group tool calls", words: "tool calls in a row one line" },
   { id: "themes", title: "Themes", words: "dark themes light themes colors gallery" },
-  { id: "agents", title: "Agents", words: "jobs at work at once at the same time limit" },
   {
     id: "your-yes",
     title: "What needs your yes",

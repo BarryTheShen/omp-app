@@ -21,12 +21,6 @@ export const deleteWords = (name: string): { readonly title: string; readonly te
   text: "Nothing wakes it any more, and its open jobs stop. Its threads and chats stay, and its folder is put aside on the server's computer.",
 });
 
-/** What a new agent lacks; null: nothing. */
-export function newAgentLacks(name: string, brief: string): string | null {
-  if (name.trim() === "") return "Give it a name.";
-  return brief.trim() === "" ? "Say what it does." : null;
-}
-
 /** The kinds of wake that can be added: another chat needs to be let in once only. */
 export const kindsToAdd = (wakes: Wakes): typeof WAKE_KINDS =>
   WAKE_KINDS.filter(({ kind }) => kind !== "chat" || !wakes.some((wake) => wake.kind === "chat"));

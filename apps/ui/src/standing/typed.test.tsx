@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { useTypedGoal } from "../goal/typedGoal";
 import { wakeTyped } from "./forms";
+import { scout } from "./testAgent";
 import { useTyped } from "./typed";
 import { Wakes } from "./Wakes";
-import { newAgent } from "./words";
 
 // The window that says whether it is a phone is not here.
 vi.mock("../phone", () => ({ usePhone: () => false }));
@@ -61,11 +61,7 @@ it("shows the form of a wake again with what was typed, and none for a wake that
   const wake = AgentWake.parse({ id: "w1", on: true, text: "", kind: "program", name: "backup" });
   const page = (wakes: AgentWake[]) =>
     renderToStaticMarkup(
-      <Wakes
-        agent={{ ...newAgent("Scout", "Look", [], 0), wakes }}
-        problems={{}}
-        change={async () => undefined}
-      />,
+      <Wakes agent={{ ...scout, wakes }} problems={{}} change={async () => undefined} />,
     );
   const form = { kind: "program", id: "w1", typed: { ...wakeTyped(wake), text: "Say whether" } };
   open("wake:scout").type(form);

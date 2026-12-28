@@ -16,11 +16,13 @@ import { agentRuns } from "../agents/agentOrder";
 import { KEYS } from "../keys/table";
 import { LiteEdits } from "../lite/LiteEdits";
 import { LiteQuestions } from "../lite/LiteQuestions";
+import { isLiteView } from "../lite/lite";
 import { ModelHub } from "../models/ModelHub";
 import { PageShare } from "../panels/files/PageShare";
 import { useDrawn } from "../perf/drawn";
 import { useWaitProbe } from "../perf/waits";
 import { PlanCard } from "../plan/PlanCard";
+import { hasPersistentChats } from "../standing/persistentChats";
 import { matchesHotkey } from "../tour/keys";
 import { FoldContext, type Folds, NO_FOLDS, nextFold } from "../vendor/collab-web/lib/fold";
 import {
@@ -35,6 +37,7 @@ import { FileChips } from "./FileChips";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { userText } from "./MessageActions";
+import { NewChatKind } from "./NewChatKind";
 import { SignInSoonStrip } from "./SignInSoonStrip";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
@@ -340,6 +343,12 @@ export function ChatPane({
       {snapshot.proposal !== null && snapshot.planMode?.enabled === true && (
         <PlanCard controller={controller} proposal={snapshot.proposal} />
       )}
+      {controller.isNew &&
+        !isLiteView() &&
+        hasPersistentChats(controller.client) &&
+        !snapshot.entries.some(({ type }) => type === "message") && (
+          <NewChatKind controller={controller} />
+        )}
       <Composer
         controller={controller}
         working={snapshot.working}

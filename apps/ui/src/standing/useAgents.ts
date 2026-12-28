@@ -25,7 +25,6 @@ import { keepSameList } from "../same";
 import { useStatusSection } from "../status/useStatus";
 import { usePresses } from "../useAtPress";
 import { giveJob, giveLeftJobs } from "./jobsGoing";
-import { newAgent } from "./words";
 
 const NONE: readonly AgentRow[] = [];
 
@@ -86,19 +85,6 @@ export const agentFolder = (id: AgentId): FolderPath | null =>
 /** Whether an agent's chats work in this folder. */
 export const isAgentFolder = (folder: FolderPath): boolean =>
   keptList.get()?.agents.some((agent) => agent.folder === folder) ?? false;
-
-/** Makes an agent and gives back its id; its page is there at once. */
-export async function makeAgent(
-  client: AppClient,
-  name: string,
-  brief: string,
-  taken: readonly AgentId[],
-): Promise<AgentId> {
-  const agent = newAgent(name, brief, taken, Date.now());
-  const page = await client.port(AgentsPort).save({ agent, revision: null });
-  keptPage(agent.id).set(page);
-  return agent.id;
-}
 
 /**
  * What a change makes of the agent as it is when its turn comes. Over an agent that has it already it changes nothing: the
