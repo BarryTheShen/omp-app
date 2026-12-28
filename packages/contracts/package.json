@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./brand": "./src/brand.ts",
     "./chat": "./src/chat/index.ts",
     "./ids": "./src/core/ids.ts",
     "./app-notice": "./src/core/app-notice.ts",

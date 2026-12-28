@@ -145,6 +145,10 @@ The omp release the app runs is pinned in `packages/server/package.json`, the sa
 - `CHAT_HOST_BUN_VERSION` in `packages/server/scripts/chat-host-bun.ts`, if the Bun inside omp's release changed, with its checksums in `packaging/get-bun.sh` and the version the workflows ask that script for;
 - `apps/ui/src/settings/omp-settings.json`, with `bun packages/server/scripts/omp-settings-ui.ts`; `packages/server/scripts/omp-settings-ui.test.ts` fails while it is stale.
 
+### The app's name
+
+`packages/contracts/src/brand.ts` says what the app is called; TypeScript takes the name from `@omp-app/contracts/brand`. Desktop entries, manifests, pages, the native apps' files and these docs hold it written out: after a change of `brand.ts`, run `bun packages/contracts/scripts/rename.ts`, which writes it to all of them. A test in `packages/contracts` fails while the two differ, and where a new text says "omp" alone and neither the app's short name nor omp itself is meant (`SHORT` in the script lists where it is the name). What machines read (services, packages, folders, storage keys, links) keeps its names.
+
 ## Design tokens
 
 The UI has one design system: colors, type, radii, easing and icons come from the design tokens, never from a literal in a component.
