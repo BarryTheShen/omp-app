@@ -7,13 +7,12 @@ import {
   BroadcastsResult,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { sendOnce } from "../chat/sendOnce";
 import { keepReading } from "../follow";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { usePresses } from "../useAtPress";
+import { sendLeftToAll, sendToAll } from "./leftToAll";
 import { onItsWayToAll, stillOnItsWay, type ToAllTyped } from "./toAll";
-import { zoneHere } from "./words";
 
 /** Whether the server sends messages to all; one from before them has nothing of it. */
 export const hasToAll = (client: Pick<AppClient, "hasCapability">): boolean =>
@@ -23,6 +22,19 @@ const kept = lastSeen<BroadcastsResult>("broadcasts", checkedBy(BroadcastsResult
 
 const byTime = (all: readonly Broadcast[]): readonly Broadcast[] =>
   [...all].sort((a, b) => b.at - a.at);
+
+/** Sends what a reload or an ended app left on its way; `onBack` gets the words of one that did not go (`leftToAll`). */
+export function useLeftToAll(
+  client: AppClient,
+  onBack: (typed: ToAllTyped, why: string) => void,
+): void {
+  const back = useRef(onBack);
+  back.current = onBack;
+  const has = hasToAll(client);
+  useEffect(() => {
+    if (has) sendLeftToAll(client, (typed, why) => back.current(typed, why));
+  }, [client, has]);
+}
 
 export function useToAll(client: AppClient): {
   /** The newest first, one on its way among them; null until they were read once. */
@@ -83,21 +95,8 @@ export function useToAll(client: AppClient): {
   const [sends, sending] = usePresses<string, Broadcast>();
   const send = useCallback(
     (typed: ToAllTyped): Promise<void> => {
-      const { to, hours, call } = typed;
       const shown = onItsWayToAll(typed, Date.now());
-      return sends.press(call, shown, async () => {
-        const one = await sendOnce(
-          client,
-          () =>
-            client
-              .port(BroadcastsPort)
-              .send({ text: shown.text, to, hours, zone: zoneHere(), call }),
-          Date.now,
-          "host.broadcasts",
-          call,
-        );
-        take(one);
-      });
+      return sends.press(typed.call, shown, async () => take(await sendToAll(client, typed)));
     },
     [client, sends, take],
   );

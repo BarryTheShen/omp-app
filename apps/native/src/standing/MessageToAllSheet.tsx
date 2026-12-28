@@ -22,7 +22,7 @@ import {
   toAllLacks,
 } from "../../../ui/src/standing/toAll";
 import { agentNamed } from "../../../ui/src/standing/useAgents";
-import { useToAll } from "../../../ui/src/standing/useToAll";
+import { useLeftToAll, useToAll } from "../../../ui/src/standing/useToAll";
 import { AppSwitch } from "../AppSwitch";
 import { Button, kit } from "../dashboard/kit";
 import { EntryQuotes } from "../EntryQuotes";
@@ -53,6 +53,19 @@ export function MessageToAllSheet({
   const [problem, setProblem] = useState<string | null>(null);
   const shown = useRef(visible);
   shown.current = visible;
+  const tell = (why: string | null) => {
+    setProblem(why);
+    // The sheet was shut since: said over what is there now, or nobody would know.
+    if (why !== null && !shown.current)
+      Alert.alert(TO_ALL.title, why, [
+        { text: "Leave it", style: "cancel" },
+        { text: "Open it", onPress: onOpen },
+      ]);
+  };
+  useLeftToAll(client, (left, why) => {
+    setTyped((now) => backInForm(left, now));
+    tell(`Not sent: ${why}`);
+  });
   if (!visible) return null;
   return (
     <Form
@@ -60,15 +73,7 @@ export function MessageToAllSheet({
       typed={typed}
       onType={setTyped}
       problem={problem}
-      onProblem={(why) => {
-        setProblem(why);
-        // The sheet was shut since: said over what is there now, or nobody would know.
-        if (why !== null && !shown.current)
-          Alert.alert(TO_ALL.title, why, [
-            { text: "Leave it", style: "cancel" },
-            { text: "Open it", onPress: onOpen },
-          ]);
-      }}
+      onProblem={tell}
       onClose={onClose}
       onOpenChat={(chat) => {
         onClose();
