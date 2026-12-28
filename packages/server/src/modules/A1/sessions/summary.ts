@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { firstPromptTextOf, MESSAGE_PART_SEPARATOR } from "@omp-app/contracts";
 import { withSecretPlaceholders } from "../../../omp-host/user-text";
@@ -377,6 +378,21 @@ export async function summarizeSessionFile(sessionFile: string): Promise<Session
   const fold = createSummaryFold(sessionFile);
   const read = await foldSessionFile(sessionFile, fold);
   return fold.result(read.rest);
+}
+
+/** A chat's newest messages lie in this much of its file's end. */
+const END_BYTES = 4 * 1024 * 1024;
+
+/**
+ * How a chat stands by its newest message, from the end of its file alone: one of gigabytes takes no longer than a short
+ * one. "unknown" when that message is larger than what is read.
+ */
+export async function statusAtEnd(sessionFile: string): Promise<SessionStatus> {
+  const { size } = await stat(sessionFile);
+  const fold = createSummaryFold(sessionFile);
+  // The first line is cut, most of the time: no record, so it says nothing.
+  const read = await foldSessionFile(sessionFile, fold, Math.max(0, size - END_BYTES), size);
+  return fold.result(read.rest).status;
 }
 
 /**
