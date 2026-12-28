@@ -104,3 +104,9 @@ appId: app.ompapp.native
 - takeScreenshot: ipad-clock-top
 - assertNotVisible: "(?s).*Question (8|9)\\d:.*"
 - assertVisible: "Jump to latest"
+# Back at its end: a chat opens where it was read, and the steps after this one look for its last answer.
+- tapOn: "Jump to latest"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 10000
+- waitForAnimationToEnd
