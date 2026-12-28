@@ -211,7 +211,8 @@ const ChatDrawer = memo(function ChatDrawer({
   const firstJumps = useViewJumps(client, "chat-list-first", {
     // While they search, the list is what their words find: it moves with each letter.
     scrolling: () => scrolling.current || searching,
-    of: searching ? "found" : "all",
+    // A section folded at its end makes it shorter, and it goes down to its new end.
+    of: searching ? "found" : ["all", ...folded].join(" "),
   });
   const shownByTitle = new Set(
     items.flatMap((item) =>
