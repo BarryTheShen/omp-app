@@ -46,6 +46,7 @@ import { setSystemTheme, setThemeChoice, setThemeMode } from "../theme/theme";
 import { THEMES } from "../theme/themes";
 import { useTours } from "../tour/data";
 import { startTour } from "../tour/runner";
+import { pickModel } from "./pickModel";
 
 const SCOPES = ["All", "Commands", "Files", "Chats", "Models"] as const;
 type Scope = (typeof SCOPES)[number];
@@ -579,7 +580,10 @@ export function Palette({
         group: "Models" as const,
         label: model.name,
         detail: `${model.provider}/${model.id}`,
-        run: () => close(() => void controller?.setModel(model).catch(() => undefined)),
+        run: () =>
+          close(() => {
+            if (controller !== null) void pickModel(controller, model);
+          }),
       })),
     ];
     const needle = query.trim().toLowerCase();
