@@ -18,14 +18,14 @@ const note = document.getElementById("note");
 if (into === null || note === null)
   throw new Error("The panel's page has no place for the frame or for its note.");
 
-/** The app's page has said it listens (`onReady`): a note that comes after that is about a page that opened. */
+/** The app's page has said it listens (`onAnswer`): a note that comes after that is about a page that opened. */
 let answered = false;
 /** The chat the panel shows, as its last `onReady` named it: a reply's edits are that chat's. */
 let shownChat: string | null = null;
 
 /**
  * Says why the app's page has not opened yet, with Try again and Set the address, over the frame: the frame keeps
- * loading under it, hidden, and its page answering takes the note away (`onReady`). `proxy`: VS Code's proxy can't reach
+ * loading under it, hidden, and its page answering takes the note away (`onAnswer`). `proxy`: VS Code's proxy can't reach
  * the app, so Connect without the proxy comes first.
  */
 function showNote(text: string, proxy: boolean): void {
@@ -96,10 +96,12 @@ const panel = openPanel({
       await ask({ what: "keep-key", key });
     },
   },
-  onReady: ({ chat }) => {
+  onAnswer: () => {
     answered = true;
-    shownChat = chat;
     hideNote();
+  },
+  onReady: ({ chat }) => {
+    shownChat = chat;
     void ask({ what: "chat", chat });
   },
   // A reply ended: what its edits changed in the project shows in the panel, with Show edits (#148).

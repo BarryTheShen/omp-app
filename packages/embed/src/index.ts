@@ -86,6 +86,11 @@ export interface PanelOptions {
    */
   readonly onTurn?: (working: boolean, sent: boolean) => void;
   /**
+   * The panel's page says it listens, at each load: the app opened in the frame, at its chat or, before `onReady`, at its
+   * pairing screen. What `onNoAnswer` said is over.
+   */
+  readonly onAnswer?: () => void;
+  /**
    * The panel's page did not say it listens within `NO_ANSWER_MS` of the panel opening: the app is not at the address,
    * cannot be reached from here, or does not let this host frame it. Called at
    * most once; the frame stays, in case the page still comes.
@@ -342,6 +347,7 @@ export function openPanel(options: PanelOptions): Panel {
         clearTimeout(silent);
         greeted = false;
         stopAll();
+        options.onAnswer?.();
         void hello();
         return;
       case "ready":
