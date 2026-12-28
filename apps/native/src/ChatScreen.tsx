@@ -169,7 +169,9 @@ const PLACE_WINDOWS = 10;
 const PLACE_WITHIN_MS = 5_000;
 /**
  * The list of a chat that opens at such a place is not shown until it stands there, at most this long: it is laid out at
- * its end first, which was seen for a frame or more. A place further up than this takes shows the end meanwhile.
+ * its end first, which was seen for a frame or more. A place further up than this takes shows the end meanwhile. Counted
+ * from when the list is on the screen: an iPad's app drew nothing for a second as it started, the time was over by then,
+ * and at each start its first picture showed the chat 457 pt off (the simulator, 2026-12-28).
  */
 const PLACE_HIDDEN_MS = 600;
 
@@ -685,10 +687,10 @@ export const ChatScreen = memo(function ChatScreen({
   }, [chat]);
   const hasRows = rows.length > 0;
   useEffect(() => {
-    if (!placing || !hasRows) return;
+    if (!placing || !hasRows || !laidOut) return;
     const timer = setTimeout(() => setPlacing(false), PLACE_HIDDEN_MS);
     return () => clearTimeout(timer);
-  }, [placing, hasRows]);
+  }, [placing, hasRows, laidOut]);
   useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
   const swing = useSwingWatch(client, "chat");
   /**
