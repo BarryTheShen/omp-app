@@ -145,6 +145,8 @@ export interface ChatLoopOptions {
   readonly log: (message: string) => void;
   /** Ends the server's lines: an extension asked the chat to shut down. */
   readonly stopInput: () => void;
+  /** Takes the way to ask whether messages wait in the paused chat (`waiting.ts`): they are in this process only. */
+  readonly askWaiting?: (waits: () => boolean) => void;
   /**
    * Tells the loop each time another server attaches to the running chat (D2, a host on a socket): the loop sends its
    * hello again, then what is live. Returns the function that stops telling.
@@ -292,6 +294,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       );
     },
   });
+  options.askWaiting?.(() => waiting.size > 0);
   const turnToCome = (): boolean => scheduledTurn() || waiting.size > 0;
   const results = new PromptResults(session, emit, turnToCome);
   const settle = new SettleWatcher(session, emit, log, turnToCome);

@@ -90,12 +90,13 @@ export async function runChat(args: readonly string[]): Promise<never> {
   }
 
   const link = transport.socket;
+  let messagesWait = (): boolean => false;
   const stopHandback =
     link === undefined
       ? () => undefined
       : startHandback({
           link,
-          settled: () => isSessionSettled(chat.session),
+          settled: () => isSessionSettled(chat.session) && !messagesWait(),
           handBack: () => {
             process.stderr.write("chat host: its server has been gone; handing the chat back\n");
             transport.stop();
@@ -112,6 +113,9 @@ export async function runChat(args: readonly string[]): Promise<never> {
       ompVersion: VERSION,
       log: (message) => process.stderr.write(`${message}\n`),
       stopInput: transport.stop,
+      askWaiting: (waits) => {
+        messagesWait = waits;
+      },
       // The loop starts once the first server is connected: every later connection is a server attaching (D2).
       ...(link === undefined
         ? {}
