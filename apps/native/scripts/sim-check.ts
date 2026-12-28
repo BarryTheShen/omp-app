@@ -33,6 +33,7 @@ import {
   waitTable,
 } from "./over-line";
 import { pictureOf, plainPdf, plainPng, type Rgb, shareOf } from "./picture";
+import { findDriver, type Moment, pick, robotUses } from "./robot";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -197,8 +198,8 @@ await seed("Fix the build", 1, [
     ),
   ),
 ]);
-// On the iPad, replies of several lines each: they wrap anew as a column beside the chat comes or goes.
-if (process.env.SIM_PART === "ipad")
+// On the iPad, and for the robot, replies of several lines each: they wrap anew as a column beside the chat comes or goes.
+if (process.env.SIM_PART === "ipad" || process.env.SIM_PART === "robot")
   await seed(
     "Long answers",
     4,
@@ -779,14 +780,14 @@ interface Told {
   readonly why?: string;
   readonly screen?: string;
 }
-/** What the app told by itself of things that moved, or that did not fit. */
-function momentsOf(type: "jump" | "misfit"): Told[] {
+/** What the app told by itself of things that moved, or that did not fit; without a type, all it told. */
+function momentsOf(type?: "jump" | "misfit"): Told[] {
   const folder = join(dirs.logs, "moments");
   const days = existsSync(folder) ? readdirSync(folder) : [];
   return days.flatMap((day) =>
     readFileSync(join(folder, day), "utf8")
       .split("\n")
-      .filter((line) => line.includes(`"type":"${type}"`))
+      .filter((line) => line.includes(type === undefined ? '"ev":"moment"' : `"type":"${type}"`))
       .map((line) => JSON.parse(line)),
   );
 }
@@ -935,7 +936,8 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
  * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
- * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
+ * runs the iPad's own steps instead, on an iPad, `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`), and
+ * `SIM_PART=robot` a robot that uses the app by itself (`robot.ts`), `SIM_MINUTES` long, with `SIM_SEED`'s choices.
  * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words (or some of them, `these|those`),
  * after the pairing: a check that was mended, run again without the rest of its part; `SIM_TIMES=<n>` runs each of them
  * so often, one that fails now and then.
@@ -948,9 +950,10 @@ const PART_STARTS = [
 ];
 const onIpad = process.env.SIM_PART === "ipad";
 const onLine = process.env.SIM_PART === "line";
+const byRobot = process.env.SIM_PART === "robot";
 const part = (() => {
   const asked = process.env.SIM_PART;
-  if (asked === undefined || asked === "" || onIpad || onLine) return null;
+  if (asked === undefined || asked === "" || onIpad || onLine || byRobot) return null;
   const [mine, of] = asked.split("/").map(Number);
   if (of !== PART_STARTS.length || mine === undefined || !(mine >= 1 && mine <= of)) {
     console.error(`SIM_PART=${asked}: give n/${PART_STARTS.length}`);
@@ -968,13 +971,15 @@ const results: { name: string; ok: boolean; note: string }[] = [];
 /** Set when this run's pairing failed: every step after it needs the app paired, so they are not run. */
 let unpaired = false;
 async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
-  // The iPad's own steps on an iPad and those over a bad line in their own part, the others on an iPhone.
+  // The iPad's own steps on an iPad, those over a bad line and the robot's in their own parts, the others on an iPhone.
   if (name.startsWith("iPad: ") !== onIpad || name.startsWith("Line: ") !== onLine) return;
+  if (name.startsWith("Robot: ") !== byRobot) return;
   const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
-  const pairs = starts === 0 || ((onIpad || onLine) && results.length === 0);
+  const apart = onIpad || onLine || byRobot;
+  const pairs = starts === 0 || (apart && results.length === 0);
   if (!pairs && !only.split("|").some((words) => name.includes(words))) return;
   if (unpaired) {
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
@@ -991,7 +996,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
       const note = error instanceof Error ? error.message : String(error);
       results.push({ name, ok: false, note });
       log("  FAILED", note);
-      if (starts === 0 || ((onIpad || onLine) && results.length === 1)) unpaired = true;
+      if (starts === 0 || (apart && results.length === 1)) unpaired = true;
       spawnSync("xcrun", [
         "simctl",
         "io",
@@ -3082,6 +3087,126 @@ await step(
 );
 line?.close();
 
+// ---- A robot that uses the app by itself (SIM_PART=robot, robot.ts; pictures robot-*, its steps in robot.jsonl) ----
+
+const onTablet = spawnSync("xcrun", ["simctl", "list", "devices", "booted"], { encoding: "utf8" })
+  .stdout.split("\n")
+  .some((line) => line.includes(udid) && line.includes("iPad"));
+let robotSaid = "";
+
+await step("Robot: pairs", async () => {
+  if (!onTablet) return pairWith(ready.url);
+  const { code } = (await own("/pair/new-code", {})) as { code: string };
+  return flow("ipad-pair", { SERVER: ready.url, CODE: code });
+});
+
+/** How often the reader said `words` in any chat: a copy of a chat has its messages with the same ids. */
+function saidAnywhere(words: string): number {
+  const folder = join(dirs.agent, "sessions");
+  const said = readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".jsonl"))
+    .flatMap((name) => readFileSync(join(folder, name), "utf8").split("\n"))
+    .filter((line) => line.includes(words) && line.includes('"role":"user"'));
+  return new Set(said.map((line) => (JSON.parse(line) as { id: string }).id)).size;
+}
+
+await step(
+  "Robot: uses the app by itself, and it lives, lets one out again and loses no message (video-robot, robot.jsonl)",
+  () =>
+    recorded("robot", async () => {
+      const threads = ["What a robot reads", "What else it reads"];
+      const ids: string[] = [];
+      for (const title of threads) {
+        const id = await threadThatAsks(title, []);
+        for (let n = 1; n <= 4; n += 1)
+          await inThread(id, "thread_update", { text: longWords(`Entry ${n}`) });
+        ids.push(id);
+      }
+      await threadThatAsks("What a robot is asked", [
+        {
+          id: "one",
+          type: "decide",
+          question: "This or that?",
+          options: [{ label: "This" }, { label: "That" }],
+          multi: false,
+        },
+        { id: "two", type: "tell", question: "And what else?" },
+      ]);
+      await writeNotes();
+      const owners = async () => {
+        const list = (await port("WorkThreadsPort").list?.({})) as {
+          threads: { id: string; owner: string }[];
+        };
+        return list.threads.filter(({ id }) => ids.includes(id)).map(({ owner }) => owner);
+      };
+      let starting: Promise<void> | undefined;
+      const news = async (random: () => number): Promise<string> => {
+        if (starting !== undefined) return "none: the server is starting";
+        // Something the robot pressed ended the server: whatever starts it on a real computer does so here.
+        if (child.exitCode !== null || random() < 0.08) {
+          starting = child.exitCode === null ? restartServer() : startAgain();
+          await starting.finally(() => {
+            starting = undefined;
+          });
+          return "the server started anew";
+        }
+        if (random() < 0.4) {
+          await inThread(pick(random, ids) ?? "", "thread_update", { text: longWords("News") });
+          return "a thread has a new entry";
+        }
+        const text = pick(random, ["stream_steady", "long_reply_probe", "stream_figures"]) ?? "";
+        await port("ChatSessionPort").request?.({
+          threadId: pick(random, await owners()),
+          method: "prompt",
+          params: { text, streamingBehavior: "followUp" },
+        });
+        return `a chat writes (${text})`;
+      };
+      const held = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        idleTimeout: 60,
+        fetch: async () => {
+          await sleep(20_000);
+          return new Response("go on");
+        },
+      });
+      const holding = spawn(
+        "maestro",
+        [
+          ...["--device", udid as string, "test", join(FLOWS, "robot.yaml")],
+          ...["-e", `HOLD=http://127.0.0.1:${held.port}`],
+        ],
+        { cwd: OUT, stdio: "ignore" },
+      );
+      try {
+        const { report, found } = await robotUses(
+          await findDriver(),
+          {
+            udid: udid as string,
+            chats: ["Long chat", "Long answers", "Fix the build", "Plan the trip"],
+            threads: [...threads, "What a robot is asked"],
+            news,
+            moments: () => momentsOf() as Moment[],
+            said: saidAnywhere,
+            onTablet,
+            out: OUT,
+          },
+          {
+            seed: Number(process.env.SIM_SEED || 1),
+            minutes: Number(process.env.SIM_MINUTES || 40),
+          },
+        );
+        robotSaid = report;
+        if (found.length > 0) throw new Error(found.join("; "));
+        return "nothing found";
+      } finally {
+        holding.kill();
+        await held.stop(true);
+      }
+    }),
+);
+
 checks.device?.dispose();
 serverClient.dispose();
 if (only !== "" && results.length < 2)
@@ -3102,13 +3227,14 @@ spawnSync("bash", [
   `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
 ]);
 const report = [
-  `# React Native app in the simulator${onIpad ? " (iPad)" : onLine ? ` (over a bad line: ${lineName})` : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
+  `# React Native app in the simulator${onIpad ? " (iPad)" : onLine ? ` (over a bad line: ${lineName})` : byRobot ? " (a robot)" : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
   "",
   ...results.map(
     (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,
   ),
   "",
   ...(onLine ? [...waitTable(waited).table, ""] : []),
+  ...(byRobot ? [robotSaid, ""] : []),
   "## Moved by itself",
   "",
   ...movedByItself(),
