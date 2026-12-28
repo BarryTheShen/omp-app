@@ -209,8 +209,13 @@ export const Composer = memo(function Composer({
       show(kept);
       stop = draft.follow(take);
     });
+    const pageShown = (): void => {
+      if (document.visibilityState === "visible") draft.keepAgain();
+    };
+    document.addEventListener("visibilitychange", pageShown);
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", pageShown);
       gone();
       stop?.();
     };
