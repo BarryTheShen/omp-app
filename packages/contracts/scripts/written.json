@@ -1,0 +1,6 @@
+{
+  "name": "omp app",
+  "short": "omp",
+  "command": "omp-app",
+  "repository": "https://github.com/BarryTheShen/omp-app"
+}
