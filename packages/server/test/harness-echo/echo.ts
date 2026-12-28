@@ -4,6 +4,7 @@
  *
  * - `read <file>` reads the file with a tool first, and answers with what is in it. So does a message files came with.
  * - It says how many pictures came.
+ * - `env <name>` is answered with what that variable is in its program.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
 import { resolve } from "node:path";
@@ -90,6 +91,8 @@ class Answer {
       const [, reason] = /^fail (.+)$/s.exec(text) ?? [];
       if (reason !== undefined && !this.#run.again) return this.#fail(reason);
       const said: string[] = [];
+      const [, variable] = /^env (\w+)$/.exec(text) ?? [];
+      if (variable !== undefined) said.push(`${variable}: ${process.env[variable] ?? "not there"}`);
       for (const file of filesOf(text)) said.push(await this.#read(file));
       if (said.length === 0) said.push(text);
       if (images.length > 0) said.push(`(pictures: ${images.length})`);
