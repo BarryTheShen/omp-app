@@ -3,6 +3,7 @@ import type { FolderPath } from "@omp-app/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { deliverUnsent, type LeftIn } from "./deliverUnsent";
 import { keepDraftsIn } from "./drafts";
+import { sendingHere } from "./sendingHere";
 import { newChatHome, type UnsentMessage, unsentMessages } from "./unsent";
 
 const message = (sendId: string, at: number): UnsentMessage => ({
@@ -43,6 +44,27 @@ test("a message sent just before the app was closed goes too, though the start l
   await vi.advanceTimersByTimeAsync(30_000);
   expect(opened).toEqual([{ folder: "/srv/project", key: "phone" }]);
   await vi.advanceTimersByTimeAsync(300_000);
+  expect(opened).toHaveLength(1);
+  stop();
+});
+
+test("a new chat's message another window sends for longer than a minute is left to it", async () => {
+  unsentMessages.keep(newChatHome("other"), message("send-3", Date.now()));
+  const through = sendingHere("send-3");
+  const opened: LeftIn[] = [];
+  const stop = deliverUnsent(quiet, (left) => {
+    opened.push(left);
+    return {
+      open: async () => undefined,
+      whenSent: async () => unsentMessages.drop("send-3"),
+      dispose: async () => undefined,
+    };
+  });
+  await vi.advanceTimersByTimeAsync(150_000);
+  expect(opened).toEqual([]);
+  // That window is gone.
+  through();
+  await vi.advanceTimersByTimeAsync(120_000);
   expect(opened).toHaveLength(1);
   stop();
 });

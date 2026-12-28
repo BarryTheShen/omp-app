@@ -203,6 +203,33 @@ describe("sending a chat's messages", () => {
     expect(await keptIn(threadHome(chatId))).toEqual([]);
   });
 
+  test("the first message of a new chat is sent by one window: another takes it up only once that one is gone", async () => {
+    const home = newChatHome("two-windows");
+    const one = chatOf({ home });
+    one.sender.send("hello", "auto", []).catch(() => undefined);
+    await settle();
+    const other = chatOf({ home });
+    other.sender.resume();
+    await settle();
+    await settle();
+    expect(other.asked).toEqual([]);
+    // The first window's chat has it.
+    one.last().answer();
+    await other.sender.whenSent();
+    expect([other.asked, await keptIn(home)]).toEqual([[], []]);
+    // One that ends before it is through leaves it to the other.
+    const ends = chatOf({ home });
+    ends.sender.send("again", "auto", []).catch(() => undefined);
+    await settle();
+    const next = chatOf({ home });
+    next.sender.resume();
+    await settle();
+    ends.last().fail(new OpensAgain());
+    await vi.waitFor(() => expect(next.last().text).toBe("again"));
+    next.last().answer();
+    await next.sender.whenSent();
+  });
+
   test("what was on its way shows once the chat's own messages are there, not alone before them", async () => {
     const first = chatOf();
     void first.sender.send("on its way", "auto", []);

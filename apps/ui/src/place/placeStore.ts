@@ -329,7 +329,7 @@ export class PlaceStore {
             placesAt(NEW_CHAT, newBox(folder)))
         : this.#inDesktopWindow
           ? { ...last, steps: last.steps.slice(0, last.at + 1) }
-          : { ...last, steps: [now(last)], at: 0 },
+          : { ...last, steps: [openedAnew(now(last))], at: 0 },
     );
   }
 
@@ -345,6 +345,10 @@ export class PlaceStore {
     return { ...places, steps };
   }
 }
+
+/** What a new tab shows of another's: a new chat whose first message is on its way is that tab's, which sends it. */
+const openedAnew = (step: Step): Step =>
+  step.place.kind === "new" && step.place.sent !== undefined ? { ...step, place: NEW_CHAT } : step;
 
 /** One entry more, which shows what is shown now. */
 function onwards(places: Places): Places {
