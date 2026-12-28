@@ -23,7 +23,7 @@ const sitesKey = (windowId: number): string => `sites:window:${windowId}`;
 
 /**
  * Says why omp app's page has not opened (`onNoAnswer`), with Try again and Set the address, over the frame: the frame
- * keeps loading under it, hidden, and the page answering takes the note away (`onReady`). Without it the sidebar shows
+ * keeps loading under it, hidden, and the page answering takes the note away (`onAnswer`). Without it the sidebar shows
  * the browser's own error page, which says nothing about omp app.
  */
 class NoAnswerNote {
@@ -304,8 +304,8 @@ async function showChat(app: string, windowId: number): Promise<void> {
       get: () => keyFor(app),
       set: (key) => keepKeyFor(app, key),
     },
+    onAnswer: () => note.answered(),
     onReady: (ready) => {
-      note.answered();
       if (ready.chat !== chat) sites.forget();
       chat = ready.chat;
       void browser.storage.session.set({ [chatKey(windowId)]: ready.chat });

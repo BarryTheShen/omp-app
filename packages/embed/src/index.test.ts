@@ -1,6 +1,37 @@
 import { describe, expect, test } from "bun:test";
 import { EMBED_COPY_MAX } from "@omp-app/contracts";
-import { COPY_MAX, copyAllowed, opensOutside } from "./index";
+import { COPY_MAX, copyAllowed, openPanel, opensOutside } from "./index";
+
+test("a page that opens late is told as soon as it listens, before it shows a chat: it may ask to pair first", () => {
+  const app = "https://omp.example.com";
+  const shown = globalThis as unknown as { document: unknown; window: unknown };
+  const before = { document: shown.document, window: shown.window };
+  const page = { postMessage: () => undefined };
+  const frame = { style: {}, contentWindow: page, remove: () => undefined };
+  let say = (_event: unknown): void => undefined;
+  shown.document = { createElement: () => frame };
+  shown.window = {
+    addEventListener: (_type: string, listener: (event: unknown) => void) => {
+      say = listener;
+    },
+    removeEventListener: () => undefined,
+  };
+  try {
+    const heard: string[] = [];
+    const panel = openPanel({
+      app,
+      into: { append: () => undefined } as unknown as HTMLElement,
+      host: "test",
+      onAnswer: () => heard.push("answer"),
+      onReady: () => heard.push("ready"),
+    });
+    say({ source: page, origin: app, data: { omp: "embed", v: 1, type: "listening" } });
+    expect(heard).toEqual(["answer"]);
+    panel.close();
+  } finally {
+    Object.assign(shown, before);
+  }
+});
 
 describe("what a host copies when the panel asks", () => {
   test("text only, no longer than a copy may be, and only while the person's click or key in the panel counts", () => {
