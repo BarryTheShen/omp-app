@@ -1,4 +1,5 @@
-# A new chat: the message box sends, the message shows at once, and omp's fake model answers (checked on the server).
+# A new chat, still one after the app was closed on it: the message box sends, the message shows at once, and omp's fake
+# model answers (checked on the server).
 appId: app.ompapp.native
 ---
 # Each flow starts from a fresh launch: the app opens into its newest chat.
@@ -9,9 +10,19 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "New chat"
 - extendedWaitUntil:
-    visible:
-      id: "message-box"
+    visible: "What should omp do\\?"
     timeout: 20000
+# Its omp has started by then.
+- extendedWaitUntil:
+    visible: "Nothing has this name"
+    timeout: 6000
+    optional: true
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "What should omp do\\?"
+    timeout: 30000
+- takeScreenshot: new-again
 - tapOn:
     id: "message-box"
 - inputText: "hello from the native app"
