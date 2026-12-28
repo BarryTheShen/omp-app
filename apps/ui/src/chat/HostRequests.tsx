@@ -327,7 +327,7 @@ function Choices({
           // biome-ignore lint/a11y/noLabelWithoutControl: the round mark inside is the control
           // biome-ignore lint/suspicious/noArrayIndexKey: their order is their identity, as above
           <label key={index} className={CHOICE_ROW}>
-            <RadioGroupItem className="mt-0.5" value={index} aria-label={option} />
+            <RadioGroupItem className="mt-0.5" value={index} />
             <OptionText
               label={option}
               description={details?.[index]?.description}
