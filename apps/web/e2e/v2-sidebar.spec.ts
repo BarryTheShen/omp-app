@@ -31,10 +31,11 @@ realTest.describe("new UI chat list", () => {
       const row = chats(page).getByRole("button", { name: /^hello/ });
       await expect(row).toHaveAccessibleName("hello", { timeout: 60_000 });
 
-      await boxes(page).fill("stream_steady");
+      await boxes(page).fill("stream_held");
       await boxes(page).press("Enter");
       await expect(row).toHaveAccessibleName(/^hello, running/, { timeout: 60_000 });
-      await expect(row).toHaveAccessibleName("hello", { timeout: 90_000 });
+      await writeFile(join(realApp.agentDir, "release-held-reply"), "");
+      await expect(row).toHaveAccessibleName("hello", { timeout: 60_000 });
 
       await boxes(page).fill("ask_user");
       await boxes(page).press("Enter");

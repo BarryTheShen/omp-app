@@ -1,0 +1,58 @@
+# On an iPad: a new chat is chosen as a persistent agent, right above its box; with its first message it stands under Agents
+# in the column, and its row's menu can take it back (sim-check.ts reads the server's list after).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Start a new chat"
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn: "Start a new chat"
+- extendedWaitUntil:
+    visible: "Persistent agent"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-kind
+- tapOn: "Persistent agent"
+- extendedWaitUntil:
+    visible: "Its work goes on for good: it stands under Agents."
+    timeout: 5000
+# Beside another chat the new one is the second (ipad-panel.yaml).
+- runFlow:
+    when:
+      visible: "Close New chat"
+    commands:
+      - tapOn:
+          id: "message-box"
+          index: 1
+- runFlow:
+    when:
+      notVisible: "Close New chat"
+    commands:
+      - tapOn:
+          id: "message-box"
+- eraseText: 60
+- inputText: "look after the shelves"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-kind-chosen
+# With the keyboard up the box typed in is the topmost, so the first.
+- tapOn:
+    text: "Send"
+    index: 0
+- extendedWaitUntil:
+    notVisible: "Persistent agent"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "look after the shelves, .*"
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-under-agents
+- longPressOn:
+    text: "look after the shelves, .*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Move to Chats"
+    timeout: 5000
+- takeScreenshot: ipad-agents-menu

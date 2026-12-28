@@ -2026,17 +2026,21 @@ async function agentMade(id: string, name: string): Promise<void> {
   });
 }
 
+/** The one persistent agent the server has is the chat that began with `words`; `toAll`: it may message everyone. */
+async function onlyAgent(hung: string, words: string, toAll: boolean): Promise<void> {
+  const list = (await port("PersistentChatsPort").list?.({})) as {
+    chats: { session: { firstPrompt: string | null } | null; toAll: boolean }[];
+  };
+  const [chat, ...others] = list.chats;
+  if (chat?.session?.firstPrompt !== words || chat.toAll !== toAll || others.length > 0)
+    throw new Error(`${hung}the server has ${JSON.stringify(list.chats).slice(0, 300)}`);
+}
+
 await step(
   "F22: a new chat chosen as a persistent agent stands under Agents; its menu takes it to Chats and back, and lets it message everyone",
   async () => {
     const hung = flow("f22-persistent");
-    const list = (await port("PersistentChatsPort").list?.({})) as {
-      chats: { session: { firstPrompt: string | null } | null; toAll: boolean }[];
-    };
-    const [chat, ...others] = list.chats;
-    const isIt = chat?.session?.firstPrompt === "look after the boards" && chat.toAll;
-    if (!isIt || others.length > 0)
-      throw new Error(`${hung}the server has ${JSON.stringify(list.chats).slice(0, 300)}`);
+    await onlyAgent(hung, "look after the boards", true);
     return hung;
   },
 );
@@ -2658,7 +2662,7 @@ await step("iPad: an agent's page stands beside the chat list, at the reading wi
   return flow("ipad-agent");
 });
 
-// Last: its chat takes the window in front, and the steps before want the two they left there.
+// Last two: their chats take the window in front, and the steps before want the two they left there.
 await step(
   "iPad: a chat's own questions are asked one at a time over every column, from the row above its box",
   async () => {
@@ -2668,6 +2672,15 @@ await step(
       { id: "then", type: "decide", question: "Which one then?", options, multi: false },
     ]);
     return flow("ipad-asks");
+  },
+);
+
+await step(
+  "iPad: a new chat chosen as a persistent agent stands under Agents in the column with its first message",
+  async () => {
+    const hung = flow("ipad-persistent");
+    await onlyAgent(hung, "look after the shelves", false);
+    return hung;
   },
 );
 
