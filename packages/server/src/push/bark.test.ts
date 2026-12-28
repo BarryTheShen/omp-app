@@ -56,7 +56,8 @@ test("with an encryption key the words travel as one AES-CBC ciphertext the Bark
     const form = new URLSearchParams(request.body);
     // Only what the Bark server needs travels in clear.
     expect([...form.keys()].sort()).toEqual(["ciphertext", "id", "iv", "level"]);
-    expect(request.body).not.toContain("Fix");
+    // (With its spaces: three letters by themselves stand in random base64 now and then.)
+    expect([...form.values()].join(" ")).not.toContain("Fix the build");
     expect(form.get("iv")).toBe(iv);
     expect(decrypt(form.get("ciphertext") ?? "", key, iv)).toEqual({
       title: "Fix the build",
