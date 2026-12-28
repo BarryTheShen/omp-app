@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import type { Desktop, Item, Which } from "./desktop";
+import { type Desktop, type Item, pick, type Which } from "./desktop";
 import { readQr } from "./qr";
 import { type Server, serverHas, until } from "./server";
 import { world } from "./world";
@@ -74,13 +74,12 @@ class Scanner {
 /** Scrolls Settings until all of it is in sight. */
 async function reach(app: Desktop, which: Which): Promise<Item> {
   const page = await app.one({ id: "settings-page" });
-  let looks = 0;
   return until("it in sight", async () => {
     const found = (await app.all(which)).at(0);
     if (found !== undefined && found.seen === undefined) return found;
-    // Down to the end, then back up: it may stand above, or a slow computer's turn of the wheel went past it.
-    app.wheel(page, Math.floor(looks / 8) % 2 === 0 ? 2 : -2);
-    looks += 1;
+    // It may stand above: a slow computer's turn of the wheel went past it.
+    const above = pick(await app.see("whole"), which).some(({ y }) => y < page.y);
+    app.wheel(page, above ? -2 : 2);
     await app.settle();
     return undefined;
   });
