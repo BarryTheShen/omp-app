@@ -1,5 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { type DraftKeeper, deviceKeeper } from "../chat/drafts";
+import type { DraftKeeper } from "../chat/drafts";
 
 /** The box under a subagent's log: what is typed, what is on its way, and why the last message did not go. */
 export interface AgentBoxState {
@@ -92,11 +91,4 @@ export class AgentBoxes {
       });
     }
   }
-}
-
-export const agentBoxes = new AgentBoxes(deviceKeeper);
-
-export function useAgentBox(agent: string): AgentBoxState {
-  useEffect(() => agentBoxes.open(agent), [agent]);
-  return useSyncExternalStore(agentBoxes.subscribe, () => agentBoxes.of(agent));
 }
