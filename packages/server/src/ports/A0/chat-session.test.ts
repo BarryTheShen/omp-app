@@ -3622,6 +3622,38 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([]);
   });
 
+  test("ending again while it is given what waited, it is started once more and gets the rest, and none twice", async () => {
+    let starts = 0;
+    const { created, timer, first } = await opened((process) => {
+      starts += 1;
+      if (starts !== 2) return;
+      const write = process.writeLine.bind(process);
+      process.writeLine = (line) => {
+        process.exitOnWrite = paramsOf(process, "prompt").length === 1;
+        return write(line);
+      };
+    });
+    const image = { type: "image", data: "AA==", mimeType: "image/png" };
+    first.emitEvent({
+      type: "queue_update",
+      steering: ["one", "two"],
+      followUp: ["three"],
+      liveSteered: 0,
+      images: { steering: [[], [image]], followUp: [[]] },
+    });
+    first.crash();
+    timer.fireAll();
+    await until(() => created[1]?.status === "exited");
+    await ticks();
+    timer.fireAll();
+    await until(() => paramsOf(created[2], "prompt").length === 2);
+    expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual(["one"]);
+    expect(paramsOf(created[2], "prompt")).toEqual([
+      { text: "two", images: [image], streamingBehavior: "steer" },
+      { text: "three", streamingBehavior: "followUp" },
+    ]);
+  });
+
   test("gets the waiting messages before a new one that is what starts it again, and none twice", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "queue_update", steering: [], followUp: ["first"], liveSteered: 0 });
