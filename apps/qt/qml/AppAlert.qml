@@ -15,6 +15,8 @@ Popup {
     /** The words of the button that goes back (the web's "Keep editing" where it is not a plain Cancel). */
     property string cancel: "Cancel"
     property bool danger: false
+    /** It only says something: there is nothing to go back from. */
+    property bool single: false
     signal accepted()
     modal: true
     focus: true
@@ -61,6 +63,7 @@ Popup {
                 anchors.rightMargin: 16
                 spacing: 8
                 AppButton {
+                    visible: !alert.single
                     variant: "outline"
                     text: alert.cancel
                     onClicked: alert.close()

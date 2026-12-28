@@ -35,6 +35,7 @@ QtObject {
     readonly property real rem: 1
     readonly property int small: 12
     readonly property int body: 13
+    readonly property int title: 15
     readonly property real control: 12.8
     readonly property int tipDelay: 500
     readonly property int pointers: PointerDevice.AllDevices & ~PointerDevice.TouchScreen

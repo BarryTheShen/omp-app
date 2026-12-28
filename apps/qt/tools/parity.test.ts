@@ -29,8 +29,6 @@ const OWN_NOTICES =
 const EMBEDDED =
   "Only a page inside another app (an editor, a notes app) has tools of that app to offer.";
 const RESTS = "Only a page or a phone put away rests its link; a window out of view keeps its own.";
-const ONE_AT_A_TIME =
-  "The iPhone goes through the questions one at a time; here every thread's stand in the Workbench.";
 const DRAWS_OFFICE = "iOS draws Word, PowerPoint and Excel files itself, from a copy on the phone.";
 const LISTS_ARCHIVES = "It hands such a file to iOS's own viewer.";
 const LIGHT = "The light window it asks for has no thinking in it at all.";
@@ -46,7 +44,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It sends its own log's probe lines instead, which the server reads the same way.",
   },
   "A0.app.restLink": { desktop: RESTS },
-  "A0.threads.putAway": { web: ONE_AT_A_TIME, desktop: ONE_AT_A_TIME },
   "A0.push.devices": { phone: "The web lists every device; the phone has its own switches only." },
   "A0.push.key": {
     phone: "Its notifications come through Bark and Apple, not the browser's push.",

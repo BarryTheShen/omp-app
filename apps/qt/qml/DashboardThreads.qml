@@ -45,7 +45,7 @@ Item {
         id: shared
         session: every.session
         live: every.visible && every.turns > 0
-        dashboard: true
+        place: "dashboard"
         folder: every.folder
         onOpenThread: (id) => every.pick(id)
         onBack: every.picked = ""
@@ -63,7 +63,7 @@ Item {
         shows()
         shared.show(reading)
     }
-    Component.onDestruction: if (session) session.showThread(true, "")
+    Component.onDestruction: if (session) session.showThread("dashboard", "")
 
     readonly property var list: shared.list
     readonly property var knownIds: shared.knownIds

@@ -106,6 +106,14 @@ pub fn set_type(types: &mut Value, args: &Value) {
     }
 }
 
+/// A question that has its answer, or was put away, has no type any more, as `answer`'s or `putAway`'s arguments name it.
+pub fn waits_no_more(types: &mut Value, args: &Value) {
+    let [Some(thread), Some(ask), Some(question)] = ["id", "ask", "questionId"].map(|name| args[name].as_str()) else { return };
+    if let Some(own) = types.get_mut(thread).and_then(Value::as_object_mut) {
+        own.remove(&format!("{ask}/{question}"));
+    }
+}
+
 /// The questions that go ahead by themselves, `{thread: {"ask/question": {at, pick, undo}}}`, as the status hub's
 /// `question-clocks` has them; what is no clock is left out (the contracts' `WorkThreadQuestionClocks`).
 pub fn question_clocks(section: &Value) -> Value {
@@ -433,6 +441,10 @@ mod tests {
         let read = question_types(&json!({ "t1": { "a/1": "do", "a/2": "tell", "b/1": "dream" }, "t2": { "c/1": 5 }, "t3": null }));
         assert_eq!(read, json!({ "t1": { "a/1": "do", "a/2": "tell", "b/1": "decide" }, "t2": { "c/1": "decide" } }));
         assert_eq!(question_types(&Value::Null), json!({}));
+        // Answered or put away, one waits no more; the others do.
+        let mut left = read;
+        waits_no_more(&mut left, &json!({ "id": "t1", "ask": "a", "questionId": "2", "until": 5 }));
+        assert_eq!(left, json!({ "t1": { "a/1": "do", "b/1": "decide" }, "t2": { "c/1": "decide" } }));
     }
 
     #[tokio::test(start_paused = true)]

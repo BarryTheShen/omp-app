@@ -11,6 +11,7 @@ import {
 import { NOT_COUNTED, WORDS_MARK_CHANGED } from "../../ui/src/pairing/vouched";
 import { quoteHead, quoteWords, standsAt } from "../../ui/src/panels/workbench/quotes";
 import { linesFrom, listProblem, YOUR_YES } from "../../ui/src/settings/useYourYes";
+import { FLAT_MAP } from "./lacking";
 
 export const AUTHORITY = join(import.meta.dir, "../qml/vendor/authority.mjs");
 
@@ -30,13 +31,7 @@ import { whenText } from "../threads.mjs";
 const WHEN = { format: whenText };
 const YOUR_YES_LINE_MAX = ${YOUR_YES_LINE_MAX};
 const YOUR_YES_LINES_MAX = ${YOUR_YES_LINES_MAX};
-if (!Array.prototype.flatMap)
-  Object.defineProperty(Array.prototype, "flatMap", {
-    value: function (make) { return [].concat(...this.map(make)); },
-    writable: true,
-    configurable: true,
-  });
-
+${FLAT_MAP}
 ${Object.entries(values)
   .map(([name, value]) => `export const ${name} = ${JSON.stringify(value, null, 2)};`)
   .join("\n")}

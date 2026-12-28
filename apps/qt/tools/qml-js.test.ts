@@ -42,10 +42,20 @@ function code(text: string): string {
     .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
 }
 
+/** The script without its calls of what it puts in itself (`lacking.ts`). */
+const filled = (text: string): string =>
+  text.includes('"flatMap", {') ? text.replace(/\.flatMap\(|Object\.fromEntries\(/g, "") : text;
+
+const FILES = [
+  ...readdirSync(DIR).filter((name) => /\.(mjs|qml)$/.test(name)),
+  // Made of the web's own code by a tool that lowers its syntax.
+  "vendor/round.mjs",
+];
+
 describe("the app's scripts use only what Qt's engine has", () => {
-  for (const file of readdirSync(DIR).filter((name) => /\.(mjs|qml)$/.test(name))) {
+  for (const file of FILES) {
     test(file, () => {
-      const text = code(readFileSync(join(DIR, file), "utf8"));
+      const text = code(filled(readFileSync(join(DIR, file), "utf8")));
       const found = LACKING.filter(([pattern]) => pattern.test(text)).map(([, what]) => what);
       expect(found).toEqual([]);
     });

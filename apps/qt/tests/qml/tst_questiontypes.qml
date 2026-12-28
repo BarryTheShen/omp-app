@@ -106,9 +106,9 @@ Item {
             calls.asked = []
             part.questions = null
             part.whole = []
-            part.readFor = ""
+            part.list.readFor = ""
             part.refused = ""
-            part.reading = false
+            part.list.reading = false
             opened.clear()
         }
 
