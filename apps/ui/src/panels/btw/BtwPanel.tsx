@@ -14,6 +14,7 @@ import { type BtwRecord, type BtwTurn, copyText, latestTurn, turnsOf } from "../
 import type { ChatController } from "../../chat/controller";
 import { writeClipboard } from "../../clipboard";
 import { isImeEnter } from "../../keys/ime";
+import { useTyped } from "../../standing/typed";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 
 const failureText = (failure: unknown): string =>
@@ -160,7 +161,7 @@ function Turn({ turn, index }: { readonly turn: BtwTurn; readonly index: number 
 export function BtwPanel({ chat }: { readonly chat: ChatController | null }): ReactNode {
   if (chat === null)
     return <p className="px-4 py-3 text-[0.8125rem] text-t3">Open a chat to see its questions.</p>;
-  return <SideQuestions controller={chat} />;
+  return <SideQuestions key={chat.threadId ?? "new"} controller={chat} />;
 }
 
 function SideQuestions({ controller }: { readonly controller: ChatController }): ReactNode {
@@ -212,7 +213,9 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
   );
   const [problem, setProblem] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
-  const [draft, setDraft] = useState("");
+  /** Kept while another panel or another chat is shown. */
+  const [typed, setDraft] = useTyped<string>(`follow-up:${controller.threadId ?? "new"}`);
+  const draft = typed ?? "";
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -308,7 +311,7 @@ function BtwHistory({ controller }: { readonly controller: ChatController }): Re
       .askBtw(question, current.id)
       .then(() => {
         setComposing(false);
-        setDraft("");
+        setDraft(null);
       })
       .catch((failure: unknown) => setNotice(failureText(failure)))
       .finally(() => setPending(false));
