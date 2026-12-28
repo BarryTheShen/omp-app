@@ -106,14 +106,32 @@ export const typeName = (type) => QUESTION_TYPES.find((each) => each.type === ty
 export const typeOf = (types, place) =>
   types?.[place.thread]?.[`${place.ask}/${place.question}`] ?? null;
 
+/** How many of a thread's questions wait, of each type; one without a type yet is to decide. */
+export function asksOf(thread, types) {
+  const those = Object.values(types?.[thread.id] ?? {});
+  // The count comes with the thread, the types a moment later: together they are never more than wait.
+  const toDo = Math.min(thread.unanswered, those.filter((type) => type === "do").length);
+  const tell = Math.min(thread.unanswered - toDo, those.filter((type) => type === "tell").length);
+  return { decide: thread.unanswered - toDo - tell, tell: tell, do: toDo };
+}
+
 /** How many of a thread's questions the person can answer, and how many things they have to do themselves. */
 export function waitsFor(thread, types) {
-  const toDo = Object.values(types?.[thread.id] ?? {}).filter((type) => type === "do").length;
-  // The count comes with the thread, the types a moment later.
-  return {
-    answer: Math.max(0, thread.unanswered - toDo),
-    toDo: Math.min(thread.unanswered, toDo),
-  };
+  const { decide, tell, do: toDo } = asksOf(thread, types);
+  return { answer: decide + tell, toDo: toDo };
+}
+
+/** How many questions of a chat's open threads wait, of each type (the web's `asksIn`); with null, of every chat's. */
+export function questionsIn(here, threads, shares, types) {
+  const counts = { decide: 0, tell: 0, do: 0 };
+  for (const thread of threads ?? []) {
+    if (!isOpen(thread) || (here !== null && !isOf(thread, here, shares))) continue;
+    const asks = asksOf(thread, types);
+    counts.decide += asks.decide;
+    counts.tell += asks.tell;
+    counts.do += asks.do;
+  }
+  return counts;
 }
 
 /**

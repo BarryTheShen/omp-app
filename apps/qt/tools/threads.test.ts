@@ -334,6 +334,24 @@ describe("a thread chats share, as the web app's", () => {
     expect(qt.SHARES_MAX).toBe(WORK_THREAD_SHARES_MAX);
   });
 
+  test("how many questions of a chat, or of every chat, wait, of each type", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const threads = list(seed, 30);
+      const read = Object.fromEntries(
+        threads.map((thread, at) => [
+          thread.id,
+          { "a/1": (["decide", "tell", "do"] as const)[at % 3], "a/2": "tell" },
+        ]),
+      );
+      const shares = { [`t${seed}x1`]: { with: ["chat-b"] } };
+      for (const here of ["chat-a", "chat-b", null])
+        for (const known of [read, null])
+          expect(qt.questionsIn(here, threads, shares, known)).toEqual(
+            web.asksIn(here, state(threads, shares), known as never),
+          );
+    }
+  });
+
   test("the names, who is This chat, and the chats to pick from", () => {
     const list = {
       chats: [
