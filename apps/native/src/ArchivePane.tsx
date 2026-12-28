@@ -17,6 +17,7 @@ import { archiveRows, archiveTree, openAtFirst } from "../../ui/src/panels/files
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { sizeText } from "./attachments";
 import { Icon } from "./chrome";
+import { FileFoot } from "./FileFoot";
 import { colors } from "./theme";
 
 export function ArchivePane({
@@ -106,11 +107,11 @@ function Entries({ entries, more }: { entries: readonly WorkspaceArchiveEntry[];
           }}
         />
       </View>
-      <Text style={styles.foot}>
+      <FileFoot>
         {more
           ? `The first ${entries.length.toLocaleString()} names; there are more.`
           : `${files.toLocaleString()} ${files === 1 ? "file" : "files"}, ${sizeText(unpacked)} unpacked.`}
-      </Text>
+      </FileFoot>
     </View>
   );
 }
@@ -124,12 +125,4 @@ const styles = StyleSheet.create({
   arrow: { width: 14, alignItems: "center" },
   name: { flex: 1, color: colors.text, fontSize: 15 },
   size: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
-  foot: {
-    color: colors.muted,
-    fontSize: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
 });
