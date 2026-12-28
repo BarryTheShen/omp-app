@@ -29,6 +29,7 @@ const scope = { kind: "thread", threadId } as const;
 /** The app's draft store as another window sees it: one copy, its revisions, and its `changed` events. */
 function appCopy(text: string) {
   const listeners: ((changed: DraftChanged) => void)[] = [];
+  const outages = new Set<() => void>();
   let count = 1;
   /** The app's copy cannot be reached (this device is offline). */
   let offline = false;
@@ -79,9 +80,22 @@ function appCopy(text: string) {
       },
       unsubscribe: async () => undefined,
     }),
+    onOutage: (listener: () => void) => {
+      outages.add(listener);
+      return () => outages.delete(listener);
+    },
+    callsWaiting: 0,
+    quietMs: () => 0,
   } as unknown as AppClient;
   return {
     client,
+    /** The link was down, another device did `meanwhile`, and the link is back: no event tells of it. */
+    async away(meanwhile: () => void) {
+      const heard = listeners.splice(0);
+      meanwhile();
+      listeners.push(...heard);
+      for (const outage of outages) outage();
+    },
     /** Another window saved `value`. */
     async theirs(value: string) {
       await store.save({ draft: { text: value } });
@@ -141,6 +155,27 @@ describe("a chat's draft follows what other windows write", () => {
     await vi.runAllTimersAsync();
     await copy.theyCleared();
     expect(heard).toEqual([["half a text, finished", ""]]);
+  });
+
+  test("a text finished and sent on the phone while this computer slept leaves the box when the link is back", async () => {
+    const copy = appCopy("half a text");
+    const draft = new ChatDraft(copy.client, threadId);
+    await draft.load();
+    const heard: [string, string][] = [];
+    const stop = draft.follow((before, next) => heard.push([before, next]));
+    await vi.runAllTimersAsync();
+    await copy.away(() => void copy.theyCleared());
+    await vi.runAllTimersAsync();
+    expect(heard).toEqual([["half a text", ""]]);
+
+    // Typed here before the answer came: it stays.
+    const typed = copy.away(() => void copy.theirs("from the phone"));
+    draft.change("typed here");
+    await typed;
+    await vi.runAllTimersAsync();
+    expect(heard).toHaveLength(1);
+    expect(copy.text).toBe("typed here");
+    stop();
   });
 
   test("typing here wins: another window's text is not taken while this window's waits to be written", async () => {
