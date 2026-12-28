@@ -652,6 +652,21 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a second subscribe that asks for the history says it was lost once the first has had it", async () => {
+    const server = new FakeServer();
+    const client = await openClient(server);
+    const asked = { scope: "thread-1", afterSeq: 0 };
+    const first = await client.subscribe(EventPort, "updated", asked);
+    // Nothing went by yet: what comes reaches both.
+    expect((await client.subscribe(EventPort, "updated", asked)).historyLost).toBe(false);
+    server.emit("A0.testEvents/updated/thread-1", 1, { value: "one" });
+    await eventually(() => first.lastSeq === 1);
+    // A second view of a chat in the middle of a reply: it reads the reply so far itself.
+    expect((await client.subscribe(EventPort, "updated", asked)).historyLost).toBe(true);
+    expect(first.historyLost).toBe(false);
+    client.dispose();
+  });
+
   test("a first subscribe the server cannot replay from zero is live-only, with no resync, and says its history was lost", async () => {
     const server = new FakeServer();
     server.resyncConflicts.add(0);
