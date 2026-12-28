@@ -94,9 +94,9 @@ The pairing page may add "The link this page was opened with no longer works." a
 
 **What to do.** Restart the server so the server and the page are the same release: [How do I update it?](install.md#how-do-i-update-it). Then reload the page.
 
-## "This chat is open elsewhere"
+## "This chat is open outside the app"
 
-**What you see.** When you open a chat: "Could not open this chat: This chat is open elsewhere, for example in a terminal. Close it there, then open it here."
+**What you see.** When you open a chat: "Could not open this chat: This chat is open outside the app, for example in a terminal. Close it there, then open it here."
 
 **Why.** omp lets one omp write a chat at a time, and another omp, usually the one in a terminal, holds this chat.
 
