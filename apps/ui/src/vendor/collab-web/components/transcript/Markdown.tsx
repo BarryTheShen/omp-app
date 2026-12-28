@@ -59,7 +59,8 @@ export const ThreadLinkContext = createContext<
  * a picture as a link.
  */
 export interface FigureDrawing {
-	readonly Figure: (props: { fence: VisualFence; streaming: boolean }) => ReactNode;
+	/** `place`: where in the chat it stands, the same each time it is drawn; undefined for a text outside a reply. */
+	readonly Figure: (props: { fence: VisualFence; streaming: boolean; place: string | undefined }) => ReactNode;
 	/** A picture that stands on a line of its own (`cutPictures`). */
 	readonly Picture: ComponentType<TextPicture>;
 	/** Charts under tables in `root` (`[data-vc]`): those drawn live build up. `streaming`: the reply still streams. */
@@ -492,13 +493,29 @@ const partsOf = (text: string, streaming: boolean): Part[] =>
  * A reply's Markdown. omp-app: cut at its figures and pictures (`partsOf`): the Markdown runs are HTML as before, each
  * figure is drawn by a component of its own (`Figure`), so its source never shows in the reading flow.
  */
-/** `streaming`: the text is still being written, its end open. */
-export const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }): ReactNode {
-	return <Parts text={text} streaming={streaming} />;
+/** `streaming`: the text is still being written, its end open. `reply`: when the reply it is of began. */
+export const Markdown = memo(function Markdown({
+	text,
+	streaming = false,
+	reply,
+}: {
+	text: string;
+	streaming?: boolean;
+	reply?: number | undefined;
+}): ReactNode {
+	return <Parts text={text} streaming={streaming} reply={reply} />;
 });
 
 /** omp-app: a reply's parts drawn; `streaming`: the last run of Markdown is still being written. */
-function Parts({ text, streaming }: { text: string; streaming: boolean }): ReactNode {
+function Parts({
+	text,
+	streaming,
+	reply,
+}: {
+	text: string;
+	streaming: boolean;
+	reply: number | undefined;
+}): ReactNode {
 	const drawing = use(FigureContext);
 	const parts = useMemo(() => (drawing === null ? null : partsOf(text, streaming)), [text, streaming, drawing]);
 	if (parts === null || drawing === null) return <MarkdownBlock text={text} streaming={streaming} />;
@@ -509,7 +526,10 @@ function Parts({ text, streaming }: { text: string; streaming: boolean }): React
 		<div className="tr-mdx">
 			{parts.map((part, index) => {
 				// A reply's parts keep their order.
-				if (part.kind === "figure") return <Figure key={index} fence={part.fence} streaming={streaming} />;
+				if (part.kind === "figure") {
+					const place = reply === undefined ? undefined : `${reply}:${index}`;
+					return <Figure key={index} fence={part.fence} streaming={streaming} place={place} />;
+				}
 				if (part.kind === "picture") return <Picture key={index} href={part.href} alt={part.alt} />;
 				return <MarkdownBlock key={index} text={part.text} streaming={streaming && index === parts.length - 1} />;
 			})}

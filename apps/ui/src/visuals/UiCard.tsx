@@ -43,6 +43,7 @@ import { CodeCopyContext } from "../vendor/collab-web/components/transcript/Mark
 import { rememberHeight } from "./Figure";
 import { buildElapsed } from "./live";
 import { type CardRun, compileCard, runCard } from "./sandbox";
+import { usedCards } from "./usedCards";
 
 /**
  * What a card may do beyond drawing, each only for the reader's latest click on it, once, within {@link GESTURE_MS}: put
@@ -63,16 +64,25 @@ type State =
 export function UiCard({
   source,
   figureKey,
+  place,
   streaming,
   reserved,
 }: {
   source: string;
   figureKey: string;
+  /** Where it stands in the chat, by which what the reader set in it is found again; undefined elsewhere. */
+  place: string | undefined;
   streaming: boolean;
   reserved: number;
 }): ReactNode {
-  const [state, setState] = useState<State>({ kind: "starting" });
+  const usedKey = place === undefined ? undefined : `${place} ${figureKey}`;
+  const [state, setState] = useState<State>(() => {
+    const tree = usedKey === undefined ? undefined : usedCards.tree(usedKey);
+    return tree === undefined ? { kind: "starting" } : { kind: "drawn", tree };
+  });
   const run = useRef<CardRun | null>(null);
+  /** Whether the reader set anything in it: only such a card is kept when it scrolls away. */
+  const used = useRef(false);
   const gesture = useRef<{ at: number; used: boolean }>({ at: 0, used: true });
   const effects = use(CardEffectsContext);
   const copy = use(CodeCopyContext);
@@ -83,6 +93,7 @@ export function UiCard({
     let alive = true;
     let current: CardRun | null = null;
     let last: UiTree | null = null;
+    let failed = false;
     const listen = (reply: UiReply) => {
       if (!alive) return;
       if (reply.kind === "tree") {
@@ -91,8 +102,10 @@ export function UiCard({
           return;
         }
         last = reply.tree;
+        failed = false;
         setState({ kind: "drawn", tree: reply.tree });
       } else if (reply.kind === "error") {
+        failed = true;
         setState({ kind: "failed", message: String(reply.message), last });
       } else if (reply.kind === "effect" && typeof reply.value === "string") {
         const now = performance.now();
@@ -107,24 +120,39 @@ export function UiCard({
         }
       }
     };
-    compileCard(source).then(
-      ({ code, names }) => {
-        if (!alive) return;
-        current = runCard(code, names, listen);
-        run.current = current;
-      },
-      (error: unknown) => alive && setState({ kind: "failed", message: String(error), last: null }),
-    );
+    const left = usedKey === undefined ? undefined : usedCards.take(usedKey);
+    if (left !== undefined) {
+      used.current = true;
+      current = left.run;
+      run.current = current;
+      last = left.tree;
+      setState({ kind: "drawn", tree: left.tree });
+      current.hear(listen);
+    } else {
+      compileCard(source).then(
+        ({ code, names }) => {
+          if (!alive) return;
+          current = runCard(code, names, listen);
+          run.current = current;
+        },
+        (error: unknown) =>
+          alive && setState({ kind: "failed", message: String(error), last: null }),
+      );
+    }
     return () => {
       alive = false;
-      current?.stop();
       run.current = null;
+      if (current === null) return;
+      if (usedKey !== undefined && used.current && last !== null && !failed)
+        usedCards.keep(usedKey, { run: current, tree: last });
+      else current.stop();
     };
-  }, [source, copy, effects]);
+  }, [source, usedKey, copy, effects]);
 
   const call: Call = (handle, args, clicked) => {
     if (!isUiHandle(handle)) return;
     if (clicked) gesture.current = { at: performance.now(), used: false };
+    used.current = true;
     run.current?.call({ handle: handle.$handle, args });
   };
 
