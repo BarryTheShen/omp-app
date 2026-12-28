@@ -12,6 +12,7 @@ import {
   type SecretsChanged,
   type SecretsList,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { YAML } from "bun";
 import {
   getSecretPlaceholderKey,
@@ -60,7 +61,7 @@ const LOCK_WAIT_MS = 5_000;
 
 const HEADER =
   "# omp's secrets (Hide Secrets): a chat's AI sees each value as a placeholder, and omp puts the value back in a\n" +
-  "# command before it runs. omp app writes this file; comments here are not kept. Readable by you only.\n";
+  `# command before it runs. ${brand.name} writes this file; comments here are not kept. Readable by you only.\n`;
 
 const refused = (message: string): AppFailure =>
   new AppFailure({ code: "invalid_args", message, retryable: false });

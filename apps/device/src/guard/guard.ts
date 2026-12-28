@@ -10,8 +10,10 @@
  * Two sockets in its run folder: `control.sock` (the person's agent only: owner-only) and `records.sock` (the wrapper,
  * as the agent account). Lines of JSON, then, for `open`, the session's raw bytes.
  */
+
 import { chmod, chown, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { SERVER_NAME } from "../agent/guard-client";
 import type { AgentAccount } from "./account";
@@ -190,7 +192,7 @@ const Control = z.discriminatedUnion("op", [
 
 /** Who gets the access, as a password dialog says it: the server's agents when the agent named it. */
 const whose = (server: string | undefined): string =>
-  server === undefined ? "Agents in omp-app" : `Agents of the omp-app server ${server}`;
+  server === undefined ? `Agents in ${brand.name}` : `Agents of the ${brand.name} server ${server}`;
 
 /** What the password dialog says when a folder is shared, whoever asked for it. */
 const shareText = (server: string | undefined, path: string, write: boolean): string =>
@@ -827,7 +829,8 @@ export class Guard {
    */
   async grantChat(pid: number, chat: string, server?: string): Promise<string | null> {
     const name = oneLine(chat).trim().slice(0, 120) || "A chat";
-    const where = server === undefined ? "in omp-app" : `on the omp-app server ${server}`;
+    const where =
+      server === undefined ? `in ${brand.name}` : `on the ${brand.name} server ${server}`;
     const given = await this.#options.verify(
       pid,
       "grant-chat",
