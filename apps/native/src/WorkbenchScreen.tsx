@@ -482,6 +482,8 @@ export function WorkbenchScreen({
             const waits = waitsFor(thread, types);
             return (
               <ThreadRow
+                // One swiped open is not another's as the list uses its views again.
+                key={thread.id}
                 thread={thread}
                 under={under}
                 questions={answerWords(waits.answer)}
