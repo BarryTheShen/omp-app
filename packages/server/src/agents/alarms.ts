@@ -7,6 +7,8 @@ type TimeWake = Extract<AgentWake, { kind: "time" }>;
 export const LATE_AT_MOST_MS = 12 * 60 * 60_000;
 /** The longest sleep: a clock that was set, or a computer that slept, is noticed within this. */
 const LOOK_AT_LEAST_MS = 10 * 60_000;
+/** A job that could not be given is given again after this. */
+const AGAIN_MS = 60_000;
 
 export interface AlarmsDeps {
   readonly now: () => number;
@@ -71,12 +73,14 @@ export class Alarms {
     if (this.#closed) return;
     clearTimeout(this.#timer);
     const now = this.#deps.now();
+    let soonest = 0;
     try {
       for (const { agent, wake, at } of rung(this.#deps.agents(), this.#since, now))
         await this.#deps.ring(agent, wake, at);
       this.#since = now;
       await this.#deps.keepLookedUntil(now);
     } catch (error) {
+      soonest = AGAIN_MS;
       this.#deps.onProblem(error instanceof Error ? error.message : String(error));
     }
     if (this.#closed) return;
@@ -90,7 +94,7 @@ export class Alarms {
       );
     const wait = Math.min(
       LOOK_AT_LEAST_MS,
-      ...next.map((at) => Math.max(0, at - this.#deps.now())),
+      ...next.map((at) => Math.max(soonest, at - this.#deps.now())),
     );
     this.#timer = setTimeout(() => void this.look(), wait);
   }
