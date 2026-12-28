@@ -319,7 +319,7 @@ export interface AppClient {
   /**
    * How fast the link brings large answers: a running average over answers of 64 KB and more (their text, before the
    * link's compression), from the call's frame going out to the answer; undefined before the first. A link of modest
-   * delay but little bandwidth (a relay from China) is slow by this measure alone.
+   * delay but little bandwidth (a relay across a border) is slow by this measure alone.
    */
   readonly kbPerSecond: number | undefined;
   dispose(): void;
@@ -569,8 +569,8 @@ const REST_RETRY_MS = 60_000;
 const SPARE_BEFORE_DEAD_MS = 4_000;
 /**
  * A silent link whose spare is not welcomed yet is kept until it is silent this many times its limit: on a bad link
- * everything stalls alike (a China link: 20 s with 10 s delays), and a link dropped then lost the replies still on it
- * for a new one no faster.
+ * everything stalls alike (a cross-border link: 20 s with 10 s delays), and a link dropped then lost the replies still
+ * on it for a new one no faster.
  */
 const SILENT_KEPT_TIMES = 3;
 /**
@@ -1077,9 +1077,9 @@ class AppClientImpl implements AppClient {
 
   /**
    * A try's time is up without a welcome. One whose socket opened (its handshake got through, so the path carries it)
-   * waits for the welcome until the longest try's limit: on a relayed link from China a welcome came 9 to 19 s after the
-   * start, and dropping such a try threw away a handshake of seconds only to start another. One that has not opened is
-   * dropped, and the next try goes at once: the time was already waited.
+   * waits for the welcome until the longest try's limit: on a relayed cross-border link a welcome came 9 to 19 s after
+   * the start, and dropping such a try threw away a handshake of seconds only to start another. One that has not opened
+   * is dropped, and the next try goes at once: the time was already waited.
    */
   private tryTimedOut(socket: WebSocketLike, generation: number): void {
     this.tryTimer = undefined;

@@ -1816,8 +1816,8 @@ export class NativeChat {
       if (!this.#disposed) this.store.setWindow([], false);
       return;
     }
-    // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end only
-    // what is after it comes, not the whole 128 KB again (5-20 s over the owner's phone link from China, Dec 20).
+    // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end
+    // only what is after it comes, not the whole 128 KB again (5-20 s over a phone's cross-border link, Dec 20).
     const since =
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId

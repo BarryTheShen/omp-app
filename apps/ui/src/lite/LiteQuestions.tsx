@@ -19,7 +19,7 @@ type Size = "docked" | "folded" | "full";
  */
 export function LiteQuestions({ controller }: { readonly controller: ChatController }): ReactNode {
   // Its own part, so the full app, which shows nothing here, does not read the chat's threads for it: 58 KB ahead of
-  // every chat's own messages (a reload from China, Dec 22).
+  // every chat's own messages (a reload over a cross-border link, Dec 22).
   return use(LiteContext) === null ? null : <ThreadQuestions controller={controller} />;
 }
 

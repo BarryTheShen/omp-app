@@ -79,8 +79,8 @@ export function JobsTab({
   useEffect(() => {
     if (fromHub || !watched) return;
     let alive = true;
-    // One read out at a time, as the web's Jobs panel: on a link where an answer takes 20 s, a read every second piled up
-    // twenty at once and slowed every other call (the owner's China link, 2026-12-20).
+    // One read out at a time, as the web's Jobs panel: on a link where an answer takes 20 s, a read every second piled
+    // up twenty at once and slowed every other call (a cross-border link, 2026-12-20).
     let reading = false;
     const readNow = () => {
       if (reading) return;

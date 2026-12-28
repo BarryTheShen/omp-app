@@ -226,9 +226,10 @@ export type DownloadProgress = (got: number, size: number) => void;
  * A file of the chat's folder downloaded to the phone, then offered in the share sheet; `ready` hears its size as the
  * sheet opens. A small one comes whole over the connection there is, and `whole`, one that is on the phone already (the
  * file on the screen), needs none: 3.4 KB that were being read took a link and a new connection to come once more. The
- * server streams a longer one at a link (`downloadLink`) and iOS downloads it itself, with its progress, so a file of any
- * size never sits in the app's memory; `signal` cancels it. It comes part by part, and a line that drops costs the part
- * it was at: 100 MB from China hardly ever arrived in one go. A server older than links sends it in pieces, as before.
+ * server streams a longer one at a link (`downloadLink`) and iOS downloads it itself, with its progress, so a file of
+ * any size never sits in the app's memory; `signal` cancels it. It comes part by part, and a line that drops costs the
+ * part it was at: 100 MB over a cross-border link hardly ever arrived in one go. A server older than links sends it in
+ * pieces, as before.
  */
 export async function downloadToShare(
   client: AppClient,
