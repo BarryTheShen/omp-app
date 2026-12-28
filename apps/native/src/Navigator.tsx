@@ -116,6 +116,7 @@ import { asColumns, asScreens, isSettings, openAt, partPage, ROLES } from "./set
 import { WhatsNewAtLaunch } from "./settings/WhatsNewSheet";
 import { LIST_START } from "./sideSwipe";
 import {
+  ListShutSwipe,
   SideSwipeProvider,
   sideRule,
   useSideSwipeScrollState,
@@ -244,7 +245,7 @@ export function Navigator({
   // decides as `sideRule` does, alongside the transcript's scroll (`sideSwipeScroll.tsx`): by the
   // touch's whole path, and a clear sideways run takes over a scroll already going (a wide code block still scrolls
   // sideways first: its scroll view starts on a sideways move). Open, it takes only a swipe left, by the same rule: one
-  // to the right is a chat row's own (Pin, Delete), and so is one that shuts such a row again (`LIST_START`).
+  // to the right is a chat row's own (Pin, Delete), and so is one that shuts such a row again (`held`).
   const drawerTrack = useSwipeTrack();
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The chat's details panel is open (`ChatScreen`): the update's banner is not over the chat then.
@@ -254,9 +255,9 @@ export function Navigator({
   const side = useSideSwipeScrollState(`${drawerOpen}|${width}`);
   const rightwardOnly = useCallback(
     (gesture: DrawerPan) => {
-      const { taken, covered } = side;
+      const { taken, covered, held } = side;
       const pan = drawerOpen
-        ? sideRule(gesture, -1, { track: drawerTrack, taken, soon: LIST_START })
+        ? sideRule(gesture, -1, { track: drawerTrack, taken, waits: held, soon: LIST_START })
         : sideRule(gesture, 1, { track: drawerTrack, taken, waits: covered });
       // Kept for the transcript's scroll, which names it as a gesture to run alongside (`sideSwipeScroll.tsx`).
       side.drawerPan.current = pan;
@@ -958,12 +959,14 @@ export function Navigator({
                         drawerContent={({ navigation }) => {
                           drawerRoute.current = navigation;
                           return wide ? null : (
-                            <SlidingChats
-                              client={client}
-                              list={list}
-                              currentId={current?.threadId ?? null}
-                              calls={drawerCalls}
-                            />
+                            <ListShutSwipe>
+                              <SlidingChats
+                                client={client}
+                                list={list}
+                                currentId={current?.threadId ?? null}
+                                calls={drawerCalls}
+                              />
+                            </ListShutSwipe>
                           );
                         }}
                         screenOptions={{

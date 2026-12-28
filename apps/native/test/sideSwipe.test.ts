@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { noTrack, sideStep, trackFrom } from "../src/sideSwipe";
+import { isScroll, noTrack, sideStep, trackFrom } from "../src/sideSwipe";
 
 /** Walks a touch from (0, 0) through `points` (relative); the first point where the swipe (`way`) takes over, or -1. */
 function takesOverAt(points: readonly (readonly [number, number])[], way: 1 | -1): number {
@@ -65,4 +65,17 @@ test("a track whose touch-down was missed starts at its first point, so the whol
   // Measured from the screen's corner it would read as a scroll, and only a 60 pt run could open it.
   expect(at).toBeGreaterThan(-1);
   expect(300 - (path[at]?.[0] ?? Number.NaN)).toBeLessThan(60);
+});
+
+test("a row leaves a touch steeper than a side swipe to its list, however far its first point is", () => {
+  const row = trackFrom(0, 0);
+  for (const far of [12, 60]) {
+    // 36 degrees: the row's. 50 degrees, up or down, either way: the list's.
+    expect(isScroll(row, far * 0.81, -far * 0.59)).toBe(false);
+    expect(isScroll(row, far * 0.64, -far * 0.77)).toBe(true);
+    expect(isScroll(row, -far * 0.64, far * 0.77)).toBe(true);
+  }
+  // Too short to tell, and one whose start was never seen.
+  expect(isScroll(row, 0, 8)).toBe(false);
+  expect(isScroll(noTrack(), 300, 300)).toBe(false);
 });

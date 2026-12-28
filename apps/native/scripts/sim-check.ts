@@ -128,7 +128,7 @@ async function seed(
   hoursAgo: number,
   messages: readonly Message[],
   model?: string,
-): Promise<void> {
+): Promise<string> {
   const id = crypto.randomUUID();
   const start = Date.now() - hoursAgo * 3_600_000;
   const at = new Date(start + messages.length * 1000);
@@ -168,6 +168,7 @@ async function seed(
   });
   await writeFile(file, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
   await utimes(file, at, at);
+  return id;
 }
 
 await seed("Fix the build", 1, [
@@ -198,8 +199,15 @@ await seed("Fix the build", 1, [
   ),
 ]);
 // On the iPad, and for the robot, replies of several lines each: they wrap anew as a column beside the chat comes or goes.
+let longAnswers = "";
+if (process.env.SIM_PART === "robot")
+  for (let n = 1; n <= 26; n += 1)
+    await seed(`Small chat ${String(n).padStart(2, "0")}`, 5 + n, [
+      { role: "user", content: "Hello" },
+      reply(text("Hello to you.")),
+    ]);
 if (process.env.SIM_PART === "ipad" || process.env.SIM_PART === "robot")
-  await seed(
+  longAnswers = await seed(
     "Long answers",
     4,
     Array.from({ length: 40 }, (_, index) => [
@@ -2916,6 +2924,14 @@ await step(
         { cwd: OUT, stdio: "ignore" },
       );
       try {
+        for (let n = 1; n <= 18; n += 1)
+          await port("WorkThreadsPort").open?.({
+            title: `Row ${String(n).padStart(2, "0")} of the panel`,
+            kind: "task",
+            text: "So that the list is long",
+            to: { kind: "chat", threadId: longAnswers },
+          });
+        await sleep(15_000);
         const { report, found } = await trialUses(
           await findDriver(),
           {
