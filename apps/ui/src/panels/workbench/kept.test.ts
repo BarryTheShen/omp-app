@@ -99,6 +99,20 @@ describe("a box changed while it is not shown", () => {
     expect([texts.get(box), heard]).toEqual(["one two", ["one two"]]);
   });
 
+  // An answer is kept on its way out and let go of as soon as it is refused: both within a few milliseconds.
+  test("words kept and let go of again are nowhere, however soon after", async () => {
+    for (let steps = 0; steps < 60; steps += 1) {
+      device.clear();
+      const { client, texts } = server();
+      const kept = changeKept(client, box, add("words"));
+      for (let step = 0; step < steps; step += 1) await Promise.resolve();
+      await changeKept(client, box, () => "");
+      await kept;
+      await settle();
+      expect([steps, texts.get(box), onDevice()]).toMatchObject([steps, undefined, { text: "" }]);
+    }
+  });
+
   test("written further on another device, the change is made on that text", async () => {
     const { client, texts } = server();
     await written(client, box, "here");

@@ -289,7 +289,9 @@ export class ChatDraft {
                   changes.reduce((held, change) => change(held), this.#shown(app)),
                   this.links,
                 );
-          if (text !== app || (theirs === null && was?.unsent === true))
+          // The change before this one may still be on its way there, over what was just read: this one goes after it.
+          const going = this.#pending !== null || this.#writing;
+          if (text !== app || going || (theirs === null && was?.unsent === true))
             this.change(this.#shown(text));
           else if (theirs !== null) this.#keepHere(app, false);
         });
