@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   questionTypeKey,
@@ -8,7 +7,7 @@ import {
   type WorkThreadQuestionTypes,
 } from "@omp-app/contracts";
 import { z } from "zod";
-import { writeFileAtomic } from "../modules/A1/fs";
+import { readKeptEntries, writeFileAtomic } from "../modules/A1/fs";
 import type { PutAway } from "./put-away";
 import type { WorkThreadStore } from "./store";
 
@@ -59,6 +58,8 @@ export class QuestionTypes {
   readonly #stops: readonly (() => void)[];
   readonly #listeners = new Set<() => void>();
   #typed: readonly Typed[] = [];
+  /** What this version cannot read of the file: written back as it was. */
+  #unread: readonly unknown[] = [];
   #writing: Promise<unknown> = Promise.resolve();
 
   private constructor(store: WorkThreadStore, away: PutAway | undefined) {
@@ -77,17 +78,14 @@ export class QuestionTypes {
   }
 
   /**
-   * What is kept in the threads' folder; of a file it cannot read, every type is guessed again. `away`: the questions the
-   * person put away do not wait (`waiting`).
+   * What is kept in the threads' folder; a type it cannot read is guessed, and stays in the file. `away`: the
+   * questions the person put away do not wait (`waiting`).
    */
   static async open(store: WorkThreadStore, away?: PutAway): Promise<QuestionTypes> {
     const types = new QuestionTypes(store, away);
-    const text = await readFile(join(store.folder, FILE), "utf8").catch(() => "[]");
-    try {
-      types.#typed = z.array(Typed).parse(JSON.parse(text));
-    } catch {
-      // Not readable: the next change writes the file anew.
-    }
+    const kept = await readKeptEntries(join(store.folder, FILE), "list", Typed);
+    types.#typed = kept?.read.map(([, each]) => each) ?? [];
+    types.#unread = kept?.unread.map(([, each]) => each) ?? [];
     return types;
   }
 
@@ -177,7 +175,10 @@ export class QuestionTypes {
     this.#writing = this.#writing
       .catch(() => undefined)
       .then(() =>
-        writeFileAtomic(join(this.#store.folder, FILE), `${JSON.stringify(this.#typed)}\n`),
+        writeFileAtomic(
+          join(this.#store.folder, FILE),
+          `${JSON.stringify([...this.#typed, ...this.#unread])}\n`,
+        ),
       );
     return this.#writing;
   }
