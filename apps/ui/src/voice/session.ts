@@ -188,7 +188,7 @@ export class VoiceSession {
       place,
     });
     await beginRecording(id, this.#startedAt);
-    await this.#openMic();
+    await this.#openMic(id);
   }
 
   /**
@@ -209,9 +209,10 @@ export class VoiceSession {
 
   /** Goes on in the same recording, after Pause or after the microphone stopped by itself. */
   async resume(): Promise<void> {
-    if (this.#snapshot.phase !== "paused" && this.#snapshot.phase !== "stopped") return;
+    const { phase, recordingId: id } = this.#snapshot;
+    if ((phase !== "paused" && phase !== "stopped") || id === null) return;
     this.#set({ phase: "starting" });
-    await this.#openMic();
+    await this.#openMic(id);
   }
 
   /**
@@ -238,15 +239,15 @@ export class VoiceSession {
     return recording?.text ?? "";
   }
 
-  /** Ends the recording, or the wait for its text, without that going anywhere: it stays in Recent recordings. */
+  /**
+   * Ends the recording, or the wait for its text, without that going anywhere: it stays in Recent recordings. The box is
+   * free at once, whatever the line does.
+   */
   async cancel(): Promise<void> {
     const id = this.#snapshot.recordingId;
-    if (id === null) {
-      this.#reset();
-      return;
-    }
-    if (!this.#ended) await this.#end(id);
+    const ending = id === null || this.#ended ? undefined : this.#end(id);
     this.#reset();
+    await ending;
   }
 
   async retry(index: number): Promise<void> {
@@ -265,11 +266,12 @@ export class VoiceSession {
     return this.#capture?.level() ?? 0;
   }
 
-  async #openMic(): Promise<void> {
-    const id = this.#snapshot.recordingId;
-    if (id === null) return;
+  async #openMic(id: string): Promise<void> {
+    /** Ended while the microphone was being asked for: nothing would show that it is on. */
+    const over = (): boolean => this.#ended || this.#snapshot.recordingId !== id;
+    if (over()) return;
     try {
-      this.#capture = await startCapture({
+      const capture = await startCapture({
         onPiece: (samples) => this.#piece(id, samples),
         // The level is read when drawn (`levelNow`), not heard: a level per frame through the snapshot would draw the
         // whole bar each time.
@@ -280,8 +282,13 @@ export class VoiceSession {
           this.#set({ phase: "stopped", ...this.#stretchEnded() });
         },
       });
+      if (over()) {
+        capture.stop();
+        return;
+      }
+      this.#capture = capture;
     } catch (failure) {
-      this.#set({ phase: "error", error: micError(failure) });
+      if (!over()) this.#set({ phase: "error", error: micError(failure) });
       return;
     }
     this.#set({ phase: "recording", since: performance.now(), error: null });
@@ -293,22 +300,25 @@ export class VoiceSession {
     void this.#lockScreen();
     this.#partialTimer = setInterval(() => {
       const samples = this.#capture?.peek();
+      const [startedAt, index] = [this.#startedAt, this.#nextIndex];
       if (samples !== undefined)
-        this.#writes = this.#writes.then(() =>
-          keepPartial(id, this.#startedAt, this.#nextIndex, samples),
-        );
+        this.#writes = this.#writes.then(() => keepPartial(id, startedAt, index, samples));
     }, PARTIAL_EVERY_MS);
     this.#drainTimer = setInterval(() => void this.#send(), DRAIN_EVERY_MS);
   }
 
-  /** A cut piece: kept on this device, then sent. A piece under 0.3 s (a click at Stop) is left out. */
+  /**
+   * A cut piece: kept on this device, then sent. The next one is kept whether this one got through or not: behind it, all
+   * that was said without a line was in the page alone. A piece under 0.3 s (a click at Stop) is left out.
+   */
   #piece(id: string, samples: Int16Array): void {
     if (samples.length < RATE * 0.3) return;
     const index = this.#nextIndex++;
+    const startedAt = this.#startedAt;
     this.#set({ pieces: this.#nextIndex });
-    this.#writes = this.#writes
-      .then(() => keepPiece(id, this.#startedAt, index, samples))
-      .then(() => this.#send());
+    const kept = this.#writes.then(() => keepPiece(id, startedAt, index, samples));
+    this.#writes = kept;
+    void kept.then(() => this.#send());
   }
 
   async #end(id: string): Promise<void> {
@@ -317,12 +327,13 @@ export class VoiceSession {
     this.#capture = null;
     this.#stopTimers();
     if (rest !== undefined) this.#piece(id, rest);
+    const [startedAt, count] = [this.#startedAt, this.#nextIndex];
     this.#set({ ...this.#stretchEnded() });
     void this.#wakeLock?.release().catch(() => undefined);
     this.#wakeLock = null;
     await this.#writes;
-    await endRecording(id, this.#startedAt, this.#nextIndex);
-    await this.#send();
+    await endRecording(id, startedAt, count);
+    void this.#send();
   }
 
   /** Waits until the server has `count` pieces of the recording, each transcribed or failed. */
