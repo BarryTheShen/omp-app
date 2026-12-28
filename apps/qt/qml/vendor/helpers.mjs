@@ -50,33 +50,24 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
     step((generator = generator.apply(thisArg, _arguments || [])).next());
   });
 };
-var __classPrivateFieldGet = function(receiver, state, kind, f) {
-  if (kind === "a" && !f)
-    throw new TypeError("Private accessor was defined without a getter");
-  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
-    throw new TypeError("Cannot read private member from an object whose class did not declare it");
-  return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
-};
-var _AgentBoxes_boxes;
-var _AgentBoxes_listeners;
 var EMPTY = { draft: "", going: [], problem: null };
 
 class AgentBoxes {
   constructor() {
-    _AgentBoxes_boxes.set(this, new Map);
-    _AgentBoxes_listeners.set(this, new Set);
+    this.__p_boxes = new Map;
+    this.__p_listeners = new Set;
     this.subscribe = (listener) => {
-      __classPrivateFieldGet(this, _AgentBoxes_listeners, "f").add(listener);
-      return () => void __classPrivateFieldGet(this, _AgentBoxes_listeners, "f").delete(listener);
+      this.__p_listeners.add(listener);
+      return () => void this.__p_listeners.delete(listener);
     };
   }
   of(agent) {
     var _a;
-    return (_a = __classPrivateFieldGet(this, _AgentBoxes_boxes, "f").get(agent)) !== null && _a !== undefined ? _a : EMPTY;
+    return (_a = this.__p_boxes.get(agent)) !== null && _a !== undefined ? _a : EMPTY;
   }
   change(agent, change) {
-    __classPrivateFieldGet(this, _AgentBoxes_boxes, "f").set(agent, Object.assign(Object.assign({}, this.of(agent)), change));
-    for (const listener of __classPrivateFieldGet(this, _AgentBoxes_listeners, "f"))
+    this.__p_boxes.set(agent, Object.assign(Object.assign({}, this.of(agent)), change));
+    for (const listener of this.__p_listeners)
       listener();
   }
   send(agent, steer) {
@@ -106,7 +97,6 @@ ${draft}`,
     });
   }
 }
-_AgentBoxes_boxes = new WeakMap, _AgentBoxes_listeners = new WeakMap;
 var agentBoxes = new AgentBoxes;
 var agentRuns = ({ status }) => status === "running" || status === "pending";
 var startOf = (agent) => {

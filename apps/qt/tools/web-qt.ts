@@ -11,6 +11,20 @@ const ts: TypeScript = createRequire(join(import.meta.dir, "../../native/package
 );
 
 /**
+ * A class's `#name` as a property like any other, as `marked-qt.ts` has it. TypeScript keeps such a field in a `WeakMap` by its object, and Qt's
+ * engine (6.11) crashes over one once an object in it is gone: its entry stays, and the next look at the map reads it.
+ */
+const open: import("../../native/node_modules/typescript").TransformerFactory<
+  import("../../native/node_modules/typescript").SourceFile
+> = (context) => (file) => {
+  const visit = (node: import("../../native/node_modules/typescript").Node): typeof node =>
+    ts.isPrivateIdentifier(node)
+      ? context.factory.createIdentifier(`__p_${node.text.slice(1)}`)
+      : ts.visitEachChild(node, visit, context);
+  return ts.visitEachChild(file, visit, context);
+};
+
+/**
  * The code of `entry` (beside this file). `own` changes a file's code once it is lowered; `outside` stays a module beside
  * the made one.
  */
@@ -38,6 +52,7 @@ export async function webCode(
                 module: ts.ModuleKind.ESNext,
                 verbatimModuleSyntax: true,
               },
+              transformers: { before: [open] },
             });
             return { contents: own(outputText), loader: "js" };
           });

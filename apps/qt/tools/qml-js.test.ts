@@ -27,6 +27,10 @@ const LACKING: ReadonlyArray<readonly [RegExp, string]> = [
     /\bstructuredClone\(|Promise\.allSettled\(|\bObject\.groupBy\(/,
     "structuredClone/allSettled/groupBy",
   ],
+  [
+    /\bWeak(?:Map|Set|Ref)\b/,
+    "a WeakMap/WeakSet (the engine crashes over one whose keys are gone)",
+  ],
   [/\?\?=|\|\|=|&&=/, "logical assignment"],
   [/\basync\s+(?:function\b|\()|\bawait\s+[\w(]/, "async/await"],
   [/\(\?<[=!]/, "lookbehind (it never matches)"],

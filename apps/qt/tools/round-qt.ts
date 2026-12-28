@@ -14,7 +14,8 @@ const LINKED =
   /from "(?:@omp-app\/contracts(?:\/chat-host)?|\.\.\/\.\.\/perf\/sends|\.\/(?:kept|questionClocks|questionTypes))"/g;
 
 function linked(lowered: string): string {
-  const code = lowered.replace(LINKED, `from "${LINK}"`);
+  // By a window's client, of which there are few: Qt's engine crashes over a `WeakMap` (`web-qt.ts`).
+  const code = lowered.replace(LINKED, `from "${LINK}"`).replace("new WeakMap()", "new Map()");
   return /\bsetTimeout\(/.test(code)
     ? `import { clearTimeout, setTimeout } from "${LINK}";\n${code}`
     : code;
