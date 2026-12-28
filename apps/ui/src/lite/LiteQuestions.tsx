@@ -8,9 +8,7 @@ import { isOf } from "../panels/workbench/shares";
 import { ThreadOpenAsks } from "../panels/workbench/ThreadOpenAsks";
 import { useChatThreadList } from "../panels/workbench/threads";
 import { LiteContext } from "./LiteContext";
-
-/** How the card shows: docked above the message box, folded to one line, or over the whole chat. */
-type Size = "docked" | "folded" | "full";
+import { type Size, sizeAfter } from "./questionsSize";
 
 /**
  * In the lite view, which has no side panel: the questions this chat's agent asked in its Workbench threads show as
@@ -44,8 +42,9 @@ function ThreadQuestions({ controller }: { readonly controller: ChatController }
   const [size, setSize] = useState<Size>("docked");
   const before = useRef(open);
   useEffect(() => {
-    if (open > before.current) setSize((current) => (current === "folded" ? "docked" : current));
+    const was = before.current;
     before.current = open;
+    setSize((size) => sizeAfter(size, was, open));
   }, [open]);
 
   if (open === 0) return round;
