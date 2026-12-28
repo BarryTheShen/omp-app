@@ -8,7 +8,7 @@ import {
   type WorkDraftKey,
 } from "@omp-app/contracts";
 import { createStore, del, get, set } from "idb-keyval";
-import { follow } from "../follow";
+import { afterOutage, follow } from "../follow";
 import { expandMentions, shortenMentions } from "./mentionLabels";
 
 /** Where a device keeps its own copy of each draft, under a key. */
@@ -424,12 +424,21 @@ export class ChatDraft {
     const scope = this.#scope;
     if (this.#follower === null || scope === null) return;
     const started = this.#client.subscribe(DraftStore, "changed", { scope: scopeKey(scope) });
-    this.#stopFollowing = follow(started, (changed) => this.#theirs(changed));
-    // A change made between `load`'s read and the subscription's start is read once more.
-    void started
-      .then(() => this.#port().get({ scope }))
-      .then((current) => this.#theirs({ scope, draft: current.draft }))
-      .catch(() => undefined);
+    const stopChanges = follow(started, (changed) => this.#theirs(changed));
+    const readAgain = async (): Promise<void> => {
+      const changes = this.#changes;
+      const { draft } = await this.#port().get({ scope });
+      // What was typed meanwhile is newer than what this read found.
+      if (changes === this.#changes) this.#theirs({ scope, draft });
+    };
+    // A change made between `load`'s read and the subscription's start is read once more, and so is one made while the
+    // link was down: a stream that had brought nothing yet, or a server started anew, does not tell of it.
+    void started.then(readAgain).catch(() => undefined);
+    const stopOutages = afterOutage(this.#client, () => void readAgain().catch(() => undefined));
+    this.#stopFollowing = () => {
+      stopChanges();
+      stopOutages();
+    };
   }
 
   /** The app's copy as another writer left it; see `follow`. */
