@@ -20,14 +20,18 @@ function next<T>(step: () => T | Promise<T>): Promise<T> {
   return done;
 }
 
+const read = (key: string): string | undefined => readWhole(fileOf(key)) ?? undefined;
+async function write(key: string, text: string | undefined): Promise<void> {
+  if (text === undefined) return deleteWhole(fileOf(key));
+  if (!folder.exists) folder.create({ intermediates: true });
+  await writeWhole(fileOf(key), text);
+}
+
 const files: DraftKeeper = {
-  get: (key) => next(() => readWhole(fileOf(key)) ?? undefined),
-  set: (key, text) =>
-    next(async () => {
-      if (!folder.exists) folder.create({ intermediates: true });
-      await writeWhole(fileOf(key), text);
-    }),
-  del: (key) => next(() => deleteWhole(fileOf(key))),
+  get: (key) => next(() => read(key)),
+  set: (key, text) => next(() => write(key, text)),
+  del: (key) => next(() => write(key, undefined)),
+  update: (key, change) => next(() => write(key, change(read(key)))),
 };
 
 keepDraftsIn(files);

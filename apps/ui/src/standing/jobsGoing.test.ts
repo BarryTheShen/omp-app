@@ -2,16 +2,13 @@ import type { AppClient } from "@omp-app/client";
 import type { AgentId } from "@omp-app/contracts";
 import { beforeEach, expect, test, vi } from "vitest";
 import { keepDraftsIn } from "../chat/drafts";
+import { fakeKeeper } from "../chat/fakeKeeper";
 import { type GivenJob, giveJob, giveLeftJobs } from "./jobsGoing";
 
 const device = new Map<string, string>();
 beforeEach(() => {
   device.clear();
-  keepDraftsIn({
-    get: async (key) => device.get(key),
-    set: async (key, text) => void device.set(key, text),
-    del: async (key) => void device.delete(key),
-  });
+  keepDraftsIn(fakeKeeper(device));
 });
 
 const job: GivenJob = {

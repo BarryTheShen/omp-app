@@ -336,28 +336,32 @@ export class Outbox {
     for (const listener of this.#listeners) listener();
   }
 
-  /** The kept copy, changed: read again each time, as another window of the same browser keeps its posts there too. */
+  /** The kept copy, changed: read with each change, as another window of the same browser keeps its posts there too. */
   #keep(change: (kept: readonly Outgoing[]) => readonly Outgoing[]): void {
     // A server that does not take a post once would get it twice after a restart.
     if (!this.#client.hasCapability("host.threads-send-once")) return;
     this.#kept = this.#kept
-      .then(async () => {
-        const next = change(await this.#readKept());
-        if (next.length === 0) await this.#keeper().del(KEPT);
-        else await this.#keeper().set(KEPT, JSON.stringify(next));
-      })
+      .then(() =>
+        this.#keeper().update(KEPT, (raw) => {
+          const next = change(keptIn(raw));
+          return next.length === 0 ? undefined : JSON.stringify(next);
+        }),
+      )
       // Kept nowhere (a private window): it goes on its way all the same.
       .catch(() => undefined);
   }
 
   async #readKept(): Promise<readonly Outgoing[]> {
-    const raw = await this.#keeper().get(KEPT);
-    try {
-      const kept: unknown = JSON.parse(raw ?? "[]");
-      return Array.isArray(kept) ? (kept as Outgoing[]) : [];
-    } catch {
-      return [];
-    }
+    return keptIn(await this.#keeper().get(KEPT));
+  }
+}
+
+function keptIn(raw: string | undefined): readonly Outgoing[] {
+  try {
+    const kept: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(kept) ? (kept as Outgoing[]) : [];
+  } catch {
+    return [];
   }
 }
 
