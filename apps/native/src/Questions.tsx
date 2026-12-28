@@ -37,7 +37,14 @@ import {
   reviewLine,
   useSecondsLeft,
 } from "../../ui/src/chat/asks";
-import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
+import {
+  CardContext,
+  cardName,
+  forgetCard,
+  type KeptChosen,
+  useCardField,
+  withOther,
+} from "./cardState";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { SignInPage } from "./SignInPage";
@@ -526,7 +533,7 @@ function AskCard({
   const reviewTab = count > 1 ? count : null;
   const [tab, showTab] = useCardField("tab", () => 0);
   const setTab = (next: number) => showTab(() => next);
-  const [chosen, setChosen] = useCardField<readonly Chosen[]>("chosen", () =>
+  const [chosen, setChosen] = useCardField<readonly KeptChosen[]>("chosen", () =>
     questions.map(() => NOTHING_CHOSEN),
   );
   // The answer whose preview shows: the recommended one, then the one last tapped.
@@ -535,7 +542,7 @@ function AskCard({
   );
   const [hidden, setHidden] = useState(false);
   const secondsLeft = useSecondsLeft(dialog.timeout);
-  const update = (index: number, next: (current: Chosen) => Chosen) =>
+  const update = (index: number, next: (current: KeptChosen) => KeptChosen) =>
     setChosen((all) => all.map((current, at) => (at === index ? next(current) : current)));
   const step = goOnStep(questions, chosen, tab);
   const goOn = () => {
@@ -622,19 +629,11 @@ function AskCard({
               }));
             else {
               void Haptics.selectionAsync();
-              update(tab, (now) => ({ ...now, picked: [label], typed: undefined }));
+              update(tab, (now) => withOther(now, false, [label]));
             }
           }}
           onOther={(on) =>
-            update(tab, (now) =>
-              on
-                ? {
-                    ...now,
-                    picked: current.multi === true ? now.picked : [],
-                    typed: now.typed ?? "",
-                  }
-                : { ...now, typed: undefined },
-            )
+            update(tab, (now) => withOther(now, on, on && current.multi !== true ? [] : now.picked))
           }
           onTyped={(text) => update(tab, (now) => ({ ...now, typed: text }))}
           onNote={(text) => update(tab, (now) => ({ ...now, note: text }))}
