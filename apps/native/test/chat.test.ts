@@ -9,7 +9,13 @@ import {
   LinkLost,
   type ResyncEvent,
 } from "@omp-app/client";
-import { AppFailure, ChatSessionPort, lightEntry, SessionFileStore } from "@omp-app/contracts";
+import {
+  AppFailure,
+  ChatSessionPort,
+  lightEntry,
+  SessionFileStore,
+  TasksPort,
+} from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
 import { TakenBack } from "../../ui/src/perf/sends";
 import type { NativeChat as Chat } from "../src/chat";
@@ -178,6 +184,13 @@ function fakeLink(options: {
           },
           listUsagePauses: async () => ({ chats: [] }),
         };
+      if (port === TasksPort)
+        return {
+          add: async (args: Record<string, unknown>) => {
+            calls.push({ what: "addTask", args });
+            return { id: "task-1" };
+          },
+        };
       throw new Error("unexpected port");
     },
     subscribe: async (
@@ -286,6 +299,22 @@ const texts = (chat: NativeChat): unknown[] =>
     .entries.map((entry) => (entry as { message?: { content?: unknown } }).message?.content);
 
 describe("NativeChat", () => {
+  test("words queued for later name what their mentions stand for, as those sent now do", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    chat.draft.links.set("@Birthday menu", "@[Birthday menu](siyuan:20261118234433-s84elov)");
+    await chat.queueTask("look at @Birthday menu", { kind: "free" });
+    expect(link.calls.find((call) => call.what === "addTask")?.args.text).toBe(
+      "look at @[Birthday menu](siyuan:20261118234433-s84elov)",
+    );
+    await chat.dispose();
+  });
+
   test("a chat with hundreds of helpers opens with the newest 20 and their number, and reads all once they are wanted", async () => {
     const link = fakeLink({
       opens: [opened("t-1")],

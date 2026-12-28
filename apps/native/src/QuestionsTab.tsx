@@ -132,6 +132,8 @@ function Topic({
   const [problem, setProblem] = useState<string | null>(null);
   const answer = copyText(record);
   const follow = () => {
+    // Pressed again on a slow line: it would be asked twice.
+    if (sending) return;
     const question = draft.trim();
     if (question === "") {
       setProblem("Enter a follow-up question.");

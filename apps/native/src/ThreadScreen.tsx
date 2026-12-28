@@ -43,13 +43,10 @@ import {
   withChoice,
   withOther,
 } from "../../ui/src/panels/workbench/keptForms";
+import { endedWithout, leftWith, withdrawnFor } from "../../ui/src/panels/workbench/leftWords";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
-import {
-  begunWith,
-  useQuestionClocks,
-  wentAhead,
-} from "../../ui/src/panels/workbench/questionClocks";
+import { begunWith, useQuestionClocks } from "../../ui/src/panels/workbench/questionClocks";
 import {
   setQuestionType,
   typeOf,
@@ -58,6 +55,7 @@ import {
 import { standsAt } from "../../ui/src/panels/workbench/quotes";
 import { hereOf } from "../../ui/src/panels/workbench/shares";
 import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
+import { useLeftWords } from "../../ui/src/panels/workbench/useLeftWords";
 import {
   asksIn,
   authorName,
@@ -94,6 +92,7 @@ import { TypeMark } from "./TypeMark";
 import { colors } from "./theme";
 import { KnownThreadsContext, linkPieces } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
+import { useToTop } from "./toTop";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -172,6 +171,7 @@ export function ThreadScreen({
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
   const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, onOpenThread);
   const insets = useSafeAreaInsets();
+  const atTop = useToTop();
   // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
   const room = useKeyboardRoom(insets.bottom, 0);
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already. The same ones
@@ -370,6 +370,7 @@ export function ThreadScreen({
             <FlashList<WorkThreadEntry>
               ref={listRef}
               automaticallyAdjustsScrollIndicatorInsets={false}
+              scrollsToTop={atTop}
               data={shown}
               onScrollBeginDrag={() => {
                 hand.pulls();
@@ -377,6 +378,7 @@ export function ThreadScreen({
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
+                hand.scrolls(nativeEvent);
                 swing.moved(nativeEvent, hand.moves);
                 lookForWaiting();
                 if (!hand.moves) return;
@@ -391,6 +393,7 @@ export function ThreadScreen({
               onMomentumScrollEnd={() => {
                 hand.momentumEnded();
               }}
+              onScrollToTop={() => hand.rests()}
               onContentSizeChange={() => {
                 stand();
                 lookForWaiting();
@@ -719,9 +722,18 @@ function AskQuestions({
 }) {
   const answered = (question: WorkThreadQuestion) =>
     answers.get(`${ask.id}:${question.id}`)?.answer ?? null;
-  const waits = ask.questions.some((question) => answered(question) === null);
+  const waits = ask.questions.some(
+    (question) => answered(question) === null || endedWithout(answered(question) ?? undefined),
+  );
   const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
-  const [kept, keep, forget] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const [kept, keep, forget, change] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const ends = new Map(
+    ask.questions.flatMap((question) => {
+      const answer = answered(question);
+      return answer === null ? [] : [[question.id, answer] as const];
+    }),
+  );
+  useLeftWords(client, threadId, leftWith(ask.questions, ends, kept), change);
   const types = useQuestionTypes(client);
   const clockOf = useQuestionClocks(client);
   const shown = useRef(key);
@@ -835,20 +847,21 @@ function QuestionView({
     }
   };
 
-  if (answered !== null)
+  if (answered !== null) {
+    const withdrawn = withdrawnFor(answered);
+    const said = answered.skipped
+      ? "Skipped"
+      : [...answered.picked, ...(answered.typed === undefined ? [] : [answered.typed])].join(", ");
     return (
       <View style={styles.question}>
         <Text style={styles.questionText}>{question.question}</Text>
-        <Text style={styles.answered}>
-          {answered.skipped
-            ? "Skipped"
-            : [...answered.picked, ...(answered.typed === undefined ? [] : [answered.typed])].join(
-                ", ",
-              )}
-        </Text>
-        {wentAhead(answered) ? <Text style={styles.meta}>{answered.note}</Text> : null}
+        <Text style={styles.answered}>{withdrawn === null ? said : "Withdrawn"}</Text>
+        {endedWithout(answered) ? (
+          <Text style={styles.meta}>{withdrawn ?? answered.note}</Text>
+        ) : null}
       </View>
     );
+  }
 
   return (
     <View style={styles.question}>

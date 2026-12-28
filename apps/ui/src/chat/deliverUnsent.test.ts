@@ -1,0 +1,62 @@
+import type { AppClient } from "@omp-app/client";
+import type { FolderPath } from "@omp-app/contracts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { deliverUnsent, type LeftIn } from "./deliverUnsent";
+import { keepDraftsIn } from "./drafts";
+import { newChatHome, type UnsentMessage, unsentMessages } from "./unsent";
+
+const message = (sendId: string, at: number): UnsentMessage => ({
+  sendId,
+  at,
+  text: "look at the logs",
+  mode: "auto",
+  images: [],
+  folder: "/srv/project" as FolderPath,
+});
+const quiet = { callsWaiting: 0, quietMs: () => 60_000 } as unknown as AppClient;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  const kept = new Map<string, string>();
+  keepDraftsIn({
+    get: async (key) => kept.get(key),
+    set: async (key, text) => void kept.set(key, text),
+    del: async (key) => void kept.delete(key),
+  });
+});
+afterEach(() => vi.useRealTimers());
+
+test("a message sent just before the app was closed goes too, though the start looked too soon for it", async () => {
+  unsentMessages.keep(newChatHome("phone"), message("send-1", Date.now() - 5_000));
+  const opened: LeftIn[] = [];
+  const stop = deliverUnsent(quiet, (left) => {
+    opened.push(left);
+    return {
+      open: async () => undefined,
+      whenSent: async () => unsentMessages.drop("send-1"),
+      dispose: async () => undefined,
+    };
+  });
+  // Another window of the browser may be sending it still.
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(opened).toEqual([]);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(opened).toEqual([{ folder: "/srv/project", key: "phone" }]);
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(opened).toHaveLength(1);
+  stop();
+});
+
+test("stopped, it looks no more", async () => {
+  unsentMessages.keep(newChatHome("phone"), message("send-2", Date.now()));
+  const opened: LeftIn[] = [];
+  const stop = deliverUnsent(quiet, (left) => {
+    opened.push(left);
+    throw new Error("not to be opened");
+  });
+  await vi.advanceTimersByTimeAsync(10_000);
+  stop();
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(opened).toEqual([]);
+  unsentMessages.drop("send-2");
+});

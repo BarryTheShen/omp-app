@@ -12,8 +12,8 @@ const ARGUMENT_CHARS = 256;
  * What the pages and apps read of an event, and no more. omp tells the same thing several times: a tool's result comes
  * with the call's end, with its message's start, with its message's end and once more with the turn's end, each time
  * whole, and a running call's output so far with every update. The apps read the message's end; the other copies were
- * 45 % of what a busy chat sent (4 of 8.7 MB to one page in eight minutes, 2026-12-22), and over a link from China they
- * held up every answer behind them.
+ * 45 % of what a busy chat sent (4 of 8.7 MB to one page in eight minutes, 2026-12-22), and over a cross-border link
+ * they held up every answer behind them.
  *
  * - `agent_end` carried every message of the run: a long run's end was a 3.9 MB frame, and a phone on a lossy link
  *   waited minutes for the small answers queued behind it (the owner's thread replies took 181 s, 2026-12-20). The apps

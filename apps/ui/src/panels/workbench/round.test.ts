@@ -7,6 +7,7 @@ import { describe, expect, test } from "vitest";
 import {
   answerOf,
   askedNow,
+  asMessage,
   beginRound,
   chatOffer,
   EMPTY_DRAFT,
@@ -16,6 +17,7 @@ import {
   give,
   heldWords,
   itemsOf,
+  lineOf,
   offerWords,
   ompAnswered,
   placeIn,
@@ -210,22 +212,43 @@ describe("what changes meanwhile", () => {
     const next = follow(round, items("new", "a", "b"), NOBODY, NOW);
     expect(names(next)).toEqual(["b", "new"]);
     expect(placeIn(next)).toEqual({ at: 2, of: 3, done: 1 });
-    expect(next.elsewhere).toBe(false);
+    expect(lineOf(next)).toBeNull();
     expect(next.held).toBe(round.held);
   });
 
   test("one answered elsewhere leaves without a word, unless it is the one on the screen", () => {
     const round = beginRound(items("a", "b", "c"), NOW);
-    expect(follow(round, items("a", "c"), NOBODY, NOW)).toMatchObject({ elsewhere: false });
+    expect(lineOf(follow(round, items("a", "c"), NOBODY, NOW))).toBeNull();
     const next = follow(round, items("b", "c"), NOBODY, NOW);
     expect(names(next)).toEqual(["b", "c"]);
-    expect(next.elsewhere).toBe(true);
+    expect(lineOf(next)).toBe("Answered in another place");
     expect(follow(round, round.left, NOBODY, NOW)).toBe(round);
   });
 
-  test("an answer held for one that is gone by then is not sent", () => {
+  test("an answer held for one that is gone by then still goes: the server says whether it counts", () => {
     const round = give(beginRound(items("a", "b"), NOW), picked("Left"), NOW);
-    expect(follow(round, items("b"), NOBODY, NOW).held).toBeNull();
+    expect(follow(round, items("b"), NOBODY, NOW).held).toBe(round.held);
+  });
+
+  test("one that is written to stays, and says where the words go; empty again, it leaves", () => {
+    const half = { ...EMPTY_DRAFT, typed: "Half an ans" };
+    const begun = setDraft(beginRound(items("a", "b"), NOW), "t-a:e2:a", half);
+    const others = items("b");
+    const over = follow(begun, others, NOBODY, NOW);
+    expect([names(over), over.over]).toEqual([["a", "b"], ["t-a:e2:a"]]);
+    expect(lineOf(over)).toBe("No longer asked: your words go to its thread");
+    expect(follow(over, others, NOBODY, NOW)).toBe(over);
+    // It waits again: the list had been read anew.
+    expect(follow(over, items("a", "b"), NOBODY, NOW).over).toEqual([]);
+    const emptied = follow(setDraft(over, "t-a:e2:a", EMPTY_DRAFT), items("b"), NOBODY, NOW);
+    expect([names(emptied), emptied.over]).toEqual([["b"], []]);
+  });
+
+  test("words for a question nobody asks any more, as a message in its thread", () => {
+    const question = { ...asked("a").question, question: "Which one?\nLeft is quicker." };
+    expect(asMessage(question, { ...EMPTY_DRAFT, picked: ["Left"], typed: " for now " })).toBe(
+      "> Which one?\n> Left is quicker.\n\nLeft\nfor now",
+    );
   });
 
   test("omp's question stays while its card sends the answer", () => {

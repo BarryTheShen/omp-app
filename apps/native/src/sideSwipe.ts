@@ -22,7 +22,7 @@ export const SCROLL_FIRST: [number, number] = [-SIDE_GIVE_UP, SIDE_GIVE_UP];
 
 /**
  * The details panel's swipe starts only this close to the screen's right edge: a swipe left across the middle of the
- * chat stays the chat's (the owner, 2026-12-04: "only triggered when I'm swiping left close to the edge").
+ * chat stays the chat's (since 2026-12-04).
  */
 export const RIGHT_EDGE = 32;
 

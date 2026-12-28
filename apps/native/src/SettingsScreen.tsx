@@ -18,6 +18,7 @@ import { SECTIONS } from "./settings/phoneSections";
 import { SettingRow } from "./settings/SettingRow";
 import { type Settings, setThisFolder, useSettings } from "./settings/useSettings";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 
 export function SettingsScreen({
   client,
@@ -36,11 +37,13 @@ export function SettingsScreen({
   onPart: (part: AppPart) => void;
 }) {
   const settings = useSettings(client, folder);
+  const atTop = useToTop();
   const [query, setQuery] = useState("");
   const searched = query.trim();
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       style={styles.screen}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"

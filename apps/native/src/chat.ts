@@ -71,6 +71,7 @@ import {
 import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
+import { expandMentions } from "../../ui/src/chat/mentionLabels";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
@@ -976,7 +977,9 @@ export class NativeChat {
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then queue more for later.");
-    await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
+    // The labels the box shows go as their links, as in a message sent now.
+    const words = expandMentions(text, this.draft.links);
+    await addTask(this.client, { text: words, target: { kind: "chat", threadId }, when });
   }
 
   /**
@@ -1783,8 +1786,8 @@ export class NativeChat {
       if (!this.#disposed) this.store.setWindow([], false);
       return;
     }
-    // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end only
-    // what is after it comes, not the whole 128 KB again (5-20 s over the owner's phone link from China, Dec 20).
+    // The file's newest entry shown already (the kept copy, or the window before a turn ended): from the file's end
+    // only what is after it comes, not the whole 128 KB again (5-20 s over a phone's cross-border link, Dec 20).
     const since =
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId

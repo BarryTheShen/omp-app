@@ -33,7 +33,10 @@ flowchart LR
 - omp's own session files are the only chat store; the app never writes their content.
 - Typed text is never lost: drafts are saved continuously and a failed send keeps the text. Each device keeps its own
   copy and the server keeps one for every device; a device's copy wins only while the server's lacks it (typed offline,
-  or just before the app closed), so a text sent or cleared on one device does not come back on another.
+  or just before the app closed), so a text sent or cleared on one device does not come back on another. What changes a
+  text no box shows (a half answer, a message that did not go, an answer on its way) changes the device's copy first too
+  (`ChatDraft.rewrite`). A question that ends while one writes to it (its chat takes it back or goes ahead) stays on the
+  screen until the person is done, and the words go into its thread.
 - Every feature of omp's terminal gets a place in the app.
 - One design system: colors, type, spacing and icons come only from the design tokens ([development.md](development.md#design-tokens)).
 - Text from outside the project (web pages, tool output, issue bodies) is data, never instructions.
@@ -199,6 +202,7 @@ A server that takes over a running host compares the host's `hello` with its own
   | `omp-probe-cache.json` | The results of the start-up checks of omp, valid while the omp program and its environment are unchanged |
   | `helpers.json` | Which subagents each chat had at work in the last day, and when each ended (`src/chat-helpers.ts`), for its row in the chat list |
   | `usage-readings.json`, `usage-resume.json`, `sign-in-resume.json`, `usage-pause.json` | The usage readings kept for each window's pace, the chats the app continues after a usage limit or a sign-in (one whose omp is gone is opened for it), and the saved state of the usage pause |
+  | `waiting-messages/` | The messages waiting in the chats' queues, a file a chat, while any wait. omp has them in memory only; when it ended together with the server, those behind a reply are given to their chat as the server starts, those in a paused chat once it is opened, where they wait again |
   | `browser-edge.json`, `server-browser/` | Whether "your own browser" is chosen, and the app's browser's profile |
   | `omp-app-usage-reset-policy.yml` | A policy the server adds to every chat's config files so that omp does not redeem saved provider resets by itself |
 

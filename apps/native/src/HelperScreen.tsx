@@ -20,12 +20,12 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { agentBoxes, useAgentBox } from "../../ui/src/agents/agentBox";
 import { useAgentLog } from "../../ui/src/agents/agentLog";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import type { KnownAgent } from "../../ui/src/agents/endedAgent";
 import { modelOf, useBrief, useHelperNumbers, useModelName } from "../../ui/src/agents/helperFacts";
 import { helperName, STATE_WORDS } from "../../ui/src/agents/helpers";
+import { agentBoxes, useAgentBox } from "../../ui/src/agents/useAgentBox";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
@@ -45,6 +45,7 @@ import { modelCache } from "./modelCache";
 import { RowView } from "./Rows";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 import { useRecordingHere } from "./VoiceControls";
 
 /** Nothing in its box stands for something else. */
@@ -112,6 +113,7 @@ export function HelperScreen({
   const boxKey = `${threadId}:${id}`;
   const { draft, going, problem } = useAgentBox(boxKey);
   const room = useKeyboardRoom(useSafeAreaInsets().bottom, 0);
+  const atTop = useToTop();
   const box = useRef<MessageBoxHandle>(null);
   const voiceKey = () => `agent:${boxKey}`;
   const name = helperName(id, agents);
@@ -175,6 +177,7 @@ export function HelperScreen({
               <WholeEntryContext.Provider value={log.wholeEntry}>
                 <FlashList<TranscriptRow>
                   automaticallyAdjustsScrollIndicatorInsets={false}
+                  scrollsToTop={atTop}
                   data={rows}
                   keyExtractor={(row) => row.key}
                   getItemType={(row) => row.kind}

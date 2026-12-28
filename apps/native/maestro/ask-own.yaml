@@ -1,0 +1,28 @@
+# Words of your own for omp's question, then a tap on an option beside them by mistake: they stay in the field faintly, a
+# tap there has them back, and Submit sends them and not the option (sim-check.ts reads the answer on the server).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- eraseText: 200
+- inputText: "ask_user once more"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Which database?"
+    timeout: 90000
+- tapOn: "Other…"
+- inputText: "MySQL for now"
+- tapOn: "SQLite"
+- takeScreenshot: ask-slipped
+- tapOn: "Other…"
+- takeScreenshot: ask-own-back
+- tapOn: "Submit"
+- extendedWaitUntil:
+    notVisible: "Submit"
+    timeout: 20000

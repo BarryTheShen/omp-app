@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, realTest, startNewChat } from "./real-omp";
+import { codeToType, expect, type RealApp, realTest, startNewChat } from "./real-omp";
 
 /**
  * The new UI (`apps/ui`, under `/v2/`) on real omp, when the app's server is slow: a chat left a moment ago comes back
@@ -40,6 +40,71 @@ realTest.describe("new UI reopening and typing ahead", () => {
 
   const chats = (page: Page) => page.getByRole("navigation", { name: "Chats" });
   const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
+
+  /** A paired device's page: it comes back by itself once the server has started again, with the chats' omp gone. */
+  async function pairedPage(realApp: RealApp, path: string): Promise<Page> {
+    const owner = await realApp.open({ path: "/" });
+    const code = (await codeToType(owner)).replace("-", "");
+    // While the server is away, what the page asks of it is refused; the harness fails the test on anything else.
+    realApp.allowProblem(/WebSocket|ERR_CONNECTION_REFUSED/i);
+    return realApp.open({ path, hash: `#pair=${code}` });
+  }
+
+  realTest(
+    "what is typed as the server comes back stays in the box, and the caret with it",
+    async ({ realApp }) => {
+      const page = await pairedPage(realApp, "/");
+      const box = page.getByRole("textbox", { name: "Message" });
+      await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      await box.fill("in the middle ");
+      let restarted = false;
+      const restart = realApp.restartServer().then(() => {
+        restarted = true;
+      });
+      // A letter every 40 ms, until the chat has been live again for two seconds: its fresh open comes in between.
+      let typed = "in the middle ";
+      let liveSince = Number.POSITIVE_INFINITY;
+      for (let at = 0; Date.now() - liveSince < 2_000; at++) {
+        expect(at).toBeLessThan(2_000);
+        const letter = "abcdefghij"[at % 10] ?? "";
+        await page.keyboard.type(letter);
+        typed += letter;
+        await page.waitForTimeout(40);
+        const live = restarted && (await box.getAttribute("data-live")) === "true";
+        if (!live) liveSince = Number.POSITIVE_INFINITY;
+        else if (liveSince === Number.POSITIVE_INFINITY) liveSince = Date.now();
+      }
+      await restart;
+      await expect(box).toHaveValue(typed);
+      await expect(box).toBeFocused();
+    },
+  );
+
+  realTest(
+    "a chat begun in the lite view is there with its messages once the server is back",
+    async ({ realApp }) => {
+      const page = await pairedPage(realApp, "/lite");
+      const box = page.getByRole("textbox", { name: "Message" });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box.fill("hello");
+      await box.press("Enter");
+      await expect(transcript(page).getByText("pong", { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+      const opens = () => realApp.log().split("chat_session.open_steps").length;
+      const before = opens();
+      await realApp.restartServer();
+      await expect.poll(opens, { timeout: 60_000 }).toBeGreaterThan(before);
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      await box.fill("hello again");
+      await box.press("Enter");
+      await expect(transcript(page).getByText("pong", { exact: true })).toHaveCount(2, {
+        timeout: 60_000,
+      });
+      await expect(transcript(page).getByText("hello", { exact: true })).toBeVisible();
+    },
+  );
 
   realTest(
     "a chat left a moment ago comes back as it was at once, while the server is slow, without reading its file again",

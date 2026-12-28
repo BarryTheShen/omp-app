@@ -15,7 +15,9 @@ afterEach(() => {
 /** A chat's list: rows of 100 pt each once drawn, guessed at 130 until then, below a header, on a screen of 700. */
 function chat(count = 200) {
   const rows = Array.from({ length: count }, (_, at) => ({ key: `r${at}`, drawn: false }));
-  const height = (row: { drawn: boolean }) => (row.drawn ? 100 : 130);
+  /** How high a row is that was drawn: as many points as its text takes at the chat's width. */
+  let drawnHeight = 100;
+  const height = (row: { drawn: boolean }) => (row.drawn ? drawnHeight : 130);
   const top = (at: number) => 60 + rows.slice(0, at).reduce((sum, row) => sum + height(row), 0);
   const state = { offset: 0, ends: 0, scrolls: 0, rested: [] as number[] };
   /** What the list does by itself after a scroll: the rows on screen are drawn, and with them the ones just above. */
@@ -54,7 +56,17 @@ function chat(count = 200) {
     const first = rows.findIndex((row, index) => top(index) + height(row) > state.offset);
     return [rows[first]?.key, state.offset - top(first)] as const;
   };
-  return { rows, state, held, at, shown, toEnd: () => (state.offset = top(rows.length) - 700) };
+  return {
+    rows,
+    state,
+    held,
+    at,
+    shown,
+    toEnd: () => (state.offset = top(rows.length) - 700),
+    wraps: (to: number) => {
+      drawnHeight = to;
+    },
+  };
 }
 
 test("a chat opens at the row it was left at, though the rows above it turn out lower than guessed", () => {
@@ -124,6 +136,59 @@ test("a place among the last rows is as far down as the list goes", () => {
   jest.advanceTimersByTime(1_000);
   expect(arrived).toBe(true);
   expect(state.rested).toEqual([0]);
+});
+
+test("rows laid out for another width show with the text being read in its place", () => {
+  const { held, at, shown, state, wraps } = chat();
+  const reading: Place = { row: at("r60", 0).row, into: (height) => 0.4 * height };
+  held.keep(reading);
+  held.hold();
+  jest.advanceTimersByTime(1_000);
+  expect(shown()).toEqual(["r60", 40]);
+  held.keep(reading);
+  held.hold();
+  // The side panel shuts: the same words take fewer lines.
+  wraps(70);
+  expect(shown()).not.toEqual(["r60", 28]);
+  held.laid();
+  expect(shown()).toEqual(["r60", 28]);
+  // With no place held, the list is left where it is.
+  held.letGo();
+  wraps(90);
+  const { offset } = state;
+  held.laid();
+  expect(state.offset).toBe(offset);
+});
+
+test("a chat on its way to where it was left does not count as there while its rows are being laid out", () => {
+  const { held, at } = chat();
+  let arrived = false;
+  held.keep(at("r100", 0), () => {
+    arrived = true;
+  });
+  held.hold();
+  for (let layout = 0; layout < 5; layout++) held.laid();
+  expect(arrived).toBe(false);
+  jest.advanceTimersByTime(100);
+  expect(arrived).toBe(true);
+});
+
+test("a chat that opens shows only once its rows are laid out, not between two layouts", () => {
+  const { held, at } = chat();
+  let arrived = false;
+  held.keep(at("r100", 0), () => {
+    arrived = true;
+  });
+  held.hold();
+  // The list draws a few more rows every other frame.
+  for (let layout = 0; layout < 10; layout++) {
+    if (layout % 2 === 0) held.laid();
+    else held.laidOut();
+    jest.advanceTimersByTime(30);
+    expect(arrived).toBe(false);
+  }
+  jest.advanceTimersByTime(64);
+  expect(arrived).toBe(true);
 });
 
 test("a finger ends it at once, and nothing moves the list after", () => {

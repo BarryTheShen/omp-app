@@ -33,7 +33,7 @@ import { useWaitingOf } from "./chatAsks";
 import type { Asks } from "./RoundDialog";
 import { RoundEnd } from "./RoundEnd";
 import { RoundQuestion } from "./RoundQuestion";
-import { heldWords, type OmpItem, placeIn, type Round } from "./round";
+import { heldWords, lineOf, type OmpItem, placeIn, type Round } from "./round";
 import { RoundRun } from "./roundRun";
 import { OwnerLinks, ThreadView } from "./WorkbenchPanel";
 
@@ -321,7 +321,7 @@ function Held({ round, run }: { readonly round: Round; readonly run: RoundRun })
           </Button>
         </>
       ) : (
-        round.elsewhere && "Answered in another place"
+        lineOf(round)
       )}
     </div>
   );

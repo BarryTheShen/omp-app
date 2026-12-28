@@ -11,11 +11,13 @@ import { showSheet } from "../../actionSheet";
 import { Icon } from "../../chrome";
 import { Button, kit } from "../../dashboard/kit";
 import { colors } from "../../theme";
+import { useToTop } from "../../toTop";
 import { Section } from "../../UsageTab";
 import { useHub } from "./useHub";
 
 export function RolesScreen({ onRole }: { onRole: (role: string, title: string) => void }) {
   const { chat, hub, problem, said, change, busy } = useHub();
+  const atTop = useToTop();
   if (chat === null)
     return (
       <View style={styles.screen}>
@@ -52,6 +54,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       style={styles.screen}
       contentContainerStyle={styles.content}
     >

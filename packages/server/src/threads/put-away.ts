@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { WorkThreadId, type WorkThreadSummary } from "@omp-app/contracts";
 import { z } from "zod";
-import { writeFileAtomic } from "../modules/A1/fs";
+import { readKeptEntries, writeFileAtomic } from "../modules/A1/fs";
 import type { WorkThreadStore } from "./store";
 
 /**
@@ -48,6 +47,8 @@ export class PutAway {
   readonly #now: () => number;
   readonly #stopHearing: () => void;
   #away: readonly Away[] = [];
+  /** What this version cannot read of the file: written back as it was. */
+  #unread: readonly unknown[] = [];
   readonly #listeners = new Set<() => void>();
   #onBack: ((back: readonly Away[]) => void) | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,15 +71,12 @@ export class PutAway {
     });
   }
 
-  /** What is kept in the threads' folder; a file it cannot read keeps nothing. */
+  /** What is kept in the threads' folder; what it cannot read of it stays in the file. */
   static async open(store: WorkThreadStore, now: () => number = Date.now): Promise<PutAway> {
     const away = new PutAway(store, now);
-    const text = await readFile(join(store.folder, FILE), "utf8").catch(() => "[]");
-    try {
-      away.#away = z.array(Away).parse(JSON.parse(text));
-    } catch {
-      // Not readable: everything waits, and the next change writes the file anew.
-    }
+    const kept = await readKeptEntries(join(store.folder, FILE), "list", Away);
+    away.#away = kept?.read.map(([, each]) => each) ?? [];
+    away.#unread = kept?.unread.map(([, each]) => each) ?? [];
     return away;
   }
 
@@ -157,6 +155,7 @@ export class PutAway {
   }
 
   #forget(gone: (each: Away) => boolean): void {
+    this.#unread = this.#unread.filter((each) => !gone((each ?? {}) as Away));
     const left = this.#away.filter((each) => !gone(each));
     if (left.length === this.#away.length) return;
     this.#away = left;
@@ -193,7 +192,10 @@ export class PutAway {
     this.#writing = this.#writing
       .catch(() => undefined)
       .then(() =>
-        writeFileAtomic(join(this.#store.folder, FILE), `${JSON.stringify(this.#away)}\n`),
+        writeFileAtomic(
+          join(this.#store.folder, FILE),
+          `${JSON.stringify([...this.#away, ...this.#unread])}\n`,
+        ),
       );
     return this.#writing;
   }

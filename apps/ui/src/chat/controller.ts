@@ -324,6 +324,8 @@ export class ChatController {
   #liveTurns = 0;
   /** Whether the file's window has been read: what this browser kept is shown only until then. */
   #windowRead = false;
+  /** Its messages are on the screen, or it could not be opened: what it has on its way shows after them. */
+  readonly #shown = Promise.withResolvers<void>();
   /** The file the window was read from: a chat omp moved opens as its newest copy, another file, read again. */
   #windowFile: string | null = null;
   /** The folder an empty chat opened by its id runs in, when the server's running list said; else the pane's folder. */
@@ -420,6 +422,7 @@ export class ChatController {
     this.folder = folder;
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
+    if (this.#sessionFile === null) this.#shown.resolve();
     this.#closeInPage = openInPage(this);
     this.#draft =
       target.kind === "existing"
@@ -596,6 +599,7 @@ export class ChatController {
     try {
       await this.#open();
     } catch (failure) {
+      this.#shown.resolve();
       this.#dropEarly();
       this.#openFailed(lostWithTheLink(failure) ? new OpensAgain() : failure);
       if (this.#disposed) return;
@@ -694,6 +698,7 @@ export class ChatController {
       const kept = threadId === null ? undefined : await cachedWindow(threadId);
       if (kept !== undefined && !this.#disposed) {
         this.store.setWindow(kept.entries, kept.hasOlder);
+        this.#shown.resolve();
         this.#mark("kept_window_ms");
       }
       const fromFile = this.#reloadWindow();
@@ -710,6 +715,7 @@ export class ChatController {
         );
         throw failure;
       }
+      this.#shown.resolve();
       this.#mark("file_window_ms");
     }
     const opened = await opening;
@@ -1342,6 +1348,7 @@ export class ChatController {
       get disposed() {
         return controller.#disposed;
       },
+      whenShown: () => this.#shown.promise,
       whenTaken: async () => {
         await this.#planSwitch;
         await this.#whenTaken();
@@ -2526,7 +2533,7 @@ export class ChatController {
       return;
     }
     // The file's newest entry shown already: from the file's end only what is after it comes (a turn's end, a chat
-    // opened again), not its whole window again (128 KB took 5-20 s over the owner's links from China, Dec 20).
+    // opened again), not its whole window again (128 KB took 5-20 s over cross-border links, Dec 20).
     const since =
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
@@ -2587,6 +2594,7 @@ export class ChatController {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#shown.resolve();
     this.#stopFirstAhead?.();
     this.#ahead = null;
     this.#closeInPage();

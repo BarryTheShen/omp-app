@@ -22,6 +22,7 @@ import {
 } from "@omp-app/contracts";
 import { zipOf } from "../../../packages/server/test/fixtures/zip";
 import { sendScan } from "../../ui/src/pairing/scan";
+import { type Moment, pick } from "../../web/robot/choices";
 import {
   type Line,
   limitOf,
@@ -33,6 +34,7 @@ import {
   waitTable,
 } from "./over-line";
 import { pictureOf, plainPdf, plainPng, type Rgb, shareOf } from "./picture";
+import { findDriver, robotUses } from "./robot";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -197,6 +199,24 @@ await seed("Fix the build", 1, [
     ),
   ),
 ]);
+// On the iPad, and for the robot, replies of several lines each: they wrap anew as a column beside the chat comes or goes.
+if (process.env.SIM_PART === "ipad" || process.env.SIM_PART === "robot")
+  await seed(
+    "Long answers",
+    4,
+    Array.from({ length: 40 }, (_, index) => [
+      { role: "user", content: `Question ${index + 1}, with a long answer?` },
+      reply(
+        text(
+          Array.from(
+            { length: 4 },
+            (_, part) =>
+              `Answer ${index + 1}, part ${part + 1}. ${"It goes on over several lines, as many as the chat's width makes of it. ".repeat(3 + ((index + 2 * part) % 5))}`,
+          ).join("\n\n"),
+        ),
+      ),
+    ]).flat(),
+  );
 await seed("Plan the trip", 2, [
   { role: "user", content: "Plan a weekend trip" },
   reply(text("Here is a plan: **Saturday** the lake, **Sunday** the old town.")),
@@ -450,6 +470,18 @@ function lastStepWords(name: string): string | null {
     .filter((line) => line.startsWith("- "));
   const shot = /^- takeScreenshot:\s*(\S+)/.exec(steps.at(-1) ?? "");
   return shot === null ? null : `Take screenshot ${shot[1]}`;
+}
+
+/** The simulator's iOS: 26, say. */
+function iosVersion(): number {
+  const list = ["simctl", "list", "devices", "booted", "-j"];
+  const { devices } = JSON.parse(spawnSync("xcrun", list, { encoding: "utf8" }).stdout) as {
+    devices: Record<string, { udid: string }[]>;
+  };
+  const runtime = Object.keys(devices).find((name) =>
+    devices[name]?.some((device) => device.udid === udid),
+  );
+  return Number(runtime?.match(/iOS-(\d+)/)?.[1]);
 }
 
 /**
@@ -745,33 +777,34 @@ interface Told {
   readonly why?: string;
   readonly screen?: string;
 }
-/** What the app told by itself of things that moved, or that did not fit. */
-function momentsOf(type: "jump" | "misfit"): Told[] {
+/** What the app told by itself of things that moved, or that did not fit; without a type, all it told. */
+function momentsOf(type?: "jump" | "misfit"): Told[] {
   const folder = join(dirs.logs, "moments");
   const days = existsSync(folder) ? readdirSync(folder) : [];
   return days.flatMap((day) =>
     readFileSync(join(folder, day), "utf8")
       .split("\n")
-      .filter((line) => line.includes(`"type":"${type}"`))
+      .filter((line) => line.includes(type === undefined ? '"ev":"moment"' : `"type":"${type}"`))
       .map((line) => JSON.parse(line)),
   );
 }
 
 /**
- * How a thread's text went to and fro since `before` jumps were told of, or null. Another app comes to the front: ours
- * tells at once what it saw then, on a busy Mac some seconds later.
+ * How far what one of `names` begins the name of went, each time it was told of since `before` jumps were; null for never.
+ * Another app comes to the front: ours tells at once what it saw then, on a busy Mac some seconds later.
  */
-async function threadFlung(before: number): Promise<string | null> {
+async function wentBy(before: number, ...names: readonly string[]): Promise<string | null> {
   spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
   for (let waited = 0; waited < 20; waited += 1) {
     await sleep(1_000);
-    const flung = momentsOf("jump")
+    const told = momentsOf("jump")
       .slice(before)
-      .filter(({ name }) => name.startsWith("thread: the text went back"));
-    if (flung.length > 0) return flung.map(({ px }) => `${px} points`).join(", ");
+      .filter((jump) => names.some((name) => jump.name.startsWith(name)));
+    if (told.length > 0) return told.map(({ px }) => `${px} points`).join(", ");
   }
   return null;
 }
+const threadFlung = (before: number) => wentBy(before, "thread: the text went back");
 
 /** Where something stands: its upper and lower edge, in points from the screen's top. */
 interface Edges {
@@ -884,9 +917,11 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
  * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
- * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
+ * runs the iPad's own steps instead, on an iPad, `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`), and
+ * `SIM_PART=robot` a robot that uses the app by itself (`robot.ts`), `SIM_MINUTES` long, with `SIM_SEED`'s choices.
  * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words (or some of them, `these|those`),
- * after the pairing: a check that was mended, run again without the rest of its part.
+ * after the pairing: a check that was mended, run again without the rest of its part; `SIM_TIMES=<n>` runs each of them
+ * so often, one that fails now and then.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -896,9 +931,10 @@ const PART_STARTS = [
 ];
 const onIpad = process.env.SIM_PART === "ipad";
 const onLine = process.env.SIM_PART === "line";
+const byRobot = process.env.SIM_PART === "robot";
 const part = (() => {
   const asked = process.env.SIM_PART;
-  if (asked === undefined || asked === "" || onIpad || onLine) return null;
+  if (asked === undefined || asked === "" || onIpad || onLine || byRobot) return null;
   const [mine, of] = asked.split("/").map(Number);
   if (of !== PART_STARTS.length || mine === undefined || !(mine >= 1 && mine <= of)) {
     console.error(`SIM_PART=${asked}: give n/${PART_STARTS.length}`);
@@ -907,41 +943,49 @@ const part = (() => {
   return mine;
 })();
 const only = process.env.SIM_ONLY ?? "";
+const times = Number(process.env.SIM_TIMES || 1);
+/** Sets the films of a step's second time apart from its first's, and so on. */
+let turn = "";
 let block = 1;
 
 const results: { name: string; ok: boolean; note: string }[] = [];
 /** Set when this run's pairing failed: every step after it needs the app paired, so they are not run. */
 let unpaired = false;
 async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
-  // The iPad's own steps on an iPad and those over a bad line in their own part, the others on an iPhone.
+  // The iPad's own steps on an iPad, those over a bad line and the robot's in their own parts, the others on an iPhone.
   if (name.startsWith("iPad: ") !== onIpad || name.startsWith("Line: ") !== onLine) return;
+  if (name.startsWith("Robot: ") !== byRobot) return;
   const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
-  const pairs = starts === 0 || ((onIpad || onLine) && results.length === 0);
+  const apart = onIpad || onLine || byRobot;
+  const pairs = starts === 0 || (apart && results.length === 0);
   if (!pairs && !only.split("|").some((words) => name.includes(words))) return;
   if (unpaired) {
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
     return;
   }
-  log("STEP", name);
-  try {
-    const note = (await run()) ?? "";
-    results.push({ name, ok: true, note });
-    log("  ok", note);
-  } catch (error) {
-    const note = error instanceof Error ? error.message : String(error);
-    results.push({ name, ok: false, note });
-    log("  FAILED", note);
-    if (starts === 0 || ((onIpad || onLine) && results.length === 1)) unpaired = true;
-    spawnSync("xcrun", [
-      "simctl",
-      "io",
-      udid as string,
-      "screenshot",
-      join(OUT, `failed-${results.length}.png`),
-    ]);
+  for (let time = 1; time <= (pairs ? 1 : times); time++) {
+    turn = time === 1 ? "" : `-${time}`;
+    log("STEP", `${name}${turn}`);
+    try {
+      const note = (await run()) ?? "";
+      results.push({ name, ok: true, note });
+      log("  ok", note);
+    } catch (error) {
+      const note = error instanceof Error ? error.message : String(error);
+      results.push({ name, ok: false, note });
+      log("  FAILED", note);
+      if (starts === 0 || (apart && results.length === 1)) unpaired = true;
+      spawnSync("xcrun", [
+        "simctl",
+        "io",
+        udid as string,
+        "screenshot",
+        join(OUT, `failed-${results.length}.png`),
+      ]);
+    }
   }
 }
 
@@ -995,7 +1039,7 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
       "recordVideo",
       "--codec=h264",
       "--force",
-      join(OUT, `video-${name}.mp4`),
+      join(OUT, `video-${name}${turn}.mp4`),
     ],
     { stdio: "ignore" },
   );
@@ -1103,6 +1147,15 @@ await step("answers omp's question form; omp goes on with the answer", async () 
   await chatHolds("ask_user please", "SQLite");
   return `${hung}omp got SQLite`;
 });
+
+await step(
+  "words of your own for omp's question outlive a tap on an option beside them",
+  async () => {
+    const hung = flow("ask-own");
+    await chatHolds("ask_user once more", "MySQL for now");
+    return `${hung}omp got the words`;
+  },
+);
 
 await step(
   "Workbench: a chat's thread, its question answered and a reply sent from the phone",
@@ -2323,8 +2376,37 @@ await step("ten messages queued fast while omp answers all reach omp", () =>
   }),
 );
 
-await step("a working chat's lines go up as omp works (video-still)", () =>
-  recorded("still", async () => flow("break-still")),
+await step("a working chat's lines go up as omp works, and none goes down (video-still)", () =>
+  recorded("still", async () => {
+    const before = momentsOf("jump").length;
+    const hung = flow("break-still");
+    const down = await wentBy(before, "the text at a chat's end");
+    if (down !== null) throw new Error(`${hung}lines went down: ${down}`);
+    return hung;
+  }),
+);
+
+await step("a tap on the clock takes a chat at work to its top, where it stays (video-clock)", () =>
+  recorded("clock", async () => {
+    const before = momentsOf("jump").length;
+    const hung = flow("break-clock");
+    // (And "Jump to latest" goes to the end in one way, as lines come in.)
+    const moved = await wentBy(before, "the text", "chat: the text went back");
+    if (moved !== null) throw new Error(`${hung}the reader's own way was told as a jump: ${moved}`);
+    return hung;
+  }),
+);
+
+await step(
+  "a message sent from a long chat's top shows the chat's end with it, empty at no moment (video-send-above)",
+  () =>
+    recorded("send-above", async () => {
+      const before = momentsOf("jump").length;
+      const hung = flow("send-above");
+      const empty = await wentBy(before, "the chat, empty for a moment");
+      if (empty !== null) throw new Error(`${hung}the chat stood empty: ${empty}`);
+      return hung;
+    }),
 );
 
 await step("a 1,700-character message sends whole", () =>
@@ -2499,6 +2581,43 @@ await step("iPad: a chat opens with its end on the message box", async () => ope
 await step(
   "iPad: on its side, list, chat and panel; the panel's edge dragged; the list hidden and shown; Settings over the chats",
   async () => flow("ipad-columns"),
+);
+
+await step(
+  "iPad: buttons right under the clock leave the chat where it is, and the clock takes it to its top (video-ipad-clock)",
+  () =>
+    recorded("ipad-clock", async () => {
+      const before = momentsOf("jump").length;
+      const hung = flow("ipad-clock", { BAR: iosVersion() >= 26 ? "clock" : "bar" });
+      const moved = await wentBy(before, "the text", "chat: the text went back");
+      if (moved !== null) throw new Error(`${hung}the chat went by itself: ${moved}`);
+      return hung;
+    }),
+);
+
+await step(
+  "iPad: a chat of long replies stays where it is read as the columns beside it come and go (video-ipad-wraps)",
+  () =>
+    recorded("ipad-wraps", async () => {
+      const before = momentsOf("jump").length;
+      const hung = flow("ipad-wraps");
+      const moved = await wentBy(before, "the text", "chat: the text went back", "the chat, empty");
+      if (moved !== null)
+        throw new Error(`${hung}the chat went by itself, or stood empty: ${moved}`);
+      return hung;
+    }),
+);
+
+await step(
+  "iPad: as the app starts, a chat left further up shows where it was left, not on its way there (video-ipad-starts)",
+  () =>
+    recorded("ipad-starts", async () => {
+      const before = momentsOf("jump").length;
+      const hung = flow("ipad-starts");
+      const moved = await wentBy(before, "the text", "the place held", "the chat, empty");
+      if (moved !== null) throw new Error(`${hung}the chat showed on its way: ${moved}`);
+      return hung;
+    }),
 );
 
 await step(
@@ -2768,6 +2887,126 @@ await step(
 );
 line?.close();
 
+// ---- A robot that uses the app by itself (SIM_PART=robot, robot.ts; pictures robot-*, its steps in robot.jsonl) ----
+
+const onTablet = spawnSync("xcrun", ["simctl", "list", "devices", "booted"], { encoding: "utf8" })
+  .stdout.split("\n")
+  .some((line) => line.includes(udid) && line.includes("iPad"));
+let robotSaid = "";
+
+await step("Robot: pairs", async () => {
+  if (!onTablet) return pairWith(ready.url);
+  const { code } = (await own("/pair/new-code", {})) as { code: string };
+  return flow("ipad-pair", { SERVER: ready.url, CODE: code });
+});
+
+/** How often the reader said `words` in any chat: a copy of a chat has its messages with the same ids. */
+function saidAnywhere(words: string): number {
+  const folder = join(dirs.agent, "sessions");
+  const said = readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".jsonl"))
+    .flatMap((name) => readFileSync(join(folder, name), "utf8").split("\n"))
+    .filter((line) => line.includes(words) && line.includes('"role":"user"'));
+  return new Set(said.map((line) => (JSON.parse(line) as { id: string }).id)).size;
+}
+
+await step(
+  "Robot: uses the app by itself, and it lives, lets one out again and loses no message (video-robot, robot.jsonl)",
+  () =>
+    recorded("robot", async () => {
+      const threads = ["What a robot reads", "What else it reads"];
+      const ids: string[] = [];
+      for (const title of threads) {
+        const id = await threadThatAsks(title, []);
+        for (let n = 1; n <= 4; n += 1)
+          await inThread(id, "thread_update", { text: longWords(`Entry ${n}`) });
+        ids.push(id);
+      }
+      await threadThatAsks("What a robot is asked", [
+        {
+          id: "one",
+          type: "decide",
+          question: "This or that?",
+          options: [{ label: "This" }, { label: "That" }],
+          multi: false,
+        },
+        { id: "two", type: "tell", question: "And what else?" },
+      ]);
+      await writeNotes();
+      const owners = async () => {
+        const list = (await port("WorkThreadsPort").list?.({})) as {
+          threads: { id: string; owner: string }[];
+        };
+        return list.threads.filter(({ id }) => ids.includes(id)).map(({ owner }) => owner);
+      };
+      let starting: Promise<void> | undefined;
+      const news = async (random: () => number): Promise<string> => {
+        if (starting !== undefined) return "none: the server is starting";
+        // Something the robot pressed ended the server: whatever starts it on a real computer does so here.
+        if (child.exitCode !== null || random() < 0.08) {
+          starting = child.exitCode === null ? restartServer() : startAgain();
+          await starting.finally(() => {
+            starting = undefined;
+          });
+          return "the server started anew";
+        }
+        if (random() < 0.4) {
+          await inThread(pick(random, ids) ?? "", "thread_update", { text: longWords("News") });
+          return "a thread has a new entry";
+        }
+        const text = pick(random, ["stream_steady", "long_reply_probe", "stream_figures"]) ?? "";
+        await port("ChatSessionPort").request?.({
+          threadId: pick(random, await owners()),
+          method: "prompt",
+          params: { text, streamingBehavior: "followUp" },
+        });
+        return `a chat writes (${text})`;
+      };
+      const held = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        idleTimeout: 60,
+        fetch: async () => {
+          await sleep(20_000);
+          return new Response("go on");
+        },
+      });
+      const holding = spawn(
+        "maestro",
+        [
+          ...["--device", udid as string, "test", join(FLOWS, "robot.yaml")],
+          ...["-e", `HOLD=http://127.0.0.1:${held.port}`],
+        ],
+        { cwd: OUT, stdio: "ignore" },
+      );
+      try {
+        const { report, found } = await robotUses(
+          await findDriver(),
+          {
+            udid: udid as string,
+            chats: ["Long chat", "Long answers", "Fix the build", "Plan the trip"],
+            threads: [...threads, "What a robot is asked"],
+            news,
+            moments: () => momentsOf() as Moment[],
+            said: saidAnywhere,
+            onTablet,
+            out: OUT,
+          },
+          {
+            seed: Number(process.env.SIM_SEED || 1),
+            minutes: Number(process.env.SIM_MINUTES || 40),
+          },
+        );
+        robotSaid = report;
+        if (found.length > 0) throw new Error(found.join("; "));
+        return "nothing found";
+      } finally {
+        holding.kill();
+        await held.stop(true);
+      }
+    }),
+);
+
 checks.device?.dispose();
 serverClient.dispose();
 if (only !== "" && results.length < 2)
@@ -2788,13 +3027,14 @@ spawnSync("bash", [
   `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
 ]);
 const report = [
-  `# React Native app in the simulator${onIpad ? " (iPad)" : onLine ? ` (over a bad line: ${lineName})` : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
+  `# React Native app in the simulator${onIpad ? " (iPad)" : onLine ? ` (over a bad line: ${lineName})` : byRobot ? " (a robot)" : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
   "",
   ...results.map(
     (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,
   ),
   "",
   ...(onLine ? [...waitTable(waited).table, ""] : []),
+  ...(byRobot ? [robotSaid, ""] : []),
   "## Moved by itself",
   "",
   ...movedByItself(),

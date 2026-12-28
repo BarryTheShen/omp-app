@@ -55,6 +55,7 @@ import { type DetailsTab, tabOf } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
 import { Sight } from "./sight";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 import { UsageTab } from "./UsageTab";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
@@ -95,6 +96,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   onOpenHelper: (id: string) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const atTop = useToTop();
   const { dir, open } = useFilesPlace(folder);
   const agents = useChatPart(chat.store, ({ agents }) => agents);
   const unread = useChatPart(chat.store, ({ agentsUnread }) => agentsUnread);
@@ -131,6 +133,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   const body = (id: DetailsTab, content: ReactNode): ReactNode => (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       ref={(view) => {
         bodies.set(id, view);
       }}

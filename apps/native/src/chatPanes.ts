@@ -207,6 +207,18 @@ export function keptOf(state: ChatPanes): KeptChats | null {
 }
 
 /**
+ * A kept chat that neither the list nor the running chats have, as it was kept: one of another folder than the list's,
+ * or older than the newest the list holds (`full`), whose omp has ended. Null for one the list would show: it is gone.
+ */
+export function keptUnlisted(
+  { threadId, folder }: KeptChat,
+  list: { readonly folder: FolderPath | null; readonly full: boolean },
+): OpenedChat | null {
+  if (folder === null || (folder === list.folder && !list.full)) return null;
+  return { key: threadId, target: { kind: "existing", threadId, folder }, threadId };
+}
+
+/**
  * The chats kept at the last run, opened again: `find` gives each as the server has it now, or null while it does not
  * (deleted meanwhile, or running and not listed yet). `whole` says that every one of them is there.
  */

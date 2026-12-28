@@ -1,7 +1,7 @@
 /**
  * The phone's copy of each status scope's sections (`status-cache.json` in the app's documents, `A0.status`): a panel
- * shows them at once, and the server's replace them when they come. Over the owner's cross-border link the first read
- * took 15 to 40 s, all of it "Reading…" before.
+ * shows them at once, and the server's replace them when they come. Over a cross-border link the first read took 15 to
+ * 40 s, all of it "Reading…" before.
  */
 import type { StatusScope } from "@omp-app/contracts";
 import { File, Paths } from "expo-file-system";

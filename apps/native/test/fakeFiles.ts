@@ -88,6 +88,10 @@ export class FakeFile {
   get exists(): boolean {
     return files.has(this.key);
   }
+  /** As Expo has it: none for a file that is not there. */
+  get size(): number {
+    return this.textSync().length;
+  }
   get lastModified(): number | null {
     return written.get(this.key) ?? null;
   }
@@ -125,7 +129,7 @@ export class FakeFile {
     content: string | Uint8Array,
     options: { append?: boolean; encoding?: "utf8" | "base64" } = {},
   ): Promise<void> {
-    if (phone.writesLater) await Promise.resolve();
+    if (phone.writesLater) await Bun.sleep(1);
     if (options.append !== true) {
       this.writeSync(content);
       return;

@@ -8,6 +8,7 @@ import {
   goOnStep,
   NOTHING_CHOSEN,
   reviewLine,
+  withOther,
 } from "./asks";
 
 const one: AskQuestion = {
@@ -83,4 +84,16 @@ describe("asks", () => {
       approvalChoices({ ...prompt, grants: [], session: undefined }).map((choice) => choice.label),
     ).toEqual(["Approve", "Deny"]);
   });
+});
+
+test("an answer of your own is there again after a tap on an option beside it", () => {
+  const typed = { ...withOther(NOTHING_CHOSEN, true, []), typed: "neither, and here is why" };
+  const slipped = withOther(typed, false, ["SQLite"]);
+  // It does not go with the option.
+  expect(slipped).toMatchObject({ picked: ["SQLite"], typed: undefined });
+  expect(withOther(slipped, true, [])).toMatchObject({
+    picked: [],
+    typed: "neither, and here is why",
+  });
+  expect(withOther(NOTHING_CHOSEN, true, []).typed).toBe("");
 });

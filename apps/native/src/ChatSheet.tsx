@@ -10,7 +10,15 @@
 import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
@@ -79,7 +87,11 @@ export function ChatSheet({
           <ModelPicker
             chat={chat}
             current={picked ?? model}
-            onBack={() => setPicking(false)}
+            onRole={(role) => {
+              setPicking(false);
+              // From here: the list, gone by then, could not say that it did not go through.
+              void act(() => chat.applyRole(role));
+            }}
             onPick={(next) => {
               // Its mark moves at the press; the list goes once the chat has taken it, and stays to say why not.
               setPicked(next);
@@ -148,13 +160,13 @@ type MenuItem =
 function ModelPicker({
   chat,
   current,
-  onBack,
+  onRole,
   onPick,
   onRoles,
 }: {
   chat: NativeChat;
   current: ChatModel | null;
-  onBack: () => void;
+  onRole: (role: RoleModel) => void;
   onPick: (model: ChatModel) => void;
   /** Opens omp's roles and models (Settings → Model). */
   onRoles: () => void;
@@ -257,7 +269,7 @@ function ModelPicker({
     store
       .change(model, update)
       .catch((error: unknown) =>
-        setProblem(error instanceof Error ? error.message : String(error)),
+        Alert.alert("Not saved", error instanceof Error ? error.message : String(error)),
       );
   };
   const holdModel = (model: ChatModel, isHidden: boolean) =>
@@ -293,11 +305,13 @@ function ModelPicker({
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
           ListEmptyComponent={
             <Text style={styles.hint}>
-              {answered ? "No model matches." : "Checking for new models…"}
+              {answered || problem !== null ? "No model matches." : "Checking for new models…"}
             </Text>
           }
           ListFooterComponent={
             <>
+              {/* The list of before shows; the newest could not be read. */}
+              {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
               {hidden.length > 0 && !searching ? (
                 <Pressable
                   accessibilityRole="button"
@@ -325,14 +339,7 @@ function ModelPicker({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${item.role.role}: ${item.role.name}`}
-                  onPress={() => {
-                    onBack();
-                    chat
-                      .applyRole(item.role)
-                      .catch((error: unknown) =>
-                        setProblem(error instanceof Error ? error.message : String(error)),
-                      );
-                  }}
+                  onPress={() => onRole(item.role)}
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 >
                   <View style={styles.modelText}>

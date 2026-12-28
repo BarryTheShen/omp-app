@@ -74,10 +74,14 @@ import { AgentLine, JobLine } from "./standing/AgentLines";
 import { MessageToAllSheet } from "./standing/MessageToAllSheet";
 import { NewAgentSheet } from "./standing/NewAgentSheet";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 import { TourTarget } from "./tours/targets";
 import { useNameLines } from "./typeSize";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
+
+/** This long after a tap the list's moves are that tap's. */
+const OWN_TOUCH_MS = 500;
 
 /** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
 export function ago(iso: string, now = Date.now()): string {
@@ -280,6 +284,7 @@ const ChatDrawer = memo(function ChatDrawer({
     onAllHelpers(chat.threadId, folder ?? list.folder),
   );
   const insets = useSafeAreaInsets();
+  const atTop = useToTop();
   useDrawn("chat list");
   // How long ago each chat changed is said anew each minute it is looked at, and as the drawer is opened again; only the
   // rows whose words change are drawn for it (`ChatLine`).
@@ -308,13 +313,16 @@ const ChatDrawer = memo(function ChatDrawer({
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
   const finger = useRef(false);
+  const touchedAt = useRef(Number.NEGATIVE_INFINITY);
   /** The finger left the list, or the list came to rest. */
   const mayRest = () => {
     if (!finger.current && !scrolling.current) helpers.rests();
   };
   const firstJumps = useViewJumps(client, "chat-list-first", {
-    // While they search, the list is what their words find: it moves with each letter.
-    scrolling: () => scrolling.current || searching,
+    // While they search, the list is what their words find: it moves with each letter. What a tap folds or opens moves
+    // the rest of it.
+    scrolling: () =>
+      scrolling.current || searching || performance.now() - touchedAt.current < OWN_TOUCH_MS,
     of: searching ? "found" : "all",
   });
   const shownByTitle = new Set(
@@ -433,6 +441,7 @@ const ChatDrawer = memo(function ChatDrawer({
         }}
         onTouchEnd={({ nativeEvent }) => {
           finger.current = nativeEvent.touches.length > 0;
+          touchedAt.current = performance.now();
           mayRest();
         }}
         onTouchCancel={() => {
@@ -452,6 +461,7 @@ const ChatDrawer = memo(function ChatDrawer({
           <FlashList
             ref={helpers.list}
             automaticallyAdjustsScrollIndicatorInsets={false}
+            scrollsToTop={atTop}
             data={items}
             extraData={minute}
             // Read from the top: a row added above (a chat pinned, one waiting for you) shows instead of pushing the

@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { restarting } from "./diagnostics";
+import { markReload } from "./startLink";
 
 /** Time for the screens to go and for the last frame of what moved on them. */
 const SCREENS_GO_MS = 150;
@@ -35,9 +36,11 @@ export async function reloadApp(why: string, run: () => Promise<void>): Promise<
   restarting(why);
   set(true);
   await new Promise<void>((done) => setTimeout(done, SCREENS_GO_MS));
+  markReload();
   try {
     await run();
   } catch (failure) {
+    markReload(true);
     set(false);
     throw failure;
   }

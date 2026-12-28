@@ -24,6 +24,20 @@ export interface Chosen {
 
 export const NOTHING_CHOSEN: Chosen = { picked: [], typed: undefined, note: undefined };
 
+/** A question's answer as its card keeps it: what was typed stays while Other… is not chosen. */
+export interface KeptChosen extends Chosen {
+  readonly own?: string | undefined;
+}
+
+/**
+ * Other… chosen (`on`) or let go of, with the options that are picked then. A tap on an option beside the field took the
+ * words typed into it away for good.
+ */
+export function withOther(now: KeptChosen, on: boolean, picked: readonly string[]): KeptChosen {
+  const own = now.typed ?? now.own;
+  return { ...now, picked, typed: on ? (own ?? "") : undefined, own };
+}
+
 export const isAnswered = (chosen: Chosen | undefined): boolean =>
   chosen !== undefined && (chosen.picked.length > 0 || (chosen.typed ?? "").trim() !== "");
 

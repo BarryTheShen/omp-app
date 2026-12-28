@@ -31,6 +31,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  type GestureResponderEvent,
   Keyboard,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -46,6 +47,7 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useDerivedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { chatIsGone } from "../../ui/src/chat/openFailure";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
@@ -90,7 +92,7 @@ import { useKeyboardRoom } from "./keyboard";
 import { BoxEdgeContext } from "./keyboardPull";
 import { laidOutLately } from "./laidOut";
 import { useLatest } from "./latest";
-import { CHAT_HEAD, gutterOf } from "./layout";
+import { atReadingWidth, CHAT_HEAD, gutterOf } from "./layout";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
@@ -113,7 +115,7 @@ import {
   SelectTextContext,
   ShellStopContext,
 } from "./Rows";
-import { ReaderHand } from "./readerHand";
+import { GLIDES_WITHIN_MS, ReaderHand } from "./readerHand";
 import { ReadingPlace } from "./readingPlace";
 import {
   type KeptPlace,
@@ -134,7 +136,10 @@ import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { type CountedRows, EntryPlaces, entryAt, rowEntry, rowsAt, thumbPlace } from "./thumbPlace";
+import { toTop, useToTop } from "./toTop";
+import { touchedControl, touchedElement } from "./touched";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
+import { UndrawnRows } from "./undrawnRows";
 import type { ChatList } from "./useChatList";
 
 /** Within a tenth of the screen of the end (and never less than this many points), the end stays in view. */
@@ -153,8 +158,10 @@ const keyOfRow = (row: TranscriptRow): string => row.key;
 const kindOfRow = (row: TranscriptRow): string => (replyOf(row) === null ? row.kind : "reply");
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
-/** "Jump to latest" is animated: its glide is over by then. */
-const JUMPED_MS = 800;
+/** How often the last rows are drawn at most before the list goes to them (`pinEnd`): each may show their true heights. */
+const DRAWS_OF_END = 5;
+/** The last of "Jump to latest", the glide from the last row's top to its end, is over by then. */
+const JUMPED_MS = 400;
 /**
  * A chat opens with only its newest window, so the place it was left at (`readingPlaces.ts`) is reached by reading older
  * windows, at most this many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after
@@ -165,7 +172,9 @@ const PLACE_WINDOWS = 10;
 const PLACE_WITHIN_MS = 5_000;
 /**
  * The list of a chat that opens at such a place is not shown until it stands there, at most this long: it is laid out at
- * its end first, which was seen for a frame or more. A place further up than this takes shows the end meanwhile.
+ * its end first, which was seen for a frame or more. A place further up than this takes shows the end meanwhile. Counted
+ * from when the list is on the screen: an iPad's app drew nothing for a second as it started, the time was over by then,
+ * and at each start its first picture showed the chat 457 pt off (the simulator, 2026-12-28).
  */
 const PLACE_HIDDEN_MS = 600;
 
@@ -200,6 +209,8 @@ export interface ChatHost {
   readonly inFolder: (key: string, folder: FolderPath) => void;
   /** The server lost this new, empty chat (it restarted): a new one takes its place. */
   readonly lost: (key: string) => void;
+  /** The server has no such chat, neither running nor saved. */
+  readonly gone: (key: string) => void;
   /** The chat was deleted from its own menu. */
   readonly deleted: (key: string) => void;
   /** A link in the chat to one of its folder's files. */
@@ -329,7 +340,9 @@ export const ChatScreen = memo(function ChatScreen({
         if (current) models.current?.warm();
       },
       (why: unknown) => {
-        if (current) setFailure({ why });
+        if (!current) return;
+        setFailure({ why });
+        if (chatIsGone(why)) host.gone(paneKey);
       },
     );
     return () => {
@@ -440,6 +453,10 @@ export const ChatScreen = memo(function ChatScreen({
   // copy shows meanwhile), an older window at the top they scrolled to.
   const [reached] = useState(() => new Held({ top: false }));
   const opening = target.kind === "existing" && snapshot.phase === "connecting" && problem === null;
+  /** A new chat, also one the app was closed on before anything was said: opened again, its screen was empty. */
+  const nothingSaid =
+    rows.length === 0 &&
+    (target.kind === "new" || (snapshot.phase === "live" && !snapshot.hasOlder));
   /** The rows as last drawn, for work that runs after a render (a place put back by timer). */
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
@@ -679,10 +696,10 @@ export const ChatScreen = memo(function ChatScreen({
   }, [chat]);
   const hasRows = rows.length > 0;
   useEffect(() => {
-    if (!placing || !hasRows) return;
+    if (!placing || !hasRows || !laidOut) return;
     const timer = setTimeout(() => setPlacing(false), PLACE_HIDDEN_MS);
     return () => clearTimeout(timer);
-  }, [placing, hasRows]);
+  }, [placing, hasRows, laidOut]);
   useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
   const swing = useSwingWatch(client, "chat");
   /**
@@ -694,11 +711,25 @@ export const ChatScreen = memo(function ChatScreen({
    * above, or a fast scroll down to the end) that one steps toward the row's estimated place and holds the list's own
    * place-keeping off for 200 ms, so the view sat 315 px above the end for 225 ms and then snapped down (the owner's
    * phone, 2026-12-10: following, at rest, 8 pins). The content's height already counts every row.
+   *
+   * Nor on the way of "Jump to latest", which does step like that: the end stood there with each line omp wrote, then the
+   * place FlashList glides from, far above it, then the end again (the simulator, 2026-12-28: 4,434 pt to and fro).
+   *
+   * From further up (a message sent there) the last rows are drawn first, and the list goes to them with that layout:
+   * gone there before, the whole chat was empty for 0.2 s (the robot in the simulator, 2026-12-28).
    */
+  const jumping = useRef(false);
+  /** The layouts waited for: the rows' true heights may bring others to the end. */
+  const drawingEnd = useRef(0);
   const pinEnd = useCallback(() => {
-    if (!following.current || hand.moves) return;
+    if (!following.current || hand.moves || jumping.current) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
+    if (drawingEnd.current < DRAWS_OF_END && list.current?.drawEnd() === true) {
+      drawingEnd.current += 1;
+      return;
+    }
+    drawingEnd.current = 0;
     swing.put("end");
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
@@ -754,8 +785,9 @@ export const ChatScreen = memo(function ChatScreen({
           following: () => following.current,
           atEnd: () => {
             const { offset, content, view } = metrics.current;
-            return !hand.moves && !held.held && offset + view >= content - 2;
+            return offset + view >= content - 2;
           },
+          free: () => !hand.moves && !held.held,
         },
         BOX_HEIGHT,
         (px) => {
@@ -763,11 +795,23 @@ export const ChatScreen = memo(function ChatScreen({
           client.noteTrace({
             marks: { down_px: px, rows: rowsNow.current.length },
             gaps: [],
-            supported: ["text-down", "native"],
+            supported: ["text-down", "native", ...swing.steps()],
           });
         },
       ),
-    [client, held, hand],
+    [client, held, hand, swing],
+  );
+  const undrawn = useMemo(
+    () =>
+      new UndrawnRows((px, ms) =>
+        client.noteEvent({ type: "jump", name: "the chat, empty for a moment", px, ms }),
+      ),
+    [client],
+  );
+  /** With another width the list draws its last rows at once, as `pinEnd` goes to them, not once it was told it is there. */
+  const roomAtEnd = useCallback(
+    () => (following.current && !hand.moves && !jumping.current ? end.foot() : undefined),
+    [end, hand],
   );
   // What stays empty under the last line of a chat at rest, just opened or done with a turn, is there until the next
   // one: a lot of it goes to the server's log.
@@ -841,10 +885,14 @@ export const ChatScreen = memo(function ChatScreen({
    * size comes in, while the list still stands at the old one, as a part of its row: the row's height changes too.
    *
    * It is held until the list has been quiet for a moment, not put back at set times: the list is laid out more than
-   * once then (704 pt wide and then 360 as the panel opened), and a chat left at one question came back seven further
-   * down (iPad, 2026-12-23).
+   * once then, and a chat left at one question came back seven further down (iPad, 2026-12-23).
    */
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const windowWas = useRef(windowWidth);
+  useLayoutEffect(() => {
+    if (windowWas.current !== windowWidth) undrawn.turned();
+    windowWas.current = windowWidth;
+  }, [undrawn, windowWidth]);
   const headRoom = topHeight + windowHeight;
   const drawnSize = useRef({ width, headRoom });
   const resizing = drawnSize.current.width !== width || drawnSize.current.headRoom !== headRoom;
@@ -864,7 +912,8 @@ export const ChatScreen = memo(function ChatScreen({
       });
     }
   }
-  useEffect(() => {
+  // (Held before the list lays its rows out for the new width, which it does before any of this shows.)
+  useLayoutEffect(() => {
     if (drawnSize.current.width === width && drawnSize.current.headRoom === headRoom) return;
     drawnSize.current = { width, headRoom };
     reading.moves();
@@ -1135,11 +1184,11 @@ export const ChatScreen = memo(function ChatScreen({
   // drawn for each: the box, the buttons over the chat and the details follow what they show themselves.
   const drawRow = useCallback(
     ({ item }: { readonly item: TranscriptRow }) => (
-      <View style={gutter === 0 ? undefined : { paddingHorizontal: gutter }}>
+      <View style={atReadingWidth}>
         <RowView row={item} results={results} />
       </View>
     ),
-    [results, gutter],
+    [results],
   );
   const [draft] = useState(() => host.draft(paneKey));
   const keepTyped = useCallback((text: string) => host.keepDraft(paneKey, text), [host, paneKey]);
@@ -1168,10 +1217,14 @@ export const ChatScreen = memo(function ChatScreen({
   // (`transcriptView`): each piece of a reply that changes no row drew the whole of it.
   const rowsLaidOut = useLatest((loaded: boolean) => {
     chat.noteDrawn(rows.length);
+    undrawn.laidOut(list.current?.getDrawnStretch());
     if (loaded) stepDone("rows");
-    else reading.changed();
-    // (A foot that changes with them brings the end in view itself, once it has its new height.)
-    if (!end.laidOut()) pinEnd();
+    else {
+      reading.changed();
+      held.laid();
+    }
+    swing.laid(end.left);
+    pinEnd();
     if (!loaded) return;
     laidOutAt.current = Date.now();
     setLaidOut(true);
@@ -1200,13 +1253,26 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
+  /** The reader takes the list: no place the app had in mind for it holds any more. */
+  const taken = () => {
+    wantedPlace.current = null;
+    held.letGo();
+    reading.moves();
+  };
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+    if (hand.scrolls(nativeEvent)) taken();
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
     if (!placing) {
       swing.moved(nativeEvent, hand.moves);
       end.scrolled(nativeEvent, hand.moves);
+      const from = contentOffset.y - (list.current?.getFirstItemOffset() ?? 0);
+      undrawn.stands(
+        { from, to: from + layoutMeasurement.height },
+        list.current?.getChildContainerDimensions().height ?? 0,
+        hand.moves || jumping.current,
+      );
     }
     metrics.current = {
       offset: contentOffset.y,
@@ -1221,10 +1287,8 @@ export const ChatScreen = memo(function ChatScreen({
   });
   const dragBegan = useLatest(() => {
     hand.pulls();
-    wantedPlace.current = null;
-    held.letGo();
+    taken();
     scrollFrames.began();
-    reading.moves();
   });
   // A drag let go without a flick rests here; a flick rests at its momentum's end.
   const dragEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1260,7 +1324,15 @@ export const ChatScreen = memo(function ChatScreen({
     following.current = false;
   // A tap on the clock takes the list to its top, as everywhere in iOS; not while the details lie over it, whose × is
   // right under the clock (11,152 pt, Dec 23).
-  const toTop = front && details === null;
+  const mayGo = useToTop();
+  const goesToTop = front && details === null && mayGo;
+  const touched = useLatest((event: GestureResponderEvent) => {
+    const { pageY } = event.nativeEvent;
+    if (!goesToTop || !toTop.onClock(pageY, touchedControl(touchedElement(event)))) return;
+    hand.onClock();
+    // No glide came of it: a line that came meanwhile has its end in view now.
+    setTimeout(pinEnd, GLIDES_WITHIN_MS);
+  });
   const transcriptView = useMemo(
     () => (
       <FlashList<TranscriptRow>
@@ -1277,9 +1349,12 @@ export const ChatScreen = memo(function ChatScreen({
         keyExtractor={keyOfRow}
         getItemType={kindOfRow}
         renderItem={drawRow}
+        // Another width: the list looks at once how wide it is now and lays its rows out for that, all in one picture with
+        // the chat around it. By itself it heard of it from iOS, some pictures later.
+        extraData={width}
         initialScrollIndex={start.at}
         initialScrollIndexParams={start.params}
-        scrollsToTop={toTop}
+        scrollsToTop={goesToTop}
         onScrollToTop={wentToTop}
         maintainVisibleContentPosition={FROM_THE_END}
         // Not while rows just read in settle (`landed`): the list still reads as at its start then, and windows were read
@@ -1302,7 +1377,9 @@ export const ChatScreen = memo(function ChatScreen({
         onScrollBeginDrag={dragBegan}
         onScrollEndDrag={dragEnded}
         onMomentumScrollEnd={momentumEnded}
-        // After every layout FlashList commits (a row measured, the window read again): the end.
+        // Before each layout FlashList draws the room under its rows, after it the end.
+        onWillCommitLayout={() => end.laidOut()}
+        roomAtEnd={roomAtEnd}
         onCommitLayoutEffect={() => rowsLaidOut(false)}
         onLoad={() => rowsLaidOut(true)}
         ListHeaderComponent={
@@ -1330,13 +1407,15 @@ export const ChatScreen = memo(function ChatScreen({
     [
       chat,
       rows,
+      width,
       start,
       placing,
-      toTop,
+      goesToTop,
       headHeight,
       olderLoad,
       beginning,
       end,
+      roomAtEnd,
       pinEnd,
       drawRow,
       settling,
@@ -1378,7 +1457,10 @@ export const ChatScreen = memo(function ChatScreen({
                             <ReaderToggleContext.Provider value={readerToggled}>
                               <SightContext.Provider value={sight}>
                                 {/* The list and the box move up with the keyboard; the box stays right above it. */}
-                                <Animated.View style={[styles.screen, keyboardRoom.screenStyle]}>
+                                <Animated.View
+                                  style={[styles.screen, keyboardRoom.screenStyle]}
+                                  onTouchStart={touched}
+                                >
                                   <View style={styles.listArea}>
                                     <BoxEdgeContext.Provider value={boxEdge}>
                                       <PanelSwipeContext.Provider value={panel.openSwipe}>
@@ -1405,7 +1487,7 @@ export const ChatScreen = memo(function ChatScreen({
                                               >
                                                 <ActivityIndicator color={colors.muted} />
                                               </View>
-                                            ) : rows.length === 0 && target.kind === "new" ? (
+                                            ) : nothingSaid ? (
                                               <View
                                                 style={[styles.center, { paddingTop: topHeight }]}
                                               >
@@ -1437,8 +1519,18 @@ export const ChatScreen = memo(function ChatScreen({
                                           held.letGo();
                                           following.current = true;
                                           reading.moves();
-                                          list.current?.scrollToEnd({ animated: true });
-                                          setTimeout(() => reading.rests(), JUMPED_MS);
+                                          jumping.current = true;
+                                          // (Its type does not say so: a promise, kept once the last row is reached.)
+                                          const way: unknown = list.current?.scrollToEnd({
+                                            animated: true,
+                                          });
+                                          void Promise.resolve(way).then(() =>
+                                            setTimeout(() => {
+                                              jumping.current = false;
+                                              reading.rests();
+                                              pinEnd();
+                                            }, JUMPED_MS),
+                                          );
                                         }}
                                         style={[styles.jump, { bottom: boxHeight + 10 }]}
                                       >

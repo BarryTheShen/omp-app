@@ -4,6 +4,7 @@
  * back out for display (`splitPastedBlocks`), and the server reads a chat's first prompt from it (`firstPromptTextOf`). All
  * read the constants below, so they cannot drift apart.
  */
+import { splitAppNotice } from "./app-notice";
 import { splitAttached } from "./attached-files";
 import { splitHostContext } from "./host-context";
 import { withoutImageMarkers } from "./image-markers";
@@ -163,15 +164,26 @@ export function splitPastedBlocks(message: string): readonly MessageSegment[] {
   return segments;
 }
 
+/** A thread's notice begins with it: its id and its title in quotes (`titled`, the server's `threads/words.ts`). */
+const NOTICE_THREAD = /^Thread \S+ ("(?:[^"\\]|\\.)*")/;
+
 /**
  * The words a chat lists as its first prompt: the typed text, its parts joined by a space, when there is some. Otherwise
  * the first line with words in the message's pasted texts, so a message that is only a pasted text lists that text and
  * never omp's wrapper; then the names of its attached files (`attached-files.ts`), whose paragraph is never listed. A
  * block that is not in exact form is typed text, as the transcript shows it. Empty when there is none of these. A
  * secret's placeholder (omp's Hide Secrets) reads as a lock and the secret's name, as in the transcript; a picture's
- * name (`[Image #1, 800x600]`) is left out.
+ * name (`[Image #1, 800x600]`) is left out. A chat that begins with a notice (a thread opened from Workbench's box, an
+ * agent's job) lists the notice's thread, or its first line when it is of none.
  */
 export function firstPromptTextOf(message: string): string {
+  const notice = splitAppNotice(message);
+  if (notice !== null) {
+    const title = NOTICE_THREAD.exec(notice.text)?.[1];
+    return withSecretNames(
+      title === undefined ? (notice.text.split("\n")[0] ?? "") : JSON.parse(title),
+    );
+  }
   const { text, files } = splitAttached(splitHostContext(message).text);
   const segments = splitPastedBlocks(text);
   const typed = withoutImageMarkers(

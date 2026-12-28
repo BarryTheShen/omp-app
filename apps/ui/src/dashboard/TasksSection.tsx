@@ -24,6 +24,7 @@ import type { ChatTarget } from "../chat/controller";
 import { fromLocalInput, inAnHour, localInput } from "../chat/taskTime";
 import { WhenPicker } from "../chat/WhenPicker";
 import { usePhone } from "../phone";
+import { addTask } from "./addTask";
 import { problemWords } from "./problems";
 import {
   taskClock as clock,
@@ -308,7 +309,7 @@ export function TasksSection({
                   onCancel={() => setEditing(null)}
                   onSave={async ({ text, target, name, when }) => {
                     if (gone === null) await port.update({ id: task.id, text, when });
-                    else await port.add({ text, target, when, ...labelled(name) });
+                    else await addTask(client, { text, target, when, ...labelled(name) });
                     setEditing(null);
                   }}
                 />
@@ -377,7 +378,7 @@ export function TasksSection({
           running={running}
           onCancel={() => setAdding(false)}
           onSave={async ({ text, target, name, when }) => {
-            await port.add({ text, target, when, ...labelled(name) });
+            await addTask(client, { text, target, when, ...labelled(name) });
             setAdding(false);
           }}
         />

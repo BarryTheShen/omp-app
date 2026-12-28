@@ -104,7 +104,7 @@ const PERSON: WorkThreadAuthor = { kind: "person" };
 /** What the app itself writes (whose chat took a thread). */
 const APP: WorkThreadAuthor = { kind: "app" };
 /**
- * About how much one `readOpen` answer carries, raw (~15 KB compressed, under a second on a link from China): one big
+ * About how much one `readOpen` answer carries, raw (~15 KB compressed, under a second on a cross-border link): one big
  * answer (21 threads, 136 KB compressed) held a chat's own window reads behind it for 16-20 s.
  */
 const READ_OPEN_PIECE = 48 * 1024;

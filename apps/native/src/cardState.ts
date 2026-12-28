@@ -5,6 +5,7 @@
 import type { HostDialogRequest } from "@omp-app/contracts/chat-host";
 import { File, Paths } from "expo-file-system";
 import { createContext, useContext, useRef, useState } from "react";
+import { readWhole, writeWhole } from "./wholeFile";
 
 /** The cards kept; the one changed longest ago goes first. */
 const KEPT = 20;
@@ -26,8 +27,8 @@ let writing = false;
 function all(): Map<string, Card> {
   if (cards !== null) return cards;
   try {
-    const on = file();
-    cards = new Map(on.exists ? (JSON.parse(on.textSync()) as [string, Card][]) : []);
+    const text = readWhole(file());
+    cards = new Map(text === null ? [] : (JSON.parse(text) as [string, Card][]));
   } catch {
     // Not readable: the cards begin empty.
     cards = new Map();
@@ -40,11 +41,9 @@ function writeSoon(): void {
   writing = true;
   setTimeout(() => {
     writing = false;
-    try {
-      void file().write(JSON.stringify([...all()].filter(([, card]) => card.secret !== true)));
-    } catch {
-      // Kept for this run of the app only.
-    }
+    const text = JSON.stringify([...all()].filter(([, card]) => card.secret !== true));
+    // Not written: kept for this run of the app only.
+    void writeWhole(file(), text).catch(() => undefined);
   }, WRITE_MS);
 }
 

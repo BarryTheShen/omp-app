@@ -1,0 +1,44 @@
+# Break it: a tap on the clock while a reply comes in. iOS glides the chat to its top, where it has to stay as the reply goes
+# on; each new line took it back to the end (the video is `video-clock.mp4`).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "long_reply_probe"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Paragraph 40 of a long reply.*"
+    timeout: 90000
+- waitForAnimationToEnd
+- tapOn:
+    id: "message-box"
+- inputText: "stream_steady clock test"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "(?s).*Steady line 9.*"
+    timeout: 60000
+- tapOn:
+    point: "70%,2%"
+- extendedWaitUntil:
+    visible: "(?s).*Paragraph 1 of a long reply.*"
+    timeout: 5000
+- takeScreenshot: clock-top
+# Some fifty more pieces of the reply have come by then.
+- extendedWaitUntil:
+    notVisible: "(?s).*Paragraph 1 of a long reply.*"
+    timeout: 4000
+    optional: true
+- assertVisible: "(?s).*Paragraph 1 of a long reply.*"
+- assertVisible: "Jump to latest"
+- takeScreenshot: clock-stays
+- tapOn: "Jump to latest"
+- extendedWaitUntil:
+    notVisible: "Jump to latest"
+    timeout: 5000
+- takeScreenshot: clock-back

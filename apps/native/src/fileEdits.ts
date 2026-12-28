@@ -5,6 +5,7 @@
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { figureKey } from "@omp-app/visuals";
 import { Directory, File, Paths } from "expo-file-system";
+import { deleteWhole, readWhole, writeWhole } from "./wholeFile";
 
 export interface FileEdit {
   readonly text: string;
@@ -40,25 +41,35 @@ export const keepEdit = (
     const directory = edits();
     if (!directory.exists) directory.create({ intermediates: true });
     const kept: Kept = { folder, path, ...edit, at: Date.now() };
-    await fileOf(folder, path).write(JSON.stringify(kept));
+    await writeWhole(fileOf(folder, path), JSON.stringify(kept));
   });
 
 export const dropEdit = (folder: FolderPath, path: WorkspaceRelativePath): Promise<void> =>
-  next(() => {
-    const file = fileOf(folder, path);
-    if (file.exists) file.delete();
-  });
+  next(() => deleteWhole(fileOf(folder, path)));
 
 export const keptEdit = (
   folder: FolderPath,
   path: WorkspaceRelativePath,
 ): Promise<FileEdit | null> =>
-  next(async () => {
-    const file = fileOf(folder, path);
-    if (!file.exists) return null;
-    const kept = JSON.parse(await file.text()) as Kept;
+  next(() => {
+    const text = readWhole(fileOf(folder, path));
+    if (text === null) return null;
+    const kept = JSON.parse(text) as Kept;
     return kept.folder === folder && kept.path === path ? kept : null;
   }).catch(() => null);
+
+/**
+ * What the box a file is edited in holds once the file was read again. With nothing changed in it, what was read: the
+ * older text left there would go over an agent's change, as a save of the version read last. `"typed"`: it stays, with
+ * the version it was changed from.
+ */
+export function boxAfterRead(
+  box: { readonly draft: string | null; readonly dirty: boolean },
+  read: string | null,
+): "typed" | { readonly draft: string | null } {
+  if (box.draft === null) return { draft: null };
+  return box.dirty ? "typed" : { draft: read };
+}
 
 /** The screens with something unsaved: the app is not started again by itself under them. */
 const unsaved = new Set<object>();

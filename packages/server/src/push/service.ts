@@ -70,6 +70,12 @@ export interface PushServiceOptions {
   readonly log?: (kind: string, fields: Record<string, string | number>) => void;
 }
 
+/** Bark's name among the devices a message goes to: no endpoint. */
+const BARK = "bark";
+
+/** Whether a push may get out later: no answer (0), too many at once, or trouble at the push service. */
+const isPassing = (status: number): boolean => status === 0 || status === 429 || status >= 500;
+
 const idOf = (endpoint: string): string =>
   createHash("sha256").update(endpoint).digest("base64url").slice(0, 12);
 
@@ -209,13 +215,18 @@ export class PushService {
   }
 
   /**
-   * Sends `message` to every device and to Bark (or to the one device at `endpoint` alone); returns how many took it
-   * and how many did not.
+   * Sends `message` to every device and to Bark, or to those of them in `only` (devices by their endpoint, `BARK`);
+   * returns how many took it and how many did not, and which of these may take it later: the push service could not be
+   * reached, or had trouble of its own.
    */
-  async send(message: PushMessage, only?: string): Promise<{ sent: number; failed: number }> {
+  async send(
+    message: PushMessage,
+    only?: readonly string[],
+  ): Promise<{ sent: number; failed: number; again: string[] }> {
     const store = await this.#change((current) => current);
-    const targets = store.devices.filter((each) => only === undefined || each.endpoint === only);
-    const bark = only === undefined ? (store.bark ?? null) : null;
+    const isMeant = (to: string): boolean => only === undefined || only.includes(to);
+    const targets = store.devices.filter((each) => isMeant(each.endpoint));
+    const bark = isMeant(BARK) ? (store.bark ?? null) : null;
     const payload = JSON.stringify({
       title: message.title,
       body: message.body,
@@ -224,12 +235,14 @@ export class PushService {
       ...(message.tag === undefined ? {} : { tag: message.tag }),
     });
     const gone: string[] = [];
+    const again: string[] = [];
     let sent = 0;
     await Promise.all([
       ...targets.map(async (target) => {
         const status = await this.#deliver(target, payload, store.vapid, message.tag);
         if (status >= 200 && status < 300) sent += 1;
         else if (status === 404 || status === 410) gone.push(target.endpoint);
+        else if (isPassing(status)) again.push(target.endpoint);
         this.#options.log?.("push.sent", { device: target.device, status });
       }),
       ...(bark === null
@@ -238,6 +251,7 @@ export class PushService {
             (async () => {
               const status = await this.#deliverBark(bark, message);
               if (status >= 200 && status < 300) sent += 1;
+              else if (isPassing(status)) again.push(BARK);
               this.#options.log?.("push.sent", { device: "Bark", status });
             })(),
           ]),
@@ -250,10 +264,10 @@ export class PushService {
         });
       });
     }
-    return { sent, failed: targets.length + (bark === null ? 0 : 1) - sent };
+    return { sent, failed: targets.length + (bark === null ? 0 : 1) - sent, again };
   }
 
-  /** Bark's answer: its HTTP status, or 0 when it could not be reached or said no (`code` other than 200). */
+  /** Bark's answer: its HTTP status, the `code` it said no with, or 0 when it could not be reached. */
   async #deliverBark(bark: NonNullable<Store["bark"]>, message: PushMessage): Promise<number> {
     try {
       const request = barkRequest(bark, {
@@ -270,7 +284,7 @@ export class PushService {
       });
       if (!answer.ok) return answer.status;
       const said = (await answer.json().catch(() => null)) as { code?: unknown } | null;
-      return said?.code === 200 ? answer.status : 0;
+      return typeof said?.code === "number" ? said.code : 0;
     } catch {
       return 0;
     }
@@ -323,25 +337,28 @@ export function createPushRegistration(
       push.unsubscribe(args as { endpoint: string } | { id: string }),
     test: async (args: unknown, _call: PortHandlerContext) => {
       const { endpoint } = args as { endpoint?: string };
-      const result = await push.send(
+      const { sent, failed } = await push.send(
         {
           title: "omp app",
           body: "Notifications from this app reach this device. Tap to open it.",
           path: "/",
           tag: "test",
         },
-        endpoint,
+        endpoint === undefined ? undefined : [endpoint],
       );
-      if (result.sent === 0 && result.failed === 0) {
+      if (sent === 0 && failed === 0) {
         throw new AppFailure({
           code: "not_found",
           message: "No device gets this app's notifications yet.",
           retryable: false,
         });
       }
-      return result;
+      return { sent, failed };
     },
-    send: (args: unknown, _call: PortHandlerContext) => push.send(args as PushMessage),
+    send: async (args: unknown, _call: PortHandlerContext) => {
+      const { sent, failed } = await push.send(args as PushMessage);
+      return { sent, failed };
+    },
   };
   return { port: PushPort, context: push, handlers };
 }

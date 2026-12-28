@@ -39,7 +39,9 @@ import {
   type TodoFields,
   todoTime,
   useTodos,
+  withEdited,
 } from "../../../ui/src/dashboard/todos";
+import { useTyped } from "../../../ui/src/standing/typed";
 import { showSheet } from "../actionSheet";
 import { SearchField } from "../SearchField";
 import { colors } from "../theme";
@@ -75,7 +77,8 @@ export function TodoPart({
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");
   const [list, setList] = useState(TODO_DEFAULT_LIST);
-  const [editing, setEditing] = useState<string | null>(null);
+  /** The item whose editor is open, as it was then. */
+  const [editing, setEditing] = useState<TodoItem | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -99,7 +102,9 @@ export function TodoPart({
     item.title.toLowerCase().includes(needle) ||
     item.notes.toLowerCase().includes(needle) ||
     item.list.toLowerCase().includes(needle);
-  const shown = items.filter((item) => shows(show, item.state) && matches(item));
+  const shown = withEdited(items, editing).filter(
+    (item) => item.id === editing?.id || (shows(show, item.state) && matches(item)),
+  );
   const openCount = items.filter((item) => item.state === "open" || item.state === "doing").length;
   const newest = changes[0];
 
@@ -191,15 +196,20 @@ export function TodoPart({
           <View key={name} accessibilityLabel={name}>
             <Text style={styles.listName}>{name}</Text>
             {inList.map((item, index) =>
-              editing === item.id ? (
+              editing?.id === item.id ? (
                 <TodoEditor
                   key={item.id}
                   item={item}
                   lists={lists}
                   onCancel={() => setEditing(null)}
-                  onSave={(fields) => {
+                  onSave={(typed, opened) => {
                     setEditing(null);
-                    attempt(edit.update(item.id, fields), "change it");
+                    // One removed meanwhile is added again.
+                    const saved = items.some(({ id }) => id === item.id)
+                      ? edit.update(item.id, changedFields(opened, typed))
+                      : todos.add({ ...typed, chat: item.chat });
+                    attempt(saved, "change it");
+                    return saved;
                   }}
                 />
               ) : (
@@ -211,7 +221,7 @@ export function TodoPart({
                   onChange={(fields) => attempt(edit.update(item.id, fields), "change it")}
                   onMove={(step) => move(item, inList, step)}
                   onRemove={() => attempt(edit.remove(item.id), "remove it")}
-                  onEdit={() => setEditing(item.id)}
+                  onEdit={() => setEditing(item)}
                   onOpenChat={onOpenChat}
                 />
               ),
@@ -371,6 +381,16 @@ const STANDS: readonly (readonly [TodoState, string])[] = [
   ["dropped", "Dropped"],
 ];
 
+interface TypedTodo {
+  /** The item as the editor was opened on it: what differs from it was changed here. */
+  readonly opened: TodoItem;
+  readonly title: string;
+  readonly notes: string;
+  readonly list: string;
+  readonly due: string;
+  readonly state: TodoState;
+}
+
 /** The editor of one item: title, notes, list, due day and where it stands. */
 function TodoEditor({
   item,
@@ -380,16 +400,16 @@ function TodoEditor({
 }: {
   item: TodoItem;
   lists: readonly string[];
-  /** What was changed here alone: the rest may have been changed by a chat meanwhile. */
-  onSave: (fields: Partial<TodoFields>) => void;
+  /** `opened`: the item as the editor was opened on it; what is the same in both may have been changed by a chat meanwhile. */
+  onSave: (typed: TodoFields, opened: TodoItem) => Promise<unknown>;
   onCancel: () => void;
 }) {
-  const [opened] = useState(item);
-  const [title, setTitle] = useState(item.title);
-  const [notes, setNotes] = useState(item.notes);
-  const [list, setList] = useState(item.list);
-  const [due, setDue] = useState(item.due ?? "");
-  const [state, setState] = useState<TodoState>(item.state);
+  // Kept while the app runs: the editor goes with its page, at a slip of the finger too.
+  const [typed, setTyped] = useTyped<TypedTodo>(`todo:${item.id}`);
+  const [shown] = useState(() => ({ ...item, due: item.due ?? "", opened: item }));
+  const { opened, title, notes, list, due, state } = typed ?? shown;
+  const type = (change: Partial<TypedTodo>) =>
+    setTyped({ opened, title, notes, list, due, state, ...change });
   const dueOk = due.trim() === "" || /^\d{4}-\d{2}-\d{2}$/.test(due.trim());
   return (
     <View style={kit.card} accessibilityLabel={`Edit ${item.title}`}>
@@ -397,7 +417,7 @@ function TodoEditor({
       <TextInput
         style={styles.input}
         value={title}
-        onChangeText={setTitle}
+        onChangeText={(title) => type({ title })}
         maxLength={TODO_TITLE_MAX}
         accessibilityLabel="Title"
       />
@@ -405,7 +425,7 @@ function TodoEditor({
       <TextInput
         style={[styles.input, styles.notes]}
         value={notes}
-        onChangeText={setNotes}
+        onChangeText={(notes) => type({ notes })}
         maxLength={TODO_NOTES_MAX}
         multiline
         accessibilityLabel="Notes"
@@ -413,7 +433,7 @@ function TodoEditor({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`List: ${list}`}
-        onPress={() => pickList(lists, "List", setList)}
+        onPress={() => pickList(lists, "List", (list) => type({ list }))}
       >
         <Text style={kit.muted}>List: {list} ▾</Text>
       </Pressable>
@@ -421,7 +441,7 @@ function TodoEditor({
       <TextInput
         style={styles.input}
         value={due}
-        onChangeText={setDue}
+        onChangeText={(due) => type({ due })}
         placeholder="YYYY-MM-DD"
         placeholderTextColor={colors.muted}
         keyboardType="numbers-and-punctuation"
@@ -434,7 +454,7 @@ function TodoEditor({
             key={value}
             accessibilityRole="button"
             accessibilityState={{ selected: state === value }}
-            onPress={() => setState(value)}
+            onPress={() => type({ state: value })}
             style={[styles.toggle, state === value && styles.toggleOn]}
           >
             <Text style={[kit.muted, state === value && styles.toggleOnText]}>{label}</Text>
@@ -447,18 +467,29 @@ function TodoEditor({
           primary
           disabled={title.trim() === "" || !dueOk}
           onPress={() =>
-            onSave(
-              changedFields(opened, {
+            // Refused, it is there again at the next Edit.
+            void onSave(
+              {
                 title: title.trim(),
                 notes,
                 list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim(),
                 due: due.trim() === "" ? null : due.trim(),
                 state,
-              }),
+              },
+              opened,
+            ).then(
+              () => setTyped(null),
+              () => undefined,
             )
           }
         />
-        <Button label="Cancel" onPress={onCancel} />
+        <Button
+          label="Cancel"
+          onPress={() => {
+            setTyped(null);
+            onCancel();
+          }}
+        />
       </View>
     </View>
   );

@@ -1,6 +1,13 @@
 import type { FormChoiceField, FormDialog, FormTextField } from "@omp-app/contracts/chat-host";
 import { describe, expect, test } from "vitest";
-import { fieldError, formAnswer, formErrors, initialValues } from "./form-answer";
+import {
+  type ChoiceValue,
+  fieldError,
+  formAnswer,
+  formErrors,
+  initialValues,
+  withOther,
+} from "./form-answer";
 
 const option = (text: string, checked = false, disabled = false) => ({
   label: [{ text }],
@@ -102,6 +109,19 @@ describe("omp's form on the card", () => {
     const noOther = { ...dialog, fields: [{ ...radios, other: false }] };
     expect(formAnswer(noOther, [{ checked: [1], other: "ignored" }])).toEqual({
       fields: [{ checked: [1] }],
+    });
+  });
+
+  test("words of your own are there again after a tap on an option beside them, and do not go with it", () => {
+    const one = { ...dialog, fields: [radios] };
+    const typed: ChoiceValue = {
+      ...withOther({ checked: [], other: undefined }, true, []),
+      other: "neither, and here is why",
+    };
+    const slipped = withOther(typed, false, [1]);
+    expect(formAnswer(one, [slipped])).toEqual({ fields: [{ checked: [1] }] });
+    expect(formAnswer(one, [withOther(slipped, true, [])])).toEqual({
+      fields: [{ checked: [], other: "neither, and here is why" }],
     });
   });
 

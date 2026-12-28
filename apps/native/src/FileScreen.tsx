@@ -46,7 +46,14 @@ import { CodeView } from "./CodeView";
 import { serverOrigin } from "./connection";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { FramedPage } from "./FramedPage";
-import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./fileEdits";
+import {
+  boxAfterRead,
+  dropEdit,
+  type FileEdit,
+  keepEdit,
+  keptEdit,
+  markUnsaved,
+} from "./fileEdits";
 import { type FileHere, failureText, readFile, writeBytes } from "./fileTransfer";
 import { JsonPane } from "./JsonPane";
 import { keepFile, keptFile } from "./keptFiles";
@@ -64,6 +71,7 @@ import { SharedRow } from "./SharedRow";
 import { Sheet, SheetHead } from "./Sheet";
 import { TablePane } from "./TablePane";
 import { colors, webLook } from "./theme";
+import { useToTop } from "./toTop";
 import { decodeText, encodeUtf8 } from "./utf8";
 
 /** How soon after a change to the text it is kept on the phone. */
@@ -154,6 +162,7 @@ export function FileContent({
   onUnsaved: (unsaved: Unsaved | null) => void;
 }) {
   const name = baseName(path);
+  const atTop = useToTop();
   const [shown, setShown] = useState<Shown>({ kind: "loading" });
   useWaitProbe(client, "files: a file", shown.kind === "loading", "files");
   // While editing: the text in the box. The version it was read from (`base`) is what a save may replace.
@@ -257,6 +266,13 @@ export function FileContent({
           }
         }
         const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
+        // Edit was pressed, and maybe something typed, while this read was on its way.
+        const box = boxAfterRead(now.current, read);
+        if (box === "typed") {
+          setChangedOnDisk(stat.hash !== now.current.base);
+          return;
+        }
+        setDraft(box.draft);
         setShown({ kind: "open", stat, choice, text: read, image, preview: previewed, partial });
         setDeleted(false);
         if (kept === null || kept.text === read) {
@@ -358,8 +374,8 @@ export function FileContent({
   }
 
   // A change on disk: its own save is no change; with nothing typed it shows at once, while editing it waits.
-  const now = useRef({ base, dirty, load });
-  now.current = { base, dirty, load };
+  const now = useRef({ base, draft, dirty, load });
+  now.current = { base, draft, dirty, load };
   useEffect(() => {
     const hub = watchHub(client, folder);
     const owner = {};
@@ -400,7 +416,8 @@ export function FileContent({
     try {
       const written = await writeBytes(client, folder, path, encodeUtf8(mine), expected);
       if (written.kind === "conflict") {
-        conflict(mine);
+        // With what was typed since the press.
+        conflict(typed.current?.text ?? mine);
         return;
       }
       openedFiles(client).drop(folder, path);
@@ -628,6 +645,7 @@ export function FileContent({
           linked(
             <ScrollView
               automaticallyAdjustsScrollIndicatorInsets={false}
+              scrollsToTop={atTop}
               contentContainerStyle={styles.page}
             >
               <Md text={text} />

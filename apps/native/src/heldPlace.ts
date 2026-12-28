@@ -45,7 +45,7 @@ export class HeldPlace {
   readonly #rested: (off: number) => void;
   #place: Place | null = null;
   #arrived: (() => void) | null = null;
-  /** How many looks in a row found the list at the place. */
+  /** How many looks in a row found the list at the place, with nothing laid out in between. */
   #there = 0;
   #busyAt = 0;
   #until = 0;
@@ -80,6 +80,19 @@ export class HeldPlace {
   /** Rows were laid out: more of them may be. */
   laidOut(): void {
     if (this.#timer !== undefined) this.#busyAt = Date.now();
+    this.#there = 0;
+  }
+
+  /**
+   * Rows were laid out and do not show yet: the text being read goes to its place along with them, not at the next look,
+   * two frames on. A chat that opens is out of sight until it stands at its place, and it does not stand while its rows
+   * are laid out.
+   */
+  laid(): void {
+    this.#there = 0;
+    if (this.#timer === undefined || this.#place === null || this.#arrived !== null) return;
+    this.#put();
+    this.#busyAt = Date.now();
   }
 
   letGo(): void {

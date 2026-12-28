@@ -32,10 +32,12 @@ import {
   clock,
   goOnStep,
   isAnswered,
+  type KeptChosen,
   NOTHING_CHOSEN,
   questionName,
   reviewLine,
   useSecondsLeft,
+  withOther,
 } from "../../ui/src/chat/asks";
 import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
 import { useCardCap } from "./keyboard";
@@ -251,6 +253,8 @@ function FormCard({
   const [texts, setTexts] = useCardField<readonly string[]>("texts", () =>
     form.fields.map((field) => (field.kind === "text" ? field.value : "")),
   );
+  /** What Other… held when an option took its place: it stands there faintly, and a tap on the field has it back. */
+  const [owns, setOwns] = useCardField<readonly string[]>("owns", () => form.fields.map(() => ""));
   /** Each card's verdict: its yes side, its no side, or none yet (skipped, sends nothing). */
   const [verdicts, setVerdicts] = useCardField<readonly (boolean | null)[]>("verdicts", () =>
     (form.cards ?? []).map(() => null),
@@ -260,6 +264,14 @@ function FormCard({
   const [hidden, setHidden] = useState(false);
   const setText = (index: number, value: string) =>
     setTexts((current) => current.map((each, at) => (at === index ? value : each)));
+  const setOwn = (index: number, value: string) =>
+    setOwns((current) => current.map((each, at) => (at === index ? value : each)));
+  const setOther = (index: number, field: FormChoiceField, value: string) => {
+    setText(index, value);
+    // Other… in a one-answer question is the answer: the options let go.
+    if (!field.multi && value !== "")
+      setChecked((current) => current.map((picked, at) => (at === index ? [] : picked)));
+  };
 
   const pick = (fieldIndex: number, field: FormChoiceField, option: number) => {
     setChecked((current) =>
@@ -271,8 +283,11 @@ function FormCard({
           : [...picked, option];
       }),
     );
-    // One answer only: a picked option replaces what was typed in Other….
-    if (!field.multi) setText(fieldIndex, "");
+    // One answer only: a picked option takes the place of what was typed in Other….
+    const typed = texts[fieldIndex] ?? "";
+    if (field.multi || typed === "") return;
+    setOwn(fieldIndex, typed);
+    setText(fieldIndex, "");
   };
 
   const submit = () =>
@@ -325,13 +340,14 @@ function FormCard({
           <TextInput
             style={styles.input}
             value={texts[index]}
-            onChangeText={(value) => {
-              setText(index, value);
-              // Other… in a one-answer question is the answer: the options let go.
-              if (!field.multi && value !== "")
-                setChecked((current) => current.map((picked, at) => (at === index ? [] : picked)));
+            onChangeText={(value) => setOther(index, field, value)}
+            onFocus={() => {
+              const own = owns[index] ?? "";
+              if (own === "") return;
+              setOwn(index, "");
+              if ((texts[index] ?? "") === "") setOther(index, field, own);
             }}
-            placeholder="Other…"
+            placeholder={owns[index] || "Other…"}
             placeholderTextColor={colors.muted}
             accessibilityLabel="Other…"
           />
@@ -526,7 +542,7 @@ function AskCard({
   const reviewTab = count > 1 ? count : null;
   const [tab, showTab] = useCardField("tab", () => 0);
   const setTab = (next: number) => showTab(() => next);
-  const [chosen, setChosen] = useCardField<readonly Chosen[]>("chosen", () =>
+  const [chosen, setChosen] = useCardField<readonly KeptChosen[]>("chosen", () =>
     questions.map(() => NOTHING_CHOSEN),
   );
   // The answer whose preview shows: the recommended one, then the one last tapped.
@@ -535,7 +551,7 @@ function AskCard({
   );
   const [hidden, setHidden] = useState(false);
   const secondsLeft = useSecondsLeft(dialog.timeout);
-  const update = (index: number, next: (current: Chosen) => Chosen) =>
+  const update = (index: number, next: (current: KeptChosen) => KeptChosen) =>
     setChosen((all) => all.map((current, at) => (at === index ? next(current) : current)));
   const step = goOnStep(questions, chosen, tab);
   const goOn = () => {
@@ -622,19 +638,11 @@ function AskCard({
               }));
             else {
               void Haptics.selectionAsync();
-              update(tab, (now) => ({ ...now, picked: [label], typed: undefined }));
+              update(tab, (now) => withOther(now, false, [label]));
             }
           }}
           onOther={(on) =>
-            update(tab, (now) =>
-              on
-                ? {
-                    ...now,
-                    picked: current.multi === true ? now.picked : [],
-                    typed: now.typed ?? "",
-                  }
-                : { ...now, typed: undefined },
-            )
+            update(tab, (now) => withOther(now, on, on && current.multi !== true ? [] : now.picked))
           }
           onTyped={(text) => update(tab, (now) => ({ ...now, typed: text }))}
           onNote={(text) => update(tab, (now) => ({ ...now, note: text }))}

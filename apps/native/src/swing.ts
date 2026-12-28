@@ -1,7 +1,7 @@
 /**
  * Whether the place someone reads is flung back and forth: a list's scroll place turning round far more often than a
  * finger can. Two hands on a list do that at every frame (the finger, and code that puts the list back to its end), and
- * no probe saw it (the owner, Dec 25, 2026: "it was flashing up and down"). Fed with each scroll event.
+ * no probe saw it (on a phone, Dec 25, 2026: the text flashed). Fed with each scroll event.
  */
 import type { AppClient } from "@omp-app/client";
 import { useMemo } from "react";
@@ -82,6 +82,10 @@ export interface SwingWatch {
   moved(place: ListPlace, finger: boolean): void;
   /** The app moved the list itself: to its end, or to the place it holds. */
   put(to: "end" | "held"): void;
+  /** Rows were laid out, over so much empty room at the end (`endSpace.ts`). */
+  laid(room: number): void;
+  /** What happened to the list last, in words for a trace. */
+  steps(): readonly string[];
 }
 
 /**
@@ -92,14 +96,17 @@ const STEPS_KEPT = 48;
 const TRACE_CHARS = 270;
 const TRACE_EVERY_MS = 30_000;
 
-/** One step: the list at `y`, or (without a place) put there by the app; `ms` after the step before. */
+/** One step: the list at `y`, or (without a place) put there by the app, or laid out; `ms` after the step before. */
 interface Step {
   readonly ms: number;
-  readonly put?: "end" | "held";
+  readonly put?: "end" | "held" | `laid-${number}`;
   readonly place?: { readonly y: number; readonly rows: number; readonly list: number };
 }
 
-/** The steps as short words, the last ones that fit: `y109-r647-l538-16` (rows and list only where they changed), `end-3`. */
+/**
+ * The steps as short words, the last ones that fit: `y109-r647-l538-16` (rows and list only where they changed), `end-3`,
+ * `laid-38-245` (over 38 points of room).
+ */
 function inWords(steps: readonly Step[]): string[] {
   let was: Step["place"];
   const words = steps.map(({ ms, put, place }) => {
@@ -148,6 +155,8 @@ export function swingWatch(
       client.noteTrace({ marks: { px }, gaps: [], supported });
     },
     put: (to) => void step({ put: to }),
+    laid: (room) => void step({ put: `laid-${room}` }),
+    steps: () => inWords(steps),
   };
 }
 

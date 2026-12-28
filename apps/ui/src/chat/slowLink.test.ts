@@ -5,7 +5,7 @@ import { keptTail } from "./store";
 
 describe("a slow link reads small windows", () => {
   test("little bandwidth makes a link slow even when its delay looks fast", () => {
-    // The owner's desktop page from China, Dec 19: answers within 400 ms, but 1 MB took about a minute.
+    // A desktop page on a cross-border link, Dec 19: answers within 400 ms, but 1 MB took about a minute.
     expect(slowLink({ roundTripMs: 250, welcomeMs: 900, kbPerSecond: 17 })).toBe(true);
   });
 

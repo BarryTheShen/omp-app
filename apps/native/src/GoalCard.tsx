@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GOAL_SAID } from "../../ui/src/goal/goalSaid";
+import { useTypedGoal } from "../../ui/src/goal/typedGoal";
 import { fmtDuration, fmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
 import type { NativeChat } from "./chat";
 import { useChatPart } from "./inView";
@@ -60,19 +61,20 @@ export function GoalCard({ chat }: { chat: NativeChat }) {
 
 /** Set a goal: the objective, and a token budget if wanted (a whole number of tokens). */
 function GoalForm({ chat, onDone }: { chat: NativeChat; onDone: () => void }) {
-  const [objective, setObjective] = useState("");
-  const [budget, setBudget] = useState("");
+  const { objective, budget, tokens, budgetWrong, change, clear } = useTypedGoal(chat.threadId);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const tokens = budget.trim() === "" ? undefined : Number(budget);
-  const budgetWrong = tokens !== undefined && (!Number.isInteger(tokens) || tokens <= 0);
+  const done = () => {
+    clear();
+    onDone();
+  };
   const submit = () => {
     if (objective.trim() === "" || budgetWrong || saving) return;
     setSaving(true);
     setProblem(null);
     chat
       .goal("create", objective.trim(), tokens)
-      .then(onDone, (failure: unknown) => setProblem(say(failure)))
+      .then(done, (failure: unknown) => setProblem(say(failure)))
       .finally(() => setSaving(false));
   };
   return (
@@ -82,7 +84,7 @@ function GoalForm({ chat, onDone }: { chat: NativeChat; onDone: () => void }) {
       <TextInput
         style={[styles.input, styles.objectiveInput]}
         value={objective}
-        onChangeText={setObjective}
+        onChangeText={(text) => change({ objective: text })}
         multiline
         autoFocus
         accessibilityLabel="Objective"
@@ -92,7 +94,7 @@ function GoalForm({ chat, onDone }: { chat: NativeChat; onDone: () => void }) {
       <TextInput
         style={styles.input}
         value={budget}
-        onChangeText={setBudget}
+        onChangeText={(text) => change({ budget: text })}
         keyboardType="number-pad"
         accessibilityLabel="Token budget (optional)"
       />
@@ -102,7 +104,7 @@ function GoalForm({ chat, onDone }: { chat: NativeChat; onDone: () => void }) {
         <Text style={styles.problem}>{problem}</Text>
       )}
       <View style={styles.buttons}>
-        <Button label="Cancel" onPress={onDone} />
+        <Button label="Cancel" onPress={done} />
         <Button label={saving ? "Setting…" : "Set goal"} strong onPress={submit} />
       </View>
     </View>

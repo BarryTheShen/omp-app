@@ -42,6 +42,19 @@ describe("the chat's event stream", () => {
     expect(idsOf(sent)).toEqual(["msg-1", "msg-1", "msg-2", "msg-2", "msg-1", "msg-1"]);
   });
 
+  test("a reply's start goes out without the words omp has by then, which its pieces bring; what is live has them", () => {
+    const { stream, sent } = streamOf();
+    stream.forward(start({ ...assistant, model: "fast", timestamp: 7 }));
+    expect(sent).toEqual([
+      {
+        type: "message_start",
+        message: { role: "assistant", content: [], model: "fast", timestamp: 7 },
+        messageId: "msg-1",
+      } as unknown as ChatEvent,
+    ]);
+    expect(stream.live()).toMatchObject([{ messageId: "msg-1", message: assistant }]);
+  });
+
   test("in the delta form an update carries its increment, not the reply so far", () => {
     const { stream, sent } = streamOf();
     stream.setOptions({ messageUpdates: "delta" });
@@ -92,7 +105,7 @@ describe("the chat's event stream", () => {
         awaitingAsyncWork: true,
       },
       { type: "agent_end", messages: [], isTerminal: true, yielded: true },
-      { type: "message_start", message: assistant, messageId: "msg-2" },
+      { type: "message_start", message: { ...assistant, content: [] }, messageId: "msg-2" },
     ] as unknown as ChatEvent[]);
   });
 

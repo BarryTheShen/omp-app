@@ -5,25 +5,29 @@
  */
 import { Directory, File, Paths } from "expo-file-system";
 import { type DraftKeeper, keepDraftsIn } from "../../ui/src/chat/drafts";
+import { deleteWhole, readWhole, writeWhole } from "./wholeFile";
 
 const folder = new Directory(Paths.document, "drafts");
 
 /** A draft's key as a file name (keys hold `:` and ids). */
 const fileOf = (key: string): File => new File(folder, `${encodeURIComponent(key)}.txt`);
 
+/** One after the other: a write goes on after its call, and a text cleared meanwhile must not come back by it. */
+let last: Promise<unknown> = Promise.resolve();
+function next<T>(step: () => T | Promise<T>): Promise<T> {
+  const done = last.then(step);
+  last = done.catch(() => undefined);
+  return done;
+}
+
 const files: DraftKeeper = {
-  async get(key) {
-    const file = fileOf(key);
-    return file.exists ? file.text() : undefined;
-  },
-  async set(key, text) {
-    if (!folder.exists) folder.create({ intermediates: true });
-    fileOf(key).write(text);
-  },
-  async del(key) {
-    const file = fileOf(key);
-    if (file.exists) file.delete();
-  },
+  get: (key) => next(() => readWhole(fileOf(key)) ?? undefined),
+  set: (key, text) =>
+    next(async () => {
+      if (!folder.exists) folder.create({ intermediates: true });
+      await writeWhole(fileOf(key), text);
+    }),
+  del: (key) => next(() => deleteWhole(fileOf(key))),
 };
 
 keepDraftsIn(files);

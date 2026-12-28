@@ -44,6 +44,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { forgetNewChatDraft } from "../../ui/src/chat/drafts";
 import { follow } from "../../ui/src/follow";
 import { parentOf } from "../../ui/src/panels/files/names";
@@ -66,11 +67,13 @@ import {
   freeHome,
   frontPane,
   keptOf,
+  keptUnlisted,
   NO_CHATS,
   type OpenedChat,
   restored,
   shownPanes,
 } from "./chatPanes";
+import { LIST_LIMIT } from "./chatRefresh";
 import type { ChatRow } from "./chatRows";
 import { askDetails } from "./detailsAsked";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
@@ -120,9 +123,11 @@ import {
   useSwipeTrack,
 } from "./sideSwipeScroll";
 import { smoothScreen } from "./smoothness";
+import { startLink } from "./startLink";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
 import { phoneThreadKeep } from "./threadKeep";
+import { toTop } from "./toTop";
 import { TourProvider } from "./tours/TourOverlay";
 import { TourTarget, useTourAction } from "./tours/targets";
 import { UpdateBanner } from "./UpdateBanner";
@@ -224,6 +229,10 @@ export function Navigator({
 }) {
   const list = useChatList(client);
   const { width } = useWindowDimensions();
+  const { top: clock } = useSafeAreaInsets();
+  useEffect(() => {
+    toTop.clock = clock;
+  }, [clock]);
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
   // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). Shut, it decides as
   // `sideRule` does, alongside the transcript's scroll (`sideSwipeScroll.tsx`): by the touch's whole path, and a clear
@@ -275,8 +284,13 @@ export function Navigator({
   useInboxFeed(client, running, current?.threadId ?? null, banner.tell);
   // The chats shown last (`lastChat.ts`), read once at launch; then each chat shown, once it has its id.
   const [saved] = useState(lastChats);
+  // Those of them that were opened again though nothing said that the server still has them.
+  const unlisted = useRef(new Set<string>()).current;
   // A chat the list doesn't hold may still run (a new chat's first reply): the running list comes a moment later.
   const [runningWaited, setRunningWaited] = useState(false);
+  // The chat the app was started for (a notification, the widget), while the chats side by side are not back yet: opened
+  // at once it stood alone, and the others were gone.
+  const linked = useRef<ThreadId | null>(null);
   useEffect(() => {
     const kept = keptOf(chats);
     if (kept !== null) rememberChats(kept);
@@ -512,6 +526,18 @@ export function Navigator({
       if (text !== undefined) drafts.set(next.key, text);
       act({ type: "replace", key, chat: next });
     },
+    gone: (key) => {
+      const pane = chats.panes.find((each) => each.key === key);
+      if (pane === undefined || !unlisted.has(key)) return;
+      const [text, of] = [drafts.get(key) ?? "", folderOf(pane)];
+      if (text.trim() === "" || of === null) act({ type: "gone", key, next: instead() });
+      else {
+        // A new chat whose first message was never sent, on a server that started again: its words go on in another.
+        const next = newChat(of, freeHome(chats, key));
+        drafts.set(next.key, text);
+        act({ type: "replace", key, chat: next });
+      }
+    },
     deleted: (key) => {
       if (chats.panes.length > 1) act({ type: "close", key });
       else startNew();
@@ -581,7 +607,8 @@ export function Navigator({
 
   /** A chat on screen from outside the chat list (a banner, a notification's link): the list closes, back to the chat. */
   function showChat(threadId: ThreadId): void {
-    openChat(threadId);
+    if (current === null && saved !== null && saved.chats.length > 1) linked.current = threadId;
+    else openChat(threadId);
     if (!nav.isReady()) return;
     if (wide) {
       toChats();
@@ -618,7 +645,7 @@ export function Navigator({
     });
   };
   useEffect(() => {
-    void Linking.getInitialURL().then((url) => fromLink.current(url ?? null));
+    void startLink().then((url) => fromLink.current(url));
     const watch = Linking.addEventListener("url", ({ url }) => fromLink.current(url));
     return () => watch.remove();
   }, []);
@@ -633,9 +660,22 @@ export function Navigator({
     };
   }, [client]);
 
-  // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
-  // row until its first reply ends), else the newest chat, or a new one in a folder with none.
   const { loaded, rows, folder } = list;
+  /** What takes the place of a chat that is gone: the newest one, or a new one in a folder with none. */
+  const instead = useCallback((): OpenedChat | null => {
+    const row = newest(rows);
+    if (row !== undefined) return existing(row, folder);
+    if (folder === null) return null;
+    made.current += 1;
+    return {
+      key: `new-${made.current}`,
+      target: { kind: "new", folder, home: freeHome(NO_CHATS, null) },
+      threadId: null,
+    };
+  }, [rows, folder]);
+  // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
+  // row until its first reply ends; one the list cannot show is asked for, and gives way when it is gone), else the
+  // newest chat, or a new one in a folder with none.
   useEffect(() => {
     if (loaded) stepDone("list");
   }, [loaded]);
@@ -646,25 +686,36 @@ export function Navigator({
   }, [loaded, saved]);
   useEffect(() => {
     if (current !== null || !loaded) return;
+    const openLinked = (): boolean => {
+      const threadId = linked.current;
+      linked.current = null;
+      if (threadId !== null) openChatHere(threadId);
+      return threadId !== null;
+    };
     if (saved !== null) {
-      const back = restored(saved, ({ threadId }) => {
+      const back = restored(saved, (kept) => {
+        const { threadId } = kept;
         const row = [...rows, ...list.elsewhere].find((each) => each.id === threadId);
         if (row !== undefined) return existing(row, folder);
         const live = running.find((each) => each.threadId === threadId);
-        return live === undefined
-          ? null
-          : {
-              key: live.threadId,
-              target: { kind: "existing", threadId: live.threadId, folder: live.folder },
-              threadId: live.threadId,
-            };
+        if (live !== undefined)
+          return {
+            key: live.threadId,
+            target: { kind: "existing", threadId: live.threadId, folder: live.folder },
+            threadId: live.threadId,
+          };
+        const blind = keptUnlisted(kept, { folder, full: rows.length >= LIST_LIMIT });
+        if (blind !== null) unlisted.add(blind.key);
+        return blind;
       });
       if (back.whole || (runningWaited && back.panes.panes.length > 0)) {
         act({ type: "restore", panes: back.panes });
+        openLinked();
         return;
       }
       if (!runningWaited) return;
     }
+    if (openLinked()) return;
     const row = newest(rows);
     if (row !== undefined) act({ type: "open", chat: existing(row, folder) });
     else if (folder !== null)
@@ -676,7 +727,18 @@ export function Navigator({
           threadId: null,
         },
       });
-  }, [current, loaded, rows, folder, saved, running, runningWaited, list.elsewhere]);
+  }, [
+    current,
+    loaded,
+    rows,
+    folder,
+    saved,
+    running,
+    runningWaited,
+    unlisted,
+    list.elsewhere,
+    openChatHere,
+  ]);
 
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one), or its window closes when
   // others are open. Only a chat seen on the list counts: a new chat has no row until its first reply, and the list holds
@@ -685,27 +747,16 @@ export function Navigator({
   const seen = useRef(new Set<string>()).current;
   useEffect(() => {
     for (const row of rows) seen.add(row.id);
-    if (!loaded || rows.length >= 50) return;
+    if (!loaded || rows.length >= LIST_LIMIT) return;
     for (const pane of chats.panes) {
       const { key, threadId } = pane;
       if (threadId === null || !seen.has(threadId)) continue;
       if (rows.some((row) => row.id === threadId)) continue;
       const listed = rows.some((row) => row.file?.folder === folderOf(pane));
       if ((wide || chats.panes.length > 1) && !listed) continue;
-      const row = newest(rows);
-      let next: OpenedChat | null = null;
-      if (row !== undefined) next = existing(row, folder);
-      else if (folder !== null) {
-        made.current += 1;
-        next = {
-          key: `new-${made.current}`,
-          target: { kind: "new", folder, home: freeHome(NO_CHATS, null) },
-          threadId: null,
-        };
-      }
-      act({ type: "gone", key, next });
+      act({ type: "gone", key, next: instead() });
     }
-  }, [chats, loaded, rows, folder, seen, wide]);
+  }, [chats, loaded, rows, instead, seen, wide]);
 
   // A chat's name: from this folder's list, the other folders' rows, or the running chats (a chat of another folder,
   // opened from the list or from an agent, is in neither of the first two until its folder is read).

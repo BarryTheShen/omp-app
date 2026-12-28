@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import type { ChatController } from "../chat/controller";
 import { isImeEnter } from "../keys/ime";
+import { useTypedGoal } from "./typedGoal";
 
 /** Sets a goal for a chat (omp's goal mode): its objective, and a token budget if wanted. Open while `controller` is set. */
 export function GoalDialog({
@@ -38,19 +39,22 @@ function GoalForm({
   readonly controller: ChatController;
   readonly onClose: () => void;
 }): ReactNode {
-  const [objective, setObjective] = useState("");
-  const [budget, setBudget] = useState("");
+  const { objective, budget, tokens, budgetWrong, change, clear } = useTypedGoal(
+    controller.threadId,
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const tokens = budget.trim() === "" ? undefined : Number(budget);
-  const budgetWrong = tokens !== undefined && (!Number.isInteger(tokens) || tokens <= 0);
+  const done = (): void => {
+    clear();
+    onClose();
+  };
   const submit = (): void => {
     if (objective.trim() === "" || budgetWrong || saving) return;
     setSaving(true);
     setProblem(null);
     controller
       .goal("create", objective.trim(), tokens)
-      .then(onClose)
+      .then(done)
       .catch((failure: unknown) =>
         setProblem(failure instanceof Error ? failure.message : String(failure)),
       )
@@ -77,7 +81,7 @@ function GoalForm({
             rows={3}
             className="resize-none rounded-md border border-l2 bg-transparent px-2.5 py-2 text-t1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={objective}
-            onChange={(event) => setObjective(event.target.value)}
+            onChange={(event) => change({ objective: event.target.value })}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !isImeEnter(event)) {
                 event.preventDefault();
@@ -93,7 +97,7 @@ function GoalForm({
             className="h-8 rounded-md border border-l2 bg-transparent px-2.5 text-t1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={budget}
             aria-invalid={budgetWrong}
-            onChange={(event) => setBudget(event.target.value)}
+            onChange={(event) => change({ budget: event.target.value })}
           />
         </label>
         {(problem !== null || budgetWrong) && (
@@ -102,7 +106,7 @@ function GoalForm({
           </p>
         )}
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={done}>
             Cancel
           </Button>
           <Button type="submit" disabled={objective.trim() === "" || budgetWrong || saving}>

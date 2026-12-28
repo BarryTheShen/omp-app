@@ -21,7 +21,7 @@ interface Row {
 
 /** A chat's list that stands at its end: rows of the given heights, a message box over its foot. */
 function chat(box = 96) {
-  const state = { rows: [] as readonly Row[], following: true };
+  const state = { rows: [] as readonly Row[], following: true, atEnd: true, free: true };
   const told: number[] = [];
   const top = (at: number) => state.rows.slice(0, at).reduce((sum, row) => sum + row.height, 0);
   const all = () => top(state.rows.length);
@@ -34,7 +34,8 @@ function chat(box = 96) {
       },
       height: () => LIST,
       following: () => state.following,
-      atEnd: () => true,
+      atEnd: () => state.atEnd,
+      free: () => state.free,
     },
     box,
     (px) => told.push(px),
@@ -46,12 +47,12 @@ function chat(box = 96) {
     const at = state.rows.findIndex((row) => row.key === key);
     return LIST - space.foot() - (all() - top(at));
   };
-  /** Lays the rows out and shows them; how far the row `key` went, down positive. */
-  const draw = (rows: Readonly<Record<string, number>>, key: string) => {
+  /** Lays the rows out and hands them to the screen; how far the row `key` went, down positive. */
+  const draw = async (rows: Readonly<Record<string, number>>, key: string) => {
     const before = stands(key);
     state.rows = Object.entries(rows).map(([name, height]) => ({ key: name, height }));
     space.laidOut();
-    jest.advanceTimersByTime(20);
+    await Promise.resolve();
     return stands(key) - before;
   };
   const at = (y: number) => ({
@@ -62,20 +63,48 @@ function chat(box = 96) {
   return { state, space, told, room, stands, draw, at };
 }
 
-test("a line stays where it is as the end loses a row, and goes up once the next ones filled the room", () => {
+test("a line stays where it is as the end loses a row, and goes up once the next ones filled the room", async () => {
   const { room, draw } = chat();
-  draw({ question: 60, reply: 900 }, "reply");
-  expect(draw({ question: 60, reply: 900, working: 38 }, "reply")).toBe(-38);
-  expect(draw({ question: 60, reply: 900 }, "reply")).toBe(0);
+  await draw({ question: 60, reply: 900 }, "reply");
+  expect(await draw({ question: 60, reply: 900, working: 38 }, "reply")).toBe(-38);
+  expect(await draw({ question: 60, reply: 900 }, "reply")).toBe(0);
   expect(room()).toBe(38);
-  expect(draw({ question: 60, reply: 900, call: 36 }, "reply")).toBe(0);
+  expect(await draw({ question: 60, reply: 900, call: 36 }, "reply")).toBe(0);
   expect(room()).toBe(2);
-  expect(draw({ question: 60, reply: 900, call: 36, next: 50 }, "reply")).toBe(-48);
+  expect(await draw({ question: 60, reply: 900, call: 36, next: 50 }, "reply")).toBe(-48);
 });
 
-test("rows that came and went before they showed count for nothing", () => {
+test("a row that showed and went before the list told that it had gone to its end is made up for, too", async () => {
+  const { state, room, draw } = chat();
+  await draw({ question: 60, reply: 900, working: 38 }, "reply");
+  // omp's next message begins: the list has the new height at once, and says where it stands only after the row is gone.
+  expect(await draw({ question: 60, reply: 900, next: 50 }, "reply")).toBe(-12);
+  state.atEnd = false;
+  expect(await draw({ question: 60, reply: 900, next: 38 }, "reply")).toBe(0);
+  expect(room()).toBe(12);
+  expect(await draw({ question: 60, reply: 900, next: 63 }, "reply")).toBe(-13);
+  expect(await draw({ question: 60, reply: 900, next: 40 }, "reply")).toBe(0);
+});
+
+test("a list on its way to the end from far up has shown none of it", async () => {
+  const { state, room, draw } = chat();
+  state.atEnd = false;
+  await draw({ question: 60, reply: 900, working: 38 }, "reply");
+  await draw({ question: 60, reply: 900 }, "reply");
+  expect(room()).toBe(0);
+});
+
+test("a finger on the list as the row goes: nothing is made up for", async () => {
+  const { state, room, draw } = chat();
+  await draw({ question: 60, reply: 900, working: 38 }, "reply");
+  state.free = false;
+  await draw({ question: 60, reply: 900 }, "reply");
+  expect(room()).toBe(0);
+});
+
+test("rows that came and went before they showed count for nothing", async () => {
   const { state, space, room, draw, stands } = chat();
-  draw({ reply: 900 }, "reply");
+  await draw({ reply: 900 }, "reply");
   const before = stands("reply");
   state.rows = [...state.rows, { key: "working", height: 38 }];
   space.laidOut();
@@ -85,7 +114,7 @@ test("rows that came and went before they showed count for nothing", () => {
   expect(room()).toBe(0);
 });
 
-test("a chat just opened stands on its message box, however high its other rows were guessed", () => {
+test("a chat just opened stands on its message box, however high its other rows were guessed", async () => {
   const { state, space, room, stands, draw } = chat();
   // The list draws its last row, and those over it once that one shows.
   state.rows = [
@@ -94,21 +123,21 @@ test("a chat just opened stands on its message box, however high its other rows 
     { key: "answer", height: 120 },
   ];
   space.laidOut();
-  jest.advanceTimersByTime(20);
+  await Promise.resolve();
   const before = stands("answer");
-  draw({ question: 60, reply: 90, answer: 120 }, "answer");
+  await draw({ question: 60, reply: 90, answer: 120 }, "answer");
   expect(room()).toBe(0);
   expect(stands("answer")).toBe(before);
   // From here on what the end loses is kept.
-  draw({ question: 60, reply: 90, answer: 80 }, "answer");
+  await draw({ question: 60, reply: 90, answer: 80 }, "answer");
   expect(room()).toBe(40);
 });
 
-test("a sent message empties its box without taking the lines down with it", () => {
+test("a sent message empties its box without taking the lines down with it", async () => {
   const { space, room, draw, stands } = chat(160);
-  draw({ reply: 900 }, "reply");
+  await draw({ reply: 900 }, "reply");
   space.sent();
-  draw({ reply: 900, question: 90 }, "reply");
+  await draw({ reply: 900, question: 90 }, "reply");
   const before = stands("reply");
   space.box(96);
   expect(stands("reply")).toBe(before);
@@ -122,41 +151,42 @@ test("a sent message empties its box without taking the lines down with it", () 
   expect(stands("reply")).toBe(before + 44);
 });
 
-test("the chat ends no higher than what a reader a little above its end sees", () => {
+test("the chat ends no higher than what a reader a little above its end sees", async () => {
   const { state, space, room, draw } = chat();
-  draw({ reply: 900, call: 200 }, "reply");
+  await draw({ reply: 900, call: 200 }, "reply");
   state.following = false;
   space.rests(50);
   expect(room()).toBe(0);
   // The command's output shuts: without the room the list would end 100 above their foot, and take the lines down.
-  draw({ reply: 900, call: 50 }, "reply");
+  await draw({ reply: 900, call: 50 }, "reply");
   expect(room()).toBe(100);
-  draw({ reply: 900, call: 50, next: 300 }, "reply");
+  await draw({ reply: 900, call: 50, next: 300 }, "reply");
   expect(room()).toBe(0);
 });
 
-test("a reader further up keeps only the room they see, and another width starts anew", () => {
+test("a reader further up keeps only the room they see, and another width starts anew", async () => {
   const { state, space, room, draw } = chat();
-  draw({ reply: 900, working: 38 }, "reply");
-  draw({ reply: 900 }, "reply");
+  await draw({ reply: 900, working: 38 }, "reply");
+  await draw({ reply: 900 }, "reply");
   state.following = false;
   space.rests(10);
   expect(room()).toBe(28);
-  expect(space.laidOut()).toBe(false);
+  space.laidOut();
+  expect(room()).toBe(28);
   space.rests(400);
   expect(room()).toBe(0);
   state.following = true;
-  draw({ reply: 900, working: 38 }, "reply");
-  draw({ reply: 900 }, "reply");
+  await draw({ reply: 900, working: 38 }, "reply");
+  await draw({ reply: 900 }, "reply");
   expect(room()).toBe(38);
   space.wraps();
-  draw({ reply: 700 }, "reply");
+  await draw({ reply: 700 }, "reply");
   expect(room()).toBe(0);
 });
 
-test("lines that go down by themselves are told, the reader's own scroll and the box are not", () => {
+test("lines that go down by themselves are told, the reader's own scroll and the box are not", async () => {
   const { space, told, draw, at } = chat();
-  draw({ question: 60, reply: 900 }, "reply");
+  await draw({ question: 60, reply: 900 }, "reply");
   jest.advanceTimersByTime(5_000);
   space.scrolled(at(500), false);
   space.scrolled(at(540), false);
@@ -171,26 +201,26 @@ test("lines that go down by themselves are told, the reader's own scroll and the
   expect(told).toEqual([38]);
 });
 
-test("rows further up that turn out shorter move the list's place and no line", () => {
+test("rows further up that turn out shorter move the list's place and no line", async () => {
   const { space, told, draw, at } = chat();
   // "Jump to latest" from far up: what lies between was reckoned, and is drawn 1,085 pt shorter.
-  draw({ above: 3000, reply: 900 }, "reply");
+  await draw({ above: 3000, reply: 900 }, "reply");
   space.scrolled(at(120), false);
   space.scrolled(at(3300), false);
-  draw({ above: 1915, reply: 900 }, "reply");
+  await draw({ above: 1915, reply: 900 }, "reply");
   space.scrolled(at(2215), false);
   expect(told).toEqual([]);
   // The list may say where it stands once more before it follows.
-  draw({ above: 1615, reply: 900 }, "reply");
+  await draw({ above: 1615, reply: 900 }, "reply");
   space.scrolled(at(2216), false);
   space.scrolled(at(1915), false);
   expect(told).toEqual([]);
   // What goes back further than the rows took less is a line that went down.
-  draw({ above: 1600, reply: 900 }, "reply");
+  await draw({ above: 1600, reply: 900 }, "reply");
   space.scrolled(at(1860), false);
   expect(told).toEqual([40]);
   // And one that goes back later has nothing to do with them.
-  draw({ above: 1500, reply: 900 }, "reply");
+  await draw({ above: 1500, reply: 900 }, "reply");
   space.scrolled(at(1860), false);
   jest.advanceTimersByTime(600);
   space.scrolled(at(1760), false);

@@ -20,10 +20,12 @@ import {
   clock,
   goOnStep,
   isAnswered,
+  type KeptChosen,
   NOTHING_CHOSEN,
   questionName,
   reviewLine,
   useSecondsLeft,
+  withOther,
 } from "./asks";
 import { type HalfAnswer, writtenText } from "./keptAnswers";
 
@@ -36,7 +38,7 @@ export const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
 /** The answers half given, and the question on screen. */
 interface GivenAsk {
   readonly tab: number;
-  readonly chosen: readonly Chosen[];
+  readonly chosen: readonly KeptChosen[];
 }
 
 /**
@@ -72,7 +74,7 @@ export function QuestionsDialog({
   const reviewTab = count > 1 ? count : null;
   const [before] = useState(half?.given);
   const [tab, setTab] = useState(before?.tab ?? 0);
-  const [chosen, setChosen] = useState<readonly Chosen[]>(
+  const [chosen, setChosen] = useState<readonly KeptChosen[]>(
     () =>
       // Read back from storage, what was left undefined is not there.
       before?.chosen.map((each) => ({ ...NOTHING_CHOSEN, ...each })) ??
@@ -84,10 +86,11 @@ export function QuestionsDialog({
       { tab, chosen },
       {
         tab,
-        chosen: chosen.map(({ picked, typed, note }) => ({
+        chosen: chosen.map(({ picked, typed, note, own }) => ({
           picked,
           typed: writtenText(typed),
           note: writtenText(note),
+          own: writtenText(own),
         })),
       },
     );
@@ -124,7 +127,7 @@ export function QuestionsDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [inPanel]);
 
-  const update = (index: number, next: (current: Chosen) => Chosen): void =>
+  const update = (index: number, next: (current: KeptChosen) => KeptChosen): void =>
     setChosen((all) => all.map((current, at) => (at === index ? next(current) : current)));
 
   const goTo = (next: number): void => {
@@ -157,7 +160,7 @@ export function QuestionsDialog({
   /** A single answer's option chosen: the answers with it, which the caller may send at once. */
   const choose = (index: number, label: string): readonly Chosen[] => {
     const all = chosen.map((current, at) =>
-      at === index ? { ...current, picked: [label], typed: undefined } : current,
+      at === index ? withOther(current, false, [label]) : current,
     );
     setChosen(all);
     const at = questions[index]?.options.findIndex((option) => option.label === label) ?? -1;
@@ -166,11 +169,9 @@ export function QuestionsDialog({
   };
 
   const openOther = (index: number): void => {
-    update(index, (current) => ({
-      ...current,
-      picked: questions[index]?.multi === true ? current.picked : [],
-      typed: current.typed ?? "",
-    }));
+    update(index, (current) =>
+      withOther(current, true, questions[index]?.multi === true ? current.picked : []),
+    );
     focusNext.current = "[data-typed]";
   };
 
@@ -202,7 +203,7 @@ export function QuestionsDialog({
     if (event.key === "Escape") {
       stop();
       if (target.matches("[data-typed]") && question !== undefined) {
-        update(tab, (current) => ({ ...current, typed: undefined }));
+        update(tab, (current) => withOther(current, false, current.picked));
         focusNext.current = `[data-row="other"]`;
       } else if (target.matches("[data-note]")) {
         if ((chosen[tab]?.note ?? "").trim() === "")
@@ -371,7 +372,7 @@ export function QuestionsDialog({
                 }))
               }
               onOther={(on) =>
-                on ? openOther(tab) : update(tab, (now) => ({ ...now, typed: undefined }))
+                on ? openOther(tab) : update(tab, (now) => withOther(now, false, now.picked))
               }
               onTyped={(text) => update(tab, (now) => ({ ...now, typed: text }))}
               onNote={(text) => update(tab, (now) => ({ ...now, note: text }))}

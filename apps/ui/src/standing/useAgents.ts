@@ -24,6 +24,7 @@ import { Pressed } from "../pressed";
 import { keepSameList } from "../same";
 import { useStatusSection } from "../status/useStatus";
 import { usePresses } from "../useAtPress";
+import { giveJob, giveLeftJobs } from "./jobsGoing";
 import { newAgent } from "./words";
 
 const NONE: readonly AgentRow[] = [];
@@ -56,6 +57,9 @@ export function useAgents(client: AppClient): {
     if (told !== null) keptList.set(told);
   }, [told]);
   const read = told !== null || before !== null;
+  useEffect(() => {
+    if (told !== null) void giveLeftJobs(client);
+  }, [client, told]);
   useWaitProbe(client, "chat list: agents", !read && hasAgents(client), "chat list");
   const all = shown.current;
   const away = useSyncExternalStore(going.subscribe, going.getSnapshot);
@@ -235,9 +239,7 @@ export function useAgentPage(client: AppClient, id: AgentId): AgentPageState {
   const give = useCallback(
     (call: string, text: string, images: readonly WorkThreadImageUpload[]): Promise<AgentJob> =>
       gives.press(call, titleOf(text), async () => {
-        const job = await client
-          .port(AgentsPort)
-          .give({ id, text, call, ...(images.length === 0 ? {} : { images: [...images] }) });
+        const job = await giveJob(client, { agent: id, call, text, images });
         made.current.set(call, job.id);
         await reading.current;
         return job;

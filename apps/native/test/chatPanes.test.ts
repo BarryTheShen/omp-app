@@ -6,6 +6,7 @@ import {
   freeHome,
   frontPane,
   keptOf,
+  keptUnlisted,
   NO_CHATS,
   type OpenedChat,
   type PanesAction,
@@ -151,6 +152,17 @@ describe("the next start", () => {
     expect(back.whole).toBe(false);
     expect(keys(back.panes)).toBe("c");
     expect(back.panes.recent).toEqual(["c"]);
+  });
+
+  test("a chat the list cannot know of is opened as it was kept: another folder's, or an old one", () => {
+    const [kept] = keptOf(after(open("a")))?.chats ?? [];
+    if (kept === undefined) throw new Error("nothing kept");
+    const other = "/other" as never;
+    expect(keptUnlisted(kept, { folder: other, full: false })).toEqual(chat("a"));
+    expect(keptUnlisted(kept, { folder: "/work" as never, full: true })).toEqual(chat("a"));
+    // The list has all chats of its folder, and not this one: it was deleted.
+    expect(keptUnlisted(kept, { folder: "/work" as never, full: false })).toBeNull();
+    expect(keptUnlisted({ ...kept, folder: null }, { folder: other, full: true })).toBeNull();
   });
 
   test("a chat opened without its folder is kept with the one the server named; its screen stays the same", () => {

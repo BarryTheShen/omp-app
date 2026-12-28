@@ -28,17 +28,27 @@ function leftIn(home: UnsentHome, folder: FolderPath | null): LeftIn | null {
 /**
  * Sends what this device still has on its way in chats that no screen shows (the app was closed on them, or a pane
  * moved on while its chat still opened): each is opened (`chatIn`) behind the scenes until its messages are through.
- * Looks once the app has started, and after a chat was let go of with a message on its way. Returns the stop.
+ * Looks once the app has started, again when a message it found then is due, and after a chat was let go of with a message
+ * on its way. Returns the stop.
  */
 export function deliverUnsent(client: AppClient, chatIn: (left: LeftIn) => OpenedChat): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const lookIn = (ms: number): void => {
+    if (stopped) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void look(), ms);
+  };
   const look = async (): Promise<void> => {
+    /** How long the oldest of those left to their window has until its turn comes. */
+    let next: number | null = null;
     for (const [key, messages] of Object.entries(await unsentMessages.all())) {
       const home = key as UnsentHome;
       const due = (messages ?? []).find(({ at, withNextReply }) => {
         if (withNextReply) return false;
         const age = Date.now() - at;
+        if (age < LEFT_TO_ITS_WINDOW_MS)
+          next = Math.min(next ?? LEFT_TO_ITS_WINDOW_MS, LEFT_TO_ITS_WINDOW_MS - age);
         return age >= LEFT_TO_ITS_WINDOW_MS && age < UNSENT_FOR_MS;
       });
       if (stopped || due === undefined || unsentMessages.isAttended(home)) continue;
@@ -50,12 +60,11 @@ export function deliverUnsent(client: AppClient, chatIn: (left: LeftIn) => Opene
       await chat.whenSent();
       await chat.dispose();
     }
+    // Sent less than a minute before the app was closed: this start looked too soon, and nothing else would look again.
+    if (next !== null) lookIn(next);
   };
   const stopFirst = whenLinkQuiet(client, () => void look());
-  const stopLeft = unsentMessages.onLeft(() => {
-    clearTimeout(timer);
-    timer = setTimeout(() => void look(), LEFT_TO_ITS_WINDOW_MS);
-  });
+  const stopLeft = unsentMessages.onLeft(() => lookIn(LEFT_TO_ITS_WINDOW_MS));
   return () => {
     stopped = true;
     stopFirst();

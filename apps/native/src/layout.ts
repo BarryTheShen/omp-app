@@ -146,5 +146,16 @@ export function draggedWidths(widths: readonly number[], line: number, by: numbe
 }
 
 /** The empty room at each side of a chat's rows and box, once the chat is wider than the reading width. */
-export const gutterOf = (width: number): number =>
-  Math.max(0, Math.floor((width - READING_WIDTH) / 2));
+export const gutterOf = (width: number): number => Math.max(0, (width - READING_WIDTH) / 2);
+
+/**
+ * At most the reading width, in the middle of whatever a row stands in. The room at its sides, reckoned from the chat's
+ * new width, was taken off a row still laid out at the old one: as the side panel closed, the text had 340 points for a
+ * moment, every reply was laid out twice as tall, and the chat went dark and thousands of points to and fro (an iPad,
+ * 2026-12-28: 7,823 pt).
+ */
+export const atReadingWidth = {
+  width: "100%",
+  maxWidth: READING_WIDTH,
+  alignSelf: "center",
+} as const;

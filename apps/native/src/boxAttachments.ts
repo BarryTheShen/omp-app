@@ -8,6 +8,7 @@ import type { FolderPath } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { Directory, File, Paths } from "expo-file-system";
 import type { PickedImage } from "./attachments";
+import { readWhole, writeWhole } from "./wholeFile";
 
 export interface AttachedFile {
   readonly kind: "file";
@@ -79,9 +80,9 @@ function listed(item: Attached): Listed {
 function read(box: string): readonly Attached[] {
   try {
     const folder = folderOf(box);
-    const list = new File(folder, LIST);
-    if (!list.exists) return NONE;
-    return (JSON.parse(list.textSync()) as Listed[]).flatMap((item): Attached[] => {
+    const list = readWhole(new File(folder, LIST));
+    if (list === null) return NONE;
+    return (JSON.parse(list) as Listed[]).flatMap((item): Attached[] => {
       if (item.kind === "file") {
         // Its upload ended with the app.
         const failed = item.done ? null : (item.failed ?? "The app was closed before it was sent.");
@@ -196,7 +197,7 @@ export class BoxAttachments {
       const file = new File(folder, item.key);
       if (!file.exists) await file.write(item.picked.image.data, { encoding: "base64" });
     }
-    await new File(folder, LIST).write(JSON.stringify(items.map(listed)));
+    await writeWhole(new File(folder, LIST), JSON.stringify(items.map(listed)));
     const held = new Set([LIST, ...items.map((item) => item.key)]);
     for (const entry of folder.list()) if (!held.has(entry.name)) entry.delete();
   }

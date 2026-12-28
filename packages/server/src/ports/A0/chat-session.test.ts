@@ -4,7 +4,7 @@
  * them end to end in `test/e2e/sdk-chat-session-*.test.ts`.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -514,6 +514,12 @@ async function ticks(count = 10): Promise<void> {
  */
 async function until(ready: () => boolean, ms = 5_000): Promise<void> {
   for (const end = Date.now() + ms; !ready() && Date.now() < end; ) await Bun.sleep(1);
+}
+
+/** What a file of the runtime's holds now, before its first write `none`. */
+async function keptIn<T>(file: string, none: T): Promise<T> {
+  const text = await readFile(file, "utf8").catch(() => null);
+  return text === null ? none : JSON.parse(text);
 }
 
 /** The payloads replayed on a chat's stream from the start. */
@@ -3773,6 +3779,27 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([{ text: "what happened?" }]);
   });
 
+  test("a goal it worked on as it ended goes on in the new process; one that rested does not", async () => {
+    const { created, timer, first } = await opened();
+    const goal = (enabled: boolean) => ({ type: "goal_updated", goal: null, state: { enabled } });
+    first.emitEvent(goal(true));
+    first.emitEvent({ type: "agent_start" });
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    expect(paramsOf(created[1], "goal")).toEqual([{ op: "resume" }]);
+
+    // The next one has it on and is at rest: its end cuts nothing off.
+    created[1]?.emitEvent(goal(true));
+    created[1]?.emitEvent({ type: "agent_start" });
+    created[1]?.emitEvent({ type: "session_settled" });
+    created[1]?.crash();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await ticks();
+    expect(paramsOf(created[2], "goal")).toEqual([]);
+  });
+
   test("restarted by hand in the middle of a reply, then ending at rest, it is not told to go on", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "agent_start" });
@@ -3891,6 +3918,165 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
   });
 });
 
+describe("the chat session runtime: messages waiting in a chat outlive its omp and the server", () => {
+  const scratch = join(globalThis.process.cwd(), ".data", `waiting-${crypto.randomUUID()}`);
+  afterAll(async () => {
+    await removeTree(scratch);
+  });
+  const image = { type: "image", data: "AA==", mimeType: "image/png" };
+  const queue = (steering: readonly string[], followUp: readonly string[] = []) => ({
+    type: "queue_update",
+    steering,
+    followUp,
+    liveSteered: 0,
+  });
+
+  function server(waitingMessagesDir: string, more: Partial<A0PortContext> = {}) {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = { ...context(created), waitingMessagesDir, ...more };
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    return {
+      created,
+      runtime,
+      open: () => getHandler(handlers, "open")({ threadId: authorityThread }, call("one")),
+      send: (text: string) =>
+        getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one")),
+    };
+  }
+  /** What the file of the chat holds; null: there is none. */
+  const fileIn = (dir: string) =>
+    keptIn<Record<string, unknown> | null>(join(dir, `${authorityThread}.json`), null);
+  async function untilKept(dir: string, right: (now: unknown) => boolean): Promise<void> {
+    for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(1))
+      if (right(await fileIn(dir))) return;
+    throw new Error(`still kept: ${JSON.stringify(await fileIn(dir))}`);
+  }
+
+  /** A server that ended, and its omp with it, while `queued` waited behind a reply or, `paused`, in a paused chat. */
+  async function ended(paused: boolean, queued: Record<string, unknown>): Promise<string> {
+    const dir = join(scratch, crypto.randomUUID());
+    const before = server(dir);
+    await before.open();
+    const [host] = before.created;
+    if (host === undefined) throw new Error("missing fake host");
+    if (paused) host.emitEvent({ type: "pause_changed", pausedAt: 1_234 });
+    else host.emitEvent({ type: "agent_start" });
+    host.emitEvent(queued);
+    await before.runtime.dispose();
+    expect(await fileIn(dir)).toMatchObject({ pausedAt: paused ? 1_234 : null });
+    return dir;
+  }
+
+  test("those behind a reply go to the chat as the next server starts, after word that the reply was cut off", async () => {
+    const kept = await ended(false, {
+      ...queue(["and the tests"], ["then this picture"]),
+      images: { steering: [[]], followUp: [[image]] },
+    });
+    const { created, runtime } = server(kept);
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(1);
+    expect(paramsOf(created[0], "pause")).toEqual([]);
+    const [word, ...given] = paramsOf(created[0], "prompt");
+    expect(splitAppNotice(String(word?.text))).toMatchObject({ source: "restart" });
+    expect(given).toEqual([
+      { text: "and the tests", streamingBehavior: "steer" },
+      { text: "then this picture", images: [image], streamingBehavior: "followUp" },
+    ]);
+    // Given once: nothing is left for the server after this one, and no page holds the chat.
+    await untilKept(kept, (now) => now === null);
+    expect(runtime.views.watcherCount(authorityThread)).toBe(0);
+    await runtime.dispose();
+  });
+
+  test("those in a paused chat wait until it is opened, and then in the paused chat again", async () => {
+    const kept = await ended(true, queue(["one", "two"]));
+    const { created, runtime, open, send } = server(kept);
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(0);
+    await open();
+    // A message sent now comes after them.
+    await send("three");
+    const methods = (created[0]?.requests ?? []).map(({ method }) => method);
+    expect(methods.indexOf("pause")).toBeLessThan(methods.indexOf("prompt"));
+    expect(paramsOf(created[0], "prompt")).toEqual([
+      { text: "one", streamingBehavior: "steer" },
+      { text: "two", streamingBehavior: "steer" },
+      { text: "three" },
+    ]);
+    created[0]?.emitEvent(queue(["one", "two", "three"]));
+    await untilKept(kept, (now) => JSON.stringify(now).includes("three"));
+    created[0]?.emitEvent(queue([]));
+    await untilKept(kept, (now) => now === null);
+    await runtime.dispose();
+  });
+
+  test("a new omp that says its queue is empty takes nothing away; one that ends while it is given them leaves the rest", async () => {
+    const kept = await ended(true, queue(["one", "two"]));
+    const created: FakeChatHost[] = [];
+    const timer = firingTimer();
+    const { runtime, open } = server(kept, {
+      processRegistry: registryKeeping(created, (process) => {
+        const write = process.writeLine.bind(process);
+        const first = created.length === 0;
+        process.writeLine = (line) => {
+          if (first) process.exitOnWrite = paramsOf(process, "prompt").length === 1;
+          return write(line);
+        };
+        if (first) process.startupEvents = [queue([])];
+      }),
+      usageResumeClock: { now: Date.now, timer },
+    });
+    await open();
+    await until(() => created[0]?.status === "exited");
+    await ticks();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 1);
+    expect(paramsOf(created[0], "prompt").map(({ text }) => text)).toEqual(["one"]);
+    expect(paramsOf(created[1], "prompt").map(({ text }) => text)).toEqual(["two"]);
+    await runtime.dispose();
+  });
+
+  test("a chat that kept running through the restart says itself what waits in it", async () => {
+    const kept = await ended(false, queue(["old"]));
+    const created: FakeChatHost[] = [];
+    const { runtime } = server(kept, { processRegistry: registryKeeping(created) });
+    const session = { threadId: authorityThread, sessionFile: authorityFile };
+    const process = new FakeChatHost({ threadId: authorityThread, folder, args: [] }, session);
+    runtime.adopt(
+      process,
+      {
+        kind: "hello",
+        protocol: 1,
+        ompVersion: "18.12.5",
+        methods: [...CHAT_HOST_METHODS],
+        session: { id: authorityThread, file: authorityFile, cwd: folder },
+      },
+      { restartWhenSettled: false },
+    );
+    await untilKept(kept, (now) => now === null);
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(0);
+    expect(paramsOf(process, "prompt")).toEqual([]);
+    await runtime.dispose();
+  });
+
+  test("they go with a chat that is deleted, and with one that is there no more", async () => {
+    const deleted = await ended(false, queue(["one"]));
+    const first = server(deleted);
+    first.runtime.forgetWaiting(authorityThread);
+    await untilKept(deleted, (now) => now === null);
+    await first.runtime.goOnWithWaiting();
+    expect(first.created).toHaveLength(0);
+
+    const gone = await ended(false, queue(["one"]));
+    const second = server(gone, { resolveThread: async () => undefined });
+    await second.runtime.goOnWithWaiting();
+    await untilKept(gone, (now) => now === null);
+    expect(second.created).toHaveLength(0);
+  });
+});
+
 describe("the chat session runtime: the app's own continue after a usage limit (#2781)", () => {
   const scratch = join(globalThis.process.cwd(), ".data", `usage-resume-${crypto.randomUUID()}`);
   afterAll(async () => {
@@ -3945,12 +4131,8 @@ describe("the chat session runtime: the app's own continue after a usage limit (
     if (paused) {
       await getHandler(before.handlers, "request")(request(authorityThread, "pause"), call("one"));
     }
-    const kept = async () => {
-      const file = Bun.file(usageResumeFile);
-      return (await file.exists()) ? await file.json() : { chats: {}, paused: [] };
-    };
     for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(1)) {
-      const marks = await kept();
+      const marks = await keptIn(usageResumeFile, { chats: {}, paused: [] });
       if (authorityThread in marks.chats && marks.paused.length === (paused ? 1 : 0)) break;
     }
     await before.runtime.dispose();
@@ -4365,10 +4547,7 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     const reset = clock.now + 3_600_000;
     read(fiveHour("anthropic", 100, reset));
     await until(() => runtime.usagePauses.usagePausesIn(folder)[0]?.hold != null);
-    const kept = async (): Promise<string[] | undefined> => {
-      const file = Bun.file(usageResumeFile);
-      return (await file.exists()) ? (await file.json()).paused : undefined;
-    };
+    const kept = async () => (await keptIn<{ paused?: string[] }>(usageResumeFile, {})).paused;
     for (const end = Date.now() + 5_000; Date.now() < end && (await kept())?.length !== 0; ) {
       await Bun.sleep(1);
     }

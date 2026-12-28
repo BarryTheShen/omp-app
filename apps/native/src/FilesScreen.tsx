@@ -6,7 +6,7 @@
  * for a folder. Find narrows the folder by name on the server. The folder is watched, so what an agent writes shows.
  */
 
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, LinkLost } from "@omp-app/client";
 import {
   AppFailure,
   type FolderPath,
@@ -40,6 +40,7 @@ import { failureText, sendFile, writeBytes } from "./fileTransfer";
 import { keepList, keptList } from "./keptFiles";
 import { mentionInChat } from "./mention";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 
 /** The largest upload the server takes. */
 const UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -111,6 +112,7 @@ export function FilesScreen({
   onOpenDir: (dir: string) => void;
 }) {
   // As this phone showed it last, until the server's list is here.
+  const atTop = useToTop();
   const [before] = useState(() => keptList(folder, dir, showIgnoredNow));
   const [entries, setEntries] = useState<readonly WorkspaceEntry[] | null>(before?.entries ?? null);
   const [counts, setCounts] = useState<{ truncated: boolean; total: number }>({
@@ -226,6 +228,31 @@ export function FilesScreen({
     );
   }
 
+  /** Whether a folder has this name now. */
+  const has = async (inDir: string, name: string): Promise<boolean> => {
+    const path = inDir === "" ? null : pathOf(inDir);
+    const { entries } = await client.port(WorkspaceFilesPort).list({
+      folder,
+      ...(path === null ? {} : { path }),
+      showIgnored: true,
+      match: name,
+    });
+    return entries.some((entry) => entry.name === name);
+  };
+
+  /**
+   * A change to a folder. When the link is lost before the answer, the folder says whether it was done (null then: what
+   * the server answered is gone); if it was not, it goes once more.
+   */
+  async function change<T>(act: () => Promise<T>, done: () => Promise<boolean>): Promise<T | null> {
+    try {
+      return await act();
+    } catch (failure) {
+      if (!(failure instanceof LinkLost)) throw failure;
+      return (await done()) ? null : await act();
+    }
+  }
+
   function newFile(inDir: string) {
     named("New file", inDir, "", "Make it", async (name) => {
       const path = pathOf(childPath(inDir, name));
@@ -240,7 +267,10 @@ export function FilesScreen({
     named("New folder", inDir, "", "Make it", async (name) => {
       const path = pathOf(childPath(inDir, name));
       if (path === null) return;
-      await client.port(WorkspaceFilesPort).createDirectory({ folder, path });
+      await change(
+        () => client.port(WorkspaceFilesPort).createDirectory({ folder, path }),
+        () => has(inDir, name),
+      );
       void read();
     });
   }
@@ -255,10 +285,16 @@ export function FilesScreen({
     }
     if (picked.length === 0) return;
     const inPath = inDir === "" ? null : pathOf(inDir);
-    const listed = await client
-      .port(WorkspaceFilesPort)
-      .list({ folder, ...(inPath === null ? {} : { path: inPath }), showIgnored: true });
-    const taken = new Set(listed.entries.map((entry) => entry.name));
+    let taken: Set<string>;
+    try {
+      const listed = await client
+        .port(WorkspaceFilesPort)
+        .list({ folder, ...(inPath === null ? {} : { path: inPath }), showIgnored: true });
+      taken = new Set(listed.entries.map((entry) => entry.name));
+    } catch (failure) {
+      setStatus(`Nothing was uploaded: ${failureText(failure)}`);
+      return;
+    }
     for (const file of picked) {
       if (file.size > UPLOAD_BYTES) {
         setStatus(`${file.name} is larger than 100 MB, so it was not uploaded.`);
@@ -303,7 +339,10 @@ export function FilesScreen({
           named("Rename", dir, entry.name, "Rename", async (name) => {
             const to = pathOf(childPath(dir, name));
             if (to === null || name === entry.name) return;
-            await client.port(WorkspaceFilesPort).move({ folder, from: path, to });
+            await change(
+              () => client.port(WorkspaceFilesPort).move({ folder, from: path, to }),
+              async () => (await has(dir, name)) && !(await has(dir, entry.name)),
+            );
             void read();
           }),
       },
@@ -337,11 +376,13 @@ export function FilesScreen({
         label: "Delete",
         destructive: true,
         act: () =>
-          void client
-            .port(WorkspaceFilesPort)
-            .trash({ folder, path })
-            .then(({ trashId }) => {
-              setUndo({ name: entry.name, trashId });
+          void change(
+            () => client.port(WorkspaceFilesPort).trash({ folder, path }),
+            async () => !(await has(dir, entry.name)),
+          )
+            .then((gone) => {
+              if (gone !== null) setUndo({ name: entry.name, trashId: gone.trashId });
+              else setStatus(`Deleted ${entry.name}. The line dropped then: no Undo here.`);
               void read();
             })
             .catch((failure: unknown) =>
@@ -428,6 +469,7 @@ export function FilesScreen({
       ) : (
         <FlashList
           automaticallyAdjustsScrollIndicatorInsets={false}
+          scrollsToTop={atTop}
           data={entries}
           // Read from the top: a file added above shows, rather than the rows on screen held in place.
           maintainVisibleContentPosition={{ disabled: true }}
@@ -503,11 +545,12 @@ export function FilesScreen({
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              const { trashId } = undo;
+              const { name, trashId } = undo;
               setUndo(null);
-              void client
-                .port(WorkspaceFilesPort)
-                .restore({ trashId })
+              void change(
+                () => client.port(WorkspaceFilesPort).restore({ trashId }),
+                () => has(dir, name),
+              )
                 .then(() => read())
                 .catch((failure: unknown) =>
                   setStatus(`Could not put it back: ${failureText(failure)}`),
