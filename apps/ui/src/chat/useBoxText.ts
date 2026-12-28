@@ -1,4 +1,5 @@
 import { type RefObject, useMemo, useRef, useState } from "react";
+import { useHere } from "../here";
 
 /** The text of a message box, its caret, and the references in it (pictures' markers, mentions), kept whole. */
 export interface BoxText {
@@ -23,21 +24,26 @@ export interface BoxText {
 
 /**
  * A message box's text. The text itself is its owner's (a chat's draft, what a thread keeps of its box): it comes in as
- * `text` and every change goes out through `onChange`.
+ * `text` and every change goes out through `onChange`. `kept`: the owner's text once the box is gone, for what comes after.
  */
 export function useBoxText(
   text: string,
   onChange: (next: string) => void,
   links: Map<string, string>,
+  kept?: () => string,
 ): BoxText {
   const field = useRef<HTMLTextAreaElement>(null);
   const held = useRef(text);
   held.current = text;
   const goesOut = useRef(onChange);
   goesOut.current = onChange;
+  const here = useHere();
+  const keptNow = useRef(kept);
+  keptNow.current = kept;
   const [caret, setCaret] = useState(0);
   const [fileMentions] = useState(() => new Set<string>());
   const acts = useMemo(() => {
+    const now = (): string => (here() ? held.current : (keptNow.current?.() ?? held.current));
     const change = (next: string): void => {
       held.current = next;
       // A sent or emptied box holds no mention: a later one with the same words is typed text.
@@ -56,7 +62,7 @@ export function useBoxText(
       });
     };
     const insert = (inserted: string): void => {
-      const value = held.current;
+      const value = now();
       const start = field.current?.selectionStart ?? value.length;
       const end = field.current?.selectionEnd ?? start;
       put(
@@ -67,8 +73,8 @@ export function useBoxText(
         true,
       );
     };
-    return { now: () => held.current, change, put, insert };
-  }, [fileMentions]);
+    return { now, change, put, insert };
+  }, [fileMentions, here]);
   return {
     text,
     ...acts,
