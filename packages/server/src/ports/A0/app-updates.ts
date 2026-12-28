@@ -12,6 +12,7 @@
  * server shows it and Go back installs `from`), `failed.json` (`{ version: 1, to }`, written by the install unit when
  * apt fails) and `install-<version>.log` (that unit's output).
  */
+
 import { spawn } from "node:child_process";
 import { createHash, verify } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -24,6 +25,7 @@ import {
   type AppUpdates,
   AppVersion,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 
 const LATEST = "https://api.github.com/repos/BarryTheShen/omp-app/releases/latest";
@@ -312,7 +314,7 @@ export class AppUpdater {
       if (held !== undefined) {
         return {
           possible: false,
-          reason: `omp's update is under way or waiting (${held}): omp-app updates wait until it is done, since a release brings the omp it pins.`,
+          reason: `omp's update is under way or waiting (${held}): ${brand.name} updates wait until it is done, since a release brings the omp it pins.`,
         };
       }
     }
@@ -333,14 +335,14 @@ export class AppUpdater {
     if (this.#job !== null && this.#job.step !== "failed") {
       throw new AppFailure({
         code: "conflict",
-        message: `omp-app ${this.#job.version} is being installed already.`,
+        message: `${brand.name} ${this.#job.version} is being installed already.`,
         retryable: false,
       });
     }
     if (version === this.#options.installed) {
       throw new AppFailure({
         code: "invalid_args",
-        message: `This server runs omp-app ${version} already.`,
+        message: `This server runs ${brand.name} ${version} already.`,
         retryable: false,
       });
     }
@@ -401,7 +403,7 @@ export class AppUpdater {
     const key = Buffer.from(this.#options.releaseKey ?? RELEASE_KEY, "base64");
     if (!verify(null, sums, { key, format: "der", type: "spki" }, signature)) {
       throw new Error(
-        `The release ${version} is not signed with omp-app's key: nothing was installed. One from before releases were signed is installed by hand.`,
+        `The release ${version} is not signed with ${brand.name}'s key: nothing was installed. One from before releases were signed is installed by hand.`,
       );
     }
     return sums.toString("utf8");

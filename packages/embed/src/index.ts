@@ -8,6 +8,7 @@
  * Code's panel always may), and the panel pairs once, as any device. Only types come from the contracts: the library
  * has no other code.
  */
+
 import type {
   EmbedAppMessage,
   EmbedEditPage,
@@ -18,6 +19,7 @@ import type {
   EmbedToolResult,
   HostContext,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 
 export type { EmbedEditPage, EmbedFiles, EmbedSettings, EmbedTool, EmbedToolResult, HostContext };
 
@@ -237,7 +239,7 @@ export function appAddressOf(
   typed: string,
 ): { readonly address: string } | { readonly problem: string } {
   const text = typed.trim();
-  if (text === "") return { problem: "Type omp app's address." };
+  if (text === "") return { problem: `Type ${brand.name}'s address.` };
   let url: URL;
   try {
     url = new URL(text);
@@ -250,8 +252,7 @@ export function appAddressOf(
     url.port !== "";
   if (url.protocol !== "https:" && !loopback)
     return {
-      problem:
-        "omp app's address starts with https://, or is http://127.0.0.1 with its port when the app runs on this computer.",
+      problem: `${brand.name}'s address starts with https://, or is http://127.0.0.1 with its port when the app runs on this computer.`,
     };
   return { address: url.origin };
 }
@@ -279,7 +280,7 @@ export function openPanel(options: PanelOptions): Panel {
   const silent = setTimeout(() => options.onNoAnswer?.(), NO_ANSWER_MS);
 
   const frame = document.createElement("iframe");
-  frame.title = options.title ?? "omp app";
+  frame.title = options.title ?? brand.name;
   frame.src = address.href;
   // Writes only: the app copies (Copy buttons) but never reads the clipboard; pasting goes by the paste event, which
   // needs no permission. The microphone is for voice input (V259); the browser still asks the user the first time.

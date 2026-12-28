@@ -1,7 +1,7 @@
 [package]
 name = "omp-app-desktop"
 version = "0.1.0"
-description = "omp app: a desktop window around the omp app's server"
+description = "omp app: a desktop window around omp app's server"
 edition = "2021"
 default-run = "omp-app-desktop"
 publish = false

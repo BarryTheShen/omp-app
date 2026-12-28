@@ -11,6 +11,7 @@ import {
   RuleStore,
   SessionPinStore,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
 import { type CompositionServer, createCompositionServer } from "../../scripts/dev";
 import { FileWatchRegistry, removeTree } from "../../src/modules/A1/fs";
@@ -132,7 +133,7 @@ describe("watch failures through the production server", () => {
 
     const health = await client.port(AppPort).health({});
     expect(health).toMatchObject({ status: "degraded", code: "watch_limited" });
-    expect(health.detail).toContain("omp app can't watch some of its files for changes");
+    expect(health.detail).toContain(`${brand.name} can't watch some of its files for changes`);
 
     const failing = registry.failingPaths();
     expect(failing.some((path) => path.endsWith("config.yml"))).toBe(true);
