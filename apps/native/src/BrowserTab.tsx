@@ -380,9 +380,19 @@ export function LiveView({
   upNow.current = up;
   const frameRef = useRef(frame);
   frameRef.current = frame;
-  // A finger's moves add up while the line is slow, as the web's do.
+  // A finger's moves add up while the line is slow, as the web's do. Words that did not get through come back into the
+  // field.
   const inputs = useMemo(
-    () => new InputLine((input) => client.port(BrowserPort).input({ id, input }).catch(onFail)),
+    () =>
+      new InputLine((input) =>
+        client
+          .port(BrowserPort)
+          .input({ id, input })
+          .catch((failure: unknown) => {
+            if (input.kind === "text") setTyping((now) => (now === "" ? input.text : now));
+            onFail(failure);
+          }),
+      ),
     [client, id, onFail],
   );
   const send = useCallback((input: BrowserInput) => inputs.add(input), [inputs]);

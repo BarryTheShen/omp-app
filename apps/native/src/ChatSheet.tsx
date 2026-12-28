@@ -10,7 +10,15 @@
 import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
@@ -261,7 +269,7 @@ function ModelPicker({
     store
       .change(model, update)
       .catch((error: unknown) =>
-        setProblem(error instanceof Error ? error.message : String(error)),
+        Alert.alert("Not saved", error instanceof Error ? error.message : String(error)),
       );
   };
   const holdModel = (model: ChatModel, isHidden: boolean) =>
@@ -297,11 +305,13 @@ function ModelPicker({
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
           ListEmptyComponent={
             <Text style={styles.hint}>
-              {answered ? "No model matches." : "Checking for new models…"}
+              {answered || problem !== null ? "No model matches." : "Checking for new models…"}
             </Text>
           }
           ListFooterComponent={
             <>
+              {/* The list of before shows; the newest could not be read. */}
+              {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
               {hidden.length > 0 && !searching ? (
                 <Pressable
                   accessibilityRole="button"
