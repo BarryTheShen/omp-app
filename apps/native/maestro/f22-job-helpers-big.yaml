@@ -11,9 +11,11 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Start a new chat"
     timeout: 10000
-# (Not scrolled to: at this size a scroll ends with the row under the list's head, and the tap opened the folders.)
-- extendedWaitUntil:
-    visible: "SecondProbe, .*"
+# (To the middle: a scroll that ends with the row under the list's head has the tap open the folders.)
+- scrollUntilVisible:
+    element: "SecondProbe, .*"
+    direction: DOWN
+    centerElement: true
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: f22-job-helpers-big
