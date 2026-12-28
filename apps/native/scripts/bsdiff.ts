@@ -260,7 +260,7 @@ export function bsdiff(old: Uint8Array, next: Uint8Array): Uint8Array {
   }
 
   const raw = new Uint8Array(ctrl.length * 8);
-  ctrl.forEach((value, at) => offtout(value, raw, at * 8));
+  for (const [at, value] of ctrl.entries()) offtout(value, raw, at * 8);
   const ctrlBz = bzip2(raw);
   const diffBz = bzip2(db.subarray(0, dblen));
   const extraBz = bzip2(eb.subarray(0, eblen));
