@@ -117,13 +117,14 @@ export function piecesBetween(count, at, size, from, to) {
 /**
  * The sheet to mark, by its place among `sheets` (`{name, page}`), with the view at `top` and `height` high: the last one
  * that begins at its head or over it. The last sheets may be too short to reach the head: at the end of all the one gone
- * to, `before`, stays marked while it is in view.
+ * to, `before`, stays marked while it is in view. So it does wherever nobody `moved`: a line that came over the pages made
+ * the view lower, and its end was not in view any more.
  */
-export function sheetAt(sheets, layout, top, height, before) {
+export function sheetAt(sheets, layout, top, height, before, moved) {
     const begins = (sheet) => layout.tops[sheet.page]
     const ends = (at) => (at + 1 < sheets.length ? begins(sheets[at + 1]) : layout.height)
-    const atEnd = top + height >= layout.height - 1
-    if (atEnd && before < sheets.length && ends(before) > top && begins(sheets[before]) < top + height) return before
+    const stays = !moved || top + height >= layout.height - 1
+    if (stays && before < sheets.length && ends(before) > top && begins(sheets[before]) < top + height) return before
     let shown = 0
     for (let at = 1; at < sheets.length; at += 1) if (begins(sheets[at]) <= top + ABOVE + 1) shown = at
     return shown

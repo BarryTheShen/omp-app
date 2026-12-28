@@ -82,10 +82,9 @@ Item {
         if (from !== null) {
             view.contentX = held(from.x, view.contentWidth - view.width)
             view.contentY = held(from.y, view.contentHeight - view.height)
-            // The one gone to stays marked, also a last one too short to reach the head (`sheetAt`).
             sheet = Math.max(0, names.findIndex((one) => one.name === from.sheet))
         }
-        sync()
+        sync(false)
     }
     function takeKeys() {
         view.clicked = true
@@ -107,7 +106,7 @@ Item {
         const now = P.pointOf(layout, at)
         view.contentX = held(now.x - x, view.contentWidth - view.width)
         view.contentY = held(now.y - y, view.contentHeight - view.height)
-        sync()
+        sync(true)
         redraw.restart()
     }
     function zoomTo(next, x, y) {
@@ -129,7 +128,8 @@ Item {
 
     // The pages near the view, first to last: one that stays keeps what is drawn of it.
     ListModel { id: near }
-    function sync() {
+    /** `moved`: other pages may stand at the view's head than did; the sheet marked goes by them then (`sheetAt`). */
+    function sync(moved) {
         if (!laid) return
         const [first, last] = P.pagesBetween(layout, view.contentY - P.AHEAD, view.contentY + view.height + P.AHEAD)
         while (near.count > 0 && (near.get(0).page < first || near.get(0).page > last)) near.remove(0)
@@ -137,7 +137,7 @@ Item {
         if (near.count === 0 && first <= last) near.append({ page: first })
         while (near.count > 0 && near.get(0).page > first) near.insert(0, { page: near.get(0).page - 1 })
         while (near.count > 0 && near.get(near.count - 1).page < last) near.append({ page: near.get(near.count - 1).page + 1 })
-        if (names.length > 0) sheet = P.sheetAt(names, layout, view.contentY, view.height, sheet)
+        if (names.length > 0) sheet = P.sheetAt(names, layout, view.contentY, view.height, sheet, moved)
     }
 
     // The words marked, on one page: null for none.
@@ -181,8 +181,8 @@ Item {
         ScrollBar.vertical: AppScrollBar {}
         ScrollBar.horizontal: AppScrollBar {}
         SmoothScroll {}
-        onContentYChanged: pages.sync()
-        onHeightChanged: pages.sync()
+        onContentYChanged: pages.sync(true)
+        onHeightChanged: pages.sync(false)
         onWidthChanged: pages.laid ? pages.lay(0, 0) : pages.begin()
         /** The mouse gave it the keys: no line round it then. */
         property bool clicked: false
