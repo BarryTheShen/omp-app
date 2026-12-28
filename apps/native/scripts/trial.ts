@@ -73,45 +73,70 @@ export async function trialUses(
     await Bun.sleep(1_000);
   };
 
-  await relaunch();
   const app = (await driver.shown()).find((thing) => thing.kind === 2);
   const [width, height] = [app?.width ?? 393, app?.height ?? 852];
-  if (!around.onTablet)
-    for (let round = 0; round < 5; round += 1)
-      for (const apart of [170, 230, 300, 380, 460, 550, 700, 900])
-        await twice(apart, width, height * 0.6);
-  note({ swipes: "done" });
+  await relaunch();
 
-  let presses = 0;
-  let lost = 0;
-  for (let round = 0; Date.now() < ends; round += 1) {
-    if (round % 8 === 0) await relaunch();
-    for (const [button, after] of [
-      [DETAILS, SHUT],
-      [SHUT, null],
-    ] as const) {
-      const thing = await until(button, 10_000);
-      if (thing === undefined) {
-        note({ missing: String(button) });
-        await relaunch();
-        break;
+  const shows = async (name: RegExp): Promise<boolean> => (await there(name)) !== undefined;
+  /** From the left edge to the right (`way` 1) or from the right edge to the left, `angle` degrees off the level. */
+  const slanted = (way: 1 | -1, angle: number, seconds: number, at: number) => {
+    const from: [number, number] = [way === 1 ? 3 : width - 3, height * at];
+    const turn = (angle * Math.PI) / 180;
+    return driver.swipe(from, [from[0] + way * 280 * Math.cos(turn), from[1] - 280 * Math.sin(turn)], seconds);
+  };
+  const tally = new Map<string, [number, number]>();
+  const count = (what: string, did: boolean) => {
+    const [yes, all] = tally.get(what) ?? [0, 0];
+    tally.set(what, [yes + (did ? 1 : 0), all + 1]);
+  };
+  const ready = async (): Promise<void> => {
+    if (await shows(SHUT)) return;
+    const details = await until(DETAILS, 5_000);
+    if (details === undefined) return relaunch().then(ready);
+    await tap(details);
+    await until(SHUT, 5_000);
+    await Bun.sleep(700);
+  };
+
+  // Two straight swipes in quick succession: the panel, then the list.
+  for (let round = 0; round < 4; round += 1)
+    for (const apart of [170, 300, 460, 700]) await twice(apart, width, height * 0.6);
+  note({ straight: "done" });
+
+  // One swipe with a slant, over two of the panel's tabs: does it shut the panel?
+  for (const tab of [/^Progress/, /^Workbench/]) {
+    await ready();
+    const button = await until(tab, 3_000);
+    if (button !== undefined) await tap(button);
+    await Bun.sleep(900);
+    picture(`tab-${String(tab).replace(/\W/g, "")}`);
+    for (const angle of [0, 12, 20, 28, 36, -12, -20, -28, -36, 60, -60])
+      for (const seconds of [0.08, 0.15, 0.3]) {
+        await ready();
+        await slanted(1, angle, seconds, angle < 0 ? 0.35 : 0.65);
+        await Bun.sleep(900);
+        const shut = !(await shows(SHUT));
+        note({ tab: String(tab), angle, seconds, shut });
+        count(`shut, ${Math.abs(angle)} degrees`, shut);
+        if (shut && (await shows(LIST))) await driver.swipe([width * 0.85, 500], [width * 0.05, 500], 0.2);
       }
-      const at = new Date().toISOString();
-      await tap(thing);
-      presses += 1;
-      const came = async (): Promise<boolean> => {
-        if (after !== null) return (await until(after, 3_000)) !== undefined;
-        for (const end = Date.now() + 3_000; Date.now() < end; await Bun.sleep(40))
-          if ((await there(SHUT)) === undefined) return true;
-        return false;
-      };
-      if (await came()) continue;
-      lost += 1;
-      note({ lost: String(button), at, presses });
-      picture(`lost-${presses}`);
-    }
   }
-  note({ presses, lost });
-  if (lost > 0) found.push(`${lost} of ${presses} presses did nothing`);
-  return { report: `${presses} presses, ${lost} lost`, found };
+
+  // From the right edge: does it pull the panel in?
+  for (const angle of [0, 12, 20, 28, 36, -20, -36])
+    for (const seconds of [0.08, 0.15, 0.3]) {
+      if (await shows(SHUT)) {
+        const x = await until(SHUT, 1_000);
+        if (x !== undefined) await tap(x);
+        await Bun.sleep(700);
+      }
+      await slanted(-1, angle, seconds, angle < 0 ? 0.35 : 0.65);
+      await Bun.sleep(900);
+      const open = await shows(SHUT);
+      note({ opens: true, angle, seconds, open });
+      count(`open, ${Math.abs(angle)} degrees`, open);
+    }
+  const said = [...tally].map(([what, [yes, all]]) => `${what}: ${yes} of ${all}`);
+  note({ said, ended: Date.now() < ends });
+  return { report: said.join("; "), found };
 }

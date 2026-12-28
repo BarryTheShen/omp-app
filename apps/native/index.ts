@@ -14,3 +14,8 @@ import App from "./App";
 // It also ensures that whether you load the app in Expo Go or in a native build,
 // the environment is set up appropriately
 registerRootComponent(App);
+
+// Debugging only, never to be landed: JavaScript is busy more than half of the time, as while a long reply comes in.
+setInterval(() => {
+  for (const end = performance.now() + 110; performance.now() < end; );
+}, 200);
