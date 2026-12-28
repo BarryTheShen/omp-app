@@ -22,7 +22,7 @@ sleep 1
 # package of the newest few omp-app releases, slowly, from 127.0.0.1, so the update card offers this app's update and
 # its bar fills; the server's own update is offered from what the server read on GitHub.
 if [ -x /t/bun ]; then
-  for v in $(curl -s "https://api.github.com/repos/BarryTheShen/omp-app/releases?per_page=6" \
+  for v in $(curl -sL "https://api.github.com/repos/BarryTheShen/omp-app/releases?per_page=6" \
     | grep -o '"tag_name": *"v[0-9.]*"' | grep -o '[0-9][0-9.]*'); do
     mkdir -p "/tmp/mirror/download/v$v"
     cp "/deb/$deb" "/tmp/mirror/download/v$v/omp-desktop_${v}_amd64.deb"
