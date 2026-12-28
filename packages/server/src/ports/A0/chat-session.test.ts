@@ -95,6 +95,8 @@ class FakeChatHost implements OmpProcess {
   failBash = false;
   /** How many more times the host refuses each method named, like a request that fails once. */
   readonly refuse = new Map<string, number>();
+  /** The code those refusals carry. */
+  refusal = "failed";
   /** When set, the host's answer to `get_state` waits for this, like a host busy with a long request. */
   holdState: Promise<void> | undefined = undefined;
   /** When set, the host answers `prompt` only after this, like omp preparing a turn (its memory recall) first. */
@@ -218,7 +220,7 @@ class FakeChatHost implements OmpProcess {
           kind: "response",
           id: request.id,
           ok: false,
-          error: { code: "failed", message: `the host refused ${request.method}` },
+          error: { code: this.refusal, message: `the host refused ${request.method}` },
         });
         return;
       }
@@ -877,6 +879,28 @@ describe("the chat session runtime: opening a chat", () => {
     // Compacting: nothing joins, steer or not.
     host.extraState = { ...host.extraState, isCompacting: true };
     expect(await runtime.tasks.deliver(target, "x", { steer: true })).toEqual({ outcome: "busy" });
+    await runtimeContext.processRegistry.closeAll();
+  });
+
+  test("a task that meets a reply that just began, or an omp that ends as it takes it, waits and does not fail", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    const host = created[0];
+    if (host === undefined) throw new Error("missing fake host");
+    const target = { kind: "chat", threadId: authorityThread } as const;
+
+    host.refuse.set("prompt", 1);
+    host.refusal = "agent_busy";
+    expect(await runtime.tasks.deliver(target, "a queued task")).toEqual({ outcome: "busy" });
+
+    host.holdPrompt = new Promise(() => undefined);
+    const ending = runtime.tasks.deliver(target, "a queued task");
+    await until(() => paramsOf(host, "prompt").length === 2);
+    host.crash();
+    expect(await ending).toMatchObject({ outcome: "shut" });
     await runtimeContext.processRegistry.closeAll();
   });
 
