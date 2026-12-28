@@ -159,6 +159,8 @@ const SETTLE_MS = 250;
 const DRAWS_OF_END = 5;
 /** The last of "Jump to latest", the glide from the last row's top to its end, is over by then. */
 const JUMPED_MS = 400;
+/** As is the app's own way to a chat's top (`ReaderHand.goesOn`). */
+const TO_TOP_MS = 1_000;
 /**
  * A chat opens with only its newest window, so the place it was left at (`readingPlaces.ts`) is reached by reading older
  * windows, at most this many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after
@@ -1236,6 +1238,16 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
+  /** The app's own way to the chat's top is over. One that something else ended is told of by nothing. */
+  const cameToTop = useLatest(() => {
+    if (!hand.goesOn) return;
+    const { offset, content, view } = metrics.current;
+    settledAt({
+      contentOffset: { y: offset },
+      contentSize: { height: content },
+      layoutMeasurement: { height: view },
+    });
+  });
   /** The reader takes the list: no place the app had in mind for it holds any more. */
   const taken = () => {
     wantedPlace.current = null;
@@ -1244,7 +1256,15 @@ export const ChatScreen = memo(function ChatScreen({
   };
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-    if (hand.scrolls(nativeEvent)) taken();
+    const glide = hand.scrolls(nativeEvent);
+    if (glide !== null) taken();
+    if (glide === "cut short") {
+      (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
+        y: 0,
+        animated: true,
+      });
+      setTimeout(cameToTop, TO_TOP_MS);
+    }
     placeThumb(nativeEvent);
     // Hidden until it stands where the chat was left (`placing`), the list may go anywhere: nobody sees it.
     if (!placing) {
@@ -1278,11 +1298,12 @@ export const ChatScreen = memo(function ChatScreen({
     if (hand.letGo(nativeEvent.velocity?.y)) settledAt(nativeEvent);
   });
   const momentumEnded = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (hand.momentumEnded()) settledAt(nativeEvent);
+    if (hand.momentumEnded(nativeEvent.contentOffset.y)) settledAt(nativeEvent);
   });
-  const wentToTop = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
-    settledAt(nativeEvent),
-  );
+  const wentToTop = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    settledAt(nativeEvent);
+    hand.glided(nativeEvent.contentOffset.y);
+  });
   // While older messages are left, a screen of room above the first one read: a finger dragging at the very top kept
   // FlashList from holding the reader's place as a window landed, and the text moved to the new rows (test iPhone,
   // 2026-12-09).

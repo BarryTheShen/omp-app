@@ -10,6 +10,11 @@
  * A tap on the clock was nobody's hand for the app: the next line of a reply took the list back to its end in the middle of
  * the glide, and the text only flashed (the iPad, Dec 28). So nothing else moves the list from the finger's coming down on
  * the clock on, before iOS begins.
+ *
+ * Where the app does not hear of that tap (the simulator), a line can still be on its way to the end as iOS begins: its
+ * scroll cuts the glide short, iOS tells of the list being at its top all the same, and the list was back at its end, or
+ * followed omp no longer. Then the app takes it to its top itself. A finger that stops the glide is told the same way,
+ * but no scroll of the app's own comes after it.
  */
 
 /** A drag let go slower than this (points a millisecond) rests where it is; a faster one goes on as a flick. */
@@ -19,6 +24,8 @@ const FLICK = 0.01;
  * second tap first (464 ms on the iPad, Dec 28).
  */
 export const GLIDES_WITHIN_MS = 800;
+/** A list this near its top (points) is there. */
+const AT_TOP = 1;
 
 /** A list's scroll event, as far as it says whose scroll it is: React Native has the reader's own as false. */
 export interface Scrolled {
@@ -29,6 +36,9 @@ export interface Scrolled {
 export class ReaderHand {
   #pulls = false;
   #moves = false;
+  /** iOS told of the list being at its top while it was not. */
+  #cut = false;
+  #goesOn = false;
   #clockAt = Number.NEGATIVE_INFINITY;
   #y = 0;
 
@@ -43,21 +53,47 @@ export class ReaderHand {
   }
 
   /**
-   * Each scroll event of the list. Whether iOS begins with it to glide the list to its top: it goes up, by the reader's
-   * hand, and no finger pulls it.
+   * Each scroll event of the list. `begins`: iOS begins with it to glide the list to its top (it goes up, by the reader's
+   * hand, and no finger pulls it). `cut short`: with this one, sent before that, the app itself ended the glide, and has
+   * to take the list to its top now.
    */
-  scrolls({ contentOffset: { y }, responderIgnoreScroll }: Scrolled): boolean {
+  scrolls({
+    contentOffset: { y },
+    responderIgnoreScroll,
+  }: Scrolled): "begins" | "cut short" | null {
     const up = this.#y - y;
     this.#y = y;
-    if (this.#moves || up <= 0 || responderIgnoreScroll !== false) return false;
+    const cut = this.#cut;
+    this.#cut = false;
+    if (this.#moves) return null;
+    if (cut && up < 0 && responderIgnoreScroll !== false) {
+      this.#moves = true;
+      this.#goesOn = true;
+      return "cut short";
+    }
+    if (up <= 0 || responderIgnoreScroll !== false) return null;
     this.#moves = true;
-    return true;
+    return "begins";
+  }
+
+  /** iOS tells of the list being at its top, with the list at `y`: it rests, wherever that is. */
+  glided(y: number): void {
+    this.rests();
+    this.#y = y;
+    this.#cut = y > AT_TOP;
+  }
+
+  /** The app takes the list to its top, in iOS's place. */
+  get goesOn(): boolean {
+    return this.#goesOn;
   }
 
   /** A finger pulls the list. */
   pulls(): void {
     this.#pulls = true;
     this.#moves = true;
+    this.#cut = false;
+    this.#goesOn = false;
   }
 
   /** The finger let go, the list at `velocity`. Whether it rests there. */
@@ -68,10 +104,13 @@ export class ReaderHand {
     return true;
   }
 
-  /** A momentum ended. Whether it was the reader's, whose list rests now. */
-  momentumEnded(): boolean {
+  /** A momentum ended, with the list at `y`. Whether it was the reader's, whose list rests now. */
+  momentumEnded(y: number): boolean {
     if (this.#pulls || !this.#moves) return false;
+    // That of the scroll that cut the glide short.
+    if (this.#goesOn && y > AT_TOP) return false;
     this.#moves = false;
+    this.#goesOn = false;
     return true;
   }
 
@@ -79,6 +118,7 @@ export class ReaderHand {
   rests(): void {
     this.#pulls = false;
     this.#moves = false;
+    this.#goesOn = false;
     this.#clockAt = Number.NEGATIVE_INFINITY;
   }
 }
