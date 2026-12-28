@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AttachedFile } from "./attachedFiles";
 import type { Attachment } from "./attachments";
-import { type BoxKeeper, KeptBoxes } from "./keptBoxes";
+import { BOX_SENT, type BoxKeeper, KeptBoxes, showBox, without } from "./keptBoxes";
 
 const DAY = 24 * 60 * 60_000;
 const picture: Attachment = {
@@ -88,4 +88,25 @@ describe("a message box's pictures and files", () => {
     await page().rename("reply:sending2", "reply:real1");
     expect([...kept.keys()].sort()).toEqual(["reply:real1", "times"]);
   });
+});
+
+test("a picture that went with a message from another window leaves this window's box too", async () => {
+  const second: Attachment = { ...picture, id: "p2" };
+  let held = { pictures: [picture, second], files: [file("notes.txt", null)] } as Parameters<
+    typeof without
+  >[0];
+  const gone = showBox({
+    names: () => ["thread:t1"],
+    take: () => undefined,
+    drop: (ids) => {
+      held = without(held, ids);
+    },
+  });
+  const other = new BroadcastChannel(BOX_SENT);
+  other.postMessage(["p1"]);
+  await vi.waitFor(() => expect(held.pictures).toEqual([second]));
+  expect(held.files).toHaveLength(1);
+  expect(without(held, new Set(["p1"]))).toBe(held);
+  other.close();
+  gone();
 });
