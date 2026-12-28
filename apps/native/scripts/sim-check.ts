@@ -749,16 +749,16 @@ function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
 }
 
 /**
- * How far what `name` begins the name of went, each time it was told of since `before` jumps were; null for never. Another
- * app comes to the front: ours tells at once what it saw then, on a busy Mac some seconds later.
+ * How far what one of `names` begins the name of went, each time it was told of since `before` jumps were; null for never.
+ * Another app comes to the front: ours tells at once what it saw then, on a busy Mac some seconds later.
  */
-async function wentBy(before: number, name: string): Promise<string | null> {
+async function wentBy(before: number, ...names: readonly string[]): Promise<string | null> {
   spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
   for (let waited = 0; waited < 20; waited += 1) {
     await sleep(1_000);
     const told = jumpsTold()
       .slice(before)
-      .filter((jump) => jump.name.startsWith(name));
+      .filter((jump) => names.some((name) => jump.name.startsWith(name)));
     if (told.length > 0) return told.map(({ px }) => `${px} points`).join(", ");
   }
   return null;
@@ -2189,7 +2189,8 @@ await step("a tap on the clock takes a chat at work to its top, where it stays (
   recorded("clock", async () => {
     const before = jumpsTold().length;
     const hung = flow("break-clock");
-    const moved = await wentBy(before, "the text");
+    // (And "Jump to latest" goes to the end in one way, as lines come in.)
+    const moved = await wentBy(before, "the text", "chat: the text went back");
     if (moved !== null) throw new Error(`${hung}the reader's own way was told as a jump: ${moved}`);
     return hung;
   }),
