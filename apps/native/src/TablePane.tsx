@@ -14,6 +14,7 @@ import {
   sortRows,
 } from "../../ui/src/panels/files/csv";
 import { Icon } from "./chrome";
+import { FileFoot } from "./FileFoot";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
@@ -176,11 +177,11 @@ export function TablePane({
         )}
       </ScrollView>
       {table.total > rows.length ? (
-        <Text style={styles.foot}>
+        <FileFoot>
           {complete
             ? `The first ${rows.length.toLocaleString()} of ${table.total.toLocaleString()} rows.`
             : `The first ${rows.length.toLocaleString()} rows.`}
-        </Text>
+        </FileFoot>
       ) : null}
       <Sheet visible={open !== null} onClose={() => setOpen(null)}>
         <SheetHead title="Row" right={{ label: "Done", onPress: () => setOpen(null) }} />
@@ -254,14 +255,6 @@ const styles = StyleSheet.create({
   cell: { color: colors.text, fontSize: TYPE, paddingHorizontal: 12 },
   number: { textAlign: "right", fontVariant: ["tabular-nums"] },
   said: { color: colors.muted, fontSize: 14, padding: 12 },
-  foot: {
-    color: colors.muted,
-    fontSize: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
   fields: { padding: 16, gap: 14 },
   fieldName: { color: colors.muted, fontSize: 13, paddingBottom: 2 },
   field: { color: colors.text, fontSize: 15 },

@@ -116,7 +116,8 @@ function Line({
       accessibilityRole="button"
       accessibilityState={opens ? { expanded: end === null } : {}}
       onPress={opens ? onToggle : onOpen}
-      style={({ pressed }) => [styles.row, styles.tall, indent, pressed && styles.pressed]}
+      hitSlop={{ top: 4, bottom: 4 }}
+      style={({ pressed }) => [styles.row, indent, pressed && styles.pressed]}
     >
       <View style={styles.arrow}>
         {opens ? (
@@ -142,8 +143,8 @@ const roleOf = (value: string) =>
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   page: { paddingVertical: 8, paddingRight: 12, paddingLeft: 4 },
-  row: { flexDirection: "row", alignItems: "center" },
-  tall: { minHeight: 32 },
+  // Every line as high as the next, whether it opens or not.
+  row: { flexDirection: "row", alignItems: "center", minHeight: 26 },
   pressed: { opacity: 0.6 },
   arrow: { width: 22, alignItems: "center" },
   code: {
