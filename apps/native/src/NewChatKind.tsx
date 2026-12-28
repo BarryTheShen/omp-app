@@ -18,8 +18,13 @@ export function NewChatKind({ chat }: { readonly chat: NativeChat }) {
   const [persistent, setPersistent] = useState(chat.beginsPersistent);
   return (
     <View style={styles.kind}>
-      {/* Over the choice, which stays under the finger as they come. */}
-      {persistent ? <Text style={styles.means}>{PERSISTENT.means}</Text> : null}
+      {/* Over the choice, in room of their own: nothing moves under the finger or above it as they come. */}
+      <Text
+        style={[styles.means, !persistent && styles.unsaid]}
+        accessibilityElementsHidden={!persistent}
+      >
+        {PERSISTENT.means}
+      </Text>
       <Segments
         label="What this new chat is"
         choices={KINDS}
@@ -36,4 +41,5 @@ export function NewChatKind({ chat }: { readonly chat: NativeChat }) {
 const styles = StyleSheet.create({
   kind: { gap: 6, width: "100%", maxWidth: 360, paddingHorizontal: 12, paddingBottom: 8 },
   means: { color: colors.muted, fontSize: 13, paddingHorizontal: 4 },
+  unsaid: { opacity: 0 },
 });
