@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { inReach, notWords, numbers, pick, plain, pressable, thingsOf } from "../scripts/robot";
+import { notWords, numbers, pick, plain } from "../../web/robot/choices";
+import { inReach, pressable, thingsOf } from "../scripts/robot";
 
 /** An element as Maestro's driver tells it. */
 const element = (
@@ -71,5 +72,5 @@ test("a name that counts or tells the time is one name; what was not there, writ
     element(48, "left undefinedly", [10, 90, 80, 40]),
     element(9, "NaN %", [10, 130, 80, 40]),
   );
-  expect(notWords(things)).toEqual(["undefined tokens", "NaN %"]);
+  expect(notWords(names(things))).toEqual(["undefined tokens", "NaN %"]);
 });
