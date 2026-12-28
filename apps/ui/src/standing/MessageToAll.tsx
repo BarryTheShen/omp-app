@@ -40,7 +40,7 @@ import {
   toAllLacks,
 } from "./toAll";
 import { agentNamed } from "./useAgents";
-import { useToAll } from "./useToAll";
+import { useLeftToAll, useToAll } from "./useToAll";
 import { Field } from "./Wakes";
 
 /** One message to all agents and chats: a box that sends it, and under it the ones that were sent. */
@@ -59,6 +59,15 @@ export function MessageToAll({
   // Out of the dialog, which a click beside it closes: what was typed, and why something was not done.
   const [typed, setTyped] = useState(newToAll);
   const [problem, setProblem] = useState<string | null>(null);
+  const tell = (why: string | null): void => {
+    setProblem(why);
+    // Closed since: it comes back, or nobody would know.
+    if (why !== null) onOpenChange(true);
+  };
+  useLeftToAll(client, (left, why) => {
+    setTyped((now) => backInForm(left, now));
+    tell(`Not sent: ${why}`);
+  });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {open && (
@@ -78,11 +87,7 @@ export function MessageToAll({
               typed={typed}
               onType={setTyped}
               problem={problem}
-              onProblem={(why) => {
-                setProblem(why);
-                // Closed since: it comes back, or nobody would know.
-                if (why !== null) onOpenChange(true);
-              }}
+              onProblem={tell}
               onChat={(target) => {
                 onOpenChange(false);
                 onChat(target);
