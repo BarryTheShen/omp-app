@@ -59,8 +59,9 @@ function onTheWay(client: AppClient): Set<string> {
 
 const keptAt = ({ asked }: ThreadItem): WorkDraftKey => `answers:${asked.thread}:${asked.ask}`;
 const replyBox = ({ asked }: ThreadItem): WorkDraftKey => `reply:${asked.thread}`;
+/** Why, as a part of a sentence. */
 const say = (failure: unknown): string =>
-  failure instanceof Error ? failure.message : String(failure);
+  (failure instanceof Error ? failure.message : String(failure)).replace(/\.$/, "");
 
 export class RoundRun {
   /** Null until the questions are read. */

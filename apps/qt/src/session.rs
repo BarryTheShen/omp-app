@@ -996,6 +996,13 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "keptBox"]
         fn kept_box(self: &Session, key: &QString) -> QString;
+        /// What only this computer keeps of a box, empty for nothing: one that writes to a chat's helper.
+        #[qinvokable]
+        #[cxx_name = "keptHere"]
+        fn kept_here(self: &Session, key: &QString) -> QString;
+        #[qinvokable]
+        #[cxx_name = "keepHere"]
+        fn keep_here(self: &Session, key: &QString, text: &QString);
         #[qsignal]
         #[cxx_name = "boxLoaded"]
         fn box_loaded(self: Pin<&mut Session>, key: QString, text: QString);

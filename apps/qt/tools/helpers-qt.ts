@@ -8,21 +8,14 @@ import { AT, byNumbers, FLAT_MAP } from "./lacking";
 import { webCode } from "./web-qt";
 
 export const HELPERS = join(import.meta.dir, "../qml/vendor/helpers.mjs");
-/** What the files ask of the contracts, and of React for the web's own components; more stops the build with its name. */
-const GIVEN: ReadonlyMap<string, string> = new Map([
-  [
-    'import { HELPERS_RECENT_MS } from "@omp-app/contracts";',
-    `const HELPERS_RECENT_MS = ${HELPERS_RECENT_MS};`,
-  ],
-  ['import { useSyncExternalStore } from "react";', "const useSyncExternalStore = null;"],
-]);
+/** What the files ask of the contracts. */
+const ASKED = 'import { HELPERS_RECENT_MS } from "@omp-app/contracts";';
 const NUMERIC = /(\w+\.id)\.localeCompare\((\w+\.id), undefined, \{ numeric: true \}\)/g;
 
-function given(lowered: string): string {
-  let code = lowered;
-  for (const [asked, stands] of GIVEN) code = code.replace(asked, stands);
-  return code.replace(NUMERIC, "byNumbers($1, $2)");
-}
+const given = (lowered: string): string =>
+  lowered
+    .replace(ASKED, `const HELPERS_RECENT_MS = ${HELPERS_RECENT_MS};`)
+    .replace(NUMERIC, "byNumbers($1, $2)");
 
 export async function helpersCode(): Promise<string> {
   const code = await webCode("helpers.ts", given);

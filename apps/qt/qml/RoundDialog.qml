@@ -136,7 +136,7 @@ Popup {
                     objectName: "round-held"
                     Layout.fillWidth: true
                     text: heldLine.held !== null ? R.heldWords(heldLine.held, Date.now())
-                        : dialog.now?.elsewhere ? "Answered in another place" : ""
+                        : dialog.now === null ? "" : R.lineOf(dialog.now) ?? ""
                     textFormat: Text.PlainText
                     color: Theme.t3
                     font.pixelSize: Theme.body

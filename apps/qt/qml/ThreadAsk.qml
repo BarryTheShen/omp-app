@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "threads.mjs" as T
+import "vendor/round.mjs" as R
 
 // A thread's ask, as the web app's (`AskCard` of `WorkbenchPanel.tsx` with `QuestionFields` of `btw/QuestionCard.tsx`):
 // each question not yet sent, the agent's context above it, with its answer (choices with Other…, or a box to write in; a
@@ -24,7 +25,7 @@ ColumnLayout {
     readonly property var answers: ask ? ask.answers : new Map()
     readonly property string keptKey: "answers:" + threadId + ":" + entry.id
     readonly property var kept: T.keptAnswers(Boxes.value(keptKey))
-    KeptBox { key: card.open.length > 0 ? card.keptKey : "" }
+    KeptBox { key: card.open.length > 0 || card.entry.questions.some((question) => R.endedWithout(card.answers.get(question.id))) ? card.keptKey : "" }
     readonly property var open: entry.questions.filter((question) => !sent.has(question.id))
     readonly property var ready: open.filter((question) => T.decided(draftFor(question)))
     readonly property bool all: ready.length === open.length
@@ -50,6 +51,24 @@ ColumnLayout {
         // Every question answered: the server sends them together. Some left: the ready ones go now.
         if (!all) calls.push({ method: "sendAnswers", args: { id: threadId, ask: entry.id } })
         bench.sendAnswers(entry.id, keptKey, calls)
+    }
+
+    /**
+     * What was written to a question that ended without it (its chat took it back, went ahead, or had the answer in the
+     * chat): it goes into the thread's reply box, where it can still be sent.
+     */
+    readonly property var leftOver: R.leftWith(entry.questions, answers, kept)
+    onLeftOverChanged: if (leftOver.length > 0) leaving.restart()
+    // Not from inside the change that told of it.
+    Timer {
+        id: leaving
+        interval: 0
+        onTriggered: {
+            const words = card.leftOver.map((one) => R.asMessage(one.question, one.draft))
+            if (words.length === 0) return
+            Boxes.keepValue(card.keptKey, T.withoutAnswers(card.kept, card.leftOver.map((one) => one.question.id)) ?? undefined)
+            Boxes.putBefore("reply:" + card.threadId, words.join("\n\n"))
+        }
     }
 
     spacing: 8

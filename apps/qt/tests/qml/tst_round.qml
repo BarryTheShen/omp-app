@@ -356,6 +356,62 @@ Item {
             opens("Nothing left for now")
         }
 
+        function test_oneThatEndsWhileItIsWrittenToStaysAndItsWordsGoToItsThread() {
+            waits([asked("a", {}, { options: [] }), asked("b")])
+            opens("Which a?")
+            tryVerify(writes)
+            for (const letter of "Up") keyClick(letter)
+            // Its chat takes it back.
+            waits([asked("b")])
+            tryVerify(() => named("round-held").text === "No longer asked: your words go to its thread")
+            verify(says("Which a?"))
+            verify(writes())
+            keyClick(Qt.Key_Exclam)
+            press("Next")
+            tryVerify(() => says("Which b?"))
+            tryVerify(() => server.posts.length === 1, 6000)
+            compare(server.posts[0].args.answer.typed, "Up!")
+            server.ended(server.posts[0], "It no longer waits.")
+            tryVerify(() => server.posts.length === 2)
+            compare(server.posts[1].method, "message")
+            compare(server.posts[1].args, { id: "t-a", text: "> Which a?\n\nUp!" })
+            tryVerify(() => named("round-held").text === "No longer asked: your words went to its thread")
+            compare(Boxes.text("answers:t-a:e2"), "")
+            // A message that did not go is in the thread's box again, which nobody sees from here.
+            Boxes.cameBack("reply:t-a", "", "Not sent")
+            tryVerify(() => says("What you wrote to a question that is no longer asked did not go through. It is in its thread's reply box."))
+            mouseClick(button("OK"))
+            tryVerify(() => !says("Not sent"))
+            Boxes.cameBack("reply:t-b", "", "Not sent")
+            wait(20)
+            verify(!says("Not sent"))
+        }
+
+        function test_leftItsWordsWaitInItsThreadsBox() {
+            waits([asked("a", {}, { options: [] }), asked("b")])
+            opens("Which a?")
+            tryVerify(writes)
+            for (const letter of "Up") keyClick(letter)
+            waits([asked("b")])
+            tryVerify(() => named("round-held").text === "No longer asked: your words go to its thread")
+            Boxes.hold("reply:t-a", "Begun here")
+            round.close()
+            compare(server.posts.length, 0)
+            compare(Boxes.text("reply:t-a"), "> Which a?\n\nUp\n\nBegun here")
+            compare(Boxes.text("answers:t-a:e2"), "")
+        }
+
+        function test_whatWasWrittenElsewhereComesOnceTheServersCopyIsThere() {
+            waits([asked("a", {}, { options: [] })])
+            opens("Which a?")
+            tryVerify(writes)
+            compare(named("round-field").text, "")
+            const kept = JSON.stringify({ a: { picked: [], typed: "From the phone", skipped: false } })
+            Boxes.hold("answers:t-a:e2", kept)
+            Boxes.changed("answers:t-a:e2", "", kept)
+            tryVerify(() => named("round-field").text === "From the phone")
+        }
+
         function test_answeredSomewhereElse() {
             waits([asked("a"), asked("b")])
             opens("Which a?")

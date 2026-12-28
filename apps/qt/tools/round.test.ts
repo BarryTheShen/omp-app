@@ -6,6 +6,8 @@ import * as chatHost from "../../../packages/contracts/src/chat-host/host-reques
 import {
   ChatSessionPort,
   type WaitingQuestion,
+  WORK_THREAD_ANSWERED_IN_CHAT,
+  WORK_THREAD_WITHDRAWN,
   WorkThreadsPort,
 } from "../../../packages/contracts/src/index";
 import * as types from "../../ui/src/panels/workbench/questionTypes";
@@ -42,6 +44,8 @@ test("what stands for the web's modules has their names and rules", () => {
   expect(link.WorkThreadsPort).toBe(WorkThreadsPort.name);
   expect(link.ChatSessionPort).toBe(ChatSessionPort.name);
   expect(link.QUESTION_TYPES).toEqual([...types.QUESTION_TYPES]);
+  expect(link.WORK_THREAD_ANSWERED_IN_CHAT).toBe(WORK_THREAD_ANSWERED_IN_CHAT);
+  expect(link.WORK_THREAD_WITHDRAWN).toBe(WORK_THREAD_WITHDRAWN);
   for (const method of ["ui.ask", "ui.form", "ui.confirm", "ui.select", "ui.input", "ui.editor"])
     expect(link.isOmpQuestion({ method })).toBe(chatHost.isOmpQuestion({ method } as never));
   const chats = ["chat-a", "chat-b"].map((threadId) => ({
@@ -86,6 +90,8 @@ describe("a round over the desktop's own calls", () => {
   }
   let calls: Call[] = [];
   let boxes: Record<string, string> = {};
+  /** What went to a thread as a message. */
+  let said: [string, string][] = [];
   const client = () =>
     link.clientOf({
       call: (
@@ -100,6 +106,11 @@ describe("a round over the desktop's own calls", () => {
       keep: (key: string, change: (held: string) => string) => {
         boxes[key] = change(boxes[key] ?? "");
       },
+      look: (key: string, hear: (held: string) => void) => hear(boxes[key] ?? ""),
+      before: (key: string, text: string) => {
+        boxes[key] = [text, boxes[key] ?? ""].filter((each) => each !== "").join("\n\n");
+      },
+      message: (thread: string, text: string) => said.push([thread, text]),
     });
   const left = (run: { getSnapshot(): { left: { key: string }[] } }) =>
     run.getSnapshot().left.map(({ key }) => key);
@@ -109,6 +120,7 @@ describe("a round over the desktop's own calls", () => {
     waits = [];
     calls = [];
     boxes = {};
+    said = [];
     link.runOn({
       start: (ms: number, act: () => void) => {
         const wait = { at: now + ms, act };
@@ -156,8 +168,32 @@ describe("a round over the desktop's own calls", () => {
     expect(calls[1]?.name).toBe("A0.threads.waiting");
     calls[1]?.then({ questions: [asked("a")] });
     await pass(0);
-    expect(lost).toEqual(["No room"]);
+    expect(lost).toEqual([
+      "An answer did not go through: No room. Its question still waits for you.",
+    ]);
     expect(JSON.parse(boxes["answers:t-a:e2"] ?? "")).toMatchObject({ a: { typed: "Up" } });
+  });
+
+  test("one that ends while it is written to stays; given, its words go to its thread, left, into its box", async () => {
+    const lost: string[] = [];
+    const run = new qt.RoundRun(client(), (reason: string) => lost.push(reason));
+    run.heard(items("a", "b"));
+    run.change({ ...qt.EMPTY_DRAFT, typed: "Up" });
+    run.heard(items("b"));
+    expect(left(run)).toEqual(["t-a:e2:a", "t-b:e2:b"]);
+    expect(qt.lineOf(run.getSnapshot())).toBe("No longer asked: your words go to its thread");
+    run.answer({ picked: [], typed: "Up", skipped: false });
+    await pass(5_000);
+    calls[0]?.fail("It no longer waits");
+    await pass(0);
+    calls[1]?.then({ questions: [asked("b")] });
+    await pass(0);
+    expect(said).toEqual([["t-a", "> a?\n\nUp"]]);
+    run.change({ ...qt.EMPTY_DRAFT, typed: "Down" });
+    run.heard([]);
+    run.close();
+    expect(boxes["reply:t-b"]).toBe("> b?\n\nDown");
+    expect(lost).toEqual([]);
   });
 
   test("a question with a time waits from the first letter on; one moved for good goes at once", async () => {

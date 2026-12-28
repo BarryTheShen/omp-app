@@ -45,6 +45,10 @@ export async function webCode(
             build.onResolve({ filter: /\.mjs$/ }, ({ path }) =>
               path === outside ? { path, external: true } : undefined,
             );
+          // A module that needs one more of them (all of React came along so) is told here, with its name.
+          build.onLoad({ filter: /[\\/](?:node_modules|packages)[\\/]/ }, ({ path }) => {
+            throw new Error(`Qt has no ${path}: the tool has to say what stands for it`);
+          });
           build.onLoad({ filter: /\.ts$/ }, ({ path }) => {
             const { outputText } = ts.transpileModule(readFileSync(path, "utf8"), {
               compilerOptions: {

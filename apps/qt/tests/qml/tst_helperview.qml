@@ -122,6 +122,20 @@ Item {
             box.text = ""
         }
 
+        function test_what_its_box_holds_is_kept_over_the_end_of_the_app() {
+            const box = findChild(view, "helper-box")
+            box.text = "not sent yet"
+            compare(Boxes.here["agent:a:One"], "not sent yet")
+            box.text = ""
+            compare(Boxes.here["agent:a:One"], "")
+            // An earlier run left words in this one's.
+            Boxes.keepHere("agent:a:Three", "from before")
+            view.details = details([agent("Three", "running")])
+            view.place = window.at("Three")
+            tryCompare(box, "text", "from before")
+            box.text = ""
+        }
+
         function test_one_that_has_finished_is_woken_where_the_server_can() {
             view.place = window.at("Two")
             const box = findChild(view, "helper-box")

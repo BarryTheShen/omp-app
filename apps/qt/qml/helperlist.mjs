@@ -1,6 +1,8 @@
 // A chat's helpers (omp's subagents) as the window shows them, over the web's own rules (`vendor/helpers.mjs`, made by
 // `tools/helpers-qt.ts`): the rows under a chat in the list (the web's `sidebar/HelperRows.tsx`) and what the view of one
 // says of it (its `agents/helperFacts.ts`).
+
+import { fmtCost, fmtTokens } from "./details.mjs";
 import {
   AgentBoxes,
   agentRuns,
@@ -12,10 +14,19 @@ import {
   STATE_WORDS,
   workedFor,
 } from "./vendor/helpers.mjs";
-import { fmtCost, fmtTokens } from "./details.mjs";
 
-/** Each helper's message box, by its chat and id, for as long as the app runs, in whichever window. */
-export const boxes = new AgentBoxes();
+/** Where this computer keeps what they hold: `{keptHere(key), keepHere(key, text)}` (`Boxes.qml`); null until a box shows. */
+let computer = null;
+export function keepIn(here) {
+  computer = here;
+}
+const keeper = {
+  get: (key) => Promise.resolve(computer === null ? "" : computer.keptHere(key)),
+  set: (key, text) => Promise.resolve(computer === null ? undefined : computer.keepHere(key, text)),
+  del: (key) => keeper.set(key, ""),
+};
+/** Each helper's message box, by its chat and id, in whichever window; what it holds outlives the app. */
+export const boxes = new AgentBoxes(() => keeper);
 
 /** The chats that had helpers in the last day (the session's `helpers`), by id, each with what its row `said` of them. */
 export function countsOf(listed) {
@@ -26,7 +37,8 @@ export function countsOf(listed) {
 }
 
 /** What one does now, or came to. */
-export const doing = (agent) => (agentRuns(agent) ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
+export const doing = (agent) =>
+  (agentRuns(agent) ? doingNow(agent) : undefined) ?? STATE_WORDS[agent.status];
 
 /** The rows of a chat's helpers, `agents` as `helperRows` gives them. */
 export function rowsOf(chat, agents, now) {
@@ -60,7 +72,11 @@ export function withHelpers(items, told) {
   for (const item of items) {
     out.push(item);
     if (item.unfolded !== true) continue;
-    const { rows, total, coming } = told[item.id] ?? { rows: [], total: null, coming: Math.min(HELPER_ROWS, item.recent) };
+    const { rows, total, coming } = told[item.id] ?? {
+      rows: [],
+      total: null,
+      coming: Math.min(HELPER_ROWS, item.recent),
+    };
     out.push(...rows);
     for (let at = 0; at < coming; at += 1) out.push({ kind: "room", key: item.id + " " + at });
     out.push({
@@ -88,4 +104,5 @@ export function numbersOf(agent, ran) {
 }
 
 /** Words as they stand in styled text. */
-export const escaped = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const escaped = (text) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

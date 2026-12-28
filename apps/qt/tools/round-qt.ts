@@ -11,7 +11,7 @@ export const ROUND = join(import.meta.dir, "../qml/vendor/round.mjs");
 const LINK = "../roundlink.mjs";
 /** The modules `roundlink.mjs` stands for; one more that a file comes to need stops the build with its name. */
 const LINKED =
-  /from "(?:@omp-app\/contracts(?:\/chat-host)?|\.\.\/\.\.\/perf\/sends|\.\/(?:kept|questionClocks|questionTypes))"/g;
+  /from "(?:@omp-app\/(?:client|contracts(?:\/chat-host)?)|\.\.\/\.\.\/perf\/sends|\.\/(?:kept|questionClocks|questionTypes|threads))"/g;
 
 function linked(lowered: string): string {
   // By a window's client, of which there are few: Qt's engine crashes over a `WeakMap` (`web-qt.ts`).
@@ -23,7 +23,7 @@ function linked(lowered: string): string {
 
 export async function roundCode(): Promise<string> {
   const code = await webCode("round.ts", linked, LINK);
-  return `// Made by apps/qt/tools/round-qt.ts from apps/ui/src/panels/workbench (round.ts, roundRun.ts, keptForms.ts, confetti.ts): do not edit.
+  return `// Made by apps/qt/tools/round-qt.ts from apps/ui/src/panels/workbench (tools/round.ts says which files): do not edit.
 ${FLAT_MAP}${FROM_ENTRIES}${code}`;
 }
 

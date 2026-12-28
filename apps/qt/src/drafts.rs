@@ -540,6 +540,21 @@ impl qobject::Session {
         draft.leave();
     }
 
+    pub fn kept_here(&self, key: &QString) -> QString {
+        let kept = LocalDrafts::for_server(&self.server().to_string()).and_then(|local| local.get(&key.to_string()));
+        QString::from(kept.map(|kept| kept.text).unwrap_or_default().as_str())
+    }
+
+    pub fn keep_here(&self, key: &QString, text: &QString) {
+        let Some(local) = LocalDrafts::for_server(&self.server().to_string()) else { return };
+        let (key, text) = (key.to_string(), text.to_string());
+        if text.is_empty() {
+            local.remove(&key);
+        } else {
+            local.set(&key, Kept { text, unsent: false });
+        }
+    }
+
     /// What this computer keeps of a Workbench box.
     pub fn kept_box(&self, key: &QString) -> QString {
         take_old_boxes(&self.server().to_string());

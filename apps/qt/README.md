@@ -162,8 +162,8 @@ The version given is the package's; the app compares it with a newer release's t
 - **A helper** opens in its chat's place (`HelperView.qml`, `HelperBox.qml`), from the chat list, the Subagents panel, the
   card of the call that started it, its job, or the pill over the message box: its state, time, tools, tokens, cost and
   model, its brief, its steps as it takes them (from its own file, also while its chat is not open), **Stop** while it
-  works, and a box that writes to it alone; a message wakes one that has finished (`omp.cmd.wake_subagent`). Its chat's
-  name at the top, Esc, **Alt+A** and **Alt+←** lead back. Which helpers show, in what order and in what words is the web's
+  works, and a box that writes to it alone and keeps its words on this computer over the end of the app; a message wakes one
+  that has finished (`omp.cmd.wake_subagent`). Its chat's name at the top, Esc, **Alt+A** and **Alt+←** lead back. Which helpers show, in what order and in what words is the web's
   own (`qml/vendor/helpers.mjs`, made by `tools/helpers-qt.ts`: `tools/helpers.test.ts` says when to run it again).
 - **Workbench:** threads two chats share stand in the Workbench of each: the row says **with** the other chat, and at the
   thread's head stand their names (a click opens that chat, × takes it off) and **Share**, which adds one (`ThreadChats.qml`;
@@ -179,7 +179,9 @@ The version given is the package's; the app compares it with a newer release's t
   (`qml/vendor/round.mjs`, made by `tools/round-qt.ts`: run it again after `round.ts`, `roundRun.ts`, `keptForms.ts` or
   `confetti.ts` change in `apps/ui`, `tools/round.test.ts` says when); `qml/roundlink.mjs` stands for what they ask of the
   web app around them. An answer goes the way of Workbench's posts (`core/src/outbox.rs`), so it is kept on this computer
-  until the server has it, and goes on after a restart of the app.
+  until the server has it, and goes on after a restart of the app. A question that ends while something is written to it
+  stays until the reader goes on: the words then go to its thread as a message, or into the thread's reply box when the
+  window closes first. A card in a thread does the same with what stood in it (`ThreadAsk.qml`).
 - **Resizing:** the chat list's right edge and the side panel's left edge drag to resize them, as the web's splitters;
   the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths
   are kept for the next start (`Edge.qml`, `core/src/kept.rs`).

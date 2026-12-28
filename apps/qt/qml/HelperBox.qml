@@ -5,7 +5,7 @@ import "helperlist.mjs" as Rows
 
 // The box that writes to one helper alone (the web's `Box` of `agents/HelperView.tsx`): to one that works, and to one that
 // has finished where a message wakes it. The words leave it at Send and come back if they did not go; what it holds stays
-// for as long as the app runs, also while another place shows (`boxes`).
+// while another place shows, and is kept on this computer over the end of the app (`boxes`).
 Column {
     id: view
     required property var session
@@ -21,8 +21,12 @@ Column {
     property var box: Rows.boxes.of(key)
     readonly property bool shown: running || wakes || box.draft !== ""
     readonly property bool sends: area.text.trim() !== "" && (running || wakes)
-    onKeyChanged: take()
+    onKeyChanged: open()
 
+    function open() {
+        Rows.boxes.open(key)
+        take()
+    }
     function take() {
         box = Rows.boxes.of(key)
         if (area.text !== box.draft) {
@@ -44,8 +48,9 @@ Column {
     }
     property var leave: null
     Component.onCompleted: {
+        Rows.keepIn(Boxes)
         leave = Rows.boxes.subscribe(() => view.take())
-        take()
+        open()
     }
     Component.onDestruction: if (leave !== null) leave()
     PortCalls { id: calls }

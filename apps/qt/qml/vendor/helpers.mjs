@@ -51,22 +51,54 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
   });
 };
 var EMPTY = { draft: "", going: [], problem: null };
+var keyOf = (agent) => `agent:${agent}`;
+var joined = (texts) => texts.filter((text) => text.trim() !== "").join(`
+
+`);
 
 class AgentBoxes {
-  constructor() {
+  constructor(keeper = null) {
     this.__p_boxes = new Map;
     this.__p_listeners = new Set;
+    this.__p_kept = new Map;
     this.subscribe = (listener) => {
       this.__p_listeners.add(listener);
       return () => void this.__p_listeners.delete(listener);
     };
+    this.__p_keeper = keeper;
+  }
+  open(agent) {
+    if (this.__p_keeper === null || this.__p_kept.has(agent))
+      return;
+    this.__p_kept.set(agent, "");
+    this.__p_keeper().get(keyOf(agent)).then((left = "") => {
+      if (left !== "")
+        this.change(agent, { draft: joined([left, this.of(agent).draft]) });
+    }).catch(() => {
+      return;
+    });
+  }
+  __p_keep(agent) {
+    if (this.__p_keeper === null)
+      return;
+    const { going, draft } = this.of(agent);
+    const text = joined([...going, draft]);
+    if (this.__p_kept.get(agent) === text)
+      return;
+    this.__p_kept.set(agent, text);
+    const keeper = this.__p_keeper();
+    (text === "" ? keeper.del(keyOf(agent)) : keeper.set(keyOf(agent), text)).catch(() => {
+      return;
+    });
   }
   of(agent) {
     var _a;
     return (_a = this.__p_boxes.get(agent)) !== null && _a !== undefined ? _a : EMPTY;
   }
   change(agent, change) {
+    this.open(agent);
     this.__p_boxes.set(agent, Object.assign(Object.assign({}, this.of(agent)), change));
+    this.__p_keep(agent);
     for (const listener of this.__p_listeners)
       listener();
   }
@@ -88,16 +120,13 @@ class AgentBoxes {
         const { draft } = this.of(agent);
         this.change(agent, {
           going: arrived(),
-          draft: draft.trim() === "" ? message : `${message}
-
-${draft}`,
+          draft: joined([message, draft]),
           problem: `Not sent: ${failure instanceof Error ? failure.message : String(failure)}`
         });
       }
     });
   }
 }
-var agentBoxes = new AgentBoxes;
 var agentRuns = ({ status }) => status === "running" || status === "pending";
 var startOf = (agent) => {
   var _a, _b, _c;

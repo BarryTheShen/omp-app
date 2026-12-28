@@ -106,6 +106,17 @@ Item {
     /** Typed here. */
     function keep(key, text) { if (hold(key, text) && session) session.boxChanged(key, text) }
     function keepValue(key, value) { keep(key, value === undefined ? "" : JSON.stringify(value)) }
+    /** Puts `words` in front of what the box `key` holds, whether it shows or not; not a second time (`withRestored`). */
+    function putBefore(key, words) {
+        const held = places[key] > 0 || session === null ? text(key) : session.keptBox(key)
+        if (("\n\n" + held + "\n\n").includes("\n\n" + words + "\n\n")) return
+        const next = [words, held].filter((each) => each.trim() !== "").join("\n\n")
+        keep(key, next)
+        changed(key, held, next)
+    }
+    /** What only this computer keeps of a box: one that writes to a chat's helper (`HelperBox.qml`). */
+    function keptHere(key) { return session === null ? "" : session.keptHere(key) }
+    function keepHere(key, text) { if (session !== null) session.keepHere(key, text) }
 
     function show(key) {
         places[key] = (places[key] ?? 0) + 1

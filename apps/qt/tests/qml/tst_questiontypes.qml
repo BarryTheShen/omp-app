@@ -150,6 +150,22 @@ Item {
             compare(shown(ask, "Not changed: It no longer waits."), null)
         }
 
+        /** Words that were written to a question go where they can be sent, once it ended without them. */
+        function test_wordsLeftGoToTheReplyBox() {
+            const drafts = { "1": { picked: [], typed: "Birch", skipped: false }, "2": { picked: [], typed: "Later", skipped: false } }
+            Boxes.texts = { "answers:one:a": JSON.stringify(drafts), "reply:one": "Begun here" }
+            wait(20)
+            compare(Boxes.text("reply:one"), "Begun here")
+            ask.ask = { answers: new Map([["1", { picked: [], skipped: true, note: "Withdrawn by the chat: it has a name" }]]), sent: new Set(["1", "3"]) }
+            tryVerify(() => Boxes.text("reply:one") === "> Which name?\n\nBirch\n\nBegun here")
+            compare(Object.keys(JSON.parse(Boxes.text("answers:one:a"))), ["2"])
+            // One answered on its card keeps nothing back: the answer went.
+            ask.ask = { answers: new Map([["2", { picked: [], typed: "Done", skipped: false }]]), sent: new Set(["1", "2", "3"]) }
+            wait(20)
+            compare(Boxes.text("reply:one"), "> Which name?\n\nBirch\n\nBegun here")
+            Boxes.texts = {}
+        }
+
         function test_goesAhead() {
             const clock = { at: Date.now() - 1000, pick: "Yes", undo: "Rename <it>." }
             const line = "Goes ahead with “Yes” now if you say nothing."

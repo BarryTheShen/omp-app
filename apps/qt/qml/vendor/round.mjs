@@ -1,4 +1,4 @@
-// Made by apps/qt/tools/round-qt.ts from apps/ui/src/panels/workbench (round.ts, roundRun.ts, keptForms.ts, confetti.ts): do not edit.
+// Made by apps/qt/tools/round-qt.ts from apps/ui/src/panels/workbench (tools/round.ts says which files): do not edit.
 if (!Array.prototype.flatMap)
   Object.defineProperty(Array.prototype, "flatMap", {
     value: function (make) { return [].concat(...this.map(make)); },
@@ -84,6 +84,18 @@ function withoutAnswers(kept, sent) {
   const left = Object.entries(kept).filter(([question]) => !sent.includes(question));
   return left.length === 0 ? null : Object.fromEntries(left);
 }
+import { WORK_THREAD_ANSWERED_IN_CHAT, WORK_THREAD_WITHDRAWN } from "../roundlink.mjs";
+import { wentAhead } from "../roundlink.mjs";
+var withdrawnFor = (answer) => {
+  var _a;
+  return (answer === null || answer === undefined ? undefined : answer.skipped) === true && ((_a = answer.note) === null || _a === undefined ? undefined : _a.startsWith(WORK_THREAD_WITHDRAWN)) === true ? answer.note.slice(WORK_THREAD_WITHDRAWN.length).trim() : null;
+};
+var endedWithout = (answer) => withdrawnFor(answer) !== null || wentAhead(answer) || (answer === null || answer === undefined ? undefined : answer.note) === WORK_THREAD_ANSWERED_IN_CHAT;
+var hasWords = ({ typed = "", note = "" }) => typed.trim() !== "" || note.trim() !== "";
+var leftWith = (questions, answers, kept) => questions.flatMap((question) => {
+  const draft = kept[question.id];
+  return draft !== undefined && hasWords(draft) && endedWithout(answers === null || answers === undefined ? undefined : answers.get(question.id)) ? [{ question, draft }] : [];
+});
 import { isOmpQuestion } from "../roundlink.mjs";
 import { QUESTION_TYPES, typeName } from "../roundlink.mjs";
 var __rest = function(s, e) {
@@ -141,7 +153,8 @@ var beginRound = (items, now) => ({
   held: null,
   drafts: {},
   refused: null,
-  elsewhere: false,
+  over: [],
+  told: null,
   way: "on"
 });
 function placeIn(round) {
@@ -155,7 +168,7 @@ var without = (record, key) => {
 };
 function after(round, done, now) {
   const left = round.left.filter(({ key }) => key !== done.item.key);
-  return Object.assign(Object.assign({}, round), { left, done: [...round.done, done], drafts: without(round.drafts, done.item.key), refused: null, elsewhere: false, way: "on", endedAt: left.length === 0 ? now : null });
+  return Object.assign(Object.assign({}, round), { left, done: [...round.done, done], drafts: without(round.drafts, done.item.key), refused: null, over: round.over.filter((key) => key !== done.item.key), told: null, way: "on", endedAt: left.length === 0 ? now : null });
 }
 function give(round, given, now) {
   var _a;
@@ -173,7 +186,7 @@ function toTheEnd(round) {
   const [first, ...rest] = round.left;
   if (first === undefined || rest.length === 0)
     return round;
-  return Object.assign(Object.assign({}, round), { left: [...rest, first], refused: null, elsewhere: false, way: "on" });
+  return Object.assign(Object.assign({}, round), { left: [...rest, first], refused: null, told: null, way: "on" });
 }
 var sent = (round) => round.held === null ? round : Object.assign(Object.assign({}, round), { held: null });
 var draftOf = ({ picked, typed, note }) => ({
@@ -182,33 +195,58 @@ var draftOf = ({ picked, typed, note }) => ({
   note,
   skipped: false
 });
-function backInFront(round, { item, given, before }) {
+var writtenFor = ({ given, before }) => given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
+function backInFront(round, thread) {
   var _a;
-  const draft = given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
-  return Object.assign(Object.assign({}, round), { endedAt: null, left: [item, ...round.left.filter(({ key }) => key !== item.key)], done: round.done.filter((each) => each.item.key !== item.key), held: ((_a = round.held) === null || _a === undefined ? undefined : _a.item.key) === item.key ? null : round.held, drafts: draft === null ? without(round.drafts, item.key) : Object.assign(Object.assign({}, round.drafts), { [item.key]: draft }), refused: null, elsewhere: false, way: "back" });
+  const { item } = thread;
+  const draft = writtenFor(thread);
+  return Object.assign(Object.assign({}, round), { endedAt: null, left: [item, ...round.left.filter(({ key }) => key !== item.key)], done: round.done.filter((each) => each.item.key !== item.key), held: ((_a = round.held) === null || _a === undefined ? undefined : _a.item.key) === item.key ? null : round.held, drafts: draft === null ? without(round.drafts, item.key) : Object.assign(Object.assign({}, round.drafts), { [item.key]: draft }), refused: null, told: null, way: "back" });
 }
 var takeBack = (round) => round.held === null ? round : backInFront(round, round.held);
 var refuse = (round, done, reason) => Object.assign(Object.assign({}, backInFront(round, done)), { refused: { key: done.item.key, reason } });
+var ELSEWHERE = "Answered in another place";
+var TO_ITS_THREAD = "No longer asked: your words went to its thread";
+var IN_ITS_BOX = "No longer asked: your words wait in its thread";
+function lineOf(round) {
+  const item = round.left[0];
+  return item !== undefined && round.over.includes(item.key) ? "No longer asked: your words go to its thread" : round.told;
+}
+function asMessage({ question }, draft) {
+  var _a, _b;
+  const written = [draft.picked.join(", "), (_a = draft.typed) !== null && _a !== undefined ? _a : "", (_b = draft.note) !== null && _b !== undefined ? _b : ""].map((each) => each.trim()).filter((each) => each !== "");
+  return `${question.replace(/^/gm, "> ")}
+
+${written.join(`
+`)}`;
+}
+function boxed(round, key, now) {
+  const left = round.left.filter((item) => item.key !== key);
+  return Object.assign(Object.assign({}, round), { left, drafts: without(round.drafts, key), over: round.over.filter((each) => each !== key), told: IN_ITS_BOX, endedAt: left.length === 0 ? now : round.endedAt });
+}
 function follow(round, items, answering, now) {
   var _a, _b;
   if (round.endedAt !== null)
     return round;
   const known = new Map(items.map((item) => [item.key, item]));
+  const written = (item) => {
+    const draft = round.drafts[item.key];
+    return item.kind === "thread" && draft !== undefined && worthKeeping(draft, item.asked.question);
+  };
   const kept = round.left.flatMap((item) => {
     var _a2;
-    return (_a2 = known.get(item.key)) !== null && _a2 !== undefined ? _a2 : answering.has(item.key) ? [item] : [];
+    return (_a2 = known.get(item.key)) !== null && _a2 !== undefined ? _a2 : answering.has(item.key) || written(item) ? [item] : [];
   });
+  const over = kept.map(({ key }) => key).filter((key) => !known.has(key) && !answering.has(key));
   const mine = new Set([...round.left, ...round.done.map(({ item }) => item)].map(({ key }) => key));
   const left = [...kept, ...items.filter(({ key }) => !mine.has(key))];
   const gone = ((_a = left[0]) === null || _a === undefined ? undefined : _a.key) !== ((_b = round.left[0]) === null || _b === undefined ? undefined : _b.key);
-  const held = round.held !== null && known.has(round.held.item.key) ? round.held : null;
-  if (held === round.held && left.length === round.left.length && left.every((item, at) => item === round.left[at]))
+  if (left.length === round.left.length && left.every((item, at) => item === round.left[at]) && over.length === round.over.length && over.every((key, at) => key === round.over[at]))
     return round;
   return Object.assign(Object.assign(Object.assign({}, round), {
     left,
-    held,
+    over,
     endedAt: left.length === 0 ? now : null
-  }), gone ? { refused: null, elsewhere: true, way: "on" } : {});
+  }), gone ? { refused: null, told: ELSEWHERE, way: "on" } : {});
 }
 var setDraft = (round, key, draft) => Object.assign(Object.assign({}, round), { drafts: Object.assign(Object.assign({}, round.drafts), { [key]: draft }) });
 function answerOf(draft) {
@@ -312,11 +350,13 @@ function reminderDays(from) {
   });
 }
 import { clearTimeout, setTimeout } from "../roundlink.mjs";
+import { LinkLost } from "../roundlink.mjs";
 import { ChatSessionPort, WorkThreadsPort } from "../roundlink.mjs";
 import { timedSend } from "../roundlink.mjs";
-import { changeKept } from "../roundlink.mjs";
+import { changeKept, keepBack, readKept } from "../roundlink.mjs";
 import { begunWith } from "../roundlink.mjs";
 import { setQuestionType } from "../roundlink.mjs";
+import { outboxOf } from "../roundlink.mjs";
 var __awaiter = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
     return value instanceof P ? value : new P(function(resolve) {
@@ -345,6 +385,7 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
   });
 };
 var TAKE_BACK_MS = 5000;
+var TOLD_MS = 5000;
 var ON_THE_WAY = new Map;
 function onTheWay(client) {
   var _a;
@@ -353,7 +394,8 @@ function onTheWay(client) {
   return keys;
 }
 var keptAt = ({ asked }) => `answers:${asked.thread}:${asked.ask}`;
-var say = (failure) => failure instanceof Error ? failure.message : String(failure);
+var replyBox = ({ asked }) => `reply:${asked.thread}`;
+var say = (failure) => (failure instanceof Error ? failure.message : String(failure)).replace(/\.$/, "");
 
 class RoundRun {
   __p_waiting() {
@@ -383,6 +425,9 @@ class RoundRun {
       this.__p_change(sent);
       const { asked, key } = held.item;
       const { given } = held;
+      const written = writtenFor(held);
+      if (written !== null)
+        this.__p_keep(held.item, written);
       const port = this.__p_client.port(WorkThreadsPort);
       const at = { id: asked.thread, ask: asked.ask, questionId: asked.question.id };
       const going = given.kind === "answer" ? timedSend(this.__p_client, "workbench answer", port.answer(Object.assign(Object.assign({}, at), { answer: given.answer }))) : given.kind === "moved" ? timedSend(this.__p_client, "question moved", this.__p_move(held.item, given.type)) : timedSend(this.__p_client, "question put away", port.putAway(Object.assign(Object.assign({}, at), { until: given.until })));
@@ -392,11 +437,9 @@ class RoundRun {
         keys.delete(key);
         if (given.kind === "answer")
           this.__p_forget(held.item);
-        else if (held.before !== null)
-          this.__p_keep(held.item, held.before);
       }, (failure) => {
         keys.delete(key);
-        this.__p_refused(held, say(failure));
+        this.__p_refused(held, failure);
       });
     };
     this.__p_client = client;
@@ -448,6 +491,7 @@ class RoundRun {
   takeBack() {
     clearTimeout(this.__p_holding);
     this.__p_change(takeBack);
+    this.heard(this.__p_items);
   }
   __p_begun(item) {
     var _a;
@@ -506,16 +550,45 @@ class RoundRun {
     this.__p_closed = true;
     clearTimeout(this.__p_telling);
   }
-  __p_refused(done, reason) {
+  __p_refused(done, failure) {
     return __awaiter(this, undefined, undefined, function* () {
-      if (!(yield this.__p_waits(done.item)))
+      if (!(yield this.__p_waits(done.item))) {
+        if (!(failure instanceof LinkLost))
+          this.__p_goesToItsThread(done, say(failure));
         return;
+      }
+      const reason = say(failure);
       this.__p_change((round) => refuse(round, done, reason));
       if (!this.__p_closed)
         return;
       this.__p_keepDrafts();
-      this.__p_onLost(reason);
+      this.__p_onLost(`An answer did not go through: ${reason}. Its question still waits for you.`);
     });
+  }
+  __p_goesToItsThread(done, reason) {
+    const { item, given } = done;
+    const draft = writtenFor(done);
+    const skipped = given.kind === "answer" && given.answer.skipped;
+    if (draft === null || skipped)
+      return;
+    if (!hasWords(draft) && !reason.includes("went ahead"))
+      return;
+    if (given.kind !== "answer") {
+      this.__p_toItsBox(item, draft);
+      return;
+    }
+    const text = asMessage(item.asked.question, draft);
+    const box = replyBox(item);
+    this.__p_forget(item);
+    outboxOf(this.__p_client).send({ kind: "message", thread: item.asked.thread, text, images: [], box }).then(() => this.__p_change((round) => Object.assign(Object.assign({}, round), { told: TO_ITS_THREAD })), (failure) => {
+      keepBack(this.__p_client, box, text);
+      this.__p_onLost(`What you wrote in “${item.asked.title}” did not go through: ${say(failure)}. It is in that thread's reply box.`);
+    });
+  }
+  __p_toItsBox(item, draft) {
+    this.__p_forget(item);
+    keepBack(this.__p_client, replyBox(item), asMessage(item.asked.question, draft));
+    this.__p_change((round) => boxed(round, item.key, Date.now()));
   }
   __p_waits(_a) {
     return __awaiter(this, arguments, undefined, function* ({ asked }) {
@@ -531,17 +604,20 @@ class RoundRun {
     if (this.__p_read.has(item.key))
       return;
     const { question } = item.asked;
-    const reading = changeKept(this.__p_client, keptAt(item), (held) => {
+    let shown;
+    const reading = readKept(this.__p_client, keptAt(item), (held) => {
       const draft = this.__p_drafts(held)[question.id];
-      if (draft === undefined)
-        return held;
-      this.__p_kept.add(item.key);
+      if (draft !== undefined)
+        this.__p_kept.add(item.key);
       const round = this.__p_round;
-      if (round === null || round.drafts[item.key] !== undefined)
-        return held;
-      if (round.left.some(({ key }) => key === item.key) && worthKeeping(draft, question))
-        this.__p_set(setDraft(round, item.key, draft));
-      return held;
+      if (round === null || round.drafts[item.key] !== shown)
+        return;
+      if (!round.left.some(({ key }) => key === item.key))
+        return;
+      if (draft === undefined ? shown === undefined : !worthKeeping(draft, question))
+        return;
+      shown = draft !== null && draft !== undefined ? draft : EMPTY_DRAFT;
+      this.__p_set(setDraft(round, item.key, shown));
     });
     this.__p_read.set(item.key, reading.catch(() => {
       return;
@@ -560,7 +636,11 @@ class RoundRun {
     const round = this.__p_round;
     for (const item of (_a = round === null || round === undefined ? undefined : round.left) !== null && _a !== undefined ? _a : []) {
       const draft = round === null || round === undefined ? undefined : round.drafts[item.key];
-      if (item.kind === "thread" && draft !== undefined)
+      if (item.kind !== "thread" || draft === undefined)
+        continue;
+      if (round === null || round === undefined ? undefined : round.over.includes(item.key))
+        this.__p_toItsBox(item, draft);
+      else
         this.__p_keep(item, draft);
     }
   }
@@ -597,9 +677,10 @@ class RoundRun {
     this.__p_round = round;
     for (const listener of [...this.__p_listeners])
       listener();
-    if (round.elsewhere && (was === null || was === undefined ? undefined : was.elsewhere) !== true) {
+    if (round.told !== (was === null || was === undefined ? undefined : was.told))
       clearTimeout(this.__p_telling);
-      this.__p_telling = setTimeout(() => this.__p_change((now) => Object.assign(Object.assign({}, now), { elsewhere: false })), TAKE_BACK_MS);
+    if (round.told !== null && round.told !== (was === null || was === undefined ? undefined : was.told) && round.told !== IN_ITS_BOX) {
+      this.__p_telling = setTimeout(() => this.__p_change((now) => Object.assign(Object.assign({}, now), { told: null })), TOLD_MS);
     }
     const item = round.left[0];
     if ((item === null || item === undefined ? undefined : item.kind) === "thread" && !this.__p_closed)
@@ -614,12 +695,16 @@ export {
   reminderDays,
   placeIn,
   pieceAt,
+  lineOf,
+  leftWith,
   itemsOf,
   isOtherLabel,
   heldWords,
+  endedWithout,
   endWords,
   confetti,
   chatOffer,
+  asMessage,
   answerOf,
   RoundRun,
   EMPTY_DRAFT,

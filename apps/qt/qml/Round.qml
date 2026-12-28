@@ -96,7 +96,7 @@ Item {
     function begin(what) {
         asks = what
         thread = ""
-        const mine = new R.RoundRun(client, (reason) => lost.say(reason))
+        const mine = new R.RoundRun(client, (words) => lost.say(words))
         run = mine
         now = mine.getSnapshot()
         mine.subscribe(() => { if (round.run === mine) round.now = mine.getSnapshot() })
@@ -156,7 +156,15 @@ Item {
             round.posts[round.session.post(method, JSON.stringify(args))] = { then: then, fail: fail }
         },
         keep: (key, change) => round.keep(key, change),
+        look: (key, hear) => round.look(key, hear),
+        before: (key, text) => Boxes.putBefore(key, text),
+        message: (thread, text) => {
+            round.wrote["reply:" + thread] = true
+            round.session.post("message", JSON.stringify({ id: thread, text: text }))
+        },
     })
+    /** The reply boxes of the threads that got the words of a question which no longer waited. */
+    readonly property var wrote: ({})
     Component.onCompleted: {
         Link.runOn(Later)
         readStops()
@@ -181,30 +189,44 @@ Item {
             const own = {}
             own[args.questionId] = args.answer
             round.keep(key, (held) => written(Object.assign({}, drafts(held), own)))
-            lost.say(problem)
+            lost.say("An answer did not go through: " + problem.replace(/\.$/, "") + ". Its question still waits for you.")
         }
         calls.fresh("A0.threads", "waiting", {}, (now) => {
             if (now.questions.some((each) => each.thread === args.id && each.ask === args.ask && each.question.id === args.questionId)) back()
         }, back)
     }
 
-    /** The kept answers looked at in this round, each with what still waits to see the server's copy. */
+    /** The kept answers looked at in this round, each with who still waits to hear the server's copy. */
     property var shown: ({})
-    /** Changes what the box `key` keeps; what only looks at it sees the server's copy too, once that is there. */
+    function show(key) {
+        if (shown[key] !== undefined) return
+        Boxes.show(key)
+        shown[key] = []
+    }
+    /** Changes what the box `key` keeps. */
     function keep(key, change) {
-        if (opened && shown[key] === undefined) {
-            Boxes.show(key)
-            shown[key] = { late: change }
-        } else if (!(Boxes.places[key] > 0)) Boxes.hold(key, session.keptBox(key))
+        if (opened) show(key)
+        else if (!(Boxes.places[key] > 0)) Boxes.hold(key, session.keptBox(key))
         Boxes.keep(key, change(Boxes.text(key)))
+    }
+    /** `hear` gets what the box `key` keeps: this computer's copy now, the server's once that is there. */
+    function look(key, hear) {
+        show(key)
+        shown[key].push(hear)
+        hear(Boxes.text(key))
     }
     Connections {
         target: Boxes
         function onChanged(key, before, next) {
-            const late = round.shown[key]?.late
-            if (!late) return
-            round.shown[key].late = null
-            late(next)
+            const late = round.shown[key] ?? []
+            if (late.length > 0) round.shown[key] = []
+            for (const hear of late) hear(next)
+        }
+        /** Said here: the thread's box, which says it too, may never be opened. */
+        function onCameBack(from, text, problem) {
+            if (round.wrote[from] !== true) return
+            delete round.wrote[from]
+            lost.say("What you wrote to a question that is no longer asked did not go through. It is in its thread's reply box.")
         }
     }
 
@@ -220,8 +242,8 @@ Item {
         id: lost
         title: "Not sent"
         single: true
-        function say(reason) {
-            words = "An answer did not go through: " + reason.replace(/\.$/, "") + ". Its question still waits for you."
+        function say(what) {
+            words = what
             open()
         }
     }
