@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import { appAddressOf, type EmbedToolResult, type HostTool } from "@omp-app/embed";
 import { describe, expect, test } from "vitest";
 import { Sites } from "./sites";
@@ -285,7 +286,7 @@ describe("addresses", () => {
     expect(appAddressOf("http://computer.lan:4317")).toHaveProperty("problem");
     expect(appAddressOf("http://127.0.0.1")).toHaveProperty("problem");
     expect(appAddressOf("tailnet")).toHaveProperty("problem");
-    expect(appAddressOf("  ")).toEqual({ problem: "Type omp app's address." });
+    expect(appAddressOf("  ")).toEqual({ problem: `Type ${brand.name}'s address.` });
   });
 });
 

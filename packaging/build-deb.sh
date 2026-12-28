@@ -31,6 +31,14 @@ install -d "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/lib/omp-app" "$stage/usr
 # build writes next to it; /usr/bin/omp-app links to it (the command finds its files from the resolved path).
 bun packages/server/scripts/build-server.ts "$version" "$stage/usr/lib/omp-app/omp-app"
 ln -s ../lib/omp-app/omp-app "$stage/usr/bin/omp-app"
+# The name the app's command goes by (`command`, packages/contracts/src/brand.ts), when that is another one: omp-app stays,
+# since scripts, services and running chats call it. A program of its own, not a second link: Linux names a process by the
+# link it was started by, and the server knows the app's own by omp-app (packages/server/src/ports/A0/shares/services.ts).
+command=$(bun -e 'console.log((await import("./packages/contracts/src/brand.ts")).brand.command)')
+if [ "$command" != omp-app ]; then
+  printf '#!/bin/sh\nexec /usr/lib/omp-app/omp-app "$@"\n' >"$stage/usr/bin/$command"
+  chmod 0755 "$stage/usr/bin/$command"
+fi
 # The chat host every chat runs (packages/server/scripts/build-chat-host.ts), compiled by the Bun omp's release is built
 # with: CHAT_HOST_BUN names it (release.yml installs it), else the `bun` on PATH. The script refuses any other Bun.
 "${CHAT_HOST_BUN:-bun}" packages/server/scripts/build-chat-host.ts "$stage/usr/lib/omp-app/chat-host"

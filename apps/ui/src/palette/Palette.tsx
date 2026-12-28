@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { FileSearchCandidate } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { CornerDownLeft } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
@@ -410,7 +411,7 @@ export function Palette({
       {
         key: "app:setup",
         group: "Commands",
-        label: "Set up omp-app",
+        label: `Set up ${brand.name}`,
         detail: "A few questions, then the settings that fit",
         run: () => close(() => setSetupOpen(true)),
       },

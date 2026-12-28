@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { usePhone } from "../phone";
@@ -121,7 +122,7 @@ function WhatsNewCard({
             setSetupOpen(true);
           }}
         >
-          Set up omp-app
+          Set up {brand.name}
         </Button>
       )}
       <div className="mt-2 flex items-center justify-end gap-2 short:mt-1">

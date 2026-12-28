@@ -1,8 +1,9 @@
 /** What Settings says of notifications through Bark, shared by the web app and the iPhone app. No DOM. */
-import type { BarkSettings } from "@omp-app/contracts";
 
-export const BARK_INTRO =
-  "For the omp app on an iPhone when it is signed with a free Apple ID, which gives it no notifications of its own: every notification also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in the omp app. Bark's server and device key are in the Bark app.";
+import type { BarkSettings } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
+
+export const BARK_INTRO = `For ${brand.name} on an iPhone when it is signed with a free Apple ID, which gives it no notifications of its own: every notification also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in ${brand.name}. Bark's server and device key are in the Bark app.`;
 
 /** The Bark server set, in words. */
 export const barkSetWords = (settings: NonNullable<BarkSettings>): string =>

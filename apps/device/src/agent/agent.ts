@@ -8,6 +8,7 @@
  * (the last record number). A local control socket `<runtime>/agent.sock` (owner-only) serves the desktop app and the
  * CLI: `status`, `on`, `off`, `watch`.
  */
+
 import { createPrivateKey, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ import {
   accessRecordSigningText,
   DEVICE_ACCESS_PATHS,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { z } from "zod";
 import { type ChatGrant, ChatGrants, type ChatRequest, chatName } from "./chat-grants";
 import {
@@ -327,7 +329,7 @@ export class Agent {
       });
       enrolled = AccessEnrolled.parse(await answer.json());
     } catch (error) {
-      return `the server did not answer as an omp-app server should (${error instanceof Error ? error.message : String(error)})`;
+      return `the server did not answer as ${brand.name} does (${error instanceof Error ? error.message : String(error)})`;
     }
     if (enrolled.status !== "enrolled") return refusalWords(enrolled.reason, alias);
     // Access may have been turned on while the server answered: this enrollment then does not replace the machine.
@@ -535,7 +537,7 @@ export class Agent {
 
   /**
    * The linked server's host, for the guard to name in its password dialog: from this agent's own record of the link,
-   * never from whoever asks. Left out when it is not in the letters the guard takes (the dialog then says "omp-app"),
+   * never from whoever asks. Left out when it is not in the letters the guard takes (the dialog then names the app alone),
    * so an unusual host name never makes the guard refuse the request.
    */
   #server(): { server?: string } {

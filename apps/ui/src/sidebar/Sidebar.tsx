@@ -10,6 +10,7 @@ import type {
   ThreadId,
   TodoChat,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { cn } from "cn";
 import {
   Bot,
@@ -736,7 +737,7 @@ export function Sidebar({
             variant="ghost"
             size="icon"
             aria-label="Settings"
-            aria-description={updateAvailable ? "A newer omp-app is out" : undefined}
+            aria-description={updateAvailable ? `A newer ${brand.name} is out` : undefined}
             className="relative text-t2"
             onClick={onSettings}
           >
@@ -797,7 +798,9 @@ export function Sidebar({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Settings"
-                      aria-description={updateAvailable ? "A newer omp-app is out" : undefined}
+                      aria-description={
+                        updateAvailable ? `A newer ${brand.name} is out` : undefined
+                      }
                       aria-keyshortcuts="Control+,"
                       className="relative text-t3 hover:text-t1 tablet:size-11"
                       onClick={onSettings}
@@ -809,7 +812,7 @@ export function Sidebar({
                 </TooltipTrigger>
                 <TooltipContent side="top">
                   Settings · {keycap(KEYS.settings)}
-                  {updateAvailable ? " · a newer omp-app is out" : ""}
+                  {updateAvailable ? ` · a newer ${brand.name} is out` : ""}
                 </TooltipContent>
               </Tooltip>
             </div>

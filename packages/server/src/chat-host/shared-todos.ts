@@ -31,7 +31,7 @@ export const SHARED_TODOS_PARAMETERS = {
     notes: { type: "string", description: "Details, Markdown, at most 4,000 characters." },
     list: {
       type: "string",
-      description: 'Which list, by name ("omp-app", "School"); new names start a list.',
+      description: 'Which list, by name ("Garden", "School"); new names start a list.',
     },
     state: { type: "string", enum: ["open", "doing", "done"] },
     due: { type: ["string", "null"], description: "A day as YYYY-MM-DD; null clears it." },

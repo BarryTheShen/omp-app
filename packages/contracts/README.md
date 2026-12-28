@@ -1,6 +1,6 @@
 # @omp-app/contracts
 
-The shared contracts of the omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its only dependency is `zod` 4. What omp sends has the app's own types here (`src/chat/`), so nothing in this package, the browser or the phone app needs omp's.
+The shared contracts of omp app: the types, zod schemas and tables that the Bun server and the browser both use. The package ships TypeScript source with no build step; its only dependency is `zod` 4. What omp sends has the app's own types here (`src/chat/`), so nothing in this package, the browser or the phone app needs omp's.
 
 ## Using it
 

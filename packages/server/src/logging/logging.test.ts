@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   buildDebugReport,
@@ -318,7 +319,7 @@ describe("debug report", () => {
       processes: "PID RSS ELAPSED COMMAND\n123 380000 02:00 chat-host __omp_app_chat",
       lines: 10,
     });
-    expect(report).toContain("omp app debug report");
+    expect(report).toContain(`${brand.name} debug report`);
     expect(report).toContain("app version: 0.1.999");
     expect(report).toContain("omp: 18.7.0 at /usr/bin/omp");
     expect(report).toContain("--- last 10 log lines ---");

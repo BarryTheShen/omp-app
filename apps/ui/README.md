@@ -1,6 +1,6 @@
 # @omp-app/ui
 
-The omp app's web UI: a React 19 app built with Vite 8 and styled with Tailwind 4. The server serves its build at its root, the desktop window shows it, and it also serves the lite view at `/lite`, one chat for another app's side panel. The page talks to the server only through `@omp-app/client` and the ports in `@omp-app/contracts`. How the UI is laid out, and how it fits with the server, is in [docs/architecture.md](../../docs/architecture.md#the-ui).
+omp app's web UI: a React 19 app built with Vite 8 and styled with Tailwind 4. The server serves its build at its root, the desktop window shows it, and it also serves the lite view at `/lite`, one chat for another app's side panel. The page talks to the server only through `@omp-app/client` and the ports in `@omp-app/contracts`. How the UI is laid out, and how it fits with the server, is in [docs/architecture.md](../../docs/architecture.md#the-ui).
 
 ## Entry points
 

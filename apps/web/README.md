@@ -1,6 +1,6 @@
 # @omp-app/web
 
-The omp app's end-to-end tests. Despite the name, this package is not the web app (that is `apps/ui`): it holds Playwright specs that open the real app in a browser, on the real server and the real chat host, with a fake model in place of a provider. The package is private and has no build step. Its only dependency is `@omp-app/contracts`.
+omp app's end-to-end tests. Despite the name, this package is not the web app (that is `apps/ui`): it holds Playwright specs that open the real app in a browser, on the real server and the real chat host, with a fake model in place of a provider. The package is private and has no build step. Its only dependency is `@omp-app/contracts`.
 
 How the tests are put together, and everything they need, is in [docs/testing.md](../../docs/testing.md#the-end-to-end-tests). How the parts they exercise fit together is in [docs/architecture.md](../../docs/architecture.md).
 
