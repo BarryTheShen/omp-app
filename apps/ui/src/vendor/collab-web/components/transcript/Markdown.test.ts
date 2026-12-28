@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { headingIndex, headingSlug, renderStreamingMarkdown, withThreads } from "./Markdown";
+import { headingFor, headingIndex, headingSlug, renderStreamingMarkdown, withThreads } from "./Markdown";
 
 /** The transcript's markup for a whole text, as a finished message gets it. */
 const render = (text: string): string => renderStreamingMarkdown(text, { source: "", html: "" }).html;
@@ -101,6 +101,19 @@ describe("links to a heading of the same text", () => {
     expect(html).toContain('<a href="#for-ai-agents" data-anchor="for-ai-agents">For AI agents</a>');
     expect(html).toContain('data-anchor="中文"');
     expect(html).not.toContain('target="_blank"');
+  });
+
+  test("the link finds its heading past a figure or a picture, which cuts the text in runs", () => {
+    const heading = (slug: string) => ({ getAttribute: () => slug });
+    const [contents, setup] = [heading("contents"), heading("setup")];
+    const whole = { querySelectorAll: () => [contents, setup] };
+    const run = {
+      closest: (selector: string) => (selector === ".tr-mdx" ? whole : null),
+      querySelectorAll: () => [contents],
+    };
+    expect(headingFor(run as unknown as Element, "setup")).toBe(setup);
+    const alone = { ...run, closest: () => null };
+    expect(headingFor(alone as unknown as Element, "contents")).toBe(contents);
   });
 
   test("the link finds its heading, repeated headings numbered as GitHub numbers them", () => {

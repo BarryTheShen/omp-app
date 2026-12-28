@@ -227,9 +227,12 @@ export function headingIndex(slugs: readonly string[], fragment: string): number
 	return -1;
 }
 
-/** omp-app: the heading of `root` a `#fragment` link names (`headingIndex`). */
-function headingFor(root: Element, fragment: string): Element | null {
-	const headings = [...root.querySelectorAll("[data-heading]")];
+/**
+ * omp-app: the heading a `#fragment` link names (`headingIndex`), in the whole text `run` is of: one with a figure or a
+ * picture in it is drawn in several runs (`Parts`), and its headings may stand in another.
+ */
+export function headingFor(run: Element, fragment: string): Element | null {
+	const headings = [...(run.closest(".tr-mdx") ?? run).querySelectorAll("[data-heading]")];
 	return headings[headingIndex(headings.map((each) => each.getAttribute("data-heading") ?? ""), fragment)] ?? null;
 }
 
