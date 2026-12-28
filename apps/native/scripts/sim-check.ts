@@ -749,20 +749,21 @@ function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
 }
 
 /**
- * How a thread's text went to and fro since `before` jumps were told of, or null. Another app comes to the front: ours
- * tells at once what it saw then, on a busy Mac some seconds later.
+ * How far what `name` begins the name of went, each time it was told of since `before` jumps were; null for never. Another
+ * app comes to the front: ours tells at once what it saw then, on a busy Mac some seconds later.
  */
-async function threadFlung(before: number): Promise<string | null> {
+async function wentBy(before: number, name: string): Promise<string | null> {
   spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
   for (let waited = 0; waited < 20; waited += 1) {
     await sleep(1_000);
-    const flung = jumpsTold()
+    const told = jumpsTold()
       .slice(before)
-      .filter(({ name }) => name.startsWith("thread: the text went back"));
-    if (flung.length > 0) return flung.map(({ px }) => `${px} points`).join(", ");
+      .filter((jump) => jump.name.startsWith(name));
+    if (told.length > 0) return told.map(({ px }) => `${px} points`).join(", ");
   }
   return null;
 }
+const threadFlung = (before: number) => wentBy(before, "thread: the text went back");
 
 /** Where something stands: its upper and lower edge, in points from the screen's top. */
 interface Edges {
@@ -2174,8 +2175,14 @@ await step("ten messages queued fast while omp answers all reach omp", () =>
   }),
 );
 
-await step("a working chat's lines go up as omp works (video-still)", () =>
-  recorded("still", async () => flow("break-still")),
+await step("a working chat's lines go up as omp works, and none goes down (video-still)", () =>
+  recorded("still", async () => {
+    const before = jumpsTold().length;
+    const hung = flow("break-still");
+    const down = await wentBy(before, "the text at a chat's end");
+    if (down !== null) throw new Error(`${hung}lines went down: ${down}`);
+    return hung;
+  }),
 );
 
 await step("a 1,700-character message sends whole", () =>

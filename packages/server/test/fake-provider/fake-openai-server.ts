@@ -10,10 +10,19 @@ type Request = {
 /** One tool call an assistant message makes. */
 type ToolCall = { tool: string; args: Record<string, unknown>; id?: string };
 type Reply =
-  | { text: string; thinking?: string; streamed?: boolean; streamFailure?: string }
+  | { text: string; thinking?: string; streamed?: boolean; begins?: number; streamFailure?: string }
   | (ToolCall & { thinking?: string })
-  /** `said`: words before the calls, in the same message. `streamed`: all of it in pieces, a little apart. */
-  | { tools: readonly ToolCall[]; thinking?: string; said?: string; streamed?: boolean }
+  /**
+   * `said`: words before the calls, in the same message. `streamed`: all of it in pieces, a little apart. `begins`: how
+   * many ms the first piece comes after word that the message begins.
+   */
+  | {
+      tools: readonly ToolCall[];
+      thinking?: string;
+      said?: string;
+      streamed?: boolean;
+      begins?: number;
+    }
   | { failure: string }
   /** A retryable provider error for the retry-notice e2e. */
   | { retryableFailure: string }
@@ -40,7 +49,8 @@ const LOOP_STEP_SLEEP = 0.2;
 /**
  * `like_real_work`: a turn that goes as a real model's do, each message with a thought, some words, its calls, or all
  * three, sent in pieces: a call alone, more calls with nothing said between them, two at once, one that prints much, one
- * that fails, one that prints and runs on. What comes and goes at the chat's end meanwhile is what a spec films.
+ * that fails, one that prints and runs on. Each begins empty, for 10 ms the first and for 10 more each after it. What comes
+ * and goes at the chat's end meanwhile is what a spec films.
  */
 const REAL_WORK: readonly { thinking?: string; said?: string; commands: readonly string[] }[] = [
   {
@@ -530,7 +540,8 @@ function reply(request: Request): Reply {
   if (lastUser >= 0 && text(messages[lastUser]?.content).includes("like_real_work")) {
     const round = messages.slice(lastUser + 1).filter((one) => one.role === "assistant").length;
     const work = REAL_WORK[round];
-    if (work === undefined) return { text: REAL_WORK_ANSWER, streamed: true };
+    const begins = 10 * (round + 1);
+    if (work === undefined) return { text: REAL_WORK_ANSWER, streamed: true, begins };
     const { commands, ...words } = work;
     return {
       ...words,
@@ -540,6 +551,7 @@ function reply(request: Request): Reply {
         id: `call_real_${round}_${at}`,
       })),
       streamed: true,
+      begins,
     };
   }
   // `spawn_steps_subagent`'s child: one tool call of two seconds per round, so its progress moves while it runs. Here,
@@ -1504,6 +1516,10 @@ const server = Bun.serve({
       const holdUntilReleased = lastUserText(body.messages).includes("stream_held");
       const bodyStream = new ReadableStream({
         async start(controller) {
+          if ("begins" in value && value.begins !== undefined) {
+            controller.enqueue(": it begins\n\n");
+            await Bun.sleep(value.begins);
+          }
           for (const [index, line] of lines.entries()) {
             // A held reply streams its first lines, then waits for the spec's release before the rest.
             if (holdUntilReleased && index === HELD_AFTER_LINES) {
