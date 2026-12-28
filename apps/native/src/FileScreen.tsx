@@ -57,6 +57,7 @@ import { Md } from "./Rows";
 import { SharedRow } from "./SharedRow";
 import { Sheet, SheetHead } from "./Sheet";
 import { colors, webLook } from "./theme";
+import { useToTop } from "./toTop";
 import { decodeText, encodeUtf8 } from "./utf8";
 
 /** How soon after a change to the text it is kept on the phone. */
@@ -153,6 +154,7 @@ export function FileContent({
   onUnsaved: (unsaved: Unsaved | null) => void;
 }) {
   const name = baseName(path);
+  const atTop = useToTop();
   const [shown, setShown] = useState<Shown>({ kind: "loading" });
   useWaitProbe(client, "files: a file", shown.kind === "loading", "files");
   // While editing: the text in the box. The version it was read from (`base`) is what a save may replace.
@@ -606,6 +608,7 @@ export function FileContent({
         <LinkPlace client={client} folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
           <ScrollView
             automaticallyAdjustsScrollIndicatorInsets={false}
+            scrollsToTop={atTop}
             contentContainerStyle={styles.page}
           >
             <Md text={text} />

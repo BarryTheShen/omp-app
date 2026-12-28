@@ -55,6 +55,7 @@ import { type DetailsTab, tabOf } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
 import { Sight } from "./sight";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 import { UsageTab } from "./UsageTab";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
@@ -95,6 +96,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   agentAsk?: { readonly id: string; readonly at: number } | null;
 }) {
   const insets = useSafeAreaInsets();
+  const atTop = useToTop();
   // The subagent its tab shows in full (its Agent Hub view), by id; null for the list.
   const [agentId, setAgentId] = useState<string | null>(null);
   useEffect(() => {
@@ -132,6 +134,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   const body = (id: DetailsTab, content: ReactNode): ReactNode => (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       ref={(view) => {
         bodies.set(id, view);
       }}

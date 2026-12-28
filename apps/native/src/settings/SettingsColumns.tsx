@@ -34,6 +34,7 @@ import { SearchField } from "../SearchField";
 import { Problems, ScopeSwitch, SearchResults, Sections } from "../SettingsScreen";
 import { Sight } from "../sight";
 import { colors } from "../theme";
+import { useToTop } from "../toTop";
 import { AppPartScreen, AppScreen } from "./AppScreen";
 import { RoleScreen } from "./models/RoleScreen";
 import { RolesScreen } from "./models/RolesScreen";
@@ -136,9 +137,11 @@ const SectionsColumn = memo(function SectionsColumn({
   onPick: (page: SettingsPage) => void;
 }) {
   const settings = useSettings(client, folder);
+  const atTop = useToTop();
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       style={styles.sections}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -172,9 +175,11 @@ function FoundColumn({
   onPick: (page: SettingsPage) => void;
 }) {
   const settings = useSettings(client, folder);
+  const atTop = useToTop();
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       style={styles.found}
       contentContainerStyle={styles.foundRows}
       keyboardShouldPersistTaps="handled"

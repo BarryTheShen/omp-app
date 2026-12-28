@@ -14,6 +14,7 @@ import { Icon } from "../../chrome";
 import { Button, kit } from "../../dashboard/kit";
 import { SearchField } from "../../SearchField";
 import { colors } from "../../theme";
+import { useToTop } from "../../toTop";
 import { Section } from "../../UsageTab";
 import { SearchEnginesPart } from "./SearchEnginesPart";
 import { useHub } from "./useHub";
@@ -26,6 +27,7 @@ const selectorOf = (model: HubModel): string => `${model.provider}/${model.model
 export function RoleScreen({ roleId }: { roleId: string }) {
   const { chat, hub, problem, said, change, busy } = useHub();
   const [query, setQuery] = useState("");
+  const atTop = useToTop();
   /** Picking from the list adds a fallback instead of giving the role the model. */
   const [addingFallback, setAddingFallback] = useState(false);
   const role = hub?.roles.find((each) => each.role === roleId);
@@ -74,6 +76,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       style={styles.screen}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"

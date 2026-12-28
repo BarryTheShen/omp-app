@@ -13,6 +13,7 @@ import { Fold } from "../Fold";
 import { usePanePlace } from "../panePlace";
 import { ScopeSwitch } from "../SettingsScreen";
 import { colors } from "../theme";
+import { useToTop } from "../toTop";
 import { McpPart } from "./McpPart";
 import { SecretsPart } from "./SecretsPart";
 import { SettingRow } from "./SettingRow";
@@ -35,6 +36,7 @@ export function SettingsTabScreen({
   onRole: (roleId: string, title: string) => void;
 }) {
   const settings = useSettings(client, folder);
+  const atTop = useToTop();
   const place = usePanePlace();
   const tab = settings.data?.tabs.find((each) => each.id === tabId);
   const { here, terminal } = forTerminal(settings.visible.filter((def) => def.tab === tabId));
@@ -44,6 +46,7 @@ export function SettingsTabScreen({
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       style={styles.screen}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"

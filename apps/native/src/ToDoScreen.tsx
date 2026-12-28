@@ -14,6 +14,7 @@ import { useWaitingOf } from "./chatAsks";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
 import { setToDoAsked, useToDoAsked } from "./toDoAsked";
+import { useToTop } from "./toTop";
 
 export function ToDoScreen({
   client,
@@ -27,10 +28,12 @@ export function ToDoScreen({
   onOpen: (key: string) => void;
 }) {
   const waiting = useWaitingOf(client, chat);
+  const atTop = useToTop();
   const asked = useToDoAsked();
   useWaitProbe(client, "questions: to do yourself", waiting === null, "questions");
   return (
     <FlatList
+      scrollsToTop={atTop}
       data={waiting?.toDo ?? []}
       keyExtractor={({ key }) => key}
       style={styles.screen}

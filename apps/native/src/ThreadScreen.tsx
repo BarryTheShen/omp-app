@@ -95,6 +95,7 @@ import { TypeMark } from "./TypeMark";
 import { colors } from "./theme";
 import { KnownThreadsContext, linkPieces } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
+import { useToTop } from "./toTop";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -173,6 +174,7 @@ export function ThreadScreen({
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
   const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, onOpenThread);
   const insets = useSafeAreaInsets();
+  const atTop = useToTop();
   // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
   const room = useKeyboardRoom(insets.bottom, 0);
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already. The same ones
@@ -382,6 +384,7 @@ export function ThreadScreen({
             <FlashList<WorkThreadEntry>
               ref={listRef}
               automaticallyAdjustsScrollIndicatorInsets={false}
+              scrollsToTop={atTop}
               data={shown}
               onScrollBeginDrag={() => {
                 hand.pulls();

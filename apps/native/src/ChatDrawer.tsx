@@ -57,6 +57,7 @@ import { Sight } from "./sight";
 import { AgentLine, JobLine } from "./standing/AgentLines";
 import { NewAgentSheet } from "./standing/NewAgentSheet";
 import { colors } from "./theme";
+import { useToTop } from "./toTop";
 import { TourTarget } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
@@ -186,6 +187,7 @@ const ChatDrawer = memo(function ChatDrawer({
 }: ChatDrawerProps) {
   const { onOpen, onNew, onServer, onDashboard, onAgent, onOpenChatId, onSettings, onGo } = calls;
   const insets = useSafeAreaInsets();
+  const atTop = useToTop();
   useDrawn("chat list");
   // How long ago each chat changed is said anew each minute it is looked at, and as the drawer is opened again; only the
   // rows whose words change are drawn for it (`ChatLine`).
@@ -335,6 +337,7 @@ const ChatDrawer = memo(function ChatDrawer({
         ) : (
           <FlashList
             automaticallyAdjustsScrollIndicatorInsets={false}
+            scrollsToTop={atTop}
             data={items}
             extraData={minute}
             // Read from the top: a row added above (a chat pinned, one waiting for you) shows instead of pushing the

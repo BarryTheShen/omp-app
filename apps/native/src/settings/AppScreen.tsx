@@ -10,6 +10,7 @@ import { serverUpdate } from "../../../ui/src/settings/appUpdates";
 import { SectionRow } from "../SettingsScreen";
 import { serverUpdateNote, serverUpdateOf, useServerUpdate } from "../serverUpdate";
 import { colors } from "../theme";
+import { useToTop } from "../toTop";
 import { PageTitleContext } from "../UsageTab";
 import { BundlePart } from "./app/BundlePart";
 import { DevicesPart } from "./app/DevicesPart";
@@ -34,6 +35,7 @@ export function AppScreen({
   onPart: (part: AppPart) => void;
 }) {
   const [whatsNew, setWhatsNew] = useState(false);
+  const atTop = useToTop();
   // A newer release for the server is said on the list, as the part that installs it is a page further, and so is how
   // far its install is.
   const { updates, step } = useServerUpdate(client);
@@ -47,6 +49,7 @@ export function AppScreen({
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
+      scrollsToTop={atTop}
       style={styles.screen}
       contentContainerStyle={styles.list}
       contentInsetAdjustmentBehavior="automatic"
@@ -83,10 +86,12 @@ export function AppPartScreen({
   title?: string | null;
   onForget: () => void;
 }) {
+  const atTop = useToTop();
   return (
     <PageTitleContext.Provider value={title}>
       <ScrollView
         automaticallyAdjustsScrollIndicatorInsets={false}
+        scrollsToTop={atTop}
         style={styles.screen}
         contentContainerStyle={styles.page}
         contentInsetAdjustmentBehavior="automatic"
