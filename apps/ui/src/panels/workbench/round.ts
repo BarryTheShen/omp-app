@@ -267,14 +267,12 @@ export function lineOf(round: Round): string | null {
 }
 
 /** What was picked and written for a question that is no longer asked, as a message in its thread. */
-export const asMessage = (
-  { question }: WorkThreadQuestion,
-  { picked, typed = "", note = "" }: Draft,
-): string =>
-  [
-    question.replace(/^/gm, "> "),
-    [picked.join(", "), typed.trim(), note.trim()].filter((each) => each !== "").join("\n"),
-  ].join("\n\n");
+export function asMessage({ question }: WorkThreadQuestion, draft: Draft): string {
+  const written = [draft.picked.join(", "), draft.typed ?? "", draft.note ?? ""]
+    .map((each) => each.trim())
+    .filter((each) => each !== "");
+  return `${question.replace(/^/gm, "> ")}\n\n${written.join("\n")}`;
+}
 
 /** What was written to a question that is no longer asked is in its thread's reply box, and it leaves the round. */
 export function boxed(round: Round, key: string, now: number): Round {
