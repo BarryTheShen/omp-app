@@ -92,6 +92,20 @@ export class OpenedFiles {
   }
 
   /**
+   * The file as it is now, to show in place of the one shown; null once something is `typed` in that, also while the
+   * answer was on its way: over a slow line that is seconds, and what was typed in them was gone with the older text.
+   */
+  async openOver(
+    typed: () => boolean,
+    folder: FolderPath,
+    path: WorkspaceRelativePath,
+  ): Promise<OpenedFile | null> {
+    if (typed()) return null;
+    const file = await this.open(folder, path);
+    return typed() ? null : file;
+  }
+
+  /**
    * The file as it is now: whole when it is as small as those loaded ahead, else its stat. One that is here already and
    * did not change costs its stat alone.
    */
