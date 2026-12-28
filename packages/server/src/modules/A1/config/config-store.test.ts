@@ -23,6 +23,12 @@ async function waitForWatchers(): Promise<void> {
   // This deliberately exercises real fs.watch delivery and atomic rename debounce.
   await Bun.sleep(260);
 }
+/** The file was changed by hand: a busy Mac tells of that later than the usual wait (its CI, 2026-12-28). */
+async function heard(changes: readonly unknown[], count: number): Promise<void> {
+  const end = Date.now() + 3_000;
+  while (changes.length < count && Date.now() < end) await Bun.sleep(20);
+  await waitForWatchers();
+}
 async function appFailure(promise: Promise<unknown>): Promise<AppFailure> {
   try {
     await promise;
@@ -178,7 +184,7 @@ describe("ConfigStoreService", () => {
         join(agent, "config.yml"),
         "goal:\n  enabled: true\ntheme: light\nmodelRoles:\n  default: fake/model\nmine:\n  own: 1\n",
       );
-      await waitForWatchers();
+      await heard(changes, 4);
       expect(changes.map(({ key }) => key).sort()).toEqual([
         "goal.enabled",
         "mine.own",
@@ -226,7 +232,7 @@ describe("ConfigStoreService", () => {
       join(agent, "config.yml"),
       "provider:\n  apiKey: external-secret\n  name: demo\n",
     );
-    await waitForWatchers();
+    await heard(changes, 2);
     expect(changes).toHaveLength(2);
     expect(JSON.stringify(changes[1])).not.toContain("external-secret");
     unsubscribe();
@@ -418,7 +424,7 @@ describe("ConfigStoreService", () => {
     expect(events).toHaveLength(1);
     expect(events[0]?.key).toBe("model");
     await writeFile(configPath, "model: external\n", "utf8");
-    await waitForWatchers();
+    await heard(events, 2);
     expect(events).toHaveLength(2);
     expect(events[1]?.key).toBe("model");
     unsubscribe();
