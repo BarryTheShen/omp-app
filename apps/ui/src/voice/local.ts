@@ -158,17 +158,28 @@ export async function unsentCount(id?: string): Promise<number> {
 }
 
 let draining: Promise<boolean> | null = null;
+/** The one after it: for what was kept since the running one looked. */
+let drainsNext: Promise<boolean> | null = null;
 
 /**
  * Sends every piece this device still holds, oldest first, then tells the server how many pieces each ended
  * recording has. True when nothing is left; false when the link failed (the caller tries again later). One at a time:
- * a second call while one runs waits for it.
+ * calls while one runs share the one after it.
  */
 export function drain(client: AppClient): Promise<boolean> {
-  draining ??= drainOnce(client).finally(() => {
-    draining = null;
-  });
-  return draining;
+  if (draining === null) {
+    draining = drainOnce(client).finally(() => {
+      draining = null;
+    });
+    return draining;
+  }
+  drainsNext ??= draining
+    .catch(() => false)
+    .then(() => {
+      drainsNext = null;
+      return drain(client);
+    });
+  return drainsNext;
 }
 
 async function drainOnce(client: AppClient): Promise<boolean> {
