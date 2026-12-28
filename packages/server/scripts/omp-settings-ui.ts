@@ -91,7 +91,8 @@ export interface UiSettings {
  * each by who reads it: only `modes/interactive-mode.ts`, the terminal's own controllers (`modes/controllers`), omp's
  * `main.ts` (which no chat of this app starts through) or `omp browser-relay`; `live.*` is the terminal's `/live`.
  * `spelling.autocomplete`, `update.channel` (omp's own updater and its check at start), `marketplace.autoUpdate`
- * (`main.ts`) and `stream.*` (`omp stream`) came after them, found by reading the pages one by one.
+ * (`main.ts`) and `stream.*` (`omp stream`) came after them, found by reading the pages one by one. `title.generator`
+ * and `title.icons` say how omp's own words name a chat; the app has its own (`src/chat-host/title.ts`).
  * `completion.notify` and `error.notify` are not here: omp reads them only in its terminal, and the app
  * reads them too, for the desktop window's notifications (`apps/ui/src/desktop/notify.ts`).
  */
@@ -150,6 +151,8 @@ const TERMINAL_ONLY: ReadonlySet<string> = new Set([
   "terminal.programStatus",
   "terminal.showImages",
   "terminal.showProgress",
+  "title.generator",
+  "title.icons",
   "treeFilterMode",
   "tui.autoGraph",
   "tui.codexResetFireworks",
@@ -357,6 +360,9 @@ const APP_LEADS: Readonly<Record<string, string>> = {
   interaction: "Input, approvals, notifications, speech and sharing.",
 };
 
+/** What a setting is in the app's chats where nobody set it, when that is not omp's default (`src/chat-host/title.ts`). */
+const APP_DEFAULTS: Readonly<Record<string, unknown>> = { "title.refreshOnReplan": false };
+
 /** A setting's description, with the app's words where omp's say how to type it as JSON. */
 const inAppWords = (key: string, description: string): string =>
   (APP_WORDS[key] ?? []).reduce((text, [omps, ours]) => text.replace(omps, ours), description);
@@ -389,6 +395,7 @@ export function ompSettingsForUi(): UiSettings {
     ui: OmpUi | undefined,
   ): UiSetting => {
     const definition = setting.definition as OmpDefinition;
+    const byDefault = APP_DEFAULTS[setting.id] ?? definition.default;
     const options = ui?.options;
     const condition = ui?.condition;
     return {
@@ -398,7 +405,7 @@ export function ompSettingsForUi(): UiSettings {
       type: definition.type,
       label: place.label,
       description: place.description,
-      ...(definition.default === undefined ? {} : { default: definition.default }),
+      ...(byDefault === undefined ? {} : { default: byDefault }),
       ...(definition.values === undefined ? {} : { values: [...definition.values] }),
       ...(Array.isArray(options)
         ? {
