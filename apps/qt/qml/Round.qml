@@ -26,9 +26,9 @@ Item {
     property string chat: ""
     /** What it asks: "answer", what the person can answer, or "toDo", what they have to do themselves. */
     property string asks: "answer"
-    /** The web's `RoundRun`, and what it shows (`{round, chosen}`). */
+    /** The web's `RoundRun`, and where it is; null until its questions are read. */
     property var run: null
-    property var state: ({ round: null, chosen: null })
+    property var now: null
     /** The thread open in the question's place; "" for none. */
     property string thread: ""
     readonly property alias bench: shared
@@ -98,8 +98,8 @@ Item {
         thread = ""
         const mine = new R.RoundRun(client, (reason) => lost.say(reason))
         run = mine
-        state = mine.getSnapshot()
-        mine.subscribe(() => { if (round.run === mine) round.state = mine.getSnapshot() })
+        now = mine.getSnapshot()
+        mine.subscribe(() => { if (round.run === mine) round.now = mine.getSnapshot() })
     }
     /** From its end on to what the person has to do themselves. */
     function goOn() {

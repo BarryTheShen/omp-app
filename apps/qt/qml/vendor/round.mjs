@@ -182,29 +182,13 @@ var draftOf = ({ picked, typed, note }) => ({
   note,
   skipped: false
 });
-function backInFront(round, { item }, draft) {
+function backInFront(round, { item, given, before }) {
   var _a;
+  const draft = given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
   return Object.assign(Object.assign({}, round), { endedAt: null, left: [item, ...round.left.filter(({ key }) => key !== item.key)], done: round.done.filter((each) => each.item.key !== item.key), held: ((_a = round.held) === null || _a === undefined ? undefined : _a.item.key) === item.key ? null : round.held, drafts: draft === null ? without(round.drafts, item.key) : Object.assign(Object.assign({}, round.drafts), { [item.key]: draft }), refused: null, elsewhere: false, way: "back" });
 }
-function takeBack(round, note = false) {
-  var _a;
-  const { held } = round;
-  if (held === null)
-    return round;
-  const { given, item, before } = held;
-  if (given.kind !== "answer" || given.answer.skipped)
-    return backInFront(round, held, before);
-  const draft = draftOf(given.answer);
-  if (note)
-    return backInFront(round, held, Object.assign(Object.assign({}, draft), { note: (_a = draft.note) !== null && _a !== undefined ? _a : "" }));
-  const oneTap = !item.asked.question.multi && draft.typed === undefined && draft.note === undefined;
-  return backInFront(round, held, oneTap ? before : draft);
-}
-function refuse(round, done, reason) {
-  const { given, item, before } = done;
-  const draft = given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
-  return Object.assign(Object.assign({}, backInFront(round, done, draft)), { refused: { key: item.key, reason } });
-}
+var takeBack = (round) => round.held === null ? round : backInFront(round, round.held);
+var refuse = (round, done, reason) => Object.assign(Object.assign({}, backInFront(round, done)), { refused: { key: done.item.key, reason } });
 function follow(round, items, answering, now) {
   var _a, _b;
   if (round.endedAt !== null)
@@ -361,7 +345,6 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
   });
 };
 var TAKE_BACK_MS = 5000;
-var CHOSEN_MS = 200;
 var ON_THE_WAY = new Map;
 function onTheWay(client) {
   var _a;
@@ -378,7 +361,7 @@ class RoundRun {
     return going.size === 0 ? this.__p_items : this.__p_items.filter(({ key }) => !going.has(key));
   }
   constructor(client, onLost) {
-    this.__p_state = { round: null, chosen: null };
+    this.__p_round = null;
     this.__p_listeners = new Set;
     this.__p_answering = new Set;
     this.__p_read = new Map;
@@ -386,25 +369,15 @@ class RoundRun {
     this.__p_closed = false;
     this.__p_lookedAway = false;
     this.__p_items = [];
-    this.getSnapshot = () => this.__p_state;
+    this.getSnapshot = () => this.__p_round;
     this.subscribe = (listener) => {
       this.__p_listeners.add(listener);
       return () => void this.__p_listeners.delete(listener);
     };
-    this.__p_chosen = () => {
-      var _a, _b, _c;
-      clearTimeout(this.__p_choosing);
-      const { chosen, round } = this.__p_state;
-      if (chosen === null)
-        return;
-      this.__p_show(Object.assign(Object.assign({}, this.__p_state), { chosen: null }));
-      const note = (_c = (_b = (_a = this.__p_draft(round)) === null || _a === undefined ? undefined : _a.note) === null || _b === undefined ? undefined : _b.trim()) !== null && _c !== undefined ? _c : "";
-      this.answer(Object.assign(Object.assign({ picked: [chosen] }, note === "" ? {} : { note }), { skipped: false }));
-    };
     this.__p_sendHeld = () => {
       var _a;
       clearTimeout(this.__p_holding);
-      const held = (_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.held;
+      const held = (_a = this.__p_round) === null || _a === undefined ? undefined : _a.held;
       if (held == null)
         return;
       this.__p_change(sent);
@@ -431,16 +404,10 @@ class RoundRun {
   }
   heard(items) {
     this.__p_items = items;
-    const { round } = this.__p_state;
+    const round = this.__p_round;
     const now = Date.now();
     const waiting = this.__p_waiting();
     this.__p_set(round === null ? beginRound(waiting, now) : follow(round, waiting, this.__p_answering, now));
-  }
-  choose(label) {
-    if (this.__p_state.chosen !== null)
-      return;
-    this.__p_show(Object.assign(Object.assign({}, this.__p_state), { chosen: label }));
-    this.__p_choosing = setTimeout(this.__p_chosen, CHOSEN_MS);
   }
   answer(answer) {
     this.__p_give({ kind: "answer", answer });
@@ -454,7 +421,7 @@ class RoundRun {
   move(type, stays) {
     return __awaiter(this, undefined, undefined, function* () {
       var _a;
-      const item = (_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.left[0];
+      const item = (_a = this.__p_round) === null || _a === undefined ? undefined : _a.left[0];
       if ((item === null || item === undefined ? undefined : item.kind) !== "thread" || item.type === type)
         return;
       if (stays)
@@ -472,20 +439,20 @@ class RoundRun {
     this.__p_sendHeld();
     this.__p_begun();
     this.__p_change((round) => give(round, given, Date.now()));
-    if (((_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.held) != null)
+    if (((_a = this.__p_round) === null || _a === undefined ? undefined : _a.held) != null)
       this.__p_holding = setTimeout(this.__p_sendHeld, TAKE_BACK_MS);
   }
   toTheEnd() {
     this.__p_change(toTheEnd);
   }
-  takeBack(note = false) {
+  takeBack() {
     clearTimeout(this.__p_holding);
-    this.__p_change((round) => takeBack(round, note));
+    this.__p_change(takeBack);
   }
   __p_begun(item) {
     var _a;
     if (item === undefined) {
-      item = (_a = this.__p_state.round) === null || _a === undefined ? undefined : _a.left[0];
+      item = (_a = this.__p_round) === null || _a === undefined ? undefined : _a.left[0];
     }
     if ((item === null || item === undefined ? undefined : item.kind) !== "thread")
       return;
@@ -501,7 +468,7 @@ class RoundRun {
   }
   addWords(item, add) {
     var _a;
-    const { round } = this.__p_state;
+    const round = this.__p_round;
     if (round === null || !round.left.some(({ key }) => key === item.key))
       return false;
     this.__p_begun(round.left.find(({ key }) => key === item.key));
@@ -524,7 +491,6 @@ class RoundRun {
   }
   lookAway() {
     this.__p_lookedAway = true;
-    this.__p_chosen();
     this.__p_sendHeld();
     this.__p_keepDrafts();
   }
@@ -544,7 +510,6 @@ class RoundRun {
     return __awaiter(this, undefined, undefined, function* () {
       if (!(yield this.__p_waits(done.item)))
         return;
-      this.__p_chosen();
       this.__p_change((round) => refuse(round, done, reason));
       if (!this.__p_closed)
         return;
@@ -562,10 +527,6 @@ class RoundRun {
       }
     });
   }
-  __p_draft(round) {
-    const item = round === null || round === undefined ? undefined : round.left[0];
-    return item === undefined ? undefined : round === null || round === undefined ? undefined : round.drafts[item.key];
-  }
   __p_readKept(item) {
     if (this.__p_read.has(item.key))
       return;
@@ -575,7 +536,7 @@ class RoundRun {
       if (draft === undefined)
         return held;
       this.__p_kept.add(item.key);
-      const { round } = this.__p_state;
+      const round = this.__p_round;
       if (round === null || round.drafts[item.key] !== undefined)
         return held;
       if (round.left.some(({ key }) => key === item.key) && worthKeeping(draft, question))
@@ -596,7 +557,7 @@ class RoundRun {
   }
   __p_keepDrafts() {
     var _a;
-    const { round } = this.__p_state;
+    const round = this.__p_round;
     for (const item of (_a = round === null || round === undefined ? undefined : round.left) !== null && _a !== undefined ? _a : []) {
       const draft = round === null || round === undefined ? undefined : round.drafts[item.key];
       if (item.kind === "thread" && draft !== undefined)
@@ -622,7 +583,7 @@ class RoundRun {
     });
   }
   __p_change(next) {
-    const { round } = this.__p_state;
+    const round = this.__p_round;
     if (round === null)
       return;
     const changed = next(round);
@@ -630,14 +591,12 @@ class RoundRun {
     this.__p_set(goesOn ? follow(changed, this.__p_waiting(), this.__p_answering, Date.now()) : changed);
   }
   __p_set(round) {
-    var _a, _b;
-    if (round === this.__p_state.round)
+    if (round === this.__p_round)
       return;
-    const was = this.__p_state.round;
-    const same = ((_a = was === null || was === undefined ? undefined : was.left[0]) === null || _a === undefined ? undefined : _a.key) === ((_b = round.left[0]) === null || _b === undefined ? undefined : _b.key);
-    if (!same)
-      clearTimeout(this.__p_choosing);
-    this.__p_show({ round, chosen: same ? this.__p_state.chosen : null });
+    const was = this.__p_round;
+    this.__p_round = round;
+    for (const listener of [...this.__p_listeners])
+      listener();
     if (round.elsewhere && (was === null || was === undefined ? undefined : was.elsewhere) !== true) {
       clearTimeout(this.__p_telling);
       this.__p_telling = setTimeout(() => this.__p_change((now) => Object.assign(Object.assign({}, now), { elsewhere: false })), TAKE_BACK_MS);
@@ -645,11 +604,6 @@ class RoundRun {
     const item = round.left[0];
     if ((item === null || item === undefined ? undefined : item.kind) === "thread" && !this.__p_closed)
       this.__p_readKept(item);
-  }
-  __p_show(state) {
-    this.__p_state = state;
-    for (const listener of [...this.__p_listeners])
-      listener();
   }
 }
 export {

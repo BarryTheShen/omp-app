@@ -66,6 +66,7 @@ Item {
             card.store = disk
             ask("1", [colour, sizes])
             mouseClick(row(1))
+            mouseClick(button("Next"))
             tryVerify(() => row(0).label === "S")
             mouseClick(row("other"))
             keyClick(Qt.Key_X)
@@ -88,7 +89,8 @@ Item {
         function test_escInOtherKeepsTheAnswers() {
             ask("1", [colour, sizes, more])
             mouseClick(row(1))
-            tryVerify(() => row(0).activeFocus)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => row(0).label === "S" && row(0).activeFocus)
             keyClick(Qt.Key_Space)
             keyClick(Qt.Key_Return)
             compare(row(0).label, "No")
@@ -109,6 +111,50 @@ Item {
             compare(find("review 2").text, "Unanswered")
             keyClick(Qt.Key_Escape)
             compare(window.sent, [{ cancelled: true }])
+        }
+
+        function test_aClickOnlyMarksAnAnswer() {
+            ask("1", [colour, more])
+            mouseClick(row(0))
+            mouseClick(row(1))
+            verify(row(1).on && !row(0).on)
+            compare(row(1).label, "Blue")
+            mouseClick(button("Next"))
+            tryVerify(() => row(1).label === "Yes" && row(1).height > 0)
+            mouseClick(row(1))
+            verify(row(1).on)
+            mouseClick(button("Next"))
+            compare(find("review 0").text, "Blue")
+            compare(find("review 1").text, "Yes")
+            compare(window.sent, [])
+        }
+
+        function test_oneOfAFewIsMarkedAndSent() {
+            const pick = (id) => {
+                window.request = { id: id, method: "ui.select", title: "", params: { title: "Which colour?", options: ["Red", "Blue", "Red"], optionDetails: [{}, { description: "Like the sky" }, {}] } }
+                tryVerify(() => find("option 0") !== null && find("option 0").height > 0)
+            }
+            pick("1")
+            verify(!button("Send").enabled)
+            // Two read alike: each is its own mark.
+            mouseClick(find("option 2"))
+            verify(find("option 2").on && !find("option 0").on)
+            mouseClick(find("option 1"))
+            compare(window.sent, [])
+            mouseClick(button("Send"))
+            compare(window.sent, [{ value: "Blue" }])
+            pick("2")
+            find("option 0").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(window.sent.length, 1)
+            keyClick(Qt.Key_Down)
+            verify(find("option 1").on)
+            keyClick(Qt.Key_Return)
+            compare(window.sent.length, 2)
+            pick("3")
+            mouseClick(find("option 0"))
+            mouseClick(button("Cancel"))
+            compare(window.sent[2], { cancelled: true })
         }
 
         function test_theKeyboardAnswersAll() {

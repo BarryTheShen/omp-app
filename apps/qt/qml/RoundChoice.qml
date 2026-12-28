@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import app.omp.desktop
 
 // One answer of a round's question, as the web's (`RoundQuestion.tsx`, `Choice`): a wide card with the number its key has,
-// its words, and a tick: of each picked where there are several to pick, and of the one answer for the moment before it goes.
+// its words, and its tick once it is marked; an empty ring says that several can be.
 AbstractButton {
     id: choice
     required property string label

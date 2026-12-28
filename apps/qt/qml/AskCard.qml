@@ -273,63 +273,48 @@ Rectangle {
         }
     }
 
-    // —— A plain choice among omp's options ——
+    // —— One of omp's options: a click marks it, Send gives it ——
     Component {
         id: selectBody
         ColumnLayout {
-            spacing: 2
+            id: picking
+            /** By its place: omp's options can repeat a label. */
+            property int marked: -1
+            function mark(at) {
+                marked = at
+                picks.itemAt(at).forceActiveFocus()
+            }
+            function give() { if (marked >= 0) card.send({ value: card.params.options[marked] }) }
+            function key(event) {
+                if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                event.accepted = true
+                if (!event.isAutoRepeat) give()
+            }
+            spacing: 8
             Repeater {
                 id: picks
                 model: card.params.options
-                delegate: Rectangle {
+                delegate: ChoiceRow {
                     id: pick
-                    required property var modelData
+                    required property string modelData
                     required property int index
-                    readonly property var detail: (card.params.optionDetails || [])[index] || ({})
+                    objectName: "option " + index
                     Layout.fillWidth: true
-                    implicitHeight: option.implicitHeight + 12
-                    radius: Theme.radius(6)
-                    color: optionHover.hovered ? Theme.l1 : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.accent
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData
-                    // Buttons to the keyboard, as the web's: Tab and the arrows reach them, Space and Enter press them.
-                    activeFocusOnTab: true
+                    keyed: true
+                    enabled: !card.busy
+                    on: index === picking.marked
+                    label: modelData
+                    description: (card.params.optionDetails || [])[index]?.description || ""
+                    onStep: (by) => picking.mark((index + by + picks.count) % picks.count)
                     onActiveFocusChanged: if (activeFocus) card.bringIntoView(pick)
-                    Keys.onUpPressed: if (index > 0) picks.itemAt(index - 1).forceActiveFocus()
-                    Keys.onDownPressed: if (index < picks.count - 1) picks.itemAt(index + 1).forceActiveFocus()
-                    Keys.onSpacePressed: card.send({ value: modelData })
-                    Keys.onReturnPressed: card.send({ value: modelData })
-                    Keys.onEnterPressed: card.send({ value: modelData })
-                    HoverHandler { id: optionHover }
-                    TapHandler { enabled: !card.busy; onTapped: card.answered({ value: modelData }) }
-                    ColumnLayout {
-                        id: option
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        spacing: 2
-                        Label { Layout.fillWidth: true; text: modelData; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: (detail.description || "") !== ""
-                            text: detail.description || ""
-                            color: Theme.t3
-                            font.pixelSize: Theme.px(12)
-                            wrapMode: Text.Wrap
-                        }
-                    }
+                    onPicked: picking.mark(index)
                 }
             }
-            CardButton {
-                Layout.topMargin: 6
-                text: "Cancel"
-                variant: "secondary"
-                enabled: !card.busy
-                onClicked: card.answered({ cancelled: true })
+            RowLayout {
+                Layout.topMargin: 4
+                spacing: 8
+                CardButton { text: "Send"; enabled: !card.busy && picking.marked >= 0; onClicked: picking.give() }
+                CardButton { text: "Cancel"; variant: "secondary"; enabled: !card.busy; onClicked: card.send({ cancelled: true }) }
             }
         }
     }
@@ -499,11 +484,6 @@ Rectangle {
                 update(tab, (now) => ({ picked: [label], typed: undefined, note: now.note }))
                 mark(at)
             }
-            // A click on a single answer: chosen, and on to the next question or Review; never sent.
-            function clickChoice(at) {
-                choose(at)
-                if (count > 1) goTo(tab + 1)
-            }
             function toggle(label) {
                 update(tab, (now) => ({
                     picked: now.picked.includes(label) ? now.picked.filter((value) => value !== label) : now.picked.concat([label]),
@@ -544,8 +524,8 @@ Rectangle {
                 goTo(tab + by)
                 return true
             }
-            // omp's keys, as the web's card has them: Enter chooses and goes on, Tab and Shift+Tab change question, N adds
-            // a note, Esc skips them all. The text boxes keep their own (they take them first).
+            // omp's keys, as the web's card has them: Enter chooses and goes on (a click only chooses), Tab and Shift+Tab
+            // change question, N adds a note, Esc skips them all. The text boxes keep their own (they take them first).
             function key(event) {
                 if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
                 if (event.key === Qt.Key_Escape) {
@@ -662,9 +642,8 @@ Rectangle {
                                 ask.mark(index)
                                 Qt.callLater(card.bringIntoView, answerRow)
                             }
-                            onPicked: (byPointer) => {
+                            onPicked: {
                                 if (multi) ask.toggle(modelData.label)
-                                else if (byPointer) ask.clickChoice(index)
                                 else ask.choose(index)
                             }
                         }
@@ -1335,8 +1314,7 @@ Rectangle {
         /** What Tab (1) and Shift+Tab (-1) do here instead of leaving the row; false from it lets them leave. */
         property var tabKey: null
         readonly property alias hovered: rowHover.hovered
-        /** By a click, or by a key, which only picks. */
-        signal picked(bool byPointer)
+        signal picked()
         signal step(int by)
         implicitHeight: rowColumn.implicitHeight
         color: "transparent"
@@ -1345,7 +1323,7 @@ Rectangle {
         Keys.enabled: keyed
         Keys.onTabPressed: (event) => event.accepted = row.tabKey !== null && row.tabKey(1)
         Keys.onBacktabPressed: (event) => event.accepted = row.tabKey !== null && row.tabKey(-1)
-        Keys.onSpacePressed: row.picked(false)
+        Keys.onSpacePressed: row.picked()
         Keys.onUpPressed: row.step(-1)
         Keys.onLeftPressed: row.step(-1)
         Keys.onDownPressed: row.step(1)
@@ -1358,7 +1336,7 @@ Rectangle {
             enabled: row.enabled
             onTapped: {
                 if (row.keyed) row.forceActiveFocus()
-                row.picked(true)
+                row.picked()
             }
         }
         RowLayout {

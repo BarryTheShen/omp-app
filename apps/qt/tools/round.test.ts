@@ -101,8 +101,8 @@ describe("a round over the desktop's own calls", () => {
         boxes[key] = change(boxes[key] ?? "");
       },
     });
-  const left = (run: { getSnapshot(): { round: { left: { key: string }[] } } }) =>
-    run.getSnapshot().round.left.map(({ key }) => key);
+  const left = (run: { getSnapshot(): { left: { key: string }[] } }) =>
+    run.getSnapshot().left.map(({ key }) => key);
 
   beforeEach(() => {
     now = 0;
@@ -121,17 +121,18 @@ describe("a round over the desktop's own calls", () => {
     });
   });
 
-  test("a tap brings the next question, and goes as a post once it can no longer be taken back", async () => {
+  test("an answer brings the next question, and goes as a post once it can no longer be taken back", async () => {
     const run = new qt.RoundRun(client(), () => undefined);
     run.heard(items("a", "b"));
-    run.choose("Left");
-    await pass(200);
+    run.change(qt.withChoice(qt.EMPTY_DRAFT, "Left", false));
+    await pass(5_000);
+    expect(left(run)).toEqual(["t-a:e2:a", "t-b:e2:b"]);
+    run.answer({ picked: ["Left"], skipped: false });
     expect(left(run)).toEqual(["t-b:e2:b"]);
     run.takeBack();
     await pass(5_000);
     expect(calls).toEqual([]);
-    run.choose("Right");
-    await pass(200);
+    run.answer({ picked: ["Right"], skipped: false });
     await pass(5_000);
     expect(calls.map(({ name, args }) => [name, args])).toEqual([
       [
@@ -141,7 +142,7 @@ describe("a round over the desktop's own calls", () => {
     ]);
     calls[0]?.then({});
     await pass(0);
-    expect(run.getSnapshot().round.held).toBeNull();
+    expect(run.getSnapshot().held).toBeNull();
   });
 
   test("refused, it is back with its words when it still waits, and they are kept once the round was left", async () => {

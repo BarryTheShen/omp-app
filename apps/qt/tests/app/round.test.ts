@@ -98,7 +98,7 @@ if (serverHas("host.question-types")) {
     });
 
   check(
-    "from the chat: a click answers and brings the next, it can be taken back, then it goes",
+    "from the chat: a click marks an answer, Next gives it, it can be taken back, then it goes",
     async ({ app, server }) => {
       await start(app);
       expect(await app.all(PILL)).toEqual([]);
@@ -120,7 +120,12 @@ if (serverHas("host.question-types")) {
       await app.one(PLACE("1 of 3"));
       await app.one({ kind: "Rich", text: /The harbour is larger/ });
       await pictures(app, "question");
+      // Marked, and another one after it: nothing goes on by itself.
+      await app.press(CHOICE("The harbour"));
       await app.press(CHOICE("The garden"));
+      await pictures(app, "marked");
+      await app.one(PLACE("1 of 3"));
+      await app.press(KEY("Next"));
       await come(app, "What do we eat?");
       await app.one(HELD("The garden"));
       await pictures(app, "held");
@@ -129,10 +134,12 @@ if (serverHas("host.question-types")) {
       await come(app, "Which venue do we book?");
       await app.one(PLACE("1 of 3"));
       expect(saidOnServer(server, "The garden")).toBe(had);
-      app.key("1");
+      app.key("1", "Return");
       await come(app, "What do we eat?");
       await app.one(HELD("The harbour"));
       // With a note after all.
+      await app.press(KEY("Take back"));
+      await come(app, "Which venue do we book?");
       await app.press(KEY("Add a note"));
       await app.one(FIELD);
       app.type("With a boat");
@@ -285,6 +292,7 @@ if (serverHas("host.question-types")) {
       // Whose it is, by its chat and its thread.
       await app.one({ id: "round-from", text: / · Winter party$/ });
       await app.press(CHOICE("Rock"));
+      await app.press(KEY("Send"));
       await app.one(END("All done"));
       await app.one({ text: "2 questions from 2 chats, in under a minute" });
       await app.press(KEY("Done"));
@@ -317,7 +325,7 @@ if (serverHas("host.question-types")) {
       app.key("ctrl+shift+d");
       await app.press(PILL);
       await come(app, "Which month?");
-      app.key("1");
+      app.key("1", "Return");
       await come(app, "Inside or outside?");
       app.key("Escape");
       await app.gone(PLACE("2 of 2"));
@@ -325,7 +333,7 @@ if (serverHas("host.question-types")) {
       await come(app, "Inside or outside?");
       await pictures(app, "elsewhere");
       await app.one(PLACE("1 of 1"));
-      app.key("2");
+      app.key("2", "Return");
       await app.one(END("All done"));
       app.key("Return");
       await app.closeSecond();
@@ -347,7 +355,7 @@ if (serverHas("host.question-types")) {
       await come(app, "At which hour?");
       const had = saidOnServer(server, "Ten");
       await server.halt();
-      app.key("2");
+      app.key("2", "Return");
       await come(app, "Which last song?");
       app.type("The slow one");
       app.key("Return");

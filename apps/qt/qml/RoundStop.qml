@@ -57,7 +57,7 @@ FocusScope {
         Rectangle { visible: foot.visible; Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
         RowLayout {
             id: foot
-            visible: (page.round.state.round?.left.length ?? 0) > 1
+            visible: (page.round.now?.left.length ?? 0) > 1
             Layout.leftMargin: 12
             Layout.topMargin: 8
             Layout.bottomMargin: 8

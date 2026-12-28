@@ -12,7 +12,7 @@ Popup {
     id: dialog
     required property var round
     readonly property alias filePlace: fileHolder
-    readonly property var now: round.state.round
+    readonly property var now: round.now
     readonly property var item: now === null || now.endedAt !== null ? null : now.left[0] ?? null
     /** What the page shows: the question by its key, the end by its time, or "" until the questions are read. */
     readonly property string pageKey: now === null ? "" : item === null ? "end " + now.endedAt : item.key
@@ -144,14 +144,6 @@ Popup {
                     maximumLineCount: 1
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
-                }
-                AppButton {
-                    visible: heldLine.held !== null && heldLine.held.given.kind === "answer"
-                        && heldLine.held.given.answer.picked.length > 0 && heldLine.held.given.answer.note === undefined
-                    variant: "link"
-                    text: "Add a note"
-                    focusPolicy: Qt.TabFocus
-                    onClicked: dialog.round.run.takeBack(true)
                 }
                 AppButton {
                     visible: heldLine.held !== null

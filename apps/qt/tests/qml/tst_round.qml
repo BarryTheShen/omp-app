@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtTest
 
-// The questions that wait, one at a time (`Round.qml`), with the web's own rules on Qt's engine: what a click, a key and
-// the way back do, what goes to the server and when, and what comes of an answer sent before the app was closed.
+// The questions that wait, one at a time (`Round.qml`), with the web's own rules on Qt's engine: what a click, a key, Next
+// and the way back do, what goes to the server and when, and what comes of an answer sent before the app was closed.
 Item {
     id: window
     width: 900
@@ -134,12 +134,20 @@ Item {
             wait(0)
         }
 
-        function test_aClickBringsTheNextAndGoesAfterItCanBeTakenBack() {
+        function test_aClickMarksNextGivesAndItGoesAfterItCanBeTakenBack() {
             waits([asked("a"), asked("b")])
             opens("Which a?")
             compare(named("round-place").text, "1 of 2")
             verify(says("A chat · Thread a"))
-            pressed(choice("Right"))
+            verify(!button("Next").enabled)
+            const place = button("Next").mapToItem(null, 0, 0)
+            pressed(choice("Left"))
+            mouseClick(choice("Right"))
+            verify(choice("Right").on && !choice("Left").on)
+            compare(button("Next").mapToItem(null, 0, 0), place)
+            wait(300)
+            verify(says("Which a?"))
+            mouseClick(button("Next"))
             tryVerify(() => says("Which b?"))
             compare(named("round-place").text, "2 of 2")
             compare(named("round-held").text, "Right")
@@ -147,9 +155,12 @@ Item {
             press("Take back")
             tryVerify(() => says("Which a?"))
             compare(named("round-place").text, "1 of 2")
+            verify(choice("Right").on)
             // By its key, and by Skip after it: what is held goes once the person goes on.
             wait(320)
             keyClick(Qt.Key_1)
+            verify(choice("Left").on && !choice("Right").on)
+            keyClick(Qt.Key_Return)
             tryVerify(() => says("Which b?"))
             press("Skip")
             tryVerify(() => says("All done"))
@@ -167,16 +178,45 @@ Item {
             opens("Which a?")
             wait(320)
             keyClick(Qt.Key_1)
+            keyClick(Qt.Key_Return)
             tryVerify(() => says("Which b?"))
             keyClick(Qt.Key_1)
+            keyClick(Qt.Key_Return)
+            verify(!choice("Left").on)
             wait(250)
             verify(says("Which b?"))
+        }
+
+        function test_markedAndLeftItIsNotSent() {
+            waits([asked("a"), asked("b")])
+            opens("Which a?")
+            pressed(choice("Left"))
+            verify(choice("Left").on)
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !round.opened)
+            compare(server.posts.length, 0)
+        }
+
+        function test_enterIsForTheAnswerThatIsMarked() {
+            waits([asked("a"), asked("b")])
+            opens("Which a?")
+            wait(320)
+            // The keys on an answer: Enter marks it, and then gives it.
+            choice("Left").forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            verify(choice("Left").on && says("Which a?"))
+            // By its number another one is marked: Enter is for that one, not for the one with the keys.
+            keyClick(Qt.Key_2)
+            verify(choice("Right").on)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => says("Which b?"))
+            compare(named("round-held").text, "Right")
         }
 
         function test_severalArePickedAndEnterGivesThem() {
             waits([asked("a", {}, { multi: true })])
             opens("Which a?")
-            verify(!button("Answer").enabled)
+            verify(!button("Send").enabled)
             wait(320)
             keyClick(Qt.Key_1)
             keyClick(Qt.Key_2)
@@ -205,6 +245,7 @@ Item {
             opens("Which a?")
             tryVerify(() => named("round-field").text === "Up")
             tryVerify(() => named("round-field").activeFocus)
+            wait(320)
             keyClick(Qt.Key_Return)
             tryVerify(() => says("Which b?"))
             round.close()
@@ -219,10 +260,16 @@ Item {
             opens("Which a?")
             pressed(choice("Other…"))
             tryVerify(() => writes())
+            for (const letter of "Up") keyClick(letter)
+            // An answer marked by mistake takes the words' place; they are there again.
             mouseClick(choice("Left"))
-            tryVerify(() => says("Which b?"))
+            compare(named("round-field"), null)
+            mouseClick(choice("Other…"))
+            tryVerify(() => writes() && named("round-field").text === "Up")
+            mouseClick(choice("Left"))
             press("Add a note")
-            tryVerify(() => says("Which a?") && writes())
+            tryVerify(() => writes())
+            compare(named("round-field").text, "")
             compare(named("round-field").placeholderText, "A note with your answer…")
             for (const letter of "Now") keyClick(letter)
             keyClick(Qt.Key_Return)
@@ -270,6 +317,7 @@ Item {
             waits([asked("a"), asked("b")])
             opens("Which a?")
             pressed(choice("Left"))
+            mouseClick(button("Next"))
             tryVerify(() => says("Which b?"))
             tryVerify(() => server.posts.length === 1, 6000)
             server.ended(server.posts[0], "No room")
@@ -282,7 +330,7 @@ Item {
             opens("Which a?")
             tryVerify(writes)
             for (const letter of "Up") keyClick(letter)
-            press("Answer")
+            press("Send")
             tryVerify(() => says("All done"))
             round.close()
             server.ended(server.posts[0], "No room.")
@@ -398,7 +446,7 @@ Item {
             server.questionClocks = JSON.stringify({ "t-a": { "e2/a": { at: Date.now() + 3600000, pick: "Left", undo: "Say so." } } })
             opens("Which a?")
             verify(button("Wait for me") !== null)
-            pressed(choice("Other…"))
+            pressed(choice("Left"))
             tryVerify(() => server.calls.some((one) => one.name === "stopQuestionClock"))
         }
 

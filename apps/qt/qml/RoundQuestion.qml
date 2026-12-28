@@ -6,8 +6,8 @@ import "threads.mjs" as T
 import "vendor/round.mjs" as R
 
 // One question of a round, as the web's (`RoundQuestion.tsx`): whose it is, the question, why it is asked, and its answers
-// as wide cards. With one answer to give, the click is the answer. Words (Other…, a question without choices, a note) are
-// written in a field under them. The keys 1 to 9 pick as a click does; Enter gives several picked.
+// as wide cards. A click marks an answer, and Next gives what is marked. Words (Other…, a question without choices, a note)
+// are written in a field under them. The keys 1 to 9 mark as a click does; Enter is Next.
 FocusScope {
     id: page
     required property var round
@@ -16,7 +16,7 @@ FocusScope {
     /** It takes another's place, and comes in from its side. */
     property bool slides: false
 
-    readonly property var state: round.state
+    readonly property var now: round.now
     property string key: ""
     /** Another one is on the screen by now; this page goes at once, as it was. */
     readonly property bool gone: key !== "" && item?.key !== key
@@ -24,14 +24,17 @@ FocusScope {
     // Compared here: `gone` may not have followed yet.
     onItemChanged: if (key === "" || item?.key === key) held = item
     property var draft: R.EMPTY_DRAFT
-    readonly property var draftNow: key !== "" && item?.key !== key ? null : state.round?.drafts[item.key] ?? R.EMPTY_DRAFT
+    readonly property var draftNow: key !== "" && item?.key !== key ? null : now?.drafts[item.key] ?? R.EMPTY_DRAFT
     onDraftNowChanged: if (draftNow !== null) draft = draftNow
+    /** What Other… held when an answer took its place: marked by mistake, the words are there again. */
+    property string wrote: ""
+    onDraftChanged: if (draft.typed !== undefined) wrote = draft.typed
     readonly property var asked: held?.asked ?? null
     readonly property var question: asked?.question ?? ({ question: "", options: [], multi: false })
     readonly property bool several: question.multi === true
-    readonly property string refused: !gone && state.round?.refused?.key === key ? state.round.refused.reason : ""
+    readonly property string refused: !gone && now?.refused?.key === key ? now.refused.reason : ""
     property string problem: ""
-    readonly property bool last: (state.round?.left.length ?? 0) < 2
+    readonly property bool last: (now?.left.length ?? 0) < 2
     readonly property var bench: round.bench
     readonly property string folder: bench.folderOf(asked?.chat ?? bench.mainChat) || round.folder
 
@@ -39,8 +42,8 @@ FocusScope {
         held = item
         key = item.key
         draft = draftNow
-        writesAtOnce = writing || draft.note === ""
-        if (slides) slide.start(state.round.way === "back" ? -32 : 32)
+        writesAtOnce = writing
+        if (slides) slide.start(now.way === "back" ? -32 : 32)
     }
     /** A question that just came takes no press yet: the second of a double click was meant for the one before. */
     readonly property double shownAt: Date.now()
@@ -58,22 +61,23 @@ FocusScope {
 
     readonly property var options: question.options.filter((one) => !R.isOtherLabel(one.label))
     readonly property string recommended: question.recommended === undefined ? "" : question.options[question.recommended]?.label ?? ""
-    function pick(label) {
-        if (several) round.run.change(R.withChoice(draft, label, true))
-        else round.run.choose(label)
-    }
+    function pick(label) { round.run.change(R.withChoice(draft, label, several)) }
     function other() {
         // The one answer to give stays on when it is pressed again; its field is the thing to go to.
         const on = draft.typed !== undefined
-        if (!on || several) round.run.change(R.withOther(draft, on ? undefined : "", several))
+        if (!on || several) round.run.change(R.withOther(draft, on ? undefined : wrote, several))
         if (!on || !several) field.forceActiveFocus()
+    }
+    function addNote() {
+        round.run.change(Object.assign({}, draft, { note: "" }))
+        field.forceActiveFocus()
     }
     function press(at) {
         if (at < options.length) pick(options[at].label)
         else if (at === options.length) other()
     }
     readonly property var answer: R.answerOf(draft)
-    function answerNow() { if (answer !== null && !gone) round.run.answer(answer) }
+    function goOn() { if (answer !== null) settled(() => page.round.run.answer(page.answer)) }
     function move(type) {
         problem = ""
         round.run.move(type, (round.asks === "toDo") === (type === "do")).catch((failure) => page.problem = T.notChanged(failure.message))
@@ -81,12 +85,17 @@ FocusScope {
     Keys.onPressed: (event) => {
         if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (question.options.length === 0 || field.activeFocus) return
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && nowhere.activeFocus && several) {
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            // On an answer not marked yet, and on any other button, it presses that (`RoundDialog.qml`).
+            const focused = page.Window.activeFocusItem
+            if (focused?.click !== undefined && focused.on !== true) return
             event.accepted = true
-            answerNow()
+            if (!event.isAutoRepeat) goOn()
         } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
             event.accepted = true
             const at = event.key - Qt.Key_1
+            // Left on another answer, the keys would have Enter press that one.
+            rest()
             settled(() => page.press(at))
         }
     }
@@ -254,7 +263,7 @@ FocusScope {
                             says: (modelData.description ?? "").trim()
                             recommended: modelData.label === page.recommended
                             several: page.several
-                            on: page.state.chosen === null || page.several ? page.draft.picked.includes(modelData.label) : page.state.chosen === modelData.label
+                            on: page.draft.picked.includes(modelData.label)
                             at: index + 1
                             onClicked: page.settled(() => page.pick(modelData.label))
                         }
@@ -265,10 +274,15 @@ FocusScope {
                         label: "Other…"
                         quiet: true
                         several: page.several
-                        on: page.state.chosen === null && page.draft.typed !== undefined
+                        on: page.draft.typed !== undefined
                         at: page.options.length + 1
                         onClicked: page.settled(page.other)
                     }
+                }
+                FootKey {
+                    visible: !field.visible
+                    text: "Add a note"
+                    onClicked: page.settled(page.addNote)
                 }
                 AppArea {
                     id: field
@@ -304,11 +318,11 @@ FocusScope {
                         interval: 0
                         onTriggered: scroller.see(field.y + field.cursorRectangle.y - 12, field.y + field.cursorRectangle.y + field.cursorRectangle.height + 24)
                     }
-                    // Enter answers, as it sends in a message box; with Shift it starts a line.
+                    // Enter goes on, as it sends in a message box; with Shift it starts a line.
                     Keys.onPressed: (event) => {
                         if ((event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) || (event.modifiers & (Qt.ShiftModifier | Qt.AltModifier))) return
                         event.accepted = true
-                        if (!event.isAutoRepeat) page.answerNow()
+                        if (!event.isAutoRepeat) page.goOn()
                     }
                 }
             }
@@ -340,13 +354,12 @@ FocusScope {
             FootKey { text: "Skip"; onClicked: page.settled(() => page.round.run.skip()) }
             Item { Layout.fillWidth: true }
             AppButton {
-                visible: page.several || page.writing || page.noting
                 leftPadding: 20
                 rightPadding: 20
                 focusPolicy: Qt.TabFocus
-                text: "Answer"
+                text: page.last ? "Send" : "Next"
                 enabled: page.answer !== null
-                onClicked: page.answerNow()
+                onClicked: page.goOn()
             }
         }
     }
