@@ -108,6 +108,8 @@ export function RoleScreen({ roleId }: { roleId: string }) {
             />
           )}
         </View>
+        {said === null ? null : <Text style={kit.note}>{said}</Text>}
+        {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       </Section>
       {role.role === "web" ? (
         <SearchEnginesPart chat={chat} hub={hub} role={role} onFallbacks={setFallbacks} />
@@ -190,8 +192,6 @@ export function RoleScreen({ roleId }: { roleId: string }) {
           <Text style={kit.note}>{listed.length - SHOWN} more: type to narrow the list.</Text>
         ) : null}
       </Section>
-      {said === null ? null : <Text style={styles.words}>{said}</Text>}
-      {problem === null ? null : <Text style={[kit.problem, styles.pad]}>{problem}</Text>}
     </ScrollView>
   );
 }
@@ -199,7 +199,6 @@ export function RoleScreen({ roleId }: { roleId: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { gap: 6, paddingTop: 8, paddingBottom: 48 },
-  words: { color: colors.muted, fontSize: 14, lineHeight: 20, paddingHorizontal: 16 },
   pad: { padding: 16 },
   row: {
     flexDirection: "row",
