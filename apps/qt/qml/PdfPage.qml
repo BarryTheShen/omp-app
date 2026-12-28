@@ -82,6 +82,8 @@ Item {
         if (from !== null) {
             view.contentX = held(from.x, view.contentWidth - view.width)
             view.contentY = held(from.y, view.contentHeight - view.height)
+            // The one gone to stays marked, also a last one too short to reach the head (`sheetAt`).
+            sheet = Math.max(0, names.findIndex((one) => one.name === from.sheet))
         }
         sync()
     }
@@ -90,7 +92,10 @@ Item {
         view.forceActiveFocus()
     }
     /** Where the reader is, for the file's next version (`from`). */
-    function place() { return !laid && from !== null ? from : { zoom: zoom, x: view.contentX, y: view.contentY } }
+    function place() {
+        return !laid && from !== null ? from
+            : { zoom: zoom, x: view.contentX, y: view.contentY, sheet: names.length > sheet ? names[sheet].name : "" }
+    }
 
     function held(at, most) { return Math.max(0, Math.min(at, most)) }
     /** Lays the pages out anew; what is at `x`, `y` of the view stays there. */
