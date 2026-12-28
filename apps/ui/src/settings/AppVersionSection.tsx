@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { APP_RELEASES, AppPort, AppUpdates, isNewerRelease } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "../desktop/bridge";
@@ -128,7 +129,8 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           setUpdates(next);
           setConfirming(null);
         },
-        (failure: unknown) => setProblem(`omp-app ${version} was not installed: ${words(failure)}`),
+        (failure: unknown) =>
+          setProblem(`${brand.name} ${version} was not installed: ${words(failure)}`),
       )
       .finally(() => setBusy(false));
   };
@@ -168,8 +170,8 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
   };
 
   return (
-    <section aria-label="omp-app">
-      <h3 className="mt-6 text-xs font-medium text-t3">omp-app</h3>
+    <section aria-label={brand.name}>
+      <h3 className="mt-6 text-xs font-medium text-t3">{brand.name}</h3>
       <p className="mt-2 text-sm text-t2">
         {server === null ? "\u00a0" : `This server runs ${versionWords(server)}.`}
       </p>
@@ -181,7 +183,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           {newer !== null && job === null && (
             <div className="flex items-center gap-4">
               <p className="min-w-0 flex-1 text-sm text-t1">
-                omp-app {newer} is out
+                {brand.name} {newer} is out
                 {updates.latest === null ? "" : ` (${dayOf(updates.latest.at)})`}.
               </p>
               {can && (
@@ -217,17 +219,19 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           {confirming !== null && (
             <div
               role="alertdialog"
-              aria-label="Install omp-app"
+              aria-label={`Install ${brand.name}`}
               className="rounded-md border border-l2 p-3"
             >
-              <p className="text-sm text-t1">Install omp-app {confirming} on the server now?</p>
+              <p className="text-sm text-t1">
+                Install {brand.name} {confirming} on the server now?
+              </p>
               <p className="mt-1 text-xs text-t3">
                 The server restarts with it: every chat reconnects, and opening a chat is slow for
                 about a minute.
               </p>
               <div className="mt-2 flex gap-2">
                 <Button size="sm" disabled={busy} onClick={() => install(confirming)}>
-                  Install omp-app {confirming}
+                  Install {brand.name} {confirming}
                 </Button>
                 <Button
                   size="sm"
@@ -242,25 +246,25 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           )}
           {job?.step === "downloading" && (
             <p role="status" className="text-xs text-t2">
-              Downloading omp-app {job.version}…
+              Downloading {brand.name} {job.version}…
             </p>
           )}
           {job?.step === "installing" && (
             <p role="status" className="text-xs text-t2">
-              Installing omp-app {job.version}: the server restarts, and this page offers to reload
-              when it is back.
+              Installing {brand.name} {job.version}: the server restarts, and this page offers to
+              reload when it is back.
             </p>
           )}
           {job?.step === "failed" && (
             <p role="alert" className="text-xs text-bad-ink">
-              omp-app {job.version} did not install
+              {brand.name} {job.version} did not install
               {job.detail === undefined ? "." : `: ${job.detail}`}
             </p>
           )}
           {last !== null && job === null && (
             <div className="flex items-center gap-4">
               <p className="min-w-0 flex-1 text-xs text-t3">
-                Updated from omp-app {last.from} on {dayOf(last.at)}.
+                Updated from {brand.name} {last.from} on {dayOf(last.at)}.
               </p>
               {can && (
                 <Button
@@ -278,7 +282,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-4">
                 <p className="min-w-0 flex-1 text-sm text-t1">
-                  This desktop app can update to omp-app {desktopNewer}.
+                  This desktop app can update to {brand.name} {desktopNewer}.
                 </p>
                 <Button
                   size="sm"
@@ -291,8 +295,8 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
               </div>
               {desktopStep?.kind === "installing" && (
                 <p role="status" className="text-xs text-t2">
-                  Downloading omp-app {desktopNewer}; Ubuntu asks your password to install it, then
-                  the app restarts.
+                  Downloading {brand.name} {desktopNewer}; Ubuntu asks your password to install it,
+                  then the app restarts.
                 </p>
               )}
               {desktopStep?.kind === "by-hand" && (

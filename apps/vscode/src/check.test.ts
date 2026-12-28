@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { brand } from "@omp-app/contracts/brand";
 import { afterEach, describe, expect, test } from "vitest";
 import { whyNotShown } from "./check";
 
@@ -41,7 +42,7 @@ describe("whyNotShown", () => {
       const address = await app(200, { "content-security-policy": policy });
       expect(await whyNotShown(address)).toEqual({
         kind: "not-allowed",
-        text: `omp app at ${address} doesn't let VS Code show it: it is older than this extension. Update omp app, then click Try again.`,
+        text: `${brand.name} at ${address} doesn't let VS Code show it: it is older than this extension. Update ${brand.name}, then click Try again.`,
       });
     }
   });
@@ -64,6 +65,6 @@ describe("whyNotShown", () => {
     );
     const unreachable = await whyNotShown(gone);
     expect(unreachable?.kind).toBe("unreachable");
-    expect(unreachable?.text).toMatch(new RegExp(`^omp app can't be reached at ${gone} \\(`));
+    expect(unreachable?.text).toMatch(new RegExp(`^${brand.name} can't be reached at ${gone} \\(`));
   });
 });

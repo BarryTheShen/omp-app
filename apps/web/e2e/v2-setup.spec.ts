@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { brand } from "@omp-app/contracts/brand";
 import type { Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
 
@@ -37,7 +38,7 @@ realTest.describe("set up omp-app", () => {
 
       await openApp(page);
       await page.getByRole("button", { name: "Set up", exact: true }).click();
-      await expect(dialog(page)).toContainText("Set up omp-app · 1 of 9");
+      await expect(dialog(page)).toContainText(`Set up ${brand.name} · 1 of 9`);
       await dialog(page).getByRole("checkbox", { name: "Study and notes" }).click();
       await next(page).click();
       await skip(page).click(); // where
@@ -64,7 +65,7 @@ realTest.describe("set up omp-app", () => {
       // Untick one: it stays as it is.
       await changes.getByRole("checkbox", { name: "omp: thinking level" }).click();
       await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
-      await expect(dialog(page)).toContainText("omp-app is set up");
+      await expect(dialog(page)).toContainText(`${brand.name} is set up`);
       await expect(dialog(page)).toContainText("2 settings changed");
       await expect(html).toHaveAttribute("data-theme", /light/);
       await expect.poll(settings).toMatch(/approvalMode: always-ask/);

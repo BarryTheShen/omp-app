@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import { expect, type Page } from "@playwright/test";
 import { realTest } from "./real-omp";
 
@@ -180,7 +181,7 @@ realTest.describe("new UI lite view in its host's look", () => {
       const html = page.locator("html");
       const menu = page.getByRole("menu");
       await page.getByRole("button", { name: "Theme" }).click();
-      await menu.getByRole("menuitemradio", { name: "Match omp app" }).click();
+      await menu.getByRole("menuitemradio", { name: `Match ${brand.name}` }).click();
       // The app's own look, dark until it was changed, without the host's colours.
       await expect(html).toHaveAttribute("data-theme", "tern-dark");
       await expect
@@ -202,7 +203,7 @@ realTest.describe("new UI lite view in its host's look", () => {
       await expect(html).toHaveAttribute("data-theme", "tern-light");
       await expect(box(page)).toBeVisible({ timeout: 120_000 });
       await page.getByRole("button", { name: "Theme" }).click();
-      await expect(menu.getByRole("menuitemradio", { name: "Match omp app" })).toBeChecked();
+      await expect(menu.getByRole("menuitemradio", { name: `Match ${brand.name}` })).toBeChecked();
 
       // Matching the host again brings the host's look back.
       await menu.getByRole("menuitemradio", { name: "Match the system" }).click();

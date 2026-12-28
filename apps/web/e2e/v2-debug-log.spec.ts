@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { brand } from "@omp-app/contracts/brand";
 import type { Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
 
@@ -35,7 +36,7 @@ realTest.describe("new UI debug log", () => {
         await search.press("Enter");
       });
       expect(fromPalette.name).toMatch(/^omp-app-debug-.+\.log$/);
-      expect(fromPalette.text.split("\n")[0]).toBe("omp app debug report");
+      expect(fromPalette.text.split("\n")[0]).toBe(`${brand.name} debug report`);
 
       await settings(page).first().click();
       const section = page.getByRole("region", { name: "Debug log" });
@@ -76,7 +77,7 @@ realTest.describe("new UI debug log", () => {
       // A finger's size, as everything tapped outside the chat (#2816).
       expect((await save.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       const saved = await download(page, () => save.tap());
-      expect(saved.text.split("\n")[0]).toBe("omp app debug report");
+      expect(saved.text.split("\n")[0]).toBe(`${brand.name} debug report`);
       expect(realApp.problems).toEqual([]);
       await context.close();
     },

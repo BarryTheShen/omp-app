@@ -6,7 +6,9 @@
  * app), so neither the Bark server nor Apple reads them. `id` (the notification's tag) makes a newer push replace
  * the older one on the phone.
  */
+
 import { createCipheriv, randomInt } from "node:crypto";
+import { brand } from "@omp-app/contracts/brand";
 
 export interface BarkConfig {
   readonly server: string;
@@ -59,7 +61,7 @@ export function barkRequest(config: BarkConfig, push: BarkPush, iv = barkIv()): 
   const fields: Record<string, string> = {
     title: push.title,
     body: push.body,
-    group: "omp",
+    group: brand.short,
     ...(push.chat === undefined ? {} : { url: barkChatLink(push.chat) }),
   };
   const form = new URLSearchParams(

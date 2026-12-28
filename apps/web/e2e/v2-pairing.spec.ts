@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { brand } from "@omp-app/contracts/brand";
 import type { Page } from "@playwright/test";
 import { codeToType, expect, realTest } from "./real-omp";
 
@@ -77,7 +78,7 @@ realTest.describe("new UI device pairing", () => {
       const itself = devices(phone).getByRole("listitem", { name: "Test phone" });
       await expect(itself).toContainText("This device");
       // It said which app it runs as it connected: the one this server serves.
-      await expect(itself).toContainText("omp-app dev, the newest");
+      await expect(itself).toContainText(`${brand.name} dev, the newest`);
 
       // Removed: its page is refused at once, and a reload shows the pairing screen. What that page asks just then meets a
       // link that is closing.
