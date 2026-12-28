@@ -16,6 +16,16 @@ export function touchedElement(event: object): TouchedElement | null {
   return (event as { readonly _targetInst?: TouchedElement | null })._targetInst ?? null;
 }
 
+/** Whether a tap there is answered: by `on` or anything it stands in. */
+export function touchedControl(on: TouchedElement | null | undefined): boolean {
+  for (let at = on ?? null; at !== null; at = at.return) {
+    const { onPress, onClick, accessibilityRole } = at.memoizedProps ?? {};
+    if (typeof onPress === "function" || typeof onClick === "function") return true;
+    if (accessibilityRole === "button" || accessibilityRole === "link") return true;
+  }
+  return false;
+}
+
 /** Where on the screen a finger went down, in tenths of it: what a tap on something without a name is told by. */
 export function touchedPlace(
   x: number,

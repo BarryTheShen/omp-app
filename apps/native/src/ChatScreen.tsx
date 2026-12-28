@@ -132,7 +132,8 @@ import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { type CountedRows, EntryPlaces, entryAt, rowEntry, rowsAt, thumbPlace } from "./thumbPlace";
-import { useToTop } from "./toTop";
+import { toTop, useToTop } from "./toTop";
+import { touchedControl, touchedElement } from "./touched";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 
@@ -1267,10 +1268,11 @@ export const ChatScreen = memo(function ChatScreen({
     following.current = false;
   // A tap on the clock takes the list to its top, as everywhere in iOS; not while the details lie over it, whose × is
   // right under the clock (11,152 pt, Dec 23).
-  const toTop = front && details === null;
   const mayGo = useToTop();
-  const touched = useLatest(({ nativeEvent }: GestureResponderEvent) => {
-    if (!toTop || nativeEvent.pageY > insets.top) return;
+  const goesToTop = front && details === null && mayGo;
+  const touched = useLatest((event: GestureResponderEvent) => {
+    const { pageY } = event.nativeEvent;
+    if (!goesToTop || !toTop.onClock(pageY, touchedControl(touchedElement(event)))) return;
     hand.onClock();
     // No glide came of it: a line that came meanwhile has its end in view now.
     setTimeout(pinEnd, GLIDES_WITHIN_MS);
@@ -1296,7 +1298,7 @@ export const ChatScreen = memo(function ChatScreen({
         extraData={width}
         initialScrollIndex={start.at}
         initialScrollIndexParams={start.params}
-        scrollsToTop={toTop && mayGo}
+        scrollsToTop={goesToTop}
         onScrollToTop={wentToTop}
         maintainVisibleContentPosition={FROM_THE_END}
         // Not while rows just read in settle (`landed`): the list still reads as at its start then, and windows were read
@@ -1352,8 +1354,7 @@ export const ChatScreen = memo(function ChatScreen({
       width,
       start,
       placing,
-      toTop,
-      mayGo,
+      goesToTop,
       headHeight,
       olderLoad,
       beginning,

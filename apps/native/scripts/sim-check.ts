@@ -468,6 +468,18 @@ function lastStepWords(name: string): string | null {
   return shot === null ? null : `Take screenshot ${shot[1]}`;
 }
 
+/** The simulator's iOS: 26, say. */
+function iosVersion(): number {
+  const list = ["simctl", "list", "devices", "booted", "-j"];
+  const { devices } = JSON.parse(spawnSync("xcrun", list, { encoding: "utf8" }).stdout) as {
+    devices: Record<string, { udid: string }[]>;
+  };
+  const runtime = Object.keys(devices).find((name) =>
+    devices[name]?.some((device) => device.udid === udid),
+  );
+  return Number(runtime?.match(/iOS-(\d+)/)?.[1]);
+}
+
 /**
  * A flow's time limit: five minutes, one more for each time it starts the app again (`break-hard`: four times), and four
  * seconds for each step past forty: `break-burst`, of nearly sixty, takes 250 to 320 s on a busy runner (four runs of
@@ -2402,7 +2414,7 @@ await step(
   () =>
     recorded("ipad-clock", async () => {
       const before = jumpsTold().length;
-      const hung = flow("ipad-clock");
+      const hung = flow("ipad-clock", { BAR: iosVersion() >= 26 ? "clock" : "bar" });
       const moved = await wentBy(before, "the text", "chat: the text went back");
       if (moved !== null) throw new Error(`${hung}the chat went by itself: ${moved}`);
       return hung;

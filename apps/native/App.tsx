@@ -21,7 +21,7 @@ import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/sa
 import { smoothMoves, smoothScrolls, smoothTap } from "./src/smoothness";
 import { clockStyle, colors, themeMode } from "./src/theme";
 import { toTop } from "./src/toTop";
-import { touchedElement } from "./src/touched";
+import { touchedControl, touchedElement } from "./src/touched";
 import { useThemeSync } from "./src/useThemeSync";
 
 /** Leaving a server: who ended it, and what the pairing screen says of it. */
@@ -97,8 +97,9 @@ export default function App() {
       style={styles.app}
       onStartShouldSetResponderCapture={(event) => {
         const { pageX, pageY } = event.nativeEvent;
-        smoothTap(pageX, pageY, touchedElement(event));
-        toTop.finger(pageY);
+        const on = touchedElement(event);
+        smoothTap(pageX, pageY, on);
+        toTop.finger(pageY, touchedControl(on));
         return false;
       }}
       onTouchMove={({ nativeEvent }) => smoothMoves(nativeEvent.pageX, nativeEvent.pageY)}

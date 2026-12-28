@@ -1,6 +1,6 @@
 # The details beside a long chat come and go, and it stays where it is read, at its end and further up. Each button is
 # tapped on its upper half, right under the clock, and looked at two seconds on; then the clock itself is, which takes the
-# chat to its top.
+# chat to its top. Where iPadOS takes the bar under the clock for it (`BAR`: clock), a tap beside its buttons does too.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -74,6 +74,23 @@ appId: app.ompapp.native
 - takeScreenshot: ipad-clock-up-shut
 - assertVisible: "(?s).*Question (8|9)\\d:.*"
 - assertNotVisible: "(?s)Answer 100\\..*"
+# The bar, beside its buttons.
+- runFlow:
+    when:
+      true: ${BAR == "clock"}
+    commands:
+      - tapOn:
+          point: "88%,5%"
+      - extendedWaitUntil:
+          notVisible: "(?s).*Question (8|9)\\d:.*"
+          timeout: 5000
+      - waitForAnimationToEnd
+      - takeScreenshot: ipad-clock-bar
+      - tapOn: "Jump to latest"
+      - extendedWaitUntil:
+          visible: "(?s)Answer 100\\..*"
+          timeout: 10000
+      - waitForAnimationToEnd
 # The clock.
 - tapOn:
     point: "60%,1%"
