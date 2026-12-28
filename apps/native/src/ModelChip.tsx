@@ -140,7 +140,11 @@ export function ModelChip({
               show();
             }}
             hitSlop={6}
-            style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.chip,
+              !fits.sign && styles.chipFull,
+              pressed && styles.pressed,
+            ]}
           >
             <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={TYPE_MOST}>
               {fits.line}
@@ -355,6 +359,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: colors.surface,
   },
+  // A model's name that needs all of the place, as beside "Plan": the sides are the name's as well.
+  chipFull: { paddingHorizontal: 3 },
   chipText: { color: colors.muted, fontSize: 13, flexShrink: 1 },
   // The chip's watcher (`viewJumps.ts`) takes the chip's place in the row, shrinking as the chip does.
   chipWatch: { flexShrink: 1 },
