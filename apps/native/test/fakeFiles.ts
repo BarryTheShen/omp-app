@@ -125,7 +125,7 @@ export class FakeFile {
     content: string | Uint8Array,
     options: { append?: boolean; encoding?: "utf8" | "base64" } = {},
   ): Promise<void> {
-    if (phone.writesLater) await Promise.resolve();
+    if (phone.writesLater) await Bun.sleep(1);
     if (options.append !== true) {
       this.writeSync(content);
       return;
