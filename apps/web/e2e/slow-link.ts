@@ -8,8 +8,8 @@ interface CallSeen {
 }
 
 /**
- * A link whose answers come late, as over the owner's link from China (10 to 25 s, Dec 22): the calls `late` picks reach
- * the server at once, and their answers wait until `release`. Everything else goes as usual, events included.
+ * A link whose answers come late, as over a cross-border link (10 to 25 s, Dec 22): the calls `late` picks reach the
+ * server at once, and their answers wait until `release`. Everything else goes as usual, events included.
  */
 export class LateAnswers {
   #late: ((call: CallSeen) => boolean) | null = null;

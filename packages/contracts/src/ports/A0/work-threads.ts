@@ -445,7 +445,7 @@ const ById = { id: WorkThreadId };
 /**
  * One post's id, the same each time the app sends it (`host.threads-send-once`): a link that died before the answer
  * leaves the app not knowing whether the post arrived, so it sends it again with the same id, and the server keeps it
- * once (a message posted three times from China, 2026-12-20).
+ * once (a message posted three times over a cross-border link, 2026-12-20).
  */
 const SendId = z.string().min(8).max(80);
 
@@ -493,9 +493,9 @@ export const GLANCE_READS = 8;
 
 /**
  * What the iPhone's widget and watch show, in one small answer (`host.threads-glance`): the open threads (no closed
- * ones, no briefing), and for the newest `GLANCE_READS` of those with questions open only their questions and what
- * was sent of them. Read as `list` plus a `read` of each such thread it was 39 MB a day, uncompressed, over the owner's
- * phone link from China (Dec 20).
+ * ones, no briefing), and for the newest `GLANCE_READS` of those with questions open only their questions and what was
+ * sent of them. Read as `list` plus a `read` of each such thread it was 39 MB a day, uncompressed, over a phone's
+ * cross-border link (Dec 20).
  */
 export const WorkThreadGlance = z.strictObject({
   list: WorkThreadList,
@@ -653,15 +653,14 @@ export const WorkThreadsPort = definePort({
     /** The widget's and watch's view of every chat's Workbench (`WorkThreadGlance`). */
     glance: { args: z.strictObject({}), result: WorkThreadGlance },
     /**
-     * One chat's open threads in full (those shared with it too), read once after the chat opened so any of them opens at
-     * once (a page keeps them
-     * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is
-     * left out (its entries did not change; the list carries its summary). Answered in pieces, newest first (about
-     * 48 KB, at least one thread): `more` says some are left, asked for with the ones received added to `have`, so the
-     * chat's own requests are not held behind one big answer on a slow link. With `tails` (`host.thread-tails`) a
-     * thread brings only the entries after the ones in `have`, `from` that many, and one too long for a piece of `piece`
-     * bytes goes on in the next: one new entry in a long thread brought all of it, and a tapped file waited 4 s behind
-     * that (the owner, from China, Dec 24).
+     * One chat's open threads in full (those shared with it too), read once after the chat opened so any of them opens
+     * at once (a page keeps them current from `changed`). `have`: the entry count of each thread the page kept already;
+     * a thread with that count is left out (its entries did not change; the list carries its summary). Answered in
+     * pieces, newest first (about 48 KB, at least one thread): `more` says some are left, asked for with the ones
+     * received added to `have`, so the chat's own requests are not held behind one big answer on a slow link. With
+     * `tails` (`host.thread-tails`) a thread brings only the entries after the ones in `have`, `from` that many, and
+     * one too long for a piece of `piece` bytes goes on in the next: one new entry in a long thread brought all of it,
+     * and a tapped file waited 4 s behind that (on a cross-border link, Dec 24).
      */
     readOpen: {
       args: z.strictObject({

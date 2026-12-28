@@ -619,7 +619,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     // Only `/pair/*` takes a body, a few hundred bytes; files and messages go over the WebSocket.
     maxRequestBodySize: 64 * 1024,
     // A response may sit unread that long while a slow link stalls (Bun's default is 10 s): the phone's update files (3
-    // MB) were cut each time on the owner's cross-border link, "response was empty" at 95 to 99% (2026-12-20).
+    // MB) were cut each time on a cross-border link, "response was empty" at 95 to 99% (2026-12-20).
     idleTimeout: HTTP_IDLE_SECONDS,
     fetch: async (request, server) => {
       const url = new URL(request.url);

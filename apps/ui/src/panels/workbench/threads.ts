@@ -345,9 +345,9 @@ const farLink = (client: AppClient): boolean =>
  * A change while a read runs asks for one more read after it, however many changes came; so a page sends at most one
  * list request at a time. Before this every change on any device read the whole list on every page.
  *
- * The device keeps the list (`keptList`): a start shows it at once and reads only what changed since (`since`), and on a
- * far link only once the chat's own messages are in. The whole list went ahead of them at every start and return: 28 KB,
- * compressed, over a second on the owner's links from China (Dec 22).
+ * The device keeps the list (`keptList`): a start shows it at once and reads only what changed since (`since`), and on
+ * a far link only once the chat's own messages are in. The whole list went ahead of them at every start and return: 28
+ * KB, compressed, over a second on cross-border links (Dec 22).
  */
 class SharedList {
   #state: Omit<ListState, "shares"> = { list: null, missing: false };

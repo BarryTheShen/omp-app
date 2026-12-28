@@ -41,7 +41,7 @@ export interface ReplayPart {
 /**
  * How long after a message ended it still goes in a replay from the start: a page reads the chat's file about when it
  * subscribes, and what ended just then may be missing from what it read. What is older is in the file, and replaying it
- * cost a page from China seconds of every open (about 30 KB on a short chat, Dec 20).
+ * cost a page on a cross-border link seconds of every open (about 30 KB on a short chat, Dec 20).
  */
 export const FILED_AFTER_MS = 30_000;
 

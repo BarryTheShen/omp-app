@@ -10,7 +10,7 @@ import { defineConfig, type Plugin } from "vite";
 /**
  * The packages the page loads at its start, kept in a chunk of their own (`vendor`): its name changes only when one of
  * them is updated, so a browser keeps it across the app's releases, and an update downloads the app's own code alone
- * (~360 KB compressed instead of ~800 KB, ~35 s on a link from China). Only these: a plain `node_modules` group also
+ * (~360 KB compressed instead of ~800 KB, ~35 s on a cross-border link). Only these: a plain `node_modules` group also
  * pulls in what loads later (mermaid, pdf.js, three.js), 1.7 MB at the start. A package added to the start and not
  * listed here stays in the app's own chunk: correct, only not kept across releases.
  */
