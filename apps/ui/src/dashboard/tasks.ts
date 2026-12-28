@@ -16,6 +16,7 @@ import { keepReading } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { type ItemEdit, type Press, pressedItems } from "../pressed";
+import { inOrder } from "../sidebar/inOrder";
 import { usePresses } from "../useAtPress";
 import { describeNotice } from "../vendor/collab-web/lib/notices";
 import { problemWords } from "./problems";
@@ -73,13 +74,15 @@ export function useTasks(client: AppClient): {
   const reading = useRef(Promise.resolve());
   useEffect(() => {
     let active = true;
+    const begins = inOrder();
     const read = (): void => {
+      const isNewest = begins();
       reading.current = client
         .port(TasksPort)
         .list({})
         .then(
           (listed) => {
-            if (!active) return;
+            if (!active || !isNewest()) return;
             kept.set(listed);
             setTasks(listed.tasks);
             setProblem(null);
