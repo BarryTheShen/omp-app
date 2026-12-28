@@ -68,7 +68,9 @@ export function QueuedMessages({
             // biome-ignore lint/suspicious/noArrayIndexKey: the queue's order is the identity omp gives them
             key={`${item.queue}-${index}`}
             data-going={item.going || undefined}
-            className="flex h-8 items-center gap-2 rounded-lg border border-l2 bg-raise pr-1 pl-3 text-xs"
+            // On a phone's width each row and the space under it are as high as the keys in it (44 px), which would
+            // reach over the next row's.
+            className="flex h-8 items-center gap-2 rounded-lg border border-l2 bg-raise pr-1 pl-3 text-xs max-sm:h-10"
           >
             <span className="shrink-0 text-t3">
               {notice !== null ? "Notice" : item.queue === "steering" ? "Steer" : "Follow-up"}
