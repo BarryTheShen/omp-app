@@ -3609,6 +3609,19 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([{ text: "what happened?" }]);
   });
 
+  test("restarted by hand in the middle of a reply, then ending at rest, it is not told to go on", async () => {
+    const { created, handlers, timer, first } = await opened();
+    first.emitEvent({ type: "agent_start" });
+    await getHandler(handlers, "restart")({ threadId: authorityThread }, call("one"));
+    expect(created).toHaveLength(2);
+
+    created[1]?.crash();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await ticks();
+    expect(paramsOf(created[2], "prompt")).toEqual([]);
+  });
+
   test("gets the waiting messages before a new one that is what starts it again, and none twice", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "queue_update", steering: [], followUp: ["first"], liveSteered: 0 });
