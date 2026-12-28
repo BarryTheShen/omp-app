@@ -155,7 +155,8 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       const chat = await realApp.open({ path: "/" });
       await chat.setViewportSize({ width: 1600, height: 1000 });
       const { call, opened } = await toolsOf(chat);
-      const name = { id: "name", type: "tell", header: "Name", question: "What is it called?" };
+      const question = "What shall it be called?";
+      const name = { id: "name", type: "decide", header: "Name", question };
       const plan = await opened("The plan");
       await call("thread_ask", { id: plan, questions: [name] }, /Asked in thread/);
       const other = await opened("The other");
@@ -199,7 +200,7 @@ realTest.describe("new UI: the questions that wait, one at a time", () => {
       await thread.getByRole("textbox", { name: "Your answer" }).fill("Half a na");
       await call("thread_resolve", back, /Withdrew/);
       await expect(thread.getByRole("textbox", { name: /^Reply/ })).toHaveValue(
-        "> What is it called?\n\nHalf a na",
+        `> ${question}\n\nHalf a na`,
         { timeout: 15_000 },
       );
       await picture(chat, "taken-back-card");
