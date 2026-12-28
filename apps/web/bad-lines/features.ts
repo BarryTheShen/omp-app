@@ -1,3 +1,4 @@
+import { brand } from "@omp-app/contracts/brand";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { anyByte, png } from "../e2e/png";
 import {
@@ -177,7 +178,7 @@ const SETTINGS: readonly Feature[] = [
   opens(
     "Settings",
     (page) => section(page, "App settings"),
-    /This server runs (omp-app|a development build)[\s\S]*Theme/,
+    new RegExp(`This server runs (${brand.name}|a development build)[\\s\\S]*Theme`),
     openSettings,
   ),
   ...[

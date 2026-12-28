@@ -63,7 +63,7 @@ pairing a device (a code shown on screen), and allowing agent access on a comput
 Needs [Bun](https://bun.sh) **1.3.14**, the version CI and the releases use (`curl -fsSL https://bun.sh/install | bash -s bun-v1.3.14`). Chats need omp on a newer Bun: see the chat host in [docs/development.md](docs/development.md#running-from-source). Rust only for `apps/desktop`; Google Chrome only for the end-to-end tests.
 
 ```bash
-git clone https://github.com/BarryTheShen/omp-app.git && cd omp-app
+git clone https://github.com/BarryTheShen/omp-app.git omp-app && cd omp-app
 bun install            # every workspace, and the omp release the app pins
 bun run typecheck      # should print no errors
 bun run test           # unit tests
@@ -71,8 +71,8 @@ bun run dev            # builds the UI and starts the server: open the printed h
 ```
 
 `bun run dev` uses the real `~/.omp/agent` of the account that runs it (chats, settings, sign-ins). To keep a trial run
-apart, give it a throwaway folder: `PI_CODING_AGENT_DIR=$(mktemp -d) OMP_APP_PORT=4399 bun run dev`. **Inside an omp
-app chat**, the shell also inherits that app's own settings, and `OMP_APP_DATA_DIR` wins over `PI_CODING_AGENT_DIR`, so
+apart, give it a throwaway folder: `PI_CODING_AGENT_DIR=$(mktemp -d) OMP_APP_PORT=4399 bun run dev`. **In a chat of
+omp app**, the shell also inherits that app's own settings, and `OMP_APP_DATA_DIR` wins over `PI_CODING_AGENT_DIR`, so
 the trial would use the person's real app data and agent access. Unset them first:
 
 ```bash
