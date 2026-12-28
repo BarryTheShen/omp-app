@@ -289,6 +289,7 @@ export class NativeChat {
         live_kept: lost.liveKept,
         working: this.store.getSnapshot().working ? 1 : 0,
       });
+    this.store.onNoBox = (sent) => void backToBox(this.client, this, [sent]);
     this.store.onSentFound = () => void this.#readState().catch(() => undefined);
     // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
     // is read again from the file and the chat's state.
