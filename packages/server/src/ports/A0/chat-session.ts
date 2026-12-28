@@ -2151,13 +2151,12 @@ export class ChatSessionPortRuntime {
 
   /** The chat's process is up, and no restart of it is under way. */
   #isRunning(entry: ChatEntry): boolean {
-    const status = entry.process.status;
-    return (
-      entry.respawning === undefined &&
-      status !== "exited" &&
-      status !== "error" &&
-      status !== "stopped"
-    );
+    return entry.respawning === undefined && this.#isUp(entry);
+  }
+
+  /** Whether the chat's process is there, a new one that is still being set up included: what sets it up goes by this. */
+  #isUp({ process: { status } }: ChatEntry): boolean {
+    return status !== "exited" && status !== "error" && status !== "stopped";
   }
 
   /** The runtime's timer: the one a test gives, the global one otherwise. */
@@ -2404,7 +2403,7 @@ export class ChatSessionPortRuntime {
 
   /** Tells the chat's program from how many tokens on it summarises itself in a quiet hour, when that changed. */
   async #sendQuietSummary(entry: ChatEntry): Promise<void> {
-    if (!this.#isRunning(entry) || !entry.methods.includes("summarise_when_quiet")) return;
+    if (!this.#isUp(entry) || !entry.methods.includes("summarise_when_quiet")) return;
     const { threadId } = entry.bootstrap;
     const when = this.#context.persistent?.quietSummary(threadId) ?? { above: null };
     if (entry.quietAbove === when.above) return;
@@ -2422,7 +2421,7 @@ export class ChatSessionPortRuntime {
     const usagePause = this.#usagePause;
     if (
       usagePause === undefined ||
-      !this.#isRunning(entry) ||
+      !this.#isUp(entry) ||
       !entry.methods.includes("set_provider_holds")
     )
       return;

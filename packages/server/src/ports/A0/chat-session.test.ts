@@ -957,6 +957,71 @@ describe("the chat session runtime: opening a chat", () => {
     await end();
   });
 
+  test("a persistent agent's program is told to summarise itself in a quiet hour, and the server hears when it did", async () => {
+    const created: FakeChatHost[] = [];
+    let above: number | null = null;
+    const asleep: boolean[] = [];
+    const runtimeContext: A0PortContext = {
+      ...context(created),
+      persistent: {
+        quietSummary: () => ({ above }),
+        setAsleep: (_chat, is) => void asleep.push(is),
+        moved: () => undefined,
+        agentCall: async () => ({ content: [] }),
+      },
+    };
+    const runtime = createA0Runtime(runtimeContext);
+    const handlers = runtime.registrations[0]?.handlers as HandlerSet;
+    const open = () =>
+      getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
+    await open();
+    const [host] = created;
+    if (host === undefined) throw new Error("missing fake host");
+    // A normal chat is told nothing: its program does nothing by itself.
+    await ticks();
+    expect(paramsOf(host, "summarise_when_quiet")).toEqual([]);
+    above = 150_000;
+    runtime.persistentChanged(authorityThread);
+    runtime.persistentChanged(authorityThread);
+    await ticks();
+    expect(paramsOf(host, "summarise_when_quiet")).toEqual([{ above }]);
+    // One the person asks for, or one that came to nothing, leaves the chat as awake as it was.
+    const summary = { result: { summary: "All of it." }, aborted: false, willRetry: false };
+    const summarised = (reason: string, end: Record<string, unknown>) => {
+      host.emitEvent({ type: "auto_compaction_start", reason, action: "remote" });
+      host.emitEvent({ type: "auto_compaction_end", action: "remote", ...end });
+    };
+    summarised("threshold", summary);
+    summarised("idle", { result: undefined, aborted: false, willRetry: false });
+    summarised("idle", { ...summary, aborted: true });
+    expect(asleep).toEqual([]);
+    summarised("idle", summary);
+    expect(asleep).toEqual([true]);
+    host.emitEvent({ type: "agent_start" });
+    expect(asleep).toEqual([true, false]);
+    // No page sets it: which chats are persistent agents does.
+    await expect(
+      getHandler(handlers, "request")(
+        request(authorityThread, "summarise_when_quiet", { above: 1 }),
+        call("one"),
+      ),
+    ).rejects.toThrow("Only the app");
+    above = null;
+    runtime.persistentChanged(authorityThread);
+    await ticks();
+    expect(paramsOf(host, "summarise_when_quiet")).toEqual([{ above: 150_000 }, { above: null }]);
+    // A program that starts anew is told again.
+    above = 150_000;
+    host.crash();
+    await getHandler(handlers, "request")(
+      request(authorityThread, "prompt", { text: "Go on." }),
+      call("one"),
+    );
+    await until(() => paramsOf(created[1], "summarise_when_quiet").length > 0);
+    expect(paramsOf(created[1], "summarise_when_quiet")).toEqual([{ above }]);
+    await runtimeContext.processRegistry.closeAll();
+  });
+
   test("a chat at work is told in its turn, and a message sent meanwhile does not wait for that", async () => {
     const { host, says, runtime, waits, end } = await chatToTell();
     const read = Promise.withResolvers<void>();
@@ -4418,10 +4483,21 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     expect(paramsOf(host, "pause")).toEqual([]);
     expect(paramsOf(host, "set_provider_holds")).toHaveLength(2);
 
-    // Under the mark again: the host hears that every provider may be used.
+    // A host that takes its place hears of them as it starts.
+    host.crash();
+    await getHandler(handlers, "request")(
+      request(authorityThread, "prompt", { text: "Go on." }),
+      call("one"),
+    );
+    await until(() => paramsOf(created[1], "set_provider_holds").length > 0);
+    expect(paramsOf(created[1], "set_provider_holds")).toEqual([
+      { holds: [expect.objectContaining({ providerId: "anthropic" })] },
+    ]);
+
+    // Under the mark again: it hears that every provider may be used.
     read(fiveHour("anthropic", 50, reset));
-    await until(() => paramsOf(host, "set_provider_holds").length > 2);
-    expect(paramsOf(host, "set_provider_holds")[2]).toEqual({ holds: [] });
+    await until(() => paramsOf(created[1], "set_provider_holds").length > 1);
+    expect(paramsOf(created[1], "set_provider_holds")[1]).toEqual({ holds: [] });
     await runtimeContext.processRegistry.closeAll();
   });
 
