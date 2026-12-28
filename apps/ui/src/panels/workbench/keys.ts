@@ -4,7 +4,8 @@
  * reply box and Alt+C closes or reopens it. Esc goes back to the list (`onEscBack`). The letters act only outside a text
  * field, so typing is never taken. Alt+W, which opens Workbench from anywhere, is the app's (`KEYS.workbench`).
  */
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent } from "react";
+import { ownEvent } from "../../ownEvent";
 
 export interface KeyPress {
   readonly key: string;
@@ -14,7 +15,7 @@ export interface KeyPress {
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly shiftKey: boolean;
-  /** The key went to a text field (input, textarea, an editable element). */
+  /** The key went to a text field (input, textarea, an editable element), or to a menu, whose letters pick its items. */
   readonly typing: boolean;
   /** ...the list's search box, from which Up and Down still move into the list. */
   readonly inSearch: boolean;
@@ -70,7 +71,7 @@ export function isTyping(target: EventTarget | null): boolean {
 }
 
 /** The press of a keyboard event, for `listAction` and `threadAction`. */
-export function pressOf(event: KeyboardEvent | ReactKeyboardEvent): KeyPress {
+export function pressOf(event: KeyboardEvent<HTMLElement>): KeyPress {
   return {
     key: event.key,
     code: event.code,
@@ -78,7 +79,7 @@ export function pressOf(event: KeyboardEvent | ReactKeyboardEvent): KeyPress {
     ctrlKey: event.ctrlKey,
     metaKey: event.metaKey,
     shiftKey: event.shiftKey,
-    typing: isTyping(event.target),
+    typing: !ownEvent(event) || isTyping(event.target),
     inSearch: event.target instanceof HTMLElement && event.target.dataset.wbSearch !== undefined,
   };
 }
