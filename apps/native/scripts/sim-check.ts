@@ -195,6 +195,24 @@ await seed("Fix the build", 1, [
     ),
   ),
 ]);
+// On the iPad, replies of several lines each: they wrap anew as a column beside the chat comes or goes.
+if (process.env.SIM_PART === "ipad")
+  await seed(
+    "Long answers",
+    4,
+    Array.from({ length: 40 }, (_, index) => [
+      { role: "user", content: `Question ${index + 1}, with a long answer?` },
+      reply(
+        text(
+          Array.from(
+            { length: 4 },
+            (_, part) =>
+              `Answer ${index + 1}, part ${part + 1}. ${"It goes on over several lines, as many as the chat's width makes of it. ".repeat(3 + ((index + 2 * part) % 5))}`,
+          ).join("\n\n"),
+        ),
+      ),
+    ]).flat(),
+  );
 await seed("Plan the trip", 2, [
   { role: "user", content: "Plan a weekend trip" },
   reply(text("Here is a plan: **Saturday** the lake, **Sunday** the old town.")),
@@ -878,7 +896,8 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
  * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
  * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words (or some of them, `these|those`),
- * after the pairing: a check that was mended, run again without the rest of its part.
+ * after the pairing: a check that was mended, run again without the rest of its part; `SIM_TIMES=<n>` runs each of them
+ * so often, one that fails now and then.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -899,6 +918,9 @@ const part = (() => {
   return mine;
 })();
 const only = process.env.SIM_ONLY ?? "";
+const times = Number(process.env.SIM_TIMES || 1);
+/** Sets the films of a step's second time apart from its first's, and so on. */
+let turn = "";
 let block = 1;
 
 const results: { name: string; ok: boolean; note: string }[] = [];
@@ -917,23 +939,26 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
     return;
   }
-  log("STEP", name);
-  try {
-    const note = (await run()) ?? "";
-    results.push({ name, ok: true, note });
-    log("  ok", note);
-  } catch (error) {
-    const note = error instanceof Error ? error.message : String(error);
-    results.push({ name, ok: false, note });
-    log("  FAILED", note);
-    if (starts === 0 || ((onIpad || onLine) && results.length === 1)) unpaired = true;
-    spawnSync("xcrun", [
-      "simctl",
-      "io",
-      udid as string,
-      "screenshot",
-      join(OUT, `failed-${results.length}.png`),
-    ]);
+  for (let time = 1; time <= (pairs ? 1 : times); time++) {
+    turn = time === 1 ? "" : `-${time}`;
+    log("STEP", `${name}${turn}`);
+    try {
+      const note = (await run()) ?? "";
+      results.push({ name, ok: true, note });
+      log("  ok", note);
+    } catch (error) {
+      const note = error instanceof Error ? error.message : String(error);
+      results.push({ name, ok: false, note });
+      log("  FAILED", note);
+      if (starts === 0 || ((onIpad || onLine) && results.length === 1)) unpaired = true;
+      spawnSync("xcrun", [
+        "simctl",
+        "io",
+        udid as string,
+        "screenshot",
+        join(OUT, `failed-${results.length}.png`),
+      ]);
+    }
   }
 }
 
@@ -983,7 +1008,7 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
       "recordVideo",
       "--codec=h264",
       "--force",
-      join(OUT, `video-${name}.mp4`),
+      join(OUT, `video-${name}${turn}.mp4`),
     ],
     { stdio: "ignore" },
   );
@@ -2378,6 +2403,18 @@ await step(
     recorded("ipad-clock", async () => {
       const before = jumpsTold().length;
       const hung = flow("ipad-clock");
+      const moved = await wentBy(before, "the text", "chat: the text went back");
+      if (moved !== null) throw new Error(`${hung}the chat went by itself: ${moved}`);
+      return hung;
+    }),
+);
+
+await step(
+  "iPad: a chat of long replies stays where it is read as the columns beside it come and go (video-ipad-wraps)",
+  () =>
+    recorded("ipad-wraps", async () => {
+      const before = jumpsTold().length;
+      const hung = flow("ipad-wraps");
       const moved = await wentBy(before, "the text", "chat: the text went back");
       if (moved !== null) throw new Error(`${hung}the chat went by itself: ${moved}`);
       return hung;

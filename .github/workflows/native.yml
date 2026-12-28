@@ -39,11 +39,21 @@ on:
       app_run:
         description: "Take the simulator app a run (its number) has built, and build none: only the checks changed"
         default: ""
+      js:
+        description: "Put this branch's JavaScript in that app first: nothing native changed since"
+        type: boolean
+        default: false
       only:
         description: "Of those parts, only the steps whose name holds these words (the app is paired first)"
         default: ""
+      times:
+        description: "How often each of those steps runs: a check that fails now and then"
+        default: "1"
       ios:
         description: "The simulator's iOS, as 26.2; without one the oldest from iOS 18 on"
+        default: ""
+      device:
+        description: "The simulator, by the beginning of its name; without one an iPhone, and for the iPad's part iPad Pro 13"
         default: ""
 
 permissions:
@@ -280,7 +290,7 @@ jobs:
         part: ${{ fromJSON(inputs.parts || '[1, 2, 3, 4, "ipad", "line"]') }}
     env:
       # The simulator's name begins with this.
-      SIM_DEVICE: ${{ matrix.part == 'ipad' && 'iPad Pro 13' || 'iPhone' }}
+      SIM_DEVICE: ${{ inputs.device || matrix.part == 'ipad' && 'iPad Pro 13' || 'iPhone' }}
       SIM_IOS: ${{ inputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -305,6 +315,22 @@ jobs:
           name: omp-native-sim
           run-id: ${{ inputs.app_run || github.run_id }}
           github-token: ${{ github.token }}
+
+      # A build takes a quarter of an hour, the JavaScript alone two minutes. The app is signed again for it, as a
+      # simulator's app without a signature has no Keychain.
+      - name: Put this branch's JavaScript in the app
+        if: inputs.js
+        run: |
+          set -euo pipefail
+          bun apps/native/scripts/math-assets.ts
+          ditto -x -k omp-native-sim.zip "$RUNNER_TEMP/js"
+          app=$(ls -d "$RUNNER_TEMP"/js/*.app)
+          rm -rf "$app/main.jsbundle" "$app/www.bundle"
+          (cd apps/native && bun x expo export:embed --platform ios --dev false --eager --bytecode \
+            --entry-file index.ts --bundle-output "$app/main.jsbundle" --assets-dest "$app") | tail -3
+          ls -l "$app/main.jsbundle"
+          codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$app"
+          ditto -c -k --keepParent "$app" omp-native-sim.zip
 
       # What loads the runner while the checks run: every 30 s its load, memory and the busiest and largest processes,
       # kept in the part's artifact (`sim-check/load.log`). It runs on until the job ends.
@@ -402,6 +428,7 @@ jobs:
         env:
           SIM_PART: ${{ (matrix.part == 'ipad' || matrix.part == 'line') && matrix.part || format('{0}/4', matrix.part) }}
           SIM_ONLY: ${{ inputs.only }}
+          SIM_TIMES: ${{ inputs.times }}
         run: bun apps/native/scripts/sim-check.ts "$SIM_UDID" apps/native/sim-check
 
       - name: Say how each check went

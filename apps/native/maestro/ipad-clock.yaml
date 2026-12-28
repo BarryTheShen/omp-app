@@ -41,8 +41,8 @@ appId: app.ompapp.native
 - assertVisible: "(?s)Answer 100\\..*"
 # Read further up.
 - swipe:
-    start: "800, 300"
-    end: "800, 900"
+    start: "58%, 29%"
+    end: "58%, 87%"
     duration: 300
 - waitForAnimationToEnd
 - takeScreenshot: ipad-clock-up
