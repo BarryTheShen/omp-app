@@ -29,8 +29,6 @@ const OWN_NOTICES =
 const EMBEDDED =
   "Only a page inside another app (an editor, a notes app) has tools of that app to offer.";
 const RESTS = "Only a page or a phone put away rests its link; a window out of view keeps its own.";
-const DRAWS_OFFICE = "iOS draws Word, PowerPoint and Excel files itself, from a copy on the phone.";
-const LISTS_ARCHIVES = "It hands such a file to iOS's own viewer.";
 const LIGHT = "The light window it asks for has no thinking in it at all.";
 
 /** Why a client does without something another has. */
@@ -61,9 +59,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
   "A1.sessionFileStore.listPaused": {
     phone: "The chat list's status says which are paused.",
   },
-  "A1.workspaceFiles.archive": { phone: LISTS_ARCHIVES },
-  "A1.workspaceFiles.pages": { phone: DRAWS_OFFICE },
-  "A1.workspaceFiles.readPages": { phone: DRAWS_OFFICE },
   "A1.workspaceFiles.read": {
     web: "A page downloads a file over plain HTTP.",
     desktop: "It downloads a file over plain HTTP.",
@@ -72,8 +67,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
   "host.config-changed-only": {
     desktop: "It follows one scope's changes, one setting at a time.",
   },
-  "host.file-archives": { phone: LISTS_ARCHIVES },
-  "host.file-pages": { phone: DRAWS_OFFICE },
   "host.link-rest": { desktop: RESTS },
   "host.shown-codes": {
     web: "A page comes from the server it asks, so it is never newer than that one.",
