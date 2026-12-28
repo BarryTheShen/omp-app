@@ -148,6 +148,10 @@ export function RoundQuestion({
     if (from instanceof HTMLTextAreaElement || from instanceof HTMLInputElement) return;
     if (event.ctrlKey || event.metaKey || event.altKey || question.options.length === 0) return;
     if (event.key === "Enter") {
+      if (event.repeat) {
+        event.preventDefault();
+        return;
+      }
       // On an answer not marked yet, and on any other button, it presses that.
       const button = from.closest("button");
       if (button !== null && button.getAttribute("aria-pressed") !== "true") return;
@@ -167,7 +171,7 @@ export function RoundQuestion({
     if (event.key !== "Enter" || event.shiftKey || event.altKey || isImeEnter(event)) return;
     if (!(event.ctrlKey || event.metaKey) && (phone || onScreenKeyboard())) return;
     event.preventDefault();
-    goOn();
+    if (!event.repeat) goOn();
   };
   const move = (type: WorkThreadQuestionType): void => {
     setProblem(null);
