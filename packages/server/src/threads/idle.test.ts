@@ -89,4 +89,30 @@ describe("quick questions close by themselves", () => {
     clock.now += QUESTION_IDLE_MS;
     expect(await closeIdleQuestions(store, clock.now)).toEqual([asked.id]);
   });
+
+  test("a question another chat asks stays open until the chat it was put to answers", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const root = await mkdtemp(join(DATA, "idle-"));
+    roots.push(root);
+    const clock = { now: 1_000 };
+    const store = await WorkThreadStore.open(root, { now: () => clock.now });
+    const OTHER: WorkThreadAuthor = {
+      kind: "chat",
+      threadId: ThreadId.parse("chat-2"),
+      title: "Trip",
+    };
+    const asked = await store.open(
+      { title: "Is this right?", kind: "question", text: "x", owner: CHAT },
+      OTHER,
+    );
+    clock.now += QUESTION_IDLE_MS * 3;
+    expect(await closeIdleQuestions(store, clock.now)).toEqual([]);
+    await store.post(asked.id, { type: "update", text: "Yes." }, AGENT);
+    await store.post(asked.id, { type: "message", text: "And this?" }, OTHER);
+    clock.now += QUESTION_IDLE_MS;
+    expect(await closeIdleQuestions(store, clock.now)).toEqual([]);
+    await store.post(asked.id, { type: "update", text: "That, too." }, AGENT);
+    clock.now += QUESTION_IDLE_MS;
+    expect(await closeIdleQuestions(store, clock.now)).toEqual([asked.id]);
+  });
 });
