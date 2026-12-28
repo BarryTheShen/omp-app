@@ -74,8 +74,13 @@ export async function crash(
         .text()
         .catch(() => ""),
     ]);
-    if (`${at}/`.startsWith(`${folder}/`) && line.includes("app-host-socket"))
+    if (!`${at}/`.startsWith(`${folder}/`) || !line.includes("app-host-socket")) continue;
+    try {
       process.kill(Number(pid), signal);
+    } catch (error) {
+      // It ended by itself since it was found: an agent's program does, once its server has stopped.
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
   }
 }
 
