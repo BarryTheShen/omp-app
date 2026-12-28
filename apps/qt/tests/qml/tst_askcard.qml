@@ -113,6 +113,19 @@ Item {
             compare(window.sent, [{ cancelled: true }])
         }
 
+        function test_aClickOnAnOptionKeepsYourOwnWords() {
+            ask("1", [colour])
+            mouseClick(row("other"))
+            verify(find("typed answer").activeFocus)
+            keyClick(Qt.Key_X)
+            mouseClick(row(0))
+            verify(!find("typed answer").visible)
+            mouseClick(row("other"))
+            compare(find("typed answer").text, "x")
+            keyClick(Qt.Key_Return)
+            compare(window.sent, [{ answers: [{ id: "a", selectedOptions: [], customInput: "x" }] }])
+        }
+
         function test_aClickOnlyMarksAnAnswer() {
             ask("1", [colour, more])
             mouseClick(row(0))
@@ -234,6 +247,26 @@ Item {
         function test_theTitleOfARawRequest() {
             window.request = { id: "1", method: "ui.confirm", params: { title: "Delete it?", message: "" } }
             compare(card.title, "Delete it?")
+        }
+
+        function test_aClickOnAFormsOptionKeepsYourOwnWords() {
+            const option = (label) => ({ label: [{ text: label }], checked: false, disabled: false })
+            const field = { kind: "choice", question: "Which database?", label: [{ text: "Which database?" }], multi: false, select: false, required: true, other: true, options: [option("SQLite"), option("Postgres")] }
+            window.request = { id: "1", method: "ui.form", title: "", params: { sections: [{ title: [], blocks: [{ kind: "field", index: 0 }] }], fields: [field] } }
+            tryVerify(() => find("field 0 other") !== null && find("field 0 other").height > 0)
+            // Its rows find their places with the next picture.
+            waitForRendering(card)
+            const words = find("field 0 other text")
+            mouseClick(find("field 0 other"))
+            verify(words.visible)
+            mouseClick(words)
+            keyClick(Qt.Key_X)
+            mouseClick(find("field 0 option 1"))
+            verify(!words.visible)
+            mouseClick(find("field 0 other"))
+            compare(words.text, "x")
+            button("Submit").click()
+            compare(window.sent, [{ fields: [{ checked: [], other: "x" }] }])
         }
 
         function test_aFormsCardsAndChecks() {

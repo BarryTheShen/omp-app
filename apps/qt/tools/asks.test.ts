@@ -98,6 +98,22 @@ describe("omp's form as the web app's card fills, checks and answers it", () => 
   });
 });
 
+test("an answer of your own is there again after a click on an option beside it", () => {
+  const typed = { ...qt.withOther(qt.NOTHING_CHOSEN, true, []), typed: "neither, and here is why" };
+  const slipped = qt.withOther(typed, false, ["SQLite"]);
+  // It does not go with the option.
+  expect(slipped).toMatchObject({ picked: ["SQLite"], typed: undefined });
+  expect(qt.withOther(slipped, true, [])).toMatchObject({ picked: [], typed: "neither, and here is why" });
+  expect(qt.withOther(qt.NOTHING_CHOSEN, true, []).typed).toBe("");
+});
+
+test("so it is in a form, and it does not go beside the option", () => {
+  const typed = { ...qt.formOther({ checked: [], other: undefined }, true, []), other: "neither" };
+  const slipped = qt.formOther(typed, false, [1]);
+  expect(slipped).toMatchObject({ checked: [1], other: undefined });
+  expect(qt.formOther(slipped, true, [])).toMatchObject({ checked: [], other: "neither" });
+});
+
 test("answers half given are kept as the web keeps them", () => {
   const files = [{ text: "" }, { text: "" }] as const;
   const store = { keptAnswers: () => files[0].text, keepAnswers: (text: string) => (files[0].text = text) };

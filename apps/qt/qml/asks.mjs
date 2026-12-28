@@ -5,6 +5,15 @@
 /** What is chosen for one question: its options, a typed answer (Other…), and a note on the answer. */
 export const NOTHING_CHOSEN = { picked: [], typed: undefined, note: undefined };
 
+/**
+ * Other… chosen (`on`) or let go of, with the options that are picked then. What was typed stays with the card (`own`)
+ * while Other… is not chosen: a click on an option beside the field took the words typed into it away for good.
+ */
+export function withOther(now, on, picked) {
+  const own = now.typed ?? now.own;
+  return { picked, typed: on ? (own ?? "") : undefined, note: now.note, own };
+}
+
 export function isAnswered(chosen) {
   return chosen !== undefined && (chosen.picked.length > 0 || (chosen.typed ?? "").trim() !== "");
 }
@@ -137,6 +146,12 @@ export function formErrors(fields, values) {
     if (error !== undefined) errors[index] = error;
   });
   return errors;
+}
+
+/** A form's Other… chosen (`on`), with what it held before, or let go of; `checked`: the options ticked then. */
+export function formOther(value, on, checked) {
+  const own = value.other ?? value.own;
+  return { checked, other: on ? (own ?? "") : undefined, own };
 }
 
 /** The form's answer: one entry per field, and each yes/no card's verdict (null: skipped) when it has cards. */

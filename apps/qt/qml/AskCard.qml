@@ -430,7 +430,8 @@ Rectangle {
             function keepGiven() {
                 if (!stands) return
                 card.keep({ tab: tab, chosen: chosen }, { tab: tab, chosen: chosen.map((one) => ({
-                    picked: one.picked, typed: Asks.writtenText(one.typed), note: Asks.writtenText(one.note)
+                    picked: one.picked, typed: Asks.writtenText(one.typed), note: Asks.writtenText(one.note),
+                    own: Asks.writtenText(one.own)
                 })) })
             }
             readonly property int count: questions.length
@@ -481,33 +482,31 @@ Rectangle {
             }
             function choose(at) {
                 const label = current.options[at].label
-                update(tab, (now) => ({ picked: [label], typed: undefined, note: now.note }))
+                update(tab, (now) => Asks.withOther(now, false, [label]))
                 mark(at)
             }
             function toggle(label) {
-                update(tab, (now) => ({
+                update(tab, (now) => Object.assign({}, now, {
                     picked: now.picked.includes(label) ? now.picked.filter((value) => value !== label) : now.picked.concat([label]),
-                    typed: now.typed,
-                    note: now.note,
                 }))
             }
             function openOther() {
                 const multi = current.multi === true
-                update(tab, (now) => ({ picked: multi ? now.picked : [], typed: now.typed ?? "", note: now.note }))
+                update(tab, (now) => Asks.withOther(now, true, multi ? now.picked : []))
                 typed.forceActiveFocus()
             }
             function closeOther() {
-                update(tab, (now) => ({ picked: now.picked, typed: undefined, note: now.note }))
+                update(tab, (now) => Asks.withOther(now, false, now.picked))
                 otherRow.forceActiveFocus()
             }
             function openNote() {
-                update(tab, (now) => ({ picked: now.picked, typed: now.typed, note: now.note ?? "" }))
+                update(tab, (now) => Object.assign({}, now, { note: now.note ?? "" }))
                 note.forceActiveFocus()
             }
             /** Back from the note to the answers; an empty note goes, and `remove` takes any. */
             function leaveNote(remove) {
                 if (remove || (chosen[tab].note ?? "").trim() === "")
-                    update(tab, (now) => ({ picked: now.picked, typed: now.typed, note: undefined }))
+                    update(tab, (now) => Object.assign({}, now, { note: undefined }))
                 focusRow(highlight[tab] ?? 0)
             }
             /** Next, or Submit on the last question and on Review (Enter); a lone question without an answer stays. */
@@ -673,7 +672,7 @@ Rectangle {
                         Accessible.name: "Your own answer"
                         text: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).typed || ""
                         color: Theme.t1
-                        onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: text, note: now.note }))
+                        onTextEdited: ask.update(ask.tab, (now) => Object.assign({}, now, { typed: text }))
                         onActiveFocusChanged: if (activeFocus) Qt.callLater(card.bringIntoView, typed)
                         Keys.onReturnPressed: ask.primary()
                         Keys.onEnterPressed: ask.primary()
@@ -725,7 +724,7 @@ Rectangle {
                             Accessible.name: "Note on your answer"
                             text: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).note || ""
                             color: Theme.t1
-                            onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: text }))
+                            onTextEdited: ask.update(ask.tab, (now) => Object.assign({}, now, { note: text }))
                             onActiveFocusChanged: if (activeFocus) Qt.callLater(card.bringIntoView, note)
                             // Both go back to the answers; Enter there goes on.
                             Keys.onReturnPressed: ask.leaveNote(false)
@@ -864,7 +863,7 @@ Rectangle {
                 if (!stands) return
                 card.keep({ values: values, verdicts: verdicts }, { verdicts: verdicts, values: values.map((value) =>
                     value.text !== undefined ? { text: Asks.writtenText(value.text) }
-                        : { checked: value.checked, other: Asks.writtenText(value.other) }) })
+                        : { checked: value.checked, other: Asks.writtenText(value.other), own: Asks.writtenText(value.own) }) })
             }
             // Per field: a choice's ticked options and its Other… text, or a text field's text.
             property var values: Asks.initialValues(fields)
@@ -1176,7 +1175,7 @@ Rectangle {
                         visible: field.select
                         model: field.options.map((option) => card.plain(option.label)).concat(field.other ? ["Other…"] : [])
                         currentIndex: value.other !== undefined ? field.options.length : (value.checked.length > 0 ? value.checked[0] : -1)
-                        onActivated: (at) => form.set(index, at === field.options.length ? { checked: [], other: "" } : { checked: [at], other: undefined })
+                        onActivated: (at) => form.set(index, at === field.options.length ? Asks.formOther(value, true, []) : Asks.formOther(value, false, [at]))
                     }
                     Repeater {
                         id: options
@@ -1185,6 +1184,7 @@ Rectangle {
                             required property var modelData
                             required property int index
                             readonly property int fieldIndex: choice.index
+                            objectName: "field " + fieldIndex + " option " + index
                             Layout.fillWidth: true
                             keyed: true
                             multi: field.multi
@@ -1197,12 +1197,13 @@ Rectangle {
                                 const checked = field.multi
                                     ? (now.checked.includes(index) ? now.checked.filter((at) => at !== index) : now.checked.concat([index]).sort((a, b) => a - b))
                                     : [index]
-                                form.set(fieldIndex, { checked: checked, other: field.multi ? now.other : undefined })
+                                form.set(fieldIndex, field.multi ? Object.assign({}, now, { checked: checked }) : Asks.formOther(now, false, checked))
                             }
                         }
                     }
                     ChoiceRow {
                         id: otherRow
+                        objectName: "field " + index + " other"
                         Layout.fillWidth: true
                         visible: field.other && !field.select
                         keyed: true
@@ -1211,18 +1212,18 @@ Rectangle {
                         label: "Other…"
                         description: "Type your own answer"
                         onStep: (by) => choice.move(options.count, by)
-                        onPicked: form.set(index, on ? { checked: value.checked, other: undefined }
-                                                     : { checked: field.multi ? value.checked : [], other: "" })
+                        onPicked: form.set(index, Asks.formOther(value, !on, on || field.multi ? value.checked : []))
                     }
                     AppField {
                         id: otherText
+                        objectName: "field " + index + " other text"
                         Layout.fillWidth: true
                         Layout.leftMargin: field.select ? 0 : 26
                         visible: value.other !== undefined
                         placeholderText: "Type your own answer"
                         text: value.other || ""
                         color: Theme.t1
-                        onTextEdited: form.set(index, { checked: value.checked, other: text })
+                        onTextEdited: form.set(index, Object.assign({}, value, { other: text }))
                     }
                     FieldProblem { text: form.errors[index] || "" }
                 }
