@@ -20,7 +20,7 @@ import {
   workThreadImageName,
 } from "@omp-app/contracts";
 import { z } from "zod";
-import { writeFileAtomic } from "../modules/A1/fs";
+import { readKeptEntries, writeFileAtomic } from "../modules/A1/fs";
 import { IDLE_CLOSED_TEXTS } from "./idle";
 
 const FOLDER = "threads";
@@ -36,7 +36,6 @@ const Settings = z.object({ mainChat: ThreadId.nullable() });
 const BRIEFING = "briefing.json";
 /** When the person last read each thread (`seen`), beside them as well: one time per thread id. */
 const SEEN = "seen.json";
-const Seen = z.record(z.string(), z.number());
 /** When the person pinned each pinned thread (`setPinned`), beside them too: one time per pinned thread id. */
 const PINS = "pins.json";
 /** How much of the latest words a row shows. */
@@ -392,6 +391,8 @@ export class WorkThreadStore {
   #briefing: WorkBriefing | null = null;
   readonly #seen = new Map<WorkThreadId, number>();
   readonly #pins = new Map<WorkThreadId, number>();
+  readonly #unreadSeen = new Map<string, unknown>();
+  readonly #unreadPins = new Map<string, unknown>();
   /** What was posted, by the call that did (`CallLine`). */
   readonly #calls = new Map<string, TakenCall>();
 
@@ -493,7 +494,7 @@ export class WorkThreadStore {
       else this.#pins.delete(id);
       await writeFileAtomic(
         join(this.folder, PINS),
-        `${JSON.stringify(Object.fromEntries(this.#pins))}\n`,
+        `${JSON.stringify(Object.fromEntries([...this.#unreadPins, ...this.#pins]))}\n`,
       );
       const { pinnedAt: _was, ...rest } = kept.summary;
       const at = this.#pins.get(id);
@@ -777,25 +778,11 @@ export class WorkThreadStore {
    * to its latest news, so nothing lights up at once after the update; then it is written.
    */
   async #loadSeen(): Promise<void> {
-    const text = await readFile(join(this.folder, SEEN), "utf8").catch(() => null);
-    let parsed: Record<string, number> | null = null;
-    if (text !== null) {
-      try {
-        const read = Seen.safeParse(JSON.parse(text));
-        if (read.success) parsed = read.data;
-      } catch {
-        // A file it cannot read: as without one.
-      }
-    }
-    if (parsed === null) {
+    const read = await this.#loadTimes(SEEN, this.#seen, this.#unreadSeen);
+    if (!read) {
       for (const [id, kept] of this.#threads)
         if (kept.summary.heardAt != null) this.#seen.set(id, kept.summary.heardAt);
       await this.#writeSeen();
-    } else {
-      for (const [id, time] of Object.entries(parsed)) {
-        const thread = WorkThreadId.safeParse(id);
-        if (thread.success && this.#threads.has(thread.data)) this.#seen.set(thread.data, time);
-      }
     }
     for (const [id, time] of this.#seen) {
       const kept = this.#threads.get(id);
@@ -803,29 +790,38 @@ export class WorkThreadStore {
     }
   }
 
-  /** The pinned threads; a file it cannot read pins none. A pin of a thread that is gone is left out. */
+  /** The pinned threads; a file it cannot read pins none. */
   async #loadPins(): Promise<void> {
-    const text = await readFile(join(this.folder, PINS), "utf8").catch(() => null);
-    if (text === null) return;
-    try {
-      const read = Seen.safeParse(JSON.parse(text));
-      if (!read.success) return;
-      for (const [id, time] of Object.entries(read.data)) {
-        const thread = WorkThreadId.safeParse(id);
-        const kept = thread.success ? this.#threads.get(thread.data) : undefined;
-        if (!thread.success || kept === undefined) continue;
-        this.#pins.set(thread.data, time);
-        kept.summary = { ...kept.summary, pinnedAt: time };
-      }
-    } catch {
-      // A file it cannot read: nothing pinned.
+    await this.#loadTimes(PINS, this.#pins, this.#unreadPins);
+    for (const [id, time] of this.#pins) {
+      const kept = this.#threads.get(id);
+      if (kept !== undefined) kept.summary = { ...kept.summary, pinnedAt: time };
     }
+  }
+
+  /**
+   * The times kept in `file`, by thread; false when it keeps none that can be read. One of a thread this version cannot
+   * read goes to `unread`, and is written back as it was.
+   */
+  async #loadTimes(
+    file: string,
+    times: Map<WorkThreadId, number>,
+    unread: Map<string, unknown>,
+  ): Promise<boolean> {
+    const kept = await readKeptEntries(join(this.folder, file), "record", z.number());
+    for (const [id, time] of kept?.unread ?? []) unread.set(id, time);
+    for (const [id, time] of kept?.read ?? []) {
+      const thread = this.#threads.get(id as WorkThreadId);
+      if (thread === undefined) unread.set(id, time);
+      else times.set(thread.summary.id, time);
+    }
+    return kept !== null;
   }
 
   async #writeSeen(): Promise<void> {
     await writeFileAtomic(
       join(this.folder, SEEN),
-      `${JSON.stringify(Object.fromEntries(this.#seen))}\n`,
+      `${JSON.stringify(Object.fromEntries([...this.#unreadSeen, ...this.#seen]))}\n`,
       // A message waits behind it.
       { unflushed: true },
     );

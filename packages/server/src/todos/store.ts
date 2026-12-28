@@ -16,18 +16,31 @@ import {
   type UpdateTodoArgs,
 } from "@omp-app/contracts";
 import { z } from "zod";
-import { writeFileAtomic } from "../modules/A1/fs";
+import { entriesOf, writeFileAtomic } from "../modules/A1/fs";
 
 const FILE_NAME = "todos.json";
 
-const Saved = z.strictObject({
+const Saved = z.looseObject({
   version: z.literal(1),
   revision: z.number().int().nonnegative(),
   nextChange: z.number().int().nonnegative(),
-  items: z.array(TodoItem),
-  history: z.array(TodoChange),
+  items: z.array(z.unknown()),
+  history: z.array(z.unknown()),
 });
-type Saved = z.infer<typeof Saved>;
+
+interface Saved {
+  readonly version: 1;
+  readonly revision: number;
+  readonly nextChange: number;
+  readonly items: readonly TodoItem[];
+  readonly history: readonly TodoChange[];
+}
+
+/** What this version cannot read of the file (it went back to an older release): written back as it was. */
+interface Unread {
+  readonly items: readonly unknown[];
+  readonly history: readonly unknown[];
+}
 
 const EMPTY: Saved = { version: 1, revision: 0, nextChange: 0, items: [], history: [] };
 
@@ -69,23 +82,29 @@ type Applied<T> = Outcome<T> | { readonly unchanged: T };
 export class TodoStore {
   readonly filePath: string;
   #saved: Saved;
+  readonly #unread: Unread;
   readonly #listeners = new Set<TodoListener>();
   readonly #now: () => number;
   readonly #newId: () => string;
   /** The changes in order: each reads the list as the one before left it. */
   #turn: Promise<unknown> = Promise.resolve();
 
-  private constructor(filePath: string, saved: Saved, options: TodoStoreOptions) {
+  private constructor(filePath: string, saved: Saved, unread: Unread, options: TodoStoreOptions) {
     this.filePath = filePath;
     this.#saved = saved;
+    this.#unread = unread;
     this.#now = options.now ?? Date.now;
     this.#newId = options.newId ?? (() => crypto.randomUUID());
   }
 
-  /** The list in `appDataDir`; a file that cannot be read is moved aside, and the list starts empty. */
+  /**
+   * The list in `appDataDir`; a file that cannot be read is moved aside, and the list starts empty. An item it cannot
+   * read is left out of the list, and stays in the file.
+   */
   static async open(appDataDir: string, options: TodoStoreOptions = {}): Promise<TodoStore> {
     const filePath = join(appDataDir, FILE_NAME);
     let saved = EMPTY;
+    let unread: Unread = { items: [], history: [] };
     const text = await readFile(filePath, "utf8").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
       throw error;
@@ -98,8 +117,14 @@ export class TodoStore {
           return { success: false as const, error };
         }
       })();
-      if (parsed.success) saved = parsed.data;
-      else {
+      if (parsed.success) {
+        const items = entriesOf(parsed.data.items, TodoItem);
+        const history = entriesOf(parsed.data.history, TodoChange);
+        const each = <T>(entries: readonly (readonly [string, T])[]): T[] =>
+          entries.map(([, entry]) => entry);
+        saved = { ...parsed.data, items: each(items.read), history: each(history.read) };
+        unread = { items: each(items.unread), history: each(history.unread) };
+      } else {
         const movedTo = join(appDataDir, `todos.unreadable-${Date.now()}.json`);
         await rename(filePath, movedTo);
         options.onUnreadable?.(
@@ -108,7 +133,7 @@ export class TodoStore {
         );
       }
     }
-    return new TodoStore(filePath, saved, options);
+    return new TodoStore(filePath, saved, unread, options);
   }
 
   board(): TodoBoard {
@@ -277,13 +302,19 @@ export class TodoStore {
       };
       const kept = outcome.kept ?? true;
       const next: Saved = {
-        version: 1,
+        ...current,
         revision: current.revision + 1,
         nextChange: kept ? current.nextChange + 1 : current.nextChange,
         items: outcome.items,
         history: kept ? [...current.history, change].slice(-TODO_HISTORY_MAX) : current.history,
       };
-      await writeFileAtomic(this.filePath, `${JSON.stringify(next)}\n`);
+      const { items, history } = this.#unread;
+      const whole = {
+        ...next,
+        items: [...next.items, ...items],
+        history: [...history, ...next.history],
+      };
+      await writeFileAtomic(this.filePath, `${JSON.stringify(whole)}\n`);
       this.#saved = next;
       const board = this.board();
       for (const listener of [...this.#listeners]) listener(board);

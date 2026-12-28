@@ -1,4 +1,5 @@
 import { copyFile, readFile, rename } from "node:fs/promises";
+import type { z } from "zod";
 import { writeFileAtomic } from "./atomic-file";
 
 /**
@@ -45,6 +46,43 @@ export async function readKeptList<T>(
   const damaged = !Array.isArray(saved) || entries.length < all.length;
   if (damaged) await copyFile(path, `${path}.unreadable-${Date.now()}`);
   return { entries, damaged };
+}
+
+/**
+ * The entries of a kept list or record (then with their names; a list's have their place), each made out on its own by
+ * `schema`, with what it does not know still in it. Those it cannot make out are `unread`: whoever writes the file writes
+ * them with it, so nothing a newer version kept is lost by a while on an older one.
+ */
+export interface KeptEntries<T> {
+  readonly read: readonly (readonly [string, T])[];
+  readonly unread: readonly (readonly [string, unknown])[];
+}
+
+export function entriesOf<T>(saved: object, schema: z.ZodType<T>): KeptEntries<T> {
+  const read: [string, T][] = [];
+  const unread: [string, unknown][] = [];
+  for (const [name, entry] of Object.entries(saved)) {
+    const { success, data } = schema.safeParse(entry);
+    if (!success) unread.push([name, entry]);
+    else read.push([name, typeof data === "object" ? { ...entry, ...data } : data]);
+  }
+  return { read, unread };
+}
+
+/**
+ * The entries of a file that is such a list or record; null when there is no file, or one that is neither, which is moved
+ * aside as `readKept` does.
+ */
+export async function readKeptEntries<T>(
+  path: string,
+  kind: "list" | "record",
+  schema: z.ZodType<T>,
+): Promise<KeptEntries<T> | null> {
+  return readKept(path, null, (saved) => {
+    if (typeof saved !== "object" || saved === null || Array.isArray(saved) !== (kind === "list"))
+      throw new TypeError(`not a ${kind}`);
+    return entriesOf(saved, schema);
+  }).catch(() => null);
 }
 
 /** Writes what `readKept` reads: whole or not at all, also when the computer loses its power. */

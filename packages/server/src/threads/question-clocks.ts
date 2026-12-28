@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { questionTypeKey, WorkThreadId, type WorkThreadQuestionClocks } from "@omp-app/contracts";
 import { z } from "zod";
-import { writeFileAtomic } from "../modules/A1/fs";
+import { readKeptEntries, writeFileAtomic } from "../modules/A1/fs";
 import { readEta } from "./etas";
 import type { PutAway } from "./put-away";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
@@ -51,6 +50,8 @@ export class QuestionClocks {
   readonly #stops: readonly (() => void)[];
   readonly #listeners = new Set<() => void>();
   #clocks: readonly QuestionClock[] = [];
+  /** What this version cannot read of the file: written back as it was. */
+  #unread: readonly unknown[] = [];
   #goAhead: ((clock: QuestionClock) => Promise<void>) | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #going = false;
@@ -74,19 +75,16 @@ export class QuestionClocks {
     this.#stops = [stopThreads, ...(away === undefined ? [] : [away.subscribe(this.#putAway)])];
   }
 
-  /** What is kept in the threads' folder; with a file it cannot read, every question waits for the person. */
+  /** What is kept in the threads' folder; a question whose clock it cannot read waits for the person. */
   static async open(
     store: WorkThreadStore,
     away?: PutAway,
     now: () => number = Date.now,
   ): Promise<QuestionClocks> {
     const clocks = new QuestionClocks(store, away, now);
-    const text = await readFile(join(store.folder, FILE), "utf8").catch(() => "[]");
-    try {
-      clocks.#clocks = z.array(Clock).parse(JSON.parse(text));
-    } catch {
-      // Not readable: the next change writes the file anew.
-    }
+    const kept = await readKeptEntries(join(store.folder, FILE), "list", Clock);
+    clocks.#clocks = kept?.read.map(([, each]) => each) ?? [];
+    clocks.#unread = kept?.unread.map(([, each]) => each) ?? [];
     return clocks;
   }
 
@@ -142,6 +140,7 @@ export class QuestionClocks {
   };
 
   #forget(gone: (each: QuestionClock) => boolean): Promise<unknown> {
+    this.#unread = this.#unread.filter((each) => !gone((each ?? {}) as QuestionClock));
     const left = this.#clocks.filter((each) => !gone(each));
     return left.length === this.#clocks.length ? Promise.resolve() : this.#keep(left);
   }
@@ -181,7 +180,10 @@ export class QuestionClocks {
     this.#writing = this.#writing
       .catch(() => undefined)
       .then(() =>
-        writeFileAtomic(join(this.#store.folder, FILE), `${JSON.stringify(this.#clocks)}\n`),
+        writeFileAtomic(
+          join(this.#store.folder, FILE),
+          `${JSON.stringify([...this.#clocks, ...this.#unread])}\n`,
+        ),
       );
     await this.#writing;
   }
