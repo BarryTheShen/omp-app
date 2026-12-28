@@ -131,6 +131,16 @@ export class HeldPlace {
     const y = layout.y + this.#place.into(layout.height);
     // (Near the chat's end the list goes no further down than its last row.)
     const off = Math.round(top - Math.min(y, this.#list.lowest()));
+    (globalThis as { zz?: (...what: unknown[]) => void }).zz?.(
+      "look",
+      Math.round(top),
+      "wants",
+      Math.round(y),
+      "row",
+      row,
+      layout.measured,
+      this.#there,
+    );
     if (Math.abs(off) > 1) {
       this.#there = 0;
       this.#list.scrollTo(y);

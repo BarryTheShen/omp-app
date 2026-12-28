@@ -690,7 +690,11 @@ export const ChatScreen = memo(function ChatScreen({
   const hasRows = rows.length > 0;
   useEffect(() => {
     if (!placing || !hasRows || !laidOut) return;
-    const timer = setTimeout(() => setPlacing(false), PLACE_HIDDEN_MS);
+    zz("hidden from now", rows.length);
+    const timer = setTimeout(() => {
+      zz("SHOWN: time over");
+      setPlacing(false);
+    }, PLACE_HIDDEN_MS);
     return () => clearTimeout(timer);
   }, [placing, hasRows, laidOut]);
   useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
@@ -850,10 +854,12 @@ export const ChatScreen = memo(function ChatScreen({
         return;
       }
       wantedPlace.current = null;
+      zz("SHOWN: in no row");
       setPlacing(false);
       return;
     }
     wantedPlace.current = null;
+    zz("place found at", index, "of", rows.length);
     // Come too late: the end is being read by now.
     if (Date.now() - laidOutAt.current >= PLACE_WITHIN_MS) return;
     following.current = false;
@@ -864,7 +870,10 @@ export const ChatScreen = memo(function ChatScreen({
         // (A group of steps left open is folded again: no further than its end.)
         into: (height) => Math.min(wanted.into, height),
       },
-      () => setPlacing(false),
+      () => {
+        zz("SHOWN: there");
+        setPlacing(false);
+      },
     );
     held.hold();
   }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat, reading, held]);
@@ -1210,6 +1219,7 @@ export const ChatScreen = memo(function ChatScreen({
   // The list is handed the same functions from one draw to the next, and is drawn again only for what it shows
   // (`transcriptView`): each piece of a reply that changes no row drew the whole of it.
   const rowsLaidOut = useLatest((loaded: boolean) => {
+    zz("rows laid out", loaded, rows.length, JSON.stringify(list.current?.getDrawnStretch() ?? null));
     chat.noteDrawn(rows.length);
     undrawn.laidOut(list.current?.getDrawnStretch());
     if (loaded) stepDone("rows");
@@ -1231,6 +1241,7 @@ export const ChatScreen = memo(function ChatScreen({
   });
   // The rows' height changed (a row measured, a window read): the first row may be on screen now with nothing above it.
   const contentSized = useLatest((contentWidth: number, height: number) => {
+    zz("content", Math.round(contentWidth), Math.round(height));
     widths.current.content = contentWidth;
     contentHeight.current = height;
     // Opened where it was left, at its very first row, the list stands there and never scrolls: nothing told how far the
