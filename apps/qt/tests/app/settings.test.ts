@@ -418,7 +418,10 @@ check(
     const second = async (): Promise<boolean> => {
       const items = await app.see();
       if (items.filter((item) => item.id === "chat-list").length < 2) return false;
-      seen.add(words(items));
+      const look = words(items);
+      // Its list comes a moment before the words in it.
+      if (look === "none" && seen.size === 0) return false;
+      seen.add(look);
       return true;
     };
     await until("the second window", second);
