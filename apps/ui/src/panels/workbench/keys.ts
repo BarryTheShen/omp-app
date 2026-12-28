@@ -5,6 +5,7 @@
  * field, so typing is never taken. Alt+W, which opens Workbench from anywhere, is the app's (`KEYS.workbench`).
  */
 import type { KeyboardEvent } from "react";
+import { isImeEnter } from "../../keys/ime";
 import { ownEvent } from "../../ownEvent";
 
 export interface KeyPress {
@@ -83,6 +84,28 @@ export function pressOf(event: KeyboardEvent<HTMLElement>): KeyPress {
     inSearch: event.target instanceof HTMLElement && event.target.dataset.wbSearch !== undefined,
   };
 }
+
+/**
+ * Ctrl+Enter (⌘+Enter on a Mac) runs `act`, as the message box sends; not where a field in it took the key (`onEnter`): a
+ * new thread was opened twice.
+ */
+export const onCtrlEnter =
+  (act: () => void) =>
+  (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.defaultPrevented || event.key !== "Enter") return;
+    if (!(event.ctrlKey || event.metaKey) || isImeEnter(event)) return;
+    event.preventDefault();
+    act();
+  };
+
+/** Enter sends, as in a chat's message box; Shift+Enter starts a new line. */
+export const onEnter =
+  (act: () => void) =>
+  (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key !== "Enter" || event.shiftKey || isImeEnter(event)) return;
+    event.preventDefault();
+    act();
+  };
 
 /** Moves the keys to the next (`step` 1) or previous (-1) thread of the list inside `list`, from the one focused. */
 export function moveThroughThreads(list: HTMLElement, step: 1 | -1): void {
