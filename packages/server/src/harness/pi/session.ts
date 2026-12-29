@@ -55,7 +55,8 @@ const INSTRUCTIONS = `You are a coding agent in a chat of ${brand.name}, on the 
 const OF_A_HELPER = `You help a coding agent with one piece of its work. Do it with your tools, then say shortly what you did and found, with the paths of the files.
 
 - Nobody answers a question of yours: decide, and say what you decided.
-- Your last message is all that the agent reads of your work.`;
+- Your last message is all that the agent reads of your work.
+- What the user wrote for their chats holds for your work too. What it says about talking with the user is the agent's part.`;
 
 /** The models of the person's sign-ins. */
 export async function modelsOf({ providers }: PiOptions): Promise<ModelRuntime> {
@@ -151,8 +152,11 @@ interface ChatSession extends PiSession {
   readonly gone: string | undefined;
 }
 
-/** What the app brings to a chat's session. */
-interface OfTheApp extends Pick<OpenChat, "notes" | "instructions" | "secrets" | "summedUpAt"> {
+/** What the app brings to a session, a chat's and a helper's alike. */
+type OfTheApp = Pick<OpenChat, "instructions" | "secrets" | "summedUpAt">;
+
+/** What it brings to a chat's. */
+interface OfTheChat extends OfTheApp, Pick<OpenChat, "notes"> {
   /** What the chat's program does in it. */
   readonly ours: InlineExtension;
 }
@@ -169,7 +173,7 @@ export interface From {
 export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
-  { ours, notes, instructions: { files, skills }, secrets, summedUpAt }: OfTheApp,
+  { ours, notes, ...app }: OfTheChat,
   { plugins = [], settings }: PiOptions,
   { before, anew = false }: From = {},
 ): Promise<ChatSession> {
@@ -178,22 +182,8 @@ export async function openSession(
   const model = had === undefined ? undefined : modelBy(models, had);
   const made = await sessionOf(
     file,
-    { secrets, summedUpAt, settings, ...(before === undefined ? {} : { before }) },
+    { ...app, settings, ...(before === undefined ? {} : { before }) },
     {
-      agentsFilesOverride: () => ({
-        agentsFiles: files.map(({ path, text }) => ({ path, content: text })),
-      }),
-      skillsOverride: () => ({
-        skills: skills.map(({ name, description, path, listed }) => ({
-          name,
-          description,
-          filePath: path,
-          baseDir: dirname(path),
-          sourceInfo: createSyntheticSourceInfo(path, { source: "omp-app" }),
-          disableModelInvocation: !listed,
-        })),
-        diagnostics: [],
-      }),
       systemPrompt: INSTRUCTIONS,
       appendSystemPrompt: [notes],
       extensionFactories: [ours, ...(await Promise.all(plugins.map(plugin)))],
@@ -211,19 +201,25 @@ export async function openSession(
   return { ...made, gone: model === undefined ? had : undefined };
 }
 
-/** pi's session for the helper with this transcript. It is told nothing of the person's, nor of the chat's plugins. */
-export const openHelper = (
+/** pi's session for the helper with this transcript. Of the chat's plugins it has the web's alone. */
+export const openHelper = async (
   file: ChatFile,
   models: ModelRuntime,
   hook: (pi: ExtensionAPI) => void,
-  { secrets, summedUpAt }: Pick<OpenChat, "secrets" | "summedUpAt">,
-  { settings }: PiOptions,
+  { instructions, secrets, summedUpAt }: OfTheApp,
+  { plugins = [], settings }: PiOptions,
   { model, thinkingLevel }: Asks,
 ): Promise<PiSession> =>
   sessionOf(
     file,
-    { secrets, summedUpAt, settings },
-    { systemPrompt: OF_A_HELPER, extensionFactories: [{ name: brand.name, factory: hook }] },
+    { instructions, secrets, summedUpAt, settings },
+    {
+      systemPrompt: OF_A_HELPER,
+      extensionFactories: [
+        { name: brand.name, factory: hook },
+        ...(plugins.includes("web") ? [await plugin("web")] : []),
+      ],
+    },
     { modelRuntime: models, model, thinkingLevel },
   );
 
@@ -232,9 +228,10 @@ async function sessionOf(
   {
     before,
     settings,
+    instructions: { files, skills },
     secrets,
     summedUpAt,
-  }: Pick<OpenChat, "secrets" | "summedUpAt"> & Pick<PiOptions, "settings"> & Pick<From, "before">,
+  }: OfTheApp & Pick<PiOptions, "settings"> & Pick<From, "before">,
   told: Partial<ConstructorParameters<typeof DefaultResourceLoader>[0]>,
   asks: CreateAgentSessionOptions,
 ): Promise<PiSession> {
@@ -253,6 +250,20 @@ async function sessionOf(
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
+    agentsFilesOverride: () => ({
+      agentsFiles: files.map(({ path, text }) => ({ path, content: text })),
+    }),
+    skillsOverride: () => ({
+      skills: skills.map(({ name, description, path, listed }) => ({
+        name,
+        description,
+        filePath: path,
+        baseDir: dirname(path),
+        sourceInfo: createSyntheticSourceInfo(path, { source: "omp-app" }),
+        disableModelInvocation: !listed,
+      })),
+      diagnostics: [],
+    }),
     ...told,
   });
   await resourceLoader.reload();
