@@ -1,6 +1,7 @@
 # A chat that another program than omp runs (the echo of the server's tests, which answers with the words it was sent; the
 # step begins it): the list shows it, it takes another of its models, answers what is sent from the phone, and offers
-# nothing its program lacks: roles, thinking, plan mode, a secret, Workbench, Progress (screenshots other-*).
+# nothing its program lacks: roles, thinking, plan mode, Progress (screenshots other-*). It has Workbench and the saved
+# secrets.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -60,7 +61,7 @@ appId: app.ompapp.native
     visible: "Files.*"
     timeout: 10000
 - takeScreenshot: other-3-attach
-- assertNotVisible: "Secret.*"
+- assertVisible: "Secret"
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -73,6 +74,6 @@ appId: app.ompapp.native
 - waitForAnimationToEnd:
     timeout: 2000
 - takeScreenshot: other-4-details
-- assertNotVisible: "Workbench"
+- assertVisible: "Workbench"
 - assertNotVisible: "Progress"
 - tapOn: "Close the details"
