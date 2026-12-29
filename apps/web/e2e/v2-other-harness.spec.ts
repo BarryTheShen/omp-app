@@ -104,7 +104,14 @@ realTest.describe("a chat of another program than omp", () => {
   echoTest.use({
     echo: true,
     serverEnv: { ECHO_WORD_MS: "25" },
-    seedWorkspace: { files: { "notes.txt": "milk and eggs" }, gitRepo: false },
+    seedWorkspace: {
+      files: {
+        "notes.txt": "milk and eggs",
+        ".omp/skills/baking/SKILL.md":
+          "---\nname: baking\ndescription: Bread and cakes\n---\nWarm the oven first.\n",
+      },
+      gitRepo: false,
+    },
   });
 
   echoTest(
@@ -293,6 +300,59 @@ realTest.describe("a chat of another program than omp", () => {
   );
 
   echoTest(
+    "goes back to an earlier message in every window, and its numbers have what it left; a skill and a summary are typed after a /",
+    async ({ realApp, newEcho }) => {
+      const chat = await newEcho();
+      const page = await open(realApp, chat);
+      await speakLoud(page);
+      for (const text of ["first", "second", "third"]) {
+        await send(page, text);
+        await answered(page, text.toUpperCase());
+      }
+      const other = await open(realApp, chat);
+      await answered(other, "THIRD");
+
+      const edit = page.getByRole("button", { name: "Edit this message" });
+      await expect(edit).toHaveCount(3, { timeout: MINUTE });
+      await transcript(page).getByText("second", { exact: true }).hover();
+      await edit.nth(1).click();
+      await expect(messageBox(page)).toHaveValue("second");
+      for (const each of [page, other]) {
+        await expect(transcript(each)).not.toContainText(/second|third/i, { timeout: MINUTE });
+        await expect(transcript(each)).toContainText("FIRST");
+      }
+      // Its model has nothing of what it left.
+      await send(page, "earlier");
+      for (const each of [page, other])
+        await expect(transcript(each).getByText("FIRST", { exact: true })).toHaveCount(2, {
+          timeout: MINUTE,
+        });
+      await other.close();
+
+      await page.keyboard.press("Control+Alt+KeyB");
+      const numbers = (title: string) => page.getByRole("group", { name: title, exact: true });
+      await expect(numbers("In its context now")).toContainText(/Your messages\s*2\s*Replies\s*2/, {
+        timeout: MINUTE,
+      });
+      await expect(numbers("The whole chat")).toContainText(/Replies\s*4/, { timeout: MINUTE });
+
+      const commands = page.getByRole("listbox", { name: "Commands" });
+      await messageBox(page).pressSequentially("/");
+      await expect(commands.getByRole("option")).toHaveCount(2, { timeout: MINUTE });
+      await expect(commands).toContainText("Bread and cakes");
+      await send(page, "/skill:baking a loaf");
+      await answered(page, "A LOAF");
+      await expect(transcript(page)).toContainText("/skill:baking a loaf");
+      await send(page, "/compact the bread");
+      await expect(transcript(page)).toContainText("context compacted", { timeout: MINUTE });
+      await send(page, "and on");
+      await answered(page, "AND ON");
+      nothingRefused(realApp);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  echoTest(
     "offers what its program does and nothing of omp's: its menus, panels and the palette",
     async ({ realApp, newEcho }) => {
       const page = await open(realApp, await newEcho());
@@ -333,7 +393,7 @@ realTest.describe("a chat of another program than omp", () => {
       await page.keyboard.press("Escape");
 
       const omps =
-        /thinking|plan mode|goal|subagent|helper|pause at|budget|resets|model for |side question|^\/(compact|usage)/i;
+        /thinking|plan mode|goal|subagent|helper|pause at|budget|resets|model for |side question|session|^\/(usage|btw)/i;
       expect(offered.filter((each) => omps.test(each))).toEqual([]);
       // Its program says that it puts a secret's value in its placeholder's place.
       expect(offered.filter((each) => /add a secret/i.test(each))).not.toEqual([]);

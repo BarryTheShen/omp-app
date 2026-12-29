@@ -27,8 +27,10 @@ const DECIDED_BY = {
   shell: "bash",
   /** Edit on a message: the chat goes back to before it. */
   rewind: "navigate_tree",
-  /** What `/` lists, and what extensions offer for `@`. */
+  /** What `/` lists. */
   commands: "get_available_commands",
+  /** What extensions offer for `@`, beside the folder's files. */
+  mentions: "extension_completions",
   /** Its providers' accounts. */
   signIn: "login",
   searchEngines: "get_search_engines",
