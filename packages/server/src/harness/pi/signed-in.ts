@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
+import { type FileWatcher, watchFile } from "../../modules/A1/fs/file-watcher";
 
 type Times = Record<string, number>;
 
@@ -27,6 +28,11 @@ export async function noteSignIn(root: string, provider: string): Promise<void> 
   const times = { ...(await signedInTimes(root)), [provider]: Date.now() };
   await writeFileAtomic(fileOf(root), JSON.stringify(times));
 }
+
+/** Hears each sign-in made in another chat, wherever its person sits. */
+export const onSignIn = (root: string, listener: () => void): FileWatcher =>
+  // One that is not heard shows with the next message: the chat looks again then.
+  watchFile(fileOf(root), listener, { onError: () => undefined });
 
 /** By which OpenAI tells one installation of a program from another: made up once, and kept beside the chats. */
 export async function deviceId(root: string): Promise<string> {
