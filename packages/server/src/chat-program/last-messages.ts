@@ -1,11 +1,11 @@
 /**
- * The last messages of a chat, word for word, which follow a summary made in a quiet hour (`quiet-summary.ts`). omp keeps
- * the newest 20,000 tokens as they were; after a long job those hold its tool calls and nothing the person said.
+ * The last messages of a chat, word for word, which follow a summary made in a quiet hour (`quiet-summary.ts`). A summary
+ * leaves the newest 20,000 tokens as they were; after a long job those hold its tool calls and nothing the person said.
  */
-import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { splitAppNotice, splitHostContext } from "@omp-app/contracts";
+import { withAppNotice } from "@omp-app/contracts/app-notice";
 
-/** omp's kind of message for them. */
+/** The kind of the message that holds them. */
 export const LAST_MESSAGES_TYPE = "last-messages";
 
 /** How far it goes back: to so many messages with so many of the person's among them, and to so much text at most. */
@@ -14,6 +14,22 @@ const OF_THE_PERSON = 3;
 const ALL_CHARS = 24_000;
 /** One longer than this keeps its beginning and its end. */
 const ONE_CHARS = 6_000;
+
+/** What of a chat's entry counts here. omp's own have it, and so have those of the app's files. */
+interface Entry {
+  readonly id: string;
+  readonly type: string;
+  /** ISO 8601. */
+  readonly timestamp: string;
+  readonly message?: {
+    readonly role: string;
+    readonly content?: unknown;
+    readonly synthetic?: boolean;
+    readonly attribution?: string;
+  };
+  readonly customType?: string;
+  readonly details?: unknown;
+}
 
 export interface LastMessage {
   /** The person in the chat, the person in one of its Workbench threads, or the chat. */
@@ -43,6 +59,14 @@ function personsWords(content: unknown): Pick<LastMessage, "by" | "text"> | null
   return typed === "" ? null : { by: "user", text: typed };
 }
 
+const callsTools = (content: unknown): boolean =>
+  Array.isArray(content) &&
+  content.some((part: { readonly type?: unknown }) => part.type === "toolCall");
+
+/** What a harness or a plugin says in the person's place is none of their words. */
+const isPersons = ({ synthetic, attribution }: NonNullable<Entry["message"]>): boolean =>
+  synthetic !== true && attribution !== "agent";
+
 interface Said {
   readonly index: number;
   readonly message: LastMessage;
@@ -53,31 +77,31 @@ interface Said {
  * words after it, and what it said as it was done. Its words between two steps are left out. Read from the end, as a long
  * chat's older entries lie on disk.
  */
-function* saidBefore(entries: readonly SessionEntry[]): Generator<Said> {
+function* saidBefore(entries: readonly Entry[]): Generator<Said> {
   /** The chat's words at a step, which are its answer if the person's message comes right before them. */
   let answer: Said | null = null;
   for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index] as SessionEntry;
+    const entry = entries[index] as Entry;
     if (entry.type === "custom_message" && entry.customType === LAST_MESSAGES_TYPE) {
       // Those before an earlier summary: what is older than they are is theirs to say.
       const { messages } = entry.details as { readonly messages: readonly LastMessage[] };
       yield* messages.toReversed().map((message) => ({ index, message }));
       return;
     }
-    if (entry.type !== "message") continue;
     const { message } = entry;
+    if (entry.type !== "message" || message === undefined) continue;
     const at = Date.parse(entry.timestamp);
     if (message.role === "assistant") {
       const text = textOf(message.content).trim();
       if (text === "") continue;
       const words: Said = { index, message: { by: "chat", at, text } };
-      if (message.content.some(({ type }) => type === "toolCall")) {
+      if (callsTools(message.content)) {
         answer = words;
       } else {
         answer = null;
         yield words;
       }
-    } else if (message.role === "user" && message.synthetic !== true) {
+    } else if (message.role === "user" && isPersons(message)) {
       const said = personsWords(message.content);
       if (said !== null) {
         if (answer !== null) yield answer;
@@ -96,7 +120,7 @@ function cut(text: string): string {
 }
 
 /** The chat's last messages that no longer stand in it as they were, the oldest first; `keptFrom`: the first entry that does. */
-export function lastMessages(entries: readonly SessionEntry[], keptFrom: string): LastMessage[] {
+export function lastMessages(entries: readonly Entry[], keptFrom: string): LastMessage[] {
   const from = entries.findLastIndex(({ id }) => id === keptFrom);
   const kept = from === -1 ? entries.length : from;
   const last: LastMessage[] = [];
@@ -132,4 +156,19 @@ export function lastMessagesText(messages: readonly LastMessage[]): string {
     "This chat was summarised while it was quiet. These are its last messages before that, word for word, the oldest first; what came after them you still have as it was. Nobody waits for an answer to this.",
     ...messages.map(({ by, at, text }) => `${WHO[by]}, ${minuteOf(at)}:\n\n${indented(text)}`),
   ].join("\n\n");
+}
+
+/**
+ * What a chat is told after its summary, for a message of its own that the person does not see: they have those words above
+ * the summary already. Null where the summary left all of them as they were.
+ */
+export function lastMessagesAfter(entries: readonly Entry[], keptFrom: string) {
+  const messages = lastMessages(entries, keptFrom);
+  if (messages.length === 0) return null;
+  return {
+    customType: LAST_MESSAGES_TYPE,
+    content: withAppNotice("summary", lastMessagesText(messages)),
+    display: false,
+    details: { messages },
+  };
 }

@@ -17,9 +17,11 @@ import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
 import { McpServers } from "./mcp";
 import { openMemory } from "./memory";
-import { personsFolders } from "./persons-settings";
+import { personsFolders, readSettings } from "./persons-settings";
+import { QuietSummary } from "./quiet-summary";
 import { Secrets } from "./secrets";
 import { type AnswerBeside, SideQuestions } from "./side-questions";
+import { type ModelWindow, summedUpAt } from "./summed-up";
 import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
@@ -34,6 +36,11 @@ export interface HarnessedChat
   readonly aside: AskAside;
   /** Answers a side question from what the chat holds. Left out: the chat takes none. */
   readonly beside?: AnswerBeside;
+  /**
+   * Sums the chat up though nobody asked for it (`quiet-summary.ts`), says so as such (`idle`), and puts its last messages
+   * after the summary (`last-messages.ts`). Left out: its persistent agents are not summed up in a quiet hour.
+   */
+  readonly sumUpUnasked?: () => Promise<void>;
   /** Ends what of it runs beside the turns, as the chat ends. */
   readonly close?: () => Promise<void>;
 }
@@ -57,6 +64,8 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
   readonly secrets: Pick<Secrets, "hidden" | "filled" | "refusal">;
   /** The person's MCP servers, for a harness that says it takes them (`HarnessWays.mcpServers`). */
   readonly mcpServers: McpServers;
+  /** With how much in it the person has a chat with this model summed up by itself (`summed-up.ts`). */
+  readonly summedUpAt: (model: ModelWindow) => number | null;
 }
 
 /** What a harness says of itself, for what every chat's program does. */
@@ -92,6 +101,7 @@ export async function runProgram(
         message: `The chat could not be saved: ${error.message}`,
       });
     const folders = personsFolders(process.env);
+    const settings = readSettings(folders);
     const instructions = readInstructions(folders);
     const memory = openMemory(folders, process.env, {
       file: () => turns.file,
@@ -148,15 +158,28 @@ export async function runProgram(
       instructions,
       secrets,
       mcpServers,
+      summedUpAt: (model) => summedUpAt(settings, model),
     });
-    const { outsideTheOrder = [], beside, close } = harness;
+    const { outsideTheOrder = [], state, beside, sumUpUnasked, close } = harness;
     if (beside !== undefined)
       sideQuestions = new SideQuestions(
         { file: () => turns.file, frame, hidden: secrets.hidden },
         beside,
       );
+    const quiet =
+      sumUpUnasked &&
+      new QuietSummary({
+        idle: () => turns.idle,
+        saidAt: () => {
+          const last = turns.file.entries.findLast(({ type }) => type === "message");
+          return last && Date.parse(last.timestamp);
+        },
+        holds: () => state().contextUsage?.tokens,
+        sumUp: sumUpUnasked,
+        log: link.log,
+      });
     const methods = withCommands(
-      { ...turns.methods, ...sideQuestions?.methods, ...harness.methods },
+      { ...turns.methods, ...sideQuestions?.methods, ...quiet?.methods, ...harness.methods },
       instructions.skills,
       (message) => frame.emit({ type: "notice", level: "error", message }),
     );
@@ -180,6 +203,7 @@ export async function runProgram(
       ]),
       close: async () => {
         ends.abort();
+        quiet?.end();
         sideQuestions?.cancel();
         await Promise.all([turns.close(), close?.()]);
         await memory?.end();
