@@ -24,6 +24,7 @@ import { brand } from "@omp-app/contracts/brand";
 import type { ChatFile } from "../../chat-program/chat-file";
 import type { OpenChat } from "../../chat-program/program";
 import type { Secrets } from "../../chat-program/secrets";
+import type { ModelWindow } from "../../chat-program/summed-up";
 import { forPi } from "./entries";
 import { PI_FOLDER } from "./environment";
 import { tellInOurWords } from "./failures";
@@ -67,6 +68,9 @@ export const askedBeside = new WeakSet<AbortSignal>();
 /**
  * The models for a chat. Each is asked only once `hold` lets it, as a paused chat asks for nothing, and without the values
  * of the saved secrets, whoever asks and wherever in the request they stand.
+ *
+ * On a plan, a provider is to keep what it reads of a chat for an hour where it can, as its own program asks it to. Else it
+ * forgets it in five minutes: the message that comes after a coffee then has the whole chat read anew, ten times as dear.
  */
 export async function openModels(
   options: PiOptions,
@@ -80,7 +84,15 @@ export async function openModels(
       async () => {
         const signal = request?.signal;
         if (signal === undefined || !askedBeside.has(signal)) await hold(signal);
-        return stream(model, secrets.hidden(context), request);
+        const forAnHour =
+          request?.cacheRetention === undefined &&
+          model.promptCache?.long !== undefined &&
+          models.isUsingSubscription(model.provider);
+        return stream(
+          model,
+          secrets.hidden(context),
+          forAnHour ? { ...request, cacheRetention: "long" } : request,
+        );
       },
       undefined,
       request?.signal,
@@ -90,8 +102,11 @@ export async function openModels(
 }
 
 /** pi's settings for the chat and its helpers. */
-export const settled = (settings: PiOptions["settings"]): SettingsManager =>
-  SettingsManager.inMemory(
+export function settled(
+  settings: PiOptions["settings"],
+  { summedUpAt }: Pick<OpenChat, "summedUpAt">,
+): SettingsManager {
+  const manager = SettingsManager.inMemory(
     {
       // Else pi sends a chat's last request again and again for half an hour after its last reply.
       cacheWarming: "off",
@@ -101,6 +116,19 @@ export const settled = (settings: PiOptions["settings"]): SettingsManager =>
     },
     { projectTrusted: false },
   );
+  const set = manager.getCompactionSettings.bind(manager);
+  // pi itself has a chat fill its model's window but for so many tokens, the same for every model.
+  manager.getCompactionSettings = (named) => {
+    if (named === undefined) return set(named);
+    // Its session asks with the whole model.
+    const model = named as ModelWindow;
+    const at = summedUpAt(model);
+    return at === null
+      ? { ...set(model), enabled: false }
+      : { ...set(model), reserveTokens: model.contextWindow - at };
+  };
+  return manager;
+}
 
 export interface PiSession {
   readonly session: AgentSession;
@@ -114,7 +142,7 @@ export interface PiSession {
 }
 
 /** What the app brings to a chat's session. */
-interface OfTheApp extends Pick<OpenChat, "notes" | "instructions" | "secrets"> {
+interface OfTheApp extends Pick<OpenChat, "notes" | "instructions" | "secrets" | "summedUpAt"> {
   /** What the chat's program does in it. */
   readonly ours: InlineExtension;
 }
@@ -131,7 +159,7 @@ export interface From {
 export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
-  { ours, notes, instructions: { files, skills }, secrets }: OfTheApp,
+  { ours, notes, instructions: { files, skills }, secrets, summedUpAt }: OfTheApp,
   { plugins = [], settings }: PiOptions,
   { before, anew = false }: From = {},
 ): Promise<PiSession> {
@@ -143,7 +171,7 @@ export async function openSession(
   // Named, or pi takes another provider's for one that is signed out, and says it nowhere.
   const model = had === undefined ? undefined : modelBy(models, had);
   const manager = SessionManager.inMemory(cwd, undefined, entries);
-  const settingsManager = settled(settings);
+  const settingsManager = settled(settings, { summedUpAt });
   const resourceLoader = new DefaultResourceLoader({
     cwd,
     agentDir: PI_FOLDER,

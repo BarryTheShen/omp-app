@@ -56,6 +56,11 @@ test("what the person wrote, the chat's first words after it and its last ones; 
       type: "message",
       message: { role: "user", synthetic: true, content: [{ type: "text", text: "Go on." }] },
     }),
+    // As a plugin says it in a pi chat.
+    entry({
+      type: "message",
+      message: { role: "user", attribution: "agent", content: [{ type: "text", text: "Go on." }] },
+    }),
   ];
   expect(said(entries)).toEqual([
     "user: Mend the sync",
