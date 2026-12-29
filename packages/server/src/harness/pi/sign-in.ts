@@ -22,13 +22,33 @@ type SignInMethods = Required<
 /** pi keeps one account for each provider. */
 const THE_ONE = 1;
 
-export function signInMethods(models: ModelRuntime, { frame, file }: OpenChat): SignInMethods {
+type Way = "oauth" | "api_key";
+type Provider = NonNullable<ReturnType<ModelRuntime["getProvider"]>>;
+
+/** How somebody can sign in to a provider: with an account of theirs, with a key they type in, or with either. */
+const waysOf = ({ auth }: Provider): readonly { readonly way: Way; readonly name: string }[] => [
+  ...(auth.oauth === undefined ? [] : [{ way: "oauth" as const, name: auth.oauth.name }]),
+  // One without a sign-in of its own is a key pi would find in its environment.
+  ...(auth.apiKey?.login === undefined
+    ? []
+    : [{ way: "api_key" as const, name: auth.apiKey.name }]),
+];
+
+const nameOf = ({ auth, name }: Provider): string => auth.oauth?.name ?? name;
+
+/** `signedIn`: told once somebody signed in here. */
+export function signInMethods(
+  models: ModelRuntime,
+  { frame, file }: OpenChat,
+  signedIn: () => void,
+): SignInMethods & { readonly stop: () => void } {
   // The folder of all chats: it holds one for each folder worked in.
   const root = (): string => dirname(dirname(file().path));
   let running: AbortController | undefined;
   const accounts = async (providerId: string): Promise<{ type: "oauth" | "api_key" } | undefined> =>
     (await models.listCredentials()).find((each) => each.providerId === providerId);
   return {
+    stop: () => running?.abort(),
     get_login_providers: async () => {
       const signedIn = new Set(
         (await models.listCredentials()).map(({ providerId }) => providerId),
@@ -37,33 +57,45 @@ export function signInMethods(models: ModelRuntime, { frame, file }: OpenChat): 
       return {
         providers: models
           .getProviders()
-          .filter(({ auth }) => auth.oauth !== undefined)
-          .map(({ id, name, auth }) => ({
-            id,
-            name: auth.oauth?.name ?? name,
+          .filter((provider) => waysOf(provider).length > 0)
+          .map((provider) => ({
+            id: provider.id,
+            name: nameOf(provider),
             available: true,
-            authenticated: signedIn.has(id),
+            authenticated: signedIn.has(provider.id),
           })),
       };
     },
     login: async ({ providerId }) => {
       const provider = models.getProvider(providerId);
-      if (provider?.auth.oauth === undefined) throw new Error(`Unknown provider: ${providerId}`);
+      const ways = provider === undefined ? [] : waysOf(provider);
+      if (provider === undefined || ways.length === 0)
+        throw new Error(`Unknown provider: ${providerId}`);
       if (running !== undefined) throw new Error("A sign-in is running already.");
       const stop = new AbortController();
       running = stop;
+      const keys = new Set<string>();
       try {
         const device = await deviceId(root());
-        await models.login(providerId, "oauth", asks(frame, provider.auth.oauth.name, stop), {
-          getDeviceId: () => device,
-        });
+        const asking = asks(frame, nameOf(provider), stop, keys);
+        const chosen =
+          ways.length === 1
+            ? ways[0]?.way
+            : await asking.prompt({
+                type: "select",
+                message: `How do you want to sign in to ${provider.name}?`,
+                options: ways.map(({ way, name }) => ({ id: way, label: name })),
+              });
+        await models.login(providerId, chosen as Way, asking, { getDeviceId: () => device });
       } catch (error) {
-        if (!stop.signal.aborted) throw error;
+        if (!stop.signal.aborted) throw withoutKeys(error, keys);
         return { providerId, cancelled: true };
       } finally {
         running = undefined;
       }
+      signIns.renewed(providerId);
       await noteSignIn(root(), providerId);
+      signedIn();
       return { providerId, cancelled: false };
     },
     cancel_sign_in: async () => {
@@ -85,13 +117,37 @@ export function signInMethods(models: ModelRuntime, { frame, file }: OpenChat): 
   };
 }
 
-function listed(models: ModelRuntime, providerId: string, kind: "oauth" | "api_key") {
+function listed(models: ModelRuntime, providerId: string, kind: Way) {
   const label = models.getProvider(providerId)?.name ?? providerId;
-  return { credentialId: THE_ONE, label, detail: label, kind, active: true };
+  const detail = kind === "api_key" ? "Signed in with a key" : "Signed in with an account";
+  return { credentialId: THE_ONE, label, detail, kind, active: true };
 }
 
-/** pi's questions and pages, put to the person in the chat. A question that is not answered ends the sign-in. */
-function asks(frame: ChatFrame, name: string, stop: AbortController): AuthInteraction {
+/** A provider may say in its refusal what it was sent: a key goes into no chat and no log. */
+function withoutKeys(error: unknown, keys: ReadonlySet<string>): Error {
+  let words = error instanceof Error ? error.message : String(error);
+  for (const key of keys) words = words.replaceAll(key, "…");
+  return new Error(words);
+}
+
+/** A key as it was typed or pasted. pi would run one that begins with `!` as a command (`sign-ins.ts`). */
+function keyIn(typed: string): string {
+  const key = typed.trim();
+  if (key === "") throw new Error("No key was given.");
+  if (key.startsWith("!")) throw new Error("A key cannot begin with an exclamation mark.");
+  return key;
+}
+
+/**
+ * pi's questions and pages, put to the person in the chat. A question that is not answered ends the sign-in. `keys` gets
+ * each key that was given.
+ */
+function asks(
+  frame: ChatFrame,
+  name: string,
+  stop: AbortController,
+  keys: Set<string>,
+): AuthInteraction {
   let page: SignInLink | undefined;
   const { emit, requests } = frame;
   const answerTo = async (prompt: AuthPrompt): Promise<string> => {
@@ -108,6 +164,7 @@ function asks(frame: ChatFrame, name: string, stop: AbortController): AuthIntera
             title: prompt.message,
             ...(prompt.placeholder === undefined ? {} : { placeholder: prompt.placeholder }),
             ...(page === undefined ? {} : { signIn: page }),
+            ...(prompt.type === "secret" ? { secret: true as const } : {}),
           });
     // pi needs no answer any more: the browser came back by itself, or the sign-in was stopped.
     const over = AbortSignal.any([stop.signal, ...(prompt.signal ? [prompt.signal] : [])]);
@@ -120,10 +177,14 @@ function asks(frame: ChatFrame, name: string, stop: AbortController): AuthIntera
     over.addEventListener("abort", close, { once: true });
     try {
       const answer = await Promise.race([asked.answer, ended]);
-      if ("value" in answer)
-        return prompt.type === "select"
-          ? (prompt.options.find(({ label }) => label === answer.value)?.id ?? "")
-          : answer.value;
+      if ("value" in answer) {
+        if (prompt.type === "select")
+          return prompt.options.find(({ label }) => label === answer.value)?.id ?? "";
+        if (prompt.type !== "secret") return answer.value;
+        const key = keyIn(answer.value);
+        keys.add(key);
+        return key;
+      }
       stop.abort();
       throw new Error("The sign-in was cancelled.");
     } finally {

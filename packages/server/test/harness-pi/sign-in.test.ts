@@ -2,7 +2,7 @@
 import { afterEach, expect } from "bun:test";
 import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { signedOutOf } from "@omp-app/contracts/chat-host";
+import { noModelOf, signedOutOf } from "@omp-app/contracts/chat-host";
 import { signedInTimes } from "../../src/harness/pi/signed-in";
 import { endAll, entriesOf, HOME, place, test, until } from "./rig";
 
@@ -90,6 +90,67 @@ test("a chat without a sign-in says so, a sign-in from the app answers it, and s
   });
   expect(at.model.asked.length).toBe(1);
   expect(await Bun.file(AUTH).json()).toEqual({});
+});
+
+test("a key signs in too: asked for as a secret, told nowhere, and each open chat has its models", async () => {
+  const key = "made-up-key-123";
+  const at = await place(({ token }) => ({ text: token === key ? "in" : "out" }));
+  const given = { signIn: "http://127.0.0.1:1", also: ["groq"] };
+  const [chat, other] = await Promise.all([at.start(given), at.start(given)]);
+  const saysNone = ({ events }: typeof chat) =>
+    events.filter((event) => event.type === "notice" && noModelOf(event.message) !== null).length;
+  await until(() => saysNone(chat) === 1 && saysNone(other) === 1);
+  expect((await chat.ask("get_login_providers", {})).providers).toContainEqual({
+    id: "groq",
+    name: "Groq",
+    available: true,
+    authenticated: false,
+  });
+
+  let typed = "!touch made-by-a-key";
+  chat.client.onRequest(async ({ method, params }) => {
+    expect(method).toBe("ui.input");
+    expect(params).toMatchObject({ secret: true });
+    return { value: typed };
+  });
+  const signIn = () => chat.ask("login", { providerId: "groq" });
+  // pi would run it, in every chat from then on.
+  await expect(signIn()).rejects.toThrow("exclamation mark");
+  typed = " ";
+  await expect(signIn()).rejects.toThrow("No key was given.");
+  typed = ` ${key}\n`;
+  expect(await signIn()).toEqual({ providerId: "groq", cancelled: false });
+  for (const each of [chat, other]) {
+    await until(() => each.events.some(({ type }) => type === "config_update"));
+    expect((await each.ask("get_state", {})).model?.provider).toBe("groq");
+    await each.say("hello");
+    expect((await entriesOf(each.file)).at(-1).message.content[0].text).toBe("in");
+    expect(JSON.stringify(each.events)).not.toContain(key);
+    expect(await Bun.file(each.file).text()).not.toContain(key);
+  }
+  expect((await chat.ask("get_provider_accounts", { providerId: "groq" })).accounts).toMatchObject([
+    { label: "Groq", detail: "Signed in with a key", kind: "api_key" },
+  ]);
+});
+
+test("a chat that ends takes a sign-in with it that waits for its provider", async () => {
+  let asked = false;
+  const silent = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    idleTimeout: 0,
+    fetch: () => {
+      asked = true;
+      return new Promise<Response>(() => undefined);
+    },
+  });
+  providers.push(silent);
+  const at = await place(() => ({ text: "ok" }));
+  const chat = await at.start({ signIn: `http://127.0.0.1:${silent.port}` });
+  chat.client.onRequest(async () => ({ value: "abc" }));
+  void chat.ask("login", { providerId: "fake" }).catch(() => undefined);
+  await until(() => asked);
+  expect(await chat.end()).toBe(0);
 });
 
 test("a job goes on over a message for which nobody was signed in, and its end wakes the chat", async () => {

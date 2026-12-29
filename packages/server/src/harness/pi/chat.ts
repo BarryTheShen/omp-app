@@ -6,7 +6,7 @@
  * token is read, as that one may run out during a pause; before a tool; and as a step's tools are done. There it is also
  * told what was said meanwhile, as a message of its own, which it then keeps.
  */
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type {
   AgentSession,
   AgentSessionEvent,
@@ -15,14 +15,18 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatMessage, ChatModel } from "@omp-app/contracts/chat";
-import type { ChatEvent, ChatHostState, QueuedMessage } from "@omp-app/contracts/chat-host";
+import {
+  type ChatEvent,
+  type ChatHostState,
+  noModelWords,
+  type QueuedMessage,
+} from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
 import { withSkillPath } from "../../chat-program/instructions";
 import { lastMessagesAfter } from "../../chat-program/last-messages";
 import { RECALLED } from "../../chat-program/memory";
 import { HostMethodError } from "../../chat-program/method-error";
 import { modelGoneWords } from "../../chat-program/model-gone";
-import { noModelHint } from "../../chat-program/no-model";
 import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
 import type { SideQuestion } from "../../chat-program/side-questions";
 import type { Run, RunEvent } from "../../chat-program/turns";
@@ -48,6 +52,7 @@ import {
   shell,
 } from "./session";
 import { signInMethods } from "./sign-in";
+import { onSignIn } from "./signed-in";
 import { taskOf, todosOf } from "./todos";
 
 export const PI_WAYS: HarnessWays = {
@@ -73,6 +78,8 @@ export const piChat =
         over: (call) => pi.helpers.over(call),
       });
     await pi.open();
+    // Once the server knows the chat: until then it hears nothing of it.
+    setImmediate(pi.tellNoModel);
     return pi;
   };
 
@@ -101,6 +108,10 @@ class PiChat implements HarnessedChat {
   /** What the person said and pi is still to take up, by its entries in the file. */
   readonly #asked: string[] = [];
   readonly #cards: Cards;
+  /** pi's session is made anew by one at a time. */
+  #renewing: Promise<unknown> = Promise.resolve();
+  readonly #signIns: ReturnType<typeof signInMethods>;
+  readonly #heard: ReturnType<typeof onSignIn>;
 
   constructor(chat: OpenChat, models: ModelRuntime, options: PiOptions) {
     this.#chat = chat;
@@ -118,6 +129,8 @@ class PiChat implements HarnessedChat {
       task: (id) => taskOf(chat.file(), id),
       helpers: (call) => this.helpers.cameTo(call),
     });
+    this.#signIns = signInMethods(models, chat, () => this.#takeUp());
+    this.#heard = onSignIn(dirname(dirname(chat.file().path)), () => this.#takeUp());
     this.methods = this.#answers();
   }
 
@@ -203,23 +216,57 @@ class PiChat implements HarnessedChat {
 
   readonly works = (): boolean => this.#jobs.running > 0;
 
-  readonly replay = (): void => this.helpers.replay();
-
-  readonly wentBack = async (): Promise<void> => {
-    await this.#end("reload");
-    await this.open({ anew: true });
+  readonly replay = (): void => {
+    this.tellNoModel();
+    this.helpers.replay();
   };
+
+  /** Says of a chat without a model that it needs a sign-in, before anybody writes to it in vain. */
+  readonly tellNoModel = (): void => {
+    if (this.#hasNone) this.#warn(NO_MODEL);
+  };
+
+  /** Nobody chose a model for the chat, nor could pi: nobody was signed in to a provider. */
+  get #hasNone(): boolean {
+    return this.#gone === undefined && this.#model() === undefined;
+  }
+
+  /** Somebody signed in: a chat without a model gets the one pi chooses. */
+  #takeUp(): void {
+    void this.#renew(async () => {
+      if (this.#run !== undefined || !this.#hasNone) return;
+      if ((await this.#models.getAvailable()).length === 0) return;
+      await this.#end("reload");
+      await this.open({ anew: true });
+      const model = this.#model();
+      if (model !== undefined)
+        this.#chat.frame.emit({ type: "config_update", model: named(model) });
+    }).catch((error: Error) => this.#warn(`The sign-in was not taken up: ${error.message}`));
+  }
+
+  #renew(work: () => Promise<void>): Promise<void> {
+    const done = this.#renewing.then(work);
+    this.#renewing = done.catch(() => undefined);
+    return done;
+  }
+
+  readonly wentBack = (): Promise<void> =>
+    this.#renew(async () => {
+      await this.#end("reload");
+      await this.open({ anew: true });
+    });
 
   readonly answer = async (run: Run): Promise<void> => {
     const message = run.messages.at(-1);
     if (message === undefined) return;
     const file = this.#chat.file();
     const id = lastSaid(file, 1)[0];
-    if (this.#stale || file !== this.#file || this.#model() === undefined) {
+    await this.#renew(async () => {
+      if (!this.#stale && file === this.#file && this.#model() !== undefined) return;
       const anew = file === this.#file;
       await this.#end(anew ? "reload" : "new");
       await this.open({ anew, ...(id === undefined ? {} : { before: id }) });
-    }
+    });
     await this.#during(run, async () => {
       const refusal = await this.#refusal();
       if (refusal !== undefined) {
@@ -261,7 +308,7 @@ class PiChat implements HarnessedChat {
 
   #answers(): HarnessedChat["methods"] {
     const { hidden, filled } = this.#chat.secrets;
-    const signIns = signInMethods(this.#models, this.#chat);
+    const { stop: _, ...signIns } = this.#signIns;
     return {
       set_model: async ({ provider, modelId }) => {
         const model = this.#models.getModel(provider, modelId);
@@ -272,14 +319,15 @@ class PiChat implements HarnessedChat {
         this.#chat.frame.emit({ type: "config_update", model: named(model) });
         return named(model);
       },
-      get_model_menu: async () => ({
-        models: (await this.#models.getAvailable()).map(({ provider, id, name }) => ({
-          provider,
-          modelId: id,
-          name,
-        })),
-        recent: [],
-      }),
+      get_model_menu: async () => {
+        const available = await this.#models.getAvailable();
+        // A sign-in made in pi's own terminal is heard nowhere else.
+        if (available.length > 0) this.#takeUp();
+        return {
+          models: available.map(({ provider, id, name }) => ({ provider, modelId: id, name })),
+          recent: [],
+        };
+      },
       set_thinking_level: async ({ level }) => {
         if (level === "auto" || level === "inherit" || level === "persistent")
           throw new HostMethodError("invalid_params", `pi has no thinking level "${level}".`);
@@ -395,6 +443,9 @@ class PiChat implements HarnessedChat {
   }
 
   readonly close = async (): Promise<void> => {
+    this.#heard.dispose();
+    this.#signIns.stop();
+    await this.#renewing;
     await this.#end("quit");
     // A token that is being renewed is saved first: the old one is spent.
     await this.#models.dispose();
@@ -627,9 +678,7 @@ class PiChat implements HarnessedChat {
 
 const STILL_TOO_LONG =
   "This chat is too long for its model, also summed up. Choose a model with a larger window, or go on in a new chat.";
-const NO_MODEL = noModelHint(
-  "Nobody is signed in to a provider for pi on the app's computer: sign in to one",
-);
+const NO_MODEL = noModelWords("Sign-in for pi");
 
 /** The last messages a person said in a chat, by their entries. */
 function lastSaid(file: ChatFile, count: number): string[] {
