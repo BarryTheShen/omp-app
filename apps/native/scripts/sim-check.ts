@@ -2618,7 +2618,7 @@ await step(
 );
 
 await step(
-  "a chat of another program than omp: it answers, offers nothing its program lacks, shows its own accounts' limits, and says so once the server has gone back to a version without it",
+  "a chat of another program than omp: it answers, offers nothing its program lacks, shows its own accounts' limits, goes back to an earlier message, and says so once the server has gone back to a version without it",
   async () => {
     env.SIM_ECHO = "1";
     await restartServer();
@@ -2637,7 +2637,7 @@ await step(
         method: "prompt",
         params: { text: "words for the echo" },
       });
-      had = flow("other-program");
+      had = `${flow("other-program")}${flow("other-program-back")}`;
     } finally {
       delete env.SIM_ECHO;
       await restartServer();
