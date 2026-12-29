@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
-import { type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
+import { noModelOf, type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
 import {
   defaultRangeExtractor,
   elementScroll,
@@ -43,6 +43,7 @@ import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import type { Lacks } from "./harness";
 import { MessageActions } from "./MessageActions";
+import { NoModelRow } from "./NoModelRow";
 import { ReadingPlaces } from "./readingPlaces";
 import { replyOf, type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
@@ -1528,6 +1529,10 @@ export interface RowActions {
   readonly onSignIn?: (name: string, mcp?: boolean) => Promise<boolean>;
   /** Whether a sign-in the chat says is missing still is. */
   readonly isSignInMissing?: (what: SignedOut) => Promise<boolean>;
+  /** Whether the chat has no model; null until that is known. */
+  readonly noModel?: boolean | null;
+  /** Opens Settings at the sign-in of the chat's program, for one without a model. */
+  readonly onSetUpModel?: () => void;
   readonly onStopShell: () => Promise<void>;
   /** A saved `!` run's whole output, for one whose output the window brought cut (a subagent's transcript is read whole). */
   readonly onWholeShellOutput?: (entryId: string) => Promise<string>;
@@ -1599,6 +1604,18 @@ const RowView = memo(function RowView({
       return message;
     }
     case "failure": {
+      const noModel = noModelOf(row.error);
+      if (noModel !== null)
+        return (
+          <Row kind="assistant" gutter="">
+            <NoModelRow
+              what={noModel}
+              tries={row.tries}
+              missing={actions.noModel ?? null}
+              {...(row.latest ? { onSignIn: actions.onSetUpModel, onRetry: actions.onRetry } : {})}
+            />
+          </Row>
+        );
       const signedOut = signedOutOf(row.error);
       if (signedOut !== null)
         return (
@@ -1678,6 +1695,18 @@ const RowView = memo(function RowView({
         </Row>
       );
     case "notice": {
+      const noModel = noModelOf(row.notice.text);
+      if (noModel !== null)
+        return (
+          <Row kind="assistant" gutter="">
+            <NoModelRow
+              what={noModel}
+              missing={actions.noModel ?? null}
+              onSignIn={actions.onSetUpModel}
+              onDismiss={() => actions.onDismissNotice(row.notice.id)}
+            />
+          </Row>
+        );
       const signedOut = signedOutOf(row.notice.text);
       if (signedOut !== null)
         return (

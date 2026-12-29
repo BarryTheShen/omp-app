@@ -1,5 +1,5 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
-import { signedOutOf, withoutWait } from "@omp-app/contracts/chat-host";
+import { noModelOf, signedOutOf, withoutWait } from "@omp-app/contracts/chat-host";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import { thinkingKey } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
@@ -517,18 +517,22 @@ export function foldTries(rows: readonly TranscriptRow[]): readonly TranscriptRo
   return out;
 }
 
+/** The sign-in a text says is missing: a provider's, by its name, or any at all, for a chat without a model. */
+const missingIn = (text: string): string | undefined =>
+  signedOutOf(text)?.name ?? noModelOf(text)?.title;
+
 /**
- * The rows without the notices that say again which provider the chat's last word says is signed out: a chat that stopped
+ * The rows without the notices that say again which sign-in the chat's last word says is missing: a chat that stopped
  * for it is told the same as it opens, and stops once more after that when it is tried again.
  */
 export function saidOnce(
   rows: readonly TranscriptRow[],
   failure: FailureRow,
 ): readonly TranscriptRow[] {
-  const missing = signedOutOf(failure.error)?.name;
+  const missing = missingIn(failure.error);
   if (missing === undefined) return rows;
   const said = rows.filter(
-    (row) => row.kind !== "notice" || signedOutOf(row.notice.text)?.name !== missing,
+    (row) => row.kind !== "notice" || missingIn(row.notice.text) !== missing,
   );
   // Tries that only such a notice stood between are one after the other now.
   return said.length === rows.length ? rows : foldTries(said);

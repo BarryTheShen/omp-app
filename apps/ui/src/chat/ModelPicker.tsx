@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -30,6 +31,8 @@ import { whenLinkQuiet } from "../linkQuiet";
 import { menuSections, modelKey } from "../models/menu";
 import { useWaitProbe } from "../perf/waits";
 import type { ChatController } from "./controller";
+import { OMP_ID } from "./newChatsOn";
+import { OpenSignIn } from "./openSignIn";
 import type { ChatModel } from "./store";
 
 interface MenuList {
@@ -245,6 +248,8 @@ export function ModelPicker({
   useWaitProbe(controller.client, "models: list", open && list.kind === "loading", "models");
   const saved = preferences.kind === "ready" ? preferences.preferences : null;
   const searching = query.trim() !== "";
+  const openSignIn = useContext(OpenSignIn);
+  const noneAtAll = list.kind === "ready" && list.models.length === 0;
   const { sections, hidden } = useMemo(
     () =>
       list.kind === "ready"
@@ -446,7 +451,26 @@ export function ModelPicker({
         >
           <CommandInput placeholder="Find a model" value={query} onValueChange={setQuery} />
           <CommandList ref={setListElement}>
-            <CommandEmpty>{answered ? "No model matches." : CHECKING}</CommandEmpty>
+            <CommandEmpty>
+              {!answered ? (
+                CHECKING
+              ) : openSignIn === null || !controller.can("signIn") || !noneAtAll ? (
+                "No model matches."
+              ) : (
+                <span className="flex flex-col items-center gap-2 px-3">
+                  Nobody is signed in to a provider yet.
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      onOpenChange(false);
+                      openSignIn(controller.harness ?? OMP_ID);
+                    }}
+                  >
+                    Sign in
+                  </Button>
+                </span>
+              )}
+            </CommandEmpty>
             {status !== null && (
               <p role="status" className="px-3 pt-2 text-xs text-t3">
                 {status}

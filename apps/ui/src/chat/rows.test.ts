@@ -1,5 +1,5 @@
 import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
-import { signedOutWords } from "@omp-app/contracts/chat-host";
+import { noModelWords, signedOutWords } from "@omp-app/contracts/chat-host";
 import { describe, expect, test } from "vitest";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import { buildRows, groupToolRuns, leadTitle, type TranscriptRow, workingInGroup } from "./rows";
@@ -299,6 +299,21 @@ describe("buildRows", () => {
     const later = [...entries, message("u1", { role: "user", content: "hi", timestamp: T })];
     const rows = buildRows({ ...idle, entries: later, notices: said(signedOutWords("Claude")) });
     expect(rows.map((row) => row.kind)).toEqual(["failure", "entry", "notice"]);
+  });
+
+  test("a chat that stopped as it has no model says so once, though it says it as it opens too", () => {
+    const said = noModelWords("Sign-in");
+    const entries = [
+      message("a1", {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: said,
+        timestamp: T,
+      }),
+    ];
+    const notices = [{ id: 1, text: said, after: null, level: "warning" as const }];
+    expect(buildRows({ ...idle, entries, notices }).map((row) => row.kind)).toEqual(["failure"]);
   });
 
   test("a saved `!` run is a run box with its command, output and exit; a run in progress follows the rest", () => {
