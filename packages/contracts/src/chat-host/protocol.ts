@@ -310,7 +310,7 @@ export type LeaveNoticeParams = z.infer<typeof LeaveNoticeParams>;
 
 /**
  * `summarise_when_quiet`: how many tokens a chat has to hold for it, null: not at all; and after how much quiet, absent:
- * shortly before its provider forgets what it has read of it.
+ * around the time its provider forgets what it has read of it, whichever side of it is the cheaper for its program.
  */
 export const SummariseWhenQuietParams = z.object({
   above: z.int().positive().nullable(),
@@ -1357,9 +1357,10 @@ export interface ChatHostMethodMap {
    */
   readonly leave_notice: { readonly params: LeaveNoticeParams; readonly result: EmptyParams };
   /**
-   * Whether the chat summarises itself once it has gone quiet with much in it, just before its provider forgets what it has
-   * read of it: until then the summary reads it at a tenth of the price, and the message that comes later reads a tenth of
-   * it. Its last messages stay word for word. The server's own, never a page's.
+   * Whether the chat summarises itself once it has gone quiet with much in it: the message that comes later, when its
+   * provider has forgotten what it had read of it, then reads a tenth of it. omp's does so just before that, as the summary
+   * reads the chat at a tenth of the price until then. Its last messages stay word for word. The server's own, never a
+   * page's.
    */
   readonly summarise_when_quiet: {
     readonly params: SummariseWhenQuietParams;
