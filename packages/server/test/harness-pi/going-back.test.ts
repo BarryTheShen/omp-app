@@ -2,6 +2,7 @@
 import { afterEach, expect } from "bun:test";
 import { join } from "node:path";
 import { ChatFile } from "../../src/chat-program/chat-file";
+import { Secrets } from "../../src/chat-program/secrets";
 import { PI_FOLDER } from "../../src/harness/pi/environment";
 import { openModels, openSession } from "../../src/harness/pi/session";
 import { isSummary, startModel } from "./model";
@@ -26,7 +27,8 @@ test("pi goes back in the entries it was given, also to one from before a summar
   const model = startModel(answer);
   process.env[TOLD] = JSON.stringify({ url: model.url, window: 100_000, settings });
   const { options } = await import("./pi");
-  const models = await openModels(options(), async () => undefined);
+  const secrets = new Secrets();
+  const models = await openModels(options(), { hold: async () => undefined, secrets });
   const file = ChatFile.open(chat.file, () => undefined);
   const saidAs = (text: string) =>
     file.entries.find(
@@ -39,7 +41,7 @@ test("pi goes back in the entries it was given, also to one from before a summar
     const { session } = await openSession(
       of,
       models,
-      { ours: silent, notes: "", instructions: { files: [], skills: [] } },
+      { ours: silent, notes: "", instructions: { files: [], skills: [] }, secrets },
       options(),
     );
     if (back !== undefined) await session.navigateTree(back);
