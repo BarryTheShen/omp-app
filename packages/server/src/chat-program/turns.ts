@@ -8,7 +8,8 @@
  *   each prompt it took gets its one `prompt_result`, and once nothing runs or waits any more, `session_settled` is told.
  * - A pause holds a run before its next step, and whatever else the harness asks for beside (`hold`).
  * - A harness may begin a run of its own (`begin`), do what no run may go beside (`alone`), and have jobs that go on beside
- *   the runs (`works`), which leave the chat unsettled.
+ *   the runs (`works`), which leave the chat unsettled. What it does alone without having been asked is told to nobody and
+ *   ends for whatever else is to be done.
  * - `/retry` alone asks for the last request again: what the apps send for a press on Retry, and the server once a limit
  *   is over. It never reaches a model.
  * - A chat goes back to an earlier message (`navigate_tree`), and what is said next follows that one.
@@ -157,7 +158,7 @@ export class Turns {
   #own: readonly Work[] = [];
   #run: OpenRun | undefined;
   /** What the harness does alone. */
-  #alone: Pick<OpenRun, "stop" | "ended"> | undefined;
+  #alone: (Pick<OpenRun, "stop" | "ended"> & { readonly unasked: boolean }) | undefined;
   /** Runs follow one another: the last one may still be telling its results. */
   #working = false;
   /** Prompts whose end is still to be told. */
@@ -193,6 +194,11 @@ export class Turns {
     return this.#options.works?.() === true;
   }
 
+  /** What is done alone is what nobody asked for: it ends for anything else. */
+  get #givesWay(): boolean {
+    return this.#alone?.unasked === true;
+  }
+
   /** The chat's program may end and be started again without a loss: a pause would be forgotten, a command cut off. */
   get idle(): boolean {
     return this.settled && this.#pausedAt === null && !this.#options.frame.answering;
@@ -220,6 +226,7 @@ export class Turns {
   /** Has a run begin that nobody's message asked for, once nothing else runs and the chat is not paused. */
   readonly begin = (work: Work): void => {
     this.#own = [...this.#own, work];
+    if (this.#givesWay) void this.#stop();
     if (!this.#working) this.#goOn();
   };
 
@@ -230,15 +237,20 @@ export class Turns {
 
   /**
    * Does what no run may go beside: what is said meanwhile waits until it is done, and a stop ends it. Refused while
-   * something runs.
+   * something runs. `unasked`: nobody asked for it. Then it ends as soon as something is said or asked, and nobody is told
+   * that the chat is at rest again, which would ring the person's phone.
    */
-  readonly alone = async <Done>(work: (signal: AbortSignal) => Promise<Done>): Promise<Done> => {
+  readonly alone = async <Done>(
+    work: (signal: AbortSignal) => Promise<Done>,
+    { unasked = false }: { readonly unasked?: boolean } = {},
+  ): Promise<Done> => {
+    if (this.#givesWay) await this.#stop();
     if (this.#working) throw new HostMethodError("session_busy", "The chat is at work.");
     const { promise, resolve } = Promise.withResolvers<void>();
     const stop = new AbortController();
     this.#working = true;
-    this.#unsettled = true;
-    this.#alone = { stop, ended: { promise, resolve } };
+    if (!unasked) this.#unsettled = true;
+    this.#alone = { stop, ended: { promise, resolve }, unasked };
     try {
       return await work(stop.signal);
     } finally {
@@ -260,8 +272,10 @@ export class Turns {
   readonly methods: Required<Pick<ChatMethods, (typeof TURNS_METHODS)[number]>> = {
     prompt: async ({ text, images, streamingBehavior }, { id, answer }) => {
       const begins = (): void => answer({ resultFollows: true });
-      if (text.trim() === RETRY && !images?.length)
+      if (text.trim() === RETRY && !images?.length) {
+        if (this.#givesWay) await this.#stop();
         return { resultFollows: this.#retry(id, begins) };
+      }
       if (isEmpty({ text, images })) return { resultFollows: false };
       if (this.#run !== undefined && streamingBehavior === undefined)
         throw new HostMethodError("agent_busy", "The chat is at work.");
@@ -292,6 +306,7 @@ export class Turns {
       return { removed: true, ...queued(found) };
     },
     pause: async () => {
+      if (this.#givesWay) void this.#stop();
       this.#setPaused(this.#pausedAt ?? Date.now());
       return { pausedAt: this.#pausedAt };
     },
@@ -398,6 +413,7 @@ export class Turns {
   }
 
   #take(message: Said, begins: () => void): void {
+    if (this.#givesWay) void this.#stop();
     if (this.#working || this.#pausedAt !== null) {
       this.#wait([...this.#waiting, message]);
       return;
