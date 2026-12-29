@@ -925,6 +925,9 @@ export async function createCompositionServer(
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),
             },
+            chatFile: async (threadId) =>
+              a0Runtime.sessionFileOf(threadId) ??
+              (await sessionFileStore.findSession(threadId))?.sessionFile,
             ...(agent === undefined
               ? {}
               : {

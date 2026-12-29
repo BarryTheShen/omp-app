@@ -4,14 +4,12 @@
  * `app.threads` request, saying which tool and whether the chat's own agent or a subagent made it (subagents only read),
  * and gives the agent the server's answer.
  */
-import type { TSchema } from "@oh-my-pi/pi-ai";
-import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import type {
   ThreadToolSpec as ThreadToolSpecWire,
   WorkThreadTool,
 } from "@omp-app/contracts/chat-host";
-import type { HostRequests } from "../chat-program/requests";
-import { appToolDefinition, askServer } from "./tool-definition";
+import { type AppTool, askServer, type ServerLine } from "./app-tool";
+import type { HarnessTraits } from "./traits";
 
 const ID = { type: "string", description: "The thread's id" } as const;
 /** A thread's tags (#146), the whole set: what the user finds threads by in Workbench's search (`tag:ios`). */
@@ -359,58 +357,60 @@ export const threadToolWire = (spec: ThreadToolSpec): ThreadToolSpecWire => ({
 });
 
 /**
- * The tools, made before the session that holds them (omp's `customTools`); the chat's loop gives them the host's
- * requests to the server once there.
+ * The tools of one chat. A harness whose tools open files by their paths alone (`opensLocal`) says so with each call:
+ * the server then names what the person attached in a thread by where it lies.
  */
-export class WorkThreadTools {
-  #requests: HostRequests | undefined;
+export function workThreadTools(server: ServerLine, { opensLocal }: HarnessTraits): AppTool[] {
+  return WORK_THREAD_TOOL_SPECS.map(({ name, label, description, parameters }) => ({
+    name,
+    label,
+    description,
+    parameters,
+    changesComputer: false,
+    withOwnTools: true,
+    run: async (params, { agent, signal }) => {
+      const call = {
+        tool: name,
+        agent,
+        params,
+        ...(opensLocal ? {} : { filePaths: true as const }),
+      };
+      return askServer(server, "app.threads", call, signal);
+    },
+  }));
+}
 
-  attach(requests: HostRequests): void {
-    this.#requests = requests;
+/** What the agent sees of a tool, in the app's form or its harness's. */
+interface Shown {
+  readonly name: string;
+  label: string;
+  description: string;
+  parameters: object;
+}
+
+/**
+ * Gives each of a chat's tools the server's label, description and parameters for its name (#145, `set_thread_tools`), so
+ * a chat that runs on through a server update takes up the update's thread options without a restart. The tools are
+ * changed in place, as omp reads a marked tool's fields at each model call; `parameters` becomes a new object, never this
+ * one changed, as omp keeps a tool's wire schema by its object. A tool this program does not have waits for its restart.
+ * Answers the names that changed.
+ */
+export function renewThreadTools(
+  tools: readonly Shown[],
+  specs: readonly ThreadToolSpecWire[],
+): string[] {
+  const changed: string[] = [];
+  for (const { name, label, description, parameters } of specs) {
+    const tool = tools.find((one) => one.name === name);
+    if (tool === undefined) continue;
+    const same = JSON.stringify(parameters) === JSON.stringify(tool.parameters);
+    if (same && tool.label === label && tool.description === description) continue;
+    Object.assign(
+      tool,
+      { label, description },
+      same ? {} : { parameters: structuredClone(parameters) },
+    );
+    changed.push(name);
   }
-
-  /**
-   * Gives each tool the server's label, description and parameters for its name (#145), so a chat that runs on through
-   * a server update takes up the update's thread options without a restart: omp reads a marked tool's fields at each
-   * model call. `parameters` becomes a new object, never this one changed, as omp keeps a tool's wire schema by its
-   * object. A tool this host does not have waits for its restart. Answers the names that changed.
-   */
-  apply(specs: readonly ThreadToolSpecWire[]): string[] {
-    const changed: string[] = [];
-    for (const spec of specs) {
-      const tool = this.definitions.find((one) => one.name === spec.name);
-      if (tool === undefined) continue;
-      const same = JSON.stringify(spec.parameters) === JSON.stringify(tool.parameters);
-      if (same && tool.label === spec.label && tool.description === spec.description) continue;
-      Object.assign(tool, {
-        label: spec.label,
-        description: spec.description,
-        parameters: same
-          ? tool.parameters
-          : (structuredClone(spec.parameters) as unknown as TSchema),
-      });
-      changed.push(spec.name);
-    }
-    return changed;
-  }
-
-  /** Typed as omp's `customTools` takes them, marked so omp calls them with the calling agent (`tool-definition.ts`). */
-  readonly definitions: readonly ToolDefinition[] = WORK_THREAD_TOOL_SPECS.map((spec) =>
-    appToolDefinition({
-      name: spec.name,
-      label: spec.label,
-      description: spec.description,
-      parameters: spec.parameters as unknown as TSchema,
-      // They change the app's threads, never the computer: an approval would ask about nothing on the machine.
-      approval: "read",
-      // Shown to the agent with its own tools, not behind a tool search.
-      loadMode: "essential",
-      strict: false,
-      execute: (_toolCallId, params, signal, _onUpdate, ctx) => {
-        const agent = ctx.agent?.kind === "sub" ? "sub" : "main";
-        const call = { tool: spec.name, agent, params } as const;
-        return askServer(this.#requests, "app.threads", call, signal);
-      },
-    }),
-  );
+  return changed;
 }

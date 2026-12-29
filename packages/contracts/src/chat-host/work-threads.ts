@@ -25,5 +25,10 @@ export const WorkThreadToolRequest = z.strictObject({
   /** Who called: the chat's own agent, or a subagent of it. */
   agent: z.enum(["main", "sub"]),
   params: z.unknown(),
+  /**
+   * The chat's harness opens a file by its path alone: what the person attached in a thread is named by where it lies, and
+   * not by the address omp's tools open (`local://<name>`).
+   */
+  filePaths: z.literal(true).optional(),
 });
 export type WorkThreadToolRequest = z.infer<typeof WorkThreadToolRequest>;
