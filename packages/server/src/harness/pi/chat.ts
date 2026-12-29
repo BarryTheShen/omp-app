@@ -18,6 +18,7 @@ import type { ChatModel } from "@omp-app/contracts/chat";
 import type { ChatEvent, ChatHostState, QueuedMessage } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
 import { withSkillPath } from "../../chat-program/instructions";
+import { lastMessagesAfter } from "../../chat-program/last-messages";
 import { RECALLED } from "../../chat-program/memory";
 import { HostMethodError } from "../../chat-program/method-error";
 import { modelGoneWords } from "../../chat-program/model-gone";
@@ -28,7 +29,7 @@ import type { Run, RunEvent } from "../../chat-program/turns";
 import { AppTools } from "./app-tools";
 import { answerBeside } from "./beside";
 import { Cards, type PiMessage } from "./cards";
-import { counting } from "./entries";
+import { counting, keptFrom } from "./entries";
 import { keepJobsIn } from "./environment";
 import { signedOutOf } from "./failures";
 import { shownCall } from "./forms";
@@ -49,7 +50,11 @@ import {
 import { signInMethods } from "./sign-in";
 import { todosOf } from "./todos";
 
-export const PI_WAYS: HarnessWays = { traits: { ownTodos: true }, counting, mcpServers: true };
+export const PI_WAYS: HarnessWays = {
+  traits: { ownTodos: true, quietSummary: true },
+  counting,
+  mcpServers: true,
+};
 /** The tools whose calls get the values of the secrets they name (`shellTool`). */
 const COMMANDS = ["bash"];
 
@@ -61,7 +66,7 @@ export const piChat =
     if (options.plugins?.includes("helpers") === true)
       giveHelpers({
         models: () => openModels(options, chat),
-        settings: () => settled(options.settings),
+        settings: () => settled(options.settings, chat),
         before: pi.beforeHelpers,
         own: (session) => pi.isOf(session),
         begins: (session, call) => pi.helpers.begins(session, call),
@@ -91,6 +96,8 @@ class PiChat implements HarnessedChat {
   #gone: string | undefined;
   /** pi's session is not the chat any more: it is made anew before the next run. */
   #stale = false;
+  /** The summary under way is one nobody asked for. */
+  #unasked = false;
   /** What the person said and pi is still to take up, by its entries in the file. */
   readonly #asked: string[] = [];
   readonly #cards = new Cards();
@@ -121,7 +128,7 @@ class PiChat implements HarnessedChat {
     this.#stale = true;
     // Beside the chat's file, as omp keeps such: it goes when the chat is deleted.
     keepJobsIn(join(this.#file.path.slice(0, -".jsonl".length), "jobs"));
-    const { notes, instructions, secrets } = this.#chat;
+    const { notes, instructions, secrets, summedUpAt } = this.#chat;
     const { session, manager, given, missing, gone } = await openSession(
       this.#file,
       this.#models,
@@ -130,6 +137,7 @@ class PiChat implements HarnessedChat {
         notes,
         instructions,
         secrets,
+        summedUpAt,
       },
       this.#options,
       from,
@@ -184,7 +192,7 @@ class PiChat implements HarnessedChat {
           }
         : {}),
       isCompacting,
-      autoCompactionEnabled: true,
+      autoCompactionEnabled: model === undefined || this.#chat.summedUpAt(model) !== null,
       todoPhases: todosOf(this.#chat.file()),
     };
   };
@@ -280,9 +288,7 @@ class PiChat implements HarnessedChat {
       }),
       compact: ({ customInstructions }) =>
         this.#chat.alone(async (signal) => {
-          const stop = (): void => this.#session.abortCompaction();
-          signal.addEventListener("abort", stop, { once: true });
-          await this.#session.compact(customInstructions);
+          await this.#sumUp(signal, customInstructions);
           return {};
         }),
       bash: async ({ command, excludeFromContext = false }) => {
@@ -342,7 +348,8 @@ class PiChat implements HarnessedChat {
         systemPrompt: instructions,
         messages: [{ role: "user", content: text, timestamp: Date.now() }],
       },
-      { signal, maxTokens: 1_024 },
+      // Nobody asks it again: it is not worth keeping there.
+      { signal, maxTokens: 1_024, cacheRetention: "none" },
     );
     if (stopReason === "error" || stopReason === "aborted")
       throw new Error(errorMessage ?? "The model did not answer.");
@@ -355,6 +362,33 @@ class PiChat implements HarnessedChat {
     askedBeside.add(question.signal);
     return answerBeside(this.#session, question);
   };
+
+  readonly sumUpUnasked = (): Promise<void> =>
+    this.#chat.alone(
+      async (signal) => {
+        const before = [...this.#file.entries];
+        this.#unasked = true;
+        try {
+          await this.#sumUp(signal);
+        } catch (error) {
+          // Something was said meanwhile.
+          if (signal.aborted) return;
+          throw error;
+        } finally {
+          this.#unasked = false;
+        }
+        const said = lastMessagesAfter(before, keptFrom(this.#file));
+        if (said !== null) await this.#tell(said);
+        this.#journal.keep();
+      },
+      { unasked: true },
+    );
+
+  async #sumUp(signal: AbortSignal, instructions?: string): Promise<void> {
+    const stop = (): void => this.#session.abortCompaction();
+    signal.addEventListener("abort", stop, { once: true });
+    await this.#session.compact(instructions);
+  }
 
   readonly close = async (): Promise<void> => {
     await this.#end("quit");
@@ -509,7 +543,7 @@ class PiChat implements HarnessedChat {
       case "compaction_start":
         this.#beside({
           type: "auto_compaction_start",
-          reason: event.reason === "overflow" ? "overflow" : "threshold",
+          reason: this.#unasked ? "idle" : event.reason === "overflow" ? "overflow" : "threshold",
         });
         return;
       case "compaction_end":
