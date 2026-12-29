@@ -810,12 +810,18 @@ describe("the chat session runtime: opening a chat", () => {
   test("two devices that open a chat at once share it: each event is told once", async () => {
     const created: FakeChatHost[] = [];
     const looked = Promise.withResolvers<"inactive">();
-    const runtimeContext = { ...context(created), leaseProbe: () => looked.promise };
+    let looking = 0;
+    const leaseProbe = () => {
+      looking += 1;
+      return looked.promise;
+    };
+    const runtimeContext = { ...context(created), leaseProbe };
     const open = getHandler(handlersFor(runtimeContext), "open");
     const both = ["phone", "desktop"].map((device) =>
       open({ threadId: authorityThread }, call(device)),
     );
-    await ticks();
+    // Both are past every other wait, so neither finds the chat already opened by the other.
+    await until(() => looking === 2);
     looked.resolve("inactive");
     await Promise.all(both);
     created[0]?.emitEvent({ type: "agent_start" });
