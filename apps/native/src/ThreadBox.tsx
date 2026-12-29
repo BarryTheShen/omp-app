@@ -6,10 +6,11 @@
  * while its screen is open), `@` offers its files and omp's extensions' rows.
  */
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
+import type { FolderPath, ThreadId, WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
+import { harnessOf } from "../../ui/src/chat/harness";
 import { changeKept, homeOf, useKeptText } from "../../ui/src/panels/workbench/kept";
 import { boxAttachments } from "./boxAttachments";
 import type { NativeChat } from "./chat";
@@ -28,6 +29,7 @@ export const ThreadBox = memo(function ThreadBox({
   kept,
   sent,
   localFolder,
+  to,
   onSend,
   chat = null,
   testID,
@@ -48,6 +50,8 @@ export const ThreadBox = memo(function ThreadBox({
   sent: readonly string[] | null;
   /** The folder its files go up into (`chatFolder`); undefined: it takes none. */
   localFolder: (() => Promise<FolderPath>) | undefined;
+  /** The chat it writes to; null while there is none. */
+  to: ThreadId | null;
   /**
    * Sends the words and pictures; the box is empty meanwhile, and gets them back when it fails. What it answers with is
    * done only if nothing else was typed, sent or opened since.
@@ -142,6 +146,7 @@ export const ThreadBox = memo(function ThreadBox({
       menuOf={chat}
       mentionsOnly
       place={place}
+      secrets={harnessOf(to) === undefined}
       admit={threadPictures}
       quick={{ sent }}
       {...(below === undefined ? {} : { below })}

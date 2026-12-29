@@ -179,6 +179,7 @@ export function AgentScreen({
           kept={`new:agent:${id}`}
           sent={null}
           localFolder={undefined}
+          to={null}
           onSend={send}
           testID="agent-job"
         />

@@ -20,12 +20,14 @@ const role = (name: string, modelId: string): RoleModel => ({
 });
 const menu = { models: [{ provider: "openai", id: "gpt-6", name: "GPT-6" }], recent: [] };
 
-/** A chat whose roles and menu reads are counted and answer `roles` and `menu`. */
-function fakeChat(roles: readonly RoleModel[]) {
+/** A chat whose roles and menu reads are counted and answer `roles` and `menu`; `harness`: another program than omp's. */
+function fakeChat(roles: readonly RoleModel[], harness?: string) {
   const store = new ChatStore();
   const reads = { roles: 0, menu: 0 };
   const chat = {
     store,
+    harness,
+    can: () => harness === undefined,
     refreshRoles: async () => {
       reads.roles += 1;
       store.setRole(null, roles);
@@ -73,6 +75,25 @@ describe("models kept on the phone", () => {
     const other = fakeChat([]);
     keepModelsOf(other.chat, "https://other.example");
     expect(other.store.getSnapshot().roles).toEqual([]);
+  });
+
+  test("a chat of another program shows none of omp's roles, reads no menu ahead, and its menu is kept apart", async () => {
+    const omps = fakeChat([role("default", "gpt-6"), role("smol", "gpt-6-mini")]);
+    keepModelsOf(omps.chat, SERVER);
+    await omps.chat.refreshRoles();
+    modelCache(SERVER).keepMenu(menu);
+
+    setSystemTime(new Date("2026-12-20T00:00:00Z"));
+    relaunch();
+    const other = fakeChat([], "echo");
+    keepModelsOf(other.chat, SERVER).warm();
+    expect(other.store.getSnapshot().roles).toEqual([]);
+    expect(other.reads).toEqual({ roles: 0, menu: 0 });
+    expect(modelCache(SERVER).menu("echo")).toBeNull();
+    const its = { models: [{ provider: "echo", id: "echo", name: "Echo" }], recent: [] };
+    modelCache(SERVER).keepMenu(its, "echo");
+    relaunch();
+    expect([modelCache(SERVER).menu("echo"), modelCache(SERVER).menu()]).toEqual([its, menu]);
   });
 
   test("an open chat reads roles and menu again only when they were read over an hour ago", async () => {
