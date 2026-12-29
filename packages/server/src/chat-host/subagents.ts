@@ -1,14 +1,12 @@
 /**
  * The session's subagents (SDK plan H5.2f), on omp's own channels and registries, as omp's RPC subagent registry does it
  * (18.12.6 `modes/rpc/rpc-subagents.ts`; cancel and steer: `rpc-mode.ts:783-862`).
- * - The roster keeps the running subagents from omp's lifecycle and progress channels, and remembers the transcripts
- *   of finished ones, so the app can still read them.
- * - Events go out at the subscription level the app chose: none, lifecycle and progress, or also each subagent's own
- *   session events.
+ * - The roster (`chat-program/helpers.ts`) keeps the running subagents from omp's lifecycle and progress channels; here
+ *   the transcripts of finished ones are remembered, so the app can still read them.
+ * - At the highest subscription level each subagent's own session events go out too.
  * - Only a running subagent of this session can be killed or steered.
- * - Which of them work goes to the server at each start and end, whatever the level (`HelpersEvent`).
- * - Progress goes out light and paced (`lightProgress`, `PROGRESS_EVERY_MS`): omp reports each running subagent every
- *   150 ms with its whole brief and its recent calls' whole arguments, which sent a phone 84 MB in five minutes.
+ * - Progress goes out light (`lightProgress`): omp reports each running subagent every 150 ms with its whole brief and
+ *   its recent calls' whole arguments, which sent a phone 84 MB in five minutes.
  */
 import * as fs from "node:fs/promises";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
@@ -34,24 +32,18 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import type { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { isEnoent } from "@oh-my-pi/pi-utils";
-import { HELPERS_RECENT_MS } from "@omp-app/contracts";
-import {
-  HELPER_NAME_MAX,
-  HELPERS_MAX,
-  type HelpersEvent,
-  type SubagentEvent,
-  type SubagentMessagesParams,
-  type SubagentSnapshot,
-  type SubagentSubscriptionLevel,
-  type SubagentTranscript,
+import type {
+  SubagentEvent,
+  SubagentMessagesParams,
+  SubagentSubscriptionLevel,
+  SubagentTranscript,
 } from "@omp-app/contracts/chat-host";
-import { REAL_TIMER, type StreamTimer } from "../chat-program/events";
+import type { StreamTimer } from "../chat-program/events";
+import { HelperRoster } from "../chat-program/helpers";
 
 /** How many finished subagents' transcripts stay readable, as in omp. */
 const REMEMBERED_TRANSCRIPTS = 256;
 
-/** A subagent's progress goes out at most this often, the latest of it; a new status goes out at once. */
-export const PROGRESS_EVERY_MS = 1_000;
 /** How much of a brief, a tool call's arguments or an output line a report carries: the views show one line of each. */
 export const PROGRESS_TEXT_CHARS = 200;
 
@@ -108,12 +100,6 @@ export function lightProgress(payload: SubagentProgressPayload): SubagentProgres
   };
 }
 
-/** A subagent's progress held back by the pace: the latest report, and the timer that sends it. */
-interface HeldProgress {
-  payload: SubagentProgressPayload;
-  timer: unknown;
-}
-
 /** Keeps `value` as the newest entry of a set capped at `limit`. */
 function rememberNewest(set: Set<string>, value: string, limit: number): void {
   set.delete(value);
@@ -123,23 +109,6 @@ function rememberNewest(set: Set<string>, value: string, limit: number): void {
     if (oldest.done) break;
     set.delete(oldest.value);
   }
-}
-
-/** Whether a report belongs to the same subagent run as the snapshot (ids repeat across parent tool calls). */
-function sameRun(
-  payload: Pick<
-    SubagentLifecyclePayload | SubagentProgressPayload,
-    "parentToolCallId" | "sessionFile"
-  >,
-  snapshot: SubagentSnapshot,
-): boolean {
-  if (payload.parentToolCallId !== undefined && snapshot.parentToolCallId !== undefined) {
-    return payload.parentToolCallId === snapshot.parentToolCallId;
-  }
-  if (payload.sessionFile !== undefined && snapshot.sessionFile !== undefined) {
-    return payload.sessionFile === snapshot.sessionFile;
-  }
-  return true;
 }
 
 /** Whole lines of a transcript from `fromByte` (`readRpcSubagentTranscript`); a missing file reads as empty. */
@@ -184,10 +153,9 @@ export async function readSubagentTranscript(
   };
 }
 
-export class SubagentRoster {
+export class SubagentRoster extends HelperRoster {
   readonly #emit: (event: SubagentEvent) => void;
-  #bus: EventBus | undefined;
-  readonly #running = new Map<string, SubagentSnapshot>();
+  readonly #bus: EventBus;
   /** Transcript files by subagent id, finished ones included, newest last. */
   readonly #transcripts = new Map<string, string>();
   /** What each came to by its last report, and by the end of its run before this one: the views show all of it. */
@@ -196,152 +164,54 @@ export class SubagentRoster {
   readonly #stale = new Set<string>();
   readonly #unsubscribe: (() => void)[];
   #unsubscribeEvents: (() => void) | undefined;
-  #level: SubagentSubscriptionLevel = "off";
-  readonly #timer: StreamTimer;
-  /** When each subagent's progress last went out, and with which status. */
-  readonly #sent = new Map<string, { readonly at: number; readonly status: string }>();
-  readonly #held = new Map<string, HeldProgress>();
-  /** Those that ended in the last day and have not started again, the latest last. */
-  readonly #ended = new Map<string, HelpersEvent["ended"][number]>();
 
-  constructor(
-    bus: EventBus,
-    emit: (event: SubagentEvent) => void,
-    timer: StreamTimer = REAL_TIMER,
-  ) {
+  constructor(bus: EventBus, emit: (event: SubagentEvent) => void, timer?: StreamTimer) {
+    super(emit, timer);
     this.#bus = bus;
     this.#emit = emit;
-    this.#timer = timer;
     this.#unsubscribe = [
       bus.on(TASK_SUBAGENT_LIFECYCLE_CHANNEL, (data) =>
-        this.#lifecycle(data as SubagentLifecyclePayload),
+        this.#heardOf(data as SubagentLifecyclePayload),
       ),
       bus.on(TASK_SUBAGENT_PROGRESS_CHANNEL, (data) =>
-        this.#progress(data as SubagentProgressPayload),
+        this.#reported(data as SubagentProgressPayload),
       ),
       // Every subagent reply's cost, whatever the level: the chat's part of its provider's window counts it.
       bus.on(TASK_SUBAGENT_EVENT_CHANNEL, (data) => this.#spend(data as SubagentEventPayload)),
     ];
   }
 
-  get level(): SubagentSubscriptionLevel {
-    return this.#level;
-  }
-
-  setLevel(level: SubagentSubscriptionLevel): void {
-    if (level === "events" && !this.#unsubscribeEvents && this.#bus) {
-      this.#unsubscribeEvents = this.#bus.on(TASK_SUBAGENT_EVENT_CHANNEL, (data) =>
+  override setLevel(level: SubagentSubscriptionLevel): void {
+    if (level === "events")
+      this.#unsubscribeEvents ??= this.#bus.on(TASK_SUBAGENT_EVENT_CHANNEL, (data) =>
         this.#event(data as SubagentEventPayload),
       );
-    } else if (level !== "events" && this.#unsubscribeEvents) {
-      this.#unsubscribeEvents();
+    else {
+      this.#unsubscribeEvents?.();
       this.#unsubscribeEvents = undefined;
     }
-    this.#level = level;
-  }
-
-  /** The running subagents, in the order they were started. */
-  list(): SubagentSnapshot[] {
-    return [...this.#running.values()].sort(
-      (a, b) => a.index - b.index || a.id.localeCompare(b.id),
-    );
-  }
-
-  /** Tells the server which work: `ended` have since the last time, or all of the last day for one that attached. */
-  #tellHelpers(ended: HelpersEvent["ended"]): void {
-    this.#emit({
-      type: "helpers",
-      working: [...this.#running.keys()].slice(-HELPERS_MAX),
-      ended: ended.slice(-HELPERS_MAX),
-    });
-  }
-
-  /** What a server that takes the chat over has to know of its subagents; nothing for a chat that had none. */
-  replayHelpers(): void {
-    this.#forgetOldEnds();
-    if (this.#running.size + this.#ended.size > 0) this.#tellHelpers([...this.#ended.values()]);
-  }
-
-  #forgetOldEnds(): void {
-    const since = Date.now() - HELPERS_RECENT_MS;
-    for (const { id, at } of this.#ended.values()) {
-      if (at > since) return;
-      this.#ended.delete(id);
-    }
+    super.setLevel(level);
   }
 
   /** Forgets the session's subagents after a session change; their late reports are dropped. */
-  clear(): void {
-    const working = this.#running.size > 0;
-    for (const id of [...this.#running.keys(), ...this.#transcripts.keys()]) {
+  override clear(): void {
+    for (const id of [...this.list().map((agent) => agent.id), ...this.#transcripts.keys()])
       rememberNewest(this.#stale, id, REMEMBERED_TRANSCRIPTS);
-    }
-    this.#running.clear();
     this.#transcripts.clear();
     this.#counts.clear();
-    this.#ended.clear();
-    this.#dropHeld();
-    if (working) this.#tellHelpers([]);
+    super.clear();
   }
 
   dispose(): void {
-    this.#unsubscribeEvents?.();
-    this.#unsubscribeEvents = undefined;
+    this.setLevel("off");
     for (const unsubscribe of this.#unsubscribe) unsubscribe();
-    this.#bus = undefined;
-    this.#running.clear();
-    this.#transcripts.clear();
-    this.#counts.clear();
-    this.#stale.clear();
-    this.#dropHeld();
-  }
-
-  #dropHeld(): void {
-    for (const held of this.#held.values()) this.#timer.clearTimeout(held.timer);
-    this.#held.clear();
-    this.#sent.clear();
-  }
-
-  /** Sends a subagent's progress now, unless it went out less than `PROGRESS_EVERY_MS` ago with the same status. */
-  #sendProgress(payload: SubagentProgressPayload): void {
-    const { id, status } = payload.progress;
-    const now = this.#timer.now();
-    const last = this.#sent.get(id);
-    const held = this.#held.get(id);
-    if (last === undefined || last.status !== status || now - last.at >= PROGRESS_EVERY_MS) {
-      if (held) this.#timer.clearTimeout(held.timer);
-      this.#held.delete(id);
-      this.#sent.set(id, { at: now, status });
-      this.#emit({ type: "subagent_progress", payload });
-      return;
-    }
-    if (held) {
-      held.payload = payload;
-      return;
-    }
-    const entry: HeldProgress = { payload, timer: undefined };
-    entry.timer = this.#timer.setTimeout(
-      () => this.#flushProgress(id),
-      PROGRESS_EVERY_MS - (now - last.at),
-    );
-    this.#held.set(id, entry);
-  }
-
-  /** Sends a subagent's held progress, if any. */
-  #flushProgress(id: string): void {
-    const held = this.#held.get(id);
-    if (!held) return;
-    this.#timer.clearTimeout(held.timer);
-    this.#held.delete(id);
-    this.#sent.set(id, { at: this.#timer.now(), status: held.payload.progress.status });
-    if (this.#level !== "off") this.#emit({ type: "subagent_progress", payload: held.payload });
   }
 
   /** The transcript a read may open: one of this session's subagents', never any other file. */
   transcriptFile(selector: SubagentMessagesParams): string {
     if (selector.subagentId) {
       const file =
-        this.#running.get(selector.subagentId)?.sessionFile ??
+        this.working(selector.subagentId)?.sessionFile ??
         this.#transcripts.get(selector.subagentId);
       if (!file)
         throw new Error(`Unknown subagent or session file unavailable: ${selector.subagentId}`);
@@ -349,9 +219,8 @@ export class SubagentRoster {
     }
     if (selector.sessionFile) {
       const known =
-        [...this.#running.values()].some(
-          (snapshot) => snapshot.sessionFile === selector.sessionFile,
-        ) || [...this.#transcripts.values()].includes(selector.sessionFile);
+        this.list().some((snapshot) => snapshot.sessionFile === selector.sessionFile) ||
+        [...this.#transcripts.values()].includes(selector.sessionFile);
       if (known) return selector.sessionFile;
       throw new Error("Unknown subagent session file");
     }
@@ -370,12 +239,11 @@ export class SubagentRoster {
     }
   }
 
-  #lifecycle(payload: SubagentLifecyclePayload): void {
-    const existing = this.#running.get(payload.id);
-    if (existing && !sameRun(payload, existing)) return;
-    if (!existing && payload.status !== "started") return;
-    if (payload.status === "started") this.#stale.delete(payload.id);
+  #heardOf(payload: SubagentLifecyclePayload): void {
+    const existing = this.working(payload.id);
     const sessionFile = payload.sessionFile ?? existing?.sessionFile;
+    if (!this.lifecycle(payload)) return;
+    if (payload.status === "started") this.#stale.delete(payload.id);
     const counts = this.#counts.get(payload.id);
     if (existing === undefined && counts !== undefined) {
       // Another task's subagent of the same name has a transcript of its own.
@@ -384,81 +252,22 @@ export class SubagentRoster {
       else this.#counts.delete(payload.id);
     }
     this.#rememberTranscript(payload.id, sessionFile);
-    if (payload.status === "started") {
-      // One that is woken comes without its description.
-      const description =
-        payload.description ?? existing?.description ?? this.#ended.get(payload.id)?.name;
-      const parentToolCallId = payload.parentToolCallId ?? existing?.parentToolCallId;
-      this.#running.set(payload.id, {
-        id: payload.id,
-        index: payload.index,
-        agent: payload.agent,
-        agentSource: payload.agentSource,
-        ...(description !== undefined ? { description } : {}),
-        status: "running",
-        ...(existing?.task !== undefined ? { task: existing.task } : {}),
-        ...(existing?.assignment !== undefined ? { assignment: existing.assignment } : {}),
-        ...(sessionFile !== undefined ? { sessionFile } : {}),
-        ...(parentToolCallId !== undefined ? { parentToolCallId } : {}),
-        lastUpdate: Date.now(),
-        ...(existing?.progress !== undefined ? { progress: existing.progress } : {}),
-      });
-      this.#ended.delete(payload.id);
-      if (existing === undefined) this.#tellHelpers([]);
-    } else {
-      this.#running.delete(payload.id);
-      const name = payload.description ?? existing?.description;
-      const end = {
-        id: payload.id,
-        at: Date.now(),
-        status: payload.status,
-        ...(name === undefined ? {} : { name: name.slice(0, HELPER_NAME_MAX) }),
-      };
-      this.#ended.delete(payload.id);
-      this.#ended.set(payload.id, end);
-      this.#forgetOldEnds();
-      this.#tellHelpers([end]);
-      // Its last numbers go out before its end.
-      this.#flushProgress(payload.id);
-      this.#sent.delete(payload.id);
-    }
-    if (this.#level !== "off") this.#emit({ type: "subagent_lifecycle", payload });
   }
 
-  #progress(report: SubagentProgressPayload): void {
+  #reported(report: SubagentProgressPayload): void {
     const { id } = report.progress;
     if (this.#stale.has(id)) return;
-    const existing = this.#running.get(id);
-    if (!existing || !sameRun(report, existing)) return;
+    const sessionFile = report.sessionFile ?? this.working(id)?.sessionFile;
     const light = lightProgress(report);
     const before = this.#counts.get(id)?.before ?? NOTHING;
     const all = sum(before, light.progress);
+    if (!this.progress({ ...light, progress: { ...light.progress, ...all } })) return;
     this.#counts.set(id, { before, all });
-    const progress = { ...light.progress, ...all };
-    const payload = { ...light, progress };
-    const sessionFile = payload.sessionFile ?? existing.sessionFile;
-    this.#rememberTranscript(progress.id, sessionFile);
-    const description = progress.description ?? existing.description;
-    const parentToolCallId = payload.parentToolCallId ?? existing.parentToolCallId;
-    this.#running.set(progress.id, {
-      id: progress.id,
-      index: payload.index,
-      agent: payload.agent,
-      agentSource: payload.agentSource,
-      ...(description !== undefined ? { description } : {}),
-      status: progress.status,
-      ...(payload.task !== undefined ? { task: payload.task } : {}),
-      ...(payload.assignment !== undefined ? { assignment: payload.assignment } : {}),
-      ...(sessionFile !== undefined ? { sessionFile } : {}),
-      ...(parentToolCallId !== undefined ? { parentToolCallId } : {}),
-      lastUpdate: Date.now(),
-      progress,
-    });
-    if (this.#level !== "off") this.#sendProgress(payload);
+    this.#rememberTranscript(id, sessionFile);
   }
 
   #event(payload: SubagentEventPayload): void {
-    if (this.#stale.has(payload.id) || this.#level !== "events") return;
+    if (this.#stale.has(payload.id)) return;
     this.#emit({ type: "subagent_event", payload });
   }
 
