@@ -6,7 +6,8 @@
 import { type FileHandle, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { StatsChat } from "@omp-app/contracts";
-import type { SessionEntry } from "@omp-app/contracts/chat";
+import type { SessionEntry, Usage } from "@omp-app/contracts/chat";
+import { SPENT } from "../chat-program/chat-file";
 
 type Sum = Omit<StatsChat, "subagents">;
 /** What a file came to, up to its last whole line. */
@@ -22,8 +23,11 @@ const NOTHING: Read = {
 /** A file is read so much at a time, and the server does other things between. */
 const READ_BYTES = 1 << 20;
 const NEWLINE = 10;
-/** Stands near the beginning of a reply's line, and of no other but by chance: the rest need not be read as JSON. */
-const REPLY = '"role":"assistant"';
+/**
+ * One of these stands near the beginning of a line that says what a request used: a reply's, a summary's, or one for what
+ * was asked beside the chat. In any other it does by chance alone: the rest need not be read as JSON.
+ */
+const USED = ['"role":"assistant"', '"type":"compaction"', `"customType":"${SPENT}"`];
 const HEAD_CHARS = 512;
 
 export class Spending {
@@ -93,22 +97,37 @@ async function* wholeLines(file: FileHandle, from: number): AsyncGenerator<Buffe
   }
 }
 
-/** What a line of a chat's file came to: something for a reply alone. */
+/** What a line of a chat's file came to. Only a reply counts as one. */
 function cameTo(line: string): Sum {
-  if (!line.slice(0, HEAD_CHARS).includes(REPLY)) return NOTHING.sum;
+  const head = line.slice(0, HEAD_CHARS);
+  if (!USED.some((mark) => head.includes(mark))) return NOTHING.sum;
   const entry = JSON.parse(line) as SessionEntry;
-  if (entry.type !== "message" || entry.message.role !== "assistant") return NOTHING.sum;
-  const { content, usage } = entry.message;
+  const reply =
+    entry.type === "message" && entry.message.role === "assistant" ? entry.message : undefined;
+  const usage = reply === undefined ? usedBeside(entry) : reply.usage;
+  if (reply === undefined && usage === undefined) return NOTHING.sum;
   const cost = usage?.cost.total ?? 0;
   const tokens =
     usage === undefined ? 0 : usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
   return {
     cost,
-    requests: 1,
-    toolCalls: content.filter(({ type }) => type === "toolCall").length,
+    requests: reply === undefined ? 0 : 1,
+    toolCalls: reply?.content.filter(({ type }) => type === "toolCall").length ?? 0,
     tokens,
     unpriced: cost === 0 && tokens > 0 ? 1 : 0,
   };
+}
+
+/** What a request used that is no reply: the summary of the chat, or an answer beside it. */
+function usedBeside(entry: SessionEntry): Usage | undefined {
+  const { type } = entry;
+  const said =
+    type === "compaction"
+      ? (entry as { readonly harness?: unknown }).harness
+      : type === "custom" && entry.customType === SPENT
+        ? entry.data
+        : undefined;
+  return (said as { readonly usage?: Usage } | undefined)?.usage;
 }
 
 const plus = (one: Sum, other: Sum): Sum =>

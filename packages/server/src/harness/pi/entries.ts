@@ -10,7 +10,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, SystemMessage, TextContent } from "@earendil-works/pi-ai";
 import type { CompactionEntry, FileEntry, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry as AppEntry, ChatMessage, UserMessage } from "@omp-app/contracts/chat";
-import { type ChatFile, type NewEntry, WENT_BACK } from "../../chat-program/chat-file";
+import { type ChatFile, type NewEntry, SPENT, WENT_BACK } from "../../chat-program/chat-file";
 import { forModel } from "../../chat-program/for-model";
 import { asCalled, asTold, noticeOf } from "./forms";
 import { Pictures } from "./pictures";
@@ -33,6 +33,8 @@ interface OfPi {
 
 /** The kind of the entries only pi knows. */
 const PIS = "pi";
+/** Those of the app's own whose last one is no state of a plugin's. */
+const OURS: ReadonlySet<string> = new Set([PIS, SPENT, WENT_BACK]);
 
 /** A new entry of pi's for the file. */
 export function forFile(entry: PiEntry, follows?: string | null): NewEntry {
@@ -59,6 +61,8 @@ export function forFile(entry: PiEntry, follows?: string | null): NewEntry {
       const { harness, ...notice } = noticeOf(entry);
       return { ...notice, ...more(harness ?? {}) } as NewEntry;
     }
+    case "usage":
+      return { type: "custom", customType: SPENT, data: entry, ...more({}) };
     case "message":
       if (entry.message.role === "bashExecution")
         return { type: "message", message: entry.message as ChatMessage, ...more({}) };
@@ -148,9 +152,7 @@ function sinceSummary(entries: readonly AppEntry[]): AppEntry[] {
 function lastOf(entry: AppEntry): string | undefined {
   switch (entry.type) {
     case "custom":
-      return entry.customType === PIS || entry.customType === WENT_BACK
-        ? undefined
-        : `custom ${entry.customType}`;
+      return OURS.has(entry.customType) ? undefined : `custom ${entry.customType}`;
     case "model_change":
     case "thinking_level_change":
       return entry.type;
@@ -186,7 +188,7 @@ async function fromFile(
     case "thinking_level_change":
       return { type: entry.type, thinkingLevel: entry.thinkingLevel ?? "off" };
     case "custom":
-      if (entry.customType === PIS) return entry.data as PiEntry;
+      if (entry.customType === PIS || entry.customType === SPENT) return entry.data as PiEntry;
       if (entry.customType === WENT_BACK) return null;
       return { type: entry.type, customType: entry.customType, data: entry.data };
     case "custom_message": {
