@@ -14,7 +14,7 @@ import type {
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import { brand } from "@omp-app/contracts/brand";
-import type { ChatModel } from "@omp-app/contracts/chat";
+import type { ChatMessage, ChatModel } from "@omp-app/contracts/chat";
 import type { ChatEvent, ChatHostState, QueuedMessage } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
 import { withSkillPath } from "../../chat-program/instructions";
@@ -29,9 +29,10 @@ import type { Run, RunEvent } from "../../chat-program/turns";
 import { AppTools } from "./app-tools";
 import { answerBeside } from "./beside";
 import { Cards, type PiMessage } from "./cards";
-import { counting, keptFrom } from "./entries";
+import { counting, keptFrom, picturesOf } from "./entries";
 import { keepJobsIn } from "./environment";
 import { signedOutOf } from "./failures";
+import { noticeOf } from "./forms";
 import { HelperChats } from "./helper-chats";
 import { giveHelpers, type Refused } from "./helpers";
 import { Jobs } from "./jobs";
@@ -130,7 +131,7 @@ class PiChat implements HarnessedChat {
     this.#file = this.#chat.file();
     this.#stale = true;
     // Beside the chat's file, as omp keeps such: it goes when the chat is deleted.
-    keepJobsIn(join(this.#file.path.slice(0, -".jsonl".length), "jobs"));
+    keepJobsIn(join(this.#file.helpers, "jobs"));
     const { notes, instructions, secrets, summedUpAt } = this.#chat;
     const { session, manager, given, missing, gone } = await openSession(
       this.#file,
@@ -555,7 +556,8 @@ class PiChat implements HarnessedChat {
           aborted: event.aborted,
           ...(event.result === undefined ? {} : { result: event.result }),
         });
-        if (event.errorMessage !== undefined)
+        // One the person asked for says by itself why it failed.
+        if (event.errorMessage !== undefined && event.reason !== "manual")
           this.#warn(
             event.errorMessage.startsWith("Context overflow recovery failed")
               ? STILL_TOO_LONG
@@ -577,12 +579,23 @@ class PiChat implements HarnessedChat {
     this.#chat.frame.emit(event);
   }
 
+  /** pi has made a message's large pictures smaller: the chat does not wait for that again when it goes on. */
+  #keepPictures(id: string, given: string | readonly { readonly type: string }[]): void {
+    const entry = this.#file.entries.findLast((each) => each.id === id);
+    if (entry?.type !== "message" || entry.message.role !== "user") return;
+    const { content } = entry.message;
+    if (typeof content === "string" || typeof given === "string") return;
+    const pictures = content.filter((part) => part.type === "image");
+    if (pictures.length > 0) void picturesOf(this.#file).wereMade(pictures, given);
+  }
+
   #ended(message: PiMessage): void {
     switch (message.role) {
       case "user": {
         const id = this.#asked.shift();
         if (id !== undefined) {
           this.#journal.wrote(message, id);
+          this.#keepPictures(id, message.content);
           return;
         }
         // A plugin said it, in the person's place.
@@ -599,8 +612,14 @@ class PiChat implements HarnessedChat {
         return;
       case "custom":
         // Its entry is the journal's: here it only shows.
-        if (message.display)
-          this.#chat.frame.emit({ type: "message_end", message, messageId: crypto.randomUUID() });
+        if (message.display) {
+          const { harness: _, ...told } = noticeOf(message);
+          this.#chat.frame.emit({
+            type: "message_end",
+            message: told as ChatMessage,
+            messageId: crypto.randomUUID(),
+          });
+        }
         return;
     }
   }

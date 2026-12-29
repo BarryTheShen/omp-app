@@ -7,7 +7,12 @@
  * decide what it does by itself: it asks again after a short wait, where the provider's own words stay, and sums up a chat
  * that is too long, which it knows by "exceeds the context window".
  */
-import { type Api, isContextOverflow, type Model } from "@earendil-works/pi-ai";
+import {
+  type Api,
+  isContextOverflow,
+  isRetryableAssistantError,
+  type Model,
+} from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { providerWord, signedOutWords, usedUpWords, withWait } from "@omp-app/contracts/chat-host";
 import { modelGoneWords } from "../../chat-program/model-gone";
@@ -131,8 +136,8 @@ export function inWords(
     return signedOut;
   if (status === 429 || LIMIT.test(said)) {
     const wait = askedWait(said, refusal.headers ?? {}, now);
-    if (wait === null) return said;
-    return wait > PI_WAITS_MS ? usedUpWords(name, wait, now) : withWait(said, wait);
+    if (wait === null) return wordsOf(said);
+    return wait > PI_WAITS_MS ? usedUpWords(name, wait, now) : withWait(wordsOf(said), wait);
   }
   const tooLong = { stopReason: "error", errorMessage: said, provider: model.provider };
   if (isContextOverflow(tooLong as never)) {
@@ -140,8 +145,39 @@ export function inWords(
     return `This chat is too long for ${model.name}: it exceeds the context window of ${window} tokens.`;
   }
   if (NO_SUCH_MODEL.test(said)) return modelGoneWords(`${model.provider}/${model.id}`);
-  return said;
+  return wordsOf(said);
 }
+
+/**
+ * What a provider answered, `503: {"error":{"type":"server_error","message":"Try later"}}` to pi, as a sentence; as it is
+ * where it says none, or where pi, which reads the words for it, would no more try again or try in vain.
+ */
+function wordsOf(said: string): string {
+  const at = said.indexOf("{");
+  if (at < 0) return said;
+  let body: Answer;
+  try {
+    body = JSON.parse(said.slice(at));
+  } catch {
+    return said;
+  }
+  const { message, type, code } = body.error ?? body;
+  if (typeof message !== "string" || message === "") return said;
+  const kind = type ?? code;
+  const status = said.slice(0, at).replace(/[\s:]+$/, "");
+  const words = `${status} ${message}${typeof kind === "string" ? ` (${kind})` : ""}`.trim();
+  return triesAgain(words) === triesAgain(said) ? words : said;
+}
+
+interface Answer {
+  readonly message?: unknown;
+  readonly type?: unknown;
+  readonly code?: unknown;
+  readonly error?: Answer;
+}
+
+const triesAgain = (errorMessage: string): boolean =>
+  isRetryableAssistantError({ stopReason: "error", errorMessage } as never);
 
 const DAY = 86_400;
 const HOUR = 3_600;

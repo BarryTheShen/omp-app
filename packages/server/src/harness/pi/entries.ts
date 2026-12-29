@@ -5,19 +5,15 @@
  * know at all is an entry of the kind `custom` by the name of `pi`, with pi's own in it: the app passes over it.
  */
 
+import { join } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, SystemMessage, TextContent } from "@earendil-works/pi-ai";
-import {
-  type CompactionEntry,
-  type FileEntry,
-  formatDimensionNote,
-  resizeImage,
-  type SessionEntry,
-} from "@earendil-works/pi-coding-agent";
+import type { CompactionEntry, FileEntry, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry as AppEntry, ChatMessage, UserMessage } from "@omp-app/contracts/chat";
 import { type ChatFile, type NewEntry, WENT_BACK } from "../../chat-program/chat-file";
 import { forModel } from "../../chat-program/for-model";
-import { asCalled } from "./forms";
+import { asCalled, asTold, noticeOf } from "./forms";
+import { Pictures } from "./pictures";
 
 type WithoutBase<Entry> = Entry extends SessionEntry
   ? Omit<Entry, "id" | "parentId" | "timestamp">
@@ -59,8 +55,10 @@ export function forFile(entry: PiEntry, follows?: string | null): NewEntry {
     case "thinking_level_change":
     case "custom":
       return { ...entry, ...more({}) };
-    case "custom_message":
-      return { ...entry, ...more({}) } as NewEntry;
+    case "custom_message": {
+      const { harness, ...notice } = noticeOf(entry);
+      return { ...notice, ...more(harness ?? {}) } as NewEntry;
+    }
     case "message":
       if (entry.message.role === "bashExecution")
         return { type: "message", message: entry.message as ChatMessage, ...more({}) };
@@ -96,12 +94,17 @@ export async function forPi(file: ChatFile, before?: string): Promise<FileEntry[
   const { systemMessage } = ofPi(summary) as { readonly systemMessage?: SystemMessage };
   if (summary !== undefined && systemMessage !== undefined)
     add({ type: "message", message: systemMessage }, { ...summary, id: `${summary.id}-before` });
+  const pictures = picturesOf(file);
   for (const entry of entries) {
-    const said = await fromFile(entry, file.path);
+    const said = await fromFile(entry, file, pictures);
     if (said !== null) add(said, entry);
   }
   return found;
 }
+
+/** The chat's pictures as its models get them. */
+export const picturesOf = (file: ChatFile): Pictures =>
+  new Pictures(join(file.helpers, "pictures"));
 
 /** Of a chat that was summed up, what `forPi` gives pi; in the order of the file. */
 export function counting(entries: readonly AppEntry[]): readonly AppEntry[] {
@@ -157,11 +160,15 @@ function lastOf(entry: AppEntry): string | undefined {
 }
 
 /** An entry as pi made it; null for one that is the app's alone. */
-async function fromFile(entry: AppEntry, chatFile: string): Promise<PiEntry | null> {
+async function fromFile(
+  entry: AppEntry,
+  { path }: ChatFile,
+  pictures: Pictures,
+): Promise<PiEntry | null> {
   const { follows: _, ...pis } = ofPi(entry);
   switch (entry.type) {
     case "message":
-      return { type: "message", message: await messageForPi(entry.message, chatFile) };
+      return { type: "message", message: await messageForPi(entry.message, path, pictures) };
     case "compaction": {
       const { type, summary, tokensBefore } = entry;
       return { ...(pis as unknown as CompactionEntry), type, summary, tokensBefore };
@@ -184,20 +191,29 @@ async function fromFile(entry: AppEntry, chatFile: string): Promise<PiEntry | nu
       return { type: entry.type, customType: entry.customType, data: entry.data };
     case "custom_message": {
       const { type, customType, content, details, display } = entry;
-      return { type, customType, content, details, display };
+      const told = asTold({ customType, content, details, display, harness: pis });
+      return { type, ...told } as PiEntry;
     }
     default:
       return null;
   }
 }
 
-async function messageForPi(message: ChatMessage, chatFile: string): Promise<AgentMessage> {
-  if (message.role === "user") return asGiven(message, chatFile);
+async function messageForPi(
+  message: ChatMessage,
+  chatFile: string,
+  pictures: Pictures,
+): Promise<AgentMessage> {
+  if (message.role === "user") return asGiven(message, chatFile, pictures);
   return asCalled(message) as AgentMessage;
 }
 
 /** A person's message as pi was given it (`forModel`), a large picture as small as pi made it. */
-async function asGiven(message: UserMessage, chatFile: string): Promise<AgentMessage> {
+async function asGiven(
+  message: UserMessage,
+  chatFile: string,
+  pictures: Pictures,
+): Promise<AgentMessage> {
   const { content, timestamp } = message;
   const parts = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
   const said: (TextContent | ImageContent)[] = [];
@@ -207,14 +223,13 @@ async function asGiven(message: UserMessage, chatFile: string): Promise<AgentMes
       said.push({ type: "text", text: forModel(part.text, chatFile) });
       continue;
     }
-    const small = await resizeImage(Buffer.from(part.data, "base64"), part.mimeType);
-    if (small === null) {
+    const made = await pictures.forModel(part);
+    if (made === null) {
       notes.push("[Image omitted: could not be resized below the inline image size limit.]");
       continue;
     }
-    said.push({ type: "image", data: small.data, mimeType: small.mimeType });
-    const note = formatDimensionNote(small);
-    if (note !== undefined) notes.push(note);
+    said.push({ type: "image", data: made.data, mimeType: made.mimeType });
+    if (made.note !== undefined) notes.push(made.note);
   }
   const [first] = said;
   if (notes.length > 0 && first?.type === "text")
