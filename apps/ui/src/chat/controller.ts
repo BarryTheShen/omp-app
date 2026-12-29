@@ -2034,8 +2034,8 @@ export class ChatController {
   commands(): Promise<readonly ChatHostCommand[]> {
     if (!this.can("commands")) return Promise.resolve([]);
     if (this.#commands === null) {
-      const read = this.#request("get_available_commands", {}).then((result) =>
-        withBtwCommand(result.commands),
+      const read = this.#request("get_available_commands", {}).then(({ commands }) =>
+        this.can("asides") ? withBtwCommand(commands) : commands,
       );
       // A failed read is tried again next time.
       read.catch(() => {
@@ -2097,7 +2097,7 @@ export class ChatController {
    * any, and none from a chat or server that predates them (the menu then shows the files alone).
    */
   async extensionCompletions(text: string, caret: number): Promise<readonly ExtensionCompletion[]> {
-    if (this.#threadId === null || !this.can("commands")) return [];
+    if (this.#threadId === null || !this.can("mentions")) return [];
     try {
       return (await this.#request("extension_completions", { text, caret })).items;
     } catch {
