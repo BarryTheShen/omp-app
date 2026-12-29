@@ -101,6 +101,7 @@ import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-host/work-thr
 import { ChatHostClient, ChatHostRequestError } from "../../chat-program/client";
 import { lightEvent } from "../../chat-program/light-event";
 import type { ChatStart, Harness } from "../../harness/harness";
+import { NewerChat } from "../../harness/newer-chat";
 import { chatLog, type Logger } from "../../logging";
 import {
   type CommandPromptFuture,
@@ -650,6 +651,7 @@ function callName(entry: ChatEntry, request: HostRequest): string {
  * read as gone, and the answers given in a thread were marked sent and never told (found in review, 2026-12-23).
  */
 function notOpened(target: TaskTarget, failure: unknown): TaskDelivery {
+  if (failure instanceof NewerChat) return { outcome: "newer", problem: failure.message };
   const problem = `The chat could not be opened: ${failure instanceof Error ? failure.message : String(failure)}`;
   const never =
     failure instanceof AppFailure &&
@@ -4180,7 +4182,10 @@ export class ChatSessionPortRuntime {
     if (threadId !== null) await this.#whenThere(threadId);
     try {
       if (target.kind === "new") {
-        threadId = (await this.open({ folderPath: target.folder, start: "new" }, call)).threadId;
+        const { folder: folderPath, harness } = target;
+        if (harness !== undefined && this.#context.harnesses.named(harness) === undefined)
+          throw new NewerChat(harness);
+        threadId = (await this.open({ folderPath, start: "new", harness }, call)).threadId;
         opened = true;
       } else if (threadId !== null && this.#entryOrUndefined(threadId) === undefined) {
         threadId = (await this.open({ threadId }, call)).threadId;
@@ -4277,7 +4282,13 @@ export class ChatSessionPortRuntime {
     if (this.#pausedOrWished(threadId)) return "paused";
     if (paused) return "gone";
     if (this.#entryOrUndefined(threadId) !== undefined) return this.#retryStopped(threadId);
-    const entry = await this.#openToGoOn(threadId, () => this.#isToContinue(threadId));
+    const entry = await this.#openToGoOn(threadId, () => this.#isToContinue(threadId)).catch(
+      (failure: unknown) => {
+        if (failure instanceof NewerChat) return "newer" as const;
+        throw failure;
+      },
+    );
+    if (entry === "newer") return entry;
     if (entry === null) return "gone";
     try {
       return await this.#retryStopped(threadId);

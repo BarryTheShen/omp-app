@@ -101,6 +101,7 @@ import {
   parseFrameAncestors,
 } from "../src/frame-ancestors";
 import { type Harness, Harnesses } from "../src/harness/harness";
+import { NewerChat, newerHarness } from "../src/harness/newer-chat";
 import { ompHarness } from "../src/harness/omp";
 import { openLaunchHistory } from "../src/launch-history";
 import {
@@ -662,7 +663,16 @@ export async function createCompositionServer(
   });
   const replay = new EventReplayHub();
 
+  const newerHarnessOf = (threadId: ThreadId): Promise<string | null> =>
+    newerHarness(
+      join(appDataDir, "chats"),
+      harnesses.others.map(({ id }) => id),
+      threadId,
+    );
   const resolveThread: A0PortContext["resolveThread"] = async (threadId, _signal) => {
+    // Looked for first: for an id that is nowhere the store reads the head of every chat's file.
+    const newer = await newerHarnessOf(threadId);
+    if (newer !== null) throw new NewerChat(newer);
     const file = await sessionFileStore.resolveThread(threadId);
     if (file === undefined) return undefined;
     return {
@@ -846,6 +856,7 @@ export async function createCompositionServer(
     // (Not said to be gone while its file cannot be read: that fails, and is tried again.)
     known: async (threadId) =>
       processRegistry.has(threadId) ||
+      (await newerHarnessOf(threadId)) !== null ||
       (await sessionFileStore.resolveThread(threadId)) !== undefined,
     titleOf: chatTitle,
     isJob: (threadId) => agentChats.agentOf(threadId) !== undefined,

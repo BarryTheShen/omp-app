@@ -170,7 +170,9 @@ export function leftWords(id: string, done: readonly QueuedTask[]): string {
 }
 
 /** When a waiting task goes, in words: "As soon as its chat is free", "After its window resets, at Wed 14:05". */
-export function whenWords(task: Pick<QueuedTask, "when" | "after">): string {
+export function whenWords(task: Pick<QueuedTask, "when" | "after" | "problem">): string {
+  // It waits for what this server cannot give: a newer version of the app.
+  if (task.problem !== null) return task.problem;
   switch (task.when.kind) {
     case "free":
       return "As soon as its chat is free";
