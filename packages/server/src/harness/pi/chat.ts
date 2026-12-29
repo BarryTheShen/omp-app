@@ -24,6 +24,7 @@ import {
 import type { ChatFile } from "../../chat-program/chat-file";
 import { withSkillPath } from "../../chat-program/instructions";
 import { lastMessagesAfter } from "../../chat-program/last-messages";
+import type { LeftNotice } from "../../chat-program/left-notices";
 import { RECALLED } from "../../chat-program/memory";
 import { HostMethodError } from "../../chat-program/method-error";
 import { modelGoneWords } from "../../chat-program/model-gone";
@@ -108,6 +109,8 @@ class PiChat implements HarnessedChat {
   #unasked = false;
   /** What the person said and pi is still to take up, by its entries in the file. */
   readonly #asked: string[] = [];
+  /** Notices of the app's that are not in the chat yet, each with what is to be told once it is. */
+  readonly #toLeave: { readonly notice: LeftNotice; readonly there: () => void }[] = [];
   readonly #cards: Cards;
   /** pi's session is made anew, or given other tools, by one at a time. */
   #renewing: Promise<unknown> = Promise.resolve();
@@ -303,6 +306,25 @@ class PiChat implements HarnessedChat {
     });
   }
 
+  readonly leave = (notice: LeftNotice): Promise<void> => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#toLeave.push({ notice, there: resolve });
+    if (this.#run === undefined)
+      void this.#renew(() => this.#leaveAll()).catch((error: Error) =>
+        this.#warn(`A notice was not left in the chat: ${error.message}`),
+      );
+    return promise;
+  };
+
+  /** Puts in what the app left; `how`: for the next step of the run that is under way. */
+  async #leaveAll(how?: { readonly deliverAs: "steer" }): Promise<void> {
+    for (const { notice, there } of this.#toLeave.splice(0)) {
+      await this.#tell(notice, how);
+      there();
+    }
+    this.#journal.keep();
+  }
+
   readonly methods: HarnessedChat["methods"];
 
   #answers(): HarnessedChat["methods"] {
@@ -495,6 +517,7 @@ class PiChat implements HarnessedChat {
       this.#asked.push(...lastSaid(this.#file, said.length));
       for (const { text, images = [] } of said)
         await this.#say([{ type: "text", text }, ...images], { deliverAs: "steer" });
+      await this.#leaveAll({ deliverAs: "steer" });
     });
     // After a stop pi still sums up a chat that is over its limit, for a request that never comes.
     pi.on("session_before_compact", () => ({ cancel: this.#run?.signal.aborted === true }));
@@ -563,9 +586,9 @@ class PiChat implements HarnessedChat {
       await work();
     } finally {
       run.signal.removeEventListener("abort", stop);
-      this.#journal.keep();
       this.#cards.clear();
       this.#run = undefined;
+      await this.#leaveAll();
     }
   }
 

@@ -564,10 +564,15 @@ test(
       "The garden",
       "The garden",
     ]);
-    // The first goes on with what it was doing, and hears of it with the next turn.
+    // The first goes on with what it was doing, and says in a line where its work goes on.
     end();
     await app.settled(chat);
-    expect((await app.request(chat, "get_state", {})).queuedMessages.followUp).toEqual([]);
+    const { queuedMessages, sessionFile } = await app.request(chat, "get_state", {});
+    expect(queuedMessages.followUp).toEqual([]);
+    const left = (await entriesOf(sessionFile as string)).filter(({ details }) =>
+      details?.source?.startsWith("later"),
+    );
+    expect(left.map(({ content }) => content.includes(next))).toEqual([true]);
     await app.say(chat, "and you?");
     const told = said("user and you?")?.lines.join("\n");
     expect(told).toContain(`in a new one, "The garden" (${next}), which runs on pi.`);
