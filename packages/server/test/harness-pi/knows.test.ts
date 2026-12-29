@@ -60,7 +60,15 @@ test("pi is told what the person wrote, and reads a skill by its name", async ()
   expect(results[1]).toContain("Its own words.");
   expect(results[2]).toContain("garden");
   expect(results[2]).toContain("gardn");
-  await asksTheSame(at, chat, at.given, "still there?");
+
+  // The person names one: what they typed is an order to the model, and is told as that again.
+  const { commands } = await chat.ask("get_available_commands", {});
+  expect(commands.map(({ name }) => name)).toEqual(["compact", "skill:garden", "skill:quiet"]);
+  const ordered = 'user Use the skill "garden" for this: read `skill://garden` first';
+  const asked = await asksTheSame(at, chat, at.given, "/skill:garden the beans");
+  expect(asked.at(-1)).toStartWith(ordered);
+  expect(asked.at(-1)).toEndWith("the beans");
+  expect((await asksTheSame(at, chat, at.given, "still there?")).at(-3)).toStartWith(ordered);
 });
 
 test("pi is given what is remembered with the first message, keeps it, and searches and stores by itself", async () => {

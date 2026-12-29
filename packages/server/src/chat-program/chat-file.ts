@@ -5,6 +5,9 @@
  * entry has the hash in their place.
  *
  * A new chat knows its file from the start and writes it with its first message: one nobody wrote to leaves nothing.
+ *
+ * Nothing is ever taken out of the file. A chat that goes back (`rewind`) goes on from an earlier entry, and what came
+ * after that one stays there on a branch of its own.
  */
 import {
   closeSync,
@@ -20,7 +23,13 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { ChatMessage, EntryBase, ImageContent, SessionEntry } from "@omp-app/contracts/chat";
+import type {
+  ChatMessage,
+  EntryBase,
+  ImageContent,
+  SessionEntry,
+  UserMessage,
+} from "@omp-app/contracts/chat";
 import { parseSessionContent } from "../modules/A1/sessions/parser";
 import { sessionBucketPath } from "../modules/A1/sessions/paths";
 import type { SessionTitleSource } from "../modules/A1/sessions/types";
@@ -42,6 +51,9 @@ const all: Counting = (entries) => entries;
 
 type Hidden = <Said>(said: Said) => Said;
 const asItIs: Hidden = (said) => said;
+
+/** The kind of the entry that says a chat went back: it follows the one the chat goes on from, and is the file's last. */
+export const WENT_BACK = "went-back";
 
 /** The title line, its newline included. */
 const TITLE_BYTES = 256;
@@ -68,8 +80,8 @@ export class ChatFile {
   #entries: SessionEntry[] = [];
   /** How many messages the chat has, those included that are in the file alone. */
   #messageCount = 0;
-  /** How many of the entries, from the first, are on the disk. */
-  #saved = 0;
+  /** What is not on the disk yet. */
+  #unsaved: SessionEntry[] = [];
   /** The file's bytes up to its last whole line; 0 until there is a file. */
   #size = 0;
   /** A line was cut off after them, by a disk that took no more or a program that ended. */
@@ -136,17 +148,7 @@ export class ChatFile {
       hidden,
     );
     file.#size = Buffer.byteLength(first.join("\n")) + 1;
-    for (const { text, end } of lines) {
-      file.#size = end;
-      const entry = entryOf(text);
-      if (entry === undefined) continue;
-      file.#add(entry);
-      if (entry.type === "compaction") file.#entries = [...counting(file.#entries)];
-    }
-    file.#entries = file.#entries.map((entry) =>
-      withPictures(entry, (picture) => file.#pictureOf(picture)),
-    );
-    file.#saved = file.#entries.length;
+    file.#read(lines);
     file.#torn = statSync(path).size > file.#size;
     file.#title = titleSlot.title;
     file.#named = titleSlot.source ?? "user";
@@ -188,37 +190,119 @@ export class ChatFile {
     return this.#entries.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
   }
 
+  /** What the chat is set to: the model chosen last or, where none was, the last to answer; and how much it thinks. */
+  get setTo(): { readonly model?: string; readonly thinkingLevel?: string | null } {
+    const chosen = this.#entries.findLast((entry) => entry.type === "model_change");
+    const level = this.#entries.findLast((entry) => entry.type === "thinking_level_change");
+    const answer = this.messages.findLast((message) => message.role === "assistant");
+    const model = chosen?.model ?? (answer?.model && `${answer.provider}/${answer.model}`);
+    return {
+      ...(model === undefined ? {} : { model }),
+      ...(level === undefined ? {} : { thinkingLevel: level.thinkingLevel }),
+    };
+  }
+
   /** The entry the chat goes on from. */
   get leafId(): string | null {
     return this.#entries.at(-1)?.id ?? null;
   }
 
   /** Adds an entry to the chat, and to its file once that has a message; its id. */
-  append(entry: NewEntry): string {
-    const { type, id = crypto.randomUUID(), ...said } = this.#hidden(entry);
-    this.#add({
+  append(said: NewEntry): string {
+    const { type, id = crypto.randomUUID(), ...more } = this.#hidden(said);
+    const entry = {
       type,
       id,
       parentId: this.leafId,
       timestamp: new Date().toISOString(),
-      ...said,
-    } as SessionEntry);
+      ...more,
+    } as SessionEntry;
+    this.#unsaved.push(entry);
+    this.#add(entry);
     if (this.#size === 0 && type !== "message") return id;
     try {
       this.#save();
-      this.#torn = false;
-      if (type === "compaction") this.#entries = [...this.#counting(this.#entries)];
-      this.#saved = this.#entries.length;
     } catch (error) {
-      this.#torn = true;
       this.#failed(error instanceof Error ? error : new Error(String(error)));
     }
     return id;
   }
 
+  /**
+   * Goes back in the chat: to before a message of a person's, which it gives, or to after any other entry (null). Fails
+   * where the chat has no such entry.
+   */
+  rewind(id: string): UserMessage | null {
+    // What it goes back to may stand in the file alone.
+    if (this.#size > 0) this.#save();
+    if (!this.#goBackTo(id)) throw new Error("The chat has no such message.");
+    const entry = this.#entries.at(-1);
+    const said = entry?.type === "message" && entry.message.role === "user" ? entry.message : null;
+    if (said !== null) this.#goBackTo(entry?.parentId ?? null);
+    this.append({ type: "custom", customType: WENT_BACK });
+    return said;
+  }
+
+  /** Takes in an entry, where it belongs: one that does not follow the last goes on from an earlier one. */
   #add(entry: SessionEntry): void {
+    const { parentId = null } = entry;
+    if (parentId !== this.leafId) this.#goBackTo(parentId);
     this.#entries.push(entry);
     if (entry.type === "message") this.#messageCount++;
+    if (entry.type === "compaction") this.#entries = [...this.#counting(this.#entries)];
+  }
+
+  /** Has the chat end with this entry again, or with none; false, and the chat as it is, where there is no such one. */
+  #goBackTo(id: string | null): boolean {
+    if (id === null) {
+      this.#entries = [];
+      this.#messageCount = 0;
+      return true;
+    }
+    const end = this.#entries.findLastIndex((entry) => entry.id === id) + 1;
+    const later = this.#entries.slice(end);
+    if (end > 0 && !later.some(({ type }) => type === "compaction")) {
+      this.#entries = this.#entries.slice(0, end);
+      this.#messageCount -= later.filter(({ type }) => type === "message").length;
+      return true;
+    }
+    // From before a summary: what it stood for counts again, and that is in the file alone.
+    const then = this.#asOf(id);
+    if (then === undefined) return false;
+    this.#entries = then.#entries;
+    this.#messageCount = then.#messageCount;
+    return true;
+  }
+
+  /** The chat as it was when this entry was its last; undefined where the file has none such. */
+  #asOf(id: string): ChatFile | undefined {
+    if (this.#size === 0) return undefined;
+    const then = new ChatFile(this, this.#failed, this.#counting, this.#hidden);
+    const lines = wholeLines(this.path);
+    // The name and the head.
+    lines.next();
+    lines.next();
+    // As far as this one was read or written: an entry stands after the one it follows.
+    return then.#read(lines, id, this.#size) ? then : undefined;
+  }
+
+  /** Takes in what these lines of the file hold: all of it, or as far as this entry; whether that one is the last now. */
+  #read(
+    lines: ReturnType<typeof wholeLines>,
+    id?: string,
+    until = Number.POSITIVE_INFINITY,
+  ): boolean {
+    for (const { text, end } of lines) {
+      if (end > until) break;
+      const entry = entryOf(text);
+      if (entry !== undefined) this.#add(entry);
+      this.#size = end;
+      if (entry !== undefined && entry.id === id) break;
+    }
+    this.#entries = this.#entries.map((entry) =>
+      withPictures(entry, (picture) => this.#pictureOf(picture)),
+    );
+    return this.leafId === id;
   }
 
   /** Names the chat; a name longer than its line is cut. `by`: the person or the chat itself, or nobody (`auto`). */
@@ -236,9 +320,9 @@ export class ChatFile {
     this.#named = by;
   }
 
+  /** Writes what is not on the disk yet. */
   #save(): void {
-    const lines = this.#entries
-      .slice(this.#saved)
+    const lines = this.#unsaved
       .map((entry) => json(withPictures(entry, (picture) => this.#keep(picture))))
       .join("");
     if (this.#size === 0) {
@@ -257,13 +341,16 @@ export class ChatFile {
       const file = openSync(this.path, constants.O_WRONLY);
       try {
         if (this.#torn) ftruncateSync(file, this.#size);
+        this.#torn = true;
         for (let at = 0; at < added.length; )
           at += writeSync(file, added, at, added.length - at, this.#size + at);
       } finally {
         closeSync(file);
       }
+      this.#torn = false;
       this.#size += added.length;
     }
+    this.#unsaved = [];
   }
 
   /** Puts a picture's bytes beside the chats; what the entry has in its place. */
