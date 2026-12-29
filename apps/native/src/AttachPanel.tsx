@@ -56,7 +56,7 @@ export function AttachPanel({
   files,
   onSecret,
   onRecent,
-  onSettings,
+  settings,
 }: {
   /** The keys of what is in the box now: a photo taken off there is no longer chosen here. */
   attachedKeys: ReadonlySet<string>;
@@ -71,8 +71,8 @@ export function AttachPanel({
   onSecret?: () => void;
   /** Recent recordings; absent while voice input is off. */
   onRecent?: () => void;
-  /** The chat's settings; absent in a box that is not a chat's. */
-  onSettings?: () => void;
+  /** The chat's settings, and which it has; absent in a box that is not a chat's. */
+  settings?: { readonly detail: string; readonly onOpen: () => void };
 }) {
   const [access, setAccess] = useState<Access>("asking");
   /** The photos read so far; null until the first of them are there. */
@@ -261,12 +261,12 @@ export function AttachPanel({
             onPress={onRecent}
           />
         )}
-        {onSettings === undefined ? null : (
+        {settings === undefined ? null : (
           <Row
             icon="slider.horizontal.3"
             title="This chat"
-            detail="Model, roles and plan mode"
-            onPress={onSettings}
+            detail={settings.detail}
+            onPress={settings.onOpen}
           />
         )}
       </ScrollView>
