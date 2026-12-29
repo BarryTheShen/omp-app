@@ -926,9 +926,7 @@ export async function createCompositionServer(
               list: async () => (await agentsThere.promise).taking(),
               hand: async (to, given) => (await agentsThere.promise).hand(to, given),
             },
-            chatFile: async (threadId) =>
-              a0Runtime.sessionFileOf(threadId) ??
-              (await sessionFileStore.findSession(threadId))?.sessionFile,
+            chatFile,
             ...(agent === undefined
               ? {}
               : {
@@ -1479,6 +1477,9 @@ export async function createCompositionServer(
     if (known !== undefined) return sessionFileStore.readSessionRow(known);
     return threadId.startsWith("provisional-") ? undefined : sessionFileStore.findSession(threadId);
   };
+  const chatFile = async (threadId: ThreadId): Promise<string | undefined> =>
+    a0Runtime.sessionFileOf(threadId) ??
+    (await sessionFileStore.findSession(threadId))?.sessionFile;
   /** Which entries of threads are the user's own word. */
   const said: AgentsContext["said"] = {
     posted: (thread, entry, connection) => usersWords.posted(thread, entry, deviceOf(connection)),
@@ -1506,6 +1507,7 @@ export async function createCompositionServer(
     },
     tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
     waitsForChat: (thread) => agents.waitsForChat(thread),
+    chatFile,
     pictureFor: async (threadId, file) => {
       const agent = agentChats.agentOf(threadId);
       return agent === undefined ? file : agentStore.pictureFor(agent, file);

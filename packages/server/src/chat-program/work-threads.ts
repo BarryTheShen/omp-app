@@ -366,7 +366,6 @@ export function workThreadTools(server: ServerLine, { opensLocal }: HarnessTrait
     label,
     description,
     parameters,
-    changesComputer: false,
     withOwnTools: true,
     run: async (params, { agent, signal }) => {
       const call = {

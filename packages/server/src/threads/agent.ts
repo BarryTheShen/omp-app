@@ -321,13 +321,15 @@ function entryLines(
 }
 
 /**
- * The entries with the files the person attached named by where they lie (`filePaths`): each was put with the chat that led
- * the thread then, or with the main chat where none did. Those of a chat that is gone went with it, and stay as they are.
+ * The entries with the files the person attached named by where they lie: each was put with the chat that led the thread
+ * then, or with the main chat where none did. Those of a chat that is gone went with it, and stay as they are, and so do
+ * those of `here`: the chat that asks, whose tools open its own by the address a message names them by.
  */
 async function byFilePaths(
   entries: readonly WorkThreadEntry[],
   mainChat: ThreadId | null,
   chatFile: (chat: ThreadId) => Promise<string | undefined>,
+  here: ThreadId | null,
 ): Promise<readonly WorkThreadEntry[]> {
   let lead: ThreadId | null = null;
   const named: WorkThreadEntry[] = [];
@@ -337,6 +339,7 @@ async function byFilePaths(
     const file =
       (entry.type === "created" || entry.type === "message") &&
       chat !== null &&
+      chat !== here &&
       splitAttached(entry.text).files.length > 0
         ? await chatFile(chat)
         : undefined;
@@ -612,20 +615,20 @@ export async function answerThreadCall(
     const lead = chatsOf(summary)[0] ?? chat.threadId;
     const leads = namedChat(lead, lead === chat.threadId ? chat.title : await relay.titleOf(lead));
     const first = store.read(id)?.entries[0];
+    const notice = withAppNotice(
+      CHAT_THREAD_NOTICE_SOURCE,
+      [
+        `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}${first?.by.kind === "person" ? ". The user opened it with these words" : ""}:`,
+        "",
+        setIn(first?.type === "created" ? cut(first.text) : summary.title),
+        "",
+        `${sharedRules(leads)} Read it whole before you begin (thread_read with its id: ${id}).`,
+      ].join("\n"),
+    );
+    // What the user sent with those words lies with the chat that leads.
+    const file = await chatFile?.(lead);
     const reached = await relay
-      .tell(
-        other,
-        withAppNotice(
-          CHAT_THREAD_NOTICE_SOURCE,
-          [
-            `Thread ${id} ${titled(summary.title)} (${summary.kind}) is shared with this chat by ${namedChat(chat.threadId, chat.title)}${first?.by.kind === "person" ? ". The user opened it with these words" : ""}:`,
-            "",
-            setIn(first?.type === "created" ? cut(first.text) : summary.title),
-            "",
-            `${sharedRules(leads)} Read it whole before you begin (thread_read with its id: ${id}).`,
-          ].join("\n"),
-        ),
-      )
+      .tell(other, file === undefined ? notice : withFilePaths(notice, file))
       .then(
         async () => {
           if (asked !== undefined) await store.told(asked);
@@ -839,9 +842,14 @@ export async function answerThreadCall(
         }
         const theirs = (await quotes?.of(read.summary.id)) ?? {};
         const entries =
-          filePaths === true && chatFile !== undefined
-            ? await byFilePaths(read.entries, store.mainChat(), chatFile)
-            : read.entries;
+          chatFile === undefined
+            ? read.entries
+            : await byFilePaths(
+                read.entries,
+                store.mainChat(),
+                chatFile,
+                filePaths === true ? null : chat.threadId,
+              );
         return said(
           [
             rowOf(read.summary, chat.threadId, shared?.with(read.summary.id)).slice(2),

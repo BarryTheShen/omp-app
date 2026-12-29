@@ -48,7 +48,6 @@ export function agentNotesTool(server: ServerLine): AppTool {
     label: "Notes",
     description: AGENT_NOTES_DESCRIPTION,
     parameters: AGENT_NOTES_PARAMETERS,
-    changesComputer: false,
     withOwnTools: true,
     run: async (params, { signal }) =>
       askServer(server, "app.agent_notes", notesRequest(params), signal),
