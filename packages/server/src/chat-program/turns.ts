@@ -439,11 +439,11 @@ export class Turns {
     if (!again) for (const message of messages) this.#show(run, message);
     let failure: unknown;
     try {
-      const found = again ? undefined : await this.#options.background?.(messages, run.stop.signal);
+      const background = await this.#options.background?.(messages, run.stop.signal);
       await work({
         messages: messages.map((message) => this.#given(message)),
         again,
-        background: found ?? null,
+        background: background ?? null,
         signal: run.stop.signal,
         emit: (event) => this.#tell(run, event),
         step: () => this.#step(run),

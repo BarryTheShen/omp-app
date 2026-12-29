@@ -259,6 +259,8 @@ function firstWords(file: ChatFile, said: readonly QueuedMessage[]): string | nu
   for (const entry of file.entries) {
     // What a chat was before a summary may not be at hand, but it was not new then.
     if (entry.type === "compaction") return null;
+    // Another try at the first message, which had it already.
+    if (entry.type === "custom_message" && entry.customType === RECALLED) return null;
     if (entry.type === "message" && entry.message.role === "user" && isTyped(entry.message))
       typed += 1;
     if (typed > words.length) return null;
