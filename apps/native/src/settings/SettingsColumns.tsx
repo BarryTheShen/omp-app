@@ -188,7 +188,12 @@ function FoundColumn({
     >
       {/* Which file a change to what is found goes to. */}
       <ScopeSwitch settings={settings} folder={folder} />
-      <SearchResults settings={settings} query={query} onPart={(part) => onPick(partPage(part))} />
+      <SearchResults
+        client={client}
+        settings={settings}
+        query={query}
+        onPart={(part) => onPick(partPage(part))}
+      />
     </ScrollView>
   );
 }

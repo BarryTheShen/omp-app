@@ -47,6 +47,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { forgetNewChatDraft } from "../../ui/src/chat/drafts";
 import { harnessOf } from "../../ui/src/chat/harness";
+import { newChatsOn, OMP_ID, useNewChatsOn } from "../../ui/src/chat/newChatsOn";
 import { follow } from "../../ui/src/follow";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { setThreadKeep } from "../../ui/src/panels/workbench/threads";
@@ -55,7 +56,7 @@ import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
 import { startBackgroundCheck } from "./backgroundCheck";
-import { boxAttachments } from "./boxAttachments";
+import { boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
 import { ChatColumn, type ChatListCalls, type ColumnCalls, SlidingChats } from "./ChatDrawer";
 import type { ChatHost } from "./ChatScreen";
 import { ChatWindow } from "./ChatWindow";
@@ -100,6 +101,7 @@ import {
   PANEL_MIN,
   panelWidthWithin,
 } from "./layout";
+import { chooseProgram, programChosen } from "./newChatPrograms";
 import {
   ChatsContext,
   type ChatsNavigation,
@@ -194,6 +196,10 @@ const withRow = ({ rows, persistent, elsewhere }: ChatList): readonly ChatRow[] 
   ...persistent,
   ...elsewhere,
 ];
+
+/** The name a new chat's box is kept under; null for any other chat. */
+const newHomeOf = ({ target }: ChatPane): string | null =>
+  target.kind === "new" ? (target.home ?? NEW_CHAT_BOX) : null;
 
 /** The chat that changed last (one working now counts as now). */
 function newest(rows: readonly ChatRow[]): ChatRow | undefined {
@@ -385,20 +391,55 @@ export function Navigator({
   }
   /**
    * A new chat in the list's folder; its text is kept under `home` until it has an id. `harness`: the program it is to
-   * run on, omp without.
+   * run on, undefined for omp; without the word, the one chosen for the words under `home`, or that of new chats.
    */
-  function newChat(folder: FolderPath, home: string, harness?: string): OpenedChat {
-    made.current += 1;
-    return {
-      key: `new-${made.current}`,
-      target: { kind: "new", folder, home, ...(harness === undefined ? {} : { harness }) },
-      threadId: null,
-    };
+  const newChat = useCallback(
+    (
+      folder: FolderPath,
+      home: string,
+      {
+        harness,
+        persistent = false,
+      }: { readonly harness: string | undefined; readonly persistent?: boolean } = {
+        harness: newChatsOn(client).runs(programChosen(home)),
+      },
+    ): OpenedChat => {
+      made.current += 1;
+      return {
+        key: `new-${made.current}`,
+        target: {
+          kind: "new",
+          folder,
+          home,
+          ...(harness === undefined ? {} : { harness }),
+          ...(persistent ? { persistent } : {}),
+        },
+        threadId: null,
+      };
+    },
+    [client],
+  );
+  /** A new chat that is left with nothing in its box: the next one there runs on the program of new chats again. */
+  function leftNew({ key, target }: ChatPane): void {
+    if (target.kind !== "new") return;
+    const home = target.home ?? NEW_CHAT_BOX;
+    if ((drafts.get(key) ?? "").trim() === "" && boxAttachments.of(home).length === 0)
+      chooseProgram(home, null);
   }
+  const leftNewNow = useLatest(leftNew);
+  const panesBefore = useRef<readonly ChatPane[]>([]);
+  useEffect(() => {
+    const before = panesBefore.current;
+    panesBefore.current = chats.panes;
+    const homes = new Set(chats.panes.map(newHomeOf));
+    for (const pane of before) if (!homes.has(newHomeOf(pane))) leftNewNow(pane);
+  }, [chats.panes, leftNewNow]);
   /** A new chat in the window in front. */
   function startNew(): void {
     if (list.folder === null) return;
-    act({ type: "open", chat: newChat(list.folder, freeHome(chats, current?.key ?? null)) });
+    const home = freeHome(chats, current?.key ?? null);
+    if (current !== null && newHomeOf(current) === home) leftNew(current);
+    act({ type: "open", chat: newChat(list.folder, home) });
   }
   /** In a wide window: back from what is pushed over the chats. */
   function toChats(): void {
@@ -544,6 +585,7 @@ export function Navigator({
       if (pane?.target.kind === "new" && pane.target.home !== undefined) {
         void forgetNewChatDraft(pane.target.home);
         boxAttachments.change(pane.target.home, () => []);
+        chooseProgram(pane.target.home, null);
       }
     },
     named: (key, threadId) => act({ type: "named", key, threadId }),
@@ -553,9 +595,23 @@ export function Navigator({
       if (target?.kind !== "new") return;
       // The same name: what the lost one had on its way waits under it (`NativeChat`). On the same program: with none
       // named, that would go to omp, with its model and account.
-      const next = newChat(target.folder, target.home ?? freeHome(chats, key), target.harness);
+      const { harness } = target;
+      const next = newChat(target.folder, target.home ?? freeHome(chats, key), { harness });
       const text = drafts.get(key);
       if (text !== undefined) drafts.set(next.key, text);
+      act({ type: "replace", key, chat: next });
+    },
+    runOn: (key, { program, persistent }) => {
+      const target = chats.panes.find((each) => each.key === key)?.target;
+      if (target?.kind !== "new") return;
+      const home = target.home ?? NEW_CHAT_BOX;
+      if (program !== undefined) chooseProgram(home, program);
+      const harness = newChatsOn(client).runs(programChosen(home));
+      if (harness === target.harness) return;
+      const next = newChat(target.folder, home, { harness, persistent });
+      const text = drafts.get(key);
+      if (text !== undefined) drafts.set(next.key, text);
+      drafts.delete(key);
       act({ type: "replace", key, chat: next });
     },
     gone: (key) => {
@@ -565,7 +621,11 @@ export function Navigator({
       if (text.trim() === "" || of === null) act({ type: "gone", key, next: instead() });
       else {
         // A new chat whose first message was never sent, on a server that started again: its words go on in another.
-        const next = newChat(of, freeHome(chats, key), harnessOf(pane.threadId));
+        const home = freeHome(chats, key);
+        const harness = harnessOf(pane.threadId);
+        if (newChatsOn(client).getSnapshot().programs.length > 0)
+          chooseProgram(home, harness ?? OMP_ID);
+        const next = newChat(of, home, { harness });
         drafts.set(next.key, text);
         act({ type: "replace", key, chat: next });
       }
@@ -693,6 +753,7 @@ export function Navigator({
   }, [client]);
 
   const { loaded, folder } = list;
+  const { known: programsKnown } = useNewChatsOn(client);
   // This folder's chats, wherever they stand in the list: one moved to Agents is not gone.
   const rows = useMemo(
     () => [...list.rows, ...list.persistent.filter((row) => row.elsewhere === null)],
@@ -702,14 +763,8 @@ export function Navigator({
   const instead = useCallback((): OpenedChat | null => {
     const row = newest(rows);
     if (row !== undefined) return existing(row, folder);
-    if (folder === null) return null;
-    made.current += 1;
-    return {
-      key: `new-${made.current}`,
-      target: { kind: "new", folder, home: freeHome(NO_CHATS, null) },
-      threadId: null,
-    };
-  }, [rows, folder]);
+    return folder === null ? null : newChat(folder, freeHome(NO_CHATS, null));
+  }, [rows, folder, newChat]);
   // The app opens into the chat it showed last while the server still has it (listed, or running: a new chat has no
   // row until its first reply ends; one the list cannot show is asked for, and gives way when it is gone), else the
   // newest chat, or a new one in a folder with none.
@@ -755,16 +810,23 @@ export function Navigator({
     if (openLinked()) return;
     const row = newest(rows);
     if (row !== undefined) act({ type: "open", chat: existing(row, folder) });
-    else if (folder !== null)
-      act({
-        type: "open",
-        chat: {
-          key: "new-0",
-          target: { kind: "new", folder, home: freeHome(NO_CHATS, null) },
-          threadId: null,
-        },
-      });
-  }, [current, loaded, rows, folder, saved, running, runningWaited, unlisted, list, openChatHere]);
+    // (A phone that never heard what new chats run on hears it in a moment.)
+    else if (folder !== null && programsKnown)
+      act({ type: "open", chat: newChat(folder, freeHome(NO_CHATS, null)) });
+  }, [
+    current,
+    loaded,
+    rows,
+    folder,
+    saved,
+    running,
+    runningWaited,
+    unlisted,
+    list,
+    openChatHere,
+    newChat,
+    programsKnown,
+  ]);
 
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one), or its window closes when
   // others are open. Only a chat seen on the list counts: a new chat has no row until its first reply, and the list holds
