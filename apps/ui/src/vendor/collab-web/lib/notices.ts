@@ -155,6 +155,28 @@ function toAll(text: string): Pick<NoticeView, "heading" | "body"> | null {
 	};
 }
 
+/** The app's first line in a chat that goes on from another, and in that other one (the server's `go-on/words.ts`). */
+const GOES_ON = /^The user (goes on here with the work of the chat|went on with this chat's work in a new one,) ("(?:[^"\\]|\\.)*") \(([A-Za-z0-9_-]+)\), which runs on ([^.]+)\./;
+
+/** omp-app: a chat gone on with in another one, as the person reads it at either end: which, a link to it, its summary. */
+function goesOn(text: string): Pick<NoticeView, "heading" | "body"> | null {
+	const said = GOES_ON.exec(text);
+	if (said === null) return null;
+	const [, way, named = '""', id, program] = said;
+	const title = String(JSON.parse(named));
+	const link = `[Open that chat](omp-chat:${id})`;
+	if (!way?.startsWith("goes")) return { heading: `Goes on in “${title}”, on ${program}`, body: link };
+	const summary = /\n# Its summary\n\n([\s\S]*?)(?=\n\n# )/.exec(text)?.[1]?.replace(/^ {2}/gm, "");
+	const knows =
+		summary === undefined
+			? "It has that chat's last messages, but no summary of it."
+			: "It has that chat's summary and last messages.";
+	return {
+		heading: `Goes on from “${title}”, on ${program}`,
+		body: [knows, link, ...(summary === undefined ? [] : [summary])].join("\n\n"),
+	};
+}
+
 export function describeNotice(customType: string, details: unknown, text: string): NoticeView {
 	const record = asRecord(details);
 	const said = (key: string): string | undefined => textOf(record?.[key])?.trim() || undefined;
@@ -165,10 +187,10 @@ export function describeNotice(customType: string, details: unknown, text: strin
 			const source = said("source") ?? "";
 			// One that was left in the chat without a turn (`leave_notice`) comes in its block.
 			const words = splitAppNotice(text)?.text ?? text;
-			const all = source === "broadcast" ? toAll(words) : null;
+			const own = source === "broadcast" ? toAll(words) : /^(?:earlier|later)-chat$/.test(source) ? goesOn(words) : null;
 			return note(
-				all?.heading ?? APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`,
-				all?.body ?? (source === "persistent" ? switched(words) : words),
+				own?.heading ?? APP_NOTICE_SOURCES[source] ?? `Notice from ${source || "the app"}`,
+				own?.body ?? (source === "persistent" ? switched(words) : words),
 			);
 		}
 		case "irc:incoming": {
