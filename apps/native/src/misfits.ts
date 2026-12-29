@@ -2,7 +2,7 @@
  * What does not fit on the phone's screen, as the web page looks for it on itself (`apps/ui/src/perf/misfits.ts`): words
  * cut so short that nothing is left to tell them by, a short label or a plain word broken over two lines, words squeezed
  * into a narrow column, words or a button past the screen's side or past the edge of what holds them, a button half over
- * another.
+ * another. And what only the phone's lists can do, as they put each row in its place themselves: a row over the next.
  *
  * React Native can be asked where each part of the screen is, but not how wide a text would be with room. So this looks
  * by an estimate, a generous one, and what seems too narrow for its words is measured alone before it is told
@@ -275,6 +275,38 @@ function overlap(one: Control, other: Control): number {
   return Math.min(across, down);
 }
 
+/** A row a list put in its place, by how FlashList sets each of its own (`ViewHolder.tsx`). */
+const isRow = ({ style }: Part): boolean =>
+  style.position === "absolute" &&
+  style.flexDirection === "column" &&
+  typeof style.top === "number" &&
+  style.opacity !== 0;
+
+/** What a row shows, by the first of the app's own parts in it. */
+function shownIn(row: Part): string {
+  const list = row.place();
+  let at: Part | undefined = row;
+  while (at !== undefined && at.place() === list) at = at.parts()[0];
+  return (at ?? row).place();
+}
+
+/** Of a list's rows that lie over each other, the two that do so the most, as far as they show. */
+function rowOver(rows: readonly Part[], frame: Frame): Misfit | null {
+  const placed = rows
+    .map((row) => ({ row, box: row.box() }))
+    .filter(({ box }) => shows(box, frame));
+  let most: { readonly px: number; readonly one: Part; readonly other: Part } | null = null;
+  for (const [at, { row: one, box }] of placed.entries())
+    for (const { row: other, box: next } of placed.slice(at + 1)) {
+      const across = Math.min(box.x + box.width, next.x + next.width) - Math.max(box.x, next.x);
+      const px = Math.min(box.y + box.height, next.y + next.height) - Math.max(box.y, next.y);
+      if (across > SHARED_PT && px > SHARED_PT && px > (most?.px ?? 0)) most = { px, one, other };
+    }
+  if (most === null) return null;
+  const over = shownIn(most.other).split(" › ").at(-1);
+  return { kind: "covered", place: `${shownIn(most.one)} and ${over}`, px: Math.round(most.px) };
+}
+
 /** Whether nothing of `part` is there to see. */
 const isHidden = ({ props, style }: Part): boolean =>
   style.display === "none" ||
@@ -368,6 +400,10 @@ export function* misfits(
     if (part.kind === "RNSScreenStack")
       parts = parts.filter(({ kind }) => kind.startsWith("RNSScreen")).slice(-1);
     if (/^(ModalHostView|RNSScreen)/.test(part.kind)) layer = part;
+    if (scrolls !== null) {
+      const over = rowOver(parts.filter(isRow), frame);
+      if (over !== null) found.push(over);
+    }
     for (const one of parts) stack.push({ part: one, around: { frame, layer, scrolls, holder } });
   }
   for (const [at, one] of controls.entries()) {
