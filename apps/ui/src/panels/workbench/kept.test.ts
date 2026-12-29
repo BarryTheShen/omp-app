@@ -1,13 +1,21 @@
 import type { AppClient } from "@omp-app/client";
 import { splitAttached, type WorkDraftKey, withAttached } from "@omp-app/contracts";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 const device = vi.hoisted(() => new Map<string, string>());
-vi.mock("idb-keyval", () => ({
+/** How many steps later the answer comes, with what was there as it was asked for: this device's, and the server's. */
+const steps = vi.hoisted(() => ({ here: 0, there: 0 }));
+const after = vi.hoisted(() => async (count: number) => {
+  for (let step = 0; step < count; step += 1) await Promise.resolve();
+});
+vi.mock("idb-keyval", async () => ({
   createStore: () => ({}),
-  get: async (key: string) => device.get(key),
-  set: async (key: string, text: string) => void device.set(key, text),
-  del: async (key: string) => void device.delete(key),
+  ...(await import("../../chat/fakeKeeper")).fakeKeeper(device),
+  get: async (key: string) => {
+    const held = device.get(key);
+    await after(steps.here);
+    return held;
+  },
 }));
 
 import { ChatDraft } from "../../chat/drafts";
@@ -26,6 +34,7 @@ function server() {
       return { draft: text === undefined ? null : { text, revision: `r-${text}` } };
     },
     save: async ({ scope, draft }: { scope: { key: string }; draft: { text: string } }) => {
+      await after(steps.there);
       texts.set(nameOf(scope), draft.text);
       count += 1;
       return { revision: `r-${draft.text}-${count}` };
@@ -100,18 +109,27 @@ describe("a box changed while it is not shown", () => {
   });
 
   // An answer is kept on its way out and let go of as soon as it is refused: both within a few milliseconds.
-  test("words kept and let go of again are nowhere, however soon after", async () => {
-    for (let steps = 0; steps < 60; steps += 1) {
-      device.clear();
-      const { client, texts } = server();
-      const kept = changeKept(client, box, add("words"));
-      for (let step = 0; step < steps; step += 1) await Promise.resolve();
-      await changeKept(client, box, () => "");
-      await kept;
-      await settle();
-      expect([steps, texts.get(box), onDevice()]).toMatchObject([steps, undefined, { text: "" }]);
-    }
-  });
+  test.each([
+    { here: 0, there: 0 },
+    { here: 3, there: 5 },
+    { here: 9, there: 20 },
+  ])(
+    "words kept and let go of again are nowhere, however soon after ($here steps to read here, $there to save there)",
+    async (take) => {
+      onTestFinished(() => void Object.assign(steps, { here: 0, there: 0 }));
+      for (let soon = 0; soon < 90; soon += 1) {
+        device.clear();
+        Object.assign(steps, take);
+        const { client, texts } = server();
+        const kept = changeKept(client, box, add("words"));
+        await after(soon);
+        await changeKept(client, box, () => "");
+        await kept;
+        await settle();
+        expect([soon, texts.get(box), onDevice()]).toMatchObject([soon, undefined, { text: "" }]);
+      }
+    },
+  );
 
   test("written further on another device, the change is made on that text", async () => {
     const { client, texts } = server();

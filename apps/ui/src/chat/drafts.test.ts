@@ -6,20 +6,22 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const kept = vi.hoisted(() => new Map<string, string>());
 /** Reading a copy takes as long as this: what it held as it was asked for comes then. */
 const reading = vi.hoisted(() => ({ until: Promise.resolve() }));
-vi.mock("idb-keyval", () => ({
-  createStore: () => ({}),
-  get: async (key: string) => {
-    const held = kept.get(key);
-    await reading.until;
-    return held;
-  },
-  set: async (key: string, text: string) => {
-    kept.set(key, text);
-  },
-  del: async (key: string) => {
-    kept.delete(key);
-  },
-}));
+vi.mock("idb-keyval", async () => {
+  const keeper = (await import("./fakeKeeper")).fakeKeeper(kept);
+  return {
+    createStore: () => ({}),
+    ...keeper,
+    get: async (key: string) => {
+      const held = kept.get(key);
+      await reading.until;
+      return held;
+    },
+    update: async (...args: Parameters<typeof keeper.update>) => {
+      await reading.until;
+      await keeper.update(...args);
+    },
+  };
+});
 
 const { ChatDraft } = await import("./drafts");
 
