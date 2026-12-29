@@ -154,6 +154,29 @@ test("a plugin's message begins a run of its own", async () => {
   await asksTheSame(at, chat, {}, "and then?");
 });
 
+test("two jobs that ended before a message was typed stand before it after a restart too", async () => {
+  const wake = { name: "wake", args: { ms: 50 } };
+  const at = await place(({ lines }) =>
+    lines.at(-1) === "user go"
+      ? { calls: [wake, wake, { name: "bash", args: { command: "sleep 0.5" } }] }
+      : { text: "ok" },
+  );
+  const chat = await at.start();
+  await chat.ask("prompt", { text: "go" });
+  await chat.inTool();
+  await Bun.sleep(200);
+  await chat.ask("prompt", { text: "well", streamingBehavior: "steer" });
+  await chat.settled();
+  const lines = await asksTheSame(at, chat, {}, "and then?");
+  expect(lines.slice(-5)).toEqual([
+    "user the job is done",
+    "user the job is done",
+    "user well",
+    "assistant ok",
+    "user and then?",
+  ]);
+});
+
 test("a chat that begins anew has nothing of the one before, and a file of its own", async () => {
   const at = await place(plain);
   const chat = await at.start();
