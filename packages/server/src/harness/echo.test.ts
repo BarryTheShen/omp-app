@@ -579,7 +579,7 @@ test(
       const told = (words: string) => answerTo(app, chat, `told ${words}`);
       expect(await told("Selling")).toBe("- Selling the boat");
       expect(await told("server: laptop")).toContain(`ssh -F ${computers} <name>`);
-      expect(await told('app-notice source="…"')).toContain("`thread_read` gives its path");
+      expect(await told('app-notice source="…"')).toContain("is named there by its path.");
       // It answers with what it was sent where nothing of what it is told has the words.
       expect(await told("ask_async")).toBe("told ask_async");
     } finally {

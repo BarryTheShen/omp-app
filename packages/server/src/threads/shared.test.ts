@@ -3,7 +3,6 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import {
   FolderPath,
-  SessionFilePath,
   splitAppNotice,
   ThreadId,
   WorkThreadId,
@@ -65,8 +64,7 @@ async function setup(
     titleOf,
     known: async (threadId: ThreadId) => ALL.some((one) => one.threadId === threadId),
   };
-  const chatFile = async (threadId: ThreadId) =>
-    SessionFilePath.parse(join(root, `${threadId}.jsonl`));
+  const chatFile = async (threadId: ThreadId) => join(root, `${threadId}.jsonl`);
   const runtime = createWorkThreadsRuntime({
     store,
     shared,
