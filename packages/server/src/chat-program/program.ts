@@ -13,6 +13,7 @@ import { ChatFile, type Counting } from "./chat-file";
 import { type AskAside, nameAfterFirstAnswer } from "./chat-name";
 import { withCommands } from "./commands";
 import { ChatFrame, type ChatMethods } from "./frame";
+import { sumUpForAnother } from "./go-on";
 import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
 import { McpServers } from "./mcp";
@@ -34,7 +35,10 @@ export interface HarnessedChat
   readonly outsideTheOrder?: readonly ChatHostMethod[];
   /** Asks the cheapest model of the chat's provider something beside the chat: its name. */
   readonly aside: AskAside;
-  /** Answers a side question from what the chat holds. Left out: the chat takes none. */
+  /**
+   * Answers a side question from what the chat holds. Left out: the chat takes none, and another chat that goes on from it
+   * gets no summary of it, only its last messages.
+   */
   readonly beside?: AnswerBeside;
   /**
    * Sums the chat up though nobody asked for it (`quiet-summary.ts`), says so as such (`idle`), and puts its last messages
@@ -178,8 +182,23 @@ export async function runProgram(
         sumUp: sumUpUnasked,
         log: link.log,
       });
+    const forAnother = {
+      sum_up_for_another: async () =>
+        secrets.hidden(
+          await sumUpForAnother(
+            turns.file.entries,
+            beside && ((text, signal) => beside({ text, signal, before: [], onText: () => {} })),
+          ),
+        ),
+    } satisfies ChatMethods;
     const methods = withCommands(
-      { ...turns.methods, ...sideQuestions?.methods, ...quiet?.methods, ...harness.methods },
+      {
+        ...turns.methods,
+        ...forAnother,
+        ...sideQuestions?.methods,
+        ...quiet?.methods,
+        ...harness.methods,
+      },
       instructions.skills,
       (message) => frame.emit({ type: "notice", level: "error", message }),
     );
@@ -199,6 +218,8 @@ export async function runProgram(
         "live_events",
         "get_model_menu",
         "btw_cancel",
+        // The chat's model writes for minutes.
+        "sum_up_for_another",
         ...outsideTheOrder,
       ]),
       close: async () => {

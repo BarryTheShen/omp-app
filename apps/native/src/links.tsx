@@ -5,7 +5,7 @@
  * app, and no other address does.
  */
 import type { AppClient } from "@omp-app/client";
-import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import { type FolderPath, ThreadId, type WorkspaceRelativePath } from "@omp-app/contracts";
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { filesOf, resolveFileLink } from "../../ui/src/links/fileLinks";
 import { openedFiles } from "../../ui/src/panels/files/openedFiles";
@@ -117,24 +117,35 @@ export function LinkPlace({
 
 /** A Workbench thread's link (`omp-thread:<id>`), as the daily briefing writes its titles. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
+/** A chat's (`omp-chat:<id>`), as a notice about another chat has it. */
+const CHAT_LINK = /^omp-chat:([A-Za-z0-9_-]{1,64})$/;
 
-/** Inside this, a thread's link opens the thread (`onOpenThread`); any other link is followed as around it. */
+/**
+ * Inside this, a thread's link opens the thread (`onOpenThread`) and a chat's the chat; any other link is followed as
+ * around it.
+ */
 export function ThreadLinks({
   onOpenThread,
+  onOpenChat,
   children,
 }: {
   onOpenThread: (id: string) => void;
+  /** Left out for a text that names no chat. */
+  onOpenChat?: (id: ThreadId) => void;
   children: ReactNode;
 }) {
   const around = useFollowLink();
   const openThread = useLatest(onOpenThread);
+  const openChat = useLatest((id: ThreadId) => onOpenChat?.(id));
   const follow = useMemo<Follow>(
     () => (href) => {
-      const thread = THREAD_LINK.exec(href.trim());
-      if (thread?.[1] !== undefined) openThread(thread[1]);
+      const thread = THREAD_LINK.exec(href.trim())?.[1];
+      const chat = ThreadId.safeParse(CHAT_LINK.exec(href.trim())?.[1]);
+      if (thread !== undefined) openThread(thread);
+      else if (chat.success) openChat(chat.data);
       else around(href);
     },
-    [around, openThread],
+    [around, openThread, openChat],
   );
   return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
 }

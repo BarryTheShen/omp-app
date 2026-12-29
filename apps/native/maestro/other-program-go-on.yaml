@@ -1,0 +1,71 @@
+# The chat of another program than omp (other-program.yaml), still on screen, is gone on with in omp from the menu at its
+# name: the sheet asks, the new chat opens, says what it goes on from and answers (other-9-*). From the list the same
+# sheet opens over iOS's own menu, here for the new chat and the way back. Each of the two leads to the other; the first
+# one is on screen at the end.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- tapOn: ".*, chat menu"
+- extendedWaitUntil:
+    visible: "Go on in omp…"
+    timeout: 10000
+- takeScreenshot: other-9-menu
+- tapOn: "Go on in omp…"
+- extendedWaitUntil:
+    visible: "Go on in omp"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: other-9-sheet
+- tapOn:
+    text: "Go on"
+    enabled: true
+- extendedWaitUntil:
+    visible: "Goes on from .*, on Echo.*"
+    timeout: 90000
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: other-9-begun
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 10000
+- longPressOn:
+    text: "words for the echo, .*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Go on in Echo…"
+    timeout: 10000
+- takeScreenshot: other-9-row-menu
+- tapOn: "Go on in Echo…"
+- extendedWaitUntil:
+    visible: "Go on in Echo"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: other-9-row-sheet
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Go on in Echo"
+    timeout: 10000
+- tapOn:
+    text: "words for the echo, .*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Goes on from .*, on Echo.*"
+    timeout: 60000
+- tapOn: "Goes on from .*, on Echo.*"
+- extendedWaitUntil:
+    visible: "Open that chat"
+    timeout: 10000
+- takeScreenshot: other-9-opened
+- tapOn: "Open that chat"
+- extendedWaitUntil:
+    visible: "Goes on in .*, on omp.*"
+    timeout: 60000
+- assertVisible: "HELLO FROM THE PHONE"
+- takeScreenshot: other-9-first

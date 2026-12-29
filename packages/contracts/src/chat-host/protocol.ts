@@ -312,6 +312,18 @@ export const SummariseWhenQuietParams = z.object({
 });
 export type SummariseWhenQuietParams = z.infer<typeof SummariseWhenQuietParams>;
 
+/**
+ * `sum_up_for_another`: what a chat has to know that goes on from this one. In words, as it may be of another program.
+ */
+export interface SummedUpForAnother {
+  /** Written for this by the chat's model; else the one the chat itself was last summed up with; null: there is none. */
+  readonly summary: string | null;
+  /** Why its model wrote none. */
+  readonly problem?: string;
+  /** Its last messages, word for word, the oldest first; empty: nothing was said in it. */
+  readonly last: string;
+}
+
 /** How `message_update` events are sent: `full` carries the reply so far (`partial`), `delta` only the increment. */
 export const EventOptions = z.object({ messageUpdates: z.enum(["full", "delta"]) });
 export type EventOptions = z.infer<typeof EventOptions>;
@@ -1351,6 +1363,14 @@ export interface ChatHostMethodMap {
     readonly result: EmptyParams;
   };
   /**
+   * Has the chat's model write down what another chat needs to go on from this one: beside the chat, which gets nothing of
+   * it and may be at work. The server's own, never a page's.
+   */
+  readonly sum_up_for_another: {
+    readonly params: EmptyParams;
+    readonly result: SummedUpForAnother;
+  };
+  /**
    * The chat's background jobs (omp's `getAsyncJobTree`): running and recent, its subagents' too; null when the session
    * has no job manager.
    */
@@ -1545,6 +1565,7 @@ const PARAMS: { readonly [M in ChatHostMethod]: z.ZodType<ChatHostMethodMap[M]["
   set_provider_holds: SetProviderHoldsParams,
   leave_notice: LeaveNoticeParams,
   summarise_when_quiet: SummariseWhenQuietParams,
+  sum_up_for_another: EmptyParams,
   get_jobs: JobsParams,
   inspect_job: JobIdParams,
   cancel_job: JobIdParams,

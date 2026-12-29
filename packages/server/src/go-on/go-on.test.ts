@@ -1,0 +1,205 @@
+import { expect, test } from "bun:test";
+import {
+  FolderPath,
+  type GoOnArgs,
+  HarnessId,
+  type SessionFile,
+  SessionFilePath,
+  ThreadId,
+  WorkThreadId,
+  type WorkThreadSummary,
+} from "@omp-app/contracts";
+import { withAppNotice } from "@omp-app/contracts/app-notice";
+import type { QueuedMessage, SummedUpForAnother } from "@omp-app/contracts/chat-host";
+import type { TaskDelivery } from "../ports/A0/tasks";
+import { createGoOn, type GoOnContext } from "./runtime";
+
+const chat = (name: string) => ThreadId.parse(name);
+const [ROOF, NEXT, JOB] = [chat("chat-roof"), chat("chat-next"), chat("chat-job")];
+const PI = HarnessId.parse("pi");
+const LAST = "The user, 2026-12-29 10:00 UTC:\n\n  Which nails?";
+
+const thread = (id: string, title: string): WorkThreadSummary =>
+  ({ id: WorkThreadId.parse(id), title, kind: "task", state: "open" }) as WorkThreadSummary;
+
+/** A server with one chat to go on with; what it does is written down in order. */
+function rig(
+  is: {
+    readonly written?: () => Promise<SummedUpForAnother>;
+    readonly begins?: TaskDelivery;
+    readonly waiting?: readonly QueuedMessage[];
+    /** What waits with the server for its time. */
+    readonly later?: readonly string[];
+    readonly working?: boolean;
+    readonly fails?: string;
+  } = {},
+) {
+  const did: string[] = [];
+  let first = "";
+  let left = "";
+  const { waiting = [], working = false } = is;
+  const doing = (what: string): void => {
+    did.push(what);
+    if (is.fails !== undefined && what.startsWith(is.fails)) throw new Error("no");
+  };
+  const row = {
+    displayTitle: "The roof",
+    cwd: FolderPath.parse("/house"),
+    sessionFile: SessionFilePath.parse("/s/chat-roof.jsonl"),
+  } as SessionFile;
+  const { handlers } = createGoOn({
+    rowOf: async (id) => (id === ROOF ? row : id === JOB ? null : undefined),
+    isJob: (id) => id === JOB,
+    harnessOf: () => undefined,
+    nameOf: (harness) => harness ?? "omp",
+    chats: {
+      read: (async (_chat: ThreadId, method: string) =>
+        method === "get_state"
+          ? {
+              isStreaming: working,
+              queuedMessages: { steering: waiting.map(({ text }) => text), followUp: [] },
+            }
+          : {
+              jobs: { running: working ? [{}, {}] : [], recent: [] },
+            }) as never as GoOnContext["chats"]["read"],
+      sumUp: is.written ?? (async () => ({ summary: "## Goal\nA dry house", last: LAST })),
+      takeWaiting: async (_chat, goes) => waiting.filter(({ text }) => goes(text)),
+      start: async (folder, harness, text) => {
+        did.push(`starts in ${folder} on ${harness}`);
+        first = text;
+        return is.begins ?? { outcome: "sent", threadId: NEXT };
+      },
+      name: async (id, title) => doing(`names ${id} ${title}`),
+      tell: async (id, text, images) => doing(`tells ${id}: ${text} (${images.length})`),
+      leave: (id, { source, text }) => {
+        did.push(`leaves ${source} in ${id}`);
+        left = text;
+      },
+    },
+    queue: {
+      waitingFor: () => is.later ?? [],
+      goOver: (from, to, goes) =>
+        doing(`later from ${from} to ${to}: ${(is.later ?? []).filter(goes).join(", ")}`),
+    },
+    threads: {
+      openIn: () => [thread("nails1", "Buy nails"), thread("tiles2", 'The "old" tiles')],
+      goOver: async (id, from, to) => doing(`${id} from ${from} to ${to}`),
+    },
+    keepPersistent: (from, to) => doing(`persistent as ${from}: ${to}`),
+  });
+  const call = (method: string, args: object) =>
+    (handlers[method] as (args: unknown) => Promise<unknown>)(args);
+  const begin = (args: Partial<GoOnArgs> = {}) =>
+    call("begin", { id: "p1", chat: ROOF, harness: PI, threads: true, messages: true, ...args });
+  return { did, begin, call, first: () => first, left: () => left };
+}
+
+test("a chat goes on in another program: told what it is about, with its threads and what waited", async () => {
+  const mark = withAppNotice("persistent", "The user made this chat a persistent agent.");
+  const answer = withAppNotice("thread", "Thread nails1: 40 mm.");
+  const at = rig({
+    waiting: [{ text: mark }, { text: "Copper ones" }, { text: answer }],
+    later: ["At noon", mark],
+    working: true,
+  });
+  expect(await at.call("look", { chat: ROOF })).toEqual({
+    threads: 2,
+    messages: 2,
+    working: true,
+    jobs: 2,
+  });
+  expect(await at.begin()).toEqual({ chat: NEXT });
+  expect(at.did).toEqual([
+    "starts in /house on pi",
+    "names chat-next The roof",
+    "persistent as chat-roof: chat-next",
+    "nails1 from chat-roof to chat-next",
+    "tiles2 from chat-roof to chat-next",
+    "tells chat-next: Copper ones (0)",
+    `tells chat-next: ${answer} (0)`,
+    "later from chat-roof to chat-next: At noon",
+    "leaves later-chat in chat-roof",
+  ]);
+  const first = at.first();
+  expect(first).toContain('source="earlier-chat"');
+  expect(first).toContain('the chat "The roof" (chat-roof), which runs on omp.');
+  expect(first).toContain("\n# Its summary\n\n  ## Goal\n  A dry house\n\n#");
+  expect(first).toContain("Which nails?");
+  expect(first).toContain("/s/chat-roof.jsonl");
+  expect(first).toContain('- tiles2: "The \\"old\\" tiles" (task)');
+  expect(first).toContain("reporting there\n\na reply, 2 jobs in the background.");
+  expect(first).toContain("follows as the next message here");
+  expect(at.left()).toContain('"The roof" (chat-next), which runs on pi.');
+  expect(at.left()).toContain('- nails1: "Buy nails" (task)');
+});
+
+test("without its threads and messages both stay; what does not come about keeps nothing from the rest", async () => {
+  const answer = withAppNotice("thread", "Thread nails1: 40 mm.");
+  const at = rig({ waiting: [{ text: "Copper ones" }, { text: answer }] });
+  await at.begin({ threads: false, messages: false, harness: undefined });
+  expect(at.did).toEqual([
+    "starts in /house on undefined",
+    "names chat-next The roof",
+    "persistent as chat-roof: chat-next",
+    "later from chat-roof to chat-next: ",
+    "leaves later-chat in chat-roof",
+  ]);
+  expect(at.first()).not.toContain("Workbench threads");
+  expect(at.first()).toContain("Begin nothing yet");
+  expect(at.left()).not.toContain("Workbench threads");
+
+  const failing = rig({ fails: "nails1", waiting: [{ text: "Copper ones" }] });
+  expect(await failing.begin()).toEqual({ chat: NEXT });
+  expect(failing.did).toContain("tiles2 from chat-roof to chat-next");
+  expect(failing.did).toContain("tells chat-next: Copper ones (0)");
+});
+
+test("no summary: the new chat hears why, and what there is", async () => {
+  const problem = "429 The plan is used up.";
+  const none = rig({ written: async () => ({ summary: null, problem, last: LAST }) });
+  await none.begin();
+  expect(none.first()).not.toContain("# Its summary");
+  expect(none.first()).toContain(`No summary of it could be written (${problem}).`);
+  const old = rig({ written: async () => ({ summary: "The roof leaks.", problem, last: LAST }) });
+  await old.begin();
+  expect(old.first()).toContain("  The roof leaks.\n");
+  expect(old.first()).toContain("It is an earlier one");
+});
+
+test("one press begins one chat, however often its answer is asked for", async () => {
+  const at = rig();
+  const [one, two] = await Promise.all([at.begin(), at.begin()]);
+  expect([one, two, await at.begin()]).toEqual([{ chat: NEXT }, { chat: NEXT }, { chat: NEXT }]);
+  expect(at.did.filter((each) => each.startsWith("starts")).length).toBe(1);
+  await at.begin({ id: "p2" });
+  expect(at.did.filter((each) => each.startsWith("starts")).length).toBe(2);
+});
+
+test("taken back while the summary is written, nothing begins; later it is too late", async () => {
+  const { promise, resolve } = Promise.withResolvers<SummedUpForAnother>();
+  const at = rig({ written: () => promise });
+  const going = at.begin();
+  await Bun.sleep(1);
+  expect(await at.call("cancel", { id: "p1" })).toEqual({ cancelled: true });
+  resolve({ summary: "x", last: LAST });
+  expect(going).rejects.toThrow("Not gone on.");
+  await going.catch(() => undefined);
+  expect(at.did).toEqual([]);
+  const done = rig();
+  await done.begin();
+  expect(await done.call("cancel", { id: "p1" })).toEqual({ cancelled: false });
+  expect(await done.call("cancel", { id: "never" })).toEqual({ cancelled: false });
+});
+
+test("refused: a chat that is gone, an agent's job, one in which nothing was said; and a start that fails", async () => {
+  const at = rig({ written: async () => ({ summary: null, last: "" }) });
+  expect(at.begin({ id: "a", chat: chat("gone") })).rejects.toThrow("not there any more");
+  expect(at.begin({ id: "b", chat: JOB })).rejects.toThrow("one job of an agent");
+  expect(at.begin({ id: "c" })).rejects.toThrow("Nothing was said");
+  const problem = "pi is not installed.";
+  const no = rig({ begins: { outcome: "gone", problem } });
+  expect(no.begin()).rejects.toThrow(problem);
+  await no.begin().catch(() => undefined);
+  // The chat it was to go on from has lost nothing by it.
+  expect(no.did).toEqual(["starts in /house on pi"]);
+});

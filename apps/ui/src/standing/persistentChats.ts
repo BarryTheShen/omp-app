@@ -12,6 +12,7 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { noteHarnesses } from "../chat/harness";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { checkedBy, lastSeen } from "../lastSeen";
 import { type Press, Pressed } from "../pressed";
@@ -114,6 +115,7 @@ export function usePersistentChats(client: AppClient): {
   useEffect(() => {
     if (told === null) return;
     kept.set(told);
+    noteHarnesses(told.chats.map(({ chat, harness }) => ({ id: chat, harness })));
     // One of another folder is in no list that tells its name (#2829).
     noteSavedTitles(
       told.chats.flatMap(({ chat, session }) =>

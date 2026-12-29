@@ -1,0 +1,228 @@
+/**
+ * Going on with a chat in another program (`A0.goOn`): a new chat there begins with what this one's model writes for it
+ * and with its last messages, has its name, and takes its open threads and waiting messages along if the person wants
+ * that. This one stays as it is. Once the new chat is there nothing undoes it: what of the rest does not come about is
+ * logged, and stays with this one.
+ */
+import {
+  AppFailure,
+  type FolderPath,
+  type GoOnArgs,
+  type GoOnLook,
+  GoOnPort,
+  type SessionFile,
+  type SessionFilePath,
+  type ThreadId,
+  type WorkThreadId,
+  type WorkThreadSummary,
+} from "@omp-app/contracts";
+import { splitAppNotice, withAppNotice } from "@omp-app/contracts/app-notice";
+import type {
+  ChatHostImage,
+  ChatHostMethodMap,
+  LeaveNoticeParams,
+  QueuedMessage,
+  SummedUpForAnother,
+} from "@omp-app/contracts/chat-host";
+import type { Logger } from "../logging";
+import type { TaskDelivery } from "../ports/A0/tasks";
+import { THREAD_NOTICE_SOURCE } from "../ports/A0/work-threads";
+import type { PortRegistration } from "../registry/ports";
+import { CHAT_THREAD_NOTICE_SOURCE } from "../threads/agent";
+import { EARLIER_CHAT, earlierWords, laterWords } from "./words";
+
+export interface GoOnContext {
+  /** A chat's row; null while its first reply runs and it has no file; undefined: there is no such chat. */
+  readonly rowOf: (chat: ThreadId) => Promise<SessionFile | null | undefined>;
+  /** Whether a chat is a job of an agent with a folder of its own: it is that one's, and ends with the job. */
+  readonly isJob: (chat: ThreadId) => boolean;
+  /** Whose chat a file is; undefined: omp's. */
+  readonly harnessOf: (file: SessionFilePath) => string | undefined;
+  /** A harness by its name; absent: omp. */
+  readonly nameOf: (harness: string | undefined) => string;
+  readonly chats: {
+    /** What its program says; undefined: none runs it. */
+    read<Method extends "get_state" | "get_jobs">(
+      chat: ThreadId,
+      method: Method,
+      params: ChatHostMethodMap[Method]["params"],
+    ): Promise<ChatHostMethodMap[Method]["result"] | undefined>;
+    sumUp(chat: ThreadId): Promise<SummedUpForAnother>;
+    /** What its program has not taken up yet, taken out of there: those whose text `goes`. */
+    takeWaiting(chat: ThreadId, goes: (text: string) => boolean): Promise<readonly QueuedMessage[]>;
+    /** Begins a chat in the folder with a message. */
+    start(folder: FolderPath, harness: string | undefined, text: string): Promise<TaskDelivery>;
+    name(chat: ThreadId, title: string): Promise<void>;
+    /** Hands it a message, also when it cannot take one just now. */
+    tell(chat: ThreadId, text: string, images: readonly ChatHostImage[]): Promise<void>;
+    /** Has it read a notice with its next turn, and stand in it at once where its program can. */
+    leave(chat: ThreadId, notice: Pick<LeaveNoticeParams, "source" | "text">): void;
+  };
+  /** What the server keeps for a chat until it is free, or until its time comes. */
+  readonly queue: {
+    waitingFor(chat: ThreadId): readonly string[];
+    goOver(from: ThreadId, to: ThreadId, goes: (text: string) => boolean): void;
+  };
+  readonly threads: {
+    /** The open ones it works in: its own, and those another chat shares with it. */
+    openIn(chat: ThreadId): readonly WorkThreadSummary[];
+    goOver(thread: WorkThreadId, from: ThreadId, to: ThreadId): Promise<void>;
+  };
+  /** Makes the new chat a persistent agent where this one is. */
+  readonly keepPersistent: (from: ThreadId, to: ThreadId) => void;
+  readonly logger?: Logger;
+}
+
+interface Press {
+  readonly done: Promise<{ readonly chat: ThreadId }>;
+  /** Until the new chat begins it can be taken back. */
+  begun: boolean;
+  cancelled: boolean;
+}
+
+/** So many presses are known by their ids, for an app that asks again as its answer was lost. */
+const PRESSES_KEPT = 50;
+
+/** The notices that say what the person, or another chat, wrote in a thread. */
+const OF_A_THREAD: ReadonlySet<string> = new Set([THREAD_NOTICE_SOURCE, CHAT_THREAD_NOTICE_SOURCE]);
+
+/**
+ * What of what waits goes along: the person's messages, and with the threads what was written in those. Any other notice
+ * is for the chat it waits in.
+ */
+const goesAlong =
+  ({ threads, messages }: Pick<GoOnArgs, "threads" | "messages">) =>
+  (text: string): boolean => {
+    const notice = splitAppNotice(text);
+    return notice === null ? messages : threads && OF_A_THREAD.has(notice.source);
+  };
+
+const refused = (message: string): AppFailure =>
+  new AppFailure({ code: "invalid_args", message, retryable: false });
+
+export function createGoOn(context: GoOnContext): PortRegistration {
+  const { chats, queue, threads: work, logger } = context;
+  const presses = new Map<string, Press>();
+
+  const saved = async (chat: ThreadId): Promise<SessionFile> => {
+    if (context.isJob(chat)) throw refused("This chat is one job of an agent and ends with it.");
+    const row = await context.rowOf(chat);
+    if (row === undefined)
+      throw new AppFailure({
+        code: "not_found",
+        message: "This chat is not there any more.",
+        retryable: false,
+      });
+    if (row === null) throw refused("Wait for this chat's first answer.");
+    return row;
+  };
+
+  const at = async (chat: ThreadId) => {
+    const [state, jobs] = await Promise.all([
+      chats.read(chat, "get_state", {}),
+      chats.read(chat, "get_jobs", {}),
+    ]);
+    const { steering = [], followUp = [] } = state?.queuedMessages ?? {};
+    return {
+      waiting: [...steering, ...followUp, ...queue.waitingFor(chat)],
+      working: state?.isStreaming === true,
+      jobs: jobs?.jobs?.running.length ?? 0,
+    };
+  };
+
+  /** Does what the new chat can do without. */
+  const attempt = async (what: string, act: () => unknown): Promise<void> => {
+    try {
+      await act();
+    } catch (error) {
+      logger?.warn("go_on.left_out", { what, error: String(error) });
+    }
+  };
+
+  const begin = async (args: GoOnArgs, press: Press): Promise<{ readonly chat: ThreadId }> => {
+    const { chat, harness } = args;
+    const { displayTitle, title: given, firstPrompt, cwd, sessionFile } = await saved(chat);
+    // As the chat lists name it.
+    const title = displayTitle ?? given ?? firstPrompt;
+    const pressedAt = Date.now();
+    const written = await chats.sumUp(chat);
+    const summaryMs = Date.now() - pressedAt;
+    if (press.cancelled)
+      throw new AppFailure({ code: "cancelled", message: "Not gone on.", retryable: false });
+    if (written.last === "") throw refused("Nothing was said in this chat yet.");
+    press.begun = true;
+
+    const { waiting, working, jobs } = await at(chat);
+    const goes = goesAlong(args);
+    const led = args.threads ? work.openIn(chat) : [];
+    const words = earlierWords({
+      chat: { id: chat, title, on: context.nameOf(context.harnessOf(sessionFile)) },
+      file: sessionFile,
+      written,
+      threads: led,
+      more: waiting.some(goes),
+      stays: [
+        ...(working ? ["a reply"] : []),
+        ...(jobs === 0 ? [] : [`${jobs} ${jobs === 1 ? "job" : "jobs"} in the background`]),
+      ],
+    });
+    const sent = await chats.start(cwd, harness, withAppNotice(EARLIER_CHAT, words));
+    if (sent.outcome !== "sent") {
+      const why = "problem" in sent ? sent.problem : "No chat can begin just now.";
+      throw new AppFailure({ code: "unavailable", message: why, retryable: true });
+    }
+
+    const next = sent.threadId;
+    const { problem } = written;
+    logger?.info("go_on.begun", {
+      chat,
+      next,
+      harness,
+      summaryMs,
+      ms: Date.now() - pressedAt,
+      problem,
+    });
+    if (title !== null) await attempt("name", () => chats.name(next, title));
+    await attempt("persistent", () => context.keepPersistent(chat, next));
+    for (const { id } of led) await attempt(`thread ${id}`, () => work.goOver(id, chat, next));
+    await attempt("messages", async () => {
+      for (const { text, images = [] } of await chats.takeWaiting(chat, goes))
+        await chats.tell(next, text, images);
+    });
+    queue.goOver(chat, next, goes);
+    chats.leave(chat, laterWords({ id: next, title, on: context.nameOf(harness) }, led));
+    return { chat: next };
+  };
+
+  const pressed = (args: GoOnArgs): Press => {
+    const before = presses.get(args.id);
+    if (before !== undefined) return before;
+    const { promise, resolve, reject } = Promise.withResolvers<{ readonly chat: ThreadId }>();
+    const press: Press = { done: promise, begun: false, cancelled: false };
+    presses.set(args.id, press);
+    for (const id of [...presses.keys()].slice(0, -PRESSES_KEPT)) presses.delete(id);
+    begin(args, press).then(resolve, reject);
+    return press;
+  };
+
+  return {
+    port: GoOnPort,
+    context,
+    handlers: {
+      look: async (args: unknown): Promise<GoOnLook> => {
+        const { chat } = args as { readonly chat: ThreadId };
+        await saved(chat);
+        const { waiting, ...rest } = await at(chat);
+        const messages = waiting.filter(goesAlong({ threads: false, messages: true })).length;
+        return { threads: work.openIn(chat).length, messages, ...rest };
+      },
+      begin: (args: unknown) => pressed(args as GoOnArgs).done,
+      cancel: async (args: unknown): Promise<{ readonly cancelled: boolean }> => {
+        const press = presses.get((args as { readonly id: string }).id);
+        if (press === undefined || press.begun) return { cancelled: false };
+        press.cancelled = true;
+        return { cancelled: true };
+      },
+    },
+  };
+}

@@ -1,6 +1,7 @@
 /**
- * The last messages of a chat, word for word, which follow a summary made in a quiet hour (`quiet-summary.ts`). A summary
- * leaves the newest 20,000 tokens as they were; after a long job those hold its tool calls and nothing the person said.
+ * The last messages of a chat, word for word, which follow a summary: one made in a quiet hour (`quiet-summary.ts`), which
+ * leaves the newest 20,000 tokens as they were, and after a long job those hold its tool calls and nothing the person said;
+ * or one made for another chat (`go-on.ts`).
  */
 import { splitAppNotice, splitHostContext } from "@omp-app/contracts";
 import { withAppNotice } from "@omp-app/contracts/app-notice";
@@ -9,14 +10,17 @@ import { withAppNotice } from "@omp-app/contracts/app-notice";
 export const LAST_MESSAGES_TYPE = "last-messages";
 
 /** How far it goes back: to so many messages with so many of the person's among them, and to so much text at most. */
-const MESSAGES = 10;
-const OF_THE_PERSON = 3;
-const ALL_CHARS = 24_000;
+export interface Reach {
+  readonly messages: number;
+  readonly ofThePerson: number;
+  readonly chars: number;
+}
+export const REACH: Reach = { messages: 10, ofThePerson: 3, chars: 24_000 };
 /** One longer than this keeps its beginning and its end. */
 const ONE_CHARS = 6_000;
 
 /** What of a chat's entry counts here. omp's own have it, and so have those of the app's files. */
-interface Entry {
+export interface Entry {
   readonly id: string;
   readonly type: string;
   /** ISO 8601. */
@@ -119,8 +123,15 @@ function cut(text: string): string {
   return `${text.slice(0, ONE_CHARS - end)}\n[… ${left} characters left out …]\n${text.slice(-end)}`;
 }
 
-/** The chat's last messages that no longer stand in it as they were, the oldest first; `keptFrom`: the first entry that does. */
-export function lastMessages(entries: readonly Entry[], keptFrom: string): LastMessage[] {
+/**
+ * The chat's last messages that no longer stand in it as they were, the oldest first; `keptFrom`: the first entry that does,
+ * null: none does.
+ */
+export function lastMessages(
+  entries: readonly Entry[],
+  keptFrom: string | null,
+  reach = REACH,
+): LastMessage[] {
   const from = entries.findLastIndex(({ id }) => id === keptFrom);
   const kept = from === -1 ? entries.length : from;
   const last: LastMessage[] = [];
@@ -128,35 +139,33 @@ export function lastMessages(entries: readonly Entry[], keptFrom: string): LastM
   let persons = 0;
   let chars = 0;
   for (const { index, message } of saidBefore(entries)) {
-    if (messages >= MESSAGES && persons >= OF_THE_PERSON) break;
+    if (messages >= reach.messages && persons >= reach.ofThePerson) break;
     messages += 1;
     if (message.by !== "chat") persons += 1;
     if (index >= kept) continue;
     const text = cut(message.text);
-    if (chars + text.length > ALL_CHARS) break;
+    if (chars + text.length > reach.chars) break;
     chars += text.length;
     last.push({ ...message, text });
   }
   return last.reverse();
 }
 
-const WHO: Record<LastMessage["by"], string> = {
-  user: "The user",
-  thread: "The user, in a Workbench thread",
-  chat: "You",
-};
-
 const minuteOf = (at: number): string =>
   `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
-/** Those messages as the chat reads them after its summary. */
-export function lastMessagesText(messages: readonly LastMessage[]): string {
+/** Messages as an agent reads them; `chat`: what it is to call the one that wrote the chat's. */
+export function inWords(messages: readonly LastMessage[], chat: string): string {
+  const who = { user: "The user", thread: "The user, in a Workbench thread", chat };
   const indented = (text: string): string => text.replaceAll(/^(?=.)/gm, "  ");
-  return [
-    "This chat was summarised while it was quiet. These are its last messages before that, word for word, the oldest first; what came after them you still have as it was. Nobody waits for an answer to this.",
-    ...messages.map(({ by, at, text }) => `${WHO[by]}, ${minuteOf(at)}:\n\n${indented(text)}`),
-  ].join("\n\n");
+  return messages
+    .map(({ by, at, text }) => `${who[by]}, ${minuteOf(at)}:\n\n${indented(text)}`)
+    .join("\n\n");
 }
+
+/** Those messages as the chat reads them after its summary. */
+export const lastMessagesText = (messages: readonly LastMessage[]): string =>
+  `This chat was summarised while it was quiet. These are its last messages before that, word for word, the oldest first; what came after them you still have as it was. Nobody waits for an answer to this.\n\n${inWords(messages, "You")}`;
 
 /**
  * What a chat is told after its summary, for a message of its own that the person does not see: they have those words above

@@ -52,6 +52,9 @@ export const ThreadLinkContext = createContext<
 	((id: string, chat?: string | null) => void) | null
 >(null);
 
+/** omp-app: opens the chat an `omp-chat:<id>` link names (a notice's). Without one, such a link does nothing. */
+export const ChatLinkContext = createContext<((id: string) => void) | null>(null);
+
 /**
  * omp-app: how the app draws a reply's figures (` ```mermaid `, ` ```svg `, ` ```ui `, ` ```widget `; its `visuals`
  * folder) and the pictures of the chat's folder, given at the page's root: their components, and the build-up of the
@@ -73,6 +76,8 @@ export const FigureContext = createContext<FigureDrawing | null>(null);
 
 /** omp-app: a Workbench thread's link, `omp-thread:<its id>`. */
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
+/** omp-app: a chat's, `omp-chat:<its id>`. */
+const CHAT_LINK = /^omp-chat:([A-Za-z0-9_-]{1,64})$/;
 
 /**
  * omp-app: the Workbench threads the page knows, by id: a word, or a code span, that is one of their ids is a link to
@@ -290,6 +295,8 @@ const md = new Marked({
 				const titleAttr = ` title="${escapeHtml(title || "Open the thread")}"`;
 				return `<a href="#" class="tr-thread" data-thread="${escapeHtml(thread[1] ?? "")}"${titleAttr}>${inner}</a>`;
 			}
+			const chat = CHAT_LINK.exec(href.trim());
+			if (chat !== null) return `<a href="#" data-chat="${escapeHtml(chat[1] ?? "")}">${inner}</a>`;
 			// A path or `file:` names a file of the chat's folder: the page has no address for it, so the app opens it
 			// in its own viewer, over its signed-in connection (#17). Nothing is shared on the network by a click.
 			if (isFileHref(href)) {
@@ -383,6 +390,7 @@ function clickIn(
 	review: ((text: string) => void) | null,
 	reveal: ((uri: string) => void) | null,
 	openThread: ((id: string) => void) | null,
+	openChat: ((id: string) => void) | null,
 ): void {
 	const target = event.target instanceof Element ? event.target : null;
 	// omp-app: a Workbench thread's link opens it where the page shows threads.
@@ -391,6 +399,12 @@ function clickIn(
 		event.preventDefault();
 		const id = thread.dataset.thread;
 		if (id !== undefined) openThread?.(id);
+		return;
+	}
+	const chat = target?.closest("a[data-chat]");
+	if (chat instanceof HTMLAnchorElement) {
+		event.preventDefault();
+		if (chat.dataset.chat !== undefined) openChat?.(chat.dataset.chat);
 		return;
 	}
 	// omp-app: a reference (`referenceOf`) goes to the host app that shows it, else to the system.
@@ -570,6 +584,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
 	const review = use(SetupProposalContext);
 	const reveal = use(ReferenceContext);
 	const openThread = use(ThreadLinkContext);
+	const openChat = use(ChatLinkContext);
 	const drawing = use(FigureContext);
 	const ahead = use(FilesAheadContext);
 	useEffect(() => {
@@ -584,7 +599,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: s
 	}, [html, drawing, streaming]);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
+	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread, openChat)} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /**

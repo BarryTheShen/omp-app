@@ -9,10 +9,12 @@ import {
   BroadcastsPort,
   ChatSessionPort,
   FolderPath,
+  GoOnPort,
   McpCommandsPort,
   McpConfigPort,
   type OpenThreadArgs,
   PasteFileStore,
+  PersistentChatsPort,
   RunningChatsPort,
   SecretStore,
   type SessionFilePath,
@@ -585,6 +587,79 @@ test(
     // Nothing of a server's in what the chat's program had, or kept.
     expect(JSON.stringify(heard)).not.toContain("made-access");
     web.close();
+  },
+  TEST_MS,
+);
+
+test(
+  "gone on with in a new chat, that one knows what it was about, and has its name, its mark, its thread and what waited",
+  async () => {
+    const { promise: over, resolve: end } = Promise.withResolvers<void>();
+    const pc = await computer(
+      async ({ lines }) => {
+        const last = lines.at(-1) ?? "";
+        if (last.includes("<summary-for-another-chat>"))
+          return { text: "## Goal\nBeans along the wall" };
+        if (last === "user open one")
+          return {
+            calls: [
+              { name: "thread_open", args: { title: "The tap", kind: "bug", text: "Drips." } },
+            ],
+          };
+        if (last === "user dig") await over;
+        return { text: `re: ${last.slice(0, 40)}` };
+      },
+      { name: "The garden" },
+    );
+    const server = await pc.start();
+    const app = appOn(server, pc.folder);
+    const goOn = server.client.port(GoOnPort);
+    const marks = server.client.port(PersistentChatsPort);
+    const { threadId: chat } = await app.openNew();
+    await app.say(chat, "open one");
+    await until(async () => (await app.listed())[0]?.displayTitle === "The garden", 5_000);
+    await marks.set({ chat, persistent: true });
+    await app.request(chat, "prompt", { text: "dig" });
+    await app.request(chat, "prompt", { text: "and water it", streamingBehavior: "followUp" });
+    expect(await goOn.look({ chat })).toEqual({ threads: 1, messages: 1, working: true, jobs: 0 });
+
+    const press = { id: "press", chat, harness: "pi", threads: true, messages: true };
+    const [{ chat: next }, again] = await Promise.all([goOn.begin(press), goOn.begin(press)]);
+    expect(again.chat).toBe(next);
+    expect(next).not.toBe(chat);
+    const said = (words: string) =>
+      pc.model.asked.find(({ lines }) => lines.at(-1)?.includes(words));
+    await until(() => said("user and water it") !== undefined, 20_000);
+    const begun = said('app-notice source="earlier-chat"')?.lines.at(-1);
+    expect(begun).toContain(`the chat "The garden" (${chat}), which runs on pi.`);
+    expect(begun).toContain("  ## Goal\n  Beans along the wall");
+    expect(begun).toContain("    open one");
+    expect(begun).toContain('"The tap" (bug)');
+    // It took the message up after that one, and knows both.
+    expect(said("user and water it")?.lines.join("\n")).toContain("Beans along the wall");
+
+    const { threads } = await server.client.port(WorkThreadsPort).list({});
+    expect(threads.map(({ owner }) => owner)).toEqual([next]);
+    const { chats } = await marks.list({});
+    expect(chats.map(({ chat, harness }) => [chat, harness])).toEqual([
+      [chat, "pi"],
+      [next, "pi"],
+    ]);
+    expect((await app.listed()).map(({ displayTitle }) => displayTitle)).toEqual([
+      "The garden",
+      "The garden",
+    ]);
+    // The first goes on with what it was doing, and hears of it with the next turn.
+    end();
+    await app.settled(chat);
+    expect((await app.request(chat, "get_state", {})).queuedMessages.followUp).toEqual([]);
+    await app.say(chat, "and you?");
+    const told = said("user and you?")?.lines.join("\n");
+    expect(told).toContain(`in a new one, "The garden" (${next}), which runs on pi.`);
+    expect(told).not.toContain("summary-for-another-chat");
+    expect(await refusal(app.request(chat, "sum_up_for_another", {}))).toMatchObject({
+      code: "permission",
+    });
   },
   TEST_MS,
 );

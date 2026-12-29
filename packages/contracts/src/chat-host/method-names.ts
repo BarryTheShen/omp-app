@@ -78,6 +78,7 @@ export const CHAT_HOST_METHOD_NAMES = [
   "set_provider_holds",
   "leave_notice",
   "summarise_when_quiet",
+  "sum_up_for_another",
   "get_jobs",
   "inspect_job",
   "cancel_job",
