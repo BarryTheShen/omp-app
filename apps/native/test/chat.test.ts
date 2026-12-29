@@ -24,6 +24,7 @@ import type { NativeChat as Chat } from "../src/chat";
 import "./fakeFiles";
 
 const { NativeChat } = await import("../src/chat");
+const { chooseProgram, programChosen } = await import("../src/newChatPrograms");
 type NativeChat = Chat;
 
 const IDLE = {
@@ -1133,6 +1134,37 @@ describe("a chat that another program than omp runs", () => {
     expect(opens(omps)).toEqual([{ folderPath: "/work", start: "new" }]);
     expect(omps.count("get_plan_mode")).toBe(1);
     expect(chat.can("secrets")).toBe(true);
+  });
+
+  test("the first words of one, not sent yet as the app was closed, are sent on its program alone, which was chosen for them", async () => {
+    keepInMemory();
+    const folder = "/work" as never;
+    chooseProgram("phone", "echo");
+    const closed = fakeLink({ opens: [() => new Promise(() => {})], harnesses: [ECHO] });
+    const chat = new NativeChat(closed.client, { kind: "new", folder, harness: "echo" });
+    void chat.open().catch(() => undefined);
+    chat.send("hello").catch(() => undefined);
+    await settle();
+    await chat.dispose();
+
+    const omps = fakeLink({ opens: [opened("t-omp")], harnesses: [ECHO] });
+    const wrong = new NativeChat(omps.client, { kind: "new", folder });
+    const wanted: string[] = [];
+    wrong.onRunOn((program) => wanted.push(program));
+    await wrong.open();
+    await wrong.whenSent();
+    expect([wanted, omps.count("prompt"), programChosen("phone")]).toEqual([["echo"], 0, "echo"]);
+    await wrong.dispose();
+
+    const link = fakeLink({ opens: [echoed("t-said")], harnesses: [ECHO] });
+    const right = new NativeChat(link.client, { kind: "new", folder, harness: "echo" });
+    expect(right.programOpen).toBe(true);
+    await right.open();
+    await right.whenSent();
+    expect([texts(right), link.count("prompt")]).toEqual([["hello"], 1]);
+    // From its first message on it stays there, and the next new chat begins on the standard program.
+    expect([right.programOpen, programChosen("phone")]).toEqual([false, undefined]);
+    noteHarnesses([{ id: "t-said" }]);
   });
 });
 

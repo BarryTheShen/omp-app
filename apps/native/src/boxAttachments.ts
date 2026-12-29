@@ -150,18 +150,20 @@ export class BoxAttachments {
 
   /**
    * A new chat begins with what was left in the last one's box, as its text does. The files went up into that chat's
-   * folder, where this one does not look for them: they have to be picked again.
+   * folder, where this one does not look for them: these are to be sent again, into its own (`sendEach`).
    */
-  beginNewChat(box: string = NEW_CHAT_BOX): void {
-    this.change(box, (now) =>
-      now.some((item) => item.kind === "file")
-        ? now.map((item) =>
-            item.kind === "file"
-              ? { ...item, done: false, failed: "It went to another new chat: add it again." }
-              : item,
-          )
-        : now,
-    );
+  beginNewChat(box: string = NEW_CHAT_BOX): readonly AttachedFile[] {
+    const files: AttachedFile[] = [];
+    this.change(box, (now) => {
+      const next = now.map((item) => {
+        if (item.kind !== "file") return item;
+        const again = { ...item, folder: null, sent: 0, done: false, failed: null };
+        files.push(again);
+        return again;
+      });
+      return files.length === 0 ? now : next;
+    });
+    return files;
   }
 
   /** A chat's box is found under another name from now on: a new chat has its id. */

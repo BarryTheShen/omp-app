@@ -37,8 +37,20 @@ export async function attachFiles(
     }),
   );
   boxAttachments.change(chat.box, (now) => [...now, ...items]);
+  await sendEach(client, chat, items);
+}
+
+/** One after the other. */
+export async function sendEach(
+  client: AppClient,
+  chat: FilesChat,
+  items: readonly AttachedFile[],
+): Promise<void> {
   for (const item of items) await sendAttached(client, chat, item);
 }
+
+/** The newest sending of each file: an earlier one, into the folder of a new chat opened before, says no more of it. */
+const newest = new Map<string, symbol>();
 
 /** Sends a file of the box, for the first time or again. */
 export async function sendAttached(
@@ -46,12 +58,17 @@ export async function sendAttached(
   chat: FilesChat,
   { key, uri, name, size }: AttachedFile,
 ): Promise<void> {
-  boxAttachments.uploaded(key, { failed: null, sent: 0 });
+  const mine = Symbol(name);
+  newest.set(key, mine);
+  const say = (now: Partial<AttachedFile>) => {
+    if (newest.get(key) === mine) boxAttachments.uploaded(key, now);
+  };
+  say({ failed: null, sent: 0 });
   try {
     if (!new File(uri).exists)
       throw new Error("The picked file is gone from the phone: add it again.");
     const folder = await chat.localFolder();
-    boxAttachments.uploaded(key, { folder });
+    say({ folder });
     const taken = new Set([
       ...(await client.port(WorkspaceFilesPort).list({ folder, showIgnored: true })).entries.map(
         (entry) => entry.name,
@@ -64,15 +81,16 @@ export async function sendAttached(
         ),
     ]);
     const there = taken.has(name) ? keepBothName(name, taken) : name;
-    boxAttachments.uploaded(key, { name: there });
+    say({ name: there });
     const path = WorkspaceRelativePath.parse(there);
     const sent = await sendFile(client, folder, path, { uri, size }, null, (bytes) =>
-      boxAttachments.uploaded(key, { sent: bytes }),
+      say({ sent: bytes }),
     );
     if (sent.kind === "conflict")
       throw new Error(`${there} appeared there meanwhile: not uploaded.`);
-    boxAttachments.uploaded(key, { done: true });
+    say({ done: true });
   } catch (failure) {
-    boxAttachments.uploaded(key, { failed: failureText(failure) });
+    say({ failed: failureText(failure) });
   }
+  if (newest.get(key) === mine) newest.delete(key);
 }

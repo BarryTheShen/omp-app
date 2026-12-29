@@ -68,7 +68,23 @@ export class UnsentMessages {
     );
   }
 
-  /** A new chat has its id: what waits for it is found by that from now on. */
+  /**
+   * A new chat has its id: what was sent to begin it is that chat's. Not what was sent to one of another program that
+   * was opened in its place meanwhile (`harness`: the program of the chat with the id).
+   */
+  begun(from: UnsentHome, to: UnsentHome, harness: string | undefined): void {
+    this.#change(({ [from]: there = [], ...kept }) => {
+      const its = there.filter((each) => each.harness === harness);
+      const others = there.filter((each) => each.harness !== harness);
+      return {
+        ...kept,
+        ...(others.length === 0 ? {} : { [from]: others }),
+        ...(its.length === 0 ? {} : { [to]: [...(kept[to] ?? []), ...its] }),
+      };
+    });
+  }
+
+  /** A chat goes on under another id: what waits for it is found by that from now on. */
   move(from: UnsentHome, to: UnsentHome): void {
     this.#change(({ [from]: moved, ...kept }) =>
       moved === undefined ? kept : { ...kept, [to]: [...(kept[to] ?? []), ...moved] },
