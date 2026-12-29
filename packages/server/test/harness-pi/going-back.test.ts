@@ -36,7 +36,7 @@ test("pi goes back in the entries it was given, also to one from before a summar
         JSON.stringify(entry.message.content).includes(text),
     );
   const ask = async (of: ChatFile, back?: string) => {
-    const { session } = await openSession(of, models, silent, options());
+    const { session } = await openSession(of, models, { ours: silent, notes: "" }, options());
     if (back !== undefined) await session.navigateTree(back);
     await session.prompt("instead");
     session.dispose();
