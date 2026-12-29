@@ -5534,11 +5534,52 @@ const IPHONE_FILES_TOUR: Tour = {
   ],
 };
 
+/** A new chat on another program than omp, which has a sign-in of its own (2027-01-10). */
+const CHATS_ON_PI_TOUR: Tour = {
+  id: "chats-on-pi",
+  title: "Chats on pi",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: NEW_CHAT_BUTTON,
+      title: "A new chat",
+      text: "Press <b>＋</b> for a new chat.",
+      action: { kind: "appears", selector: part("runs-on") },
+    },
+    {
+      target: part("runs-on"),
+      title: "What it runs on",
+      text: `${OMP}, as all your chats so far, or <b>pi</b>, a second agent program that comes with the app. What you have typed stays in the box. A chat stays on the program it began with, and both stand in the same list.`,
+      action: next,
+    },
+    {
+      target: null,
+      title: "Sign in once",
+      text: `pi has sign-ins of its own, apart from ${OMP}'s: in the settings under <b>Providers</b>, at <b>Sign-in for pi</b>. A chat that needs one says so, and its <b>Sign in</b> leads there.`,
+      action: next,
+    },
+    {
+      target: null,
+      title: "What it has",
+      text: `Your instructions, skills, memory, secrets and MCP servers, Workbench, jobs and subagents, as a chat on ${OMP} has them. It has no plan mode, no goals and no roles, and the app leaves those out. To begin every new chat on pi, choose it in the settings at <b>New chats run on</b>.`,
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2027-01-10-chats-on-pi",
+    when: "2026-12-28T16:54:00Z",
+    summary:
+      "A chat can run on pi, a second agent program that comes with the app, beside your chats on omp: choose it at Runs on, above the message box of a new chat. It knows your instructions, skills, memory, secrets and MCP servers, and has sign-ins of its own, in the settings under Providers.",
+    tours: [CHATS_ON_PI_TOUR],
+  },
   {
     id: "2027-01-02-iphone-files",
     when: "2026-12-29T17:10:00Z",
