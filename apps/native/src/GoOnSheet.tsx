@@ -5,7 +5,7 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
 import { useRef } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GO_ON, goOn, stays, useGoingOn } from "../../ui/src/goOn/goOn";
 import { AppSwitch } from "./AppSwitch";
 import { kit } from "./dashboard/kit";
@@ -31,6 +31,8 @@ export function GoOnSheet({
   const writing = press !== null;
   const left = look === null ? null : stays(look);
   const hide = () => on.hide();
+  // iOS shows no sheet over another one, and this one, shown for nobody to see, could not be opened again either.
+  const failedLater = (why: string) => Alert.alert(GO_ON.title(to.name), `“${title}”: ${why}`);
   return (
     <Sheet visible={now !== null} onClose={hide}>
       <SheetHead
@@ -46,7 +48,7 @@ export function GoOnSheet({
             : {
                 label: GO_ON.go,
                 disabled: look === null,
-                onPress: () => void on.begin(onOpen),
+                onPress: () => void on.begin(onOpen, failedLater),
               }
         }
       />

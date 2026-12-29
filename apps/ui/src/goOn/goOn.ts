@@ -118,8 +118,11 @@ export class GoOn {
       this.#show({ ...this.#now, takes: { ...this.#now.takes, [what]: along } });
   }
 
-  /** Begins the new chat; `open` shows it, unless this was hidden meanwhile. */
-  async begin(open: (chat: ThreadId) => void): Promise<void> {
+  /**
+   * Begins the new chat; `open` shows it, unless this was hidden meanwhile. `later` says why it failed after it was
+   * hidden, where it cannot come back over what is on the screen by then.
+   */
+  async begin(open: (chat: ThreadId) => void, later?: (problem: string) => void): Promise<void> {
     const asked = this.#now;
     if (asked === null || asked.press !== null) return;
     const press = newSendId();
@@ -136,7 +139,9 @@ export class GoOn {
       this.#show(null);
       open(next);
     } catch (failure) {
-      if (!this.#stopped.delete(press)) this.#show({ ...asked, problem: said(failure) });
+      if (this.#stopped.delete(press)) return;
+      if (later !== undefined && this.#now !== writing) later(said(failure));
+      else this.#show({ ...asked, problem: said(failure) });
     }
   }
 
