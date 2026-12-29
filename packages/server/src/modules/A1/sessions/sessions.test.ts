@@ -515,6 +515,35 @@ describe("SessionFileStore", () => {
     }
   });
 
+  test("a new chat whose file has no message yet has its first message for a name", async () => {
+    const root = await makeTempRoot();
+    try {
+      const cwd = path.join(root, "workspace");
+      const bucket = path.join(root, "sessions", "-workspace");
+      const timestamp = "2026-10-04T12:00:00.000Z";
+      const hello = { type: "message", id: "one", message: { role: "user", content: "hello" } };
+      await writeSession(path.join(bucket, "new.jsonl"), { id: "new", cwd, timestamp });
+      await writeSession(path.join(bucket, "old.jsonl"), {
+        id: "old",
+        cwd,
+        timestamp,
+        records: [hello],
+      });
+      await writeSession(path.join(bucket, "closed.jsonl"), { id: "closed", cwd, timestamp });
+      const store = new SessionFileStore({
+        sessionsRoot: path.join(root, "sessions"),
+        home: root,
+        tempRoot: path.join(root, "tmp"),
+        firstPromptOf: (id) => (id === "closed" ? undefined : "plums, please"),
+      });
+      const { sessions } = await store.listSessions({ folder: cwd });
+      const named = Object.fromEntries(sessions.map(({ id, firstPrompt }) => [id, firstPrompt]));
+      expect(named).toEqual({ new: "plums, please", old: "hello", closed: null });
+    } finally {
+      await removeRoot(root);
+    }
+  });
+
   test("lists the chats this server runs a turn for that have no session file yet, on a folder's first page", async () => {
     const root = await makeTempRoot();
     try {

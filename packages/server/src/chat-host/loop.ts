@@ -1196,6 +1196,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
           respond(id, { resultFollows: true } satisfies PromptAnswer);
           return;
         case "admitted":
+          // A new chat has no file before its first message is shown. omp prepares that turn first, for seconds at times, or
+          // the message waits in a paused chat: with no file, the chat and the message were gone if the computer went down.
+          await session.sessionManager.ensureOnDisk().catch(() => undefined);
           respond(id, { resultFollows: true } satisfies PromptAnswer);
           return;
         case "failed":

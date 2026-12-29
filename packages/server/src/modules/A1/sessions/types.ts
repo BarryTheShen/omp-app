@@ -237,6 +237,8 @@ export interface SessionFileStoreOptions {
   readonly deleted?: (sessionId: string) => void;
   /** The turn state of the chat's omp on this server; `undefined` when this server runs no omp for the chat. */
   readonly turnOf?: (sessionId: string) => SessionTurn | undefined;
+  /** The first message this server gave the chat: a new chat's file is there before that message is written to it. */
+  readonly firstPromptOf?: (sessionId: string) => string | undefined;
   /**
    * The views the server's connections hold on its chats, and how many views hold each chat together. A delete that names
    * the connection asking checks the turn and the other views first; omp's exit then takes that connection's views with

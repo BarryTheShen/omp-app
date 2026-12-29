@@ -1040,6 +1040,7 @@ export async function createCompositionServer(
     // Another omp holds a chat by its lease: the store refuses to delete such a chat, and lists it as held.
     leaseProbe,
     views: a0Runtime.views,
+    firstPromptOf: (threadId) => a0Runtime.firstPromptOf(threadId),
     deleted: (id) => {
       const threadId = ThreadId.parse(id);
       a0Runtime.forgetWaiting(threadId);

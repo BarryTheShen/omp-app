@@ -254,6 +254,16 @@ const SPARE_REFRESH_MS = 9 * 60_000;
 const SLOW_OPEN_MS = 1_000;
 /** How much of a chat's first message other pages get to name it by (#2825): a row shows one line of it. */
 const FIRST_PROMPT_CHARS = 200;
+
+/**
+ * As a saved chat's first prompt is listed: what was typed, never a pasted text's wrapper, a notice's, or the paragraph
+ * that names attached files (#2830), on one line.
+ */
+function noteFirstPrompt(entry: ChatEntry, sent: string): void {
+  if (entry.firstPrompt !== undefined) return;
+  const text = firstPromptTextOf(sent).replace(/\s+/g, " ").trim();
+  if (text !== "") entry.firstPrompt = text.slice(0, FIRST_PROMPT_CHARS);
+}
 /** The connection a queued task opens a chat for (#14): no page has it, so the task lets its view go once it has sent. */
 const TASK_CONNECTION = "app:tasks";
 /** A call the app makes itself, for no page. */
@@ -964,9 +974,13 @@ export class ChatSessionPortRuntime {
    */
   firstPrompts(args: FirstPromptsArgs): FirstPromptsResult {
     return args.threadIds.flatMap((threadId) => {
-      const text = this.#entryOrUndefined(threadId)?.firstPrompt;
+      const text = this.firstPromptOf(threadId);
       return text === undefined ? [] : [{ threadId, text }];
     });
+  }
+
+  firstPromptOf(threadId: ThreadId): string | undefined {
+    return this.#entryOrUndefined(threadId)?.firstPrompt;
   }
 
   /** "Don't continue": the app does not continue the chat after its usage limit (#2781). */
@@ -1739,13 +1753,7 @@ export class ChatSessionPortRuntime {
             : "Only the app itself says when a chat is summarised.",
         retryable: false,
       });
-    if (method === "prompt" && entry.firstPrompt === undefined) {
-      // As a saved chat's first prompt is listed: what was typed, never a pasted text's wrapper or the paragraph that
-      // names attached files (#2830), on one line.
-      const sent = (params.value as ChatHostMethodMap["prompt"]["params"]).text;
-      const text = firstPromptTextOf(sent).replace(/\s+/g, " ").trim();
-      if (text !== "") entry.firstPrompt = text.slice(0, FIRST_PROMPT_CHARS);
-    }
+    if (method === "prompt") noteFirstPrompt(entry, (params.value as PromptParams).text);
     const isAgents = this.#context.isAgentsChat?.(args.threadId) === true;
     // Where a file attached to the chat goes is not asked of a host behind a wall, which may name any folder.
     if (method === "local_folder" && isAgents)
@@ -3461,10 +3469,7 @@ export class ChatSessionPortRuntime {
       // Looked at again with nothing awaited before the send: a hold or a pause that came while the chat opened.
       if (this.#updateHold?.held() === true) return { outcome: "held" };
       if (this.#pausedOrWished(entry.bootstrap.threadId)) return { outcome: "paused" };
-      if (entry.firstPrompt === undefined) {
-        const first = text.replace(/\s+/g, " ").trim();
-        if (first !== "") entry.firstPrompt = first.slice(0, FIRST_PROMPT_CHARS);
-      }
+      noteFirstPrompt(entry, text);
       // Images (a Workbench message's) go with the text, as the message box sends them.
       const images =
         options.images !== undefined && options.images.length > 0

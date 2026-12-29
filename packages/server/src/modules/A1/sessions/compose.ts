@@ -47,6 +47,7 @@ export function createServerSessionFileStore(options: {
   readonly leaseProbe: SessionLeaseProbe;
   readonly fenced?: SessionFileStoreOptions["fenced"];
   readonly deleted?: SessionFileStoreOptions["deleted"];
+  readonly firstPromptOf?: (threadId: ThreadId) => string | undefined;
 }): SessionFileStore {
   return new SessionFileStore({
     sessionsRoot: options.sessionsRoot,
@@ -65,6 +66,7 @@ export function createServerSessionFileStore(options: {
       if (busy === undefined) return undefined;
       return busy ? "running" : "idle";
     },
+    firstPromptOf: (sessionId) => options.firstPromptOf?.(ThreadId.parse(sessionId)),
     views: {
       viewsOf: (sessionId, connectionId) =>
         options.views.viewsOf(ThreadId.parse(sessionId), connectionId),
