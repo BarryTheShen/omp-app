@@ -1709,9 +1709,19 @@ await step(
         drawn.push(`${file} ${Math.round(share * 100)} %`);
       }
       if (asked.length > 0) throw new Error(`asked before a tap: ${JSON.stringify(asked)}`);
+      const safariAsks = async () => {
+        for (const until = Date.now() + 20_000; Date.now() < until; await sleep(500))
+          if (asked.some(({ safari }) => safari)) return true;
+        return false;
+      };
       said += flow("f11-paper-link");
-      for (const until = Date.now() + 20_000; Date.now() < until; await sleep(500))
-        if (asked.some(({ safari }) => safari)) break;
+      // The first touch of a flow that does not start the app: the simulator can lose it (`pressLost`), and no step of
+      // the flow fails then.
+      if (!(await safariAsks())) {
+        said += "the first tap on the link did nothing; tapped again. ";
+        said += flow("f11-paper-link");
+        await safariAsks();
+      }
       if (!asked.some(({ path, safari }) => safari && path === "/from-the-paper"))
         throw new Error(`${said}the link did not open in Safari: ${JSON.stringify(asked)}`);
       said += flow("f11-paper-back");

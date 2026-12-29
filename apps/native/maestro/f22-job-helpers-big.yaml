@@ -11,11 +11,17 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Start a new chat"
     timeout: 10000
-# (To the middle: a scroll that ends with the row under the list's head has the tap open the folders.)
 - scrollUntilVisible:
     element: "SecondProbe, .*"
     direction: DOWN
     centerElement: true
+    timeout: 60000
+# A swipe can carry the row under the list's head, where a tap opens the folders: back down then, until it stands below.
+- scrollUntilVisible:
+    element:
+      text: "SecondProbe, .*"
+      below: "Search chats"
+    direction: UP
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: f22-job-helpers-big

@@ -82,8 +82,15 @@ const EVENING = LIMITS.evening;
  */
 const NEWEST = /^(chat: newest messages|chat: older messages|chat: an opened step|send: )/;
 const DRAWN_LATE_MS = 1_000;
+/**
+ * The first list of its models omp gives on a computer waits up to 10 s for its catalogue from the internet, whatever
+ * the line from here to the server is (5.8 and 10.8 s on two build Macs).
+ */
+const CATALOGUE = "models: list";
+const CATALOGUE_MS = 10_000;
 
 export const limitOf = (name: string, round: number): number => {
+  if (name === CATALOGUE && round === 0) return EVENING.first + CATALOGUE_MS;
   if (name.startsWith("send: ")) return EVENING.sent;
   if (NEWEST.test(name)) return EVENING.live;
   return round === 0 ? EVENING.first : EVENING.again + DRAWN_LATE_MS;
