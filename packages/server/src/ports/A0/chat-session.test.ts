@@ -3943,6 +3943,17 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "goal")).toEqual([]);
   });
 
+  test("ending in a reply that was stopped, it is not told to go on", async () => {
+    const { created, handlers, timer, first } = await opened();
+    first.emitEvent({ type: "agent_start" });
+    await getHandler(handlers, "request")(request(authorityThread, "abort", {}), call("one"));
+    first.crash();
+    timer.fireAll();
+    await until(() => created.length === 2);
+    await ticks();
+    expect(paramsOf(created[1], "prompt")).toEqual([]);
+  });
+
   test("restarted by hand in the middle of a reply, then ending at rest, it is not told to go on", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "agent_start" });
@@ -4100,6 +4111,8 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
       send: (text: string) =>
         getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one")),
       stop: () => runtimeContext.processRegistry.stop(authorityThread, 1),
+      abort: () =>
+        getHandler(handlers, "request")(request(authorityThread, "abort", {}), call("one")),
     };
   }
   /** What the file of the chat holds; null: there is none. */
@@ -4190,6 +4203,16 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await stopped.stop();
     await untilKept(dir, (now) => now === null);
     await stopped.runtime.dispose();
+
+    // Stop was pressed, and it did not come to rest.
+    const stopping = await begun();
+    await stopping.abort();
+    await untilKept(dir, (now) => now === null);
+    stopping.created[0]?.emitEvent({ type: "agent_start" });
+    await untilKept(dir, (now) => now !== null);
+    await stopping.abort();
+    await stopping.runtime.dispose();
+    expect(await fileIn(dir)).toBeNull();
 
     // Neither as the server starts nor for a reader who opens it first.
     for (const opened of [false, true]) {
