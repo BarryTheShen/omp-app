@@ -2,4 +2,4 @@
 import "./environment";
 import { runPi } from "./run";
 
-runPi({ plugins: ["web", "background", "todo", "helpers"] });
+runPi({ plugins: ["web", "background", "todo"] });
