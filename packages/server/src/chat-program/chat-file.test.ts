@@ -8,7 +8,7 @@ import type { ChatMessage } from "@omp-app/contracts/chat";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createSessionFileStore } from "../modules/A1/sessions";
 import { HELPER_DONE } from "../modules/A1/sessions/parser";
-import { ChatFile } from "./chat-file";
+import { ChatFile, type Counting } from "./chat-file";
 
 let home = "";
 let root = "";
@@ -187,4 +187,91 @@ test("one that helps in the chat has its transcript beside it, which the app lis
   );
   const { sessions } = await store.listSessions({ folder: FolderPath.parse(folder) });
   expect(sessions.map(({ id }) => id)).toEqual([file.id]);
+});
+
+/** What was said in the chat, a word for each message. */
+const words = (messages: readonly ChatMessage[]): string[] =>
+  messages.map((message) => {
+    const [part] = "content" in message && Array.isArray(message.content) ? message.content : [];
+    return part !== undefined && "text" in part ? part.text : "";
+  });
+const shownBy = async (file: ChatFile): Promise<string[]> => {
+  const { entries } = await createSessionFileStore({ sessionsRoot: root }).readEntryWindow({
+    sessionFile: SessionFilePath.parse(file.path),
+  });
+  return words(
+    entries.flatMap((entry) => (entry.type === "message" ? [entry.message as ChatMessage] : [])),
+  );
+};
+
+test("a chat goes back to before a message or to after a reply, and on from there; what came later stays in its file", async () => {
+  const file = begin();
+  const said = ["one", "two", "three", "four"].map((text, at) =>
+    file.append({ type: "message", message: at % 2 === 0 ? asks(text) : says(text) }),
+  ) as [string, string, string, string];
+  expect(words([file.rewind(said[2]) as ChatMessage])).toEqual(["three"]);
+  expect(words(file.messages)).toEqual(["one", "two"]);
+  expect(file.messageCount).toBe(2);
+  // Before anything else is said, in the program that comes next and in the app too.
+  expect(await shownBy(file)).toEqual(["one", "two"]);
+  expect(words(ChatFile.open(file.path, failed).messages)).toEqual(["one", "two"]);
+
+  file.append({ type: "message", message: asks("instead") });
+  expect(await shownBy(file)).toEqual(["one", "two", "instead"]);
+  // To after a reply, that of the way it left; and to before all of it.
+  expect(file.rewind(said[3])).toBeNull();
+  expect(words(file.messages)).toEqual(["one", "two", "three", "four"]);
+  file.rewind(said[0]);
+  expect([file.messages, file.messageCount]).toEqual([[], 0]);
+  file.append({ type: "message", message: asks("anew") });
+  for (const each of [file, ChatFile.open(file.path, failed)]) {
+    expect(words(each.messages)).toEqual(["anew"]);
+    expect(each.messageCount).toBe(1);
+  }
+  expect(await shownBy(file)).toEqual(["anew"]);
+
+  expect(() => file.rewind("no such")).toThrow("no such message");
+  expect(words(file.messages)).toEqual(["anew"]);
+  expect(failures).toEqual([]);
+});
+
+test("going back to before its summary, a chat has again what the summary stood for", async () => {
+  const counting: Counting = (entries) =>
+    entries.slice(entries.findLastIndex(({ type }) => type === "compaction"));
+  const file = ChatFile.begin(root, folder, failed, counting);
+  const first = file.append({ type: "message", message: asks("one", picture(10)) });
+  const reply = file.append({ type: "message", message: says("two") });
+  const summary = { type: "compaction", summary: "in short", tokensBefore: 9 } as const;
+  file.append(summary);
+  file.append({ type: "message", message: asks("three") });
+  file.append(summary);
+  file.append({ type: "message", message: asks("four") });
+  expect(words(file.messages)).toEqual(["four"]);
+
+  file.rewind(reply);
+  file.append({ type: "message", message: asks("instead") });
+  for (const each of [file, ChatFile.open(file.path, failed, counting)]) {
+    expect(words(each.messages)).toEqual(["one", "two", "instead"]);
+    expect(each.messages[0]).toMatchObject({ content: [{ text: "one" }, picture(10)] });
+    expect(each.messageCount).toBe(3);
+  }
+  // A summary of the way it is on now.
+  file.append(summary);
+  file.append({ type: "message", message: asks("five") });
+  expect(words(ChatFile.open(file.path, failed, counting).messages)).toEqual(["five"]);
+  expect(words([file.rewind(first) as ChatMessage])).toEqual(["one"]);
+  expect(file.messages).toEqual([]);
+});
+
+test("a chat whose disk takes nothing does not go back", async () => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  const file = begin();
+  const first = file.append({ type: "message", message: asks("one") });
+  await chmod(file.path, 0o400);
+  file.append({ type: "message", message: says("two") });
+  expect(() => file.rewind(first)).toThrow();
+  expect(words(file.messages)).toEqual(["one", "two"]);
+  await chmod(file.path, 0o600);
+  file.rewind(first);
+  expect(await shownBy(file)).toEqual([]);
 });
