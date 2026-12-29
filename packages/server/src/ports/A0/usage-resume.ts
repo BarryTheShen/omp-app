@@ -1,5 +1,5 @@
 import type { ThreadId } from "@omp-app/contracts";
-import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { type ChatEvent, waitOf } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../logging/logger";
 import type { ProcessTimer } from "../../process/omp-process";
 import { type KeptMarks, type MarksFile, marksFile, PausedChats } from "./chat-marks";
@@ -39,9 +39,6 @@ export interface UsageResumeDeps extends MarksFile<DueRetry> {
   readonly resume: (threadId: ThreadId, paused: boolean) => Promise<ResumeOutcome>;
   readonly logger?: Logger;
 }
-
-/** omp's own note of the provider's wait, at the end of a failed turn's error: `retry-after-ms=9385000`. */
-const RETRY_AFTER = /\bretry-after-ms=(\d+)\b/;
 
 /** Hears a chat's retry being set (its time, epoch ms) or dropped (`null`), with the chat's folder when it is known. */
 export type UsageResumeListener = (
@@ -103,8 +100,8 @@ export class UsageResume {
         this.#drop(threadId, "answered");
         return;
       }
-      const waitMs = Number(RETRY_AFTER.exec(message.errorMessage ?? "")?.[1] ?? Number.NaN);
-      if (Number.isFinite(waitMs)) {
+      const waitMs = waitOf(message.errorMessage ?? "");
+      if (waitMs !== null) {
         this.#later(threadId, this.#deps.now() + waitMs + RESUME_GRACE_MS);
       }
     }
