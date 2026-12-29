@@ -1,5 +1,5 @@
 import type { SessionFilePath, ThreadId, UsagePauseHold } from "@omp-app/contracts";
-import type { HelpersEvent } from "@omp-app/contracts/chat-host";
+import type { HelpersEvent, McpListing } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../../logging";
 import type { ProviderAccountStoreService } from "../accounts";
 import type { AppLookStoreService } from "../app-look";
@@ -54,6 +54,13 @@ export interface A1PortContext {
   readonly usageReadings: UsageReadings;
   /** omp's agent folder: its `mcp.json` holds the user's MCP servers (#16). */
   readonly agentDir: string;
+  /**
+   * The MCP servers as a chat has them whose harness runs none itself, so that it has no `/mcp`; undefined for one of
+   * omp's. The chat has none of them where nothing runs in it.
+   */
+  readonly mcpServersOf?: (threadId: ThreadId) => Promise<McpListing> | undefined;
+  /** Told as a page has changed omp's MCP config files. */
+  readonly mcpChanged?: () => void;
   readonly extensionCatalog: ExtensionCatalogService;
   readonly attachmentStore: AttachmentStoreService;
   readonly memoryStore: MemoryStoreService;

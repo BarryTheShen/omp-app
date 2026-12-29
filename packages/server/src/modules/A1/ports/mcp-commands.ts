@@ -5,7 +5,7 @@ import type { A1PortContext } from "./context";
 import { createA1PortRegistration } from "./helper";
 
 export function createMcpCommandsRegistration(context: A1PortContext): PortRegistration {
-  const service = new McpCommandsService(context.ompCommandGateway);
+  const service = new McpCommandsService(context.ompCommandGateway, context.mcpServersOf);
   return createA1PortRegistration(
     McpCommandsPort,
     {
