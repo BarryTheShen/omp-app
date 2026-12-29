@@ -10,6 +10,7 @@ import { colors, themeMode } from "./theme";
 
 export type IconName = SymbolViewProps["name"];
 
+/** One of iOS's symbols. Its own name is kept from VoiceOver, which read "List, All models…" for a button with words. */
 export const Icon = memo(function Icon({
   name,
   size = 20,
@@ -19,7 +20,7 @@ export const Icon = memo(function Icon({
   size?: number;
   color?: string;
 }) {
-  return <SymbolView name={name} size={size} tintColor={color} />;
+  return <SymbolView name={name} size={size} tintColor={color} accessibilityElementsHidden />;
 });
 
 /** A frosted surface: what is under it shows through, blurred. */
