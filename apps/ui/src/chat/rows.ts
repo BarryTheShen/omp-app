@@ -187,22 +187,35 @@ export function drawn(entry: SessionEntry): boolean {
  * own entry id: the message's role and time.
  */
 export function entryKey(entry: SessionEntry): string {
-  return (entry.type === "message" ? keyOfMessage(entry.message) : null) ?? entry.id;
+  return keyOfEntry(entry) ?? entry.id;
+}
+
+/**
+ * The key of an entry's message, null for one that holds none. The file has a notice (`custom`) as an entry of its own
+ * kind, where omp keeps its message's time.
+ */
+export function keyOfEntry(entry: SessionEntry): string | null {
+  if (entry.type === "message") return keyOfMessage(entry.message);
+  return entry.type === "custom_message"
+    ? keyOfMessage({ ...entry, role: "custom", timestamp: Date.parse(entry.timestamp) })
+    : null;
 }
 
 /**
  * A message's role and time: its entry's key, which the reply being written has before it is one. A tool's result goes by
  * its call: of two that ended in the same millisecond one was taken for the other, and its step showed no output until the
- * whole turn was over (1 of 90 in the owner's chats, 2026-12-24).
+ * whole turn was over (1 of 90 in the owner's chats, 2026-12-24). What the app left in the chat goes by the id it gave it.
  */
 export function keyOfMessage(message: unknown): string | null {
-  const { role, timestamp, toolCallId } = message as {
+  const { role, timestamp, toolCallId, customType, details } = message as {
     readonly role: string;
     readonly timestamp?: number;
     readonly toolCallId?: string;
+    readonly customType?: string;
+    readonly details?: { readonly id?: string };
   };
-  if (toolCallId !== undefined) return `m:${role}:${toolCallId}`;
-  return timestamp === undefined ? null : `m:${role}:${timestamp}`;
+  const id = toolCallId ?? (customType === "app-notice" ? details?.id : undefined) ?? timestamp;
+  return id === undefined ? null : `m:${role}:${id}`;
 }
 
 /** The place of a notice that came before anything was said (`ChatNotice.after`): ahead of the first entry. */
