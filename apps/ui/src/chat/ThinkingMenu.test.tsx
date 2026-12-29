@@ -1,0 +1,34 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from "vitest";
+import { testPage } from "../testPage";
+import type { ChatController } from "./controller";
+import { ThinkingMenu } from "./ThinkingMenu";
+
+it("a model's levels in another program's chat are not shown in omp's", async () => {
+  vi.stubGlobal("matchMedia", () => new EventTarget());
+  const model = { provider: "anthropic", id: "claude", name: "Claude" };
+  /** Opens the menu of a chat whose levels come, or are still on their way. */
+  const shown = async (harness: string | undefined, levels: string[] | null): Promise<string> => {
+    const controller = {
+      harness,
+      store: { getSnapshot: () => ({ model }) },
+      thinkingLevels: () =>
+        levels === null ? new Promise(() => undefined) : Promise.resolve(levels),
+    } as unknown as ChatController;
+    const { page, now, draw } = await testPage(
+      <ThinkingMenu
+        controller={controller}
+        level="low"
+        disabled={false}
+        onError={() => undefined}
+      />,
+    );
+    await now(() => page.querySelector("button")?.click());
+    const words = document.body.textContent ?? "";
+    await draw(null);
+    return words;
+  };
+  expect(await shown("pi", ["minimal", "xhigh"])).toContain("minimal");
+  expect(await shown("pi", null)).toContain("minimal");
+  expect(await shown(undefined, null)).not.toContain("minimal");
+});
