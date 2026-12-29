@@ -60,7 +60,9 @@ export function lightEvent(event: ChatEvent): ChatEvent {
     case "message_end":
       return event.message.role === "assistant"
         ? ({ ...event, message: ofReply(event.message) } as ChatEvent)
-        : event;
+        : event.message.role === "toolResult"
+          ? ofResult(event)
+          : event;
     case "tool_execution_end":
       return { ...event, result: readOfResult(event.toolName, event.result) } as ChatEvent;
     case "tool_execution_update":
@@ -77,6 +79,15 @@ export function lightEvent(event: ChatEvent): ChatEvent {
 /** A reply as the pages and apps read it. */
 function ofReply<Reply extends object>(message: Reply): Reply {
   return readOfReply(message as Record<string, unknown>) as Reply;
+}
+
+/** A tool's result without what its harness keeps in it: a page of the web once more, whole. */
+function ofResult(end: ChatEvent & { readonly message: object }): ChatEvent {
+  const { harness, structuredContent, ...message } = end.message as {
+    readonly harness?: unknown;
+    readonly structuredContent?: unknown;
+  };
+  return (harness ?? structuredContent) === undefined ? end : ({ ...end, message } as ChatEvent);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

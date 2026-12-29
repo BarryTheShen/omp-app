@@ -12,7 +12,8 @@ const OUTPUT_BYTES = 64 * 1024;
 /** How many jobs that have ended a list carries, as with omp. */
 const RECENT = 10;
 
-interface Task {
+/** A job as the plugin tells of it. */
+export interface Task {
   readonly id: string;
   readonly name: string;
   readonly command: string;
@@ -142,7 +143,7 @@ export class Jobs {
   }
 }
 
-const rowOf = ({ id, name, status, startTime, endTime }: Task): JobRow => ({
+export const rowOf = ({ id, name, status, startTime, endTime }: Task): JobRow => ({
   id,
   type: "bash",
   status: status === "killed" ? "cancelled" : status,
