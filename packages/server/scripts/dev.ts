@@ -101,7 +101,7 @@ import {
   parseFrameAncestors,
 } from "../src/frame-ancestors";
 import { type Harness, Harnesses } from "../src/harness/harness";
-import { NewerChat, newerHarness } from "../src/harness/newer-chat";
+import { hasOthersChats, NewerChat, newerHarness } from "../src/harness/newer-chat";
 import { ompHarness } from "../src/harness/omp";
 import { piCommand, piHarness } from "../src/harness/pi/harness";
 import { openLaunchHistory } from "../src/launch-history";
@@ -922,6 +922,7 @@ export async function createCompositionServer(
       dir: join(appDataDir, "updates"),
       installed: serverVersion,
       ompStatus: join(appDataDir, "omp-update.json"),
+      othersChats: () => hasOthersChats(join(appDataDir, "chats")),
       ...(options.askReleases === undefined ? {} : { fetch: options.askReleases }),
     }),
     usagePauseFile: join(appDataDir, "usage-pause.json"),
