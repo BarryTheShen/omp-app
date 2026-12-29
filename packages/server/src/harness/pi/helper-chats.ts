@@ -11,16 +11,30 @@ import { type HelperEnd, HelperRoster } from "../../chat-program/helpers";
 import type { OpenChat } from "../../chat-program/program";
 import { HELPER_DONE } from "../../modules/A1/sessions/parser";
 import { Cards, type PiMessage } from "./cards";
-import { shownCall } from "./forms";
+import { firstLine } from "./forms";
 
 /** The one kind there is, and the first part of each one's name. */
 const KIND = "helper";
 const NAME = "Helper-";
 /** What stands before a helper's task where the plugin asks it (`runs/foreground/execution.js`). */
 const ASKED = "Task: ";
-const DESCRIPTION_CHARS = 80;
 /** The ends of its calls a report has. */
 const RECENT_CALLS = 5;
+/** What a helper came to, as the card of its call draws it (omp's `SingleResult`). */
+export interface CameTo {
+  readonly index: number;
+  readonly id: string;
+  readonly agent: string;
+  readonly description: string;
+  readonly exitCode: number;
+  readonly aborted: boolean;
+  readonly output: string;
+  readonly error?: string;
+  readonly tokens: number;
+  readonly durationMs: number;
+  readonly resolvedModel: string;
+}
+
 /** What a run came to whose last reply ended so; with any other it finished. */
 const CAME_TO: Readonly<Record<string, HelperEnd>> = { aborted: "aborted", error: "failed" };
 
@@ -29,6 +43,8 @@ export class HelperChats {
   readonly #roster: HelperRoster;
   /** Those that have begun and whose call still waits. */
   readonly #helpers = new Map<string, Helper>();
+  /** By the call that waited for them, until its card asks what they came to. */
+  readonly #ended = new Map<string, readonly Helper[]>();
   #beside: ChatFile | undefined;
   /** The number of the last one of this chat. */
   #last = 0;
@@ -53,11 +69,19 @@ export class HelperChats {
 
   /** The call has its answer: whichever of its helpers still counts as at work was left. */
   over(call: string): void {
-    for (const helper of this.#helpers.values())
-      if (helper.call === call) {
-        helper.left();
-        this.#helpers.delete(helper.id);
-      }
+    const helpers = [...this.#helpers.values()].filter((helper) => helper.call === call);
+    for (const helper of helpers) {
+      helper.left();
+      this.#helpers.delete(helper.id);
+    }
+    this.#ended.set(call, helpers);
+  }
+
+  /** What the helpers of a call that has just ended came to. */
+  cameTo(call: string): readonly CameTo[] {
+    const helpers = this.#ended.get(call) ?? [];
+    this.#ended.delete(call);
+    return helpers.map((helper) => helper.cameTo());
   }
 
   readonly replay = (): void => this.#roster.replayHelpers();
@@ -96,10 +120,12 @@ class Helper {
   readonly #cards = new Cards();
   readonly #recentTools: AgentProgress["recentTools"] = [];
   #task = "";
-  /** How its last reply ended. */
-  #stopReason: string | undefined;
+  /** Its last reply. */
+  #reply: Extract<PiMessage, { role: "assistant" }> | undefined;
+  #status: HelperEnd = "aborted";
   #works = false;
   #began = 0;
+  #took = 0;
   #currentTool: string | undefined;
   #toolCount = 0;
   #tokens = 0;
@@ -134,7 +160,7 @@ class Helper {
         this.#said(event.message);
         return;
       case "tool_execution_start":
-        this.#currentTool = shownCall(event.toolName, event.args).name;
+        this.#currentTool = this.#cards.call(event.toolName, event.args).name;
         this.#report();
         return;
       case "tool_execution_end":
@@ -152,7 +178,7 @@ class Helper {
         }
         return;
       case "agent_settled":
-        if (this.#works) this.#ends(CAME_TO[this.#stopReason ?? "aborted"] ?? "completed");
+        if (this.#works) this.#ends(CAME_TO[this.#reply?.stopReason ?? "aborted"] ?? "completed");
         return;
     }
   }
@@ -163,7 +189,7 @@ class Helper {
     this.#keep({ type: "message", message: this.#cards.shown(message) } as NewEntry);
     if (message.role === "user" && !this.#works) this.#begins(textOf(message));
     if (message.role !== "assistant") return;
-    this.#stopReason = message.stopReason;
+    this.#reply = message;
     const { input, output, cacheWrite, totalTokens, cost } = message.usage;
     this.#tokens += input + output + cacheWrite;
     this.#cost += cost.total;
@@ -182,18 +208,35 @@ class Helper {
 
   #ends(status: HelperEnd): void {
     this.#works = false;
+    this.#status = status;
+    this.#took = Date.now() - this.#began;
     if (status === "completed") this.#keep({ type: "custom", customType: HELPER_DONE });
     this.#roster.lifecycle({ ...this.#named(), id: this.id, status });
   }
 
+  cameTo(): CameTo {
+    const { errorMessage } = this.#reply ?? {};
+    return {
+      index: this.#index,
+      id: this.id,
+      agent: KIND,
+      description: firstLine(this.#task),
+      exitCode: this.#status === "completed" ? 0 : 1,
+      aborted: this.#status === "aborted",
+      output: this.#reply === undefined ? "" : textOf(this.#reply),
+      ...(this.#status === "failed" && errorMessage !== undefined ? { error: errorMessage } : {}),
+      tokens: this.#tokens,
+      durationMs: this.#took,
+      resolvedModel: this.#model,
+    };
+  }
+
   #named() {
-    const line = this.#task.trim().split("\n", 1)[0] ?? "";
     return {
       index: this.#index,
       agent: KIND,
       agentSource: "bundled" as const,
-      description:
-        line.length > DESCRIPTION_CHARS ? `${line.slice(0, DESCRIPTION_CHARS - 1)}…` : line,
+      description: firstLine(this.#task),
       parentToolCallId: this.call,
       sessionFile: this.#file.path,
     };
@@ -246,7 +289,7 @@ function lastBeside({ helpers }: ChatFile): number {
   return Math.max(0, ...names.map((name) => Number(/^Helper-(\d+)\.jsonl$/.exec(name)?.[1] ?? 0)));
 }
 
-const textOf = ({ content }: Extract<PiMessage, { role: "user" }>): string =>
+const textOf = ({ content }: Extract<PiMessage, { role: "user" | "assistant" }>): string =>
   typeof content === "string"
     ? content
     : content.map((part) => (part.type === "text" ? part.text : "")).join("");

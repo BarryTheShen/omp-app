@@ -186,6 +186,21 @@ function FileSection({ entry, fallbackPath }: { entry: FileEntry; fallbackPath?:
 	);
 }
 
+/** omp-app: edits that name a text and what comes in its place, as a diff; null for any other kind. */
+function textEdits(edits: unknown): string | null {
+	if (!Array.isArray(edits)) return null;
+	const lines: string[] = [];
+	for (const edit of edits) {
+		const before = isRecord(edit) ? str(edit.oldText) : null;
+		if (before === null) return null;
+		const marked = (text: string, mark: string): string[] =>
+			text === "" ? [] : text.replace(/\n$/, "").split("\n").map(line => mark + line);
+		if (lines.length > 0) lines.push("");
+		lines.push(...marked(before, "-"), ...marked(str(edit.newText) ?? "", "+"));
+	}
+	return lines.length === 0 ? null : lines.join("\n");
+}
+
 function Body({ args, result }: ToolRenderProps): ReactNode {
 	const input = str(args.input) ?? str(args._input);
 	const details = detailsRecord(result);
@@ -213,10 +228,13 @@ function Body({ args, result }: ToolRenderProps): ReactNode {
 		outcome = <ResultText result={result} maxLines={8} />;
 	}
 
+	// omp-app: an edit of one text for another says all in its diff, which it has only once it is made.
+	const texts = textEdits(args.edits);
 	return (
 		<>
 			{outcome}
-			{Array.isArray(args.edits) && args.edits.length > 0 && (
+			{texts !== null && !str(details?.diff) && <DiffBlock diff={texts} maxLines={20} />}
+			{texts === null && Array.isArray(args.edits) && args.edits.length > 0 && (
 				<KvGrid>
 					{args.edits.map((e, i) =>
 						isRecord(e) ? (
