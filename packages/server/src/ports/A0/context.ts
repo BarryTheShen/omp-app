@@ -168,10 +168,16 @@ export interface A0PortContext {
     readonly signedInAt: (provider: string) => number | null;
   };
   /**
-   * Where the app keeps the messages that wait in the chats' queues (`<app data>/waiting-messages/`), for the server after
-   * this one. Absent: they go with the chat's omp and this server.
+   * Where the app keeps what the chats have left to do, the messages that wait in their queues and which of them have a
+   * reply under way (`<app data>/waiting-messages/`), for the server after this one. Absent: it goes with the chat's omp
+   * and this server.
    */
   readonly waitingMessagesDir?: string;
+  /**
+   * What cut off the reply of a chat with no omp that had one under way at `at` (epoch ms), in words for the chat; null:
+   * nothing did, it was finished while no server was there. Absent: the app's own end.
+   */
+  readonly cutOffBy?: (sessionFile: SessionFilePath, at: number) => Promise<string | null>;
   /** The clock and timer of those continues; the real ones when absent (tests move them by hand). */
   readonly usageResumeClock?: { readonly now: () => number; readonly timer: ProcessTimer };
   /** The clock and the readings of the chats' memory (`ChatMemory`); the real ones when absent. */

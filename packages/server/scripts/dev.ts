@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { arch, cpus, homedir, hostname, platform, release, totalmem } from "node:os";
+import { arch, cpus, homedir, hostname, platform, release, totalmem, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
@@ -844,6 +844,12 @@ export async function createCompositionServer(
       signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
     },
     waitingMessagesDir: join(appDataDir, "waiting-messages"),
+    cutOffBy: async (sessionFile, at) => {
+      if (at < Date.now() - uptime() * 1_000) return "the computer was started again";
+      // A host that outlives the server finishes its reply, and then hands the chat back.
+      const finished = detachedHosts && (await statusAtEnd(sessionFile)) === "complete";
+      return finished ? null : "the app had ended with it";
+    },
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
       status: join(appDataDir, "omp-update.json"),

@@ -29,7 +29,9 @@ test("what a chat keeps last is what the next server finds, however fast it chan
   await messages.written();
   const next = new WaitingMessages(dir, () => undefined);
   await next.read;
-  expect([...next.left]).toEqual([[chat("a"), one("a19")]]);
+  expect([...next.left]).toEqual([
+    [chat("a"), { ...one("a19"), cuts: 0, at: expect.any(Number) as number }],
+  ]);
   expect(await readdir(dir)).toEqual(["a.json"]);
 });
 

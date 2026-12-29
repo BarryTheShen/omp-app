@@ -358,7 +358,7 @@ describe("D2: hosts that outlive the server", () => {
   realTest(
     "a turn that ends while no server is there is pushed by the next one, also when its host has gone by then",
     async () => {
-      const { folder, appDataDir, start, stop, sockets } = await setup("3000");
+      const { folder, appDataDir, start, stop, sockets, requests } = await setup("3000");
       const pushed: { title: string; body: string }[] = [];
       const bark = Bun.serve({
         port: 0,
@@ -407,6 +407,8 @@ describe("D2: hosts that outlive the server", () => {
         waiting: [],
         working: [],
       });
+      // Neither was cut off: no chat is told to go on.
+      expect(await requests()).not.toContain("in the middle of your reply");
       bark.stop(true);
     },
     240_000,
