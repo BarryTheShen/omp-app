@@ -60,6 +60,11 @@ export interface Run {
   readonly messages: readonly QueuedMessage[];
   /** The last request again: the chat has these messages already. */
   readonly again: boolean;
+  /**
+   * What the model is to be given with the messages and nobody said: what is remembered from earlier chats. The harness
+   * keeps it in the chat's file as an entry of its own, so that a chat that goes on has it at the same place.
+   */
+  readonly background: string | null;
   /** Fires as the person stops the run. */
   readonly signal: AbortSignal;
   /** Tells the chat what the run does. A message that ends stands in the chat's file from then on. */
@@ -88,6 +93,13 @@ export interface TurnsOptions {
   readonly works?: () => boolean;
   /** Tells a server that takes the chat over what more of the harness's is live. */
   readonly replay?: () => void;
+  /** Finds a run's `background`, before it is answered; fails once the run is stopped. */
+  readonly background?: (
+    messages: readonly QueuedMessage[],
+    signal: AbortSignal,
+  ) => Promise<string | null>;
+  /** A run is over, with these messages. */
+  readonly answered?: (messages: readonly ChatMessage[]) => void;
 }
 
 type HarnessState = Pick<ChatHostState, "model" | "thinkingLevel" | "contextUsage"> &
@@ -434,9 +446,11 @@ export class Turns {
     if (!again) for (const message of messages) this.#show(run, message);
     let failure: unknown;
     try {
+      const found = again ? undefined : await this.#options.background?.(messages, run.stop.signal);
       await work({
         messages: messages.map((message) => this.#given(message)),
         again,
+        background: found ?? null,
         signal: run.stop.signal,
         emit: (event) => this.#tell(run, event),
         step: () => this.#step(run),
@@ -453,6 +467,7 @@ export class Turns {
       yielded: true,
     });
     run.ended.resolve();
+    this.#options.answered?.(run.messages);
     await this.#tellResults(run.requests, outcomeOf(run.messages));
   }
 
