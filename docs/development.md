@@ -154,6 +154,10 @@ pi, the other program that can run a chat, its plugins and what they need are pi
 
 `patches/pi-background-tasks@<version>.patch` is the app's own change to the plugin for jobs in the background: what a job prints is kept beside the chat's file and not in the folder the chat works in.
 
+`patches/@earendil-works%2Fpi-coding-agent@<version>.patch` is its change to pi: in the compiled program pi's thread for pictures has a name of ours, and what it reads comes from the folder `pi` beside the program alone. As pi looks for that thread by itself, a file of the same path in the folder a chat works in would be run.
+
+The compiled one is tried with the same tests: `COMPILED=<folder>`, as `in-container.sh` says at its top.
+
 ### The app's name
 
 `packages/contracts/src/brand.ts` says what the app is called; TypeScript takes the name from `@omp-app/contracts/brand`. Desktop entries, manifests, pages, the native apps' files and these docs hold it written out: after a change of `brand.ts`, run `bun packages/contracts/scripts/rename.ts`, which writes it to all of them (a name of letters, digits, spaces and hyphens, as each kind of file takes it) and replaces the names the app had before as well, which a branch from before a rename brings back. A test in `packages/contracts` fails while the two differ, and where a new text says "omp" alone and neither the app's short name nor omp itself is meant (`SHORT` in the script lists where it is the name). It fails as well where a text of the code writes the name out instead of taking it from `brand`, and where `omp-app` stands for the name instead of the command or the package (`NO_NAME` in the test lists those). What machines read (services, packages, folders, storage keys, links) keeps its names.

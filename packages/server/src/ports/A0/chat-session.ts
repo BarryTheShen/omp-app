@@ -3363,7 +3363,7 @@ export class ChatSessionPortRuntime {
       // with this notice (18.18.5 `modes/rpc/rpc-mode.ts`, `onPersistenceNotice`), as the host does. The chat goes on under
       // its new id: every view follows (`moved`), and the old id stays an alias.
       void this.#refreshIdentity(entry).catch((error: unknown) =>
-        this.#context.logger?.warn("chat_session.move_failed", {
+        this.#log(entry)?.warn("chat_session.move_failed", {
           threadId: entry.bootstrap.threadId,
           error: error instanceof Error ? error.message : String(error),
         }),
@@ -3813,7 +3813,7 @@ export class ChatSessionPortRuntime {
         await this.#give(entry, message);
       }
     } catch (error) {
-      this.#context.logger?.warn("chat_session.go_on_failed", {
+      this.#log(entry)?.warn("chat_session.go_on_failed", {
         threadId: entry.bootstrap.threadId,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -3831,7 +3831,7 @@ export class ChatSessionPortRuntime {
     entry.wentOnAt = now;
     if (goalCut === true)
       await entry.client.request("goal", { op: "resume" }).catch((error: unknown) =>
-        this.#context.logger?.warn("chat_session.goal_resume_failed", {
+        this.#log(entry)?.warn("chat_session.goal_resume_failed", {
           threadId: entry.bootstrap.threadId,
           error: error instanceof Error ? error.message : String(error),
         }),
@@ -3987,7 +3987,7 @@ export class ChatSessionPortRuntime {
       })
       .then(() => this.#takeUp(entry, kept.at))
       .catch((error: unknown) => {
-        this.#context.logger?.warn("chat_session.give_waiting_failed", {
+        this.#log(entry)?.warn("chat_session.give_waiting_failed", {
           threadId: entry.bootstrap.threadId,
           error: error instanceof Error ? error.message : String(error),
         });

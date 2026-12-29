@@ -32,8 +32,9 @@ import { CHAT_HOST_BUN_VERSION } from "../../../packages/server/scripts/chat-hos
  */
 const APP_ROOT = resolve(process.cwd(), "../..");
 const BUILD_SCRIPT = join(APP_ROOT, "packages/server/scripts/build-chat-host.ts");
-const NATIVE_ADDON_SCRIPT = join(APP_ROOT, "packages/server/scripts/native-addon.ts");
-const BUN_VERSION_FILE = join(APP_ROOT, "packages/server/scripts/chat-host-bun.ts");
+const BUILT_WITH = ["native-addon", "chat-host-bun", "pi-program"].map((script) =>
+  join(APP_ROOT, `packages/server/scripts/${script}.ts`),
+);
 const LOCK_STALE_MS = 15 * 60_000;
 
 function sleep(ms: number): void {
@@ -103,15 +104,18 @@ async function chatHostBun(dir: string): Promise<string> {
  * The app's own code inside the program: the server's (its entry is `src/chat-host`, which imports from half a dozen
  * folders beside it) and the contracts', with the manifests whose `exports` resolve them. A change there needs a new
  * build as much as a new lockfile does: with the entry's folder alone, one in the others was tested on the old program.
+ * So does one in the app's own changes to a package, which the lockfile names by their files alone.
  */
-const PROGRAM_SOURCES = ["packages/server/src", "packages/contracts/src"];
+const PROGRAM_SOURCES = ["packages/server/src", "packages/contracts/src", "patches"];
 const PROGRAM_MANIFESTS = ["packages/server/package.json", "packages/contracts/package.json"];
 
 function hashProgramSources(hash: Hash): Hash {
   for (const dir of PROGRAM_SOURCES) {
     const root = join(APP_ROOT, dir);
+    // Not the packages linked into a folder of these (`harness/pi/`): the lockfile stands for them.
     const files = readdirSync(root, { recursive: true, encoding: "utf8" })
-      .filter((file) => /\.(ts|json)$/.test(file) && !file.endsWith(".test.ts"))
+      .filter((file) => /\.(ts|json|patch)$/.test(file))
+      .filter((file) => !file.endsWith(".test.ts") && !file.includes("node_modules"))
       .sort();
     for (const file of files)
       hash.update(`${dir}/${file}\0`).update(readFileSync(join(root, file)));
@@ -123,18 +127,13 @@ function hashProgramSources(hash: Hash): Hash {
 /**
  * The compiled chat host for this checkout's lockfile, build script and program sources, built once and then reused.
  * Each build has a folder of its own (`chat-host-<key>/chat-host`), because the build writes omp's native addon files
- * next to the program, and builds of different omp versions share the cache folder.
+ * and what pi reads next to the program, and builds of different omp versions share the cache folder.
  */
 async function compiledChatHost(): Promise<string> {
-  const key = hashProgramSources(
-    createHash("sha256")
-      .update(readFileSync(join(APP_ROOT, "bun.lock")))
-      .update(readFileSync(BUILD_SCRIPT))
-      .update(readFileSync(NATIVE_ADDON_SCRIPT))
-      .update(readFileSync(BUN_VERSION_FILE)),
-  )
-    .digest("hex")
-    .slice(0, 16);
+  const hash = createHash("sha256");
+  for (const file of [join(APP_ROOT, "bun.lock"), BUILD_SCRIPT, ...BUILT_WITH])
+    hash.update(readFileSync(file));
+  const key = hashProgramSources(hash).digest("hex").slice(0, 16);
   const dir = process.env.OMP_APP_CHAT_HOST_DIR ?? join(APP_ROOT, ".data", "chat-host");
   const folder = join(dir, `chat-host-${key}`);
   const target = join(folder, "chat-host");

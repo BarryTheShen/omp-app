@@ -7,7 +7,7 @@
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** pi's folder for this run. */
 export const PI_FOLDER = mkdtempSync(join(tmpdir(), "omp-app-pi-"));
@@ -19,6 +19,10 @@ for (const name of Object.keys(told)) if (name.startsWith("PI_")) delete told[na
 
 /** What this program reads, and nobody who lists the environment, as each start of another program does. */
 const hidden: Record<string, string> = {
+  // The compiled program holds pi's code, and what pi reads from the disk lies beside it (`scripts/pi-program.ts`).
+  ...(/\$bunfs|~BUN/i.test(import.meta.dir)
+    ? { PI_PACKAGE_DIR: join(dirname(process.execPath), "pi") }
+    : {}),
   PI_CODING_AGENT_DIR: PI_FOLDER,
   // It fetches no `rg` and no `fd`, and asks for no newer pi.
   PI_OFFLINE: "1",

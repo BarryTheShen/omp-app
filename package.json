@@ -22,6 +22,7 @@
     "typescript": "^7.0.2"
   },
   "patchedDependencies": {
+    "@earendil-works/pi-coding-agent@1.12.0": "patches/@earendil-works%2Fpi-coding-agent@1.12.0.patch",
     "@expo/dom-webview@58.0.2": "patches/@expo%2Fdom-webview@58.0.2.patch",
     "@expo/metro-config@58.0.24": "patches/@expo%2Fmetro-config@58.0.24.patch",
     "@oh-my-pi/pi-agent-core@19.9.1": "patches/@oh-my-pi%2Fpi-agent-core@19.9.1.patch",
