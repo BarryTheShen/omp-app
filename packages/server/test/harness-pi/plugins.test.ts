@@ -138,6 +138,27 @@ test("a job: in the chat's list with what it wrote; no rest and no handing back 
   expect((await entriesOf(chat.file)).at(-1)).toMatchObject({
     message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
   });
+  // Its end is told as the end of omp's jobs is, live and in the file; the model has the plugin's words for it again.
+  const end = {
+    customType: "async-result",
+    content: "Exited with code 3",
+    details: { jobs: [{ type: "bash", jobId: label, status: "failed" }] },
+  };
+  expect(await entriesOf(chat.file)).toContainEqual(
+    expect.objectContaining({
+      type: "custom_message",
+      ...end,
+      details: { jobs: [expect.objectContaining(end.details.jobs[0] as object)] },
+    }),
+  );
+  expect(
+    chat.events.flatMap((event) =>
+      event.type === "message_end" && event.message.role === "custom" ? [event.message] : [],
+    ),
+  ).toMatchObject([end]);
+  const next = await at.start({ plugins: ["background"] }, chat.file);
+  await next.say("and on");
+  expect(at.model.asked.at(-1)?.lines.join("\n")).toContain("<exit-code>3</exit-code>");
 });
 
 test("what a job wrote is told with a placeholder for a saved secret's value", async () => {
