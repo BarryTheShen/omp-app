@@ -6,9 +6,12 @@
  * as far as it came.
  */
 import type { ChatHostHello, ChatHostMethod } from "@omp-app/contracts/chat-host";
+import type { AppTool } from "./app-tool";
+import { appTools } from "./app-tools";
 import { ChatFile } from "./chat-file";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { openLink } from "./link";
+import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
 /** What a harness brings to its chats. */
@@ -21,11 +24,16 @@ export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state"> {
   readonly close?: () => Promise<void>;
 }
 
+/** What of the traits holds for the harnesses here: none. The turns name a file by its path (`sent-files.ts`). */
+const TRAITS: HarnessTraits = {};
+
 /** The chat, as its harness has it. */
 export interface OpenChat {
   readonly frame: ChatFrame;
   /** Its file; another's once the chat began anew. */
   readonly file: () => ChatFile;
+  /** The app's own tools, which the harness gives its agent beside its own. */
+  readonly tools: readonly AppTool[];
 }
 
 /** What a chat's program is, as its server knows it (`Harness.program`). */
@@ -57,7 +65,7 @@ export async function runProgram(
       methods,
       outsideTheOrder = [],
       close,
-    } = harnessed({ frame, file: () => turns.file });
+    } = harnessed({ frame, file: () => turns.file, tools: appTools(frame, TRAITS) });
     const turns = new Turns({ frame, file, another: begin, answer, state });
     frame.introduce({ ...turns.methods, ...methods }, () => ({
       ...who,

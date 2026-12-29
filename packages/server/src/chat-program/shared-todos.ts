@@ -3,26 +3,27 @@
  * is the server's; the tool passes the agent's call on as an `app.todos` request, saying whether the chat's own agent
  * or a subagent made it (subagents only read), and gives the agent the server's answer.
  */
-import type { TSchema } from "@oh-my-pi/pi-ai";
-import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import {
   SHARED_TODOS_TOOL,
   SharedTodosAction,
   type SharedTodosRequest,
 } from "@omp-app/contracts/chat-host";
-import type { HostRequests } from "../chat-program/requests";
-import { appToolDefinition, askServer } from "./tool-definition";
+import { type AppTool, askServer, type ServerLine } from "./app-tool";
+import type { HarnessTraits } from "./traits";
 
-export const SHARED_TODOS_DESCRIPTION = [
-  "The user's to-do list, shared by the user and every chat and kept across chats: their plans, things they need to do, and work to pick up later.",
-  "Your own todo list is for the steps of this chat's work; this one outlives the chat.",
-  "Read it before planning or when the user asks what is next; add follow-ups and future work the user asks for or that you find; mark an item doing when you start it and done when it is finished.",
-  'Actions: "list" (what is to do, by list; includeDone for done ones), "add" (title; optional notes, list, due as YYYY-MM-DD), "update" (id; then any of title, notes, list, state open|doing|done, due, or null to clear it), "drop" (id: out of the way; the user can bring it back).',
-  "The user sees every change with this chat's name on it. Subagents can only list.",
-].join(" ");
+const describe = (ownTodos: boolean): string =>
+  [
+    "The user's to-do list, shared by the user and every chat and kept across chats: their plans, things they need to do, and work to pick up later.",
+    ...(ownTodos
+      ? ["Your own todo list is for the steps of this chat's work; this one outlives the chat."]
+      : []),
+    "Read it before planning or when the user asks what is next; add follow-ups and future work the user asks for or that you find; mark an item doing when you start it and done when it is finished.",
+    'Actions: "list" (what is to do, by list; includeDone for done ones), "add" (title; optional notes, list, due as YYYY-MM-DD), "update" (id; then any of title, notes, list, state open|doing|done, due, or null to clear it), "drop" (id: out of the way; the user can bring it back).',
+    "The user sees every change with this chat's name on it. Subagents can only list.",
+  ].join(" ");
 
 /** The tool's parameters, as JSON Schema: plain, so every provider takes them. */
-export const SHARED_TODOS_PARAMETERS = {
+const SHARED_TODOS_PARAMETERS = {
   type: "object",
   properties: {
     action: { type: "string", enum: SharedTodosAction.options },
@@ -44,7 +45,7 @@ const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
 /** The agent's call as the server takes it: the fields it knows, each of its type; the server checks the rest. */
-export function sharedTodosRequest(params: unknown, agent: "main" | "sub"): SharedTodosRequest {
+function sharedTodosRequest(params: unknown, agent: "main" | "sub"): SharedTodosRequest {
   const given = (typeof params === "object" && params !== null ? params : {}) as Record<
     string,
     unknown
@@ -67,31 +68,15 @@ export function sharedTodosRequest(params: unknown, agent: "main" | "sub"): Shar
   };
 }
 
-/**
- * The tool, made before the session that holds it (omp's `customTools`); the chat's loop gives it the host's requests
- * to the server once there.
- */
-export class SharedTodosTool {
-  #requests: HostRequests | undefined;
-
-  attach(requests: HostRequests): void {
-    this.#requests = requests;
-  }
-
-  /** Typed as omp's `customTools` takes it, marked so omp calls it with the calling agent (`tool-definition.ts`). */
-  readonly definition: ToolDefinition = appToolDefinition({
+export function sharedTodosTool(server: ServerLine, { ownTodos }: HarnessTraits): AppTool {
+  return {
     name: SHARED_TODOS_TOOL,
     label: "Shared to-do list",
-    description: SHARED_TODOS_DESCRIPTION,
-    parameters: SHARED_TODOS_PARAMETERS as unknown as TSchema,
-    // It changes the app's list, never the computer: an approval for it would ask about nothing on the machine.
-    approval: "read",
-    // Shown to the agent with its own tools, not behind a tool search.
-    loadMode: "essential",
-    strict: false,
-    execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
-      const call = sharedTodosRequest(params, ctx.agent?.kind === "sub" ? "sub" : "main");
-      return askServer(this.#requests, "app.todos", call, signal);
-    },
-  });
+    description: describe(ownTodos === true),
+    parameters: SHARED_TODOS_PARAMETERS,
+    changesComputer: false,
+    withOwnTools: true,
+    run: async (params, { agent, signal }) =>
+      askServer(server, "app.todos", sharedTodosRequest(params, agent), signal),
+  };
 }

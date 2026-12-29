@@ -39,7 +39,7 @@ OMP_APP_REAL_OMP=1 bun test packages/server/test/e2e/sdk-chat-host.test.ts
 
 - Every test starts the fake model with `bun`, so `bun` must be on the path.
 
-Chats of a harness other than omp have such a test that needs no omp and runs with the unit tests: `packages/server/src/harness/echo.test.ts`, a whole server with the echo (`packages/server/test/harness-echo/`), which answers with the words it was sent. In the browser `apps/web/e2e/v2-other-harness.spec.ts` drives such a chat, on an app that has the echo beside omp (`echo: true`, below).
+Chats of a harness other than omp have such a test that needs no omp and runs with the unit tests: `packages/server/src/harness/echo.test.ts`, a whole server with the echo (`packages/server/test/harness-echo/`), which answers with the words it was sent, and calls one of the app's own tools for `call_tool <name> <arguments as JSON>` (its other words are at the top of `echo.ts`). In the browser `apps/web/e2e/v2-other-harness.spec.ts` drives such a chat, on an app that has the echo beside omp (`echo: true`, below).
 
 ### The fake model provider
 
