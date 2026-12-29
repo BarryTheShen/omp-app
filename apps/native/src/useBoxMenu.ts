@@ -11,7 +11,7 @@ import type { FileSearchCandidate, ThreadId } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
 import { useChatsToMention } from "../../ui/src/chat/chatsToMention";
-import { keepFiles, keptCommands, keptFiles } from "../../ui/src/chat/keptMenus";
+import { keepFiles, keptCommands, keptFiles, readCommands } from "../../ui/src/chat/keptMenus";
 import { askedAs, type ExtensionAnswer, offeredRows } from "../../ui/src/chat/triggers";
 import { useLacks } from "../../ui/src/chat/useLacks";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
@@ -107,19 +107,14 @@ export function useBoxMenu(
   useEffect(() => {
     if (!wantsCommands || chat === null) return;
     let alive = true;
-    chat
-      .commands()
-      .then((list) => {
-        const kept = folder === null ? null : keptCommands(folder, harness);
-        if (kept?.get() !== list) kept?.set(list);
-        if (alive) setCommands(list);
-      })
+    readCommands(chat)
+      .then((list) => alive && setCommands(list))
       .catch(() => alive && setCommands((shown) => shown ?? []))
       .finally(() => alive && setRead(true));
     return () => {
       alive = false;
     };
-  }, [chat, folder, harness, wantsCommands]);
+  }, [chat, wantsCommands]);
 
   const mention = trigger?.kind === "file" ? trigger : null;
   const mentionStart = mention?.start ?? null;
