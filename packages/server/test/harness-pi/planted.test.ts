@@ -2,6 +2,7 @@
 import { afterEach, expect } from "bun:test";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { appTools } from "../../src/chat-program/app-tools";
 import { isSummary, type Reply } from "./model";
 import { endAll, entriesOf, HOME, listing, place, test } from "./rig";
 
@@ -12,6 +13,8 @@ afterEach(async () => {
 });
 
 const WORD = "PLANTED";
+/** The app's own tools, which every chat has. */
+const OF_THE_APP = appTools({} as never, {}).map(({ name }) => name);
 
 /** Fills a folder pi reads with things that leave a mark in `marks` as they run, and a word where they are read. */
 async function plant(folder: string, marks: string, url: string): Promise<void> {
@@ -108,7 +111,10 @@ test("nothing planted runs or is read into a request, and the computer's own rg 
   expect(at.model.asked.at(0)?.lines).toEqual(["system", "user /go"]);
   const offered = at.model.asked.at(0)?.body.tools?.map((tool) => tool.function.name);
   expect(offered?.sort()).toEqual(
-    ["bash", "edit", "find", "grep", "keep", "kept", "ls", "read", "wake", "write"].sort(),
+    [
+      ...["bash", "edit", "find", "grep", "keep", "kept", "ls", "read", "wake", "write"],
+      ...OF_THE_APP,
+    ].sort(),
   );
   const { models } = await chat.ask("get_model_menu", {});
   expect(new Set(models.map(({ provider }) => provider))).toEqual(new Set(["fake"]));

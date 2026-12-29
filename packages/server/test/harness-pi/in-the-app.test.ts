@@ -7,8 +7,12 @@ import {
   ChatSessionPort,
   FolderPath,
   type OpenThreadArgs,
+  PasteFileStore,
   SessionFileStore,
   type ThreadId,
+  WorkThreadsPort,
+  withAttached,
+  YourYesPort,
 } from "@omp-app/contracts";
 import type { ChatEvent, ChatHostMethod, ChatHostMethodMap } from "@omp-app/contracts/chat-host";
 import { PI_METHODS } from "../../src/harness/pi/about";
@@ -218,6 +222,61 @@ test(
     await app.chats.pauseAll({ paused: false });
     await app.settled(threadId);
     expect(pc.model.asked.at(-1)?.lines.at(-1)).toBe("user held");
+  },
+  TEST_MS,
+);
+
+test(
+  "its agent has the app's own tools and is told what every chat is, also by the next program",
+  async () => {
+    const reads = /`(\/.*\/a list\.txt)`/;
+    const pc = await computer(({ lines }) => {
+      const last = lines.at(-1) ?? "";
+      if (last === "user open one")
+        return {
+          calls: [{ name: "thread_open", args: { title: "The tap", kind: "bug", text: "Drips." } }],
+        };
+      const [, path] = reads.exec(last) ?? [];
+      if (path !== undefined && last.startsWith("user"))
+        return { calls: [{ name: "read", args: { path } }] };
+      return { text: `re: ${last}` };
+    });
+    const first = await pc.start();
+    await first.client.port(YourYesPort).save({ lines: ["Selling the boat"] });
+    const app = appOn(first, pc.folder);
+    const { threadId } = await app.openNew();
+    await app.say(threadId, "open one");
+    const threads = first.client.port(WorkThreadsPort);
+    const [opened] = (await threads.list({})).threads;
+    expect(opened).toMatchObject({ title: "The tap", kind: "bug", owner: threadId });
+    expect(pc.model.asked.at(-1)?.lines.at(-1)).toStartWith("tool Opened thread ");
+
+    // A file sent in a thread is named by its path: `read` knows no other address.
+    const { folder } = await first.client.port(PasteFileStore).folder({ threadId });
+    await writeFile(join(folder, "a list.txt"), "bread and butter");
+    await threads.message({
+      id: opened?.id as never,
+      text: withAttached("What is on it?", [{ name: "a list.txt", size: "16 B" }]),
+      images: [],
+    });
+    const lastSaid = () => pc.model.asked.at(-1)?.lines.at(-1);
+    await until(() => lastSaid() === "tool bread and butter", 20_000);
+    await app.settled(threadId);
+
+    await pc.stop(first);
+    await crash(pc.folder);
+    const next = appOn(await pc.start(), pc.folder);
+    await next.open({ threadId });
+    await next.say(threadId, "and now");
+    const [before, after] = [pc.model.asked[0], pc.model.asked.at(-1)].map((asked) => ({
+      told: JSON.stringify(asked?.body.messages[0]?.content),
+      tools: asked?.body.tools?.map(({ function: { name } }) => name),
+    }));
+    expect(before?.told).toMatch(/You are a coding agent.*app-notice.*Selling the boat/);
+    for (const name of ["thread_open", "thread_read", "shared_todos", "broadcast"])
+      expect(before?.tools).toContain(name);
+    expect(after).toEqual(before as typeof after);
+    expect(pc.model.asked.at(-1)?.lines.join("\n")).not.toContain("local://a list");
   },
   TEST_MS,
 );

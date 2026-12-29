@@ -2,8 +2,9 @@
  * When somebody last signed in to a provider of pi's, written beside its chats: pi's own file of sign-ins has no time, and
  * is written again with each token that is renewed. A chat that stopped for want of a sign-in is tried again by it.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
 
 type Times = Record<string, number>;
 
@@ -20,12 +21,8 @@ export async function signedInTimes(root: string): Promise<Times> {
 }
 
 export async function noteSignIn(root: string, provider: string): Promise<void> {
-  const file = fileOf(root);
   const times = { ...(await signedInTimes(root)), [provider]: Date.now() };
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  const unfinished = `${file}.${crypto.randomUUID()}.tmp`;
-  await writeFile(unfinished, JSON.stringify(times), { mode: 0o600 });
-  await rename(unfinished, file);
+  await writeFileAtomic(fileOf(root), JSON.stringify(times));
 }
 
 /** By which OpenAI tells one installation of a program from another: made up once, and kept beside the chats. */
@@ -34,7 +31,6 @@ export async function deviceId(root: string): Promise<string> {
   const id = await readFile(file, "utf8").catch(() => "");
   if (id !== "") return id;
   const made = crypto.randomUUID();
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  await writeFile(file, made, { mode: 0o600 });
+  await writeFileAtomic(file, made);
   return made;
 }
