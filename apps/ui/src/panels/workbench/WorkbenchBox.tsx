@@ -9,7 +9,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { asAttachedFile } from "../../chat/attachedFiles";
 import { asAttachment } from "../../chat/attachments";
 import type { ChatController } from "../../chat/controller";
-import { harnessOf } from "../../chat/harness";
+import { chatHas } from "../../chat/harness";
 import { giveBackTo, keptBoxes } from "../../chat/keptBoxes";
 import { MessageBox, SendKey } from "../../chat/MessageBox";
 import { type Outgoing, useMessageBox } from "../../chat/useMessageBox";
@@ -145,7 +145,7 @@ export function WorkbenchBox({
             disabled={!box.typed}
           />
         }
-        secret={harnessOf(to) === undefined ? secret : null}
+        secret={chatHas(client, to, "secrets") ? secret : null}
         quick={{ where: "thread", history: sent, onSend: (prompt) => send(promptOf(prompt)) }}
       />
     </div>
