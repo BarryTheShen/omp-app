@@ -5,6 +5,7 @@
  */
 import {
   argsDigest,
+  browserLine,
   formOutline,
   normalizeWs,
   shortenPath,
@@ -37,6 +38,7 @@ export function callSummary(name: string, args: unknown): string {
     if (first !== undefined)
       return truncate(normalizeWs(first), 70) + (fields > 1 ? ` · ${fields} fields` : "");
   }
+  if (name.startsWith("browser_") && record !== null) return browserLine(name, record);
   for (const key of LEADS[name] ?? []) {
     const value = record?.[key];
     if (typeof value === "string" && value.trim() !== "") {
