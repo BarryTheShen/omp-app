@@ -19,6 +19,8 @@ export class Journal {
   readonly #ids = new Map<string, string | null>();
   /** What the turns have written, by the message as pi has it. */
   readonly #written = new WeakMap<object, string>();
+  /** The last one written that stands further up than the file's end. */
+  #placed: string | undefined;
 
   /** `session` holds what the file has (`forPi`) and what pi has added since. */
   constructor(file: ChatFile, session: SessionManager, given: Iterable<string>) {
@@ -59,9 +61,11 @@ export class Journal {
     const said = this.#named(entry);
     if (said === null) return null;
     const follows = this.#before(entry);
-    return this.#file.append(
-      follows === this.#file.leafId ? forFile(said) : forFile(said, follows),
-    );
+    const { leafId } = this.#file;
+    // What follows one that stands further up does so too.
+    if (follows === leafId && leafId !== this.#placed) return this.#file.append(forFile(said));
+    this.#placed = this.#file.append(forFile(said, follows));
+    return this.#placed;
   }
 
   /** The entry in the file that `entry` comes after. */
