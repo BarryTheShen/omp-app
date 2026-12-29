@@ -2,7 +2,6 @@
 import "./environment";
 import { runProgram } from "../../chat-program/program";
 import { PI } from "./about";
-import { piChat } from "./chat";
-import { counting } from "./entries";
+import { PI_WAYS, piChat } from "./chat";
 
-void runProgram(PI, piChat(), { counting });
+void runProgram(PI, piChat({ plugins: ["web", "background", "todo", "helpers"] }), PI_WAYS);
