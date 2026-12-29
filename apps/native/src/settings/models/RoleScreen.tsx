@@ -5,10 +5,12 @@
  * also shows its engines (`SearchEnginesPart`).
  */
 
+import type { AppClient } from "@omp-app/client";
 import type { AssignModelRoleParams, HubModel } from "@omp-app/contracts/chat-host";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { assignLevel, modelsFor, roleValueText, windowText } from "../../../../ui/src/models/hub";
+import { openAChat } from "../../../../ui/src/settings/openAChat";
 import { showSheet } from "../../actionSheet";
 import { Icon } from "../../chrome";
 import { Button, kit } from "../../dashboard/kit";
@@ -25,7 +27,7 @@ const SHOWN = 80;
 const selectorOf = (model: Pick<HubModel, "provider" | "modelId">): string =>
   `${model.provider}/${model.modelId}`;
 
-export function RoleScreen({ roleId }: { roleId: string }) {
+export function RoleScreen({ client, roleId }: { client: AppClient; roleId: string }) {
   const { chat, hub, problem, said, change, busy } = useHub();
   const [query, setQuery] = useState("");
   const atTop = useToTop();
@@ -38,7 +40,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
     return (
       <View style={styles.screen}>
         <Text style={[kit.muted, styles.pad]}>
-          {chat === null ? "Open a chat to set the roles." : (problem ?? "Reading the models…")}
+          {chat === null ? openAChat(client, "set the roles.") : (problem ?? "Reading the models…")}
         </Text>
       </View>
     );

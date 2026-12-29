@@ -87,7 +87,7 @@ export function SettingsTabScreen({
                 toSignIn();
               }}
             >
-              <SignInPart />
+              <SignInPart client={client} />
               <ProgramSignIns
                 client={client}
                 folder={folder}
