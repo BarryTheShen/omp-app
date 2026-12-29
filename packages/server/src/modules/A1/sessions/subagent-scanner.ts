@@ -1,6 +1,6 @@
 import { StringDecoder } from "node:string_decoder";
 import { openChatFile } from "./chat-file";
-import { isJsonObject, normalizeHeader, parseTitleSlotLine } from "./parser";
+import { HELPER_DONE, isJsonObject, normalizeHeader, parseTitleSlotLine } from "./parser";
 import { tailHashAt } from "./summary-resume";
 import type { ParseWarning, SessionHeader } from "./types";
 
@@ -19,7 +19,7 @@ export interface TranscriptFacts {
   readonly entryCount: number;
   readonly leafId: string | null;
   readonly agent: string | null;
-  /** Whether the transcript holds a successful `yield`, the worker's own report that it finished. */
+  /** Whether the transcript holds a successful `yield`, the worker's own report that it finished (`HELPER_DONE`). */
   readonly sawSuccessfulYield: boolean;
   /** The stop reason of the last assistant message, or null when it records none. */
   readonly assistantStopReason: string | null;
@@ -108,6 +108,7 @@ function consumeLine(raw: string, final: boolean, state: Accumulator): void {
   if (state.agent === null && value.type === "session_init" && typeof value.agent === "string") {
     state.agent = value.agent.length > 0 ? value.agent : null;
   }
+  if (value.type === "custom" && value.customType === HELPER_DONE) state.sawSuccessfulYield = true;
   if (value.type !== "message" || !isJsonObject(value.message)) return;
   const message = value.message;
   state.endedNormally = message.role === "assistant" && message.stopReason === "stop";
