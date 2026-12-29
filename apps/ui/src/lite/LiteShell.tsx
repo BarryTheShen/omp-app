@@ -144,8 +144,9 @@ export function LiteShell({
   readonly launchFolder: FolderPath;
 }): ReactNode {
   const { folder } = useFolder(client, launchFolder);
-  // What a new chat runs on, which a browser that shows the view for the first time has yet to hear.
-  const { known } = useNewChatsOn(client);
+  // What a new chat runs on, which a browser that shows the view for the first time has yet to hear. A chat that is there
+  // already (the address names it) does not wait for that: the view would be blank until the answer.
+  const ready = useNewChatsOn(client).known || liteChat(window.location.search) !== null;
   // The framing app's greeting, suggestions and placeholder (#2845), from the address, then from what it sends.
   const { settings } = useEmbed();
   const choices = useMemo(
@@ -176,7 +177,7 @@ export function LiteShell({
     <div data-app-root="true" className="flex h-full min-w-0 flex-col bg-panel">
       <ConnectionBanner client={client} />
       <LiteContext value={choices}>
-        {known && (
+        {ready && (
           <ChatLinkContext value={openNamedChat}>
             <LiteChats key={folder} client={client} folder={folder} />
           </ChatLinkContext>
