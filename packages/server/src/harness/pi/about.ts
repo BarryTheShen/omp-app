@@ -38,6 +38,8 @@ export const PI_METHODS = [
   "cancel_job",
   "get_subagents",
   "set_subagent_subscription",
+  "get_subagent_messages",
   "cancel_subagent",
   "steer_subagent",
+  "wake_subagent",
 ] as const satisfies readonly ChatHostMethod[];
