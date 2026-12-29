@@ -92,6 +92,11 @@ test("a summary asked for by hand holds the messages back until it is done", asy
     "user three",
   ]);
   await asksTheSame(at, chat, { settings }, "four");
+
+  await chat.say("/compact the numbers");
+  const typed = at.model.asked.at(-1);
+  expect(isSummary(typed?.lines ?? [])).toBeTrue();
+  expect(JSON.stringify(typed?.body.messages)).toContain("the numbers");
 });
 
 test("a reply that failed is left out as the chat asks again, by itself, by hand and after a restart", async () => {
