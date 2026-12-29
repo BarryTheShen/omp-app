@@ -3,6 +3,7 @@
  * model that goes on is to find its calls as it made them.
  */
 import { type ChatMessage, INTENT_FIELD, type ToolCallContent } from "@omp-app/contracts/chat";
+import { rowOf, type Task } from "./jobs";
 
 type Args = Readonly<Record<string, unknown>>;
 
@@ -174,4 +175,32 @@ export function asCalled(message: ChatMessage): ChatMessage {
     return { ...rest, name: harness.name, arguments: { ...harness.arguments } };
   });
   return { ...message, content };
+}
+
+/** A message a plugin puts into the chat. */
+interface Notice {
+  readonly customType: string;
+  readonly content: unknown;
+  readonly details?: unknown;
+  readonly display: boolean;
+}
+
+/** The end of a job in the background, which the app tells in a row (omp's `async-result`) and the plugin in XML. */
+export function noticeOf<Of extends Notice>(notice: Of): Of & { readonly harness?: object } {
+  const { customType, content, details } = notice;
+  if (customType !== "background-task-notification") return notice;
+  const { error = "", ...task } = details as Task & { readonly error?: string };
+  const { type, label, status, startTime, endTime = Date.now() } = rowOf(task);
+  return {
+    ...notice,
+    customType: "async-result",
+    content: error,
+    details: { jobs: [{ type, jobId: label, status, durationMs: endTime - startTime }] },
+    harness: { customType, content, details },
+  };
+}
+
+/** A message of the file as the plugin made it. */
+export function asTold({ harness, ...notice }: Notice & { readonly harness: object }): Notice {
+  return "customType" in harness ? { ...notice, ...(harness as Partial<Notice>) } : notice;
 }

@@ -198,7 +198,7 @@ function lightResult(message: Json): Json {
 }
 
 /** One of omp's notices (`custom_message`, a `custom` message) with a long text cut to the line it folds to. */
-function lightNotice(notice: Json): Json {
+function lightNotice({ harness: _harness, ...notice }: Json): Json {
   const { content, details } = notice;
   const cutText = (part: unknown): unknown =>
     isObject(part) && typeof part.text === "string" && part.text.length > NOTICE_CHARS

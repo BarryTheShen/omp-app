@@ -1,5 +1,7 @@
 /** What a person says while a tool runs: it reaches the model at the next request, and stays there. */
 import { afterEach, expect } from "bun:test";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import type { Reply } from "./model";
 import { asksTheSame, endAll, entriesOf, picture, place, test, until } from "./rig";
 
@@ -44,13 +46,21 @@ test("said during a tool, with a picture: in the next request, the one after, th
   expect(said).toEqual(["go", "look here", "/and this", "and then"]);
 });
 
-test("a picture too large for a model is made smaller, the same after a restart", async () => {
+test("a picture too large for a model is made smaller, once: the chat goes on with it as it was made", async () => {
   const at = await place(() => ({ text: "seen" }));
   const chat = await at.start();
   await chat.say("a large one", [picture(4_000, 3_000)]);
   await asksTheSame(at, chat, {}, "again");
   const first = JSON.stringify(at.model.asked.at(-1)?.body.messages[1]);
   expect(first).toContain("original 4000x3000");
+  await chat.end();
+  const folder = join(chat.file.slice(0, -".jsonl".length), "pictures");
+  const [kept] = await readdir(folder);
+  const made = { data: "bWFkZQ==", mimeType: "image/png", note: "made before" };
+  await Bun.write(join(folder, kept as string), JSON.stringify(made));
+  const next = await at.start({}, chat.file);
+  await next.say("once more");
+  expect(JSON.stringify(at.model.asked.at(-1)?.body.messages[1])).toContain("made before");
 }, 20_000);
 
 test("said as the last reply is written: the run goes on with it, and answers it once", async () => {
