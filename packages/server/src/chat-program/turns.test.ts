@@ -458,7 +458,7 @@ test("a page that joins is shown what is live, and a chat begun anew leaves the 
   });
 });
 
-test("what goes with a message is found before it is answered, not for another try, and a stop ends the search", async () => {
+test("what goes with a message is found before it is answered, and a stop ends the search", async () => {
   const got: (string | null)[] = [];
   const over: string[][] = [];
   const at = chat(
@@ -484,7 +484,7 @@ test("what goes with a message is found before it is answered, not for another t
   await at.ask("3", "prompt", { text: "slow" });
   await at.ask("4", "abort");
   await at.quiet();
-  expect(got).toEqual(["about tea", null]);
+  expect(got).toEqual(["about tea", "about tea"]);
   expect(over).toEqual([["user", "assistant"], ["assistant"], ["user", "assistant"]]);
   expect(at.turns.file.messages.at(-1)).toMatchObject({ stopReason: "aborted" });
 });
