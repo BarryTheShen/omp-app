@@ -89,20 +89,15 @@ const FORMS: Readonly<Record<string, (args: Args, known: Known) => Shown>> = {
       },
     };
   },
-  subagent: ({ agent, task, tasks, action }) => {
-    if (task === undefined && tasks === undefined)
-      return { name: "task", args: { agent, description: action } };
-    const items = list(tasks ?? [{ task }]).map((each) =>
-      ofHelper((each as { readonly task?: unknown }).task),
-    );
-    return {
-      name: "task",
-      args: {
-        agent: agent ?? (list(tasks)[0] as { readonly agent?: unknown } | undefined)?.agent,
-        ...(tasks === undefined ? items[0] : { tasks: items }),
-      },
-    };
-  },
+  subagent: ({ task, tasks }) => ({
+    name: "task",
+    args:
+      tasks === undefined
+        ? ofHelper(task)
+        : {
+            tasks: list(tasks).map((each) => ofHelper((each as { readonly task?: unknown }).task)),
+          },
+  }),
 };
 
 /** What is done to the to-do list, in omp's words for it; any other goes by its own. */

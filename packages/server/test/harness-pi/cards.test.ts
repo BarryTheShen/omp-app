@@ -116,7 +116,7 @@ test("a plugin's tool has the card of the app's that does the same: no raw argum
     hostname: "127.0.0.1",
     fetch: () => Response.json({ results: pages.map((page) => ({ ...page, text: "All of it" })) }),
   });
-  const helper = (task: string) => ({ agent: "helper", task });
+  const helper = (task: string) => ({ task });
   const calls = (job: string, page: string) => [
     { name: "web_search", args: { queries: ["trees", "leaves"] } },
     { name: "fetch_content", args: { url: page } },
@@ -154,8 +154,8 @@ test("a plugin's tool has the card of the app's that does the same: no raw argum
     "bash: sleep 60",
     "job: list",
     expect.stringMatching(/^job: cancel b\w+$/),
-    "task: helper Look around",
-    "task: helper Look left 2 tasks",
+    "task: Look around",
+    "task: Look left 2 tasks",
   ]);
   expect(drawn[0]).toContain("Leaves");
   expect(drawn[5]).toContain("async running");

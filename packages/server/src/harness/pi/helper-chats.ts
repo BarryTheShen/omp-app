@@ -12,9 +12,9 @@ import type { OpenChat } from "../../chat-program/program";
 import { HELPER_DONE } from "../../modules/A1/sessions/parser";
 import { Cards, type PiMessage } from "./cards";
 import { firstLine } from "./forms";
+import { HELPER } from "./helpers";
 
-/** The one kind there is, and the first part of each one's name. */
-const KIND = "helper";
+/** The first part of each one's name. */
 const NAME = "Helper-";
 /** What stands before a helper's task where the plugin asks it (`runs/foreground/execution.js`). */
 const ASKED = "Task: ";
@@ -145,7 +145,7 @@ class Helper {
     this.#index = index;
     this.#roster = roster;
     this.#file = chat.helper(this.id);
-    this.#keep({ type: "session_init", agent: KIND });
+    this.#keep({ type: "session_init", agent: HELPER });
     this.#keep({ type: "model_change", model: this.#model });
     session.subscribe((event) => this.#hear(event));
   }
@@ -219,7 +219,7 @@ class Helper {
     return {
       index: this.#index,
       id: this.id,
-      agent: KIND,
+      agent: HELPER,
       description: firstLine(this.#task),
       exitCode: this.#status === "completed" ? 0 : 1,
       aborted: this.#status === "aborted",
@@ -234,7 +234,7 @@ class Helper {
   #named() {
     return {
       index: this.#index,
-      agent: KIND,
+      agent: HELPER,
       agentSource: "bundled" as const,
       description: firstLine(this.#task),
       parentToolCallId: this.call,
