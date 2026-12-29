@@ -32,7 +32,6 @@ import { Cards, type PiMessage } from "./cards";
 import { counting, keptFrom } from "./entries";
 import { keepJobsIn } from "./environment";
 import { signedOutOf } from "./failures";
-import { shownCall } from "./forms";
 import { HelperChats } from "./helper-chats";
 import { giveHelpers, type Refused } from "./helpers";
 import { Jobs } from "./jobs";
@@ -48,7 +47,7 @@ import {
   shell,
 } from "./session";
 import { signInMethods } from "./sign-in";
-import { todosOf } from "./todos";
+import { taskOf, todosOf } from "./todos";
 
 export const PI_WAYS: HarnessWays = {
   traits: { ownTodos: true, quietSummary: true },
@@ -100,7 +99,7 @@ class PiChat implements HarnessedChat {
   #unasked = false;
   /** What the person said and pi is still to take up, by its entries in the file. */
   readonly #asked: string[] = [];
-  readonly #cards = new Cards();
+  readonly #cards: Cards;
 
   constructor(chat: OpenChat, models: ModelRuntime, options: PiOptions) {
     this.#chat = chat;
@@ -114,6 +113,10 @@ class PiChat implements HarnessedChat {
       notice: (message) => this.#warn(message),
     });
     this.helpers = new HelperChats(chat);
+    this.#cards = new Cards({
+      task: (id) => taskOf(chat.file(), id),
+      helpers: (call) => this.helpers.cameTo(call),
+    });
     this.methods = this.#answers();
   }
 
@@ -531,12 +534,12 @@ class PiChat implements HarnessedChat {
         return;
       case "tool_execution_start":
       case "tool_execution_update": {
-        const { name, args } = shownCall(event.toolName, event.args);
+        const { name, args } = this.#cards.call(event.toolName, event.args);
         emit({ ...event, toolName: name, args });
         return;
       }
       case "tool_execution_end": {
-        const { name } = shownCall(event.toolName, {});
+        const { name } = this.#cards.call(event.toolName, {});
         emit({ ...event, toolName: name, result: this.#cards.resultOf(event) });
         return;
       }
