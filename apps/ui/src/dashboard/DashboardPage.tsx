@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { ChatTarget } from "../chat/controller";
+import { OMP } from "../ompName";
 import { AccountsSection } from "../panels/usage/UsagePanel";
 import { AnswerEveryChat } from "../panels/workbench/AnswerQuestions";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
@@ -996,7 +997,7 @@ export function DashboardBody({
                 <Section
                   key={harness}
                   title={`Usage windows in ${name}`}
-                  hint={`Of the accounts ${name} is signed in to, where omp is signed in to another.`}
+                  hint={`Of the accounts ${name} is signed in to, where ${OMP} is signed in to another.`}
                 >
                   <AccountsSection
                     client={client}
