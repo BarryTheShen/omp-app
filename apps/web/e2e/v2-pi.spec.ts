@@ -216,7 +216,6 @@ otherTest(
       ["get_search_content", found, /^read what was found on the web/],
       ["thread_open", { title: "Look", kind: "task", text: "To do" }, /Opened thread/],
       ["shared_todos", { action: "add", title: "Buy milk" }, /Added "Buy milk" to the list/],
-      ["tool_search", { query: "word" }, /^tool_search word query word No matching tools/],
     ];
     for (const [name, args] of tools) await useTool(page, name, args);
     // The model sees a picture, and has no words of the tool's to repeat.
@@ -532,6 +531,7 @@ otherTest(
       await expect(asks).toHaveCount(0, { timeout: MINUTE });
       await send(page, call("tool_search", { query: "echo" }));
       await said(page, "tool said: Loaded 1 tool");
+      expect((await openCards(page)).at(-1)).toMatch(/^tool_search echo query echo Loaded 1 tool/);
       await send(page, call("mcp__garden_echo", {}));
       await said(page, "tool said: made-up answer");
       await page.reload();
