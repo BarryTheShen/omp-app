@@ -26,7 +26,7 @@ import type { ChatFile } from "../../chat-program/chat-file";
 import { withSkillPath } from "../../chat-program/instructions";
 import { RECALLED } from "../../chat-program/memory";
 import { HostMethodError } from "../../chat-program/method-error";
-import { NO_MODEL_HINT } from "../../chat-program/no-model";
+import { noModelHint } from "../../chat-program/no-model";
 import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
 import type { Run, RunEvent } from "../../chat-program/turns";
 import { AppTools } from "./app-tools";
@@ -305,7 +305,7 @@ class PiChat implements HarnessedChat {
     signal: AbortSignal,
   ): Promise<string> => {
     const own = modelOf(this.#session);
-    if (own === undefined) throw new Error(NO_MODEL_HINT);
+    if (own === undefined) throw new Error(NO_MODEL);
     const costOf = ({ cost }: typeof own): number => cost.input + cost.output;
     // One without a price says nothing of what it costs: where none has one, the chat's own it is.
     const priced = (await this.#models.getAvailable(own.provider)).filter(
@@ -413,7 +413,7 @@ class PiChat implements HarnessedChat {
     if (model !== undefined && (await this.#models.checkAuth(model.provider)) !== undefined) return;
     // pi has not heard the message.
     this.#stale = true;
-    if (model === undefined) throw new Error(NO_MODEL_HINT);
+    if (model === undefined) throw new Error(NO_MODEL);
     const provider = this.#models.getProvider(model.provider);
     const listed = provider?.auth.oauth?.name ?? provider?.name;
     throw new Error(signedOutWords(providerWord(model.provider, listed)));
@@ -532,6 +532,10 @@ class PiChat implements HarnessedChat {
     }
   }
 }
+
+const NO_MODEL = noModelHint(
+  "Nobody is signed in to a provider for pi on the app's computer: sign in to one",
+);
 
 /** The last messages a person said in a chat, by their entries. */
 function lastSaid(file: ChatFile, count: number): string[] {
