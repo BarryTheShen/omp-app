@@ -6,6 +6,7 @@ import {
   partWords,
   resetsInWords,
   spendWords,
+  wholeNote,
 } from "./usage-words";
 
 describe("combinedShare", () => {
@@ -82,4 +83,11 @@ describe("partWords and spendWords (#14)", () => {
     expect(spendWords(0.004)).toBe("under $0.01");
     expect(spendWords(0)).toBe("$0.00");
   });
+});
+
+test("under the whole chat's numbers stands what is in them and what is not", () => {
+  expect(wholeNote(0, true)).toBe("With its subagents.");
+  expect(wholeNote(1, true)).toBe("With its subagents; 1 reply had no price and is left out.");
+  expect(wholeNote(1_200, false)).toBe("1,200 replies had no price and are left out.");
+  expect(wholeNote(0, false)).toBeUndefined();
 });
