@@ -1,6 +1,11 @@
-import type { LoginProvider, SignedOut } from "@omp-app/contracts/chat-host";
+import {
+  type LoginProvider,
+  mcpSignedOutWords,
+  type SignedOut,
+  signedOutWords,
+} from "@omp-app/contracts/chat-host";
 import { expect, test } from "vitest";
-import { stillSignedOut } from "./signBackIn";
+import { signBackIn, stillSignedOut } from "./signBackIn";
 
 const claude: SignedOut = { name: "Claude", title: "Claude is signed out", text: "" };
 
@@ -41,4 +46,29 @@ test("an account that was signed out is back once it is listed again, whatever o
   expect(
     await stillSignedOut(chat(true, "anthropic", ["other@example.com", "me@example.com"]), mine),
   ).toBe(false);
+});
+
+test("an MCP server is signed in to as one, though a provider has its name, and only its own notice goes", async () => {
+  const closed: string[] = [];
+  let status: "connected" | "disconnected" | null = null;
+  const signing = {
+    store: {
+      getSnapshot: () => ({
+        notices: [
+          { id: "server", text: mcpSignedOutWords("Claude") },
+          { id: "provider", text: signedOutWords("Claude") },
+        ],
+      }),
+      toast: () => undefined,
+    },
+    mcpReauth: async (name: string) => ({ name, status, cancelled: status === null }),
+    closeNotice: (id: string) => closed.push(id),
+  } as unknown as Parameters<typeof signBackIn>[0];
+  expect(await signBackIn(signing, "Claude", true)).toBe(false);
+  status = "disconnected";
+  await expect(signBackIn(signing, "Claude", true)).rejects.toThrow("did not connect");
+  expect(closed).toEqual([]);
+  status = "connected";
+  expect(await signBackIn(signing, "Claude", true)).toBe(true);
+  expect(closed).toEqual(["server"]);
 });
