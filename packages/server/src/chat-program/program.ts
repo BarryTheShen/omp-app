@@ -9,6 +9,8 @@ import type { ChatHostHello, ChatHostMethod } from "@omp-app/contracts/chat-host
 import { appNotes } from "./access-note";
 import type { AppTool } from "./app-tool";
 import { appTools } from "./app-tools";
+import { Browser } from "./browser/browser";
+import { browserTools } from "./browser/tools";
 import { ChatFile, type Counting } from "./chat-file";
 import { type AskAside, nameAfterFirstAnswer } from "./chat-name";
 import { withCommands } from "./commands";
@@ -86,6 +88,8 @@ export interface HarnessWays {
   readonly counting?: Counting;
   /** It gives its agent the tools of the person's MCP servers; else nobody asks for them. */
   readonly mcpServers?: true;
+  /** Its agent has no browser of its own: it is given the app's tools for one (`browser/`). */
+  readonly browser?: true;
 }
 
 /** What a chat's program is, as its server knows it (`Harness.program`). */
@@ -95,7 +99,7 @@ export type ProgramIdentity = Required<Pick<ChatHostHello, "harness" | "version"
 export async function runProgram(
   who: ProgramIdentity,
   harnessed: (chat: OpenChat) => HarnessedChat | Promise<HarnessedChat>,
-  { traits = {}, counting, mcpServers: takesServers }: HarnessWays = {},
+  { traits = {}, counting, mcpServers: takesServers, browser: givesBrowser }: HarnessWays = {},
 ): Promise<never> {
   const opened = await openLink(process.argv.slice(2), () => process.exit(1));
   if (opened === null) return process.exit(1);
@@ -125,6 +129,8 @@ export async function runProgram(
     const file =
       saved === undefined ? begin() : ChatFile.open(saved, failed, counting, secrets.hidden);
     const mcpServers = new McpServers(frame.requests, frame.emit);
+    const browser =
+      givesBrowser && new Browser((signal) => frame.requests.ask("app.browser", null, signal));
     let harness: HarnessedChat | undefined;
     let sideQuestions: SideQuestions | undefined;
     const ends = new AbortController();
@@ -134,6 +140,7 @@ export async function runProgram(
       another: () => {
         // What is left of the chat that ends here.
         void memory?.end();
+        void browser?.end();
         sideQuestions?.cancel();
         return begin();
       },
@@ -164,7 +171,11 @@ export async function runProgram(
       begin: turns.begin,
       alone: turns.alone,
       settle: turns.settle,
-      tools: [...appTools(frame, traits), ...(memory?.tools ?? [])],
+      tools: [
+        ...appTools(frame, traits),
+        ...(memory?.tools ?? []),
+        ...(browser === undefined ? [] : browserTools(browser)),
+      ],
       notes: notes.join("\n\n"),
       instructions,
       secrets,
@@ -237,7 +248,7 @@ export async function runProgram(
         quiet?.end();
         sideQuestions?.cancel();
         await Promise.all([turns.close(), close?.()]);
-        await memory?.end();
+        await Promise.all([memory?.end(), browser?.end()]);
       },
     });
     stopHandback();

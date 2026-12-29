@@ -62,6 +62,7 @@ import {
 export * from "./agent-notes";
 export { CHAT_HOST_CHAT_ARG, CHAT_HOST_SOCKET_ARG, CHAT_HOST_WALL_ARG } from "./args";
 export * from "./broadcast";
+export * from "./browser";
 export * from "./dialogs";
 export * from "./host-requests";
 export * from "./host-tools";

@@ -58,6 +58,8 @@ export interface RelayHost {
   stop(): void;
   refresh(): Promise<EdgeRelayState>;
   state(): EdgeRelayState;
+  /** Where the relay is that was looked at last, `http://127.0.0.1:<port>`. */
+  address(): string;
   /**
    * Joins a carrier's socket to what it brings (`CarryLink`); why not, in plain words, while "Your own browser" is not
    * chosen.
@@ -122,6 +124,7 @@ export class EdgeRelay implements RelayHost {
   #carriers = 0;
   #problem: string | null = null;
   #state: EdgeRelayState = IDLE;
+  #address: string | null = null;
 
   constructor(options: {
     readonly port: number;
@@ -237,7 +240,12 @@ export class EdgeRelay implements RelayHost {
           ? own
           : ((await this.#discovery.endpoints()).find((published) => published !== own) ?? own);
     this.#state = await this.#look(address);
+    this.#address = address;
     return this.#state;
+  }
+
+  address(): string {
+    return this.#address ?? this.#ownAddress();
   }
 
   state(): EdgeRelayState {

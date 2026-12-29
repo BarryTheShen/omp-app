@@ -61,6 +61,7 @@ export const PI_WAYS: HarnessWays = {
   traits: { ownTodos: true, quietSummary: true },
   counting,
   mcpServers: true,
+  browser: true,
 };
 /** The tools whose calls get the values of the secrets they name (`shellTool`). */
 const COMMANDS = ["bash"];
