@@ -28,6 +28,7 @@ import {
   type ChatEvent,
   type ChatHostMethod,
   type ChatHostMethodMap,
+  isHostToolCall,
   noModelOf,
   signedOutOf,
 } from "@omp-app/contracts/chat-host";
@@ -318,6 +319,47 @@ test(
     expect((await other.request(threadId, "get_state", {})).isStreaming).toBeTrue();
     await until(() => heard.some(({ type }) => type === "prompt_result"), 20_000);
     expect(JSON.stringify(heard)).toContain(`"text":"${text}"`);
+  },
+  TEST_MS,
+);
+
+test(
+  "a page around the chat gives it a tool, also when its program is another; the tool goes with the page",
+  async () => {
+    const pc = await computer(({ lines }) =>
+      lines.at(-1)?.startsWith("user read") === true
+        ? { calls: [{ name: "read_page", args: {} }] }
+        : { text: "ok" },
+    );
+    const running = await pc.start();
+    const app = appOn(running, pc.folder);
+    const { threadId } = await app.openNew();
+    const { client } = pc.link(running);
+    const page = client.port(ChatSessionPort);
+    await page.open({ threadId, harnesses: true });
+    const events = await client.subscribe(ChatSessionPort, "event", { scope: threadId });
+    events.onEvent((payload) => {
+      if (payload.kind !== "host_request" || !isHostToolCall(payload.request)) return;
+      const answer = { content: [{ type: "text" as const, text: "what the page says" }] };
+      void page.answer({ threadId, id: payload.request.id, answer });
+    });
+    const parameters = { type: "object", properties: {} };
+    const params = { tools: [{ name: "read_page", description: "Reads the page.", parameters }] };
+    const given = { threadId, method: "set_host_tools", params, registrationOwner: "it" } as const;
+    expect(await page.request(given)).toEqual({ toolNames: ["read_page"] });
+    await app.say(threadId, "read it");
+    expect(pc.model.asked.at(-1)?.lines.at(-1)).toBe("tool what the page says");
+    await crash(pc.folder);
+    const state = () => app.request(threadId, "get_state", {});
+    await until(async () => (await refusal(state())).code === "none", 10_000);
+    await app.say(threadId, "read it again");
+    expect(pc.model.asked.at(-1)?.lines.at(-1)).toBe("tool what the page says");
+    client.dispose();
+    await until(async () => {
+      await app.say(threadId, "and now");
+      const { tools = [] } = pc.model.asked.at(-1)?.body ?? {};
+      return !tools.some((tool) => tool.function.name === "read_page");
+    }, 10_000);
   },
   TEST_MS,
 );

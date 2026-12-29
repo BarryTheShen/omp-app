@@ -27,6 +27,7 @@ import { lastMessagesAfter } from "../../chat-program/last-messages";
 import { RECALLED } from "../../chat-program/memory";
 import { HostMethodError } from "../../chat-program/method-error";
 import { modelGoneWords } from "../../chat-program/model-gone";
+import { pageTools } from "../../chat-program/page-tools";
 import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
 import type { SideQuestion } from "../../chat-program/side-questions";
 import type { Run, RunEvent } from "../../chat-program/turns";
@@ -108,7 +109,7 @@ class PiChat implements HarnessedChat {
   /** What the person said and pi is still to take up, by its entries in the file. */
   readonly #asked: string[] = [];
   readonly #cards: Cards;
-  /** pi's session is made anew by one at a time. */
+  /** pi's session is made anew, or given other tools, by one at a time. */
   #renewing: Promise<unknown> = Promise.resolve();
   readonly #signIns: ReturnType<typeof signInMethods>;
   readonly #heard: ReturnType<typeof onSignIn>;
@@ -242,7 +243,7 @@ class PiChat implements HarnessedChat {
     }).catch((error: Error) => this.#warn(`The sign-in was not taken up: ${error.message}`));
   }
 
-  #renew(work: () => Promise<void>): Promise<void> {
+  #renew<Done>(work: () => Promise<Done>): Promise<Done> {
     const done = this.#renewing.then(work);
     this.#renewing = done.catch(() => undefined);
     return done;
@@ -354,7 +355,12 @@ class PiChat implements HarnessedChat {
         this.#session.abortBash();
         return {};
       },
-      set_thread_tools: async ({ tools }) => ({ toolNames: this.#tools.renew(tools) }),
+      set_thread_tools: ({ tools }) =>
+        this.#renew(async () => ({ toolNames: this.#tools.renew(tools) })),
+      set_host_tools: ({ tools }) =>
+        this.#renew(async () => ({
+          toolNames: this.#tools.give(pageTools(tools, this.#chat.frame)),
+        })),
       get_jobs: async ({ recentLimit }) => ({ jobs: hidden(await this.#jobs.list(recentLimit)) }),
       inspect_job: async ({ jobId }) => ({ job: hidden(await this.#jobs.inspect(jobId)) }),
       cancel_job: async ({ jobId }) => ({ cancelled: await this.#jobs.cancel(jobId) }),
