@@ -24,8 +24,12 @@ import { parseSessionContent } from "../modules/A1/sessions/parser";
 import { sessionBucketPath } from "../modules/A1/sessions/paths";
 
 type WithoutBase<Entry> = Entry extends EntryBase ? Omit<Entry, keyof EntryBase> : never;
-/** What is said of an entry; its id, its time and the entry it follows come with writing it. */
-export type NewEntry = WithoutBase<SessionEntry>;
+/** What is said of an entry. Its time and the entry it follows come with writing it, and an id where it has none yet. */
+export type NewEntry = WithoutBase<SessionEntry> & {
+  /** What the chat's harness has of it beside: kept as it is, for the harness alone. */
+  readonly harness?: unknown;
+  readonly id?: string;
+};
 
 /** The title line, its newline included. */
 const TITLE_BYTES = 256;
@@ -116,17 +120,17 @@ export class ChatFile {
     return this.#entries.at(-1)?.id ?? null;
   }
 
-  /** Adds an entry to the chat, and to its file once that has a message. */
-  append(entry: NewEntry): void {
-    const { type, ...said } = entry;
+  /** Adds an entry to the chat, and to its file once that has a message; its id. */
+  append(entry: NewEntry): string {
+    const { type, id = crypto.randomUUID(), ...said } = entry;
     this.#entries.push({
       type,
-      id: crypto.randomUUID(),
+      id,
       parentId: this.leafId,
       timestamp: new Date().toISOString(),
       ...said,
     } as SessionEntry);
-    if (this.#size === 0 && type !== "message") return;
+    if (this.#size === 0 && type !== "message") return id;
     try {
       this.#save();
       this.#torn = false;
@@ -134,6 +138,7 @@ export class ChatFile {
       this.#torn = true;
       this.#failed(error instanceof Error ? error : new Error(String(error)));
     }
+    return id;
   }
 
   /** Names the chat; a name longer than its line is cut. */
