@@ -23,6 +23,7 @@ import {
   WakeUpsPort,
   WorkThreadsPort,
   withAttached,
+  YourYesPort,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatMessage } from "@omp-app/contracts/chat";
@@ -31,6 +32,7 @@ import { scout } from "../../test/e2e/agents-rig";
 import { crash, endServers, type RunningServer, setup, until } from "../../test/e2e/whole-server";
 import { ECHO_METHODS } from "../../test/harness-echo/echo";
 import { echoHarness } from "../../test/harness-echo/harness";
+import { ACCESS_SSH_CONFIG_ENV } from "../chat-program/access-note";
 import { runMaintenance } from "../launcher/maintenance-cli";
 
 // The echo's program runs as the server's own chats do on Linux: in a session of its own, looked after in `/proc`.
@@ -91,15 +93,14 @@ async function saidIn(sessionFile: string): Promise<(readonly [role: string, tex
     );
 }
 
-/** What the echo's agent answers in a chat once one of the app's tools it was told to call has. */
-async function calling(
+type Chat = Pick<ChatOpenResult, "threadId" | "sessionFile">;
+
+/** What the echo answers in a chat. */
+async function answerTo(
   app: ReturnType<typeof appOn>,
-  { threadId, sessionFile }: Pick<ChatOpenResult, "threadId" | "sessionFile">,
-  tool: string,
-  args: object,
-  agent: "call" | "sub" = "call",
+  { threadId, sessionFile }: Chat,
+  text: string,
 ): Promise<string> {
-  const text = `${agent}_tool ${tool} ${JSON.stringify(args)}`;
   const before = existsSync(sessionFile) ? (await saidIn(sessionFile)).length : 0;
   await app.request(threadId, "prompt", { text, streamingBehavior: "followUp" });
   let answer: string | undefined;
@@ -111,6 +112,15 @@ async function calling(
   }, 20_000);
   return answer ?? "";
 }
+
+/** The same once one of the app's tools that its agent was told to call has answered. */
+const calling = (
+  app: ReturnType<typeof appOn>,
+  chat: Chat,
+  tool: string,
+  args: object,
+  agent: "call" | "sub" = "call",
+): Promise<string> => answerTo(app, chat, `${agent}_tool ${tool} ${JSON.stringify(args)}`);
 
 /** What a call is refused with. */
 const refusal = (call: Promise<unknown>) =>
@@ -524,6 +534,13 @@ test(
       to: { kind: "chat", threadId: lead.threadId },
       images: [],
     });
+    // Its chat is told of it, and its agent opens the file.
+    await until(
+      async () =>
+        existsSync(lead.sessionFile) &&
+        (await saidIn(lead.sessionFile)).at(-1)?.join() === "assistant,bread and butter",
+      20_000,
+    );
     const named = `  - \`${path}\` (16 B)`;
     for (const chat of [lead, other]) {
       const read = await calling(app, chat, "thread_read", { id });
@@ -535,11 +552,40 @@ test(
     await pc.stop(first);
     await crash(pc.folder);
     const next = appOn(await pc.start(), pc.folder);
-    await next.open({ threadId: other.threadId });
+    for (const { threadId } of [lead, other]) await next.open({ threadId });
     expect(await calling(next, other, "thread_read", { id })).toContain(named);
+    const earlier = await answerTo(next, lead, "earlier");
+    expect(earlier).toContain(`\n- \`${path}\` (16 B)\n`);
+    expect(earlier).not.toContain("local://");
     // To the person's app the thread is as it was.
     const [opened] = (await next.client.port(WorkThreadsPort).read({ id })).entries;
     expect(opened).toMatchObject({ text: expect.stringContaining("`local://a list.txt`") });
+  },
+  TEST_MS,
+);
+
+test(
+  "it is told what every chat is: the user's list as it is when the chat starts, the linked computers, and nothing of omp's",
+  async () => {
+    const pc = await computer();
+    const app = appOn(await pc.start(), pc.folder);
+    const computers = join(pc.folder, "ssh_config");
+    await writeFile(computers, "Host laptop\n");
+    const before = Bun.env[ACCESS_SSH_CONFIG_ENV];
+    Bun.env[ACCESS_SSH_CONFIG_ENV] = computers;
+    try {
+      await app.client.port(YourYesPort).save({ lines: ["Selling the boat"] });
+      const chat = await app.openNew();
+      const told = (words: string) => answerTo(app, chat, `told ${words}`);
+      expect(await told("Selling")).toBe("- Selling the boat");
+      expect(await told("server: laptop")).toContain(`ssh -F ${computers} <name>`);
+      expect(await told('app-notice source="…"')).toContain("`thread_read` gives its path");
+      // It answers with what it was sent where nothing of what it is told has the words.
+      expect(await told("ask_async")).toBe("told ask_async");
+    } finally {
+      if (before === undefined) delete Bun.env[ACCESS_SSH_CONFIG_ENV];
+      else Bun.env[ACCESS_SSH_CONFIG_ENV] = before;
+    }
   },
   TEST_MS,
 );
