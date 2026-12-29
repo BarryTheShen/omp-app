@@ -9,19 +9,30 @@ interface PendingRequest {
   readonly method: ChatHostHostMethod;
   /** What was asked, to ask a server that attaches later again. */
   readonly params: unknown;
+  /** A server was there to hear it. */
+  heard: boolean;
   readonly resolve: (answer: unknown) => void;
   readonly reject: (error: Error) => void;
 }
 
+/** What may have been done though no answer came: a server that attaches later is not asked for it again. */
+const ONCE: Partial<Record<ChatHostHostMethod, string>> = {
+  "app.mcp_call":
+    "The app started anew during this call. It may have been carried out all the same: check before you call it again.",
+};
+
 /** The host's requests to the server that wait for an answer. */
 export class HostRequests {
   readonly #write: (message: object) => boolean;
+  readonly #attached: () => boolean;
   readonly #pending = new Map<string, PendingRequest>();
   #next = 0;
   #closed: Error | undefined;
 
-  constructor(write: (message: object) => boolean) {
+  /** `attached`: whether a server is there now. */
+  constructor(write: (message: object) => boolean, attached: () => boolean = () => true) {
     this.#write = write;
+    this.#attached = attached;
   }
 
   /** Sends a request; its answer is checked against the method's answer before omp sees it. */
@@ -39,6 +50,7 @@ export class HostRequests {
     this.#pending.set(id, {
       method,
       params,
+      heard: this.#attached(),
       resolve: resolve as (answer: unknown) => void,
       reject,
     });
@@ -56,10 +68,18 @@ export class HostRequests {
 
   /**
    * For a server that attaches to the running chat (D2): each request still waiting for an answer goes to it again,
-   * under its own id, so the question shows there and its answer reaches omp.
+   * under its own id, so the question shows there and its answer reaches omp. What must not be done twice (`ONCE`) fails
+   * instead, unless no server has heard it.
    */
   resend(): void {
     for (const [id, pending] of this.#pending) {
+      const once = pending.heard ? ONCE[pending.method] : undefined;
+      if (once !== undefined) {
+        this.#pending.delete(id);
+        pending.reject(new Error(once));
+        continue;
+      }
+      pending.heard = true;
       this.#write({ kind: "request", id, method: pending.method, params: pending.params });
     }
   }
