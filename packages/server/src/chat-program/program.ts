@@ -11,7 +11,9 @@ import type { AppTool } from "./app-tool";
 import { appTools } from "./app-tools";
 import { ChatFile, type Counting } from "./chat-file";
 import { ChatFrame, type ChatMethods } from "./frame";
+import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
+import { personsFolders } from "./persons-settings";
 import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
@@ -34,6 +36,8 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
   readonly tools: readonly AppTool[];
   /** What the app tells every chat, for the instructions the harness gives its model. */
   readonly notes: string;
+  /** What the person wrote for their chats, as it was when this program started. */
+  readonly instructions: Instructions;
 }
 
 /** What a harness says of itself, for what every chat's program does. */
@@ -66,6 +70,7 @@ export async function runProgram(
         message: `The chat could not be saved: ${error.message}`,
       });
     const notes = await appNotes(process.env, traits);
+    const instructions = readInstructions(personsFolders(process.env));
     const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed, counting);
     const file = saved === undefined ? begin() : ChatFile.open(saved, failed, counting);
     let harness: HarnessedChat | undefined;
@@ -87,6 +92,7 @@ export async function runProgram(
       settle: turns.settle,
       tools: appTools(frame, traits),
       notes,
+      instructions,
     });
     const { methods, outsideTheOrder = [], close } = harness;
     frame.introduce({ ...turns.methods, ...methods }, () => ({
