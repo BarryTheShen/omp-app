@@ -1551,12 +1551,9 @@ export async function createCompositionServer(
     if (known !== undefined) return sessionFileStore.readSessionRow(known);
     return threadId.startsWith("provisional-") ? undefined : sessionFileStore.findSession(threadId);
   };
-  const chatFile = async (threadId: ThreadId): Promise<SessionFilePath | undefined> => {
-    const file =
-      a0Runtime.sessionFileOf(threadId) ??
-      (await sessionFileStore.findSession(threadId))?.sessionFile;
-    return file === undefined ? undefined : SessionFilePath.parse(file);
-  };
+  const chatFile = async (threadId: ThreadId): Promise<string | undefined> =>
+    a0Runtime.sessionFileOf(threadId) ??
+    (await sessionFileStore.findSession(threadId))?.sessionFile;
   /** Which entries of threads are the user's own word. */
   const said: AgentsContext["said"] = {
     posted: (thread, entry, connection) => usersWords.posted(thread, entry, deviceOf(connection)),

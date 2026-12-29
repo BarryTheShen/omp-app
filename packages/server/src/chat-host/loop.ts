@@ -76,6 +76,7 @@ import { SessionEventStream } from "../chat-program/events";
 import { ChatFrame, type ChatLink, type ChatMethods } from "../chat-program/frame";
 import { HostMethodError } from "../chat-program/method-error";
 import { NO_MODEL_HINT } from "../chat-program/no-model";
+import { renewThreadTools } from "../chat-program/work-threads";
 import { withSecretPlaceholders } from "../omp-host/user-text";
 import { BtwController } from "./btw";
 import { extensionCompletions, stackProviders } from "./completions";
@@ -274,12 +275,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   const btw = new BtwController(session, emit, log);
   const tracker = new ExtensionMessageTracker();
   // The app's own tools ask the server through the same line.
-  chat.sharedTodos.attach(requests);
-  chat.workThreads.attach(requests);
-  chat.agentNotes?.attach(requests);
-  chat.broadcast?.attach(requests);
-  chat.persistentAgent?.attach(requests);
-  chat.wakeUp?.attach(requests);
+  chat.server.requests = requests;
   // A subagent the usage pause holds is reported to the main agent while it works (`provider-holds.ts`); an idle main
   // agent is not woken for it.
   chat.providerHolds.attach((subagent, reason) => {
@@ -830,7 +826,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       return { toolNames: definitions.map((tool) => tool.name) };
     },
     set_thread_tools: async ({ tools }) => {
-      const toolNames = chat.workThreads.apply(tools);
+      const toolNames = renewThreadTools(chat.appTools, tools);
       // omp 19.7+ pins the tool specs its requests send (`Agent.commitWireTools`): a changed spec reaches the model once
       // the session folds it in, at once on a cold prompt cache, else at its next allowed fold.
       if (toolNames.length > 0) await session.proposeHeadRefresh();

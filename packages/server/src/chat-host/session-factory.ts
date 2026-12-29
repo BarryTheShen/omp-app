@@ -62,7 +62,10 @@ import { injectOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/
 import { formatExtensionLoadNotifications } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/load-errors";
 import { loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
-import type { LoadExtensionsResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import type {
+  LoadExtensionsResult,
+  ToolDefinition,
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { scheduleMarketplaceAutoUpdate } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace-auto-update";
 import { cfgExtensionHandlersToolCallTimeoutMs } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 import { cfgGoalEnabled } from "@oh-my-pi/pi-coding-agent/goals/settings";
@@ -138,17 +141,18 @@ import {
   readAgentNote,
   withNote,
 } from "../chat-program/access-note";
+import type { ServerLine } from "../chat-program/app-tool";
+import { appTools } from "../chat-program/app-tools";
 import { NO_MODEL_HINT } from "../chat-program/no-model";
-import { AgentNotesTool } from "./agent-notes";
-import { BroadcastTool } from "./broadcast";
+import type { HarnessTraits } from "../chat-program/traits";
 import { LiveSecrets } from "./live-secrets";
-import { PersistentAgentTool } from "./persistent";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
-import { SharedTodosTool } from "./shared-todos";
 import { signedOutHint, signedOutModel } from "./signed-out";
 import { chatNamePrompt, keepNames } from "./title";
-import { WakeUpTool } from "./wake-ups";
-import { WorkThreadTools } from "./work-threads";
+import { appToolDefinition } from "./tool-definition";
+
+/** What the app gives and tells omp's chats that not every harness's have. */
+const OMPS_TRAITS: HarnessTraits = { opensLocal: true, ownTodos: true, quietSummary: true };
 
 /** One chat's session, ready for the loop. */
 export interface ChatSession {
@@ -156,17 +160,10 @@ export interface ChatSession {
   readonly setToolUIContext: CreateAgentSessionResult["setToolUIContext"];
   readonly mcpManager: MCPManager | undefined;
   readonly subagentEventBus: EventBus;
-  /** The app's `shared_todos` tool; the loop gives it the host's line to the server. */
-  readonly sharedTodos: SharedTodosTool;
-  /** Workbench's `thread_*` tools; the loop gives them the host's line to the server. */
-  readonly workThreads: WorkThreadTools;
-  /** An agent's notes from job to job; undefined in every other chat, which has no such tool. */
-  readonly agentNotes: AgentNotesTool | undefined;
-  /** An agent's messages to all; undefined in every chat but those of an agent the user allows them. */
-  readonly broadcast: BroadcastTool | undefined;
-  /** What the chat says it is in the person's list; undefined in an agent's job, which is no chat of theirs. */
-  readonly persistentAgent: PersistentAgentTool | undefined;
-  readonly wakeUp: WakeUpTool | undefined;
+  /** The app's own tools (`chat-program/app-tools.ts`), as the session has them. */
+  readonly appTools: readonly ToolDefinition[];
+  /** Where those ask the server: the loop gives them the host's requests. */
+  readonly server: ServerLine;
   /** The providers the chat's usage pause holds, which its new subagents may not use (#108). */
   readonly providerHolds: ProviderHolds;
   /** What to tell its person as it opens; undefined for a chat that can go on. */
@@ -425,21 +422,14 @@ export async function createChatSession(
     );
   }
 
-  // The app's own tools, beside omp's: the to-do list it shares with the person and the other chats
-  // (`shared-todos.ts`), and Workbench's threads (`work-threads.ts`), where it asks the person too. Secrets saved while
-  // the chat runs reach it through `live-secrets.ts`'s hook; `provider-holds.ts`'s refuses subagents on a provider the
-  // chat's usage pause holds.
-  const sharedTodos = new SharedTodosTool();
-  const workThreads = new WorkThreadTools();
-  const agentNotes = agentNote === null ? undefined : new AgentNotesTool();
-  const broadcast =
+  // The app's own tools stand beside omp's. Secrets saved while the chat runs reach it through `live-secrets.ts`'s hook;
+  // `provider-holds.ts`'s refuses subagents on a provider the chat's usage pause holds.
+  const server: ServerLine = {};
+  const job =
     agentNote === null
-      ? new BroadcastTool("own")
-      : initialArgs.tools?.includes(BROADCAST_TOOL) === true
-        ? new BroadcastTool("job")
-        : undefined;
-  const persistentAgent = agentNote === null ? new PersistentAgentTool() : undefined;
-  const wakeUp = agentNote === null ? new WakeUpTool() : undefined;
+      ? undefined
+      : { sendsToAll: initialArgs.tools?.includes(BROADCAST_TOOL) === true };
+  const ownTools = appTools(server, OMPS_TRAITS, job).map(appToolDefinition);
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();
   let hint: string | undefined;
@@ -457,14 +447,7 @@ export async function createChatSession(
   }
   const created = await createAgentSession({
     ...sessionOptions,
-    customTools: [
-      sharedTodos.definition,
-      ...workThreads.definitions,
-      ...(agentNotes === undefined ? [] : [agentNotes.definition]),
-      ...(broadcast === undefined ? [] : [broadcast.definition]),
-      ...(persistentAgent === undefined ? [] : [persistentAgent.definition]),
-      ...(wakeUp === undefined ? [] : [wakeUp.definition]),
-    ],
+    customTools: ownTools,
     extensions: [
       ...(sessionOptions.extensions ?? []),
       liveSecrets.extension,
@@ -533,12 +516,8 @@ export async function createChatSession(
     setToolUIContext: created.setToolUIContext,
     mcpManager: created.mcpManager,
     subagentEventBus,
-    sharedTodos,
-    workThreads,
-    agentNotes,
-    broadcast,
-    persistentAgent,
-    wakeUp,
+    appTools: ownTools,
+    server,
     providerHolds,
     hint,
   };
