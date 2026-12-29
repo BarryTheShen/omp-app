@@ -1,6 +1,6 @@
 import { type ChatSessionEvent, withAppNotice } from "@omp-app/contracts";
 import type { AssistantMessage, SessionEntry } from "@omp-app/contracts/chat";
-import { signedOutWords } from "@omp-app/contracts/chat-host";
+import { noModelOf, noModelWords, signedOutWords } from "@omp-app/contracts/chat-host";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildRows, toolResults } from "./rows";
 import { applyDelta, ChatStore } from "./store";
@@ -596,28 +596,37 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().working).toBe(false);
   });
 
-  test("a message whose setup failed (no model yet) says why and goes back to the box, neither lost nor shown as sent", () => {
-    const store = new ChatStore();
-    const back: unknown[] = [];
-    store.onSendDropped((sent) => back.push(sent));
-    store.sendStarted("hi", [], { taken: true });
-    store.apply(
-      event({
-        type: "prompt_result",
-        requestId: "r1",
-        agentInvoked: false,
-        status: "error",
-        error: { message: "No model is set up yet.", retryable: false },
-        sessionSettled: true,
-      }),
-    );
-    expect(store.getSnapshot().entries).toEqual([]);
-    expect(store.getSnapshot().working).toBe(false);
-    expect(back).toEqual([{ text: "hi", images: [] }]);
-    expect(store.getSnapshot().notices.map(({ text, level }) => `${level}: ${text}`)).toEqual([
-      "error: Not sent: No model is set up yet.",
-    ]);
-  });
+  test.each([
+    ["Out of reach.", ["error: Not sent: Out of reach."]],
+    // The chat said so as it opened: once is enough.
+    [noModelWords("Sign-in"), [`warning: ${noModelWords("Sign-in")}`]],
+  ])(
+    "a message whose setup failed says why and goes back to the box, neither lost nor shown as sent: %s",
+    (why, said) => {
+      const store = new ChatStore();
+      if (noModelOf(why) !== null)
+        store.apply(event({ type: "ui_notify", message: why, notifyType: "warning" }));
+      const back: unknown[] = [];
+      store.onSendDropped((sent) => back.push(sent));
+      store.sendStarted("hi", [], { taken: true });
+      store.apply(
+        event({
+          type: "prompt_result",
+          requestId: "r1",
+          agentInvoked: false,
+          status: "error",
+          error: { message: why, retryable: false },
+          sessionSettled: true,
+        }),
+      );
+      expect(store.getSnapshot().entries).toEqual([]);
+      expect(store.getSnapshot().working).toBe(false);
+      expect(back).toEqual([{ text: "hi", images: [] }]);
+      expect(store.getSnapshot().notices.map(({ text, level }) => `${level}: ${text}`)).toEqual(
+        said,
+      );
+    },
+  );
 
   test("Stop before omp started the turn: the chat stops working and the message goes back to the box (#2828)", () => {
     const store = new ChatStore();

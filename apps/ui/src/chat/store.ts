@@ -14,6 +14,7 @@ import {
   type ChatHostState,
   type GoalAnswer,
   type HostDialogRequest,
+  noModelOf,
   type PlanModeStatus,
   type PromptResultEvent,
   type QueuedImages,
@@ -1938,8 +1939,10 @@ export class ChatStore {
     if (status === "aborted" && this.#queueStays) this.#handedBack.push(pending.sent.text);
     if ((status === "aborted" || status === "error") && !this.handBack(pending.sent))
       this.onNoBox?.(pending.sent);
+    // A chat without a model says so already, with what to do about it; the message is back in the box.
     if (status === "error" && error !== undefined)
-      this.#notify(`Not sent: ${error.message}`, "error");
+      if (noModelOf(error.message) === null) this.#notify(`Not sent: ${error.message}`, "error");
+      else this.#keptSignedOut(error.message);
   }
 
   /** A result, or that omp is at rest, was told before the server's answer to the message shown since Send, or the news
@@ -2600,9 +2603,12 @@ export class ChatStore {
     this.#publish();
   }
 
-  /** A missing sign-in stays as a row, which offers it (`SignedOutRow`); answers whether the text says one is missing. */
+  /**
+   * A missing sign-in stays as a row, which offers it (`SignedOutRow`, `NoModelRow`); answers whether the text says one is
+   * missing.
+   */
   #keptSignedOut(text: string, seq?: number): boolean {
-    if (signedOutOf(text) === null) return false;
+    if (signedOutOf(text) === null && noModelOf(text) === null) return false;
     this.#notify(text, "warning", { seq });
     return true;
   }
