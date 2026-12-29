@@ -54,11 +54,13 @@ export function useBoxText(
       change(next);
       setCaret(at);
       // In the next frame, once the box shows it. A frame that comes late (a long task while the page loads) finds what
-      // was typed since in the box, and leaves the caret where that typing put it.
+      // was typed or selected since in the box, and leaves the caret where that put it: text selected to be deleted
+      // stayed otherwise.
       requestAnimationFrame(() => {
-        if (held.current !== next) return;
-        if (keys) field.current?.focus();
-        field.current?.setSelectionRange(at, at);
+        const box = field.current;
+        if (box === null || held.current !== next) return;
+        if (keys) box.focus();
+        if (box.selectionStart === box.selectionEnd) box.setSelectionRange(at, at);
       });
     };
     const insert = (inserted: string): void => {
