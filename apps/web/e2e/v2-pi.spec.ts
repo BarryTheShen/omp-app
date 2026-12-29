@@ -241,8 +241,15 @@ otherTest(
 otherTest(
   "its agent works in the app's browser: each step in a card, the tab in the Browser panel until the chat's program ends",
   async ({ realApp }) => {
-    const shop = createServer((_request, response) => {
+    const shop = createServer((request, response) => {
       response.setHeader("content-type", "text/html");
+      if (request.url === "/grows") {
+        // Whoever opens it is at work until it stands still.
+        response.end(`<!doctype html><title>For the helper</title><script>
+          const grows = setInterval(() => document.body.append(document.createElement("p")), 50);
+          setTimeout(() => clearInterval(grows), 8_000);</script>`);
+        return;
+      }
       response.end(`<!doctype html><title>Tea</title><label>Which <input id="which"></label>
         <button onclick="document.title = 'Ordered ' + document.getElementById('which').value">Order</button>`);
     });
@@ -276,6 +283,19 @@ otherTest(
       await panel(page, "Browser").click();
       const tab = beside(page).getByRole("tab", { name: "Ordered green" });
       await expect(tab).toBeVisible({ timeout: MINUTE });
+
+      // A helper has a tab of its own beside the chat's for as long as it works.
+      const task = call("browser_open", { url: `${url}grows` });
+      await send(page, call("task", { tasks: [{ name: "Reader", task }] }));
+      const helpers = beside(page).getByRole("tab", { name: "For the helper" });
+      await expect(helpers).toBeVisible({ timeout: MINUTE });
+      await expect(tab).toBeVisible();
+      await said(page, /Background job completed\s*\[task\]\s*Reader[^[]*pong\s*$/);
+      await expect(helpers).toHaveCount(0, { timeout: MINUTE });
+      await expect(tab).toBeVisible();
+      const report = transcript(page).locator(".tr-job-head");
+      await report.click();
+      await expect(transcript(page)).toContainText(`Tab t1 in the app's browser: "For the helper"`);
 
       // A chat that is shown is not stopped.
       await startNewChat(page);
