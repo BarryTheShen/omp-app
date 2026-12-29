@@ -104,6 +104,10 @@ realTest.describe("new UI: your own browser, through omp's relay", () => {
       );
       const settings = () => readFile(join(realApp.agentDir, "config.yml"), "utf8").catch(() => "");
       await expect.poll(settings).toMatch(/relay: true/);
+      // In a narrow side panel the line keeps a width it can be read at, and the key to stop goes under it.
+      await page.setViewportSize({ width: 1180, height: 800 });
+      const until = section.getByText("Chats use it until another browser is chosen here");
+      await expect.poll(async () => (await until.boundingBox())?.width).toBeGreaterThan(180);
       await page.screenshot({ path: join(screenshots, "browser-edge-waiting.png") });
 
       extension = await standInExtension();
