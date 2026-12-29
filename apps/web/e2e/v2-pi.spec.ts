@@ -58,6 +58,7 @@ async function useTool(page: Page, name: string, args: object): Promise<void> {
 async function openCards(page: Page): Promise<string[]> {
   const shut = transcript(page).locator('.tv-head[aria-expanded="false"]');
   while ((await shut.count()) > 0) await shut.first().click();
+  await expect(cards(page).filter({ hasText: "Reading…" })).toHaveCount(0, { timeout: MINUTE });
   return (await cards(page).allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
 }
 
