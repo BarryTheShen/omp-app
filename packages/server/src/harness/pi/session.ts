@@ -61,6 +61,9 @@ export async function modelsOf({ providers }: PiOptions): Promise<ModelRuntime> 
   return models;
 }
 
+/** What the person asks beside the chat, by its signal: a paused chat answers that too. */
+export const askedBeside = new WeakSet<AbortSignal>();
+
 /**
  * The models for a chat. Each is asked only once `hold` lets it, as a paused chat asks for nothing, and without the values
  * of the saved secrets, whoever asks and wherever in the request they stand.
@@ -75,7 +78,8 @@ export async function openModels(
     lazyStream(
       model,
       async () => {
-        await hold(request?.signal);
+        const signal = request?.signal;
+        if (signal === undefined || !askedBeside.has(signal)) await hold(signal);
         return stream(model, secrets.hidden(context), request);
       },
       undefined,
