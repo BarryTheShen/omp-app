@@ -1472,9 +1472,11 @@ const server = Bun.serve({
           { title: "Birds", url: "https://example.org/birds", highlights: ["A bird has wings."] },
         ],
       });
-    // A provider's accounts, for a chat that signs in by itself: any code will do.
+    // A provider's accounts, for a chat that signs in by itself: any code will do, and no old sign-in is renewed.
     if (url.pathname === "/token")
-      return Response.json({ access: "token", refresh: "renew", expires: Date.now() + 86_400_000 });
+      return url.searchParams.has("code")
+        ? Response.json({ access: "token", refresh: "renew", expires: Date.now() + 86_400_000 })
+        : Response.json({ error: "invalid_grant" }, { status: 400 });
     if (!url.pathname.endsWith("/chat/completions"))
       return new Response("not found", { status: 404 });
     const body = (await request.json()) as Request;
