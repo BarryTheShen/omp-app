@@ -29,6 +29,7 @@ import {
   resolveAppDataDir,
   watchFile,
   writeFileAtomic,
+  writesDone,
 } from "./index";
 import { removeTree } from "./remove-tree";
 
@@ -225,6 +226,37 @@ describe("atomic files", () => {
     await ensureAppDataDir(directory);
     expect(await temporaryFileNames(directory)).toEqual([]);
     expect(await readFile(path, "utf8")).toBe("old");
+  });
+
+  test("what is being written is waited for, with the write that follows from it, and no longer than asked", async () => {
+    const directory = await makeTemporaryDirectory();
+    const gate = Promise.withResolvers<void>();
+    // As a store that was changed again while it wrote.
+    const store = (async () => {
+      const path = join(directory, "store.json");
+      await writeFileAtomic(path, "first", { beforeRename: () => gate.promise });
+      await writeFileAtomic(path, "second");
+    })();
+    let done = false;
+    const waiting = writesDone(10_000).then(() => {
+      done = true;
+    });
+    await Bun.sleep(30);
+    expect(done).toBe(false);
+    gate.resolve();
+    await waiting;
+    expect(await readFile(join(directory, "store.json"), "utf8")).toBe("second");
+    await store;
+
+    const never = Promise.withResolvers<void>();
+    const held = writeFileAtomic(join(directory, "held.json"), "held", {
+      beforeRename: () => never.promise,
+    });
+    const began = performance.now();
+    await writesDone(50);
+    expect(performance.now() - began).toBeLessThan(5_000);
+    never.resolve();
+    await held;
   });
 
   test("a sweep leaves alone the temp file of a write that is still in progress", async () => {

@@ -1201,6 +1201,36 @@ await step(
 );
 
 await step(
+  "Workbench: a word the keyboard corrects as the message goes does not bring the text back into the box",
+  async () => {
+    const title = "A late correction";
+    const id = await threadThatAsks(title, []);
+    const hung = flow("wb-late-word", { THREAD: title });
+    const { entries } = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: { type: string; text?: string }[];
+    };
+    const sent = entries.filter((entry) => entry.type === "message");
+    if (sent.length !== 1) throw new Error(`${hung}the thread holds ${sent.length} messages`);
+    return `${hung}"${sent[0]?.text}" went once`;
+  },
+);
+
+await step(
+  "Workbench: typed on its keys, a word the keyboard corrects as the message goes does not bring the text back into the box",
+  async () => {
+    const title = "Typed on the keys";
+    const id = await threadThatAsks(title, []);
+    const hung = flow("wb-late-keys", { THREAD: title });
+    const { entries } = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: { type: string; text?: string }[];
+    };
+    const sent = entries.filter((entry) => entry.type === "message");
+    if (sent.length !== 1) throw new Error(`${hung}the thread holds ${sent.length} messages`);
+    return `${hung}"${sent[0]?.text}" went once`;
+  },
+);
+
+await step(
   "Workbench: a file sent in a thread is in its chat's own folder, named in the message, and opens from there",
   async () => {
     await putInFiles("sim-note.txt", "A note from the phone");

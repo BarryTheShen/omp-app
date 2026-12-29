@@ -125,7 +125,7 @@ import {
 import { createDraftStore } from "../src/modules/A1/drafts";
 import { createExtensionCatalog } from "../src/modules/A1/extensions";
 import { searchWorkspaceFiles } from "../src/modules/A1/file-search";
-import { FileWatchRegistry, readKept, writeKept } from "../src/modules/A1/fs";
+import { FileWatchRegistry, readKept, writeKept, writesDone } from "../src/modules/A1/fs";
 import { type CommandSession, createOmpCommandGateway } from "../src/modules/A1/gateway";
 import { readWorkspaceState } from "../src/modules/A1/git";
 import { neverRunGitIn, wallGitIn } from "../src/modules/A1/git/trust";
@@ -320,6 +320,8 @@ function environmentWithOverrides(
  * burst, so omp's first reading of every chat runs while nobody waits for it, before the dashboard is first opened.
  */
 const STATS_EARLY_MS = 20_000;
+/** The longest a stop waits for what is still being written: a disk that answers no more must not hold a restart up. */
+const WRITES_WITHIN_MS = 5_000;
 
 /**
  * Whether omp has read statistics on this computer before: its database (`stats.db`, in omp's folder, or under
@@ -1958,6 +1960,7 @@ export async function createCompositionServer(
           speechRecordings.stop();
           questions.stop();
           await browserRuntime.stop();
+          await writesDone(WRITES_WITHIN_MS);
         }
       }
     },
