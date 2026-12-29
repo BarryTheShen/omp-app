@@ -18,7 +18,7 @@ export const SignInSoonStrip = memo(function SignInSoonStrip({
   provider: string | undefined;
   hidden: boolean;
 }) {
-  const soon = useSignInSoon(chat.client, provider);
+  const soon = useSignInSoon(chat, provider);
   const [signingIn, setSigningIn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   if (soon === null || hidden) return null;
