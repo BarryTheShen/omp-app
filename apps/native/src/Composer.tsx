@@ -92,6 +92,7 @@ export const Composer = memo(function Composer({
   sent,
   onBtw,
   onRoles,
+  onSignIn,
   pills,
   gutter,
   panelHeight,
@@ -128,6 +129,8 @@ export const Composer = memo(function Composer({
   onBtw: () => void;
   /** omp's roles and models, from the ＋ sheet's model menu. */
   onRoles: () => void;
+  /** Where the chat's program is signed in to a provider, from a model menu with nothing in it. */
+  onSignIn: (() => void) | undefined;
   /** The row above the box in its room (`ChatPills`): omp's pause, the to-do list's progress and the agents running. */
   pills: (room: number) => ReactNode;
   /** The empty room at each side of the box in a wide chat: a panel in the keyboard's place fills it too. */
@@ -430,6 +433,13 @@ export const Composer = memo(function Composer({
           // The page opens once the sheet has gone (one presented screen at a time on iOS).
           setTimeout(onRoles, 450);
         }}
+        onSignIn={
+          onSignIn &&
+          (() => {
+            setSheet(false);
+            setTimeout(onSignIn, 450);
+          })
+        }
       />
     </MessageBox>
   );
