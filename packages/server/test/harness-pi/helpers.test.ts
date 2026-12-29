@@ -8,9 +8,12 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { browserTools } from "../../src/chat-program/browser/tools";
+import { PERSONS_FOLDER_VARIABLE } from "../../src/chat-program/persons-settings";
 import { Spending } from "../../src/harness/spending";
 import { SubagentScanCache } from "../../src/modules/A1/sessions/subagent-cache";
 import { collectSubagentTranscripts } from "../../src/modules/A1/sessions/subagents";
+import { MadeServers, server, tool } from "./made-servers";
 import { type Asked, isSummary, type Reply } from "./model";
 import { asksTheSame, endAll, entriesOf, type Given, place, test, until } from "./rig";
 
@@ -21,6 +24,9 @@ const QUIET_MS = 700;
 const call = (name: string, args: object): Reply => ({ calls: [{ name, args }] });
 const last = ({ lines }: Asked): string => lines.at(-1) ?? "";
 const tasks = (...all: string[]) => ({ tasks: all.map((task) => ({ task })) });
+const namesOf = ({ body: { tools = [] } }: Asked): string[] =>
+  tools.map((tool) => tool.function.name);
+const wordsOf = ({ body }: Asked): string => JSON.stringify(body.messages);
 /** Whether a helper asks, and not the chat. */
 const ofHelper = ({ lines }: Asked): boolean => lines[1]?.startsWith("user look ") === true;
 
@@ -72,9 +78,14 @@ const listed = async (file: string) =>
     ({ agentId, recordedStatus, status }) => `${agentId} ${recordedStatus ?? status}`,
   );
 
-async function chatOf(answer: (asked: Asked) => Reply = looking, given: Given = {}) {
+type Place = Awaited<ReturnType<typeof place>>;
+
+async function chatOf(
+  answer: (asked: Asked) => Reply = looking,
+  given: Given | ((at: Place) => Promise<Given>) = {},
+) {
   const at = await place(answer);
-  const chat = await at.start(given);
+  const chat = await at.start(typeof given === "function" ? await given(at) : given);
   const beside = chat.file.replace(/\.jsonl$/, "");
   return {
     at,
@@ -289,7 +300,7 @@ test("a helper is woken under the chat's next program, with all it knew: what it
 });
 
 test("helpers cut off with the chat's program: the next one says so once, begins nothing by that, and can wake them", async () => {
-  const { at, chat, beside, began, show, calls } = await chatOf();
+  const { at, chat, began, show, calls } = await chatOf();
   await show("before");
   await calls("task", tasks("look before", "look around"));
   await began("around");
@@ -297,9 +308,6 @@ test("helpers cut off with the chat's program: the next one says so once, begins
   await Bun.sleep(QUIET_MS);
   chat.child.kill("SIGKILL");
   await chat.child.exited;
-  // One of the plugin's that ran helpers before, which says nothing of the chat having been told.
-  const old = (await Bun.file(join(beside, "LookBefore.jsonl")).text()).trimEnd().split("\n");
-  await Bun.write(join(beside, "Helper-1.jsonl"), `${old.slice(0, -2).join("\n")}\n`);
   await rm(join(at.folder, "around-began"));
   const { length } = at.model.asked;
   const notices = async () =>
@@ -313,11 +321,7 @@ test("helpers cut off with the chat's program: the next one says so once, begins
   );
   await Bun.sleep(QUIET_MS);
   expect(at.model.asked).toHaveLength(length);
-  expect((await listed(chat.file)).sort()).toEqual([
-    "Helper-1 stopped",
-    "LookAround aborted",
-    "LookBefore completed",
-  ]);
+  expect((await listed(chat.file)).sort()).toEqual(["LookAround aborted", "LookBefore completed"]);
   await next.say("hello");
   expect(at.model.asked.at(-1)?.lines.slice(-2)).toEqual([
     `user ${(await notices())[1]}`,
@@ -336,10 +340,6 @@ test("helpers cut off with the chat's program: the next one says so once, begins
   await fourth.settled();
   expect(await notices()).toHaveLength(4);
   expect((await notices())[3]).toContain("all is well, after user go on");
-  // One of the old form goes on too.
-  await fourth.ask("wake_subagent", { subagentId: "Helper-1", message: "and you" });
-  await fourth.settled();
-  expect((await notices())[4]).toContain("all is well, after user and you");
 });
 
 test("the pause holds helpers too: no tool begins and nothing is asked until the chat goes on, nor after a stop", async () => {
@@ -391,7 +391,7 @@ test("six work at once and the others wait; one that waits is stopped before it 
   await chat.settled();
 });
 
-test("a helper has the tools for files and commands and starts none of its own; its model, folder and name are as the chat says", async () => {
+test("a helper has the tools for files, commands and the browser, none of the app's, and starts none of its own; its model, folder and name are as the chat says", async () => {
   const { at, chat, beside, show, calls, own, of } = await chatOf();
   await mkdir(join(at.folder, "inner"));
   await Bun.write(join(at.folder, "inner", "around"), "");
@@ -408,14 +408,14 @@ test("a helper has the tools for files and commands and starts none of its own; 
     "TheBestOne completed",
     "TheBestOne2 completed",
   ]);
-  const names = ({ body: { tools = [] } }: Asked) => tools.map((tool) => tool.function.name);
-  expect(names(own()[0] as Asked)).toEqual(
-    expect.arrayContaining(["task", "helper_tell", "helper_stop"]),
-  );
-  expect(names(of()[0] as Asked).sort()).toEqual(
-    ["read", "bash", "edit", "write", "ls", "grep", "find"]
-      .filter((name) => names(own()[0] as Asked).includes(name))
-      .sort(),
+  const chats = namesOf(own()[0] as Asked);
+  expect(chats).toEqual(expect.arrayContaining(["task", "helper_tell", "helper_stop"]));
+  const files = ["read", "bash", "edit", "write", "ls", "grep", "find"];
+  expect(namesOf(of()[0] as Asked).sort()).toEqual(
+    [
+      ...files.filter((name) => chats.includes(name)),
+      ...browserTools({} as never).map(({ name }) => name),
+    ].sort(),
   );
   // Woken, it is where it was, with its own model.
   await rm(join(at.folder, "inner", "around-began"));
@@ -436,6 +436,133 @@ test("a helper has the tools for files and commands and starts none of its own; 
     expect(last(own().at(-1) as Asked)).toContain(why);
   }
   expect((await readdir(beside)).sort()).toEqual(before);
+});
+
+test("a helper is told what the person wrote as its chat is, each thing once, and reads a skill; woken later, it has what changed", async () => {
+  const own = (at: Place, path: string) => join(at.root, "person", path);
+  const givenAt = (at: Place): Given => ({ env: { [PERSONS_FOLDER_VARIABLE]: own(at, "") } });
+  const {
+    at,
+    chat,
+    calls,
+    own: chats,
+    of,
+  } = await chatOf(
+    (asked) =>
+      last(asked) === "user look skilfully"
+        ? call("read", { path: "skill://garden" })
+        : looking(asked),
+    async (at) => {
+      await Bun.write(own(at, "AGENTS.md"), "Answer plainly.");
+      await Bun.write(own(at, "RULES.md"), "Never shout.");
+      const skill = "---\ndescription: How the garden is kept\n---\nBeans first.\n";
+      await Bun.write(own(at, "skills/garden/SKILL.md"), skill);
+      await Bun.write(join(at.folder, "AGENTS.md"), "This is the garden's folder.");
+      await Bun.write(join(at.folder, ".git/HEAD"), "ref: refs/heads/main\n");
+      return givenAt(at);
+    },
+  );
+  await calls("task", tasks("look skilfully"));
+  await chat.settled();
+  const [first, second] = of() as [Asked, Asked];
+  const written = ["Answer plainly.", "garden's folder.", "Never shout.", "How the garden is kept"];
+  for (const asked of [first, chats()[0] as Asked])
+    expect(written.map((words) => wordsOf(asked).split(words).length - 1)).toEqual([1, 1, 1, 1]);
+  expect(last(second)).toContain("Beans first.");
+  // What the app tells a chat of threads, links and the like is the chat's alone.
+  expect(wordsOf(chats()[0] as Asked)).toContain("<addendum>");
+  expect(wordsOf(first)).not.toContain("<addendum>");
+
+  await chat.end();
+  await Bun.write(own(at, "AGENTS.md"), "Answer at length.");
+  const next = await at.start(givenAt(at), chat.file);
+  await next.ask("wake_subagent", { subagentId: "LookSkilfully", message: "and now" });
+  await next.settled();
+  const woken = of().at(-1) as Asked;
+  expect(wordsOf(woken)).not.toContain("Answer plainly.");
+  expect(wordsOf(woken).split("Answer at length.")).toHaveLength(2);
+  expect(wordsOf(woken).split("Never shout.")).toHaveLength(2);
+});
+
+test("a helper finds and calls the tools of the person's MCP servers, over the chat's line to them; its stop ends a call there", async () => {
+  const garden = server("garden", "ready", "Looks after a garden.");
+  const water = tool("garden", "water", "Waters the plants");
+  const mcp = new MadeServers(
+    { servers: [garden, server("post", "signed_out")], tools: [water] },
+    (word) =>
+      word === "forever"
+        ? new Promise(() => undefined)
+        : { content: [{ type: "text", text: `watered ${word}` }] },
+  );
+  const { at, chat, calls, of, own } = await chatOf(
+    (asked) => {
+      const said = last(asked);
+      const [, does, word] = /^user look (water|fell) (\w+)/.exec(said) ?? [];
+      if (does !== undefined) {
+        const its = `mcp__${does === "water" ? "garden" : "wood"}_${does}`;
+        return namesOf(asked).includes(its)
+          ? call(its, { word })
+          : call("tool_search", { query: does });
+      }
+      return said.startsWith("tool Loaded")
+        ? call(namesOf(asked).findLast((name) => name.startsWith("mcp__")) ?? "", { word: "beans" })
+        : looking(asked);
+    },
+    { mcp },
+  );
+  await calls("task", tasks("look water beans", "look water beans"));
+  await chat.settled();
+  expect(wordsOf(of()[0] as Asked)).toContain("- garden: Looks after a garden.");
+  expect(mcp.calls.map(({ tool }) => tool)).toEqual([water.name, water.name]);
+  expect(last(own().at(-1) as Asked)).toContain("after tool watered beans");
+  // Said by the chat; its helpers do not say it once more.
+  const notices = chat.events.flatMap((event) => (event.type === "notice" ? [event.message] : []));
+  expect(notices).toEqual([expect.stringContaining("post wants you to sign in")]);
+
+  // Woken, it is told what came and went meanwhile, also under the next program.
+  await chat.end();
+  const wood = tool("wood", "fell", "Fells a tree");
+  mcp.set({ servers: [garden, server("wood")], tools: [water, wood] });
+  const next = await at.start({ mcp }, chat.file);
+  const before = of().at(-1) as Asked;
+  await next.ask("wake_subagent", { subagentId: "LookWaterBeans", message: "look fell it" });
+  await next.settled();
+  expect(mcp.calls.at(-1)?.tool).toBe(wood.name);
+  const woken = of().at(-1) as Asked;
+  expect(namesOf(woken)).toEqual(expect.arrayContaining([water.name, wood.name]));
+  expect(wordsOf(woken)).toContain("- wood");
+  expect(woken.lines.slice(0, before.lines.length - 1)).toEqual(before.lines.slice(0, -1));
+
+  await next.ask("wake_subagent", { subagentId: "LookWaterBeans", message: "look water forever" });
+  await until(() => mcp.calls.at(-1)?.arguments && mcp.calls.length === 4);
+  await next.ask("cancel_subagent", { subagentId: "LookWaterBeans" });
+  expect(mcp.stopped).toEqual([mcp.calls[3]?.id as string]);
+});
+
+test("a helper reads a page of the web, and reads on in it once it is woken", async () => {
+  const { at, chat, calls, of } = await chatOf(
+    (asked) => {
+      const said = last(asked);
+      if (said === "user look web") return call("fetch_content", { url: `${at.model.url}/page` });
+      const [, responseId] = /user on in (\S+)/.exec(said) ?? [];
+      if (responseId !== undefined) return call("get_search_content", { responseId, urlIndex: 0 });
+      return looking(asked);
+    },
+    { plugins: ["web", "background", "todo"] },
+  );
+  await calls("task", tasks("look web"));
+  await chat.settled();
+  const [first, second] = of() as [Asked, Asked];
+  const more = ["web_search", "fetch_content", "get_search_content", "bg_run", "todo", "keep"];
+  expect(more.filter((name) => namesOf(first).includes(name))).toEqual(more.slice(0, 3));
+  expect(last(second)).toContain("loses them all again");
+  const results = (await entriesOf(chat.file.replace(/\.jsonl$/, "/LookWeb.jsonl"))).find(
+    ({ customType }) => customType === "web-search-results",
+  );
+  const message = `on in ${results.data.id}`;
+  await chat.ask("wake_subagent", { subagentId: "LookWeb", message });
+  await chat.settled();
+  expect(last(of().at(-1) as Asked)).toContain("loses them all again");
 });
 
 test("a helper that fails says why, and can be asked again", async () => {

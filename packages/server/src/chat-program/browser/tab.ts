@@ -169,9 +169,9 @@ export class Tab {
   }
 
   /** Lets go of it; one of the person's own stays as it is. */
-  async off(): Promise<void> {
-    const [line, page] = [this.#line, this.#page];
-    if (line === null || line.closed) return;
+  async off(line: CdpConnection): Promise<void> {
+    const page = this.#page;
+    if (line.closed) return;
     if (!this.theirs) await line.send("Target.closeTarget", { targetId: this.target });
     else if (page !== null) {
       await this.#send("Emulation.setFocusEmulationEnabled", { enabled: false }, page);

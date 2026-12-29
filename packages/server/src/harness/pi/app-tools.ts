@@ -4,7 +4,7 @@
  * (`set_thread_tools`). pi copies a tool as it takes it: what changes is given to it again.
  */
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { AppTool, AppToolResult } from "../../chat-program/app-tool";
+import type { AppTool, AppToolCall, AppToolResult } from "../../chat-program/app-tool";
 import { HostMethodError } from "../../chat-program/method-error";
 import type { PageTool } from "../../chat-program/page-tools";
 import { renewThreadTools } from "../../chat-program/work-threads";
@@ -55,8 +55,9 @@ export class AppTools {
   }
 }
 
-const ofTheApp = (tool: AppTool): ToolDefinition =>
-  definitionOf(tool, (_id, params, signal) => tool.run(params, { agent: "main", signal }));
+/** `agent`: whose it is, the chat's or a helper's. */
+export const ofTheApp = (tool: AppTool, agent: AppToolCall["agent"] = "main"): ToolDefinition =>
+  definitionOf(tool, (_id, params, signal) => tool.run(params, { agent, signal }));
 
 const ofAPage = (tool: PageTool): ToolDefinition =>
   definitionOf(tool, (id, params, signal) =>
