@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "../desktop/bridge";
 import { lastSeen, useLastSeen } from "../lastSeen";
-import { serverUpdate, versionWords } from "./appUpdates";
+import { serverUpdate, useGoesBackTo, versionWords } from "./appUpdates";
 
 /** How often an update under way is read again. */
 const FOLLOW_MS = 3_000;
@@ -79,6 +79,7 @@ function Command({ text }: { readonly text: string }): ReactNode {
 export function AppVersionSection({ client }: { readonly client: AppClient }): ReactNode {
   const { server, desktop } = useAppVersions(client);
   const [updates, setUpdates] = useState<AppUpdates | null>(null);
+  const instead = useGoesBackTo(client, updates);
   /** The release Update server or Go back is about to install, while its confirmation shows. */
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -257,7 +258,9 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
           {last !== null && job === null && (
             <div className="flex items-center gap-4">
               <p className="min-w-0 flex-1 text-xs text-t3">
-                Updated from {brand.name} {last.from} on {dayOf(last.at)}.
+                {instead === null
+                  ? `Updated from ${brand.name} ${last.from} on ${dayOf(last.at)}.`
+                  : instead.why}
               </p>
               {can && (
                 <Button

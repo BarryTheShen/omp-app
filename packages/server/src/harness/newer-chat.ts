@@ -25,6 +25,17 @@ const namesIn = (folder: string): Promise<string[]> =>
     throw failure;
   });
 
+/** Whether any chat of a harness but omp is on this computer, whichever it is of. */
+export async function hasOthersChats(chats: string): Promise<boolean> {
+  for (const harness of await namesIn(chats)) {
+    const sessions = join(chats, harness, "sessions");
+    for (const folder of await namesIn(sessions))
+      if ((await namesIn(join(sessions, folder))).some((name) => name.endsWith(".jsonl")))
+        return true;
+  }
+  return false;
+}
+
 /**
  * The harness of a chat whose file lies among those of one this server does not have; null for every other chat. Each
  * harness but omp keeps its chats in a folder by its id (`<chats>/<harness>/sessions`), laid out as omp's.
