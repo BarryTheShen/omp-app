@@ -3,6 +3,7 @@
  * run, so a test file naming fewer of them failed the next one, in the order the build Mac lists the files.
  */
 import { mock } from "bun:test";
+import { views } from "./fakeViews";
 
 /** The addresses given to the share sheet. */
 export const shared: string[] = [];
@@ -23,6 +24,7 @@ export const appState = {
 };
 
 mock.module("react-native", () => ({
+  ...views,
   Alert: { alert: (_title: string, words: string) => void alerts.push(words) },
   AppState: {
     get currentState() {
@@ -41,7 +43,10 @@ mock.module("react-native", () => ({
     openURL: async (url: string) => void opened.push(url),
   },
   // An iPhone draws three pixels to a point.
-  PixelRatio: { getPixelSizeForLayoutSize: (points: number) => Math.round(points * 3) },
+  PixelRatio: {
+    getPixelSizeForLayoutSize: (points: number) => Math.round(points * 3),
+    roundToNearestPixel: (points: number) => Math.round(points * 3) / 3,
+  },
   Platform: { OS: "ios" },
   Share: { share: async ({ url }: { url: string }) => void shared.push(url) },
 }));
