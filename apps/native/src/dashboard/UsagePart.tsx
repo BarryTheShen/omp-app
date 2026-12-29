@@ -40,6 +40,7 @@ import {
   useUsageControl,
   whenWords,
 } from "../../../ui/src/dashboard/usageControl";
+import { OMP } from "../../../ui/src/ompName";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
 import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
@@ -79,7 +80,7 @@ export function UsagePart({
         <Part
           key={harness}
           title={`Usage windows in ${name}`}
-          hint={`Of the accounts ${name} is signed in to, where omp is signed in to another.`}
+          hint={`Of the accounts ${name} is signed in to, where ${OMP} is signed in to another.`}
         >
           <AccountsSection
             client={client}
