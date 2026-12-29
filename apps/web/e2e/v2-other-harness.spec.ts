@@ -19,10 +19,10 @@ import {
  * (`packages/server/test/harness-echo/`), which answers with the words it was sent and stands for every such program. One
  * test begins its chat as a person does, from New chat; the others ask the server for one (`newEcho`) and look at the rest.
  */
-const echoTest = realTest.extend<{ newEcho: () => Promise<string> }>({
+const echoTest = realTest.extend<{ newEcho: (folder?: string) => Promise<string> }>({
   newEcho: async ({ realApp }, use) => {
     const clients: { dispose(): void }[] = [];
-    await use(async () => {
+    await use(async (folder = realApp.folder) => {
       const { origin, token } = realApp;
       const headers = { origin };
       const client = createAppClient({
@@ -34,7 +34,7 @@ const echoTest = realTest.extend<{ newEcho: () => Promise<string> }>({
       });
       clients.push(client);
       const { threadId } = await client.port(ChatSessionPort).open({
-        folderPath: FolderPath.parse(realApp.folder),
+        folderPath: FolderPath.parse(folder),
         start: "new",
         harness: "echo",
         harnesses: true,
@@ -357,6 +357,30 @@ realTest.describe("a chat of another program than omp", () => {
       await expect(welcome(page)).toBeVisible({ timeout: MINUTE });
       await expect(chatRow(page, "My echo")).toHaveCount(0);
       nothingRefused(realApp);
+    },
+  );
+
+  echoTest(
+    "at work in another folder is known as its program's on a device that never listed it",
+    async ({ realApp, newEcho, browser }) => {
+      const there = await open(realApp, await newEcho(realApp.otherFolder));
+      const long = words("roof", 3_000);
+      await send(there, long);
+      await expect(there.getByRole("button", { name: "Stop", exact: true })).toBeVisible({
+        timeout: MINUTE,
+      });
+
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await realApp.open({ path: "/", context });
+      const row = chatList(page).getByRole("listitem").filter({ hasText: "roof-0" });
+      await expect(row).toBeVisible({ timeout: MINUTE });
+      await row.hover();
+      await row.getByRole("button", { name: "More" }).click();
+      await expect(page.getByRole("menuitem", { name: "Go on in omp…" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "Go on in Echo…" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await there.getByRole("button", { name: "Stop", exact: true }).click();
+      await context.close();
     },
   );
 
