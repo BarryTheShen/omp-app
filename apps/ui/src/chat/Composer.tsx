@@ -194,8 +194,7 @@ export const Composer = memo(function Composer({
   const [text, setText] = useState("");
   const { draft } = controller;
   const { links } = draft;
-  /** The text as a command to run (`!`, `$`), where the chat's program runs any; else it is a message like another. */
-  const shellOf = (value: string) => (lacks.has("shell") ? null : shellRun(value));
+  const shellOf = (value: string) => shellRun(value, lacks);
   // The kept text comes back when the chat opens, unless something was typed first. From then on, a text another window
   // saved, sent or cleared shows here while this box still shows what the draft held.
   useLayoutEffect(() => {

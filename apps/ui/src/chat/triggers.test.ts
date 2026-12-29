@@ -243,6 +243,13 @@ describe("shellRun", () => {
     expect(shellRun("list the files")).toBeNull();
   });
 
+  test("what the chat's program would not run is a message", () => {
+    const lacks = new Set(["python"] as const);
+    expect(shellRun("$50 is too much", lacks)).toBeNull();
+    expect(shellRun("!ls", lacks)?.method).toBe("bash");
+    expect(shellRun("!ls", new Set(["shell"] as const))).toBeNull();
+  });
+
   test("a message that starts with a secret's placeholder is a message, not Python's `$$`", () => {
     expect(shellRun("$$AMOJWTSECRET_2XUBD7NWOZ1U:L$$ is the key, please set it")).toBeNull();
     expect(shellRun("$$2XUBD7NWOZ1U$$")).toBeNull();
