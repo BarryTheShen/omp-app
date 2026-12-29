@@ -74,7 +74,6 @@ export function sharedTodosTool(server: ServerLine, { ownTodos }: HarnessTraits)
     label: "Shared to-do list",
     description: describe(ownTodos === true),
     parameters: SHARED_TODOS_PARAMETERS,
-    changesComputer: false,
     withOwnTools: true,
     run: async (params, { agent, signal }) =>
       askServer(server, "app.todos", sharedTodosRequest(params, agent), signal),

@@ -52,7 +52,6 @@ export function wakeUpTool(server: ServerLine): AppTool {
     label: "Wake-ups",
     description: WAKE_UP_DESCRIPTION,
     parameters: WAKE_UP_PARAMETERS,
-    changesComputer: false,
     // Named in the prompt, and read in full once it is wanted.
     withOwnTools: false,
     run: async (params, { agent, signal }) => {
