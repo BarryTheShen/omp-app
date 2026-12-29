@@ -6,7 +6,6 @@ import type {
   SessionFilePath,
   ThreadId,
   UsableModel,
-  UsageLimitsResult,
   UsagePaceResult,
 } from "@omp-app/contracts";
 import type {
@@ -21,6 +20,7 @@ import type { ChatStart, Harnesses } from "../../harness/harness";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
 import type { SessionCopy } from "../../modules/A1/sessions/continuation";
+import type { LimitsByHarness } from "../../modules/A1/usage-limits/by-harness";
 import type { UsageShares } from "../../modules/A1/usage-limits/shares";
 import type { Moments } from "../../moments";
 import type { NetLog } from "../../netlog";
@@ -206,10 +206,11 @@ export interface A0PortContext {
   readonly usageShares?: UsageShares;
   /** Each chat's helpers of the last day, from what its host says; absent: nobody counts them. */
   readonly helpers?: ChatHelpersBook;
-  /** The server's own usage reads (the usage watch), which the usage pause judges; absent: it never pauses a chat. */
-  readonly usageLimits?: {
-    readonly subscribe: (listener: (result: UsageLimitsResult) => void) => () => void;
-  };
+  /**
+   * The server's own usage reads (the usage watch), which the usage pause judges, and whose accounts' windows a chat's
+   * provider is counted by; absent: it never pauses a chat.
+   */
+  readonly usageLimits?: Pick<LimitsByHarness, "subscribe" | "reads" | "meter" | "of">;
   /** Each window's pace from the server's readings (#2836), for the rules' pace condition; absent: it never holds. */
   readonly usagePace?: () => UsagePaceResult;
   /** The to-do list for `shared_todos` (`app.todos`, D7); absent, as with the next two: the tool says there is none. */

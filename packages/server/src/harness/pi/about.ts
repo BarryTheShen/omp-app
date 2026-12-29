@@ -2,7 +2,14 @@
 import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
 import { TURNS_METHODS } from "../../chat-program/turns";
 
-export const PI = { harness: "pi", version: "1.12.0", features: ["typed", "todos", "secrets"] };
+export const PI = {
+  harness: "pi",
+  version: "1.12.0",
+  features: ["typed", "todos", "secrets", "limits"],
+};
+
+/** Started with this word instead of a chat's folder, it prints how full the person's plans are, and ends (`limits.ts`). */
+export const LIMITS = "limits";
 
 /** What it answers. */
 export const PI_METHODS = [

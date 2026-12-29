@@ -1,8 +1,8 @@
 /** pi as a harness of the server. */
 import { join } from "node:path";
 import type { Harness } from "../harness";
-import { PI, PI_METHODS } from "./about";
-import { signedInTimes } from "./signed-in";
+import { LIMITS, PI, PI_METHODS } from "./about";
+import { signedInTimes, signInsOf } from "./signed-in";
 
 export interface PiHarnessOptions {
   readonly appDataDir: string;
@@ -37,5 +37,9 @@ export function piHarness({
     // pi's own terminal program opens none of the app's files.
     heldElsewhere: async () => "no",
     signedInAt: async (provider) => (await signedInTimes(root))[provider] ?? null,
+    limits: async () =>
+      (await Bun.file(signInsOf(homeDir)).exists())
+        ? { command: [...command, LIMITS], env: { HOME: homeDir, ...env } }
+        : null,
   };
 }
