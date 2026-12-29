@@ -413,8 +413,10 @@ export class Turns {
 
   #take(message: Said): void {
     if (this.#givesWay) void this.#stop();
-    if (this.#working || this.#pausedAt !== null) this.#wait([...this.#waiting, message]);
-    else void this.#work({ messages: [message] });
+    if (this.#working || this.#pausedAt !== null) {
+      this.#file.make();
+      this.#wait([...this.#waiting, message]);
+    } else void this.#work({ messages: [message] });
   }
 
   /** Goes back in the chat (`ChatFile.rewind`), which keeps the model and the level it is set to. */
