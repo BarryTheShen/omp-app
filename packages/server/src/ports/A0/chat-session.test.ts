@@ -4099,6 +4099,7 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
       open: () => getHandler(handlers, "open")({ threadId: authorityThread }, call("one")),
       send: (text: string) =>
         getHandler(handlers, "request")(request(authorityThread, "prompt", { text }), call("one")),
+      stop: () => runtimeContext.processRegistry.stop(authorityThread, 1),
     };
   }
   /** What the file of the chat holds; null: there is none. */
@@ -4144,6 +4145,70 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await untilKept(kept, (now) => now === null);
     expect(runtime.views.watcherCount(authorityThread)).toBe(0);
     await runtime.dispose();
+  });
+
+  test("a reply with nothing behind it goes on as well, three times if the computer goes down each time", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const first = server(dir);
+    await first.open();
+    first.created[0]?.emitEvent({ type: "agent_start" });
+    await first.runtime.dispose();
+    for (const cut of [1, 2, 3]) {
+      const { created, runtime } = server(dir, {
+        cutOffBy: async () => "the computer was started again",
+      });
+      await runtime.goOnWithWaiting();
+      const [word, ...more] = paramsOf(created[0], "prompt");
+      expect(String(word?.text)).toContain("your reply (the computer was started again)");
+      expect(more).toEqual([]);
+      created[0]?.emitEvent({ type: "agent_start" });
+      await runtime.dispose();
+      expect(await fileIn(dir)).toMatchObject({ cuts: cut, steering: [], followUp: [] });
+    }
+    const last = server(dir);
+    await last.runtime.goOnWithWaiting();
+    expect(last.created).toHaveLength(0);
+    await untilKept(dir, (now) => now === null);
+    await last.runtime.dispose();
+  });
+
+  test("a reply that settled, was stopped with its chat or was finished while no server was there is not taken up", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const begun = async () => {
+      const one = server(dir);
+      await one.open();
+      one.created[0]?.emitEvent({ type: "agent_start" });
+      await untilKept(dir, (now) => now !== null);
+      return one;
+    };
+    const settled = await begun();
+    settled.created[0]?.emitEvent({ type: "session_settled" });
+    await untilKept(dir, (now) => now === null);
+    await settled.runtime.dispose();
+
+    const stopped = await begun();
+    await stopped.stop();
+    await untilKept(dir, (now) => now === null);
+    await stopped.runtime.dispose();
+
+    // Neither as the server starts nor for a reader who opens it first.
+    for (const opened of [false, true]) {
+      await (await begun()).runtime.dispose();
+      const asked: unknown[] = [];
+      const after = server(dir, {
+        cutOffBy: async (...args) => {
+          asked.push(args);
+          return null;
+        },
+      });
+      if (opened) await after.open();
+      await after.runtime.goOnWithWaiting();
+      await untilKept(dir, (now) => now === null);
+      expect(asked).toEqual([[authorityFile, expect.any(Number)]]);
+      expect(after.created.length).toBe(opened ? 1 : 0);
+      expect(paramsOf(after.created[0], "prompt")).toEqual([]);
+      await after.runtime.dispose();
+    }
   });
 
   test("those in a paused chat wait until it is opened, and then in the paused chat again", async () => {

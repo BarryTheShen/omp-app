@@ -120,7 +120,12 @@ import {
   usagePauseFile,
 } from "./usage-pause";
 import { type ResumeOutcome, UsageResume, usageResumeFile } from "./usage-resume";
-import { type KeptWaiting, WaitingMessages, type WaitingQueue } from "./waiting-messages";
+import {
+  type KeptWaiting,
+  type LeftWaiting,
+  WaitingMessages,
+  type WaitingQueue,
+} from "./waiting-messages";
 
 interface ChatEntry {
   bootstrap: ThreadBootstrap;
@@ -213,6 +218,8 @@ interface ChatEntry {
   goalCut?: boolean;
   /** When a reply that was cut off was last told to go on. */
   wentOnAt?: number;
+  /** How often the reply under way was cut off with the app itself (`#noteCut`). */
+  cuts?: number;
   /** From how many tokens its program summarises itself in a quiet hour, as it was told; null: not at all. */
   quietAbove?: number | null;
   /** The summary under way is one of a quiet hour. */
@@ -2581,11 +2588,17 @@ export class ChatSessionPortRuntime {
       else if (event.type === "agent_start") {
         entry.working = true;
         entry.preparing = undefined;
+        this.#keepWaiting(entry);
         // For a turn omp began by itself, as after a job's end: there was no message for them to stand before.
         void this.#leaveNotices(entry);
         this.#context.persistent?.setAsleep(entry.bootstrap.threadId, false);
-      } else if (event.type === "session_settled") entry.working = false;
-      else if (event.type === "auto_compaction_start") entry.quietSummary = event.reason === "idle";
+      } else if (event.type === "session_settled") {
+        // One with no reply before it ends none that was cut off.
+        if (entry.working === true) entry.cuts = undefined;
+        entry.working = false;
+        this.#keepWaiting(entry);
+      } else if (event.type === "auto_compaction_start")
+        entry.quietSummary = event.reason === "idle";
       else if (event.type === "auto_compaction_end") {
         if (entry.quietSummary === true && event.result !== undefined && !event.aborted)
           this.#context.persistent?.setAsleep(entry.bootstrap.threadId, true);
@@ -3054,40 +3067,47 @@ export class ChatSessionPortRuntime {
       }
   }
 
-  /** What waits in the chat's queue, as it is kept; null: nothing. */
-  #waitingOf({ queue, pausedAt, goalOn }: ChatEntry): KeptWaiting | null {
-    if (queue === undefined || queue.steering.length + queue.followUp.length === 0) return null;
+  /**
+   * What the chat has left to do, as it is kept: what waits in its queue, and a reply under way; null: nothing. One
+   * `stopped` on purpose has no reply to go on with, and one paused in the middle of a reply is the reader's to go on with.
+   */
+  #waitingOf(entry: ChatEntry, stopped = false): KeptWaiting | null {
+    const { queue, pausedAt, goalOn, cuts } = entry;
+    const underWay =
+      !stopped &&
+      (entry.working === true || entry.cutOff !== undefined) &&
+      typeof pausedAt !== "number";
+    if (!underWay && (queue?.steering.length ?? 0) + (queue?.followUp.length ?? 0) === 0)
+      return null;
     return {
-      steering: queue.steering,
-      followUp: queue.followUp,
-      ...(queue.images === undefined ? {} : { images: queue.images }),
+      steering: queue?.steering ?? [],
+      followUp: queue?.followUp ?? [],
+      ...(queue?.images === undefined ? {} : { images: queue.images }),
       pausedAt: pausedAt ?? null,
       goal: goalOn === true,
+      ...(cuts === undefined ? {} : { cuts }),
     };
   }
 
-  /** Keeps what waits in the chat's queue, for the server after this one: neither its omp nor this one may be there then. */
-  #keepWaiting(entry: ChatEntry): void {
+  /** Keeps what the chat has left to do, for the server after this one: neither its omp nor this one may be there then. */
+  #keepWaiting(entry: ChatEntry, stopped = false): void {
     if (entry.rekeyed && entry.takingUp !== true)
-      this.#waiting?.keep(entry.bootstrap.threadId, this.#waitingOf(entry));
+      this.#waiting?.keep(entry.bootstrap.threadId, this.#waitingOf(entry, stopped));
   }
 
   /**
-   * Gives a chat just opened in an omp of its own what still waited in it when an earlier server and its omp ended, both
+   * Gives a chat just opened in an omp of its own what it had left to do when an earlier server and its omp ended, both
    * at once (the computer was started again). One the reader had paused is paused first, so it waits there again; in any
    * other a reply was under way, which the chat is told of. Requests to the chat wait for that.
    */
   #giveWaiting(entry: ChatEntry): void {
     const kept = this.#waiting?.take(entry.bootstrap.threadId);
     if (kept === undefined) return;
-    const { pausedAt, goal, ...queue } = kept;
-    entry.queue = queue;
+    const { steering, followUp, images, pausedAt } = kept;
+    entry.queue = { steering, followUp, ...(images === undefined ? {} : { images }) };
     if (pausedAt !== null) entry.pausedAt = pausedAt;
-    else {
-      entry.cutOff = "the app had ended with it";
-      entry.goalCut = goal;
-    }
     entry.respawning = this.#keepPause(entry)
+      .then(() => (pausedAt === null ? this.#noteCut(entry, kept) : undefined))
       .then(() => this.#takeUp(entry))
       .catch((error: unknown) => {
         this.#context.logger?.warn("chat_session.give_waiting_failed", {
@@ -3103,19 +3123,48 @@ export class ChatSessionPortRuntime {
       });
   }
 
+  /** What cut off a chat's reply that was under way at `at`; null: nothing, it was finished while no server was there. */
+  async #cutOffBy(chat: ThreadBootstrap | undefined, at: number): Promise<string | null> {
+    const ended = "the app had ended with it";
+    const { cutOffBy } = this.#context;
+    if (cutOffBy === undefined || chat?.sessionFile == null) return ended;
+    return cutOffBy(chat.sessionFile, at).catch(() => ended);
+  }
+
+  /** Notes that the reply under way was cut off, for the chat's new omp (`#giveLeft`). */
+  async #noteCut(entry: ChatEntry, { goal, cuts = 0, at }: LeftWaiting): Promise<void> {
+    const by = await this.#cutOffBy(entry.bootstrap, at);
+    if (by === null) return;
+    entry.cutOff = by;
+    entry.goalCut = goal;
+    entry.cuts = cuts + 1;
+  }
+
   /**
-   * Goes on, as the server starts, with the chats that had messages waiting behind a reply when their omp ended with the
-   * server before this one: each is opened, one after another, and gets them (`#giveWaiting`). One the reader had paused
-   * is theirs to go on with, and gets them once it is opened.
+   * Goes on, as the server starts, with the chats whose reply was under way when their omp ended with the server before
+   * this one: each is opened, one after another, is told so and gets what waited behind it (`#giveWaiting`). One the
+   * reader had paused is theirs to go on with, and gets that once it is opened.
    */
   async goOnWithWaiting(): Promise<void> {
     const waiting = this.#waiting;
     if (waiting === undefined) return;
     await waiting.read;
-    for (const [threadId, { pausedAt }] of [...waiting.left]) {
+    for (const [threadId, { pausedAt, steering, followUp, at }] of [...waiting.left]) {
       if (pausedAt !== null) continue;
-      const waits = () => !this.#closed && waiting.left.has(threadId);
+      // One whose omp is there still says itself how it stands (`#takeOver`).
+      const waits = () =>
+        !this.#closed &&
+        waiting.left.has(threadId) &&
+        this.#entryOrUndefined(threadId) === undefined;
       try {
+        if (steering.length + followUp.length === 0) {
+          const chat = await this.#context.resolveThread(threadId, ownCall().signal);
+          // Finished meanwhile: it is not opened for nothing.
+          if ((await this.#cutOffBy(chat, at)) === null) {
+            if (waits()) waiting.keep(threadId, null);
+            continue;
+          }
+        }
         const entry = await this.#openToGoOn(threadId, waits);
         if (entry === null) {
           // No such chat any more.
@@ -3514,9 +3563,10 @@ export class ChatSessionPortRuntime {
   }
 
   #forget(entry: ChatEntry): void {
-    // Stopped with messages waiting in it: the omp it is opened in next gets them.
-    const waiting = this.#waitingOf(entry);
+    // Stopped with messages waiting in it: the omp it is opened in next gets them. Its reply is over.
+    const waiting = this.#waitingOf(entry, true);
     if (waiting !== null) this.#waiting?.leave(entry.bootstrap.threadId, waiting);
+    else this.#keepWaiting(entry, true);
     entry.unsubscribe();
     entry.client.dispose();
     this.#closeRequests(entry);

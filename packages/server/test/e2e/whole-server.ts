@@ -61,7 +61,10 @@ export async function until(check: () => boolean | Promise<boolean>, ms: number)
 }
 
 /** Ends the omp of each chat in this folder, as a crash or a restart of the computer does. */
-export async function crash(folder: string): Promise<void> {
+export async function crash(
+  folder: string,
+  signal: "SIGKILL" | "SIGTERM" = "SIGKILL",
+): Promise<void> {
   for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
     const [at, line] = await Promise.all([
       readlink(`/proc/${pid}/cwd`).catch(() => ""),
@@ -69,7 +72,7 @@ export async function crash(folder: string): Promise<void> {
         .text()
         .catch(() => ""),
     ]);
-    if (at === folder && line.includes("app-host-socket")) process.kill(Number(pid), "SIGKILL");
+    if (at === folder && line.includes("app-host-socket")) process.kill(Number(pid), signal);
   }
 }
 
