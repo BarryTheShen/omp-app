@@ -393,7 +393,7 @@
 }
 
 .tr-job-head > .tr-chev {
-	margin-top: 3px;
+	margin-top: 4px;
 }
 
 .tr-job-head:hover {
@@ -403,15 +403,28 @@
 .tr-job-rows {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 6px;
 	min-width: 0;
+	padding: 1.5px 0;
 }
 
 .tr-job-row {
 	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: center;
 	gap: 6px;
+}
+
+.tr-job-row > svg {
+	flex: none;
+	margin-top: 2px;
+}
+
+.tr-job-words {
+	display: flex;
+	flex-wrap: wrap;
+	column-gap: 6px;
+	min-width: 0;
+	line-height: 16px;
+	overflow-wrap: anywhere;
 }
 
 .tr-job-row--ok > svg {
@@ -419,7 +432,7 @@
 }
 
 .tr-job-row--err > svg,
-.tr-job-row--err > .tr-job-text {
+.tr-job-row--err .tr-job-text {
 	color: var(--err);
 }
 

@@ -1,3 +1,4 @@
+import { test } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -34,5 +35,81 @@ realTest.describe("new UI background job notices", () => {
     await expect(transcript.getByText(/system-notice|Resume your work/)).toHaveCount(0);
 
     expect(realApp.problems).toEqual([]);
+  });
+
+  realTest.describe("several that ended at once", () => {
+    const jobs = ["16073615e2b960ff", "160736199a796100", "1607361d04396101"].map((id, at) => ({
+      jobId: `jdgb-${id}`,
+      type: "eval",
+      status: at === 1 ? "failed" : "completed",
+      durationMs: 3_100 + at * 100,
+    }));
+    realTest.use({
+      seedEntries: {
+        entries: [
+          {
+            type: "message",
+            message: {
+              role: "user",
+              content: [{ type: "text", text: "Judge them all" }],
+              timestamp: 1,
+            },
+          },
+          {
+            type: "custom_message",
+            customType: "async-result",
+            display: true,
+            details: { jobs },
+            content:
+              "<system-notice>\n3 background jobs have completed.\nall of it\n</system-notice>",
+          },
+        ],
+      },
+    });
+
+    realTest(
+      "in a narrow window a job's name goes under its words, nearer to them than the next job is",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        await page
+          .getByRole("navigation", { name: "Chats" })
+          .getByRole("button", { name: /^Judge them all/ })
+          .click();
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        const row = transcript.getByRole("button", { name: /^Background job completed/ });
+        await expect(row).toBeVisible({ timeout: 60_000 });
+        /** Of each job: where its words and its name begin and end. */
+        const places = () =>
+          Promise.all(
+            jobs.map(async ({ jobId, status }, at) => {
+              const words = row.getByText(`Background job ${status}`).nth(at === 2 ? 1 : 0);
+              const [said, name] = [
+                await words.boundingBox(),
+                await row.getByText(jobId).boundingBox(),
+              ];
+              if (said === null || name === null) throw new Error(`${jobId} is not drawn`);
+              return { said, name };
+            }),
+          );
+        await page.screenshot({ path: test.info().outputPath("jobs-wide.png") });
+        for (const { said, name } of await places())
+          expect(Math.abs(name.y - said.y)).toBeLessThan(4);
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect
+          .poll(async () => (await places()).map(({ said, name }) => name.y > said.y + 8))
+          .toEqual([true, true, true]);
+        await page.screenshot({ path: test.info().outputPath("jobs-narrow.png") });
+        const narrow = await places();
+        for (const [at, { said, name }] of narrow.entries()) {
+          expect(Math.abs(name.x - said.x)).toBeLessThan(2);
+          const next = narrow[at + 1];
+          const within = name.y - said.y - said.height;
+          if (next !== undefined)
+            expect(next.said.y - name.y - name.height).toBeGreaterThan(within + 3);
+        }
+        expect(realApp.problems).toEqual([]);
+      },
+    );
   });
 });

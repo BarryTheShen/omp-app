@@ -1,7 +1,7 @@
 import type { AssistantMessage, ImageContent, SessionEntry, TextContent, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { AtSign, Check, ChevronRight, Eye, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { silentAbort } from "../../lib/abort";
 import { thinkingKey, useFold } from "../../lib/fold";
 import type { ActiveTool, ConnectionPhase } from "../../lib/types";
@@ -183,6 +183,35 @@ const noticeCut = (entryId: string, notice: object): string | undefined =>
 	"contentCut" in notice ? entryId : undefined;
 
 /**
+ * A job's row after its mark: its words and type, then its name and what is known of its end. In a column too narrow for
+ * one line the second half goes under the first, as a whole. (The spaces are for the button's name.)
+ */
+function JobWords({
+	text,
+	type,
+	name,
+	notes,
+}: {
+	text: string;
+	type?: string;
+	name: string;
+	notes: readonly (string | undefined)[];
+}): ReactNode {
+	return (
+		<span className="tr-job-words">
+			<span className="tr-job-text">
+				{text}
+				{type !== undefined && <> <span className="tr-job-dim">[{type}]</span></>}
+			</span>{" "}
+			<span>
+				<span className="tr-job-id">{name}</span>
+				{notes.map(note => note !== undefined && <Fragment key={note}> <span className="tr-job-dim">({note})</span></Fragment>)}
+			</span>
+		</span>
+	);
+}
+
+/**
  * omp-app: a background job that finished, as omp's terminal draws it (`buildAsyncResultBlock`): one row per job, and the
  * row folds out what the job delivered (omp hands that text to the model, so the terminal does not show it).
  */
@@ -207,11 +236,7 @@ function JobNotice({
 					{jobRows(details).map(row => (
 						<span key={row.jobId} className={`tr-job-row tr-job-row--${row.tone}`}>
 							{row.tone === "err" ? <X size={12} aria-hidden /> : <Check size={12} aria-hidden />}
-							{/* The spaces are for the button's name; the row's gap lays the parts out. */}
-							<span className="tr-job-text">{row.text}</span>{" "}
-							<span className="tr-job-dim">[{row.type}]</span>{" "}
-							<span className="tr-job-id">{row.jobId}</span>
-							{row.duration !== undefined && <> <span className="tr-job-dim">({row.duration})</span></>}
+							<JobWords text={row.text} type={row.type} name={row.jobId} notes={[row.duration]} />
 						</span>
 					))}
 				</span>
@@ -469,9 +494,11 @@ function Note({
 					{note.rows.map((row, i) => (
 						<span key={i} className={`tr-job-row tr-job-row--${row.tone}`}>
 							{row.tone === "err" ? <X size={12} aria-hidden /> : <Check size={12} aria-hidden />}
-							<span className="tr-job-text">{row.text}</span> <span className="tr-job-id">{row.name}</span>
-							{row.exit !== undefined && <> <span className="tr-job-dim">(exit {row.exit})</span></>}
-							{row.duration !== undefined && <> <span className="tr-job-dim">({row.duration})</span></>}
+							<JobWords
+								text={row.text}
+								name={row.name}
+								notes={[row.exit === undefined ? undefined : `exit ${row.exit}`, row.duration]}
+							/>
 						</span>
 					))}
 				</span>
