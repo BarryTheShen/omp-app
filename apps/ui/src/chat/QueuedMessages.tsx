@@ -6,7 +6,7 @@ import {
 } from "@omp-app/contracts";
 import { cn } from "cn";
 import { FileText, Pencil } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useLate } from "../late";
 import { useMessageFiles } from "../links/LinkEngine";
@@ -24,6 +24,9 @@ function Sending(): ReactNode {
  * names: a press on one opens it in the app's viewer. Edit takes one back into the message box, pictures included, one on
  * its way as soon as omp has it (`useTakeBack`). A notice (`splitAppNotice`: something other than you sent it, a
  * thread's answers among them) shows as one and has no Edit: it is not yours to take into the box.
+ *
+ * About six stand there at once and the others scroll, the newest in sight: a long queue pushed the message box out of a
+ * low window.
  */
 export function QueuedMessages({
   queue,
@@ -38,6 +41,14 @@ export function QueuedMessages({
   readonly onTakeBack: (message: string, queue: "steering" | "followUp") => void;
 }): ReactNode {
   const { open, opening } = useMessageFiles(folder);
+  const list = useRef<HTMLUListElement>(null);
+  const waited = useRef(0);
+  const waits = queue.steering.length + queue.followUp.length + going.length;
+  useLayoutEffect(() => {
+    if (list.current !== null && waits > waited.current)
+      list.current.scrollTop = list.current.scrollHeight;
+    waited.current = waits;
+  }, [waits]);
   const items = [
     ...queue.steering.map((message, index) => ({
       message,
@@ -55,7 +66,11 @@ export function QueuedMessages({
   ];
   if (items.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-1 pb-2" aria-label="Queued messages">
+    <ul
+      ref={list}
+      className="mb-2 flex max-h-[min(14.5rem,30dvh)] flex-col gap-1 overflow-y-auto"
+      aria-label="Queued messages"
+    >
       {items.map((item, index) => {
         const notice = splitAppNotice(item.message);
         const { text, files } =
@@ -70,7 +85,7 @@ export function QueuedMessages({
             data-going={item.going || undefined}
             // On a phone's width each row and the space under it are as high as the keys in it (44 px), which would
             // reach over the next row's.
-            className="flex h-8 items-center gap-2 rounded-lg border border-l2 bg-raise pr-1 pl-3 text-xs max-sm:h-10"
+            className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-l2 bg-raise pr-1 pl-3 text-xs max-sm:h-10"
           >
             <span className="shrink-0 text-t3">
               {notice !== null ? "Notice" : item.queue === "steering" ? "Steer" : "Follow-up"}

@@ -54,6 +54,33 @@ realTest.describe("pausing a chat", () => {
     },
   );
 
+  realTest(
+    "a dozen messages that wait leave the box in a low window, the newest in sight",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      await page.setViewportSize({ width: 1280, height: 640 });
+      const box = page.getByRole("textbox", { name: "Message" });
+      await palette(page, "Pause this chat");
+      await expect(paused(page)).toBeVisible({ timeout: 30_000 });
+      const row = (n: number) => waiting(page).getByText(`waiting ${n}`, { exact: true });
+      for (let n = 1; n <= 12; n += 1) {
+        await box.fill(`waiting ${n}`);
+        await box.press("Enter");
+        await expect(row(n)).toBeInViewport({ ratio: 1, timeout: 30_000 });
+      }
+      await expect(page.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+      await expect(row(1)).not.toBeInViewport();
+      // One in the middle is still reached, and the list stays where it was scrolled to as it goes.
+      await row(1).scrollIntoViewIfNeeded();
+      await expect(row(1)).toBeInViewport({ ratio: 1 });
+      const second = waiting(page).getByRole("listitem").nth(1);
+      await second.getByRole("button", { name: "Edit queued message" }).click();
+      await expect(box).toHaveValue("waiting 2");
+      await expect(row(1)).toBeInViewport({ ratio: 1 });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
   async function palette(page: Page, command: string): Promise<void> {
     await page.keyboard.press("Control+k");
     const search = page
