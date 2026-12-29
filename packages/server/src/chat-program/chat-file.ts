@@ -54,6 +54,8 @@ const asItIs: Hidden = (said) => said;
 
 /** The kind of the entry that says a chat went back: it follows the one the chat goes on from, and is the file's last. */
 export const WENT_BACK = "went-back";
+/** The kind of the entry that says what a request beside the chat used (`data.usage`): the chat paid for it. */
+export const SPENT = "spent";
 
 /** The title line, its newline included. */
 const TITLE_BYTES = 256;
