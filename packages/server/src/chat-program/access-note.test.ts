@@ -3,8 +3,10 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brand } from "@omp-app/contracts/brand";
+import { AGENT_NOTE_VARIABLE } from "../agents/wall/spec";
+import { YOUR_YES_VARIABLE } from "../authority/note";
 import { removeTree } from "../modules/A1/fs/remove-tree";
-import { ACCESS_SSH_CONFIG_ENV, readAccessNote, withNote } from "./access-note";
+import { ACCESS_SSH_CONFIG_ENV, appNotes, readAccessNote } from "./access-note";
 
 let dir: string | null = null;
 afterEach(async () => {
@@ -52,12 +54,26 @@ describe.skipIf(process.platform === "win32")(
         `ssh -F '${path}' <name>`,
       );
     });
-
-    test("the note comes after what omp appends anyway, which it never replaces", () => {
-      expect(withNote("From APPEND_SYSTEM.md", "NOTE")).toBe("From APPEND_SYSTEM.md\n\nNOTE");
-      expect(withNote(undefined, "NOTE")).toBe("NOTE");
-      expect(withNote("Kept", null)).toBe("Kept");
-      expect(withNote(undefined, null)).toBeUndefined();
-    });
   },
 );
+
+test("a person's chat is told all of it, an agent's its instructions and whose word counts", async () => {
+  dir = await mkdtemp(join(tmpdir(), "omp-app-notes-"));
+  const [computers, instructions] = [join(dir, "ssh_config"), join(dir, "agent.md")];
+  await writeFile(computers, config(["laptop"]));
+  await writeFile(instructions, "# Scout");
+  const env = { [ACCESS_SSH_CONFIG_ENV]: computers, [YOUR_YES_VARIABLE]: '["Mails"]' };
+  const heads = (notes: string) => notes.match(/^##? .+$/gm);
+  const person = await appNotes(env, {});
+  expect(heads(person)).toEqual([
+    `## Messages in ${brand.name}`,
+    "## Linking files",
+    "## Workbench threads",
+    "## Visual answers",
+    "## Whose word counts",
+    `## Computers you can reach (${brand.name} agent access)`,
+  ]);
+  const agent = await appNotes({ ...env, [AGENT_NOTE_VARIABLE]: instructions }, {});
+  expect(heads(agent)).toEqual(["# Scout", "## Whose word counts"]);
+  for (const notes of [person, agent]) expect(notes).toContain("\n- Mails");
+});
