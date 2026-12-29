@@ -19,4 +19,8 @@ test("a helper's model is omp's word, else the last one its log names, else unkn
   expect(modelOf(undefined, log.slice(2))).toBeNull();
   const works = { id: "A", progress: { resolvedModel: "b/three" } } as KnownAgent;
   expect(modelOf(works, log)).toBe("b/three");
+  const level = { type: "thinking_level_change", id: "e4", thinkingLevel: "low" };
+  const pis = [change("e1", "a/one"), level] as unknown as SessionEntry[];
+  expect(modelOf(undefined, pis)).toBe("a/one:low");
+  expect(modelOf(undefined, [...log, ...pis.slice(1)])).toBe("a/two:high");
 });

@@ -12,6 +12,13 @@ export interface SessionsRootOptions {
   readonly home?: string;
 }
 
+/** A file that the list of a chat's workers takes as a transcript: a `.jsonl` that is neither a backup nor an advisor. */
+export function isCollectedTranscriptName(name: string): boolean {
+  const isAdvisor =
+    name === "__advisor.jsonl" || (name.startsWith("__advisor.") && name.endsWith(".jsonl"));
+  return name.endsWith(".jsonl") && !name.includes(".bak") && !isAdvisor;
+}
+
 function canonicalPath(value: string): string {
   const resolved = path.resolve(value);
   try {

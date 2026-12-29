@@ -290,7 +290,7 @@ otherTest(
 );
 
 otherTest(
-  "its to-do list, a background job and a helper are in the panels, stopped and written to from there",
+  "its to-do list, a background job and a helper are in the panels, stopped, written to and woken from there",
   async ({ realApp, newChatOf }) => {
     realApp.allowProblem(/ERR_CONNECTION|WebSocket/);
     const page = await signedIn(realApp);
@@ -338,10 +338,12 @@ otherTest(
     // Its end is a line of the chat, as any background job's.
     await said(page, /Background job cancelled\s*\[bash\]\s*Long job[\s\S]*pong\s*$/);
 
-    const helper = (text: string) => call("subagent", { task: text });
+    const helper = (text: string) => call("task", { tasks: [{ task: text }] });
     const helpers = chatList(page).getByRole("list", { name: /^Helpers of/ });
     const log = page.getByRole("region", { name: /'s log$/ });
     await send(page, helper("slow_tool 9 and look"));
+    // The chat's turn is over while its helper works.
+    await said(page, "tool said: Started SlowTool9And.");
     await chatList(page)
       .getByRole("button", { name: /^\d+ helpers?(,|$)/ })
       .click({ timeout: MINUTE });
@@ -352,8 +354,18 @@ otherTest(
     await box.press("Enter");
     await expect(log).toContainText(/and wrap up[\s\S]*pong/, { timeout: MINUTE });
     await page.goBack();
-    await said(page, "tool said: Run fan-out");
-    expect((await openCards(page)).at(-1)).toMatch(/^task .*Helper-1 ↗ done .*1 succeeded$/);
+    // What it found is a line of the chat, which goes on with it by itself.
+    const found = transcript(page).getByText(/Background job completed\s*\[task\]\s*SlowTool9And/);
+    await expect(found).toHaveCount(1, { timeout: MINUTE });
+    await said(page, /SlowTool9And[^[]*pong\s*$/);
+    expect((await openCards(page)).at(-1)).toMatch(/^task .*SlowTool9And ↗ started slow_tool 9/);
+    // It is done, and goes on with a message.
+    await helpers.getByRole("button", { name: /^slow_tool 9/ }).click({ timeout: MINUTE });
+    await box.fill("and once more");
+    await box.press("Enter");
+    await expect(log).toContainText(/and once more[\s\S]*pong/, { timeout: MINUTE });
+    await page.goBack();
+    await expect(found).toHaveCount(2, { timeout: MINUTE });
 
     await send(page, helper("slow_tool 40 and look"));
     await helpers.getByRole("button", { name: /^slow_tool 40/ }).click({ timeout: MINUTE });
@@ -361,11 +373,12 @@ otherTest(
     await button(page, "Stop").click();
     await expect(log).toContainText("Stopped", { timeout: MINUTE });
     await page.goBack();
-    await said(page, "The operation was aborted.");
+    const stopped = /Background job cancelled\s*\[task\]\s*SlowTool40And[^[]*pong\s*$/;
+    await said(page, stopped);
     await page.reload();
     await live(page);
-    await expect(cards(page).last()).toBeVisible({ timeout: MINUTE });
-    expect((await openCards(page)).at(-1)).toMatch(/^task .*Helper-2 ↗ aborted .*1 aborted$/);
+    await said(page, stopped);
+    expect((await openCards(page)).at(-1)).toMatch(/^task .*SlowTool40And ↗ started slow_tool 40/);
   },
 );
 

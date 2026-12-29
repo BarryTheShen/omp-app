@@ -122,6 +122,7 @@ test("nothing planted runs or is read into a request, and the computer's own rg 
   expect(offered?.sort()).toEqual(
     [
       ...["bash", "edit", "find", "grep", "keep", "kept", "ls", "read", "wake", "write"],
+      ...["task", "helper_tell", "helper_stop"],
       ...OF_THE_APP,
     ].sort(),
   );
