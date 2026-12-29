@@ -6,6 +6,7 @@
  * token is read, as that one may run out during a pause; before a tool; and as a step's tools are done. There it is also
  * told what was said meanwhile, as a message of its own, which it then keeps.
  */
+import { join } from "node:path";
 import type {
   AgentSession,
   AgentSessionEvent,
@@ -31,6 +32,7 @@ import type { Run, RunEvent } from "../../chat-program/turns";
 import { AppTools } from "./app-tools";
 import { Cards, type PiMessage } from "./cards";
 import { counting } from "./entries";
+import { keepJobsIn } from "./environment";
 import { shownCall } from "./forms";
 import { HelperChats } from "./helper-chats";
 import { giveHelpers, type Refused } from "./helpers";
@@ -109,6 +111,8 @@ class PiChat implements HarnessedChat {
   async open(from?: From): Promise<void> {
     this.#file = this.#chat.file();
     this.#stale = false;
+    // Beside the chat's file, as omp keeps such: it goes when the chat is deleted.
+    keepJobsIn(join(this.#file.path.slice(0, -".jsonl".length), "jobs"));
     const { notes, instructions, secrets } = this.#chat;
     const { session, manager, given, missing } = await openSession(
       this.#file,
