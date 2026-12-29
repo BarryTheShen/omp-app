@@ -46,8 +46,8 @@ const Kept = z.object({
 });
 
 const EXTENSION = ".json";
-/** How often a reply with nothing waiting behind it is taken up again: it may be what takes the computer down. */
-const CUTS_TAKEN_UP = 3;
+/** How often in a row a chat goes on by itself: it may be what takes the computer down. */
+export const CUTS_TAKEN_UP = 3;
 
 /**
  * The messages that wait in the chats' queues, a file a chat in a folder of the app's data. omp keeps its queue in memory
@@ -113,6 +113,15 @@ export class WaitingMessages {
   leave(threadId: ThreadId, waiting: KeptWaiting): void {
     this.keep(threadId, waiting);
     this.#left.set(threadId, { ...waiting, at: Date.now() });
+  }
+
+  /** Counts that such a chat goes on by itself, before its omp starts: that may be what takes the computer down. */
+  async count(threadId: ThreadId): Promise<void> {
+    const left = this.#left.get(threadId);
+    if (left === undefined) return;
+    this.keep(threadId, { ...left, cuts: (left.cuts ?? 0) + 1 });
+    this.#left.set(threadId, left);
+    await this.written();
   }
 
   /** What waits in such a chat, for its new omp; it stays in its file until the chat keeps something else. */
