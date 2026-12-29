@@ -10,7 +10,8 @@
  *   as a subagent of the chat would.
  * - `told <words>` is answered with the lines that have these words, of what the app tells every chat and of what the
  *   person wrote for theirs.
- * - `earlier` is answered with what was said to it before, as its model would be given it again.
+ * - `earlier` is answered with what was said to it before, as its model would be given it again; `recalled` with what the
+ *   app recalled from other chats and gave with a message, as it stands in the chat's file.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
 import { resolve } from "node:path";
@@ -25,6 +26,7 @@ import type { ChatHostMethod, QueuedMessage } from "@omp-app/contracts/chat-host
 import type { AppToolResult } from "../../src/chat-program/app-tool";
 import type { ChatFile } from "../../src/chat-program/chat-file";
 import { withSkillPath } from "../../src/chat-program/instructions";
+import { RECALLED } from "../../src/chat-program/memory";
 import type { HarnessedChat, OpenChat } from "../../src/chat-program/program";
 import { withFilePaths } from "../../src/chat-program/sent-files";
 import { type Run, TURNS_METHODS } from "../../src/chat-program/turns";
@@ -110,6 +112,14 @@ class Answer {
   }
 
   async give(): Promise<void> {
+    const { background } = this.#run;
+    if (background !== null)
+      this.#chat.file.append({
+        type: "custom_message",
+        customType: RECALLED,
+        content: background,
+        display: false,
+      });
     await this.#step();
     for (let asked = this.#asked.shift(); asked !== undefined; asked = this.#asked.shift()) {
       const { text, images = [] } = asked;
@@ -126,6 +136,7 @@ class Answer {
             .filter((line) => line.includes(words)),
         );
       if (text === "earlier") said.push(...this.#earlier());
+      if (text === "recalled") said.push(...this.#recalled());
       const [, agent, name, args] = /^(call|sub)_tool (\w+) (\{.*\})$/s.exec(text) ?? [];
       if (name !== undefined && args !== undefined)
         said.push(await this.#call(agent === "sub" ? "sub" : "main", name, JSON.parse(args)));
@@ -148,6 +159,12 @@ class Answer {
       .slice(0, -1)
       .flatMap((content) => (typeof content === "string" ? [] : content))
       .flatMap((part) => (part.type === "text" ? [withFilePaths(part.text, path)] : []));
+  }
+
+  #recalled(): string[] {
+    return this.#chat.file.entries.flatMap((entry) =>
+      entry.type === "custom_message" && typeof entry.content === "string" ? [entry.content] : [],
+    );
   }
 
   #reply(content: AssistantContent[], more: Partial<AssistantMessage> = {}): AssistantMessage {

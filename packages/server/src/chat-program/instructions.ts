@@ -106,7 +106,7 @@ function* upFrom(folder: string): Generator<string> {
 }
 
 /** The top of the repository a folder is in; null outside one. */
-function repositoryOf(folder: string): string | null {
+export function repositoryOf(folder: string): string | null {
   for (const each of upFrom(folder)) if (existsSync(join(each, ".git"))) return each;
   return null;
 }

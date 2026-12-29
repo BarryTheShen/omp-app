@@ -34,12 +34,18 @@ import { ECHO_METHODS } from "../../test/harness-echo/echo";
 import { echoHarness } from "../../test/harness-echo/harness";
 import { ACCESS_SSH_CONFIG_ENV } from "../chat-program/access-note";
 import { runMaintenance } from "../launcher/maintenance-cli";
+import { type MemoryStandIn, memoryServer } from "../test-fixtures/memory-server";
 
 // The echo's program runs as the server's own chats do on Linux: in a session of its own, looked after in `/proc`.
 const test = everywhere.skipIf(process.platform !== "linux");
 
 const TEST_MS = 60_000;
-afterEach(endServers, TEST_MS);
+let memory: MemoryStandIn | undefined;
+afterEach(async () => {
+  await endServers();
+  await memory?.stop();
+  memory = undefined;
+}, TEST_MS);
 
 /** A computer with the echo and without omp. */
 const computer = () => setup("60000", {}, { harnesses: (at) => [echoHarness(at)], omp: false });
@@ -630,6 +636,50 @@ test(
     expect(await answerTo(next, chat, "told plainly")).toBe(
       all.replace("Always plainly.", "Always plainly, and briefly."),
     );
+  },
+  TEST_MS,
+);
+
+test(
+  "it remembers what omp's chats do: with its first message, by its tools, and the same after a restart",
+  async () => {
+    const pc = await computer();
+    memory = memoryServer([{ text: "Likes tea", mentioned_at: "2026-01-02" }]);
+    await mkdir(join(pc.folder, ".git"));
+    await Bun.write(
+      join(pc.agentDir, "config.yml"),
+      `memory: { backend: hindsight }\nhindsight: { apiUrl: "${memory.url}", retainMode: last-turn }\n`,
+    );
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const chat = await app.openNew();
+    expect(await answerTo(app, chat, "told long-term")).toStartWith("You have a long-term memory");
+    const recalled = await answerTo(app, chat, "recalled");
+    expect(recalled).toMatch(/^<memories>\n.+\n\n- Likes tea \(2026-01-02\)\n<\/memories>$/);
+    expect(memory.asked.map(({ path, body }) => [path, body.query, body.tags])).toEqual([
+      ["/v1/default/banks/omp/memories/recall", "told long-term", ["project:workspace"]],
+    ]);
+    expect(await calling(app, chat, "recall", { query: "drinks" })).toContain("- Likes tea");
+    // Nobody said it, and no app shows it.
+    const kept = (await Bun.file(chat.sessionFile).text())
+      .split("\n")
+      .find((line) => line.includes("<memories>"));
+    expect(JSON.parse(kept ?? "")).toMatchObject({ type: "custom_message", display: false });
+
+    await pc.stop(first);
+    await crash(pc.folder);
+    memory.says(503);
+    const next = appOn(await pc.start(), pc.folder);
+    await next.open({ threadId: chat.threadId });
+    expect(await answerTo(next, chat, "recalled")).toBe(recalled);
+    expect(await calling(next, chat, "recall", { query: "drinks" })).toContain(
+      "The memory server refused that (503)",
+    );
+    // Another chat goes on without.
+    const other = await next.openNew();
+    expect(await answerTo(next, other, "recalled")).toBe("recalled");
+    // The third turn of the first chat was stored, with those before it.
+    expect(memory.stored()[0]?.content).toContain("[role: user]");
   },
   TEST_MS,
 );
