@@ -6,7 +6,15 @@ import { type AttachedFile, MAX_FILE_BYTES } from "./attachedFiles";
 import { MAX_IMAGE_BYTES, readImages } from "./attachments";
 import { type BoxFolder, BoxUpload, beginUpload, endUpload, uploadOf } from "./boxUploads";
 import { imageMarker, renumberImageMarkers } from "./imageMarkers";
-import { EMPTY_BOX, joined, type KeptBox, keptBoxes, showBox, without } from "./keptBoxes";
+import {
+  EMPTY_BOX,
+  joined,
+  type KeptBox,
+  keptBoxes,
+  OTHER_CHAT,
+  showBox,
+  without,
+} from "./keptBoxes";
 import type { BoxText } from "./useBoxText";
 
 const MB = 1024 * 1024;
@@ -95,6 +103,9 @@ export function useBoxFiles({
     if (isBack.current && worth(before) !== worth(after))
       void keptBoxes().keep(namesNow.current(), after);
   };
+  /** The names of the box's other files, on their way beside `id`. */
+  const othersThan = (id: string) => (): ReadonlySet<string> =>
+    new Set(held.current.files.filter((each) => each.id !== id).map(({ name }) => name));
   /** An upload tells this box how far it is. */
   const follow = (id: string): void => {
     const upload = uploadOf(id);
@@ -121,7 +132,10 @@ export function useBoxFiles({
         if (!active) return;
         isBack.current = true;
         if (kept !== undefined) change((now) => joined(now, kept));
-        for (const file of held.current.files) follow(file.id);
+        for (const { id, failed } of held.current.files) {
+          if (failed === OTHER_CHAT && folder !== null) uploadOf(id)?.goTo(folder, othersThan(id));
+          follow(id);
+        }
       });
     const gone = showBox({
       names: () => namesNow.current(),
@@ -142,12 +156,7 @@ export function useBoxFiles({
       return;
     }
     const id = crypto.randomUUID();
-    const goes = new BoxUpload(
-      client,
-      file,
-      to,
-      () => new Set(held.current.files.filter((each) => each.id !== id).map((each) => each.name)),
-    );
+    const goes = new BoxUpload(client, file, to, othersThan(id));
     const chip = { id, size: sizeText(file.size), own: true, ...goes.state };
     change((now) => ({ ...now, files: [...now.files, chip] }));
     beginUpload(id, goes);
