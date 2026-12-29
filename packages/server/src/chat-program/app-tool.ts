@@ -41,26 +41,20 @@ export async function askServer<
   signal: AbortSignal | undefined,
 ): Promise<AppToolResult> {
   if (requests === undefined) throw new Error("The app is not ready for this yet.");
-  const sent = requests.send(method, params);
-  const { promise: stopped, reject } = Promise.withResolvers<never>();
-  const stop = (): void => {
-    requests.forget(sent.id);
-    // A program waits for a tool it stopped: one that never ended kept the whole chat stopping.
-    reject(new Error("The call was stopped."));
-  };
-  signal?.addEventListener("abort", stop, { once: true });
-  const answer = await Promise.race([sent.answer, stopped]).finally(() =>
-    signal?.removeEventListener("abort", stop),
-  );
-  if (answer.isError) {
-    const words = answer.content
+  return resultOf(await requests.ask(method, params, signal), "The app refused that.");
+}
+
+/** An answer as the agent gets it; one that is a refusal is thrown in its own words, or in `without` any. */
+export function resultOf(
+  { content, details, isError }: ToolCallAnswer,
+  without: string,
+): AppToolResult {
+  if (isError === true) {
+    const words = content
       .flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join("\n")
       .trim();
-    throw new Error(words || "The app refused that.");
+    throw new Error(words || without);
   }
-  return {
-    content: answer.content,
-    ...(answer.details === undefined ? {} : { details: answer.details }),
-  };
+  return { content, ...(details === undefined ? {} : { details }) };
 }
