@@ -9,6 +9,7 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useNewChatsOn } from "../../ui/src/chat/newChatsOn";
 import { OMP } from "../../ui/src/ompName";
 import { appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, firstFound, matches } from "../../ui/src/settings/model";
@@ -54,7 +55,7 @@ export function SettingsScreen({
       <ScopeSwitch settings={settings} folder={folder} />
       <Problems settings={settings} />
       {searched !== "" ? (
-        <SearchResults settings={settings} query={searched} onPart={onPart} />
+        <SearchResults client={client} settings={settings} query={searched} onPart={onPart} />
       ) : (
         <Sections settings={settings} onApp={onApp} onTab={onTab} />
       )}
@@ -196,10 +197,12 @@ export function ScopeSwitch({
 
 /** What the search finds: the App screen's sections first, then omp's settings under each tab's name in omp's order. */
 export function SearchResults({
+  client,
   settings,
   query,
   onPart,
 }: {
+  client: AppClient;
   settings: Settings;
   /** What was typed, without spaces around it. */
   query: string;
@@ -210,7 +213,8 @@ export function SearchResults({
   const [whole, setWhole] = useState<string | null>(null);
   const found = settings.visible.filter((def) => matches(def, needle));
   const first = whole === needle ? found : firstFound(found, needle);
-  const sections = appSectionsMatching(needle, true, SECTIONS);
+  const { programs } = useNewChatsOn(client);
+  const sections = appSectionsMatching(needle, true, SECTIONS, programs.length > 0);
   if (found.length === 0 && sections.length === 0)
     return <Text style={styles.muted}>No settings match “{query}”.</Text>;
   return (

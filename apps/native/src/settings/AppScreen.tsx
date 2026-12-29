@@ -6,6 +6,7 @@
 import type { AppClient } from "@omp-app/client";
 import { type ReactNode, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
+import { useNewChatsOn } from "../../../ui/src/chat/newChatsOn";
 import { serverUpdate } from "../../../ui/src/settings/appUpdates";
 import { SectionRow } from "../SettingsScreen";
 import { serverUpdateNote, serverUpdateOf, useServerUpdate } from "../serverUpdate";
@@ -15,6 +16,7 @@ import { PageTitleContext } from "../UsageTab";
 import { BundlePart } from "./app/BundlePart";
 import { DevicesPart } from "./app/DevicesPart";
 import { LookPart } from "./app/LookPart";
+import { NewChatsPart } from "./app/NewChatsPart";
 import { NotificationsPart } from "./app/NotificationsPart";
 import { OmpPart } from "./app/OmpPart";
 import { SearchPart } from "./app/SearchPart";
@@ -37,6 +39,7 @@ export function AppScreen({
 }) {
   const [whatsNew, setWhatsNew] = useState(false);
   const atTop = useToTop();
+  const { programs } = useNewChatsOn(client);
   // A newer release for the server is said on the list, as the part that installs it is a page further, and so is how
   // far its install is.
   const { updates, step } = useServerUpdate(client);
@@ -57,14 +60,17 @@ export function AppScreen({
     >
       {APP_PARTS.map((group, at) => (
         <View key={group[0]?.id}>
-          {group.map((part) => (
-            <SectionRow
-              key={part.id}
-              label={part.title}
-              note={part.id === "version" ? version : undefined}
-              onPress={() => onPart(part)}
-            />
-          ))}
+          {group
+            // (On a server with omp alone there is nothing to choose for them.)
+            .filter(({ id }) => id !== "new-chats" || programs.length > 0)
+            .map((part) => (
+              <SectionRow
+                key={part.id}
+                label={part.title}
+                note={part.id === "version" ? version : undefined}
+                onPress={() => onPart(part)}
+              />
+            ))}
           {at === 0 ? <SectionRow label="What's new" onPress={() => setWhatsNew(true)} /> : null}
         </View>
       ))}
@@ -139,6 +145,8 @@ function partOn(part: string, client: AppClient, origin: string, onForget: () =>
       return <YourYesPart client={client} />;
     case "sharing":
       return <SharingPart client={client} />;
+    case "new-chats":
+      return <NewChatsPart client={client} />;
     case "omp":
       return <OmpPart client={client} />;
     case "wake-ups":

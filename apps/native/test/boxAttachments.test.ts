@@ -92,13 +92,11 @@ describe("what is attached in a box", () => {
     expect([seen(NEW_CHAT_BOX), seen("t-new")]).toEqual([[], ["two", "f1.pdf done"]]);
   });
 
-  test("a new chat begins with the last one's pictures; its files went elsewhere and are not named as sent", () => {
+  test("a new chat begins with the last one's pictures; its files went elsewhere and are to be sent again", () => {
     boxAttachments.change(NEW_CHAT_BOX, () => [pictureChip(picture("three")), file("f2", true)]);
-    boxAttachments.beginNewChat();
-    expect(seen(NEW_CHAT_BOX)).toEqual([
-      "three",
-      "f2.pdf It went to another new chat: add it again.",
-    ]);
+    const again = boxAttachments.beginNewChat();
+    expect(again.map(({ key, done }) => [key, done])).toEqual([["f2", false]]);
+    expect(seen(NEW_CHAT_BOX)).toEqual(["three", "f2.pdf on its way"]);
     boxAttachments.change(NEW_CHAT_BOX, () => []);
   });
 
@@ -107,7 +105,7 @@ describe("what is attached in a box", () => {
     boxAttachments.change("phone-2", () => [file("right", true)]);
     boxAttachments.beginNewChat("phone-2");
     expect(seen(NEW_CHAT_BOX)).toEqual(["left.pdf done"]);
-    expect(seen("phone-2")).toEqual(["right.pdf It went to another new chat: add it again."]);
+    expect(seen("phone-2")).toEqual(["right.pdf on its way"]);
     const client = serverWith();
     await backToBox(client, { threadId: null, box: "phone-2" }, [{ text: "from the right" }]);
     expect(await ChatDraft.forNewChat(client, "phone-2").load()).toBe("from the right");
