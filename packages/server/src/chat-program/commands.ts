@@ -13,6 +13,7 @@ import { TURNS_METHODS } from "./turns";
 export const PROGRAM_METHODS = [
   ...TURNS_METHODS,
   "get_available_commands",
+  "leave_notice",
   "sum_up_for_another",
 ] as const satisfies readonly ChatHostMethod[];
 
