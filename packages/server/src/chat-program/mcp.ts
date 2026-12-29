@@ -70,21 +70,10 @@ export class McpServers {
   }
 
   /** Has a tool called; fails at once when `signal` fires, and the call ends at its server. */
-  async call(call: McpCallRequest, signal?: AbortSignal): Promise<ToolCallAnswer> {
-    signal?.throwIfAborted();
-    const { id, answer } = this.#requests.send("app.mcp_call", call);
-    const { promise: stopped, reject } = Promise.withResolvers<never>();
-    const stop = (): void => {
-      this.#requests.forget(id);
-      this.#emit({ type: "tool_cancel", requestId: id });
-      reject(new Error("The call was stopped."));
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-    try {
-      return await Promise.race([answer, stopped]);
-    } finally {
-      signal?.removeEventListener("abort", stop);
-    }
+  call(call: McpCallRequest, signal?: AbortSignal): Promise<ToolCallAnswer> {
+    return this.#requests.ask("app.mcp_call", call, signal, (requestId) =>
+      this.#emit({ type: "tool_cancel", requestId }),
+    );
   }
 
   /**

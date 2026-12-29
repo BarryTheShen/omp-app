@@ -61,6 +61,32 @@ export class HostRequests {
     return { id, answer: promise };
   }
 
+  /**
+   * The answer to a request, for as long as `signal` lets it be waited for: then this fails at once, a late answer finds
+   * nothing, and `stopped` is told which request it was.
+   */
+  async ask<M extends ChatHostHostMethod>(
+    method: M,
+    params: ChatHostHostMethodMap[M]["params"],
+    signal?: AbortSignal,
+    stopped?: (id: string) => void,
+  ): Promise<ChatHostHostMethodMap[M]["result"]> {
+    signal?.throwIfAborted();
+    const { id, answer } = this.send(method, params);
+    const { promise: ended, reject } = Promise.withResolvers<never>();
+    const stop = (): void => {
+      this.forget(id);
+      stopped?.(id);
+      reject(new Error("The call was stopped."));
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      return await Promise.race([answer, ended]);
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+
   /** Forgets a request omp closed itself, so a late answer finds nothing. */
   forget(id: string): void {
     this.#pending.delete(id);
