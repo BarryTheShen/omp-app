@@ -1201,6 +1201,21 @@ await step(
 );
 
 await step(
+  "Workbench: a word the keyboard corrects as the message goes does not bring the text back into the box",
+  async () => {
+    const hung = flow("wb-late-word");
+    await sleep(1_000);
+    const { entries } = await madeThread();
+    const sent = entries.flatMap(({ text = "" }) =>
+      /^real pairs|and one more/i.test(text) ? [text] : [],
+    );
+    if (sent.length !== 2 || sent[1]?.toLowerCase() !== "and one more")
+      throw new Error(`${hung}the thread holds ${JSON.stringify(sent)}`);
+    return `${hung}"${sent[0]}" went once, and what was written next by itself`;
+  },
+);
+
+await step(
   "Workbench: a file sent in a thread is in its chat's own folder, named in the message, and opens from there",
   async () => {
     await putInFiles("sim-note.txt", "A note from the phone");

@@ -43,6 +43,7 @@ import {
 } from "../../../ui/src/dashboard/todos";
 import { useTyped } from "../../../ui/src/standing/typed";
 import { showSheet } from "../actionSheet";
+import { LateCorrection } from "../lateCorrection";
 import { SearchField } from "../SearchField";
 import { colors } from "../theme";
 import { Button, Heading, kit } from "./kit";
@@ -76,6 +77,7 @@ export function TodoPart({
   const [show, setShow] = useState<Show>("open");
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");
+  const [late] = useState(() => new LateCorrection());
   const [list, setList] = useState(TODO_DEFAULT_LIST);
   /** The item whose editor is open, as it was then. */
   const [editing, setEditing] = useState<TodoItem | null>(null);
@@ -110,6 +112,7 @@ export function TodoPart({
 
   const add = (): void => {
     addTodo(title, list);
+    late.took(title);
     setTitle("");
   };
   /** Moves an item one place up or down among the items its list shows now. */
@@ -128,7 +131,9 @@ export function TodoPart({
           testID="todo-title"
           style={styles.input}
           value={title}
-          onChangeText={setTitle}
+          onChangeText={(next) => {
+            if (title !== "" || !late.is(next)) setTitle(next);
+          }}
           maxLength={TODO_TITLE_MAX}
           placeholder="Add a to-do"
           accessibilityLabel="New to-do"
