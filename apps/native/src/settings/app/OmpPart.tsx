@@ -14,6 +14,7 @@ import {
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Alert, Text } from "react-native";
+import { useNewChatsOn } from "../../../../ui/src/chat/newChatsOn";
 import { OMP } from "../../../../ui/src/ompName";
 import {
   CUSTOM,
@@ -26,6 +27,7 @@ import {
   menuChoices,
   NIGHT_PRESETS,
   nightsLabel,
+  ompRunsOn,
   timeOf,
   windowWords,
 } from "../../../../ui/src/settings/ompUpdates";
@@ -44,6 +46,7 @@ export function OmpPart({ client }: { client: AppClient }) {
   const [runs, setRuns] = useKept<{ readonly version: string | null }>("omp");
   const [updates, setUpdates] = useKept<OmpUpdates>("omp-updates");
   const [saving, setSaving] = useState(false);
+  const { programs } = useNewChatsOn(client);
   const [problem, setProblem] = useState<string | null>(null);
   useReading(client, `${OMP} updates`, runs === null || (updates === null && problem === null));
   useEffect(() => {
@@ -135,7 +138,7 @@ export function OmpPart({ client }: { client: AppClient }) {
           ? "Reading…"
           : runs.version === null
             ? `This server found no ${OMP} to run.`
-            : `Your chats run on ${OMP} ${runs.version}.`}
+            : ompRunsOn(runs.version, programs.length > 0)}
       </Text>
       {updates !== null && schedule !== undefined && job !== null ? (
         <>

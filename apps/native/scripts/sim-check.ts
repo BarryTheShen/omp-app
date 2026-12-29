@@ -2500,6 +2500,20 @@ await step(
   },
 );
 
+await step(
+  "a chat of a program nobody is signed in for says so as it opens, leads to that program's sign-in in Settings, whose key is hidden, and has its models afterwards",
+  async () => {
+    env.SIM_ECHO = "signed-out";
+    await restartServer();
+    try {
+      return flow("other-program-sign-in");
+    } finally {
+      delete env.SIM_ECHO;
+      await restartServer();
+    }
+  },
+);
+
 await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>
   recorded("restart", async () => {
     const hung = flow("break-restart-1");
