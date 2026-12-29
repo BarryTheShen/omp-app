@@ -47,7 +47,7 @@ import { renumberImageMarkers } from "./imageMarkers";
 import { MessageBox, SendKey } from "./MessageBox";
 import { ModelPicker } from "./ModelPicker";
 import { expandMentions, shortenMentions } from "./mentionLabels";
-import { NewChatKind } from "./NewChatKind";
+import { NewChatChoices } from "./NewChatChoices";
 import { PausedRow } from "./PausedRow";
 import { PHONE_BOX_KEY } from "./phoneBoxKey";
 import { QueuedMessages } from "./QueuedMessages";
@@ -106,6 +106,7 @@ export interface ComposerHandle {
 export const Composer = memo(function Composer({
   controller,
   asksKind,
+  asksProgram,
   lacks,
   working,
   pausedAt,
@@ -138,8 +139,10 @@ export const Composer = memo(function Composer({
   widgets,
 }: {
   readonly controller: ChatController;
-  /** A new chat with nothing said in it: what it begins as is chosen here (`NewChatKind`). */
+  /** A new chat with nothing said in it: what it begins as is chosen here (`NewChatChoices`). */
   readonly asksKind: boolean;
+  /** One on a server with more programs than omp: which it runs on is chosen there too. */
+  readonly asksProgram: boolean;
   /** What the chat's program cannot do of what the box offers. */
   readonly lacks: Lacks;
   readonly working: boolean;
@@ -711,8 +714,13 @@ export const Composer = memo(function Composer({
           />
         ) : activity !== null ? (
           <WorkingRow activity={activity} {...(phone ? {} : { onPause: pause })} />
-        ) : asksKind ? (
-          <NewChatKind controller={controller} phone={phone} />
+        ) : asksKind || asksProgram ? (
+          <NewChatChoices
+            controller={controller}
+            phone={phone}
+            kind={asksKind}
+            program={asksProgram}
+          />
         ) : (
           // On a computer the line keeps its room while nothing runs, so the chat does not move when a turn starts or ends.
           !phone && <WorkingRowSpace />
