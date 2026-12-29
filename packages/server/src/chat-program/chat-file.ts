@@ -52,7 +52,11 @@ export class ChatFile {
   readonly path: string;
   /** The folder the chat works in. */
   readonly folder: string;
+  /** Where the transcripts of those that help in the chat lie, as omp has them. */
+  readonly helpers: string;
   readonly #startedAt: string;
+  /** Where the chats' pictures lie: beside the folder of all chats, which holds one for each folder worked in. */
+  readonly #pictures: string;
   readonly #failed: (error: Error) => void;
   readonly #counting: Counting;
   #entries: SessionEntry[] = [];
@@ -67,14 +71,19 @@ export class ChatFile {
   #title = "";
 
   private constructor(
-    of: Pick<ChatFile, "id" | "path" | "folder"> & { readonly startedAt: string },
+    of: Pick<ChatFile, "id" | "path" | "folder"> & {
+      readonly startedAt: string;
+      readonly pictures?: string;
+    },
     failed: (error: Error) => void,
     counting: Counting,
   ) {
     this.id = of.id;
     this.path = of.path;
     this.folder = of.folder;
+    this.helpers = of.path.slice(0, -".jsonl".length);
     this.#startedAt = of.startedAt;
+    this.#pictures = of.pictures ?? join(dirname(dirname(dirname(of.path))), "blobs");
     this.#failed = failed;
     this.#counting = counting;
   }
@@ -128,6 +137,21 @@ export class ChatFile {
     file.#torn = statSync(path).size > file.#size;
     file.#title = titleSlot.title;
     return file;
+  }
+
+  /** The transcript of one that helps in the chat, by its name. For who looks at it: nothing is read back from here. */
+  helper(name: string): ChatFile {
+    return new ChatFile(
+      {
+        id: Bun.randomUUIDv7(),
+        path: join(this.helpers, `${name}.jsonl`),
+        folder: this.folder,
+        startedAt: new Date().toISOString(),
+        pictures: this.#pictures,
+      },
+      this.#failed,
+      (entries) => entries.slice(-1),
+    );
   }
 
   /** The chat's name; empty while it has none. */
@@ -224,11 +248,6 @@ export class ChatFile {
       }
       this.#size += added.length;
     }
-  }
-
-  /** Where the chats' pictures lie: beside the folder of all chats, which holds one for each folder worked in. */
-  get #pictures(): string {
-    return join(dirname(dirname(dirname(this.path))), "blobs");
   }
 
   /** Puts a picture's bytes beside the chats; what the entry has in its place. */

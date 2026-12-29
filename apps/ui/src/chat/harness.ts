@@ -20,6 +20,8 @@ const DECIDED_BY = {
   /** Side questions (`/btw`). */
   asides: "btw",
   subagents: "get_subagents",
+  /** A message to a subagent that has finished, which goes on with it. */
+  wakesSubagents: "wake_subagent",
   jobs: "get_jobs",
   /** `!` and `$` in the message box. */
   shell: "bash",

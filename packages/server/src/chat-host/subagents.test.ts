@@ -10,13 +10,9 @@ import {
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { HELPERS_MAX, HelpersEvent, type SubagentEvent } from "@omp-app/contracts/chat-host";
 import type { StreamTimer } from "../chat-program/events";
+import { PROGRESS_EVERY_MS } from "../chat-program/helpers";
 import { removeTree } from "../modules/A1/fs/remove-tree";
-import {
-  PROGRESS_EVERY_MS,
-  PROGRESS_TEXT_CHARS,
-  readSubagentTranscript,
-  SubagentRoster,
-} from "./subagents";
+import { PROGRESS_TEXT_CHARS, readSubagentTranscript, SubagentRoster } from "./subagents";
 
 /** omp's reports about one subagent, with the fields the roster reads. */
 const started = (id: string, sessionFile: string) => ({
