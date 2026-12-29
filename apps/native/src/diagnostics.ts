@@ -205,6 +205,21 @@ function start(): void {
   }
 }
 
+const zzLines: string[] = [];
+let zzTimer: ReturnType<typeof setTimeout> | undefined;
+/** Debugging only. */
+export function zz(...what: unknown[]): void {
+  if (zzLines.length === 0) zzLines.push(`wall ${Date.now()} at ${performance.now().toFixed(1)}`);
+  zzLines.push(`${performance.now().toFixed(1)} ${what.join(" ")}`);
+  zzTimer ??= setTimeout(() => {
+    zzTimer = undefined;
+    const all = zzLines.splice(0);
+    for (let at = 0; at < all.length; at += 30)
+      report("console", `zz ${at} of ${all.length}`, all.slice(at, at + 30).join("\n").slice(0, 7_900));
+  }, 1_500);
+}
+(globalThis as { zz?: unknown }).zz = zz;
+
 interface ErrorUtilsLike {
   getGlobalHandler(): (error: unknown, isFatal?: boolean) => void;
   setGlobalHandler(handler: (error: unknown, isFatal?: boolean) => void): void;

@@ -71,23 +71,27 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
      // Initialize core RecyclerView manager and content offset management
      const { recyclerViewManager, velocityTracker } = useRecyclerViewManager(props);
 -    const { applyOffsetCorrection, computeFirstVisibleIndexForOffsetCorrection, applyInitialScrollIndex, handlerMethods, } = useRecyclerViewController(recyclerViewManager, ref, scrollViewRef, scrollAnchorRef);
-+    const { applyOffsetCorrection, computeFirstVisibleIndexForOffsetCorrection, releaseHeldItem, followHeld, applyInitialScrollIndex, handlerMethods, } = useRecyclerViewController(recyclerViewManager, ref, scrollViewRef, scrollAnchorRef);
++    const { applyOffsetCorrection, computeFirstVisibleIndexForOffsetCorrection, releaseHeldItem, followWidth, applyInitialScrollIndex, handlerMethods, } = useRecyclerViewController(recyclerViewManager, ref, scrollViewRef, scrollAnchorRef);
      // Initialize view holder collection ref
      const viewHolderCollectionRef = useRef(null);
      // Hook to handle list loading
-@@ -125,8 +125,9 @@
+@@ -125,8 +125,13 @@
          if (hasExceededMaxRendersWithoutCommit) {
              console.warn(WarningMessages.exceededMaxRendersWithoutCommit);
          }
 -        if (recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0) &&
 -            !hasExceededMaxRendersWithoutCommit) {
-+        const layoutModified = recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0, followHeld);
++        const layoutModified = recyclerViewManager.modifyChildrenLayout(layoutInfo, (_a = data === null || data === void 0 ? void 0 : data.length) !== null && _a !== void 0 ? _a : 0, followWidth);
 +        onWillCommitLayout === null || onWillCommitLayout === void 0 ? void 0 : onWillCommitLayout();
++        if (globalThis.zz && !horizontal && layoutInfo.length > 0 && data.length > 40) {
++            const y = (index) => Math.round(recyclerViewManager.getLayout(index).y);
++            globalThis.zz("pass", layoutModified ? "again" : "done", layoutInfo.map(({ index, dimensions }) => index + ":" + Math.round(dimensions.height) + "@" + y(index)).join(" "), "of", data.length, "stands", Math.round(recyclerViewManager.getAbsoluteLastScrollOffset()), "y19", y(19), "y20", y(20), "y32", y(Math.min(32, data.length - 1)), "drawn", [...recyclerViewManager.getRenderStack().values()].map(({ index }) => index).join(","));
++        }
 +        if (layoutModified && !hasExceededMaxRendersWithoutCommit) {
              // Trigger re-render if layout modifications were made
              setRenderId((prev) => prev + 1);
          }
-@@ -354,7 +355,11 @@
+@@ -354,7 +359,11 @@
                      recyclerViewContext.layout();
                  }
              } },
@@ -103,16 +107,7 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
 diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/RecyclerViewManager.js
 --- a/dist/recyclerview/RecyclerViewManager.js
 +++ b/dist/recyclerview/RecyclerViewManager.js
-@@ -46,6 +46,8 @@
-         this.getItemType = this.getItemType.bind(this);
-         this.overrideItemLayout = this.overrideItemLayout.bind(this);
-         this.propsRef = props;
-+        // omp-app: the items as of the last change, for where each stood (`followItems`)
-+        this.placedData = props.data;
-         this.engagedIndicesTracker = new RVEngagedIndicesTrackerImpl();
-         this.renderStackManager = new RenderStackManager(props.maxItemsInRecyclePool);
-         this.itemViewabilityManager = new ViewabilityManager(this);
-@@ -185,12 +187,18 @@
+@@ -185,12 +185,18 @@
      getEngagedIndices() {
          return this.engagedIndicesTracker.getEngagedIndices();
      }
@@ -132,121 +127,10 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
          if ((_b = this.layoutManager) === null || _b === void 0 ? void 0 : _b.requiresRepaint) {
              // console.log("requiresRepaint triggered");
              this.layoutManager.requiresRepaint = false;
-@@ -223,8 +231,9 @@
-     }
-     processDataUpdate() {
-         var _a, _b;
-+        const moved = this.followItems();
-         if (this.hasLayout()) {
--            this.modifyChildrenLayout([], (_b = (_a = this.propsRef.data) === null || _a === void 0 ? void 0 : _a.length) !== null && _b !== void 0 ? _b : 0);
-+            this.modifyChildrenLayout([], (_b = (_a = this.propsRef.data) === null || _a === void 0 ? void 0 : _a.length) !== null && _b !== void 0 ? _b : 0, moved ? this.onItemsMoved : undefined);
-             if (this.hasRenderedProgressively && !this.recomputeEngagedIndices()) {
-                 // recomputeEngagedIndices will update the render stack if there are any changes in the engaged indices.
-                 // It's important to update render stack so that elements are assgined right keys incase items were deleted.
-@@ -232,6 +241,44 @@
-             }
-         }
-     }
-+    // omp-app: items that have another number now, as older messages landed above them, take their heights and their views
-+    // along. Kept by number, each view was drawn for the item that has its number now and again for its own, and the heights
-+    // known were those of others until every item had been measured anew. False: all stand where they stood.
-+    followItems() {
-+        var _a;
-+        const before = this.placedData;
-+        const data = (_a = this.propsRef.data) !== null && _a !== void 0 ? _a : [];
-+        this.placedData = this.propsRef.data;
-+        if (!this.layoutManager ||
-+            !before ||
-+            before === data ||
-+            !this.hasStableDataKeys() ||
-+            !this.isOneColumn()) {
-+            return false;
-+        }
-+        const keyBefore = (index) => this.propsRef.keyExtractor(before[index], index);
-+        const last = before.length - 1;
-+        // As a reply is written, or something is said after it.
-+        if (last < 0 ||
-+            (data.length > last && this.getDataKey(0) === keyBefore(0) && this.getDataKey(last) === keyBefore(last))) {
-+            return false;
-+        }
-+        const stood = new Map(before.map((_, index) => [keyBefore(index), index]));
-+        const from = data.map((_, index) => stood.get(this.getDataKey(index)));
-+        const stayed = from.filter((index) => index !== undefined);
-+        // Not where one was put elsewhere among the others (a chat with news goes first): the list is not to go with it.
-+        if (!from.some((index, at) => index !== undefined && index !== at) ||
-+            stayed.some((index, at) => at > 0 && index <= stayed[at - 1])) {
-+            return false;
-+        }
-+        this.layoutManager.followItems(from);
-+        this.renderStackManager.followItems(from);
-+        return true;
-+    }
-+    // omp-app: one item under the other. Side by side, an item's place and size hang on those of its neighbours.
-+    isOneColumn() {
-+        return !this.propsRef.horizontal && !this.propsRef.masonry && this.numColumns === 1;
-+    }
-     recomputeEngagedIndices() {
-         return this.updateScrollOffset(this.getAbsoluteLastScrollOffset());
-     }
-@@ -293,7 +340,9 @@
-             // re-estimate unmeasured items with an updated average height, changing
-             // the target item's position. Reading before recompute would capture a
-             // stale offset, causing the wrong items to be rendered.
--            this.layoutManager.recomputeLayouts(0, initialScrollIndex);
-+            // omp-app: all of them. With those below the target left where the estimates before had put them, other items
-+            // than those under it were at its place: drawn over it, and for good.
-+            this.layoutManager.recomputeLayouts(0, this.layoutManager.getLayoutCount() - 1);
-             const initialItemLayout = this.layoutManager.getLayout(initialScrollIndex);
-             const initialItemOffset = this.propsRef.horizontal
-                 ? initialItemLayout.x
-diff --git a/dist/recyclerview/RenderStackManager.js b/dist/recyclerview/RenderStackManager.js
---- a/dist/recyclerview/RenderStackManager.js
-+++ b/dist/recyclerview/RenderStackManager.js
-@@ -87,6 +87,14 @@
-         // Clean up stale items and manage the recycle pool size
-         this.cleanup(getStableId, getItemType, engagedIndices, dataLength);
-     }
-+    /** omp-app: the item at each index stood at `from` before: its view goes with it, and that of one that went is free. */
-+    followItems(from) {
-+        const places = new Map(from.map((index, at) => [index, at]));
-+        for (const keyInfo of this.keyMap.values()) {
-+            const at = places.get(keyInfo.index);
-+            keyInfo.index = at === undefined ? Number.MAX_SAFE_INTEGER : at;
-+        }
-+    }
-     /**
-      * Checks if a stable ID already has an assigned key
-      */
-diff --git a/dist/recyclerview/hooks/useBoundDetection.js b/dist/recyclerview/hooks/useBoundDetection.js
---- a/dist/recyclerview/hooks/useBoundDetection.js
-+++ b/dist/recyclerview/hooks/useBoundDetection.js
-@@ -16,6 +16,8 @@
-     const pendingEndReached = useRef(false);
-     // Track whether we've already triggered the start reached callback to prevent duplicate calls
-     const pendingStartReached = useRef(false);
-+    // omp-app: the item that was first when the start was last asked about
-+    const firstKey = useRef(undefined);
-     // Track whether we should auto-scroll to bottom when new content is added
-     const pendingAutoscrollToBottom = useRef(false);
-     const lastCheckBoundsTime = useRef(Date.now());
-@@ -122,6 +124,13 @@
-     // Reset end reached state when data changes
-     useMemo(() => {
-         pendingEndReached.current = false;
-+        // omp-app: with other items first, the start is asked for anew: how far it is now is a guess until they are drawn.
-+        // Taken for too near, it counted as reached already and stayed so all the way up, and no more items came.
-+        const first = recyclerViewManager.getDataLength() > 0 ? recyclerViewManager.getDataKey(0) : undefined;
-+        if (first !== firstKey.current) {
-+            firstKey.current = first;
-+            pendingStartReached.current = false;
-+        }
-         // needs to run only when data changes
-         // eslint-disable-next-line react-hooks/exhaustive-deps
-     }, [data]);
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
-@@ -30,6 +30,18 @@
+@@ -30,6 +30,17 @@
      // Track the first visible item for maintaining scroll position
      const firstVisibleItemKey = useRef(undefined);
      const firstVisibleItemLayout = useRef(undefined);
@@ -258,14 +142,13 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +    const grownAbove = useRef(new Map());
 +    // The room above the first item (the header) as of the last pass
 +    const lastFirstItemOffset = useRef(undefined);
-+    // How wide the list was at the last pass
++    // How wide the list was at the last pass, and where it stood as it got another width, until its rows are laid out
 +    const lastWidth = useRef(undefined);
-+    // Where the list stood as its items got other places, until they are laid out (`followHeld`)
-+    const followedFrom = useRef(undefined);
++    const turnedAt = useRef(undefined);
      // Queue to store callbacks that should be executed after scroll offset updates
      const pendingScrollCallbacks = useRef([]);
      // Handle initial scroll position when the list first loads
-@@ -41,6 +53,7 @@
+@@ -41,6 +52,7 @@
       *
       * @param offset - The new scroll offset to apply
       * @param callback - Optional callback to execute after the update is applied
@@ -273,7 +156,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
       */
      const updateScrollOffsetWithCallback = useCallback((offset, callback) => {
          // Attempt to update the scroll offset in the RecyclerViewManager
-@@ -50,11 +63,11 @@
+@@ -50,11 +62,11 @@
              pendingScrollCallbacks.current.push(callback);
              // Trigger a re-render to apply the scroll offset update
              setRenderId((prev) => prev + 1);
@@ -289,13 +172,13 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
      }, [recyclerViewManager]);
      const computeFirstVisibleIndexForOffsetCorrection = useCallback(() => {
          if (recyclerViewManager.getIsFirstLayoutComplete() &&
-@@ -85,12 +98,28 @@
+@@ -85,12 +97,28 @@
          const callbacks = pendingScrollCallbacks.current;
          pendingScrollCallbacks.current = [];
          callbacks.forEach((callback) => callback());
-+        // omp-app: the items drawn are those of the place the list goes to already, and the manager has it so (`followHeld`).
-+        const followed = followedFrom.current !== undefined;
-+        followedFrom.current = undefined;
++        // omp-app: with another width the items drawn are those of the place the list goes to already (`followWidth`).
++        const turned = turnedAt.current !== undefined;
++        turnedAt.current = undefined;
          const currentDataLength = recyclerViewManager.getDataLength();
          if (recyclerViewManager.getIsFirstLayoutComplete() &&
              recyclerViewManager.hasStableDataKeys() &&
@@ -318,7 +201,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              // If we have a tracked first visible item, maintain its position
              if (firstVisibleItemKey.current) {
                  // Try engaged indices first (fast O(n) over rendered items), then
-@@ -106,7 +135,7 @@
+@@ -106,7 +134,7 @@
                  const currentIndexOfFirstVisibleItem = (_a = recyclerViewManager
                      .getEngagedIndices()
                      .findValue((index) => recyclerViewManager.getDataKey(index) ===
@@ -327,7 +210,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
                      ? data === null || data === void 0 ? void 0 : data.findIndex((item, index) => recyclerViewManager.getDataKey(index) ===
                          firstVisibleItemKey.current)
                      : undefined);
-@@ -121,13 +150,23 @@
+@@ -121,13 +149,23 @@
                      firstVisibleItemLayout.current = {
                          ...recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem),
                      };
@@ -353,15 +236,15 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
                          }
                          else {
                              const scrollToParams = horizontal
-@@ -141,17 +180,25 @@
+@@ -141,17 +179,25 @@
                                  };
                              (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
                          }
 -                        if (hasDataChanged) {
 -                            updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
 +                        // (The manager's own offset counts the header's size already: only the items' move is added.)
-+                        if (settles || (!followed && recyclerViewManager.ignoreScrollEvents)) {
-+                            settling.current = updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + (followed ? 0 : diff) + below, () => { });
++                        if (!turned && (settles || recyclerViewManager.ignoreScrollEvents)) {
++                            settling.current = updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff + below, () => { });
                              recyclerViewManager.ignoreScrollEvents = true;
 +                            const turn = ++correction.current;
                              setTimeout(() => {
@@ -383,18 +266,16 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
          }
          lastDataLengthRef.current = recyclerViewManager.getDataLength();
      }, [
-@@ -162,8 +209,57 @@
+@@ -162,8 +208,53 @@
          updateScrollOffsetWithCallback,
          computeFirstVisibleIndexForOffsetCorrection,
      ]);
 +    /**
-+     * omp-app: the items got other places: the list has another width, or some have another number (`moved`), and those
-+     * that landed among them are measured. The items to draw are those around the held one where that is now, or the last
-+     * ones while the app keeps the list at its end (`roomAtEnd`). Looked for where the list had stood they were others: it
-+     * was empty from being taken to its place until it had told where it is, and as older messages landed every row in view
-+     * was drawn twice.
++     * omp-app: the list got another width, and every item another height. The items to draw are those around the held one
++     * where that is now, or the last ones while the app keeps the list at its end (`roomAtEnd`). Looked for where the list
++     * had stood they were others, and it was empty from being taken to its place until it had told where it is.
 +     */
-+    const followHeld = useCallback((moved = false) => {
++    const followWidth = useCallback(() => {
 +        const { data, horizontal, roomAtEnd } = recyclerViewManager.props;
 +        const { width, height } = recyclerViewManager.getWindowSize();
 +        const turns = lastWidth.current !== undefined && lastWidth.current !== width;
@@ -402,11 +283,10 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +        if (horizontal || !recyclerViewManager.getIsFirstLayoutComplete()) {
 +            return;
 +        }
-+        const settles = settling.current && recyclerViewManager.isOneColumn();
-+        if ((turns || moved || settles) && followedFrom.current === undefined) {
-+            followedFrom.current = recyclerViewManager.getLastScrollOffset();
++        if (turns && turnedAt.current === undefined) {
++            turnedAt.current = recyclerViewManager.getLastScrollOffset();
 +        }
-+        if (followedFrom.current === undefined) {
++        if (turnedAt.current === undefined) {
 +            return;
 +        }
 +        const room = roomAtEnd === null || roomAtEnd === void 0 ? void 0 : roomAtEnd();
@@ -423,10 +303,9 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +        }
 +        const held = data.findIndex((item, index) => recyclerViewManager.getDataKey(index) === firstVisibleItemKey.current);
 +        if (held >= 0) {
-+            recyclerViewManager.standAt(followedFrom.current + recyclerViewManager.getLayout(held).y - firstVisibleItemLayout.current.y);
++            recyclerViewManager.standAt(turnedAt.current + recyclerViewManager.getLayout(held).y - firstVisibleItemLayout.current.y);
 +        }
 +    }, [recyclerViewManager]);
-+    recyclerViewManager.onItemsMoved = useCallback(() => followHeld(true), [followHeld]);
 +    // omp-app: a finger moves the list: what it held for the rows that landed is let go.
 +    const releaseHeldItem = useCallback(() => {
 +        settling.current = false;
@@ -441,7 +320,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              get props() {
                  return recyclerViewManager.props;
              },
-@@ -417,6 +513,32 @@
+@@ -417,6 +508,32 @@
              getFirstItemOffset: () => {
                  return recyclerViewManager.firstItemOffset;
              },
@@ -474,7 +353,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              getWindowSize: () => {
                  return recyclerViewManager.getWindowSize();
              },
-@@ -473,23 +595,38 @@
+@@ -473,23 +590,38 @@
                  pauseOffsetCorrection.current = false;
              }, 100);
              pauseOffsetCorrection.current = true;
@@ -524,51 +403,12 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
          }
      }, [handlerMethods, recyclerViewManager, setTimeout]);
      // Expose imperative methods through the ref
-@@ -509,6 +646,8 @@
+@@ -509,6 +641,8 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,
 +        releaseHeldItem,
-+        followHeld,
++        followWidth,
          applyInitialScrollIndex,
          handlerMethods,
      };
-diff --git a/dist/recyclerview/hooks/useRecyclerViewManager.js b/dist/recyclerview/hooks/useRecyclerViewManager.js
---- a/dist/recyclerview/hooks/useRecyclerViewManager.js
-+++ b/dist/recyclerview/hooks/useRecyclerViewManager.js
-@@ -18,6 +18,14 @@
-         // used to process data update so rule can be disabled
-         // eslint-disable-next-line react-hooks/exhaustive-deps
-     }, [data]);
-+    // omp-app: a render that React began and threw away left its items in the manager, and the two above do not run again
-+    // for those that are shown.
-+    if (recyclerViewManager.props !== props) {
-+        recyclerViewManager.updateProps(props);
-+    }
-+    if (recyclerViewManager.placedData !== data) {
-+        recyclerViewManager.processDataUpdate();
-+    }
-     useEffect(() => {
-         recyclerViewManager.restoreIfNeeded();
-         return () => {
-diff --git a/dist/recyclerview/layout-managers/LayoutManager.js b/dist/recyclerview/layout-managers/LayoutManager.js
---- a/dist/recyclerview/layout-managers/LayoutManager.js
-+++ b/dist/recyclerview/layout-managers/LayoutManager.js
-@@ -168,6 +168,17 @@
-         }
-         return layout;
-     }
-+    /**
-+     * omp-app: the item at each index stood at `from` before: what is known of its height goes with it, and a new one is
-+     * taken to be as high as its kind mostly is.
-+     */
-+    followItems(from) {
-+        const { layouts, spanTracker } = this;
-+        this.layouts = from.map((index) => layouts[index]);
-+        this.spanTracker = from.map((index) => spanTracker[index]);
-+        this.recomputeLayouts(0, from.length - 1);
-+        this.lastSkippedLayoutIndex = Number.MAX_VALUE;
-+    }
-     /**
-      * Updates layout parameters and triggers recomputation if necessary.
-      * @param params New layout parameters

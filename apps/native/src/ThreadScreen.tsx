@@ -264,6 +264,7 @@ export function ThreadScreen({
     const above = list.getFirstItemOffset();
     const end = above + list.getChildContainerDimensions().height - list.getWindowSize().height;
     swing.put("held");
+    (globalThis as { zz?: (...what: unknown[]) => void }).zz?.("stand", at, Math.round(place.y), "end", Math.round(end));
     list.scrollToOffset({
       offset: Math.max(0, Math.min(end, above + place.y)),
       animated: false,
