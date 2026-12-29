@@ -59,6 +59,8 @@ function linesOf({ messages }: Asked["body"]): string[] {
   });
 }
 
+const PAGE = `<html><head><title>Trees</title></head><body><article><h1>Trees</h1>${"<p>A tree has leaves, and in autumn it loses them all again.</p>".repeat(20)}</article></body></html>`;
+
 export function startModel(answer: (asked: Asked, nth: number) => Reply | Promise<Reply>) {
   const asked: Asked[] = [];
   let answers = answer;
@@ -67,6 +69,8 @@ export function startModel(answer: (asked: Asked, nth: number) => Reply | Promis
     hostname: "127.0.0.1",
     idleTimeout: 0,
     fetch: async (request) => {
+      if (request.method === "GET")
+        return new Response(PAGE, { headers: { "content-type": "text/html" } });
       const body = (await request.json()) as Asked["body"];
       const one: Asked = {
         at: Date.now(),
