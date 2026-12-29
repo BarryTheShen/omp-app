@@ -26,8 +26,8 @@ export function SignedOutRow({
   readonly tries?: number | undefined;
   /** Whether that sign-in still is missing. */
   readonly isMissing?: ((what: SignedOut) => Promise<boolean>) | undefined;
-  /** Signs in to the provider of that name; answers whether it is signed in now. */
-  readonly onSignIn?: ((name: string) => Promise<boolean>) | undefined;
+  /** Signs in to the provider of that name, or the MCP server (`mcp`); answers whether it is signed in now. */
+  readonly onSignIn?: ((name: string, mcp?: boolean) => Promise<boolean>) | undefined;
   readonly onRetry?: (() => Promise<void>) | undefined;
   readonly onSwitchModel?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
@@ -79,7 +79,7 @@ export function SignedOutRow({
               onClick={() => {
                 setSigningIn(true);
                 setProblem(null);
-                onSignIn(what.name)
+                onSignIn(what.name, what.mcp)
                   .then((signedIn) => (signedIn ? retry() : undefined))
                   .catch((failure: unknown) => setProblem(`Not signed in: ${say(failure)}`))
                   .finally(() => setSigningIn(false));
@@ -96,7 +96,7 @@ export function SignedOutRow({
             )}
           </>
         )}
-        {onSwitchModel !== undefined && (
+        {onSwitchModel !== undefined && what.mcp !== true && (
           <Button size="sm" variant="ghost" className="text-t2" onClick={onSwitchModel}>
             <Replace />
             Switch model

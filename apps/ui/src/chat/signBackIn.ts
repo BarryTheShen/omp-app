@@ -1,6 +1,7 @@
 import {
   type LoginProvider,
   type LoginResult,
+  type McpReauthResult,
   type ProviderAccounts,
   providerWord,
   type SignedOut,
@@ -15,6 +16,7 @@ interface SigningChat {
   loginProviders(): Promise<readonly LoginProvider[]>;
   providerAccounts(providerId: string): Promise<ProviderAccounts>;
   login(providerId: string): Promise<LoginResult>;
+  mcpReauth(name: string): Promise<McpReauthResult>;
   closeNotice(id: number): void;
 }
 
@@ -29,6 +31,8 @@ const providerOf = async (chat: SigningChat, name: string): Promise<LoginProvide
  * omp's terminal, or the chat may be on another provider's model by now.
  */
 export async function stillSignedOut(chat: SigningChat, what: SignedOut): Promise<boolean> {
+  // The chat says it once, as it finds it so.
+  if (what.mcp) return true;
   const provider = await providerOf(chat, what.name);
   if (provider === undefined) return true;
   const { account } = what;
@@ -41,18 +45,35 @@ export async function stillSignedOut(chat: SigningChat, what: SignedOut): Promis
 }
 
 /**
- * Signs in again to the provider a row says is signed out (`SignedOut`), by its name there; once it is, the notices that
- * said so go. Answers whether it is signed in now: a sign-in can be cancelled.
+ * Signs in again to the provider, or the MCP server (`mcp`), a row says is signed out (`SignedOut`), by its name there;
+ * once it is, the notices that said so go. Answers whether it is signed in now: a sign-in can be cancelled.
  */
-export async function signBackIn(chat: SigningChat, name: string): Promise<boolean> {
+export async function signBackIn(
+  chat: SigningChat,
+  name: string,
+  mcp: boolean = false,
+): Promise<boolean> {
+  if (mcp) {
+    const { cancelled, status } = await chat.mcpReauth(name);
+    if (cancelled) return false;
+    if (status === "disconnected") throw new Error("it did not connect.");
+    signedIn(chat, name, true);
+    return true;
+  }
   const provider = await providerOf(chat, name);
   if (provider === undefined)
     throw new Error(
       `There is no sign-in page for ${name}: its key is set in Settings, under ${OMP}.`,
     );
   if ((await chat.login(provider.id)).cancelled) return false;
-  for (const notice of chat.store.getSnapshot().notices)
-    if (signedOutOf(notice.text)?.name === name) chat.closeNotice(notice.id);
-  chat.store.toast(`Signed in to ${name}.`, "success");
+  signedIn(chat, name, false);
   return true;
+}
+
+function signedIn(chat: SigningChat, name: string, mcp: boolean): void {
+  for (const notice of chat.store.getSnapshot().notices) {
+    const said = signedOutOf(notice.text);
+    if (said?.name === name && (said.mcp ?? false) === mcp) chat.closeNotice(notice.id);
+  }
+  chat.store.toast(`Signed in to ${name}.`, "success");
 }
