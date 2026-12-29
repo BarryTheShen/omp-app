@@ -18,16 +18,20 @@ appId: app.ompapp.native
     timeout: 30000
 - tapOn: "Edit"
 - extendedWaitUntil:
-    notVisible: "ONE MORE THING"
+    visible:
+      id: "message-box"
+      text: "one more thing"
     timeout: 20000
 - assertVisible: "HELLO FROM THE PHONE"
-- assertVisible:
-    id: "message-box"
-    text: "one more thing"
 - takeScreenshot: other-7-edited
 - tapOn:
     id: "message-box"
 - eraseText: 30
+# Not before the box is empty: small letters or large, a flow finds both.
+- extendedWaitUntil:
+    notVisible: "one more thing"
+    timeout: 20000
+- assertVisible: "HELLO FROM THE PHONE"
 - inputText: "/"
 - extendedWaitUntil:
     visible: "/compact.*"
