@@ -13,6 +13,7 @@ import {
   type Route,
   type SettingsPage,
   sectionOf,
+  signInPage,
 } from "../src/settings/place";
 
 const tab = (tabId: string, title: string): SettingsPage => ({
@@ -63,6 +64,14 @@ test("a role's page stays open from the phone's screens to the columns and back"
   expect(back.at(-1)?.params).toEqual({ roleId: "slow", title: "Slow", fromDrawer: true });
   // And wide again, without what was only about how the screen came in.
   expect(openIn(asColumns(back)).pages).toEqual([tab("model", "Model"), ROLES, role]);
+});
+
+test("a program's sign-in stays the place Providers is open at from the phone's screen to the columns and back, and not once it is opened again", () => {
+  const page = signInPage("other");
+  const columns = asColumns([CHAT, { key: "tab", ...page }]);
+  expect(openIn(columns).pages).toEqual([page]);
+  expect(asScreens(columns).at(-1)?.params).toMatchObject(page.params);
+  expect(lastSection().pages).toEqual([tab("providers", "Providers")]);
 });
 
 test("a part of the app's the search opened over a chat stays, with App and the sections under it", () => {
