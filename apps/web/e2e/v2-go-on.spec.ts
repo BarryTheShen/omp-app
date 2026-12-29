@@ -84,6 +84,18 @@ realTest.describe("a chat gone on with in another program", () => {
       await to.getByRole("link", { name: "Open that chat" }).click();
       await expect(from).toBeVisible({ timeout: 60_000 });
       await expect(thread).toBeVisible();
+
+      // And from there to omp again: this one says so too.
+      await page.getByRole("heading", { level: 1 }).getByRole("button").click();
+      await page.getByRole("menuitem", { name: "Go on in omp…" }).click();
+      await dialog(page).getByRole("button", { name: "Go on" }).click();
+      const back = notice(page, "Goes on from “count_reply roof”, on pi");
+      await expect(back).toBeVisible({ timeout: 60_000 });
+      await back.getByRole("button").click();
+      await back.getByRole("link", { name: "Open that chat" }).click();
+      await expect(notice(page, "Goes on in “count_reply roof”, on omp")).toBeVisible({
+        timeout: 60_000,
+      });
     },
   );
 

@@ -24,6 +24,7 @@ import { resolve } from "node:path";
 import type {
   AssistantContent,
   AssistantMessage,
+  ChatMessage,
   ChatModel,
   ToolCallContent,
   ToolResultMessage,
@@ -85,6 +86,11 @@ export function echoChat(chat: OpenChat): HarnessedChat {
       const [, subject = "none"] = /about (.+)/.exec(text) ?? [];
       if (subject === "nothing") throw new Error("nothing comes to mind");
       return `<title>${subject}</title>`;
+    },
+    leave: async (notice) => {
+      file().append({ type: "custom_message", ...notice });
+      const message = { role: "custom", ...notice, timestamp: Date.now() } as ChatMessage;
+      frame.emit({ type: "message_end", message, messageId: crypto.randomUUID() });
     },
     ...(signIns === undefined ? {} : { outsideTheOrder: ["login", "cancel_sign_in"] }),
     methods: {

@@ -12,9 +12,11 @@ import { appTools } from "./app-tools";
 import { ChatFile, type Counting } from "./chat-file";
 import { type AskAside, nameAfterFirstAnswer } from "./chat-name";
 import { withCommands } from "./commands";
+import { forModel } from "./for-model";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { sumUpForAnother } from "./go-on";
 import { type Instructions, readInstructions } from "./instructions";
+import { type LeftNotice, leavingNotices } from "./left-notices";
 import { openLink } from "./link";
 import { McpServers } from "./mcp";
 import { openMemory } from "./memory";
@@ -33,6 +35,11 @@ export interface HarnessedChat
   readonly methods: ChatMethods;
   /** Those of them that may take long, and what ends one: they are answered whatever else still is. */
   readonly outsideTheOrder?: readonly ChatHostMethod[];
+  /**
+   * Puts a notice of the app's into the chat, which begins no run; one under way reads it at its next step. Done once it
+   * stands there.
+   */
+  readonly leave: (notice: LeftNotice) => Promise<void>;
   /** Asks the cheapest model of the chat's provider something beside the chat: its name. */
   readonly aside: AskAside;
   /**
@@ -195,6 +202,7 @@ export async function runProgram(
       {
         ...turns.methods,
         ...forAnother,
+        ...leavingNotices(harness.leave, (text) => secrets.hidden(forModel(text, turns.file.path))),
         ...sideQuestions?.methods,
         ...quiet?.methods,
         ...harness.methods,
@@ -218,6 +226,8 @@ export async function runProgram(
         "live_events",
         "get_model_menu",
         "btw_cancel",
+        // Answered once the run that is under way has read it.
+        "leave_notice",
         // The chat's model writes for minutes.
         "sum_up_for_another",
         ...outsideTheOrder,

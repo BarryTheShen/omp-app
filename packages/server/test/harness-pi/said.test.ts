@@ -95,3 +95,55 @@ test("a stop ends the reply, and the chat goes on from there", async () => {
   expect(last).toMatchObject({ role: "assistant", stopReason: "aborted", errorMessage: "Stopped" });
   await asksTheSame(at, chat, {}, "on");
 });
+
+test("a notice the app leaves: at rest it stands there and begins nothing, during a run its next step reads it", async () => {
+  const at = await place(({ lines }) =>
+    lines.at(-1) === "user go" ? bash("sleep 0.4; echo first") : { text: "done", each: 40 },
+  );
+  const chat = await at.start();
+  const leave = (id: string): Promise<unknown> =>
+    chat.ask("leave_notice", { id, source: "news", text: `The ${id} one.` });
+  const noticed = (id: string): string =>
+    `user <app-notice source="news">\nThe ${id} one.\n</app-notice>`;
+  const stands = async (): Promise<string[]> =>
+    (await entriesOf(chat.file)).flatMap(({ customType, details }) =>
+      customType === "app-notice" ? [details.id] : [],
+    );
+
+  await chat.say("hello");
+  // Asked again, as by a server that takes the chat over, it stands there once.
+  await Promise.all([leave("first"), leave("first")]);
+  expect(await stands()).toEqual(["first"]);
+  expect(at.model.asked).toHaveLength(1);
+
+  await chat.ask("prompt", { text: "go" });
+  await chat.inTool();
+  await leave("second");
+  await until(() => at.model.asked.length === 3);
+  await leave("third");
+  await chat.settled();
+  expect(await stands()).toEqual(["first", "second", "third"]);
+  const told = [
+    "system",
+    "user hello",
+    "assistant done",
+    noticed("first"),
+    "user go",
+    "assistant → bash",
+    "tool first\n",
+    noticed("second"),
+    "assistant done",
+    noticed("third"),
+  ];
+  expect(at.model.asked.at(-1)?.lines).toEqual(told);
+
+  // One that a Stop keeps from its step is there for what comes next.
+  await chat.ask("prompt", { text: "go" });
+  await chat.inTool();
+  const fourth = leave("fourth");
+  await chat.ask("abort", {});
+  await fourth;
+  const next = await asksTheSame(at, chat, {}, "and then");
+  expect(next.filter((line) => line.includes("The fourth one."))).toHaveLength(1);
+  expect(next.at(-1)).toBe("user and then");
+}, 30_000);
