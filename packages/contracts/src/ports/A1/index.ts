@@ -12,6 +12,7 @@ export * from "./mcp-config";
 export * from "./memory-commands";
 export * from "./memory-store";
 export * from "./model-preferences";
+export * from "./new-chats";
 export * from "./omp-command-gateway";
 export * from "./paste-file-store";
 export * from "./plan-documents";

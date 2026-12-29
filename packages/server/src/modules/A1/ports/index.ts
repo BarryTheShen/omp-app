@@ -13,6 +13,7 @@ import { createMcpCommandsRegistration } from "./mcp-commands";
 import { createMcpConfigRegistration } from "./mcp-config";
 import { createMemoryStoreRegistration } from "./memory-store";
 import { createModelPreferenceStoreRegistration } from "./model-preference-store";
+import { createNewChatStoreRegistration } from "./new-chat-store";
 import { createOmpCommandGatewayRegistration } from "./omp-command-gateway";
 import { createPasteFileStoreRegistration } from "./paste-file-store";
 import { createPlanDocumentRegistration } from "./plan-documents";
@@ -44,6 +45,7 @@ export function createA1PortRegistrations(context: A1PortContext): readonly Port
     createSessionPinStoreRegistration(context),
     createModelPreferenceStoreRegistration(context),
     createAppLookStoreRegistration(context),
+    createNewChatStoreRegistration(context),
     createSpeechToTextRegistration(context),
     createSecretStoreRegistration(context),
     createAttachmentStoreRegistration(context),
