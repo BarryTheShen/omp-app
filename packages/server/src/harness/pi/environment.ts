@@ -18,7 +18,7 @@ const told = process.env;
 for (const name of Object.keys(told)) if (name.startsWith("PI_")) delete told[name];
 
 /** What this program reads, and nobody who lists the environment, as each start of another program does. */
-const HIDDEN: Readonly<Record<string, string>> = {
+const hidden: Record<string, string> = {
   PI_CODING_AGENT_DIR: PI_FOLDER,
   // It fetches no `rg` and no `fd`, and asks for no newer pi.
   PI_OFFLINE: "1",
@@ -26,6 +26,11 @@ const HIDDEN: Readonly<Record<string, string>> = {
   PI_BG_FEATURES: "process",
 };
 process.env = new Proxy(told, {
-  get: (env, name) => HIDDEN[String(name)] ?? Reflect.get(env, name),
-  has: (env, name) => String(name) in HIDDEN || Reflect.has(env, name),
+  get: (env, name) => hidden[String(name)] ?? Reflect.get(env, name),
+  has: (env, name) => String(name) in hidden || Reflect.has(env, name),
 });
+
+/** Where pi's plugin for jobs in the background writes what they print, from the next session on (`patches/`). */
+export function keepJobsIn(folder: string): void {
+  hidden.PI_BG_OUTPUT_DIR = folder;
+}
