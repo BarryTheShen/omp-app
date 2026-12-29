@@ -12,6 +12,7 @@ import {
   type TaskTarget,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { naming } from "../chat/harness";
 import { keepReading } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
@@ -79,7 +80,7 @@ export function useTasks(client: AppClient): {
       const isNewest = begins();
       reading.current = client
         .port(TasksPort)
-        .list({})
+        .list(naming(client))
         .then(
           (listed) => {
             if (!active || !isNewest()) return;
