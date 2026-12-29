@@ -78,7 +78,7 @@ export const PANELS: readonly Panel[] = [
     id: "progress",
     title: "Progress",
     icon: ListChecks,
-    needs: ["goal", "plan"],
+    needs: ["goal", "plan", "todos"],
     render: ({ chat, openGoal }) => <ProgressPanel chat={chat} openGoal={openGoal} />,
   },
   {

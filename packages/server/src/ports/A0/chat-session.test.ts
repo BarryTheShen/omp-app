@@ -1516,6 +1516,32 @@ describe("the chat session runtime: opening a chat", () => {
       expect(fresh.created[0]?.args).toEqual([]);
     });
 
+    test("one whose program ends as it starts is told in its last words, not as what omp would lack", async () => {
+      const failing = (stderr: string): Promise<unknown> => {
+        const processRegistry = registryKeeping([], (process) => {
+          process.startFailure = new AppFailure({
+            code: "omp_exited",
+            message: "exited",
+            retryable: true,
+          });
+          process.stderr = stderr;
+        });
+        return opened({ start: "new", harness: "echo" }, { processRegistry }).catch(
+          (error: AppFailure) => error.appError,
+        );
+      };
+      const stopped = {
+        code: "omp_exited",
+        message: "The chat's program stopped while it was starting",
+        retryable: true,
+      };
+      expect(await failing("loading\nError: No API key for echo\n")).toEqual({
+        ...stopped,
+        message: `${stopped.message}: Error: No API key for echo`,
+      });
+      expect(await failing("")).toEqual({ ...stopped, message: `${stopped.message}. Try again.` });
+    });
+
     test("one this server does not have is refused in words", async () => {
       await expect(opened({ start: "new", harness: "other" })).rejects.toMatchObject({
         appError: { code: "invalid_args", message: expect.stringContaining('no "other"') },
