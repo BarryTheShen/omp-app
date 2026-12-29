@@ -7,6 +7,11 @@ import type {
   SessionTitleSource,
 } from "./types";
 
+/**
+ * The kind of the entry with which a worker of another harness than omp says that it finished: only omp's have a `yield`.
+ */
+export const HELPER_DONE = "omp-app.helper-done";
+
 const KNOWN_ENTRY_TYPES: Record<string, true> = {
   session: true,
   message: true,

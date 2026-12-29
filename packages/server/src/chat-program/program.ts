@@ -16,7 +16,7 @@ import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
 /** What a harness brings to its chats. */
-export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state" | "works"> {
+export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state" | "works" | "replay"> {
   /** What it answers beside its turns: its models, and what more it has. */
   readonly methods: ChatMethods;
   /** Those of them that may take long, and what ends one: they are answered whatever else still is. */
@@ -76,6 +76,7 @@ export async function runProgram(
       answer: async (run) => harness?.answer(run),
       state: () => harness?.state() ?? {},
       works: () => harness?.works?.() === true,
+      replay: () => harness?.replay?.(),
     });
     harness = await harnessed({
       frame,

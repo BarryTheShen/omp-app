@@ -7,6 +7,7 @@ import { FolderPath, SessionFilePath } from "@omp-app/contracts";
 import type { ChatMessage } from "@omp-app/contracts/chat";
 import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createSessionFileStore } from "../modules/A1/sessions";
+import { HELPER_DONE } from "../modules/A1/sessions/parser";
 import { ChatFile } from "./chat-file";
 
 let home = "";
@@ -155,4 +156,35 @@ test("once it is summed up, a chat holds what its harness still counts, and its 
   again.append({ type: "message", message: asks("four") });
   expect(await lines(file)).toHaveLength(2 + 6);
   expect(ChatFile.open(file.path, failed).messages).toHaveLength(5);
+});
+
+test("one that helps in the chat has its transcript beside it, which the app lists with what it came to", async () => {
+  const store = createSessionFileStore({ sessionsRoot: root });
+  const file = begin();
+  file.append({ type: "message", message: asks("hello") });
+  const [done, left] = ["Helper-1", "Helper-2"].map((name) => file.helper(name)) as [
+    ChatFile,
+    ChatFile,
+  ];
+  for (const helper of [done, left]) {
+    helper.append({ type: "session_init", agent: "helper" } as never);
+    helper.append({ type: "message", message: asks("look around", picture(3000)) });
+    helper.append({ type: "compaction", summary: "It looked.", tokensBefore: 9 });
+    helper.append({ type: "message", message: says("all is well") });
+  }
+  done.append({ type: "custom", customType: HELPER_DONE });
+
+  const { transcripts } = await store.listSubagents(file.path);
+  expect(transcripts).toMatchObject([
+    { agentId: "Helper-1", agent: "helper", status: "completed", entryCount: 5 },
+    { agentId: "Helper-2", agent: "helper", status: "stopped", entryCount: 4 },
+  ]);
+  // Their pictures lie with the chat's, and each entry follows the one before.
+  expect(await readdir(join(root, "..", "blobs"))).toHaveLength(1);
+  const entries = (await lines(done)).slice(2).map((line) => JSON.parse(line));
+  expect(entries.slice(1).map(({ parentId }) => parentId)).toEqual(
+    entries.slice(0, -1).map(({ id }) => id),
+  );
+  const { sessions } = await store.listSessions({ folder: FolderPath.parse(folder) });
+  expect(sessions.map(({ id }) => id)).toEqual([file.id]);
 });

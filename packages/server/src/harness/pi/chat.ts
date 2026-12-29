@@ -12,7 +12,7 @@ import type {
   ExtensionAPI,
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
-import type { ChatModel, ToolResultMessage } from "@omp-app/contracts/chat";
+import type { ChatModel } from "@omp-app/contracts/chat";
 import {
   type ChatEvent,
   type ChatHostState,
@@ -26,16 +26,16 @@ import { NO_MODEL_HINT } from "../../chat-program/no-model";
 import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
 import type { Run, RunEvent } from "../../chat-program/turns";
 import { AppTools } from "./app-tools";
+import { Cards, type PiMessage } from "./cards";
 import { counting } from "./entries";
-import { shown, shownCall } from "./forms";
+import { shownCall } from "./forms";
+import { HelperChats } from "./helper-chats";
 import { giveHelpers } from "./helpers";
 import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
 import { openModels, openSession, type PiOptions, settled, shell } from "./session";
 import { signInMethods } from "./sign-in";
-import { phasesOf, todosOf } from "./todos";
-
-type Message = Extract<AgentSessionEvent, { type: "message_end" }>["message"];
+import { todosOf } from "./todos";
 
 export const PI_WAYS: HarnessWays = { traits: { ownTodos: true }, counting };
 
@@ -44,18 +44,22 @@ export const piChat =
   async (chat: OpenChat): Promise<HarnessedChat> => {
     const hold = (signal?: AbortSignal): Promise<void> => chat.hold(signal);
     const models = await openModels(options, hold);
+    const pi = new PiChat(chat, models, options);
     if (options.plugins?.includes("helpers") === true)
       giveHelpers({
         models: () => openModels(options, hold),
         settings: () => settled(options.settings),
         hold,
+        own: (session) => pi.isOf(session),
+        begins: (session, call) => pi.helpers.begins(session, call),
+        over: (call) => pi.helpers.over(call),
       });
-    const pi = new PiChat(chat, models, options);
     await pi.open();
     return pi;
   };
 
 class PiChat implements HarnessedChat {
+  readonly helpers: HelperChats;
   readonly #chat: OpenChat;
   readonly #models: ModelRuntime;
   readonly #options: PiOptions;
@@ -73,15 +77,20 @@ class PiChat implements HarnessedChat {
   #stale = false;
   /** What the person said and pi is still to take up, by its entries in the file. */
   readonly #asked: string[] = [];
-  /** What a tool's result says for its card beside pi's own, by its call, until the result's message comes. */
-  readonly #cards = new Map<string, Readonly<Record<string, unknown>>>();
+  readonly #cards = new Cards();
 
   constructor(chat: OpenChat, models: ModelRuntime, options: PiOptions) {
     this.#chat = chat;
     this.#models = models;
     this.#options = options;
     this.#tools = new AppTools(chat.tools);
+    this.helpers = new HelperChats(chat);
     this.methods = this.#answers();
+  }
+
+  /** Whether this session of pi's is the chat's. */
+  isOf(session: AgentSession): boolean {
+    return session === this.#session;
   }
 
   /** Makes pi's session of the chat's file; `before`: with what came before this entry, which is about to be said. */
@@ -149,6 +158,8 @@ class PiChat implements HarnessedChat {
   };
 
   readonly works = (): boolean => this.#jobs.running > 0;
+
+  readonly replay = (): void => this.helpers.replay();
 
   readonly answer = async (run: Run): Promise<void> => {
     const message = run.messages.at(-1);
@@ -236,6 +247,7 @@ class PiChat implements HarnessedChat {
       get_jobs: async ({ recentLimit }) => ({ jobs: await this.#jobs.list(recentLimit) }),
       inspect_job: async ({ jobId }) => ({ job: await this.#jobs.inspect(jobId) }),
       cancel_job: async ({ jobId }) => ({ cancelled: await this.#jobs.cancel(jobId) }),
+      ...this.helpers.methods,
       ...signInMethods(this.#models, this.#chat),
     };
   }
@@ -334,10 +346,10 @@ class PiChat implements HarnessedChat {
     switch (event.type) {
       case "message_start":
         if (event.message.role === "assistant" || event.message.role === "toolResult")
-          emit({ type: "message_start", message: this.#shown(event.message) } as RunEvent);
+          emit({ type: "message_start", message: this.#cards.shown(event.message) } as RunEvent);
         return;
       case "message_update":
-        emit({ ...event, message: this.#shown(event.message) } as RunEvent);
+        emit({ ...event, message: this.#cards.shown(event.message) } as RunEvent);
         return;
       case "message_end":
         this.#ended(event.message);
@@ -349,11 +361,8 @@ class PiChat implements HarnessedChat {
         return;
       }
       case "tool_execution_end": {
-        const card = cardOf(event);
-        this.#cards.set(event.toolCallId, card);
         const { name } = shownCall(event.toolName, {});
-        const result = { ...event.result, details: { ...event.result?.details, ...card } };
-        emit({ ...event, toolName: name, result });
+        emit({ ...event, toolName: name, result: this.#cards.resultOf(event) });
         return;
       }
       case "compaction_start":
@@ -385,7 +394,7 @@ class PiChat implements HarnessedChat {
     this.#chat.frame.emit(event);
   }
 
-  #ended(message: Message): void {
+  #ended(message: PiMessage): void {
     switch (message.role) {
       case "user": {
         const id = this.#asked.shift();
@@ -402,7 +411,7 @@ class PiChat implements HarnessedChat {
       }
       case "assistant":
       case "toolResult":
-        this.#run?.emit({ type: "message_end", message: this.#shown(message) } as RunEvent);
+        this.#run?.emit({ type: "message_end", message: this.#cards.shown(message) } as RunEvent);
         this.#journal.wrote(message);
         return;
       case "custom":
@@ -411,17 +420,6 @@ class PiChat implements HarnessedChat {
           this.#chat.frame.emit({ type: "message_end", message, messageId: crypto.randomUUID() });
         return;
     }
-  }
-
-  #shown<Said extends Message>(message: Said): Said {
-    if (message.role === "assistant" && message.stopReason === "aborted")
-      return shown({ ...message, errorMessage: "Stopped" } as never);
-    if (message.role !== "toolResult") return shown(message as never);
-    const details = {
-      ...(message.details as object | undefined),
-      ...this.#cards.get(message.toolCallId),
-    };
-    return shown({ ...message, details } as ToolResultMessage) as unknown as Said;
   }
 }
 
@@ -439,16 +437,3 @@ const modelOf = ({ model }: AgentSession): AgentSession["model"] =>
   model?.provider === "unknown" ? undefined : model;
 
 const named = ({ provider, id, name }: ChatModel): ChatModel => ({ provider, id, name });
-
-/** What the app's card of a command reads that pi does not say in the result's details. */
-function cardOf(event: Extract<AgentSessionEvent, { type: "tool_execution_end" }>): object & {
-  readonly [field: string]: unknown;
-} {
-  if (event.toolName === "todo") return { phases: phasesOf(event.result?.details?.tasks) };
-  if (event.toolName !== "bash") return {};
-  const said = event.result?.structuredContent as { readonly exit_code?: number } | undefined;
-  return {
-    ...(event.durationMs === undefined ? {} : { wallTimeMs: Math.round(event.durationMs) }),
-    ...(said?.exit_code ? { exitCode: said.exit_code } : {}),
-  };
-}
