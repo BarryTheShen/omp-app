@@ -111,6 +111,10 @@ export interface A0Runtime {
     asks(): readonly WaitingAsks[];
     onWaitingChange(listener: () => void): () => void;
   };
+  /** Whether the chat is the app's own, for a sign-in from Settings (`OpenThreadArgs.apart`): no list shows it. */
+  isApart(threadId: ThreadId): boolean;
+  /** Whether somebody signs in to a provider in the chat now. */
+  signsIn(threadId: ThreadId): boolean;
   /** Ends a chat's turn as Esc does, for the running list's Stop (D1; the chat runtime's `abort` request). */
   abortTurn(threadId: ThreadId, call: PortHandlerContext): Promise<unknown>;
   /** The app does not go on with a stopped chat by itself any more ("Don't continue", and the running list's Stop). */
@@ -195,6 +199,8 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     continuing: chat.runtime.continuing,
     usagePauses: chat.runtime.usagePauses,
     waiting: chat.runtime.waiting,
+    isApart: (threadId) => chat.runtime.isApart(threadId),
+    signsIn: (threadId) => chat.runtime.signsIn(threadId),
     abortTurn: (threadId, call) =>
       chat.runtime.request({ threadId, method: "abort", params: {} }, call),
     cancelContinue: (threadId) => {
