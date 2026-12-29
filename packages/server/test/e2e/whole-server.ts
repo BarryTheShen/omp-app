@@ -63,10 +63,11 @@ export async function until(check: () => boolean | Promise<boolean>, ms: number)
 }
 
 /** Ends the program of each chat in this folder or below it, as a crash or a restart of the computer does. */
-export async function crash(
-  folder: string,
-  signal: "SIGKILL" | "SIGTERM" = "SIGKILL",
-): Promise<void> {
+export const crash = (folder: string, which: "SIGKILL" | "SIGTERM" = "SIGKILL"): Promise<void> =>
+  signal(folder, which);
+
+/** Gives a signal to the program of each chat in this folder or below it. */
+export async function signal(folder: string, which: NodeJS.Signals): Promise<void> {
   for (const pid of (await readdir("/proc")).filter((name) => /^\d+$/.test(name))) {
     const [at, line] = await Promise.all([
       readlink(`/proc/${pid}/cwd`).catch(() => ""),
@@ -76,7 +77,7 @@ export async function crash(
     ]);
     if (!`${at}/`.startsWith(`${folder}/`) || !line.includes("app-host-socket")) continue;
     try {
-      process.kill(Number(pid), signal);
+      process.kill(Number(pid), which);
     } catch (error) {
       // It ended by itself since it was found: an agent's program does, once its server has stopped.
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
