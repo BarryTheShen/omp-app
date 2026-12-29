@@ -43,6 +43,8 @@ interface Together {
 
 /** How long the browser may take to say where it is. */
 const ANSWER_MS = 5_000;
+/** How long the tabs may take to close at the end: a browser that went away without a word answers nothing more. */
+const CLOSE_MS = 3_000;
 
 export class Browser {
   readonly #find: (signal?: AbortSignal) => Promise<BrowserForChat>;
@@ -156,7 +158,11 @@ export class Browser {
   /** Closes what the chat opened, and leaves. */
   async end(): Promise<void> {
     const { opening } = this.#together;
-    await Promise.allSettled([...opening].flatMap(([tab, by]) => (by === this ? [tab] : [])));
+    const late = Bun.sleep(CLOSE_MS);
+    await Promise.race([
+      Promise.allSettled([...opening].flatMap(([tab, by]) => (by === this ? [tab] : []))),
+      late,
+    ]);
     const tabs = [...this.#tabs.values()];
     const line = this.#line?.line;
     this.#tabs.clear();
@@ -165,7 +171,7 @@ export class Browser {
     this.#line = null;
     for (const tab of tabs) this.#giveBack(tab);
     if (line === undefined) return;
-    await Promise.allSettled(tabs.map((tab) => tab.off(line)));
+    await Promise.race([Promise.allSettled(tabs.map((tab) => tab.off(line))), late]);
     line.close();
   }
 
