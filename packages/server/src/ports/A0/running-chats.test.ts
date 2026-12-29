@@ -50,6 +50,7 @@ function runtimeOver(
       return titles.get(threadId) ?? null;
     },
     // The chat that has no file yet has no known file either.
+    harnessOf: (threadId) => (threadId.startsWith("on-pi") ? "pi" : undefined),
     sessionFileOf: (threadId) =>
       titles.has(threadId) ? SessionFilePath.parse(`/sessions/${threadId}.jsonl`) : undefined,
     changes: [
@@ -83,7 +84,7 @@ function runtimeOver(
     },
   });
   const handlers = runtime.registration.handlers as {
-    list: () => Promise<{ chats: unknown[] }>;
+    list: (args: unknown) => Promise<{ chats: unknown[] }>;
     stop: (args: unknown, call: PortHandlerContext) => Promise<null>;
   };
   const stop = (threadId: string, tab: string) =>
@@ -97,7 +98,7 @@ function runtimeOver(
     change: () => {
       for (const listener of listeners) listener();
     },
-    list: () => handlers.list(),
+    list: (args: unknown = {}) => handlers.list(args),
     stop,
   };
 }
@@ -202,6 +203,25 @@ describe("the chats that run, from every folder (D1)", () => {
         },
       ],
     });
+  });
+
+  test("another harness's chat is named to those who ask alone: an app from before refuses the field", async () => {
+    const held = ["on-omp", "on-pi", "provisional-on-pi"].map(
+      (name): HeldChat => ({ threadId: id(name), folder: "/w/a", busy: false, pausedAt: null }),
+    );
+    const { list, runtime } = runtimeOver(held, new Set(), new Map());
+    const of = (threadId: string) => ({
+      threadId,
+      folder: "/w/a",
+      title: null,
+      sessionFile: null,
+      state: "idle",
+    });
+    expect(await list()).toEqual({ chats: [of("on-omp"), of("on-pi")] });
+    expect(await list({ harnesses: true })).toEqual({
+      chats: [of("on-omp"), { ...of("on-pi"), harness: "pi" }],
+    });
+    expect(runtime.harnesses()).toEqual({ "on-pi": "pi" });
   });
 
   test("changes close together go out as one event; after stop, none", async () => {

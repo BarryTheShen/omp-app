@@ -15,6 +15,7 @@ import {
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
+import { naming, noteNamed } from "../../chat/harness";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { day } from "../../clock";
 import { afterOutage, follow, ReadAgain } from "../../follow";
@@ -22,6 +23,7 @@ import { checkedBy, lastSeen } from "../../lastSeen";
 import { whenLinkQuiet, whenNoneWaits } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
+import { asItCan } from "../../serverCan";
 import { slowLink } from "../../slowLink";
 import { followStatusSection } from "../../status/feed";
 import { formBack, postBack, renameKept } from "./kept";
@@ -398,7 +400,9 @@ class SharedList {
     this.client = client;
     this.owner = owner;
     // From the first drawing on: a thread's id in a chat's text stands there as its name, which may be a line longer.
-    this.#state = { list: (owner === null ? keptList.get() : undefined) ?? null, missing: false };
+    const kept = owner === null ? keptList.get() : undefined;
+    noteNamed(kept?.chats ?? []);
+    this.#state = { list: kept ?? null, missing: false };
     this.#shown = { ...this.#state, shares: this.#shares };
     outboxOf(client).subscribe(this.#show);
     editsOnTheWay(client).subscribe(this.#show);
@@ -534,26 +538,30 @@ class SharedList {
     }
     this.#reading = true;
     const held = this.#state.list;
-    const names =
+    const wantsNames = (): boolean =>
       !this.#all && this.owner === null && this.client.hasCapability("host.thread-names");
     // Only what changed since the list held, unless every thread is wanted, or every name, and it has some only by id.
-    const lacks = held?.left !== undefined && (this.#all || (names && held.names === undefined));
+    const lacks =
+      held?.left !== undefined && (this.#all || (wantsNames() && held.names === undefined));
     const since =
       this.owner !== null || !this.client.hasCapability("host.threads-since")
         ? undefined
         : lacks
           ? ""
           : (held?.stamp ?? "");
-    this.client
-      .port(WorkThreadsPort)
-      .list({
-        ...(this.owner === null ? {} : { owner: this.owner }),
-        ...(this.#all ? {} : { closed: "recent" as const }),
-        ...(names ? { names: true as const } : {}),
-        ...(since === undefined ? {} : { since }),
-      })
+    asItCan(
+      () => ({ ...(wantsNames() ? { names: true as const } : {}), ...naming(this.client) }),
+      (as) =>
+        this.client.port(WorkThreadsPort).list({
+          ...(this.owner === null ? {} : { owner: this.owner }),
+          ...(this.#all ? {} : { closed: "recent" as const }),
+          ...(since === undefined ? {} : { since }),
+          ...as,
+        }),
+    )
       .then(
         (read) => {
+          noteNamed(read.chats ?? []);
           const shown = this.#state.list;
           let list = read.since === "found" && shown !== null ? withNews(shown, read) : read;
           for (const news of this.#news) {
