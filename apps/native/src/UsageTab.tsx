@@ -28,6 +28,7 @@ import {
   partWords,
   resetsInWords,
   spendWords,
+  wholeNote,
 } from "../../ui/src/panels/usage/usage-words";
 import { useBudget } from "../../ui/src/panels/usage/useBudget";
 import { useWaitProbe } from "../../ui/src/perf/waits";
@@ -210,6 +211,7 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
     <>
       {context === undefined ? null : (
         <View
+          accessible
           style={styles.gauge}
           accessibilityLabel={`Context used: ${context.percent.toFixed(1)}%`}
         >
@@ -225,7 +227,7 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
         </View>
       )}
       {stats.sessionFile === undefined || stats.sessionFile === "" ? null : (
-        <WholeChatNumbers whole={whole} />
+        <WholeChatNumbers whole={whole} helped={chat.can("subagents")} />
       )}
       <Numbers
         title="In its context now"
@@ -264,8 +266,9 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
         />
       )}
       <Text style={styles.note}>
-        In its context now, as /session says it. When a chat is compacted, a summary takes the place
-        of its older messages; the whole chat still counts them.
+        In its context now{chat.harness === undefined ? ", as /session says it" : ""}. When a chat
+        is compacted, a summary takes the place of its older messages; the whole chat still counts
+        them.
       </Text>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </>
@@ -330,17 +333,13 @@ function useWholeChat(
   return kept ?? (read !== null && read.file === file ? read.whole : undefined);
 }
 
-function WholeChatNumbers({ whole }: { whole: WholeChat | undefined }) {
+function WholeChatNumbers({ whole, helped }: { whole: WholeChat | undefined; helped: boolean }) {
   const title = "The whole chat";
   if (whole === undefined) return <Numbers title={title} rows={[]} note="Counting…" />;
   if ("problem" in whole) return <Numbers title={title} rows={[]} note={whole.problem} />;
   const { chat } = whole;
   if (chat === null)
     return <Numbers title={title} rows={[]} note="The statistics hold nothing of this chat yet." />;
-  const unpriced =
-    chat.unpriced === 0
-      ? ""
-      : `; ${count(chat.unpriced)} ${chat.unpriced === 1 ? "reply" : "replies"} had no price and are left out`;
   return (
     <Numbers
       title={title}
@@ -351,7 +350,7 @@ function WholeChatNumbers({ whole }: { whole: WholeChat | undefined }) {
         chat.subagents > 0 && ["Subagents", count(chat.subagents)],
         ["Tokens", short.format(chat.tokens)],
       ]}
-      note={`With its subagents${unpriced}.`}
+      note={wholeNote(chat.unpriced, helped)}
     />
   );
 }
@@ -704,6 +703,7 @@ function LimitBar({
         : reset;
   return (
     <View
+      accessible
       style={styles.limit}
       accessibilityLabel={`${name}, ${window.label.toLowerCase()} limit: ${percentText}, ${below}`}
     >

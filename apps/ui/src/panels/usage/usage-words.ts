@@ -71,3 +71,15 @@ export function spendWords(cost: number): string {
   if (!Number.isFinite(cost) || cost <= 0) return "$0.00";
   return cost < 0.005 ? "under $0.01" : dollars.format(cost);
 }
+
+/** What stands under the whole chat's numbers; `helped`: subagents can work in it, whose numbers are in them. */
+export function wholeNote(unpriced: number, helped: boolean): string | undefined {
+  const parts = [
+    ...(helped ? ["with its subagents"] : []),
+    ...(unpriced === 1 ? ["1 reply had no price and is left out"] : []),
+    ...(unpriced > 1
+      ? [`${unpriced.toLocaleString("en-US")} replies had no price and are left out`]
+      : []),
+  ].join("; ");
+  return parts === "" ? undefined : `${parts[0]?.toUpperCase()}${parts.slice(1)}.`;
+}

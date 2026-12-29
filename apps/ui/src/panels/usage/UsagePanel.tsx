@@ -38,6 +38,7 @@ import {
   resetAtWords,
   resetsInWords,
   spendWords,
+  wholeNote,
 } from "./usage-words";
 import { useBudget } from "./useBudget";
 
@@ -226,18 +227,20 @@ function useWholeChat(
   return kept ?? (read !== null && read.file === file ? read.whole : undefined);
 }
 
-/** The chat's whole history as omp's statistics hold it: what it spent, its replies, tool calls, subagents and tokens. */
-function WholeChatNumbers({ whole }: { readonly whole: WholeChat | undefined }): ReactNode {
+/** The chat's whole history: what it spent, its replies, tool calls, subagents and tokens; `helped`: `wholeNote`. */
+function WholeChatNumbers({
+  whole,
+  helped,
+}: {
+  readonly whole: WholeChat | undefined;
+  readonly helped: boolean;
+}): ReactNode {
   const title = "The whole chat";
   if (whole === undefined) return <Numbers title={title} rows={[]} note="Counting…" />;
   if ("problem" in whole) return <Numbers title={title} rows={[]} note={whole.problem} />;
   const { chat } = whole;
   if (chat === null)
     return <Numbers title={title} rows={[]} note="The statistics hold nothing of this chat yet." />;
-  const unpriced =
-    chat.unpriced === 0
-      ? ""
-      : `; ${count(chat.unpriced)} ${chat.unpriced === 1 ? "reply" : "replies"} had no price and are left out`;
   return (
     <Numbers
       title={title}
@@ -248,7 +251,7 @@ function WholeChatNumbers({ whole }: { readonly whole: WholeChat | undefined }):
         chat.subagents > 0 && ["Subagents", count(chat.subagents)],
         ["Tokens", short.format(chat.tokens), count(chat.tokens)],
       ]}
-      note={`With its subagents${unpriced}.`}
+      note={wholeNote(chat.unpriced, helped)}
     />
   );
 }
@@ -371,7 +374,7 @@ function ChatUsageSection({
         </div>
       )}
       {stats.sessionFile !== undefined && stats.sessionFile !== "" && (
-        <WholeChatNumbers whole={whole} />
+        <WholeChatNumbers whole={whole} helped={chat.can("subagents")} />
       )}
       {/* omp's own counts. Left out: tool results (one for each call) and the total, which counts omp's notes too. */}
       <Numbers
@@ -414,8 +417,9 @@ function ChatUsageSection({
         />
       )}
       <p className="text-xs text-pretty text-t3">
-        In its context now, as /session says it. When a chat is compacted, a summary takes the place
-        of its older messages; the whole chat still counts them.
+        In its context now{chat.harness === undefined && ", as /session says it"}. When a chat is
+        compacted, a summary takes the place of its older messages; the whole chat still counts
+        them.
       </p>
       {problem !== null && <p className="text-xs text-bad-ink">{problem}</p>}
     </>
