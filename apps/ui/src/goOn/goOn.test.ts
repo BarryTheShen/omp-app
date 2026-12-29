@@ -120,6 +120,32 @@ test("hidden, it goes on and opens nothing; when it fails it is back with why, t
   expect(at.begun[2]?.id).not.toBe(at.begun[1]?.id);
 });
 
+test("where it cannot come back over another sheet, a failure after it was hidden is only told", async () => {
+  const at = rig();
+  const told: string[] = [];
+  const begin = () =>
+    at.on.begin(
+      () => undefined,
+      (why) => told.push(why),
+    );
+  at.on.ask(chat("roof"), "The roof", PI);
+  await soon();
+  let going = begin();
+  at.on.hide();
+  at.no("The plan is used up.");
+  await going;
+  expect(told).toEqual(["The plan is used up."]);
+  expect(at.on.getSnapshot()).toBeNull();
+
+  at.on.ask(chat("roof"), "The roof", PI);
+  await soon();
+  going = begin();
+  at.no("The plan is used up.");
+  await going;
+  expect(told).toHaveLength(1);
+  expect(at.on.getSnapshot()?.problem).toBe("The plan is used up.");
+});
+
 test("stopped, nothing is said of it; too late, the new chat opens", async () => {
   const at = rig();
   at.on.ask(chat("roof"), "The roof", PI);
