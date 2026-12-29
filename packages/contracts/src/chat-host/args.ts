@@ -8,6 +8,13 @@
 export const CHAT_HOST_CHAT_ARG = "__omp_app_chat";
 
 /**
+ * The first argument that makes the chat host program run one chat on pi, the other program the app has for its chats. It
+ * is the same file so that the packages hold Bun once; nothing of omp's is loaded for it, so it runs where omp cannot.
+ * With `--version` after it, it loads what a chat does and says pi's.
+ */
+export const CHAT_HOST_PI_ARG = "__omp_app_pi";
+
+/**
  * Right after `CHAT_HOST_CHAT_ARG`, `--app-host-socket=<path>`: the Unix socket a host that outlives its server listens
  * on (D2). It is an argument, not an environment variable, so nothing the chat runs inherits it: a host started there
  * with this host's socket would delete it and take its place.

@@ -22,6 +22,29 @@ test("a chat's harness goes by its name, or by where its file lies; one left unn
   }
 });
 
+test("a call to the server is about the chat it names: by the chat's id, its file, or the harness itself", () => {
+  const omp = harnessStandIn("omp", { root: "/home/me/.omp/agent/sessions" });
+  const echo = harnessStandIn("echo", { root: "/home/me/app/chats/echo/sessions" });
+  const harnesses = new Harnesses(omp, [echo]);
+  const files = new Map([
+    [ThreadId.parse("of-echo"), join(echo.root, "a.jsonl")],
+    [ThreadId.parse("of-omp"), join(omp.root, "a.jsonl")],
+  ]);
+  const about = (args: unknown) => harnesses.asksOf(args, (threadId) => files.get(threadId));
+
+  expect(about({ threadId: "of-echo" })).toBe("echo");
+  expect(about({ sessionFile: join(echo.root, "b.jsonl") })).toBe("echo");
+  expect(about({ folderPath: "/work", harness: "echo" })).toBe("echo");
+  for (const args of [
+    { threadId: "of-omp" },
+    { threadId: "unknown" },
+    { harness: "omp" },
+    {},
+    null,
+  ])
+    expect(about(args)).toBeUndefined();
+});
+
 test("omp's own variables in the server's environment reach omp's programs alone, what every chat is told each one's", async () => {
   const start = async () => ({ command: ["run"], args: [], env: { OWN: "1" }, file: null });
   const harnesses = new Harnesses(
