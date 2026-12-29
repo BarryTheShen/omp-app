@@ -54,7 +54,8 @@ export class ChatFile {
   readonly folder: string;
   /** Where the transcripts of those that help in the chat lie, as omp has them. */
   readonly helpers: string;
-  readonly #startedAt: string;
+  /** ISO 8601. */
+  readonly startedAt: string;
   /** Where the chats' pictures lie: beside the folder of all chats, which holds one for each folder worked in. */
   readonly #pictures: string;
   readonly #failed: (error: Error) => void;
@@ -71,10 +72,7 @@ export class ChatFile {
   #title = "";
 
   private constructor(
-    of: Pick<ChatFile, "id" | "path" | "folder"> & {
-      readonly startedAt: string;
-      readonly pictures?: string;
-    },
+    of: Pick<ChatFile, "id" | "path" | "folder" | "startedAt"> & { readonly pictures?: string },
     failed: (error: Error) => void,
     counting: Counting,
   ) {
@@ -82,7 +80,7 @@ export class ChatFile {
     this.path = of.path;
     this.folder = of.folder;
     this.helpers = of.path.slice(0, -".jsonl".length);
-    this.#startedAt = of.startedAt;
+    this.startedAt = of.startedAt;
     this.#pictures = of.pictures ?? join(dirname(dirname(dirname(of.path))), "blobs");
     this.#failed = failed;
     this.#counting = counting;
@@ -226,7 +224,7 @@ export class ChatFile {
       .map((entry) => json(withPictures(entry, (picture) => this.#keep(picture))))
       .join("");
     if (this.#size === 0) {
-      const head = { type: "session", version: 3, id: this.id, timestamp: this.#startedAt };
+      const head = { type: "session", version: 3, id: this.id, timestamp: this.startedAt };
       const whole = Buffer.concat([
         titleLine(this.#title).bytes,
         Buffer.from(json({ ...head, cwd: this.folder }) + lines),
