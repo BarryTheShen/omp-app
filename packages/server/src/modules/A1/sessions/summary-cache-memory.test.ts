@@ -17,16 +17,16 @@ const SAMPLE_SCRIPT = path.join(import.meta.dir, "summary-cache-memory.sample.ts
 const CACHE_FILE = "session-summaries.json";
 const MiB = 1024 * 1024;
 const CHATS = 30;
-const SAMPLES = 5;
+const SAMPLES = 3;
 const TOOL_RESULTS = 4;
 const TOOL_RESULT_BYTES = 7 * MiB;
 const SMALL_MESSAGES = 20;
 const SMALL_MESSAGE_BYTES = 64 * 1024;
 /**
- * Read whole, the chats add 254 to 292 MiB; read by bytes, 115 to 156, by when the process collects what it dropped (the
- * same code: 128 in the middle on one machine, 155 on another).
+ * Read whole, the chats add 32 MiB; read by bytes, 11 to 13, on a busy computer too. What is measured is what the reading
+ * holds: garbage is collected before each look (by itself it came to 115 to 156 MiB, and past 250 on a busy computer).
  */
-const RSS_BUDGET_MIB = 200;
+const RSS_BUDGET_MIB = 22;
 
 /** Writes one chat of about 29 MiB: a header, a prompt, four tool results of 7 MiB each and small replies. */
 async function writeChat(file: string, id: string, cwd: string): Promise<number> {
@@ -81,7 +81,7 @@ function median(values: readonly number[]): number {
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
 
-test("the first page of 30 chats, about 880 MiB, adds at most 200 MiB of memory, and a restart reads no chat", async () => {
+test("the first page of 30 chats, about 880 MiB, adds at most 22 MiB of memory, and a restart reads no chat", async () => {
   await mkdir(WORKTREE_DATA, { recursive: true });
   const root = await mkdtemp(path.join(WORKTREE_DATA, "summary-cache-memory-"));
   try {
@@ -125,8 +125,8 @@ test("the first page of 30 chats, about 880 MiB, adds at most 200 MiB of memory,
     await mkdir(path.dirname(RESULT_FILE), { recursive: true });
     await writeFile(RESULT_FILE, `${JSON.stringify(result, null, 2)}\n`);
 
-    // Each cold sample is its own process, and one process's resident memory varies by about a sixth on the same code, so the
-    // bound is on the median of the samples. Every sample's own numbers are in the result file.
+    // Each cold sample is its own process, and the bound is on the median of them. Every sample's own numbers are in the
+    // result file.
     expect(median(samples.map((sample) => sample.cold.rssDeltaMiB))).toBeLessThanOrEqual(
       RSS_BUDGET_MIB,
     );
