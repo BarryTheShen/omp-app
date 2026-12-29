@@ -854,6 +854,25 @@ function rowTopOf(transcript: Locator, key: string): Promise<number> {
   }, key);
 }
 
+realTest.describe("new UI transcript: a chat that fits its window", () => {
+  realTest.use({ seedEntries: { entries: questionsAndAnswers(10) } });
+
+  realTest("all of it is drawn, from its first message on", async ({ realApp }) => {
+    const page = await realApp.open({
+      path: "/",
+      beforeLoad: (opened) => opened.setViewportSize({ width: 1280, height: 6_000 }),
+    });
+    await page
+      .getByRole("navigation", { name: "Chats" })
+      .getByRole("button", { name: /^Question 1:/ })
+      .click({ timeout: 120_000 });
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    await expect(transcript.getByText("Answer 10.")).toBeVisible({ timeout: 60_000 });
+    await expect(transcript.locator("[data-index]")).toHaveCount(20);
+    expect(await transcript.evaluate((list) => list.scrollHeight - list.clientHeight)).toBe(0);
+  });
+});
+
 realTest.describe("new UI transcript: a very long chat on an iPhone", () => {
   realTest.use({ seedEntries: { entries: VERY_LONG_CHAT } });
   realTest.setTimeout(240_000);

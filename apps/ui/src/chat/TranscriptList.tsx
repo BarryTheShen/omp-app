@@ -455,6 +455,30 @@ function measureDrawn(instance: Virtualizer<HTMLDivElement, Element>): void {
   instance.isScrolling = scrolling;
 }
 
+/** What TanStack could not write of the list's position yet: its rows are drawn that much higher meanwhile. */
+const heldBy = (instance: Virtualizer<HTMLDivElement, Element>): number =>
+  (instance as unknown as { _holdOffset?: number })._holdOffset ?? 0;
+
+/**
+ * Keeps a chat that fits its window at its top. TanStack takes the list as scrolled by what its rows grow, and hears where
+ * it is from the scroll that follows, of which such a list has none: a short chat in a tall window left out its first rows,
+ * with an empty place where they belong.
+ */
+function useTopWhileItFits(
+  scrollRef: RefObject<HTMLDivElement | null>,
+  instance: Virtualizer<HTMLDivElement, Element>,
+): void {
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (element === null || element.clientHeight === 0 || !instance.scrollOffset) return;
+    if (element.scrollHeight > element.clientHeight || heldBy(instance) !== 0) return;
+    const lacks = instance.getVirtualItems()[0]?.index !== 0;
+    instance.scrollOffset = 0;
+    if (lacks) redraw();
+  });
+}
+
 /**
  * How long the transcript goes without a touch, a wheel or a scroll before it counts as at rest. Longer than the 150 ms
  * TanStack waits after a touch's last scroll event, so its touch gesture has ended too and a write can land.
@@ -976,11 +1000,9 @@ export function TranscriptList({
     if (element === null) return;
     keepPlace.current();
     rests.current += 1;
-    const held = (): number =>
-      (virtualizer as unknown as { _holdOffset?: number })._holdOffset ?? 0;
     // A correction held during the swipe is written first: `settleBounce`, then the draw's `_willUpdate`.
     settleBounce(element, virtualizer);
-    if (held() !== 0) flushSync(redraw);
+    if (heldBy(virtualizer) !== 0) flushSync(redraw);
     // The spare room set again (or taken away once the chat's beginning is shown and every row above is measured, or
     // the reader sees it there): every row moves by the same amount and the scroll position with them, in one paint.
     const change = spareChangeAtRest(
@@ -989,7 +1011,7 @@ export function TranscriptList({
       element.scrollTop,
       hasOlder,
     );
-    if (change === 0 || held() !== 0) return;
+    if (change === 0 || heldBy(virtualizer) !== 0) return;
     // Set from the position before the change: a smaller room shortens the content, and at its end the browser has
     // already moved the position by as much when the list is drawn again; adding the change to that moved it twice.
     const before = element.scrollTop;
@@ -1009,6 +1031,7 @@ export function TranscriptList({
   useStayAtEndWhenShorter(scrollRef, virtualizer, following);
   const { follow, follows, scrolled } = useFollowLatest(scrollRef, virtualizer, following, reader);
   useEffect(() => onFollows?.(follows), [onFollows, follows]);
+  useTopWhileItFits(scrollRef, virtualizer);
   const noteEnd = useEndRoom(virtualizer, following, reader);
   const watchText = useStillness(scrollRef, virtualizer.elementsCache, following, reader, client);
   const beaconPlace = useRef<HTMLDivElement>(null);
@@ -1221,8 +1244,8 @@ export function TranscriptList({
   // The top band sits right above the first row where the list draws it (its layout place, shifted back by a correction
   // TanStack holds), whether or not the first row is among the rows drawn now: placed anywhere else, rows were drawn
   // over it.
-  const held = (virtualizer as unknown as { _holdOffset?: number })._holdOffset ?? 0;
-  const bandTop = (virtualizer.measurementsCache[0]?.start ?? headRoom) - held - headRoom;
+  const bandTop =
+    (virtualizer.measurementsCache[0]?.start ?? headRoom) - heldBy(virtualizer) - headRoom;
   // A swipe into spare room nothing filled (the margin kept for rows still to grow, or room left past the chat's
   // beginning) runs on above the first row, where nothing is drawn: the band is below the screen then, so its words
   // show at the screen's top until rows come or the scroll rests (which takes unneeded room away). Checked at each
