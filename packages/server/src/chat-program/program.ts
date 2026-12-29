@@ -29,7 +29,7 @@ export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state"> {
 const TRAITS: HarnessTraits = {};
 
 /** The chat, as its harness has it. */
-export interface OpenChat {
+export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone"> {
   readonly frame: ChatFrame;
   /** Its file; another's once the chat began anew. */
   readonly file: () => ChatFile;
@@ -45,7 +45,7 @@ export type ProgramIdentity = Required<Pick<ChatHostHello, "harness" | "version"
 
 export async function runProgram(
   who: ProgramIdentity,
-  harnessed: (chat: OpenChat) => HarnessedChat,
+  harnessed: (chat: OpenChat) => HarnessedChat | Promise<HarnessedChat>,
 ): Promise<never> {
   const opened = await openLink(process.argv.slice(2), () => process.exit(1));
   if (opened === null) return process.exit(1);
@@ -63,14 +63,24 @@ export async function runProgram(
     const notes = await appNotes(process.env, TRAITS);
     const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed);
     const file = saved === undefined ? begin() : ChatFile.open(saved, failed);
-    const {
-      answer,
-      state,
-      methods,
-      outsideTheOrder = [],
-      close,
-    } = harnessed({ frame, file: () => turns.file, tools: appTools(frame, TRAITS), notes });
-    const turns = new Turns({ frame, file, another: begin, answer, state });
+    let harness: HarnessedChat | undefined;
+    const turns = new Turns({
+      frame,
+      file,
+      another: begin,
+      answer: async (run) => harness?.answer(run),
+      state: () => harness?.state() ?? {},
+    });
+    harness = await harnessed({
+      frame,
+      file: () => turns.file,
+      hold: turns.hold,
+      begin: turns.begin,
+      alone: turns.alone,
+      tools: appTools(frame, TRAITS),
+      notes,
+    });
+    const { methods, outsideTheOrder = [], close } = harness;
     frame.introduce({ ...turns.methods, ...methods }, () => ({
       ...who,
       session: { id: turns.file.id, file: turns.file.path, cwd: turns.file.folder },
