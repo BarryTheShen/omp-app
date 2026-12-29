@@ -28,6 +28,7 @@ import {
   SlashCommand,
   type ThreadId,
 } from "@omp-app/contracts";
+import type { McpListing } from "@omp-app/contracts/chat-host";
 import { redactPrivateKeyBlocks } from "./private-key-blocks";
 
 const MAX_OUTPUTS = 256;
@@ -66,20 +67,30 @@ export interface McpCommandRunner {
   run(args: CommandRunArgs, options?: PortCallOptions): Promise<CommandRunResult>;
 }
 
+type McpServersOf = (threadId: ThreadId) => Promise<McpListing> | undefined;
+
 /** Server-owned ACP command parsing. Browser modules receive only these validated summaries. */
 export class McpCommandsService {
   private readonly gateway: McpCommandRunner;
+  private readonly serversOf: McpServersOf;
 
-  constructor(gateway: McpCommandRunner) {
+  /** `serversOf`: answers for a chat that has no `/mcp`, being none of omp's; undefined for one that is. */
+  constructor(gateway: McpCommandRunner, serversOf: McpServersOf = () => undefined) {
     this.gateway = gateway;
+    this.serversOf = serversOf;
   }
 
   async servers(
     args: McpCommandServerListArgs,
     options?: PortCallOptions,
   ): Promise<McpCommandServerListResultValue> {
-    const output = await this.runCommand(args.threadId, LIST_COMMAND, options, "server list");
-    const result = parseServerList(output);
+    const listing = await this.serversOf(args.threadId);
+    const result =
+      listing === undefined
+        ? parseServerList(
+            await this.runCommand(args.threadId, LIST_COMMAND, options, "server list"),
+          )
+        : listedServers(listing);
     if (args.scope === undefined) return result;
     return McpCommandServerListResult.parse({
       ...result,
@@ -120,6 +131,9 @@ export class McpCommandsService {
     args: McpCommandActionArgs,
     options?: PortCallOptions,
   ): Promise<McpCommandActionResultValue> {
+    // Read anew, so it is what Reload asks for too.
+    const listing = await this.serversOf(args.threadId);
+    if (listing !== undefined) return actionOn(listing, args);
     const command = commandForAction(args);
     const mutating = args.operation !== "test";
     const output = await this.runCommand(args.threadId, command, options, args.operation, mutating);
@@ -223,6 +237,66 @@ function addCommand(args: Extract<McpCommandActionArgs, { operation: "add" }>): 
   }
   return words.join(" ");
 }
+
+/** The servers of a chat that is none of omp's, as a page gets them. */
+function listedServers({ version, servers }: McpListing): McpCommandServerListResultValue {
+  const status = {
+    ready: "ready",
+    starting: "connecting",
+    signed_out: "error",
+    failed: "error",
+  } as const;
+  const listed = servers.flatMap(({ name, scope, transport, state }) => {
+    const summary = McpCommandServerSummary.safeParse({
+      name,
+      scope,
+      transport,
+      enabled: true,
+      status: status[state],
+      auth: "unknown",
+      source: { origin: scope, reloadRequired: false },
+    });
+    return summary.success ? [summary.data] : [];
+  });
+  const skippedCount = servers.length - Math.min(listed.length, MAX_RESULTS);
+  return McpCommandServerListResult.parse({
+    servers: listed.slice(0, MAX_RESULTS),
+    revision: stableRevision(version),
+    skippedCount,
+    truncated: skippedCount > 0,
+  });
+}
+
+/** What Test and Reload answer for such a chat; the servers were read anew for it. */
+function actionOn(listing: McpListing, args: McpCommandActionArgs): McpCommandActionResultValue {
+  const answer = (status: "configured" | "ready", message: string) =>
+    McpCommandActionResult.parse({
+      operationId: args.operationId,
+      status,
+      server: null,
+      message,
+    });
+  if (args.operation === "reload") return answer("configured", RELOADED);
+  if (args.operation !== "test")
+    throw failure("unavailable", "This chat changes no MCP servers: Settings does.", false);
+  const found = listing.servers.find(({ name }) => name === args.name);
+  if (found?.state === "ready")
+    return answer(
+      "ready",
+      connectedWords(listing.tools.filter((tool) => tool.server === args.name).length),
+    );
+  const why = {
+    signed_out: "It wants you to sign in.",
+    starting: "It has not answered yet.",
+    failed: "It could not be reached.",
+    none: "This chat has no such server.",
+  }[found?.state ?? "none"];
+  throw failure("unavailable", why, true);
+}
+
+const RELOADED = "MCP servers reloaded.";
+const connectedWords = (tools: number): string =>
+  `Connected to the MCP server. Found ${tools} ${tools === 1 ? "tool" : "tools"}.`;
 
 function parseServerList(output: string): McpCommandServerListResultValue {
   const normalized = output.trim();
@@ -516,7 +590,7 @@ function parseActionOutput(
           operationId: args.operationId,
           status: "ready",
           server: null,
-          message: `Connected to the MCP server. Found ${match[2]} ${match[2] === "1" ? "tool" : "tools"}.`,
+          message: connectedWords(Number(match[2])),
         });
       }
       break;
@@ -538,7 +612,7 @@ function parseActionOutput(
           operationId: args.operationId,
           status: "configured",
           server: null,
-          message: "MCP servers reloaded.",
+          message: RELOADED,
         });
       }
       break;
