@@ -7,10 +7,12 @@
  * chat run anything.
  */
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
 import { lock } from "proper-lockfile";
 import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
+import { signInsOf } from "./signed-in";
 
 type Stored = Record<string, Credential>;
 
@@ -19,6 +21,8 @@ const isCommand = (credential: Credential | undefined): boolean =>
 
 export class SignIns implements CredentialStore {
   readonly #path: string;
+  /** What the providers took no longer, by the provider. */
+  readonly #refused = new Map<string, Promise<Credential | undefined>>();
 
   constructor(path: string) {
     this.#path = path;
@@ -27,6 +31,17 @@ export class SignIns implements CredentialStore {
   async read(provider: string): Promise<Credential | undefined> {
     const credential = (await this.#stored())[provider];
     return isCommand(credential) ? undefined : credential;
+  }
+
+  /** The provider took its sign-in no longer: it ended, wherever it was ended. */
+  refused(provider: string): void {
+    this.#refused.set(provider, this.read(provider));
+  }
+
+  /** Whether what is stored for the provider is what it took no longer. */
+  async isRefused(provider: string): Promise<boolean> {
+    const refused = await this.#refused.get(provider);
+    return refused !== undefined && Bun.deepEquals(refused, await this.read(provider));
   }
 
   async list(): Promise<readonly CredentialInfo[]> {
@@ -84,3 +99,6 @@ export class SignIns implements CredentialStore {
     await writeFileAtomic(await realpath(this.#path), JSON.stringify(stored, null, 2));
   }
 }
+
+/** Those of the person this program runs for. */
+export const signIns = new SignIns(signInsOf(homedir()));
