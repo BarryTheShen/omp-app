@@ -87,6 +87,7 @@ import {
 } from "../src/capabilities/omp-version";
 import { ChatHelpersBook } from "../src/chat-helpers";
 import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-program/access-note";
+import { PERSONS_FOLDER_VARIABLE } from "../src/chat-program/persons-settings";
 import {
   createMachineNames,
   DeviceVersions,
@@ -597,7 +598,10 @@ export async function createCompositionServer(
     }),
     options.harnesses?.({ appDataDir, homeDir }),
     OMPS_OWN,
-    () => ({ [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines) }),
+    () => ({
+      [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines),
+      [PERSONS_FOLDER_VARIABLE]: agentDir,
+    }),
   );
   // What a chat may hold that its session file does not: an unsent draft, a message queued for it, a usage mark or budget.
   // Set once those stores exist; until then (the hosts an earlier server left are taken over first) a chat counts as
