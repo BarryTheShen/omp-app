@@ -620,6 +620,8 @@ export async function createCompositionServer(
   const changedByAgents = () => agentStore.list().flatMap(({ can }) => can.writes);
   // The agents at work, once they are made: chats of the server before ask for them as soon as they are taken over.
   const agentsThere = Promise.withResolvers<AgentsRuntime>();
+  // The saved secrets, asked for by the same chats before they can be read.
+  const secretsThere = Promise.withResolvers<SecretStoreService>();
   // Why agents' chats run without their wall here; null: they are behind one.
   const noWall = detachedHosts
     ? await whyNoWall()
@@ -975,6 +977,12 @@ export async function createCompositionServer(
       },
       zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }),
+    secretsFor: async (folder, known, signal) => {
+      // An agent's chat has none of the person's, as omp's behind an agent's wall.
+      if (agentStore.ofFolder(folder) !== undefined)
+        throw new Error("An agent's chat has no saved secrets.");
+      return (await secretsThere.promise).forChat(folder, known, signal);
+    },
     replay,
     resolveThread,
     newestCopy: (sessionFile, threadId) => sessionFileStore.newestCopy(sessionFile, threadId),
@@ -1149,6 +1157,7 @@ export async function createCompositionServer(
         detail: error instanceof Error ? error.message : String(error),
       }),
   });
+  secretsThere.resolve(secretStore);
   const providerAccountStore = createProviderAccountStore({ env, homeDir, agentDir });
   const extensionCatalog = createExtensionCatalog({
     env,

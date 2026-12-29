@@ -28,6 +28,7 @@ import {
   type UriWriteRequest,
 } from "./host-tools";
 import type { PersistentRequest } from "./persistent";
+import { SavedSecrets, type SavedSecretsRequest } from "./saved-secrets";
 import type { SharedTodosRequest } from "./shared-todos";
 import type { WorkThreadToolRequest } from "./work-threads";
 
@@ -62,6 +63,11 @@ export interface ChatHostHostMethodMap {
   readonly "app.persistent": {
     readonly params: PersistentRequest;
     readonly result: ToolCallAnswer;
+  };
+  /** The person's saved secrets, now or once they change: the server answers it itself; no page sees it. */
+  readonly "app.secrets": {
+    readonly params: SavedSecretsRequest;
+    readonly result: SavedSecrets;
   };
 }
 export type ChatHostHostMethod = keyof ChatHostHostMethodMap;
@@ -152,6 +158,7 @@ export const HOST_METHOD_ANSWERS: {
   "app.agent_notes": ToolCallAnswer,
   "app.broadcast": ToolCallAnswer,
   "app.persistent": ToolCallAnswer,
+  "app.secrets": SavedSecrets,
 };
 
 /** Whether a host's request names one of the host's methods; never an object's inherited names. */
