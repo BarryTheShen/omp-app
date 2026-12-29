@@ -1,11 +1,13 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { startFakeOAuthMcp } from "./fake-oauth-mcp";
 import { chatList, chatRow, messageBox, transcript } from "./middle";
 import { otherTest } from "./other-program";
 import { png } from "./png";
-import { codeToType, enableNativeSkills, expect, type RealApp } from "./real-omp";
+import { codeToType, enableNativeSkills, expect, type RealApp, startNewChat } from "./real-omp";
 
 /**
  * Chats on pi in the web app, walked through as a person does, on the made-up model. A message `call_tool <name> <args>`
@@ -107,7 +109,12 @@ otherTest.use({
     },
     gitRepo: false,
   },
-  serverEnv: { PATH: `${PROGRAMS}:${process.env.PATH}` },
+  serverEnv: {
+    PATH: `${PROGRAMS}:${process.env.PATH}`,
+    // A container has no sandbox to give Chrome.
+    OMP_APP_BROWSER_PORT: "0",
+    OMP_APP_BROWSER_NO_SANDBOX: "1",
+  },
 });
 otherTest.setTimeout(6 * MINUTE);
 otherTest.beforeAll(() => {
@@ -228,6 +235,63 @@ otherTest(
     await send(page, call("bash", { command: "echo out; sleep 3; echo more" }));
     await expect(cards(page).last()).toContainText(/out\s*$/, { timeout: MINUTE });
     await expect(cards(page).last()).toContainText("more", { timeout: MINUTE });
+  },
+);
+
+otherTest(
+  "its agent works in the app's browser: each step in a card, the tab in the Browser panel until the chat's program ends",
+  async ({ realApp }) => {
+    const shop = createServer((_request, response) => {
+      response.setHeader("content-type", "text/html");
+      response.end(`<!doctype html><title>Tea</title><label>Which <input id="which"></label>
+        <button onclick="document.title = 'Ordered ' + document.getElementById('which').value">Order</button>`);
+    });
+    await new Promise<void>((done) => shop.listen(0, "127.0.0.1", done));
+    try {
+      // Begun as a person does: only this page has the chat open.
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await button(page, "Runs on: omp").click();
+      await page.getByRole("menuitemradio", { name: "pi", exact: true }).click();
+      await expect(button(page, "Runs on: pi")).toBeVisible({ timeout: MINUTE });
+      await live(page);
+      await page.setViewportSize({ width: 1280, height: 3000 });
+      const url = `http://127.0.0.1:${(shop.address() as AddressInfo).port}/`;
+      await useTool(page, "browser_open", { url });
+      const steps = [
+        { do: "type", on: "#which", text: "green" },
+        { do: "click", on: "text=Order" },
+      ];
+      await useTool(page, "browser_do", { steps });
+      await send(page, call("browser_look", { as: "picture" }));
+      await said(page, /pong\s*$/);
+      const [opened, done] = await openCards(page);
+      expect(opened).toMatch(
+        /^browser_open http:\S+ .*Tab t1 in the app's browser: "Tea" .*textbox "Which" \[e\d+\]/,
+      );
+      expect(done).toMatch(
+        /^browser_do type “green” into #which · click “Order” .*"Ordered green"/,
+      );
+      await expect(cards(page).last().locator("img")).toBeVisible();
+      await panel(page, "Browser").click();
+      const tab = beside(page).getByRole("tab", { name: "Ordered green" });
+      await expect(tab).toBeVisible({ timeout: MINUTE });
+
+      // A chat that is shown is not stopped.
+      await startNewChat(page);
+      const row = chatList(page).getByRole("listitem").filter({ hasText: TITLE });
+      await row.hover();
+      await row.getByRole("button", { name: "More" }).click();
+      await page.getByRole("menuitem", { name: "Stop running" }).click();
+      if ((await beside(page).count()) === 0) await panel(page, "Browser").click();
+      await expect(
+        beside(page).getByRole("region", { name: "Browser", exact: true }),
+      ).toBeVisible();
+      await expect(tab).toHaveCount(0, { timeout: MINUTE });
+    } finally {
+      shop.closeAllConnections();
+      shop.close();
+    }
   },
 );
 

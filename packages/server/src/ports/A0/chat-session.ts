@@ -2882,6 +2882,12 @@ export class ChatSessionPortRuntime {
         ? Promise.reject(new Error("This app keeps no secrets."))
         : secretsFor(entry.bootstrap.folderPath, request.params.known, left);
     }
+    if (request.method === "app.browser") {
+      const { browserFor } = this.#context;
+      return browserFor === undefined
+        ? Promise.reject(new Error("This app has no browser."))
+        : browserFor(entry.bootstrap.folderPath);
+    }
     if (
       request.method === "app.mcp_tools" ||
       request.method === "app.mcp_call" ||
