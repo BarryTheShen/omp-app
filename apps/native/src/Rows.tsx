@@ -719,7 +719,11 @@ function UserMessage({
   );
 }
 
-/** One row of a notice, as the web's `tr-job-row`: a mark in its tone, omp's words, a dim tag, the id, a dim note. */
+/**
+ * One row of a notice, as the web's `tr-job-row`: a mark in its tone, omp's words and a dim tag, the id and a dim note.
+ * Where they do not fit on one line, the id and its note go under the words, both of them. As one text they wrapped to
+ * the row's edge, with the second line as far from the first as the next job (2026-12-29).
+ */
 interface NoticeRowView {
   readonly tone: "ok" | "err" | "muted";
   readonly text: string;
@@ -736,14 +740,22 @@ function NoticeRowLine({ row, lead }: { row: NoticeRowView; lead?: string }) {
         ? webColor("--ok", "#6fbf86")
         : colors.muted;
   return (
-    <Text style={styles.noticeRow}>
-      {lead === undefined ? null : <Text style={styles.noticeChev}>{lead}</Text>}
-      <Text style={{ color: tone }}>{row.tone === "err" ? "✕ " : "✓ "}</Text>
-      <Text style={row.tone === "err" ? { color: tone } : undefined}>{row.text}</Text>
-      {row.tag === undefined ? null : <Text style={styles.noticeDim}>{` ${row.tag}`}</Text>}
-      <Text style={styles.noticeId}>{` ${row.id}`}</Text>
-      {row.note === undefined ? null : <Text style={styles.noticeDim}>{` (${row.note})`}</Text>}
-    </Text>
+    <View style={styles.noticeRow}>
+      {lead === undefined ? null : (
+        <Text style={[styles.noticeWords, styles.noticeLead]}>{lead}</Text>
+      )}
+      <Text style={[styles.noticeWords, { color: tone }]}>{row.tone === "err" ? "✕" : "✓"}</Text>
+      <View style={styles.noticeParts}>
+        <Text style={[styles.noticeWords, row.tone === "err" && { color: tone }]}>
+          {row.text}
+          {row.tag === undefined ? null : <Text style={styles.noticeDim}>{` ${row.tag}`}</Text>}
+        </Text>
+        <Text style={styles.noticeWords}>
+          <Text style={styles.noticeId}>{row.id}</Text>
+          {row.note === undefined ? null : <Text style={styles.noticeDim}>{` (${row.note})`}</Text>}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -812,7 +824,14 @@ function Notice({
     ) : (
       <Md text={words} />
     );
-  const rowLines = rows.map((row) => <NoticeRowLine key={`${row.id}:${row.text}`} row={row} />);
+  const rowLines =
+    rows.length === 0 ? null : (
+      <View style={styles.noticeRows}>
+        {rows.map((row) => (
+          <NoticeRowLine key={`${row.id}:${row.text}`} row={row} />
+        ))}
+      </View>
+    );
   if (!folds)
     return (
       <View style={styles.notice}>
@@ -839,7 +858,7 @@ function Notice({
               <NoticeRowLine
                 key={`${row.id}:${row.text}`}
                 row={row}
-                lead={index === 0 ? chevron : "   "}
+                lead={index === 0 ? chevron.trim() : ""}
               />
             ))}
           </View>
@@ -1271,8 +1290,11 @@ const styles = StyleSheet.create({
   noticeChev: { color: colors.muted, fontWeight: "400" },
   noticeToggle: { minHeight: 32, justifyContent: "center" },
   noticeStart: { color: colors.muted, fontSize: 13, fontWeight: "400" },
-  noticeRows: { gap: 2 },
-  noticeRow: { color: colors.text, fontSize: 13 },
+  noticeRows: { gap: 8 },
+  noticeRow: { flexDirection: "row", gap: 6 },
+  noticeLead: { width: 8, color: colors.muted },
+  noticeParts: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 6 },
+  noticeWords: { color: colors.text, fontSize: 13, lineHeight: 18 },
   noticeDim: { color: colors.muted, fontFamily: "Menlo", fontSize: 11 },
   noticeId: { color: colors.accent, fontFamily: "Menlo", fontSize: 11 },
   callLine: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
