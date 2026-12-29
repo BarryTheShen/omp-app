@@ -1,0 +1,112 @@
+/** The pi chat of the tests: the real one, with a model on this computer in place of the person's providers. */
+import type { PiOptions } from "../../src/harness/pi/session";
+
+/** Told the program by the test (`rig.ts`). */
+export interface Told {
+  readonly url: string;
+  readonly window: number;
+  readonly settings: NonNullable<PiOptions["settings"]>;
+  /** The provider wants a sign-in, whose token is renewed at this address. */
+  readonly signIn?: string;
+  /** So many times faster goes the program's clock. */
+  readonly faster?: number;
+}
+
+export const TOLD = "TRY_PI";
+
+type Plugin = NonNullable<PiOptions["plugins"]>[number];
+/** What a tool takes, as its JSON schema. */
+const takes = (properties: Record<string, { type: string }>) =>
+  ({ type: "object", properties, required: Object.keys(properties) }) as never;
+
+export function options(): PiOptions {
+  const { url, window, settings, signIn }: Told = JSON.parse(process.env[TOLD] ?? "{}");
+  const model = (id: string) => ({
+    id,
+    name: id === "m" ? "Made up" : id,
+    reasoning: false,
+    input: ["text" as const, "image" as const],
+    cost: { input: 30, output: 1, cacheRead: 3, cacheWrite: 30 },
+    // So that pi would find it worth the money to keep the provider's store of the prompt warm.
+    promptCache: { short: 300, long: 3_600 },
+    contextWindow: window,
+    maxTokens: 4_000,
+  });
+  return {
+    settings,
+    plugins: [{ name: "keeper", factory: keeper }],
+    providers: (models) => {
+      const common = { baseUrl: url, api: "openai-completions" as const };
+      models.registerProvider("fake", {
+        ...common,
+        name: "Made up",
+        models: [model("m"), model("other")],
+        ...(signIn === undefined ? { apiKey: "none" } : { oauth: made(signIn) }),
+      });
+    },
+  };
+}
+
+const renewed = async (address: string) =>
+  (await (await fetch(address)).json()) as { access: string; refresh: string; expires: number };
+
+/** A sign-in as a provider's own, at an address of the test's. */
+const made = (address: string) => ({
+  name: "Made up account",
+  login: async (callbacks: {
+    onAuth: (info: { url: string }) => void;
+    onPrompt: (prompt: { message: string }) => Promise<string>;
+  }) => {
+    callbacks.onAuth({ url: `${address}/page` });
+    const code = await callbacks.onPrompt({ message: "Paste the code" });
+    return renewed(`${address}/token?code=${code}`);
+  },
+  refreshToken: ({ refresh }: { refresh: string }) =>
+    renewed(`${address}/token?refresh=${refresh}`),
+  getApiKey: ({ access }: { access: string }) => access,
+});
+
+/**
+ * A plugin that builds itself up from its own entries again, as the to-do list's does: `keep` puts a word into one, `kept`
+ * says the last. `wake` has pi answer once the chat is at rest, as a job in the background does that is done.
+ */
+const keeper: Extract<Plugin, { factory: unknown }>["factory"] = (pi) => {
+  const KIND = "keeper";
+  let word = "nothing";
+  pi.on("session_start", (_event, { sessionManager }) => {
+    for (const entry of sessionManager.getBranch())
+      if (entry.type === "custom" && entry.customType === KIND) word = entry.data as string;
+  });
+  const said = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+  pi.registerTool({
+    name: "keep",
+    label: "keep",
+    description: "Keeps a word",
+    parameters: takes({ word: { type: "string" } }),
+    execute: async (_id, params: { word: string }) => {
+      word = params.word;
+      pi.appendEntry(KIND, word);
+      return said("kept");
+    },
+  });
+  pi.registerTool({
+    name: "kept",
+    label: "kept",
+    description: "Says the word",
+    parameters: takes({}),
+    execute: async () => said(word),
+  });
+  pi.registerTool({
+    name: "wake",
+    label: "wake",
+    description: "Wakes the chat later",
+    parameters: takes({ ms: { type: "number" } }),
+    execute: async (_id, { ms }: { ms: number }) => {
+      setTimeout(() => {
+        const job = { customType: "job", content: "the job is done", display: true };
+        pi.sendMessage(job, { triggerTurn: true });
+      }, ms);
+      return said("later");
+    },
+  });
+};
