@@ -32,6 +32,7 @@ export const PI_METHODS = [
   "get_provider_accounts",
   "logout_account",
   "set_thread_tools",
+  "set_host_tools",
   "get_jobs",
   "inspect_job",
   "cancel_job",
