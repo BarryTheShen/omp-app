@@ -48,6 +48,7 @@ export function options(): PiOptions {
     cost: { input: id === "m" ? 30 : 20, output: 1, cacheRead: 3, cacheWrite: 30 },
     // So that pi would find it worth the money to keep the provider's store of the prompt warm.
     promptCache: { short: 300, long: 3_600 },
+    compat: { promptCacheKeyMode: "enabled" as const },
     contextWindow: window,
     maxTokens: 4_000,
   });
