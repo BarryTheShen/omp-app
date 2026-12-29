@@ -102,6 +102,8 @@ test("a call waits while the chat is paused, and Stop ends it at its server", as
   await chat.ask("abort", {});
   await chat.settled();
   expect(mcp.stopped).toEqual([mcp.calls[0]?.id as string]);
+  // The person stopped it: nothing failed.
+  expect(chat.events.filter(({ type }) => type === "notice")).toEqual([]);
 });
 
 test("a server that wants a sign-in is said once, also after the next start", async () => {
