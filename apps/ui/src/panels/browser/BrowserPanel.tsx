@@ -521,8 +521,8 @@ function EdgeSection({
               extension on this computer.
             </p>
           ) : (
-            <div className="flex items-center gap-2">
-              <p className="min-w-0 flex-1 text-t2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-48 flex-1 text-t2">
                 Waiting for your browser. Use the browser on this computer: this desktop app carries
                 its relay extension to the app, as a paired device.
               </p>
@@ -567,8 +567,8 @@ function EdgeSection({
         </p>
       )}
       {chosen && (
-        <div className="flex items-center gap-2">
-          <p className="min-w-0 flex-1 text-xs text-t3">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-48 flex-1 text-xs text-t3">
             Chats use it until another browser is chosen here, or you stop.
           </p>
           <Button size="sm" variant="secondary" onClick={onStop}>
