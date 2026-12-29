@@ -73,6 +73,11 @@ export interface ChatModel {
  * carries (`images`, in the same order; empty lists for none).
  */
 export interface ChatQueue {
+  /**
+   * Those the reply has taken, which nobody can take back any more. omp shows them in the chat as its next step begins: in
+   * a paused chat that is once it goes on, and until then they would stand nowhere.
+   */
+  readonly taken: readonly SentMessage[];
   readonly steering: readonly string[];
   readonly followUp: readonly string[];
   readonly images: QueuedImages;
@@ -290,7 +295,7 @@ const CLOCKS_DIFFER_MS = 2 * 60_000;
 const GOING_STAYS_MS = 1_500;
 
 const NO_IMAGES: QueuedImages = { steering: [], followUp: [] };
-const NO_QUEUE: ChatQueue = { steering: [], followUp: [], images: NO_IMAGES };
+const NO_QUEUE: ChatQueue = { taken: [], steering: [], followUp: [], images: NO_IMAGES };
 
 const EMPTY: ChatSnapshot = {
   entries: [],
@@ -539,8 +544,8 @@ function scheduleFrame(callback: () => void): () => void {
   return () => clearTimeout(timer);
 }
 
-/** The queue as omp reports it, without the steering messages already sent into the reply. */
-function takeBackable(queue: {
+/** The queue as omp reports it, the steering messages already sent into the reply apart. */
+function queueOf(queue: {
   readonly steering: readonly string[];
   readonly followUp: readonly string[];
   readonly liveSteered: number;
@@ -549,6 +554,9 @@ function takeBackable(queue: {
   if (queue.steering.length === 0 && queue.followUp.length === 0) return NO_QUEUE;
   const images = queue.images ?? NO_IMAGES;
   return {
+    taken: queue.steering
+      .slice(0, queue.liveSteered)
+      .map((text, index) => ({ text, images: images.steering[index] ?? [] })),
     steering: queue.steering.slice(queue.liveSteered),
     followUp: queue.followUp,
     images: { steering: images.steering.slice(queue.liveSteered), followUp: images.followUp },
@@ -560,7 +568,7 @@ function withNotices(queue: ChatQueue, notices: readonly SentMessage[]): ChatQue
   // omp may name no pictures for a queue: a notice's stand at its own place all the same.
   const pictures = queue.followUp.map((_message, index) => queue.images.followUp[index] ?? []);
   return {
-    steering: queue.steering,
+    ...queue,
     followUp: [...queue.followUp, ...notices.map(({ text }) => text)],
     images: {
       steering: queue.images.steering,
@@ -1097,8 +1105,8 @@ export class ChatStore {
   }
 
   /** What waits in omp's queue now; a message that came there is on its way no more. */
-  #setQueue(queue: Parameters<typeof takeBackable>[0]): void {
-    this.#queue = takeBackable(queue);
+  #setQueue(queue: Parameters<typeof queueOf>[0]): void {
+    this.#queue = queueOf(queue);
     this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
     const before = [...this.#queued];
     this.#queued = [...queue.steering, ...queue.followUp];

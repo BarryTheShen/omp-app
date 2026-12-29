@@ -3,6 +3,7 @@ import type { ChatQueue, GoingMessage } from "./store";
 import { lastQueued, takeBackStep } from "./takeBack";
 
 const queue = (steering: string[], followUp: string[]): ChatQueue => ({
+  taken: [],
   steering,
   followUp,
   images: { steering: [], followUp: [] },
