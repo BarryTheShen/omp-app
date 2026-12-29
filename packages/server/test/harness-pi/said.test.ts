@@ -1,0 +1,87 @@
+/** What a person says while a tool runs: it reaches the model at the next request, and stays there. */
+import { afterEach, expect } from "bun:test";
+import type { Reply } from "./model";
+import { asksTheSame, endAll, entriesOf, picture, place, test, until } from "./rig";
+
+afterEach(endAll);
+
+const bash = (command: string): Reply => ({ calls: [{ name: "bash", args: { command } }] });
+
+test("said during a tool, with a picture: in the next request, the one after, the next run's and after a restart", async () => {
+  let tools = 0;
+  const at = await place(({ lines }) => {
+    if (lines.at(-1) === "user go") return bash("sleep 0.4; echo first");
+    if (tools++ === 0) return bash("echo second");
+    return { text: "done" };
+  });
+  const chat = await at.start();
+  await chat.ask("prompt", { text: "go" });
+  await chat.inTool();
+  const streamingBehavior = "steer" as const;
+  await chat.ask("prompt", { text: "look here", images: [picture(20, 10)], streamingBehavior });
+  // As a plugin's command would be typed, too.
+  await chat.ask("prompt", { text: "/and this", streamingBehavior });
+  await chat.settled();
+  const told = [
+    "system",
+    "user go",
+    "assistant → bash",
+    "tool first\n",
+    "user look here [picture]",
+    "user /and this",
+  ];
+  expect(at.model.asked.map(({ lines }) => lines)).toEqual([
+    ["system", "user go"],
+    told,
+    [...told, "assistant → bash", "tool second\n"],
+  ]);
+  const next = await asksTheSame(at, chat, {}, "and then");
+  expect(next.slice(0, told.length)).toEqual(told);
+  expect(next.at(-1)).toBe("user and then");
+  const said = (await entriesOf(chat.file)).flatMap(({ message }) =>
+    message?.role === "user" ? [message.content[0].text] : [],
+  );
+  expect(said).toEqual(["go", "look here", "/and this", "and then"]);
+});
+
+test("a picture too large for a model is made smaller, the same after a restart", async () => {
+  const at = await place(() => ({ text: "seen" }));
+  const chat = await at.start();
+  await chat.say("a large one", [picture(4_000, 3_000)]);
+  await asksTheSame(at, chat, {}, "again");
+  const first = JSON.stringify(at.model.asked.at(-1)?.body.messages[1]);
+  expect(first).toContain("original 4000x3000");
+}, 20_000);
+
+test("said as the last reply is written: the run goes on with it, and answers it once", async () => {
+  const at = await place(({ lines }) => ({ text: `re: ${lines.at(-1)} and more words`, each: 40 }));
+  const chat = await at.start();
+  await chat.ask("prompt", { text: "one" });
+  await until(() => chat.events.some(({ type }) => type === "message_update"));
+  await chat.ask("prompt", { text: "two", streamingBehavior: "steer" });
+  await chat.ask("prompt", { text: "three", streamingBehavior: "followUp" });
+  await chat.settled();
+  expect(at.model.asked.map(({ lines }) => lines.at(-1))).toEqual([
+    "user one",
+    "user two",
+    "user three",
+  ]);
+  const results = chat.events.flatMap((event) =>
+    event.type === "prompt_result" ? [event.status] : [],
+  );
+  expect(results).toEqual(["completed", "completed", "completed"]);
+  await asksTheSame(at, chat, {}, "four");
+});
+
+test("a stop ends the reply, and the chat goes on from there", async () => {
+  const at = await place(({ lines }) =>
+    lines.at(-1) === "user go" ? { text: "a b c d e f g h", each: 80 } : { text: "ok" },
+  );
+  const chat = await at.start();
+  await chat.ask("prompt", { text: "go" });
+  await until(() => chat.events.some(({ type }) => type === "message_update"));
+  await chat.ask("abort", {});
+  const last = (await entriesOf(chat.file)).at(-1).message;
+  expect(last).toMatchObject({ role: "assistant", stopReason: "aborted", errorMessage: "Stopped" });
+  await asksTheSame(at, chat, {}, "on");
+});
