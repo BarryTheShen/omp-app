@@ -1,0 +1,193 @@
+/**
+ * A pi chat's entries as the app's file has them (`chat-program/chat-file.ts`), and back. Each has the same id in both.
+ *
+ * What pi has of an entry and the app has no field for stands in the entry's `harness`. A kind of entry the app does not
+ * know at all is an entry of the kind `custom` by the name of `pi`, with pi's own in it: the app passes over it.
+ */
+
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ImageContent, SystemMessage, TextContent } from "@earendil-works/pi-ai";
+import {
+  type CompactionEntry,
+  type FileEntry,
+  formatDimensionNote,
+  resizeImage,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import type { SessionEntry as AppEntry, ChatMessage, UserMessage } from "@omp-app/contracts/chat";
+import type { ChatFile, NewEntry } from "../../chat-program/chat-file";
+import { withFilePaths } from "../../chat-program/sent-files";
+import { asCalled } from "./forms";
+
+type WithoutBase<Entry> = Entry extends SessionEntry
+  ? Omit<Entry, "id" | "parentId" | "timestamp">
+  : never;
+/** What pi says of an entry. */
+export type PiEntry = WithoutBase<SessionEntry>;
+
+/** What an entry's `harness` holds. */
+interface OfPi {
+  /**
+   * The entry it follows in pi's session, where that is not the one before it in the file: the person's message stands
+   * there first, and what pi puts before it (its instructions, a summary) comes after.
+   */
+  readonly follows?: string | null;
+  readonly [field: string]: unknown;
+}
+
+/** The kind of the entries only pi knows. */
+const PIS = "pi";
+
+/** A new entry of pi's for the file. */
+export function forFile(entry: PiEntry, follows?: string | null): NewEntry {
+  const place: OfPi = follows === undefined ? {} : { follows };
+  const more = (of: object): Pick<NewEntry, "harness"> => {
+    const harness = { ...of, ...place };
+    return Object.keys(harness).length === 0 ? {} : { harness };
+  };
+  switch (entry.type) {
+    case "compaction": {
+      const { type, summary, tokensBefore, ...rest } = entry;
+      return { type, summary, tokensBefore, ...more(rest) };
+    }
+    case "branch_summary": {
+      const { type, summary, ...rest } = entry;
+      return { type, summary, ...more(rest) };
+    }
+    case "model_change":
+      return { type: entry.type, model: `${entry.provider}/${entry.modelId}`, ...more({}) };
+    case "thinking_level_change":
+    case "custom":
+      return { ...entry, ...more({}) };
+    case "custom_message":
+      return { ...entry, ...more({}) } as NewEntry;
+    case "message":
+      if (entry.message.role === "bashExecution")
+        return { type: "message", message: entry.message as ChatMessage, ...more({}) };
+      break;
+  }
+  return { type: "custom", customType: PIS, data: entry, ...more({}) };
+}
+
+/**
+ * What pi is given of a chat that goes on: what counts since the last summary, and the last entry of each kind that a
+ * plugin builds itself up from again, wherever it stands.
+ */
+export async function forPi(file: ChatFile): Promise<FileEntry[]> {
+  const entries = sinceSummary(inPisOrder(file.entries));
+  const found: FileEntry[] = [
+    {
+      type: "session",
+      version: 3,
+      id: file.id,
+      timestamp: new Date().toISOString(),
+      cwd: file.folder,
+    },
+  ];
+  let parentId: string | null = null;
+  const add = (entry: PiEntry, { id, timestamp }: Pick<AppEntry, "id" | "timestamp">): void => {
+    found.push({ ...entry, id, parentId, timestamp } as SessionEntry);
+    parentId = id;
+  };
+  const summary = entries.findLast((entry) => entry.type === "compaction");
+  // The instructions and tools as they were then: pi reads which tools a chat has from the first of these on.
+  const { systemMessage } = ofPi(summary) as { readonly systemMessage?: SystemMessage };
+  if (summary !== undefined && systemMessage !== undefined)
+    add({ type: "message", message: systemMessage }, { ...summary, id: `${summary.id}-before` });
+  for (const entry of entries) {
+    const said = await fromFile(entry, file.path);
+    if (said !== null) add(said, entry);
+  }
+  return found;
+}
+
+const ofPi = (entry: object | undefined): OfPi =>
+  (entry as { readonly harness?: OfPi } | undefined)?.harness ?? {};
+
+/** The entries in the order pi made them. */
+function inPisOrder(entries: readonly AppEntry[]): AppEntry[] {
+  const ordered: AppEntry[] = [];
+  for (const entry of entries) {
+    const { follows } = ofPi(entry);
+    if (follows === undefined) ordered.push(entry);
+    else ordered.splice(ordered.findLastIndex(({ id }) => id === follows) + 1, 0, entry);
+  }
+  return ordered;
+}
+
+function sinceSummary(entries: readonly AppEntry[]): AppEntry[] {
+  const summary = entries.findLastIndex((entry) => entry.type === "compaction");
+  if (summary < 0) return [...entries];
+  const { firstKeptEntryId } = ofPi(entries[summary]);
+  const kept = entries.findIndex(({ id }) => id === firstKeptEntryId);
+  const from = kept < 0 ? summary : kept;
+  const last = new Map<string, AppEntry>();
+  for (const entry of entries.slice(0, from))
+    if (entry.type === "custom" && entry.customType !== PIS) last.set(entry.customType, entry);
+  return [...last.values(), ...entries.slice(from)];
+}
+
+/** An entry as pi made it; null for one that is the app's alone. */
+async function fromFile(entry: AppEntry, chatFile: string): Promise<PiEntry | null> {
+  const { follows: _, ...pis } = ofPi(entry);
+  switch (entry.type) {
+    case "message":
+      return { type: "message", message: await messageForPi(entry.message, chatFile) };
+    case "compaction": {
+      const { type, summary, tokensBefore } = entry;
+      return { ...(pis as unknown as CompactionEntry), type, summary, tokensBefore };
+    }
+    case "branch_summary":
+      return { fromId: "root", ...pis, type: entry.type, summary: entry.summary };
+    case "model_change": {
+      const slash = entry.model.indexOf("/");
+      return {
+        type: entry.type,
+        provider: entry.model.slice(0, slash),
+        modelId: entry.model.slice(slash + 1),
+      };
+    }
+    case "thinking_level_change":
+      return { type: entry.type, thinkingLevel: entry.thinkingLevel ?? "off" };
+    case "custom":
+      if (entry.customType === PIS) return entry.data as PiEntry;
+      return { type: entry.type, customType: entry.customType, data: entry.data };
+    case "custom_message": {
+      const { type, customType, content, details, display } = entry;
+      return { type, customType, content, details, display };
+    }
+    default:
+      return null;
+  }
+}
+
+async function messageForPi(message: ChatMessage, chatFile: string): Promise<AgentMessage> {
+  if (message.role === "user") return asGiven(message, chatFile);
+  return asCalled(message) as AgentMessage;
+}
+
+/** A person's message as pi was given it: files by their paths, a large picture as small as pi made it. */
+async function asGiven(message: UserMessage, chatFile: string): Promise<AgentMessage> {
+  const { content, timestamp } = message;
+  const parts = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
+  const said: (TextContent | ImageContent)[] = [];
+  const notes: string[] = [];
+  for (const part of parts) {
+    if (part.type === "text") {
+      said.push({ type: "text", text: withFilePaths(part.text, chatFile) });
+      continue;
+    }
+    const small = await resizeImage(Buffer.from(part.data, "base64"), part.mimeType);
+    if (small === null) {
+      notes.push("[Image omitted: could not be resized below the inline image size limit.]");
+      continue;
+    }
+    said.push({ type: "image", data: small.data, mimeType: small.mimeType });
+    const note = formatDimensionNote(small);
+    if (note !== undefined) notes.push(note);
+  }
+  const [first] = said;
+  if (notes.length > 0 && first?.type === "text")
+    said[0] = { type: "text", text: `${first.text}\n\n${notes.join("\n")}` };
+  return { role: "user", content: said, timestamp };
+}
