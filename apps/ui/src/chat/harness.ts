@@ -23,8 +23,10 @@ const DECIDED_BY = {
   /** A message to a subagent that has finished, which goes on with it. */
   wakesSubagents: "wake_subagent",
   jobs: "get_jobs",
-  /** `!` and `$` in the message box. */
+  /** `!` in the message box. */
   shell: "bash",
+  /** `$` in the message box. */
+  python: "python",
   /** Edit on a message: the chat goes back to before it. */
   rewind: "navigate_tree",
   /** What `/` lists. */
