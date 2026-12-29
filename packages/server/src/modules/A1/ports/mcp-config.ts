@@ -6,7 +6,7 @@ import { createA1PortRegistration } from "./helper";
 
 /** omp's MCP config files, the user's and a folder's, read and written with omp's own code (#16). */
 export function createMcpConfigRegistration(context: A1PortContext): PortRegistration {
-  const service = new McpConfigService(context.agentDir);
+  const service = new McpConfigService(context.agentDir, context.mcpChanged);
   return createA1PortRegistration(
     McpConfigPort,
     {
