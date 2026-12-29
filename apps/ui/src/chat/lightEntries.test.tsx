@@ -1,6 +1,6 @@
 /** A chat's light entries (`lightEntry`): nothing a closed row shows is missing, and nothing else is in them. */
 import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
-import { lightEntry, undrawnEntry } from "@omp-app/contracts";
+import { lightEntry, undrawnEntry, withAppNotice } from "@omp-app/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { EntryRow } from "../vendor/collab-web/components/transcript/Transcript";
@@ -199,6 +199,30 @@ describe("light entries", () => {
     expect(lightEntry(said)).toHaveProperty("contentCut", true);
     expect(lightEntry(notice("short"))).toEqual(notice("short"));
     expect(undrawnEntry(notice("x", false))).toBe(true);
+  });
+
+  test("a long notice of the app's keeps its heading and its line, however often it is cut", () => {
+    const to =
+      "The user sent this to all chats on Tuesday, 10:00 (Asia/Shanghai). Nobody waits for it.";
+    const text = withAppNotice(
+      "broadcast",
+      `${to}\n\n  Use <b> & the new names.\n\n  ${long("So")}`,
+    );
+    for (const content of [text, [{ type: "text", text }]]) {
+      const said: Raw = {
+        type: "custom_message",
+        id: "n",
+        customType: "app-notice",
+        display: true,
+        details: { source: "broadcast" },
+        content,
+      };
+      const light = lightEntry(said);
+      expect(row(light)).toBe(row(said));
+      expect(row(light)).toContain("From you to all chats");
+      expect(JSON.stringify(light)).not.toContain(HIDDEN);
+      expect(lightEntry(light)).toEqual(light);
+    }
   });
 
   test("a person's message and a reply's words stay whole", () => {
