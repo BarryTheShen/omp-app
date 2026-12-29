@@ -9,6 +9,7 @@ import type {
   UsagePaceResult,
 } from "@omp-app/contracts";
 import type {
+  BrowserForChat,
   LeaveNoticeParams,
   SavedSecrets,
   SummariseWhenQuietParams,
@@ -231,6 +232,8 @@ export interface A0PortContext {
   ) => Promise<SavedSecrets>;
   /** The person's MCP servers for a chat's program that runs none itself (`app.mcp_*`). Absent: there are none. */
   readonly mcpServers?: McpServers;
+  /** The browser for a chat whose program has none itself (`app.browser`). Absent: there is none. */
+  readonly browserFor?: (folder: FolderPath) => Promise<BrowserForChat>;
   /** The person's persistent agents (`persistent/`); absent: no chat is one. */
   readonly persistent?: PersistentMarks;
   /**

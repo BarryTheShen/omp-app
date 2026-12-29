@@ -218,3 +218,39 @@ export function argsDigest(args: unknown, maxLen = 96): string {
 	if (isRecord(args) && Object.keys(args).length === 0) return "";
 	return truncate(normalizeWs(display(args)), maxLen);
 }
+
+/** What stands between what a step of `browser_do` does and the thing it does it to. */
+const STEP_WORDS: Record<string, string> = { type: "into", pick: "in", press: "in", upload: "to" };
+
+/** One step of `browser_do` in words: "type “tea” into e3". */
+export function browserStep(step: unknown): string {
+	if (!isRecord(step)) return "?";
+	const does = str(step.do) ?? "?";
+	const text = str(step.text);
+	const seconds = num(step.seconds);
+	const on = str(step.on)?.replace(/^text=(.*)$/s, "“$1”");
+	const files = Array.isArray(step.files) ? step.files.map(file => String(file).split("/").at(-1)) : [];
+	return [
+		does.replace("_", " "),
+		text === null ? "" : `“${truncate(normalizeWs(text), 40)}”`,
+		files.join(", "),
+		on === undefined ? "" : `${STEP_WORDS[does] ?? ""} ${on}`.trim(),
+		seconds === null ? "" : `${seconds} s`,
+	]
+		.filter(Boolean)
+		.join(" ");
+}
+
+/** A call of one of the browser's tools (`browser_*`) in a line. */
+export function browserLine(name: string, args: Record<string, unknown>): string {
+	const words = (keys: string[]): string => keys.flatMap(key => str(args[key]) ?? []).join(" ");
+	const close = Array.isArray(args.close) ? `close ${args.close.join(", ")}` : "";
+	const use = str(args.use) === null ? "" : `use ${args.use}`;
+	const line =
+		name === "browser_do"
+			? (Array.isArray(args.steps) ? args.steps : []).map(browserStep).join(" · ")
+			: name === "browser_tabs"
+				? [close, use, words(["find"])].filter(Boolean).join(" · ")
+				: words(["url", "tab", "as", "part", "code"]);
+	return truncate(normalizeWs(line), 120);
+}
