@@ -9,6 +9,7 @@ import { removeTree } from "../modules/A1/fs/remove-tree";
 import { type MemoryStandIn, memoryServer } from "../test-fixtures/memory-server";
 import { ChatFile } from "./chat-file";
 import { openMemory } from "./memory";
+import { Secrets } from "./secrets";
 
 let home = "";
 let server: MemoryStandIn;
@@ -47,10 +48,16 @@ function chat(folder = "work", env = {}) {
     throw error;
   });
   const [warned, logged]: [string[], string[]] = [[], []];
+  const secrets = new Secrets();
   const memory = openMemory(
     { folder: join(home, folder), home, own: join(home, ".omp/agent") },
     env,
-    { file: () => file, warn: (words) => warned.push(words), log: (words) => logged.push(words) },
+    {
+      file: () => file,
+      hidden: secrets.hidden,
+      warn: (words) => warned.push(words),
+      log: (words) => logged.push(words),
+    },
   );
   const say = (role: "user" | "assistant", text: string): ChatMessage => {
     const message = { role, content: [{ type: "text", text }], timestamp: 0 } as ChatMessage;
@@ -63,7 +70,7 @@ function chat(folder = "work", env = {}) {
     const { content } = await found.run(params, { agent: "main", signal: undefined });
     return content.map((part) => (part.type === "text" ? part.text : "")).join("");
   };
-  return { file, memory, warned, logged, say, tool };
+  return { file, memory, secrets, warned, logged, say, tool };
 }
 
 test("without omp's memory server there is no memory", async () => {
@@ -210,6 +217,17 @@ test("the turns of a chat are stored every few, and what is left as it ends", as
   // Nothing was said since.
   await memory?.end();
   expect(server.stored()).toHaveLength(2);
+});
+
+test("a secret saved after it was said is stored without its value", async () => {
+  await set();
+  const { memory, secrets, say } = chat();
+  const said = [say("user", "it is hunter22"), say("assistant", "thanks")];
+  const placeholder = "$$KEY_ABCDEFGHJKMN$$";
+  secrets.take({ hiding: true, secrets: [{ name: "Key", value: "hunter22", placeholder }] });
+  memory?.answered(said);
+  await memory?.end();
+  expect(server.stored()[0]?.content).toContain(`it is ${placeholder}`);
 });
 
 test("where the person keeps each chat whole it is one document, until a summary takes messages out of it", async () => {
