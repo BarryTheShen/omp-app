@@ -293,7 +293,7 @@ test("the server is asked as omp asks it, in every kind of folder", async () => 
     ],
     {
       cwd: resolve(import.meta.dir, "../.."),
-      env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir() },
+      env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() },
       stderr: "pipe",
     },
   );
