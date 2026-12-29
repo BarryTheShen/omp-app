@@ -6,6 +6,8 @@
  * `thinkingCut`, `contentCut`), and an opened step, thinking block or notice reads its whole entry (`readEntryOutput`).
  */
 
+import { splitAppNotice, withAppNotice } from "./app-notice";
+
 type Json = Record<string, unknown>;
 
 /** The longest text kept of a step's arguments and details: its line shows at most 120 characters of one. */
@@ -195,16 +197,26 @@ function lightResult(message: Json): Json {
   };
 }
 
+/** The start of a notice's text. One of the app's stays in its block, without which no app could read what it is. */
+function noticeStart(text: string): string {
+  if (text.length <= NOTICE_CHARS) return text;
+  const notice = splitAppNotice(text);
+  return notice === null
+    ? start(text, NOTICE_CHARS)
+    : withAppNotice(notice.source, start(notice.text.trim(), NOTICE_CHARS));
+}
+
 /** One of omp's notices (`custom_message`, a `custom` message) with a long text cut to the line it folds to. */
 function lightNotice(notice: Json): Json {
   const { content, details } = notice;
-  const cutText = (part: unknown): unknown =>
-    isObject(part) && typeof part.text === "string" && part.text.length > NOTICE_CHARS
-      ? { ...part, text: start(part.text, NOTICE_CHARS) }
-      : part;
+  const cutText = (part: unknown): unknown => {
+    if (!isObject(part) || typeof part.text !== "string") return part;
+    const text = noticeStart(part.text);
+    return text === part.text ? part : { ...part, text };
+  };
   const said =
     typeof content === "string"
-      ? start(content, NOTICE_CHARS)
+      ? noticeStart(content)
       : Array.isArray(content)
         ? content.map(cutText)
         : content;
