@@ -42,17 +42,6 @@ function hostPath(posix: string): string {
     : posix;
 }
 
-/**
- * The chats the server keeps in `path` now; null before it is there. Opened once: Bun 1.3's `Bun.file` goes by the length
- * it saw at `exists()`, and cut off the longer file that took its place meanwhile.
- */
-async function keptIn(
-  path: string,
-): Promise<{ readonly chats: object; readonly paused: readonly string[] } | null> {
-  const text = await readFile(path, "utf8").catch(() => null);
-  return text === null ? null : JSON.parse(text);
-}
-
 const encoder = new TextEncoder();
 const folder = FolderPath.parse(hostPath("/workspace/a0-7"));
 const authorityThread = ThreadId.parse("omp-session-a0-7");
@@ -525,6 +514,15 @@ async function ticks(count = 10): Promise<void> {
  */
 async function until(ready: () => boolean, ms = 5_000): Promise<void> {
   for (const end = Date.now() + ms; !ready() && Date.now() < end; ) await Bun.sleep(1);
+}
+
+/**
+ * What a file of the runtime's holds now, before its first write `none`. Opened once: Bun 1.3's `Bun.file` goes by the
+ * length it saw at `exists()`, and cut off the longer file that took its place meanwhile.
+ */
+async function keptIn<T>(file: string, none: T): Promise<T> {
+  const text = await readFile(file, "utf8").catch(() => null);
+  return text === null ? none : JSON.parse(text);
 }
 
 /** The payloads replayed on a chat's stream from the start. */
@@ -4240,9 +4238,8 @@ describe("the chat session runtime: the app's own continue after a usage limit (
     if (paused) {
       await getHandler(before.handlers, "request")(request(authorityThread, "pause"), call("one"));
     }
-    const kept = async () => (await keptIn(usageResumeFile)) ?? { chats: {}, paused: [] };
     for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(1)) {
-      const marks = await kept();
+      const marks = await keptIn(usageResumeFile, { chats: {}, paused: [] });
       if (authorityThread in marks.chats && marks.paused.length === (paused ? 1 : 0)) break;
     }
     await before.runtime.dispose();
@@ -4657,7 +4654,7 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     const reset = clock.now + 3_600_000;
     read(fiveHour("anthropic", 100, reset));
     await until(() => runtime.usagePauses.usagePausesIn(folder)[0]?.hold != null);
-    const kept = async () => (await keptIn(usageResumeFile))?.paused;
+    const kept = async () => (await keptIn<{ paused?: string[] }>(usageResumeFile, {})).paused;
     // Written three times: before the pause, with it, and once it is known for the rule's own.
     for (let still = 0, end = Date.now() + 5_000; still < 20 && Date.now() < end; ) {
       still = (await kept())?.length === 0 ? still + 1 : 0;
