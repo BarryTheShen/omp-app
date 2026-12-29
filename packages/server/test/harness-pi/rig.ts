@@ -14,6 +14,7 @@ import type {
   SavedSecret,
 } from "@omp-app/contracts/chat-host";
 import { ChatHostClient } from "../../src/chat-program/client";
+import type { MadeServers } from "./made-servers";
 import { type Asked, type Reply, startModel } from "./model";
 import { TOLD, type Told } from "./pi";
 
@@ -36,6 +37,8 @@ export interface Given extends Partial<Omit<Told, "url">> {
   readonly env?: Record<string, string>;
   /** What the person has saved; left out, the server says nothing of it. */
   readonly secrets?: readonly SavedSecret[];
+  /** Their MCP servers; left out, the server runs none. */
+  readonly mcp?: MadeServers;
 }
 
 export async function until(check: () => unknown, ms = 15_000): Promise<void> {
@@ -56,7 +59,7 @@ export async function place(answer: (asked: Asked, nth: number) => Reply | Promi
   await Bun.write(join(folder, "notes.txt"), "the notes\n");
   /** The chat's program; `saved`: the chat it goes on with. */
   const start = async (given: Given = {}, saved?: string) => {
-    const { program = COMMAND, env = {}, secrets, ...rest } = given;
+    const { program = COMMAND, env = {}, secrets, mcp, ...rest } = given;
     const log = join(root, `${crypto.randomUUID()}.log`);
     const told: Told = { url: model.url, window: 100_000, settings: {}, ...rest };
     const child = Bun.spawn([...program, chats, ...(saved === undefined ? [] : [saved])], {
@@ -92,13 +95,18 @@ export async function place(answer: (asked: Asked, nth: number) => Reply | Promi
         return () => undefined;
       },
     });
-    client.onEvent((event: ChatEvent) => events.push(event));
-    if (secrets !== undefined)
-      client.onRequest(async ({ method, params }) =>
-        method === "app.secrets" && params.known === null
+    client.onEvent((event: ChatEvent) => {
+      events.push(event);
+      if (event.type === "tool_cancel") mcp?.stopped.push(event.requestId);
+    });
+    client.onRequest(async (request) => {
+      if (request.method === "app.secrets" && secrets !== undefined)
+        return request.params.known === null
           ? { version: "1", hiding: true, secrets }
-          : new Promise(() => undefined),
-      );
+          : new Promise(() => undefined);
+      if (mcp !== undefined && request.method.startsWith("app.mcp_")) return mcp.answer(request);
+      throw new Error("There is none.");
+    });
     const hello = await client.hello;
     const ask = <M extends ChatHostMethod>(method: M, params: ChatHostMethodMap[M]["params"]) =>
       client.request(method, params) as Promise<ChatHostMethodMap[M]["result"]>;

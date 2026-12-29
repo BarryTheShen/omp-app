@@ -106,6 +106,7 @@ function onSocket(socket: HostSocket): ProgramLink {
       socket.onConnection((connected) => {
         if (connected) listener();
       }),
+    attached: socket.connected,
     handBackWhenAlone: (settled) =>
       startHandback({
         link: socket,

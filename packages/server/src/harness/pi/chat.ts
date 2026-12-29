@@ -36,11 +36,12 @@ import { HelperChats } from "./helper-chats";
 import { giveHelpers, type Refused } from "./helpers";
 import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
+import { McpTools } from "./mcp";
 import { type From, openModels, openSession, type PiOptions, settled, shell } from "./session";
 import { signInMethods } from "./sign-in";
 import { todosOf } from "./todos";
 
-export const PI_WAYS: HarnessWays = { traits: { ownTodos: true }, counting };
+export const PI_WAYS: HarnessWays = { traits: { ownTodos: true }, counting, mcpServers: true };
 /** The tools whose calls get the values of the secrets they name (`shellTool`). */
 const COMMANDS = ["bash"];
 
@@ -68,6 +69,7 @@ class PiChat implements HarnessedChat {
   readonly #models: ModelRuntime;
   readonly #options: PiOptions;
   readonly #tools: AppTools;
+  readonly #mcpTools: McpTools;
   /** What pi's session is of: the chat's file, until the chat begins anew. */
   #file!: ChatFile;
   #session!: AgentSession;
@@ -88,6 +90,12 @@ class PiChat implements HarnessedChat {
     this.#models = models;
     this.#options = options;
     this.#tools = new AppTools(chat.tools);
+    this.#mcpTools = new McpTools({
+      servers: chat.mcpServers,
+      file: chat.file,
+      hidden: chat.secrets.hidden,
+      notice: (message) => this.#warn(message),
+    });
     this.helpers = new HelperChats(chat);
     this.methods = this.#answers();
   }
@@ -217,6 +225,7 @@ class PiChat implements HarnessedChat {
 
   #answers(): HarnessedChat["methods"] {
     const { hidden, filled } = this.#chat.secrets;
+    const signIns = signInMethods(this.#models, this.#chat);
     return {
       set_model: async ({ provider, modelId }) => {
         const model = this.#models.getModel(provider, modelId);
@@ -269,7 +278,12 @@ class PiChat implements HarnessedChat {
       inspect_job: async ({ jobId }) => ({ job: hidden(await this.#jobs.inspect(jobId)) }),
       cancel_job: async ({ jobId }) => ({ cancelled: await this.#jobs.cancel(jobId) }),
       ...this.helpers.methods,
-      ...signInMethods(this.#models, this.#chat),
+      ...signIns,
+      mcp_reauth: ({ name }) => this.#chat.mcpServers.signIn(name),
+      cancel_sign_in: async (none, call) =>
+        this.#chat.mcpServers.cancelSignIn()
+          ? { cancelled: true }
+          : signIns.cancel_sign_in(none, call),
     };
   }
 
@@ -279,6 +293,7 @@ class PiChat implements HarnessedChat {
     "compact",
     "login",
     "cancel_sign_in",
+    "mcp_reauth",
   ];
 
   readonly aside = async (
@@ -326,6 +341,7 @@ class PiChat implements HarnessedChat {
   /** Where the chat's program takes part in pi's work. */
   #hook(pi: ExtensionAPI): void {
     this.#tools.register(pi);
+    this.#mcpTools.register(pi);
     this.#jobs = new Jobs(pi.events, this.#chat.settle);
     pi.on("tool_call", async ({ toolName, input }) => {
       await this.#run?.step();
@@ -405,6 +421,7 @@ class PiChat implements HarnessedChat {
     this.#run = run;
     run.signal.addEventListener("abort", stop, { once: true });
     try {
+      await this.#mcpTools.take(run.signal);
       run.signal.throwIfAborted();
       await work();
     } finally {
