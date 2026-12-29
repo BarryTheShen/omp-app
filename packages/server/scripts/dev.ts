@@ -591,12 +591,13 @@ export async function createCompositionServer(
         const own = agent === undefined ? null : startOf(agent, agentStore.madeOf(agent.id));
         return {
           args: [...(options.ompArgs ?? []), ...(own?.args ?? [])],
-          env: { ...own?.env, [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines) },
+          env: own?.env ?? {},
         };
       },
     }),
     options.harnesses?.({ appDataDir, homeDir }),
     OMPS_OWN,
+    () => ({ [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines) }),
   );
   // What a chat may hold that its session file does not: an unsent draft, a message queued for it, a usage mark or budget.
   // Set once those stores exist; until then (the hosts an earlier server left are taken over first) a chat counts as

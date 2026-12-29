@@ -134,13 +134,7 @@ import { $env, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { OMP_DID_NOT_START } from "@omp-app/contracts";
 import { BROADCAST_TOOL } from "@omp-app/contracts/chat-host";
-import { authorityNote } from "../authority/note";
-import {
-  MESSAGES_NOTE,
-  readAccessNote,
-  readAgentNote,
-  withNote,
-} from "../chat-program/access-note";
+import { agentNoteFile, appNotes } from "../chat-program/access-note";
 import type { ServerLine } from "../chat-program/app-tool";
 import { appTools } from "../chat-program/app-tools";
 import { NO_MODEL_HINT } from "../chat-program/no-model";
@@ -152,7 +146,12 @@ import { chatNamePrompt, keepNames } from "./title";
 import { appToolDefinition } from "./tool-definition";
 
 /** What the app gives and tells omp's chats that not every harness's have. */
-const OMPS_TRAITS: HarnessTraits = { opensLocal: true, ownTodos: true, quietSummary: true };
+const OMPS_TRAITS: HarnessTraits = {
+  opensLocal: true,
+  ownTodos: true,
+  askedAsync: true,
+  quietSummary: true,
+};
 
 /** One chat's session, ready for the loop. */
 export interface ChatSession {
@@ -335,17 +334,13 @@ export async function createChatSession(
   );
   sessionOptions.authStorage = authStorage;
   sessionOptions.modelRegistry = modelRegistry;
-  // How messages in omp-app are made, whose word counts, and the computers agent access reaches, after what omp itself
-  // appends (PLAN §7e); an agent's chat gets its instructions and whose word counts.
-  const agentNote = await readAgentNote(process.env);
-  const notes =
-    agentNote === null
-      ? [MESSAGES_NOTE, authorityNote(process.env), await readAccessNote(process.env)]
-      : [agentNote, authorityNote(process.env)];
-  const appended = notes.reduce(withNote, sessionOptions.appendSystemPrompt);
-  if (appended !== undefined) sessionOptions.appendSystemPrompt = appended;
+  // What the app tells every chat, after what omp itself appends (`--append-system-prompt` or `APPEND_SYSTEM.md`).
+  const notes = await appNotes(process.env, OMPS_TRAITS);
+  const { appendSystemPrompt: appended = "" } = sessionOptions;
+  sessionOptions.appendSystemPrompt = appended.trim() === "" ? notes : `${appended}\n\n${notes}`;
   // An agent has only the tools its start names (`--no-tools --tools …`); the app's own may be among them.
-  if (agentNote !== null) sessionOptions.allowRestrictedCustomTools = true;
+  const isAgents = agentNoteFile(process.env) !== undefined;
+  if (isAgents) sessionOptions.allowRestrictedCustomTools = true;
   // The values omp gives a `--mode rpc-ui` launch: a UI exists (the app), and nothing terminal-only runs.
   sessionOptions.hasUI = true;
   sessionOptions.allowSessionModelFallback = false;
@@ -425,10 +420,9 @@ export async function createChatSession(
   // The app's own tools stand beside omp's. Secrets saved while the chat runs reach it through `live-secrets.ts`'s hook;
   // `provider-holds.ts`'s refuses subagents on a provider the chat's usage pause holds.
   const server: ServerLine = {};
-  const job =
-    agentNote === null
-      ? undefined
-      : { sendsToAll: initialArgs.tools?.includes(BROADCAST_TOOL) === true };
+  const job = isAgents
+    ? { sendsToAll: initialArgs.tools?.includes(BROADCAST_TOOL) === true }
+    : undefined;
   const ownTools = appTools(server, OMPS_TRAITS, job).map(appToolDefinition);
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();

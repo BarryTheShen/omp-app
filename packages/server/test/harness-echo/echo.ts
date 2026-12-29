@@ -7,6 +7,8 @@
  * - `env <name>` is answered with what that variable is in its program.
  * - `call_tool <name> <arguments as JSON>` calls one of the app's own tools and answers with what came; `sub_tool` does so
  *   as a subagent of the chat would.
+ * - `told <words>` is answered with the lines that have these words, of what the app tells every chat.
+ * - `earlier` is answered with what was said to it before, as its model would be given it again.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
 import { resolve } from "node:path";
@@ -18,8 +20,10 @@ import type {
   ToolResultMessage,
 } from "@omp-app/contracts/chat";
 import type { ChatHostMethod, QueuedMessage } from "@omp-app/contracts/chat-host";
-import type { AppTool, AppToolResult } from "../../src/chat-program/app-tool";
+import type { AppToolResult } from "../../src/chat-program/app-tool";
+import type { ChatFile } from "../../src/chat-program/chat-file";
 import type { HarnessedChat, OpenChat } from "../../src/chat-program/program";
+import { withFilePaths } from "../../src/chat-program/sent-files";
 import { type Run, TURNS_METHODS } from "../../src/chat-program/turns";
 import { renewThreadTools } from "../../src/chat-program/work-threads";
 
@@ -43,7 +47,7 @@ const nameOf = ({ provider, id }: ChatModel): string => `${provider}/${id}`;
 /** How long a word takes. */
 const WORD_MS = Number(process.env.ECHO_WORD_MS ?? 5);
 
-export function echoChat({ frame, file, tools }: OpenChat): HarnessedChat {
+export function echoChat({ frame, file, tools, notes }: OpenChat): HarnessedChat {
   /** The model the chat was last set to. */
   const model = (): ChatModel => {
     const set = file().entries.findLast((entry) => entry.type === "model_change");
@@ -51,7 +55,7 @@ export function echoChat({ frame, file, tools }: OpenChat): HarnessedChat {
   };
   return {
     state: () => ({ model: model() }),
-    answer: (run) => new Answer(run, model(), file().folder, tools).give(),
+    answer: (run) => new Answer(run, model(), { file: file(), tools, notes }).give(),
     methods: {
       set_model: async ({ provider, modelId }) => {
         const chosen = MODELS.find((each) => each.provider === provider && each.id === modelId);
@@ -76,19 +80,20 @@ function filesOf(text: string): string[] {
   return named.map(([, path = ""]) => path);
 }
 
+/** What of the chat an answer is made with. */
+type Chat = Pick<OpenChat, "tools" | "notes"> & { readonly file: ChatFile };
+
 class Answer {
   readonly #run: Run;
   readonly #model: ChatModel;
-  readonly #folder: string;
-  readonly #tools: readonly AppTool[];
+  readonly #chat: Chat;
   /** What is still to be answered. */
   readonly #asked: QueuedMessage[];
 
-  constructor(run: Run, model: ChatModel, folder: string, tools: readonly AppTool[]) {
+  constructor(run: Run, model: ChatModel, chat: Chat) {
     this.#run = run;
     this.#model = model;
-    this.#folder = folder;
-    this.#tools = tools;
+    this.#chat = chat;
     this.#asked = [...run.messages];
   }
 
@@ -101,6 +106,10 @@ class Answer {
       const said: string[] = [];
       const [, variable] = /^env (\w+)$/.exec(text) ?? [];
       if (variable !== undefined) said.push(`${variable}: ${process.env[variable] ?? "not there"}`);
+      const [, words] = /^told (.+)$/.exec(text) ?? [];
+      if (words !== undefined)
+        said.push(...this.#chat.notes.split("\n").filter((line) => line.includes(words)));
+      if (text === "earlier") said.push(...this.#earlier());
       const [, agent, name, args] = /^(call|sub)_tool (\w+) (\{.*\})$/s.exec(text) ?? [];
       if (name !== undefined && args !== undefined)
         said.push(await this.#call(agent === "sub" ? "sub" : "main", name, JSON.parse(args)));
@@ -114,6 +123,15 @@ class Answer {
 
   async #step(): Promise<void> {
     this.#asked.push(...(await this.#run.step()));
+  }
+
+  #earlier(): string[] {
+    const { messages, path } = this.#chat.file;
+    return messages
+      .flatMap((message) => (message.role === "user" ? [message.content] : []))
+      .slice(0, -1)
+      .flatMap((content) => (typeof content === "string" ? [] : content))
+      .flatMap((part) => (part.type === "text" ? [withFilePaths(part.text, path)] : []));
   }
 
   #reply(content: AssistantContent[], more: Partial<AssistantMessage> = {}): AssistantMessage {
@@ -169,7 +187,7 @@ class Answer {
   /** What is in a file, read by a call of the app's `read` tool. */
   #read(path: string): Promise<string> {
     return this.#use("read", { path }, async () => {
-      const text = await Bun.file(resolve(this.#folder, path)).text();
+      const text = await Bun.file(resolve(this.#chat.file.folder, path)).text();
       return { content: [{ type: "text", text }] };
     });
   }
@@ -177,7 +195,7 @@ class Answer {
   /** What one of the app's own tools answers. */
   #call(agent: "main" | "sub", name: string, args: Record<string, unknown>): Promise<string> {
     return this.#use(name, args, async () => {
-      const tool = this.#tools.find((each) => each.name === name);
+      const tool = this.#chat.tools.find((each) => each.name === name);
       if (tool === undefined) throw new Error(`There is no tool ${name}.`);
       return tool.run(args, { agent, signal: this.#run.signal });
     });
