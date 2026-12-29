@@ -10,6 +10,8 @@ test("the wait a provider asks for is read from a failed reply, in omp's words a
     /^The limit of your Claude account is used up\. It opens again on .*December/,
   );
   expect(waitOf(said)).toBe(5_400_001);
+  expect(withoutWait(said)).toMatch(/\d{2}:\d{2} \S+\.$/);
+  expect(withoutWait("429 Slow down retry-after-ms=5")).toBe("429 Slow down");
   // Said once: a reply that is told on keeps the first.
   expect(withWait(said, 1)).toBe(said);
   expect(withoutWait(withWait("Slow down.", 5))).toBe("Slow down.");
