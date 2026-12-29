@@ -108,7 +108,7 @@ class PiChat implements HarnessedChat {
   /** Makes pi's session of the chat's file: with all of it, or with what came before an entry that is about to be said. */
   async open(from?: From): Promise<void> {
     this.#file = this.#chat.file();
-    this.#stale = false;
+    this.#stale = true;
     // Beside the chat's file, as omp keeps such: it goes when the chat is deleted.
     keepJobsIn(join(this.#file.path.slice(0, -".jsonl".length), "jobs"));
     const { notes, instructions, secrets } = this.#chat;
@@ -126,6 +126,7 @@ class PiChat implements HarnessedChat {
     );
     this.#session = session;
     this.#gone = gone;
+    this.#stale = false;
     this.#journal = new Journal(this.#file, manager, given);
     this.#tell = session.sendCustomMessage.bind(session);
     this.#say = session.sendUserMessage.bind(session);
@@ -181,6 +182,11 @@ class PiChat implements HarnessedChat {
   readonly works = (): boolean => this.#jobs.running > 0;
 
   readonly replay = (): void => this.helpers.replay();
+
+  readonly wentBack = async (): Promise<void> => {
+    await this.#end("reload");
+    await this.open({ anew: true });
+  };
 
   readonly answer = async (run: Run): Promise<void> => {
     const message = run.messages.at(-1);

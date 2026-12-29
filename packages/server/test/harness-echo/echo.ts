@@ -15,6 +15,8 @@
  * - `run <command>` runs it by a call of the tool `bash` and is answered with what it printed.
  * - `about <subject>`, said first, gives the chat that name; `about nothing` has the asking for a name fail.
  * - `fail <reason>` fails for that reason; another try of it is answered.
+ *
+ * Summed up, it holds that so many messages were, with what was asked to be kept.
  */
 import { resolve } from "node:path";
 import type {
@@ -27,19 +29,21 @@ import type {
 import type { ChatHostMethod, QueuedMessage } from "@omp-app/contracts/chat-host";
 import type { AppToolResult } from "../../src/chat-program/app-tool";
 import type { ChatFile } from "../../src/chat-program/chat-file";
+import { PROGRAM_METHODS } from "../../src/chat-program/commands";
+import { forModel } from "../../src/chat-program/for-model";
 import { withSkillPath } from "../../src/chat-program/instructions";
 import { RECALLED } from "../../src/chat-program/memory";
 import type { HarnessedChat, OpenChat } from "../../src/chat-program/program";
-import { withFilePaths } from "../../src/chat-program/sent-files";
-import { type Run, TURNS_METHODS } from "../../src/chat-program/turns";
+import type { Run } from "../../src/chat-program/turns";
 import { renewThreadTools } from "../../src/chat-program/work-threads";
 
 export const ECHO = { harness: "echo", version: "1.0.0", features: ["secrets"] };
 export const ECHO_METHODS: readonly ChatHostMethod[] = [
-  ...TURNS_METHODS,
+  ...PROGRAM_METHODS,
   "set_model",
   "get_model_menu",
   "set_thread_tools",
+  "compact",
 ];
 
 const MODELS: readonly [ChatModel, ...ChatModel[]] = [
@@ -55,7 +59,7 @@ const nameOf = ({ provider, id }: ChatModel): string => `${provider}/${id}`;
 const WORD_MS = Number(process.env.ECHO_WORD_MS ?? 5);
 
 export function echoChat(chat: OpenChat): HarnessedChat {
-  const { frame, file, tools } = chat;
+  const { alone, frame, file, tools } = chat;
   /** The model the chat was last set to. */
   const model = (): ChatModel => {
     const set = file().entries.findLast((entry) => entry.type === "model_change");
@@ -82,6 +86,17 @@ export function echoChat(chat: OpenChat): HarnessedChat {
         recent: [],
       }),
       set_thread_tools: async ({ tools: specs }) => ({ toolNames: renewThreadTools(tools, specs) }),
+      compact: ({ customInstructions: kept }) =>
+        alone(async () => {
+          frame.emit({ type: "auto_compaction_start", reason: "threshold" });
+          const { messageCount } = file();
+          const summary = [`Messages: ${messageCount}`, ...(kept ? [`Kept: ${kept}`] : [])].join(
+            "\n",
+          );
+          file().append({ type: "compaction", summary, tokensBefore: messageCount });
+          frame.emit({ type: "auto_compaction_end", aborted: false, result: { summary } });
+          return {};
+        }),
     },
   };
 }
@@ -167,7 +182,7 @@ class Answer {
       .flatMap((message) => (message.role === "user" ? [message.content] : []))
       .slice(0, -1)
       .flatMap((content) => (typeof content === "string" ? [] : content))
-      .flatMap((part) => (part.type === "text" ? [withFilePaths(part.text, path)] : []));
+      .flatMap((part) => (part.type === "text" ? [forModel(part.text, path)] : []));
   }
 
   #recalled(): string[] {

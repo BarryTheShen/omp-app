@@ -1,6 +1,7 @@
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import {
   AppFailure,
+  type StatsChat,
   type StatsChatResult,
   StatsPort,
   type StatsRange,
@@ -101,6 +102,8 @@ const unavailable = (error: unknown): AppFailure =>
 export interface StatsContext {
   /** omp's statistics page on this machine: its port, started when first asked (`OmpStats`). */
   readonly stats: { start(): Promise<number> };
+  /** What a chat that is not omp's came to, by its file; undefined for omp's. */
+  readonly others?: (file: string) => Promise<StatsChat | null> | undefined;
   readonly fetch?: typeof fetch;
   /** `SYNC_HELD_MS`, and `ANSWER_HELD_MS` with it, shorter in tests. */
   readonly heldMs?: number;
@@ -286,8 +289,11 @@ export function createStatsRegistration(context: StatsContext): PortRegistration
       const { range } = args as { range: StatsRange };
       return orLast(`summary:${range}`, () => summaryOf(range));
     },
-    chat: (args: unknown): Promise<StatsChatResult> => {
-      const name = basename((args as { file: string }).file);
+    chat: async (args: unknown): Promise<StatsChatResult> => {
+      const { file } = args as { file: string };
+      const other = context.others?.(resolve(file));
+      if (other !== undefined) return { chat: await other };
+      const name = basename(file);
       return orLast(`chat:${name}`, () => chatOf(name));
     },
   };
