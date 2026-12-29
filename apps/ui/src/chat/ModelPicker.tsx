@@ -74,9 +74,11 @@ function readOn(client: AppClient): Map<string | undefined, ListRead> {
 
 /** The server's list, kept as the last one read. */
 async function readMenu(controller: ChatController): Promise<MenuList> {
-  const { client, harness } = controller;
+  const { client } = controller;
   const from = client.instanceId;
   const menu = await controller.modelMenu();
+  // Whose models they are: of a chat opened by a link it is known only once its open has answered.
+  const { harness } = controller;
   lastMenu(harness).set(menu);
   readOn(client).set(harness, { from, at: Date.now() });
   return menu;
