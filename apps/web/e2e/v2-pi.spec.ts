@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { startFakeOAuthMcp } from "./fake-oauth-mcp";
@@ -32,6 +32,13 @@ async function live(page: Page): Promise<void> {
   await expect(messageBox(page)).toHaveAttribute("data-live", "true", { timeout: 2 * MINUTE });
 }
 
+/** A server starts in the old one's place, and the page has the chat open there again: until then it takes no message. */
+async function restart(page: Page, realApp: RealApp): Promise<void> {
+  await realApp.restartServer();
+  await expect(messageBox(page)).toHaveAttribute("data-live", "false", { timeout: MINUTE });
+  await live(page);
+}
+
 async function send(page: Page, text: string, key = "Enter"): Promise<void> {
   await messageBox(page).fill(text);
   await messageBox(page).press(key);
@@ -40,6 +47,15 @@ async function send(page: Page, text: string, key = "Enter"): Promise<void> {
 /** The chat shows this; none of its runs goes on. */
 async function said(page: Page, text: string | RegExp): Promise<void> {
   await expect(transcript(page)).toContainText(text, { timeout: MINUTE });
+  await expect(button(page, "Stop")).toHaveCount(0, { timeout: MINUTE });
+}
+
+/** The model calls a tool, and says what the tool said. */
+async function useTool(page: Page, name: string, args: object): Promise<void> {
+  const asked = call(name, args);
+  await send(page, asked);
+  const answer = async () => (await transcript(page).innerText()).split(asked).at(-1);
+  await expect.poll(answer, { timeout: MINUTE }).toContain("tool said: ");
   await expect(button(page, "Stop")).toHaveCount(0, { timeout: MINUTE });
 }
 
@@ -95,12 +111,11 @@ otherTest.use({
 });
 otherTest.setTimeout(6 * MINUTE);
 otherTest.beforeAll(() => {
-  if (existsSync(join(PROGRAMS, "fd"))) return;
   mkdirSync(PROGRAMS, { recursive: true });
   const match = { path: { text: "notes.txt" }, lines: { text: "eggs\n" }, line_number: 2 };
   const rg = JSON.stringify({ type: "match", data: match });
   for (const [name, says] of Object.entries({ rg, fd: "x.txt" })) {
-    writeFileSync(join(PROGRAMS, name), `#!/bin/sh\necho '${says}'\n`);
+    writeFileSync(join(PROGRAMS, name), `#!/bin/sh\nprintf '%s\\n' '${says}'\n`);
     chmodSync(join(PROGRAMS, name), 0o755);
   }
 });
@@ -145,22 +160,24 @@ otherTest(
 
     // A tool that is stopped says so in its card, and nothing else does.
     await send(page, call("bash", { command: "echo begun; sleep 60" }));
-    await expect(cards(page).last()).toContainText("begun", { timeout: MINUTE });
+    await expect(cards(page).last()).toContainText(/begun\s*$/, { timeout: MINUTE });
     await button(page, "Stop").click();
-    await said(page, "Command aborted");
-    await expect(transcript(page)).not.toContainText("failed at");
+    await expect(button(page, "Stop")).toHaveCount(0, { timeout: MINUTE });
+    expect((await openCards(page)).at(-1)).toMatch(/begun Command aborted/);
+    await expect(page.getByText("failed at")).toHaveCount(0);
 
+    // The second one: no stopped command comes after it.
+    const newest = /Steady line 0(?![\s\S]*Command aborted)/;
     await send(page, "stream_steady");
-    await expect(transcript(page).getByText(STEADY)).toHaveCount(2, { timeout: MINUTE });
-    await realApp.restartServer();
-    await live(page);
+    await expect(transcript(page)).toContainText(newest, { timeout: MINUTE });
+    await restart(page, realApp);
     // What was written of the reply stays, and the chat goes on.
-    await expect(transcript(page).getByText(STEADY)).toHaveCount(2, { timeout: MINUTE });
+    await expect(transcript(page)).toContainText(newest, { timeout: MINUTE });
     await send(page, "and on");
     await said(page, /and on[\s\S]*pong/);
     await page.reload();
     await live(page);
-    await expect(transcript(page).getByText(STEADY)).toHaveCount(2, { timeout: MINUTE });
+    await expect(transcript(page)).toContainText(newest, { timeout: MINUTE });
   },
 );
 
@@ -173,10 +190,11 @@ otherTest(
     );
     const page = await realApp.open({ path: "/" });
     await show(page, realApp, await newChatOf("pi"));
+    // A transcript holds only what is near what shows: here, all of it.
+    await page.setViewportSize({ width: 1280, height: 6000 });
     const found = { responseId: "none", queryIndex: 0 };
     const tools: readonly (readonly [string, object, RegExp])[] = [
       ["read", { path: "notes.txt" }, /^read notes\.txt milk eggs/],
-      ["read", { path: "red.png" }, /^read red\.png/],
       ["write", { path: "new.ts", content: "const a = 1;\n" }, /^write new\.ts .*const a = 1;/],
       [
         "edit",
@@ -193,18 +211,17 @@ otherTest(
       ["shared_todos", { action: "add", title: "Buy milk" }, /Added "Buy milk" to the list/],
       ["tool_search", { query: "word" }, /^tool_search word query word No matching tools/],
     ];
-    for (const [name, args] of tools) {
-      const before = await cards(page).count();
-      await send(page, call(name, args));
-      await expect(cards(page)).toHaveCount(before + 1, { timeout: MINUTE });
-      await said(page, /tool said: [\s\S]*$/);
-    }
-    await expect(cards(page).nth(1).or(transcript(page)).locator("img").first()).toBeVisible();
+    for (const [name, args] of tools) await useTool(page, name, args);
+    // The model sees a picture, and has no words of the tool's to repeat.
+    await send(page, call("read", { path: "red.png" }));
+    await said(page, /pong\s*$/);
     const drawn = await openCards(page);
     for (const [at, [, , card]] of tools.entries()) expect(drawn[at]).toMatch(card);
+    expect(drawn.at(-1)).toMatch(/^read red\.png/);
+    await expect(cards(page).last().locator("img")).toBeVisible();
     await page.reload();
     await live(page);
-    await expect(cards(page)).toHaveCount(tools.length, { timeout: MINUTE });
+    await expect(cards(page)).toHaveCount(tools.length + 1, { timeout: MINUTE });
     expect(await openCards(page)).toEqual(drawn);
 
     // Its output shows while it runs.
@@ -235,6 +252,7 @@ otherTest(
       );
     };
     await listed();
+    await expect(chatRow(page, TITLE)).toBeVisible({ timeout: MINUTE });
     for (const each of ["one", "two"]) {
       await send(page, `${each} ${"word ".repeat(9000)}`);
       await expect(transcript(page).getByText("pong", { exact: true })).toHaveCount(
@@ -246,23 +264,22 @@ otherTest(
     await send(page, "/compact the words");
     await said(page, "context compacted");
     await listed();
-    await realApp.restartServer();
-    await live(page);
+    await restart(page, realApp);
     await listed();
 
     await send(page, call("bg_run", { name: "Long job", command: "echo begun; sleep 50" }));
     await said(page, "tool said: Started background task");
     await panel(page, "Jobs").click();
-    const jobs = page.getByRole("region", { name: "Background jobs" });
-    await jobs.getByRole("button", { name: /Long job/ }).click();
-    await expect(jobs).toContainText("begun", { timeout: MINUTE });
+    await beside(page)
+      .getByRole("button", { name: /Long job/ })
+      .click();
+    await expect(beside(page)).toContainText(/Output\s*begun/, { timeout: MINUTE });
     await button(page, "Cancel job").click();
-    await expect(jobs).toContainText("Cancelled", { timeout: MINUTE });
-    // Its end is a line of the chat, with no words of the plugin's own.
-    await said(page, /Long job[\s\S]*pong\s*$/);
-    await expect(transcript(page)).not.toContainText("background-task-notification>\n");
+    await expect(beside(page)).toContainText("Cancelled", { timeout: MINUTE });
+    // Its end is a line of the chat, as any background job's.
+    await said(page, /Background job cancelled\s*\[bash\]\s*Long job[\s\S]*pong\s*$/);
 
-    const helper = (text: string) => call("subagent", { agent: "helper", task: text });
+    const helper = (text: string) => call("subagent", { task: text });
     const helpers = chatList(page).getByRole("list", { name: /^Helpers of/ });
     const log = page.getByRole("region", { name: /'s log$/ });
     await send(page, helper("slow_tool 9 and look"));
@@ -311,7 +328,6 @@ otherTest(
     await said(page, "images: 1");
     await expect(transcript(page)).toContainText("a list.txt");
     await expect(transcript(page).locator("img").first()).toBeVisible();
-    await expect(chatRow(page, TITLE)).toBeVisible({ timeout: MINUTE });
 
     await send(page, "!echo from the shell; exit 2");
     await said(page, /from the shell[\s\S]*exit 2/);
@@ -323,8 +339,8 @@ otherTest(
     });
     await send(page, "/skill:baking a loaf");
     await said(page, /\/skill:baking a loaf[\s\S]*pong/);
-    await send(page, "context_has Warm the oven first");
-    await said(page, "context has Warm");
+    await useTool(page, "read", { path: "skill://baking" });
+    await said(page, /tool said: [\s\S]*Warm the oven first/);
 
     await send(page, `${"many words ".repeat(400)}first of all`);
     await said(page, /first of all[\s\S]*pong/);
@@ -347,6 +363,7 @@ otherTest(
       .first()
       .click();
     await expect(button(page, "Thinking: high")).toBeVisible({ timeout: MINUTE });
+    await page.keyboard.press("Escape");
     await send(page, "with more thought");
     await said(page, /with more thought[\s\S]*pong/);
 
@@ -360,6 +377,21 @@ otherTest(
     await expect(button(page, "Thinking: high")).toBeVisible({ timeout: MINUTE });
     await said(page, /second thoughts[\s\S]*with more thought[\s\S]*pong/);
     await expect(transcript(page)).not.toContainText("first of all");
+  },
+);
+
+otherTest(
+  "a chat that is summed up says so as the summary is there, not only with the next message",
+  async ({ realApp, newChatOf }) => {
+    const page = await realApp.open({ path: "/" });
+    await show(page, realApp, await newChatOf("pi"));
+    // A summary of these takes some seconds: the page has read the chat for the last time after the reply by then.
+    for (const each of ["one", "two", "three"]) {
+      await send(page, `slow_summary ${"word ".repeat(9000)}${each}`);
+      await said(page, new RegExp(`word ${each}[\\s\\S]*pong`));
+    }
+    await send(page, "/compact the words");
+    await expect(transcript(page)).toContainText("context compacted", { timeout: 20_000 });
   },
 );
 
@@ -450,7 +482,7 @@ otherTest(
     await expect(alert).toContainText("The request failed 2 times", { timeout: MINUTE });
 
     await send(page, "retry_failure_probe");
-    await expect(transcript(page)).toContainText("Retrying, attempt 1 of 3", { timeout: MINUTE });
+    await expect(page.getByText("Retrying, attempt 1 of 3")).toBeVisible({ timeout: MINUTE });
     await expect(alert).toContainText("503 fake provider retry failure (server_error)", {
       timeout: MINUTE,
     });
