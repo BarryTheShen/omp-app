@@ -61,7 +61,7 @@ export class McpServers {
 
   /** Settles once the servers were heard of, or none was in time. */
   async heard(signal: AbortSignal): Promise<void> {
-    if (this.#listing !== undefined) return;
+    if (this.#listing !== undefined || signal.aborted) return;
     const { promise, resolve } = Promise.withResolvers<void>();
     const timer = setTimeout(resolve, FIRST_MS);
     signal.addEventListener("abort", () => resolve(), { once: true });

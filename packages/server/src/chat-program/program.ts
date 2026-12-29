@@ -79,6 +79,8 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
   readonly secrets: Pick<Secrets, "hidden" | "filled" | "refusal">;
   /** The person's MCP servers, for a harness that says it takes them (`HarnessWays.mcpServers`). */
   readonly mcpServers: McpServers;
+  /** The browser its agent works in, for a harness that says it takes one; `beside()` is one for a helper of the chat's. */
+  readonly browser: Pick<Browser, "beside"> | undefined;
   /** With how much in it the person has a chat with this model summed up by itself (`summed-up.ts`). */
   readonly summedUpAt: (model: ModelWindow) => number | null;
 }
@@ -183,6 +185,7 @@ export async function runProgram(
       instructions,
       secrets,
       mcpServers,
+      browser,
       summedUpAt: (model) => summedUpAt(settings, model),
     });
     const { outsideTheOrder = [], state, beside, sumUpUnasked, close } = harness;

@@ -50,7 +50,7 @@ export function registerHelperTools(pi: ExtensionAPI, helpers: HelperChats): voi
     name: "task",
     label: "Task",
     description:
-      "Start helpers that work beside you, each on one task with your tools for files and commands, in a chat of its own that the user can watch. The call answers at once with their ids. What each found comes to you by itself, as a message with a <task-result>: do not wait, sleep or look for it. Go on with other work, or end your turn when you have none.",
+      "Start helpers that work beside you, each on one task, in a chat of its own that the user can watch. A helper has your tools for files, commands, the web, the browser (in tabs of its own) and the user's MCP servers, and is told what the user wrote for their chats, skills too. The call answers at once with their ids. What each found comes to you by itself, as a message with a <task-result>: do not wait, sleep or look for it. Go on with other work, or end your turn when you have none.",
     parameters: TASKS,
     execute: async (call, params) => {
       const { tasks, context } = params as {
