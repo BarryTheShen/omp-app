@@ -12,6 +12,7 @@
 import {
   closeSync,
   constants,
+  existsSync,
   ftruncateSync,
   mkdirSync,
   openSync,
@@ -126,12 +127,13 @@ export class ChatFile {
     return new ChatFile({ id, path, folder, startedAt }, failed, counting, hidden);
   }
 
-  /** A saved chat's, which goes on. */
+  /** A saved chat's, which goes on. `pictures`: where its pictures lie, if not where a chat's do. */
   static open(
     path: string,
     failed: (error: Error) => void,
     counting: Counting = all,
     hidden: Hidden = asItIs,
+    pictures?: string,
   ): ChatFile {
     const lines = wholeLines(path);
     const first = [lines.next().value, lines.next().value].map((line) => line?.text ?? "");
@@ -144,6 +146,7 @@ export class ChatFile {
         path: resolve(path),
         folder: header.cwd,
         startedAt: header.timestamp ?? titleSlot.updatedAt,
+        ...(pictures === undefined ? {} : { pictures }),
       },
       failed,
       counting,
@@ -157,18 +160,17 @@ export class ChatFile {
     return file;
   }
 
-  /** The transcript of one that helps in the chat, by its name. For who looks at it: nothing is read back from here. */
-  helper(name: string): ChatFile {
+  /** The transcript of one that helps in the chat, by its name: the one there is, or that of a new one in `folder`. */
+  helper(name: string, folder = this.folder): ChatFile {
+    const path = join(this.helpers, `${name}.jsonl`);
+    const pictures = this.#pictures;
+    if (existsSync(path))
+      return ChatFile.open(path, this.#failed, this.#counting, this.#hidden, pictures);
+    const id = Bun.randomUUIDv7();
     return new ChatFile(
-      {
-        id: Bun.randomUUIDv7(),
-        path: join(this.helpers, `${name}.jsonl`),
-        folder: this.folder,
-        startedAt: new Date().toISOString(),
-        pictures: this.#pictures,
-      },
+      { id, path, folder, startedAt: new Date().toISOString(), pictures },
       this.#failed,
-      (entries) => entries.slice(-1),
+      this.#counting,
       this.#hidden,
     );
   }

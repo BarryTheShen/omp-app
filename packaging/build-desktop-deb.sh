@@ -79,7 +79,6 @@ for path in usr/bin/omp-app-desktop usr/lib/omp-app-desktop/omp-app-desktop-serv
   usr/lib/omp-app-desktop/ui/index.html usr/lib/omp-app-desktop/chat-host \
   usr/lib/omp-app-desktop/pi_natives.linux-x64.node \
   usr/lib/omp-app-desktop/pi/package.json usr/lib/omp-app-desktop/pi/photon_rs_bg.wasm \
-  usr/lib/omp-app-desktop/pi/pi-subagents/package.json \
   usr/share/applications/omp-app-desktop.desktop \
   usr/bin/omp-app-device usr/lib/omp-app-device/omp-app-device \
   usr/lib/omp-app-device/openssh/usr/sbin/sshd usr/lib/omp-app-device/openssh/usr/lib/openssh/sftp-server \

@@ -59,10 +59,10 @@ test("a chat opens, answers and reads a picture", async () => {
   console.log("until it says hello:", times.join(", "), "ms");
 }, 60_000);
 
-test("a chat with all four plugins", async () => {
+test("a chat with all three plugins", async () => {
   const at = await place(() => ({ text: "seen" }));
   const from = performance.now();
-  const chat = await at.start({ plugins: ["web", "background", "todo", "helpers"] });
+  const chat = await at.start({ plugins: ["web", "background", "todo"] });
   console.log("with the plugins, until it says hello:", Math.round(performance.now() - from), "ms");
   await chat.say("hello");
   await Bun.sleep(1_000);
