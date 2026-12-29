@@ -415,6 +415,7 @@ export class Turns {
   #take(message: Said, begins: () => void): void {
     if (this.#givesWay) void this.#stop();
     if (this.#working || this.#pausedAt !== null) {
+      this.#file.make();
       this.#wait([...this.#waiting, message]);
       return;
     }
