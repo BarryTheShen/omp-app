@@ -456,10 +456,40 @@ async function unlinkTempFile(path: string): Promise<void> {
   }
 }
 
+/** The writes this process has begun and not yet ended (`writesDone`). */
+const underWay = new Set<Promise<AtomicWriteResult>>();
+
 export async function writeFileAtomic(
   filePath: string,
   content: AtomicFileContent,
   options: AtomicWriteOptions = {},
+): Promise<AtomicWriteResult> {
+  const write = writeAtomic(filePath, content, options);
+  underWay.add(write);
+  try {
+    return await write;
+  } finally {
+    underWay.delete(write);
+  }
+}
+
+/**
+ * Settles once nothing is being written any more, `withinMs` at the latest. For a server that stops: it cut off what was
+ * under way, and the next one began without it (a message to all sent just before a restart was gone, 2026-12-29).
+ */
+export async function writesDone(withinMs: number): Promise<void> {
+  const until = Date.now() + withinMs;
+  while (underWay.size > 0 && Date.now() < until) {
+    await Promise.race([Promise.allSettled(underWay), Bun.sleep(until - Date.now())]);
+    // What changed while a file was written goes with that file's next write, which begins once this one's end is heard of.
+    await Bun.sleep(0);
+  }
+}
+
+async function writeAtomic(
+  filePath: string,
+  content: AtomicFileContent,
+  options: AtomicWriteOptions,
 ): Promise<AtomicWriteResult> {
   const path = resolve(filePath);
   const directory = dirname(path);
