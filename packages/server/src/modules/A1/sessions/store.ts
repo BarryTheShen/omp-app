@@ -38,7 +38,12 @@ import {
   newestSubagentTranscripts,
   type WorkerLeaseProbe,
 } from "./subagents";
-import { readSessionHeader, type SessionSummary, summarizeSessionFile } from "./summary";
+import {
+  promptLine,
+  readSessionHeader,
+  type SessionSummary,
+  summarizeSessionFile,
+} from "./summary";
 import {
   type FileIdentity,
   identityOf,
@@ -1575,6 +1580,11 @@ export class SessionFileStore {
     return cwd;
   }
 
+  /** A chat's first message as its file has it, or as this server gave it to a chat whose file has none yet. */
+  #firstPromptOf(sessionId: string, summary: SessionSummary): string | null {
+    return summary.firstPrompt ?? promptLine(this.#options.firstPromptOf?.(sessionId));
+  }
+
   /** A listing item built from a summary; `readSession` is the whole-file read. */
   async #listingEntry(
     candidate: SessionCandidate,
@@ -1605,7 +1615,7 @@ export class SessionFileStore {
       parentSession: header.parentSession,
       messageCount: summary.messageCount,
       assistantTurns: summary.assistantTurns,
-      firstPrompt: summary.firstPrompt,
+      firstPrompt: this.#firstPromptOf(header.id, summary),
       sizeBytes: candidate.size,
       status: summary.status,
       liveness: { lease: lease.lease, serverProcess },
@@ -1650,7 +1660,7 @@ export class SessionFileStore {
       parentSession: header.parentSession,
       messageCount: summary.messageCount,
       assistantTurns: summary.assistantTurns,
-      firstPrompt: summary.firstPrompt,
+      firstPrompt: this.#firstPromptOf(header.id, summary),
       sizeBytes: fileStat.size,
       status: summary.status,
       liveness: { lease: lease.lease, serverProcess },

@@ -69,6 +69,8 @@ export interface A0Runtime {
   goOnWithWaiting(): Promise<void>;
   /** The chat was deleted, with what waited in it. */
   forgetWaiting(threadId: ThreadId): void;
+  /** The first message this server gave a chat it holds open. */
+  firstPromptOf(threadId: ThreadId): string | undefined;
   /** The chats the app continues after a usage limit, for the chat list (#2781; see the chat runtime). */
   readonly continuing: {
     continuingIn(
@@ -189,6 +191,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     handingBack: (threadId) => chat.runtime.handingBack(threadId),
     goOnWithWaiting: () => chat.runtime.goOnWithWaiting(),
     forgetWaiting: (threadId) => chat.runtime.forgetWaiting(threadId),
+    firstPromptOf: (threadId) => chat.runtime.firstPromptOf(threadId),
     continuing: chat.runtime.continuing,
     usagePauses: chat.runtime.usagePauses,
     waiting: chat.runtime.waiting,

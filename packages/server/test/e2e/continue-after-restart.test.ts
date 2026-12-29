@@ -173,6 +173,34 @@ realTest(
 );
 
 realTest(
+  "a new chat's first message, taken but shown by no reply yet, is there after the computer was started again",
+  async () => {
+    const rig = await setup("60000");
+    const before = await rig.start();
+    const chats = before.client.port(ChatSessionPort);
+    const folder = FolderPath.parse(rig.folder);
+    const { threadId } = await chats.open({ folderPath: folder, start: "new" });
+    await chats.request({ threadId, method: "pause", params: {} });
+    await chats.request({ threadId, method: "prompt", params: { text: "a first plum" } });
+    const note = join(rig.appDataDir, "waiting-messages", `${threadId}.json`);
+    await until(() => Bun.file(note).exists(), 10_000);
+    // Its file has no message yet, and the list has its name all the same.
+    const { sessions } = await before.client.port(SessionFileStore).listSessions({ folder });
+    expect(sessions.map(({ id, firstPrompt }) => [id, firstPrompt])).toEqual([
+      [threadId, "a first plum"],
+    ]);
+    await Promise.all([crash(rig.folder), rig.stop(before)]);
+
+    const { client } = await rig.start();
+    const after = client.port(ChatSessionPort);
+    await after.open({ threadId });
+    const state = await after.request({ threadId, method: "get_state", params: {} });
+    expect(state).toMatchObject({ queuedMessages: { steering: ["a first plum"] } });
+  },
+  120_000,
+);
+
+realTest(
   "a goal goes on after the chat's omp ended by itself in the middle of a turn",
   async () => {
     const rig = await setup("60000");
