@@ -146,6 +146,25 @@ test("a job: in the chat's list with what it wrote; no rest and no handing back 
   });
 });
 
+test("what a job wrote is told with a placeholder for a saved secret's value", async () => {
+  const [value, placeholder] = ["made-up-value-0001", "$$ONE_ABCDEFGH1234$$"];
+  const at = await place(working("Say it", "cat it.txt; until [ -e on ]; do sleep 0.05; done"));
+  await Bun.write(join(at.folder, "it.txt"), `it is ${value}\n`);
+  const chat = await at.start({ plugins: ["background"], secrets: [{ placeholder, value }] });
+  await chat.ask("prompt", { text: "go" });
+  await until(() => chat.events.some(({ type }) => type === "prompt_result"));
+  const { jobs } = await chat.ask("get_jobs", {});
+  const jobId = jobs?.running[0]?.id as string;
+  await until(
+    async () => (await chat.ask("inspect_job", { jobId })).job?.output === `it is ${placeholder}\n`,
+  );
+  await Bun.write(join(at.folder, "on"), "");
+  await chat.settled();
+  expect(JSON.stringify([at.model.asked.map(({ body }) => body), chat.events])).not.toContain(
+    value,
+  );
+});
+
 test("a job stopped from the app: its end alone is the chat's rest when nothing is to be said of it", async () => {
   const quietly = { notifyOnCompletion: false, triggerOnCompletion: false };
   const at = await place(working("Forever", "while true; do sleep 0.05; done", quietly));

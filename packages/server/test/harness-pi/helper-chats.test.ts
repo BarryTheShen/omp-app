@@ -182,3 +182,31 @@ test("a message to a helper is in its next step; the chat's Stop ends it", async
   expect(told(chat.events).helpers.at(-1)).toBe("Helper-2 aborted");
   expect((await listed(chat.file)).at(-1)).toMatchObject({ status: "aborted" });
 });
+
+test("a helper's command gets a saved secret's value, which is told nowhere; no other tool of its does", async () => {
+  const value = "made-up-value-0001";
+  const placeholder = "$$ONE_ABCDEFGH1234$$";
+  const steps: Reply[] = [
+    call("subagent", { agent: "helper", task: "use it" }),
+    call("bash", { command: `cat it.txt; printf %s '${placeholder}' | wc -c` }),
+    call("write", { path: "other.txt", content: placeholder }),
+    { text: `It is ${placeholder}.` },
+    { text: "done" },
+  ];
+  const at = await place((_, nth) => steps[nth - 1] as Reply);
+  await Bun.write(join(at.folder, "it.txt"), `it is ${value}\n`);
+  const chat = await at.start({ ...GIVEN, secrets: [{ placeholder, value, name: "ONE" }] });
+  await chat.ask("set_subagent_subscription", { level: "progress" });
+  await chat.say("go");
+  const [, , after, refused] = at.model.asked.map(last);
+  expect(after).toBe(`tool it is ${placeholder}\n${value.length}\n`);
+  expect(refused).toStartWith("tool Saved secrets are filled in only for commands (bash)");
+  expect(existsSync(join(at.folder, "other.txt"))).toBe(false);
+  const transcript = await Bun.file(
+    join(chat.file.replace(/\.jsonl$/, ""), "Helper-1.jsonl"),
+  ).text();
+  expect(transcript).toContain(`It is ${placeholder}.`);
+  for (const each of [transcript, await Bun.file(chat.file).text(), JSON.stringify(chat.events)])
+    expect(each).not.toContain(value);
+  expect(JSON.stringify(at.model.asked.map(({ body }) => body))).not.toContain(value);
+});
