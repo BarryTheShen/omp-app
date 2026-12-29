@@ -480,6 +480,19 @@ test("a helper that is over its limit is summed up, and woken with the summary, 
   expect(summed()).toBe(1);
 });
 
+test("a chat is not handed over while a helper works, nor before what it found was answered", async () => {
+  const { chat, began, show, calls, own } = await chatOf();
+  await calls("task", tasks("look around"));
+  await began("around");
+  await chat.ask("hand_back", {});
+  await Bun.sleep(QUIET_MS);
+  expect(chat.child.exitCode).toBeNull();
+  await show("around");
+  expect(await chat.child.exited).toBe(0);
+  expect(last(own().at(-1) as Asked)).toContain('id="LookAround" status="completed"');
+  expect((await entriesOf(chat.file)).at(-1).message.content).toMatchObject([{ text: "ok" }]);
+});
+
 test("a chat that begins anew leaves its helpers, and hears nothing of them", async () => {
   const { at, chat, began, show, calls, own } = await chatOf();
   await calls("task", tasks("look around"));
