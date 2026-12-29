@@ -25,6 +25,7 @@ import type { UsageShares } from "../../modules/A1/usage-limits/shares";
 import type { Moments } from "../../moments";
 import type { NetLog } from "../../netlog";
 import type { OmpProcessRegistry, ProcessTimer } from "../../process";
+import type { McpServers } from "../../process/mcp-program";
 import type { EventReplayHub } from "../../replay";
 import type { RestingLinks } from "../../resting-links";
 import type { OpenLinks } from "../../shown-check";
@@ -230,6 +231,8 @@ export interface A0PortContext {
     known: string | null,
     signal: AbortSignal,
   ) => Promise<SavedSecrets>;
+  /** The person's MCP servers for a chat's program that runs none itself (`app.mcp_*`). Absent: there are none. */
+  readonly mcpServers?: McpServers;
   /** The person's persistent agents (`persistent/`); absent: no chat is one. */
   readonly persistent?: PersistentMarks;
   /** A chat's own wake-ups for `wake_up` (`app.wake_up`). */

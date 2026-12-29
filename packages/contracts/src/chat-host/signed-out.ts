@@ -28,11 +28,20 @@ export const providerWord = (id: string, listed?: string): string =>
 /** What a chat says whose model's provider is signed out. */
 export const signedOutWords = (name: string): string => `${name}${SIGNED_OUT} ${WHAT_NOW}`;
 
+const MCP_SERVER = "The MCP server ";
+const WANTS_SIGN_IN = " wants you to sign in.";
+
+/** What a chat says of an MCP server that lets in only who is signed in to it, and nobody is (any more). */
+export const mcpSignedOutWords = (server: string): string =>
+  `${MCP_SERVER}${server}${WANTS_SIGN_IN} Until then this chat has none of its tools.`;
+
 export interface SignedOut {
   /** The provider: `Claude`. */
   readonly name: string;
   /** The one account that was signed out, by its email; without it, nobody is signed in to the provider. */
   readonly account?: string;
+  /** It is an MCP server's sign-in; `name` is the server's. */
+  readonly mcp?: true;
   /** What happened: `Claude is signed out`. */
   readonly title: string;
   /** What to do about it. */
@@ -44,6 +53,16 @@ export interface SignedOut {
  * message refused or a turn ended for want of a key, and its notice as one of the accounts is signed out.
  */
 export function signedOutOf(text: string): SignedOut | null {
+  const server = text.startsWith(MCP_SERVER) ? text.indexOf(WANTS_SIGN_IN) : -1;
+  if (server > 0) {
+    const name = text.slice(MCP_SERVER.length, server);
+    return {
+      name,
+      mcp: true,
+      title: `${MCP_SERVER}${name} wants you to sign in`,
+      text: "Sign in to use its tools in this chat.",
+    };
+  }
   const own = text.indexOf(SIGNED_OUT);
   const name =
     own > 0
