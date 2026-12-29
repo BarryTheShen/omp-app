@@ -21,7 +21,7 @@ const PLUGINS = {
     tools: ["web_search", "fetch_content", "get_search_content"],
   },
   background: {
-    load: () => import("pi-background-tasks/dist/extensions/background-tasks.js"),
+    load: () => import("./background"),
     tools: ["bg_run", "bg_status", "bg_logs", "bg_kill"],
   },
   todo: { load: () => import("./todo.js"), tools: ["todo"] },

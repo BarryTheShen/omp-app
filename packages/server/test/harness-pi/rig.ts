@@ -169,7 +169,10 @@ export async function asksTheSame(
   await anew.say(text);
   const again = at.model.asked.slice(from + live.length);
   const unnamed = (asked: readonly Asked[]) =>
-    JSON.stringify(asked.map(({ body }) => [body.messages, body.tools])).replace(/call_\w+/g, "c");
+    JSON.stringify(
+      asked.map(({ body }) => [body.prompt_cache_key, body.messages, body.tools]),
+    ).replace(/call_\w+/g, "c");
+  expect(live[0]?.body.prompt_cache_key).toBe(running.hello.session.id);
   expect(unnamed(again)).toBe(unnamed(live));
   await anew.end();
   return again.at(-1)?.lines ?? [];
