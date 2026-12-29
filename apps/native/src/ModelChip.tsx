@@ -26,7 +26,9 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { Lacks } from "../../ui/src/chat/harness";
 import type { ChatModel } from "../../ui/src/chat/store";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import { modelKey } from "../../ui/src/models/menu";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
@@ -82,7 +84,9 @@ export function ModelChip({
     },
     [],
   );
-  const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
+  const lacks = useLacks(chat);
+  const known = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
+  const roles = lacks.has("roles") ? NO_ROLES : known;
   const inUse = rolesInUse(roles, model, thinking);
   // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`viewJumps.ts`). Each report
   // says which line it showed and in how many parts (role · model · level): it still flipped 42 px about once in two
@@ -102,7 +106,7 @@ export function ModelChip({
   // Until the chat's model and thinking level are in, the lines the chat last had whole: it came in two or three
   // steps ("…", the model, the role and level), and the box changed under the owner's eyes each time (282 chip jumps,
   // 45 to 210 px wide, Dec 21).
-  const whole = model !== null && thinking !== null;
+  const whole = model !== null && (thinking !== null || lacks.has("thinking"));
   const thread = chat.threadId;
   const kept = modelCache(serverOrigin()).chip(thread);
   useEffect(() => {
@@ -157,6 +161,7 @@ export function ModelChip({
       </View>
       <ModelMenu
         chat={chat}
+        lacks={lacks}
         model={model}
         open={open}
         roles={roles}
@@ -177,8 +182,11 @@ export function ModelChip({
   );
 }
 
+const NO_ROLES: readonly RoleModel[] = [];
+
 function ModelMenu({
   chat,
+  lacks,
   model,
   open,
   roles,
@@ -190,6 +198,8 @@ function ModelMenu({
   onRoles,
 }: {
   chat: NativeChat;
+  /** What the chat's program cannot do of what the menu offers. */
+  lacks: Lacks;
   model: ChatModel | null;
   open: boolean;
   roles: readonly RoleModel[];
@@ -217,14 +227,23 @@ function ModelMenu({
   const [levels, setLevels] = useState<readonly string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useWaitProbe(chat.client, "models: thinking levels", open && levels === null, "models");
+  const thinks = !lacks.has("thinking");
+  useWaitProbe(chat.client, "models: thinking levels", open && thinks && levels === null, "models");
   useEffect(() => {
     if (!open) return;
     setProblem(null);
+    if (!thinks) return;
     // The levels the server named for this model last show at once (over a slow link its answer takes seconds); read
     // again each time: another chat or the terminal may have changed the roles, and a new model its levels.
     const cache = modelCache(serverOrigin());
-    const kept = model === null ? null : modelKey(model);
+    // (Another program than omp may know other levels of the same model.)
+    const { harness } = chat;
+    const kept =
+      harness === undefined
+        ? model === null
+          ? null
+          : modelKey(model)
+        : `${harness}:${model === null ? "" : modelKey(model)}`;
     setLevels(cache.levels(kept));
     chat.refreshRoles().catch(() => undefined);
     chat.thinkingLevels().then(
@@ -234,7 +253,7 @@ function ModelMenu({
       },
       () => setLevels((shown) => shown ?? []),
     );
-  }, [open, chat, model]);
+  }, [open, chat, model, thinks]);
   const act = (run: () => Promise<void>, close: boolean): void => {
     setBusy(true);
     setProblem(null);
@@ -297,8 +316,8 @@ function ModelMenu({
                 </View>
               </>
             ) : null}
-            <Text style={styles.label}>Thinking</Text>
-            {levels === null ? (
+            {thinks ? <Text style={styles.label}>Thinking</Text> : null}
+            {!thinks ? null : levels === null ? (
               <ActivityIndicator color={colors.muted} style={styles.wait} />
             ) : levels.length === 0 ? (
               <Text style={styles.muted}>This model has no thinking levels.</Text>
@@ -335,14 +354,16 @@ function ModelMenu({
                 <Icon name="list.bullet" size={14} color={colors.text} />
                 <Text style={styles.linkText}>All models…</Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onRoles}
-                style={({ pressed }) => [styles.link, pressed && styles.pressed]}
-              >
-                <Icon name="slider.horizontal.3" size={14} color={colors.text} />
-                <Text style={styles.linkText}>Roles and models…</Text>
-              </Pressable>
+              {lacks.has("roles") ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onRoles}
+                  style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+                >
+                  <Icon name="slider.horizontal.3" size={14} color={colors.text} />
+                  <Text style={styles.linkText}>Roles and models…</Text>
+                </Pressable>
+              )}
             </View>
             {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
           </View>

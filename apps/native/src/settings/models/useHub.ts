@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
 import type { NativeChat } from "../../chat";
 import { serverOrigin } from "../../connection";
-import { useFocusedChat } from "../../focusedChat";
+import { useFocusedOmpChat } from "../../focusedChat";
 import { modelCache } from "../../modelCache";
 import { failureWords } from "../app/kit";
 
@@ -21,7 +21,7 @@ export interface Hub {
 }
 
 export function useHub(): Hub {
-  const chat = useFocusedChat();
+  const chat = useFocusedOmpChat();
   // The hub the server sent last shows at once; its answer replaces it (over a slow link it takes seconds).
   const [hub, setHub] = useState<ModelHub | null>(() => modelCache(serverOrigin()).hub());
   const [problem, setProblem] = useState<string | null>(null);
