@@ -40,10 +40,10 @@ const DECIDED_BY = {
 
 /**
  * What no method says, so that a program names it (`HarnessInfo.features`): its accounts' limits (a pause at a percentage,
- * a budget, a message for when the window resets), saved secrets, which it puts in the place of their names, and a to-do
- * list in its chats' state.
+ * a budget, a message for when the window resets); saved secrets, which it puts in the place of their names; a to-do
+ * list in its chats' state; and more than one account of a provider at a time.
  */
-const NAMED = ["limits", "secrets", "todos"] as const;
+const NAMED = ["limits", "secrets", "todos", "accounts"] as const;
 
 export type ChatFeature = keyof typeof DECIDED_BY | (typeof NAMED)[number];
 export type Lacks = ReadonlySet<ChatFeature>;

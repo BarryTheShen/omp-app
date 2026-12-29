@@ -4,6 +4,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -38,7 +39,8 @@ import { FileChips } from "./FileChips";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { wordsOf } from "./mentionLabels";
-import { useNewChatsOn } from "./newChatsOn";
+import { OMP_ID, useNewChatsOn } from "./newChatsOn";
+import { OpenSignIn } from "./openSignIn";
 import { SignInSoonStrip } from "./SignInSoonStrip";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
@@ -169,6 +171,8 @@ export function ChatPane({
   const approval = waiting?.method === "ui.approve" ? waiting.id : null;
   const canEdit =
     !snapshot.working && snapshot.phase === "live" && !editing && !lacks.has("rewind");
+  const openSignIn = useContext(OpenSignIn);
+  const noModel = snapshot.phase === "live" ? model === null : null;
   const actions = useMemo<RowActions>(
     () => ({
       // omp's own `/retry`: the last failed turn, again.
@@ -178,6 +182,10 @@ export function ChatPane({
       onSwitchModel: () => setModelPickerOpen(true),
       ...(lacks.has("signIn") ? {} : { onSignIn: (name, mcp) => controller.signBackIn(name, mcp) }),
       isSignInMissing: (what) => controller.isSignInMissing(what),
+      noModel,
+      ...(openSignIn === null || lacks.has("signIn")
+        ? {}
+        : { onSetUpModel: () => openSignIn(controller.harness ?? OMP_ID) }),
       onStopShell: () => controller.stopShell(),
       onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
       onDismissNotice: (id) => controller.closeNotice(id),
@@ -208,7 +216,7 @@ export function ChatPane({
       },
       canEdit,
     }),
-    [controller, canEdit, lacks, snapshot.continuesAt, here],
+    [controller, canEdit, lacks, snapshot.continuesAt, here, noModel, openSignIn],
   );
   /** The message box's handle: the lite view's suggestions are sent through it, as Enter sends. */
   const composer = useRef<ComposerHandle | null>(null);

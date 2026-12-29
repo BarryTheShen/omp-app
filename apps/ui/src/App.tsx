@@ -33,6 +33,7 @@ import { ConnectionDot } from "./ConnectionDot";
 import type { ChatController, ChatTarget } from "./chat/controller";
 import { deliverUnsentChats } from "./chat/deliverUnsentChats";
 import { newChatsOn, OMP_ID } from "./chat/newChatsOn";
+import { OpenSignIn } from "./chat/openSignIn";
 import { PhoneDetailsButton } from "./chat/PhoneDetailsButton";
 import { prefetchWindow } from "./chat/prefetch";
 import { chatNamed } from "./chat/savedTitles";
@@ -575,6 +576,10 @@ function Shell({
     [shownChat],
   );
   const showSettings = useCallback(() => openSettings("app"), [openSettings]);
+  const openSignIn = useCallback(
+    (program: string) => openSettings({ signIn: program }),
+    [openSettings],
+  );
   const showServers = useCallback(() => openSettings("server"), [openSettings]);
   // The desktop window's bridge (null in a browser); the page's globals do not change while it runs.
   const [desktopBridgeNow] = useState(desktopBridge);
@@ -892,6 +897,7 @@ function Shell({
           <ChatLinkContext value={openById}>
             <ThreadIdsContext value={threads.known}>
               <GoToVoiceContext value={threads.goToVoice}>
+                <OpenSignIn value={openSignIn}>
                 <ConnectionBanner client={client} onChangeServer={showServers} />
                 <UpdatePopup client={client} />
                 <DownloadsTray />
@@ -1165,6 +1171,7 @@ function Shell({
                     </Suspense>
                   </Boundary>
                 )}
+                </OpenSignIn>
               </GoToVoiceContext>
             </ThreadIdsContext>
           </ChatLinkContext>
