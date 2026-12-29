@@ -96,8 +96,8 @@ const dirs = {
 await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true })));
 // Three chats in the server's folder, written as omp writes them (each entry chained to the one before by `parentId`,
 // which the window reader follows from the end): "Fix the build" (Markdown, tool calls and their results), an hour
-// older "Plan the trip", and two hours older "Long chat", whose 100 exchanges (each with 2 KB of folded thinking) are
-// past one window of the file, so its first messages load only as the reader scrolls up.
+// older "Plan the trip", and two hours older "Long chat", whose 100 exchanges (each with a link of 4 KB) are past one window
+// of the file, so its first messages load only as the reader scrolls up.
 const { sessionBucketPath } = (await import(SESSION_PATHS)) as {
   sessionBucketPath: (cwd: string, sessionsRoot: string) => string;
 };
@@ -222,10 +222,14 @@ await seed(
   3,
   Array.from({ length: 100 }, (_, index) => [
     { role: "user", content: `Question ${index + 1}: what about this?` },
-    // About 2 KB each in the file, one folded "Thinking" line on screen: the file is two windows long, the screen short.
+    // About 4 KB each in its link's address, two words on the screen: the chat is three windows long, and soon scrolled
+    // through. (Thinking comes without its text, so it makes a window no longer.)
     reply([
       { type: "thinking", thinking: `Reasoning ${index + 1}. ${"step by step ".repeat(160)}` },
-      { type: "text", text: `Answer ${index + 1}. Here it is, briefly.` },
+      {
+        type: "text",
+        text: `Answer ${index + 1}. Here it is, briefly ([where from](https://example.org/${"a".repeat(4_000)})).`,
+      },
     ]),
   ]).flat(),
 );
@@ -1860,55 +1864,6 @@ await step(
 );
 
 await step(
-  "Workbench: a long thread opens at its question, and none of its other entries lies over it",
-  async () => {
-    const title = "A question further up";
-    const id = await threadThatAsks(title, []);
-    // One line, or up to two screens: the list guesses the heights of those it has not drawn from the few it has.
-    const report = async (from: number, to: number) => {
-      for (let at = from; at <= to; at += 1) {
-        const lines = Array.from(
-          { length: ((at * 7) % 11) * 2 },
-          () =>
-            "It says in two lines on a phone what was done in this one and what came of all that.",
-        );
-        await inThread(id, "thread_update", { text: [`Report ${at}.`, ...lines].join("\n\n") });
-      }
-    };
-    await report(1, 8);
-    await inThread(id, "thread_ask", {
-      questions: [
-        {
-          id: "go",
-          type: "decide",
-          question: "Should it go out as it is?",
-          options: [{ label: "Yes" }, { label: "No" }, { label: "Only the first part" }],
-        },
-      ],
-    });
-    // What a chat posts within five seconds of its question stands before it.
-    await sleep(6_000);
-    await report(9, 24);
-    await port("WorkThreadsPort").seen?.({ id, at: Date.now() });
-    const hung = flow("wb-question-up", { THREAD: title });
-    const [bar, asked, ...reports] = edgesOf(
-      /: details$/,
-      /^Should it go out as it is\?/,
-      ...Array.from({ length: 24 }, (_, at) => new RegExp(`^Report ${at + 1}\\.`)),
-    );
-    if (bar == null || asked == null) throw new Error(`${hung}its question is not on the screen`);
-    const over = reports.flatMap((one, at) =>
-      one !== null && one.top < asked.bottom && one.bottom > asked.top ? [at + 1] : [],
-    );
-    if (over.length > 0) throw new Error(`${hung}report ${over.join(", ")} lies over its question`);
-    const under = asked.top - bar.bottom;
-    if (under < 0 || under > 120)
-      throw new Error(`${hung}its question is ${under} points under the bar`);
-    return `${hung}its question stands ${under} points under the bar`;
-  },
-);
-
-await step(
   "F13: the dashboard from the drawer's gauge: Overview with Statistics, every chat's questions, the running chats",
   async () => flow("f13-dashboard"),
 );
@@ -2331,6 +2286,102 @@ await step("the server restarts mid-reply: the app reconnects by itself and send
     await chatHolds("stream_steady restart test", "hello after restart");
     return `${hung}${after}the message after the restart reached omp`;
   }),
+);
+
+/**
+ * Makes the thread `id` a long one: `before` updates, a question, and `after` more, a minute apart. They go into its file
+ * while the server is stopped, as posting them takes minutes; each is taller than a phone's screen.
+ */
+async function lengthen(id: string, before: number, after: number, textOf: (n: number) => string): Promise<void> {
+  await stopServer();
+  const file = join(dirs.data, "threads", `${id}.jsonl`);
+  const said = (await readFile(file, "utf8")).trimEnd().split("\n");
+  const [created] = said.map((line) => JSON.parse(line) as { owner?: string });
+  const report = (number: number) => ({ type: "update", text: textOf(number) });
+  const question = {
+    type: "question",
+    questions: [
+      {
+        id: "go",
+        question: "Should it go out as it is?",
+        options: [{ label: "Yes" }, { label: "No" }, { label: "Only the first part" }],
+        multi: false,
+      },
+    ],
+  };
+  const entries = [
+    ...Array.from({ length: before }, (_, at) => report(at + 1)),
+    question,
+    ...Array.from({ length: after }, (_, at) => report(before + at + 1)),
+  ];
+  const began = Date.now() - (entries.length + 1) * 60_000;
+  const lines = [
+    ...said.map((line) => ({ ...(JSON.parse(line) as object), at: began })),
+    ...entries.map((entry, at) => ({
+      ...entry,
+      id: `e${said.length + at + 1}`,
+      at: began + (at + 1) * 60_000,
+      by: { kind: "chat", threadId: created?.owner, title: "" },
+    })),
+  ];
+  await writeFile(file, lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  await startAgain();
+}
+
+const LINE = "It says in two lines on a phone what was done in this one and what came of all that.";
+const paragraphs = (n: number) => Array.from({ length: n }, () => LINE);
+const table = (rows: number) =>
+  ["| What it was | Before | Now |", "|---|---|---|", ...Array.from({ length: rows }, (_, at) => `| What stands in row ${at + 1}, in a few words more | ${at * 7} ms | ${at} ms |`)].join("\n");
+const SHAPES: Record<string, [number, number, (n: number) => string]> = {
+  "19/73 text": [19, 73, (n) => [`Report ${n}.`, ...paragraphs(12 + ((n * 7) % 11))].join("\n\n")],
+  "19/73 text and a table of 4": [19, 73, (n) => [`Report ${n}.`, ...paragraphs(12 + ((n * 7) % 11)), table(4)].join("\n\n")],
+  "19/73 less text, tables": [19, 73, (n) => [`Report ${n}.`, ...paragraphs(3 + ((n * 7) % 11)), table(3 + ((n * 5) % 7))].join("\n\n")],
+  "8/84 less text, tables": [8, 84, (n) => [`Report ${n}.`, ...paragraphs(3 + ((n * 7) % 11)), table(3 + ((n * 5) % 7))].join("\n\n")],
+  "30/62 less text, tables": [30, 62, (n) => [`Report ${n}.`, ...paragraphs(3 + ((n * 7) % 11)), table(3 + ((n * 5) % 7))].join("\n\n")],
+  "19/30 less text, tables": [19, 30, (n) => [`Report ${n}.`, ...paragraphs(3 + ((n * 7) % 11)), table(3 + ((n * 5) % 7))].join("\n\n")],
+  "19/73 one or many": [19, 73, (n) => [`Report ${n}.`, ...paragraphs(n % 3 === 0 ? 1 : 25), ...(n % 2 === 0 ? [table(8)] : [])].join("\n\n")],
+};
+for (const [shape, [before, after, textOf]] of Object.entries(SHAPES))
+  await step(`trial: ${shape}`, async () => {
+    const title = `Shape ${shape.replaceAll("/", " of ").replaceAll(",", "")}`;
+    const id = await threadThatAsks(title, []);
+    await lengthen(id, before, after, textOf);
+    await port("WorkThreadsPort").seen?.({ id, at: Date.now() });
+    const hung = flow("wb-question-up", { THREAD: title }, 1);
+    const [bar, asked, ...reports] = edgesOf(
+      /: details$/,
+      /^Should it go out as it is\?/,
+      ...Array.from({ length: before + after }, (_, at) => new RegExp(`^Report ${at + 1}\\.`)),
+    );
+    const on = reports.flatMap((one, at) => (one === null ? [] : [`${at + 1}: ${one.top}-${one.bottom}`]));
+    return `${hung}bar ${bar?.bottom}, question ${asked?.top}-${asked?.bottom}, reports ${on.join(", ")}`;
+  });
+
+await step(
+  "Workbench: a long thread opens at its question, and none of its other entries lies over it",
+  async () => {
+    const title = "A question further up";
+    const id = await threadThatAsks(title, []);
+    // The list guesses how high an entry is from the few it has drawn. Until Dec 29 it moved those before the question with
+    // each new guess and not those after it: one from far below was then taken to stand where the question does.
+    await lengthen(id, 19, 73, (n) => `Report ${n}.`);
+    await port("WorkThreadsPort").seen?.({ id, at: Date.now() });
+    const hung = flow("wb-question-up", { THREAD: title });
+    const [bar, asked, ...reports] = edgesOf(
+      /: details$/,
+      /^Should it go out as it is\?/,
+      ...Array.from({ length: 92 }, (_, at) => new RegExp(`^Report ${at + 1}\\.`)),
+    );
+    if (bar == null || asked == null) throw new Error(`${hung}its question is not on the screen`);
+    const over = reports.flatMap((one, at) =>
+      one !== null && one.top < asked.bottom && one.bottom > asked.top ? [at + 1] : [],
+    );
+    if (over.length > 0) throw new Error(`${hung}report ${over.join(", ")} lies over its question`);
+    const under = asked.top - bar.bottom;
+    if (under < 0 || under > 120)
+      throw new Error(`${hung}its question is ${under} points under the bar`);
+    return `${hung}its question stands ${under} points under the bar`;
+  },
 );
 
 await step(
