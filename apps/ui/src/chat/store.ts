@@ -13,6 +13,7 @@ import {
   type ChatHostState,
   type GoalAnswer,
   type HostDialogRequest,
+  noModelOf,
   type PlanModeStatus,
   type QueuedImages,
   type RoleModel,
@@ -1384,9 +1385,12 @@ export class ChatStore {
     this.#publish();
   }
 
-  /** A missing sign-in stays as a row, which offers it (`SignedOutRow`); answers whether the text says one is missing. */
+  /**
+   * A missing sign-in stays as a row, which offers it (`SignedOutRow`, `NoModelRow`); answers whether the text says one is
+   * missing.
+   */
   #keptSignedOut(text: string, seq?: number): boolean {
-    if (signedOutOf(text) === null) return false;
+    if (signedOutOf(text) === null && noModelOf(text) === null) return false;
     this.#notify(text, "warning", { seq });
     return true;
   }
@@ -1592,8 +1596,11 @@ export class ChatStore {
         this.#stopWorking();
         if (event.status === "aborted" || event.status === "error")
           if (!this.handBack(pending.sent)) this.onNoBox?.(pending.sent);
+        // A chat without a model says so already, with what to do about it; the message is back in the box.
         if (event.status === "error" && event.error !== undefined)
-          this.#notify(`Not sent: ${event.error.message}`, "error");
+          if (noModelOf(event.error.message) === null)
+            this.#notify(`Not sent: ${event.error.message}`, "error");
+          else this.#keptSignedOut(event.error.message);
         return false;
       }
       case "thinking_level_changed":

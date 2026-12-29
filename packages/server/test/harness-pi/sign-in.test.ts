@@ -121,7 +121,7 @@ test("a key signs in too: asked for as a secret, told nowhere, and each open cha
   typed = ` ${key}\n`;
   expect(await signIn()).toEqual({ providerId: "groq", cancelled: false });
   for (const each of [chat, other]) {
-    await until(() => each.events.some(({ type }) => type === "config_update"));
+    await until(() => each.events.some(({ type }) => type === "model_changed"));
     expect((await each.ask("get_state", {})).model?.provider).toBe("groq");
     await each.say("hello");
     expect((await entriesOf(each.file)).at(-1).message.content[0].text).toBe("in");
