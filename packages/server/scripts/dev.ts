@@ -145,6 +145,7 @@ import { createGithubRefs } from "../src/modules/A1/github-refs";
 import { readHostMetadata } from "../src/modules/A1/host";
 import { createMemoryStore } from "../src/modules/A1/memory";
 import { ModelPreferenceStoreService } from "../src/modules/A1/model-preferences";
+import { NewChatStoreService } from "../src/modules/A1/new-chats";
 import { createPasteFileStore } from "../src/modules/A1/paste-files";
 import { createSessionPinStore } from "../src/modules/A1/pins";
 import { createPlanDocumentStore } from "../src/modules/A1/plans";
@@ -1231,6 +1232,7 @@ export async function createCompositionServer(
   });
   const modelPreferenceStore = new ModelPreferenceStoreService({ appDataDir });
   const appLookStore = new AppLookStoreService({ appDataDir });
+  const newChatStore = new NewChatStoreService(appDataDir);
   const speechSettings = new SpeechSettingsStore({ appDataDir });
   const speechRecordings = new SpeechRecordings({ settings: speechSettings, appDataDir, logger });
   // Pieces a restart left untranscribed go back into the queue; old recordings are swept.
@@ -1338,6 +1340,7 @@ export async function createCompositionServer(
     sessionPinStore,
     modelPreferenceStore,
     appLookStore,
+    newChatStore,
     speechSettings,
     speechRecordings,
     secretStore,

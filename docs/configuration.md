@@ -159,6 +159,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `devices.json` | The paired devices: each one's name, kind and times, and a hash of its key, never the key. |
 | `model-preferences.json` | The models you starred and hid. |
 | `app-look.json` | The app's look for every device: light or dark, the themes, the style and tool groups ([Using the app](using.md#settings)). |
+| `new-chats.json` | The program your new chats run on, once you chose one, on a server that has more than omp. |
 | `checkpoints/`, `plans/`, `background-job-stops/` | Per-chat records of checkpoints, plan documents and background jobs you stopped. |
 | `workspace-files/` | What the Files panel keeps: uploads in progress, deleted files that can still be undone, and the pages made of Office files (300 MB at most, gone 30 days after they were last looked at). |
 | `helpers.json` | Which subagents each chat had in the last day, for the count on its row. |
