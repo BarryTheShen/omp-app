@@ -4,7 +4,7 @@
  */
 import { afterEach, test as everywhere, expect } from "bun:test";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type AddTaskArgs,
@@ -586,6 +586,50 @@ test(
       if (before === undefined) delete Bun.env[ACCESS_SSH_CONFIG_ENV];
       else Bun.env[ACCESS_SSH_CONFIG_ENV] = before;
     }
+  },
+  TEST_MS,
+);
+
+test(
+  "it is told what the person wrote for their chats, and reads a skill by its name, also after a restart",
+  async () => {
+    const pc = await computer();
+    const skill = (description: string) => `---\ndescription: ${description}\n---\nTwo sugars.\n`;
+    await mkdir(join(pc.folder, ".git"));
+    for (const [path, text] of [
+      [join(pc.agentDir, "AGENTS.md"), "Speak plainly to everybody."],
+      [join(pc.agentDir, "RULES.md"), "Always plainly."],
+      [join(pc.agentDir, "managed-skills/coffee/SKILL.md"), skill("Make plainly coffee")],
+      [join(pc.agentDir, "managed-skills/tea/SKILL.md"), skill("Make plainly tea")],
+      [join(pc.folder, ".omp/AGENTS.md"), "Name things plainly here."],
+      [join(pc.folder, ".omp/RULES.md"), "Never push, plainly."],
+      [join(pc.folder, ".omp/config.yml"), "skills: { manualSkills: [tea] }"],
+    ] as const)
+      await Bun.write(path, text);
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const chat = await app.openNew();
+    const all = [
+      "Speak plainly to everybody.",
+      "Name things plainly here.",
+      "Always plainly.",
+      "Never push, plainly.",
+      "- coffee: Make plainly coffee",
+    ].join("\n\n");
+    expect(await answerTo(app, chat, "told plainly")).toBe(all);
+    expect(await answerTo(app, chat, "read skill://coffee")).toContain("Two sugars.");
+    // One that is not listed is there by its name.
+    expect(await answerTo(app, chat, "read skill://tea")).toContain("Make plainly tea");
+    expect(await answerTo(app, chat, "read skill://cofee")).toContain("By a name like it: coffee.");
+
+    await pc.stop(first);
+    await crash(pc.folder);
+    await Bun.write(join(pc.agentDir, "RULES.md"), "Always plainly, and briefly.");
+    const next = appOn(await pc.start(), pc.folder);
+    await next.open({ threadId: chat.threadId });
+    expect(await answerTo(next, chat, "told plainly")).toBe(
+      all.replace("Always plainly.", "Always plainly, and briefly."),
+    );
   },
   TEST_MS,
 );
