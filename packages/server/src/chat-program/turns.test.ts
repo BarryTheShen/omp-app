@@ -9,7 +9,7 @@ import { removeTree } from "../modules/A1/fs/remove-tree";
 import { held, servedProgram } from "../test-fixtures/served-program";
 import { ChatFile } from "./chat-file";
 import { withFilePaths } from "./sent-files";
-import { type Run, Turns } from "./turns";
+import { type Run, Turns, type TurnsOptions } from "./turns";
 
 let folder = "";
 beforeAll(async () => {
@@ -33,11 +33,11 @@ const say = (run: Run, message: AssistantMessage): void => {
   run.emit({ type: "message_end", message });
 };
 
-/** A chat whose harness does `answer`, `command` for what a person runs in it, and has jobs while `works` says so. */
+/** A chat whose harness does `answer`, and `command` for what a person runs in it. */
 function chat(
   answer: (run: Run) => Promise<void>,
   command?: () => Promise<void>,
-  works?: () => boolean,
+  more: Pick<TurnsOptions, "background" | "answered" | "works"> = {},
 ) {
   const begin = (): ChatFile =>
     ChatFile.begin(join(folder, "sessions"), "/work", (error) => {
@@ -52,7 +52,7 @@ function chat(
         another: begin,
         answer,
         state: () => ({ model: { provider: "p", id: "m", name: "M" } }),
-        ...(works === undefined ? {} : { works }),
+        ...more,
       });
       const bash = async () => {
         await command?.();
@@ -458,6 +458,37 @@ test("a page that joins is shown what is live, and a chat begun anew leaves the 
   });
 });
 
+test("what goes with a message is found before it is answered, not for another try, and a stop ends the search", async () => {
+  const got: (string | null)[] = [];
+  const over: string[][] = [];
+  const at = chat(
+    async (run) => {
+      got.push(run.background);
+      if (got.length === 1) throw new Error("cut off");
+      say(run, reply("read"));
+    },
+    undefined,
+    {
+      background: async ([message], signal) => {
+        if (message?.text === "slow")
+          await new Promise((_, stopped) => signal.addEventListener("abort", stopped));
+        return `about ${message?.text}`;
+      },
+      answered: (messages) => over.push(messages.map(({ role }) => role)),
+    },
+  );
+  await at.ask("1", "prompt", { text: "tea" });
+  await at.quiet();
+  await at.ask("2", "prompt", { text: "/retry" });
+  await at.quiet();
+  await at.ask("3", "prompt", { text: "slow" });
+  await at.ask("4", "abort");
+  await at.quiet();
+  expect(got).toEqual(["about tea", null]);
+  expect(over).toEqual([["user", "assistant"], ["assistant"], ["user", "assistant"]]);
+  expect(at.turns.file.messages.at(-1)).toMatchObject({ stopReason: "aborted" });
+});
+
 test("a chat that ends stops what runs, and keeps it", async () => {
   const at = chat(async (run) => {
     run.emit({ type: "message_start", message: reply("half") });
@@ -498,11 +529,7 @@ test("a chat does not rest while its harness sums it up, and is not handed back 
 
 test("a job that goes on beside the runs keeps the chat from its rest until it has ended, with a run of its own or without", async () => {
   let works = true;
-  const at = chat(
-    async (run) => say(run, reply("yes")),
-    undefined,
-    () => works,
-  );
+  const at = chat(async (run) => say(run, reply("yes")), undefined, { works: () => works });
   await at.ask("1", "prompt", { text: "one" });
   await at.quiet();
   expect(at.told().slice(-2)).toEqual(["ends", "1 completed"]);
