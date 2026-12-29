@@ -2,7 +2,7 @@
 import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
 import { TURNS_METHODS } from "../../chat-program/turns";
 
-export const PI = { harness: "pi", version: "1.12.0", features: ["typed"] };
+export const PI = { harness: "pi", version: "1.12.0", features: ["typed", "todos"] };
 
 /** What it answers. */
 export const PI_METHODS = [
@@ -20,4 +20,7 @@ export const PI_METHODS = [
   "get_provider_accounts",
   "logout_account",
   "set_thread_tools",
+  "get_jobs",
+  "inspect_job",
+  "cancel_job",
 ] as const satisfies readonly ChatHostMethod[];
