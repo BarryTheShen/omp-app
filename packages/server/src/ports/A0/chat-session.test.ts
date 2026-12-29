@@ -3985,6 +3985,20 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "prompt")).toEqual([]);
   });
 
+  test("a message that waits behind the others in a paused chat is given to the next one once", async () => {
+    const { created, handlers, timer, first } = await opened();
+    const emit = first.emitEvent.bind(first);
+    first.emitEvent = () => undefined;
+    const said = { text: "later", streamingBehavior: "followUp" };
+    await getHandler(handlers, "request")(request(authorityThread, "prompt", said), call("one"));
+    emit({ type: "queue_update", steering: [], followUp: ["later"], liveSteered: 0 });
+    first.crash();
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length > 0);
+    await ticks();
+    expect(paramsOf(created[1], "prompt")).toEqual([said]);
+  });
+
   test("ending again while it is given what waited, it is started once more and gets the rest, and none twice", async () => {
     let starts = 0;
     const { created, timer, first } = await opened((process) => {
