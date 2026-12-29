@@ -46,6 +46,35 @@ describe("ChatStore", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  test.each([
+    // omp's file has a notice's own time; what the app left in a chat has an id, whatever time the file says.
+    ["with its time", { source: "job" }, T + 5],
+    ["with its id", { source: "later-chat", id: "n1" }, T + 9],
+  ])(
+    "a notice shown from its event stands once, in the same row, when the file has it %s",
+    (_, details, written) => {
+      const said = { customType: "app-notice", content: "News", display: true, details };
+      const asked = fileEntry("u1", { role: "user", content: "go", timestamp: T });
+      const timestamp = new Date(written).toISOString();
+      const kept = { type: "custom_message", id: "c1", parentId: "u1", timestamp, ...said };
+      const message = { role: "custom", timestamp: T + 5, ...said };
+      const news = event({ type: "message_end", messageId: "m1", message });
+      const keys = (store: ChatStore): string[] =>
+        buildRows(store.getSnapshot()).map((row) => row.key);
+
+      const store = new ChatStore();
+      store.setWindow([asked], false);
+      store.apply(news);
+      const shown = keys(store);
+      expect(shown).toHaveLength(2);
+      store.setWindow([asked, kept as unknown as SessionEntry], false, true);
+      expect(keys(store)).toEqual(shown);
+      // And told again, as a server does to a page that joins late.
+      store.apply(news);
+      expect(keys(store)).toEqual(shown);
+    },
+  );
+
   describe("a reply whose end the link lost", () => {
     const idle = { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never;
     const asked = fileEntry("u1", { role: "user", content: "go", timestamp: T - 1 });

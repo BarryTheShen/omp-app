@@ -26,7 +26,7 @@ import { SAID_AFTER_MS } from "../late";
 import { type ChatService, servicesWords } from "../shares/chatServices";
 import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types";
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
-import { entryKey, FIRST, keyOfMessage } from "./rows";
+import { entryKey, FIRST, keyOfEntry, keyOfMessage } from "./rows";
 
 /**
  * The newest of `entries` that fit `bytes` (at least one): what is kept for a chat's next open, which grows with each
@@ -504,12 +504,12 @@ function tailLost(
   pending: SessionEntry | undefined,
 ): number {
   const ids = new Set(after.map((entry) => entry.id));
-  const keys = new Set(after.map(messageKey).filter((key) => key !== null));
+  const keys = new Set(after.map(keyOfEntry).filter((key) => key !== null));
   let lost = 0;
   for (let index = before.length - 1; index >= 0; index -= 1) {
     const entry = before[index];
     if (entry === undefined || entry === pending) continue;
-    const key = messageKey(entry);
+    const key = keyOfEntry(entry);
     if (ids.has(entry.id) || (key !== null && keys.has(key))) break;
     lost += 1;
   }
@@ -520,10 +520,6 @@ function tailLost(
     }, 0);
   return lost > 0 && newest(after) > newest(before) ? 0 : lost;
 }
-
-/** A message's key (`keyOfMessage`): how one from the live stream is matched with the same message read from the file. */
-const messageKey = (entry: SessionEntry): string | null =>
-  entry.type === "message" ? keyOfMessage(entry.message) : null;
 
 /** The start of the id of a message shown from its events, before the file's window holds it. */
 const LIVE_ID = "live-";
@@ -795,7 +791,7 @@ export class ChatStore {
         this.#proposalCall = waiting.call;
       }
     }
-    this.#keys = new Set(this.#entries.map(messageKey).filter((key) => key !== null));
+    this.#keys = new Set(this.#entries.map(keyOfEntry).filter((key) => key !== null));
     // What was printed while a chat's messages were still on their way came after them.
     if (before.length === 0 && this.#notices.some((notice) => notice.after === FIRST))
       this.#notices = this.#notices.map((notice) =>
@@ -832,11 +828,11 @@ export class ChatStore {
    * message shown since Send is not among them: it has its own place, below them.
    */
   #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
-    const held = new Set(window.map(messageKey).filter((key) => key !== null));
+    const held = new Set(window.map(keyOfEntry).filter((key) => key !== null));
     const newest = Math.max(-Infinity, ...window.map((entry) => timeOf(entry) ?? -Infinity));
     const pending = this.#pending?.entry;
     return this.#entries.filter((entry) => {
-      const key = messageKey(entry);
+      const key = keyOfEntry(entry);
       return (
         entry !== pending &&
         entry.id.startsWith(LIVE_ID) &&
@@ -853,9 +849,9 @@ export class ChatStore {
    * a message with a picture was gone as its reply ended, and came back once the picture was read (2026-12-28).
    */
   #liveBefore(window: readonly SessionEntry[]): SessionEntry[] {
-    const first = window.map(messageKey).find((key) => key !== null);
+    const first = window.map(keyOfEntry).find((key) => key !== null);
     if (first === undefined) return [];
-    const at = this.#entries.findIndex((entry) => messageKey(entry) === first);
+    const at = this.#entries.findIndex((entry) => keyOfEntry(entry) === first);
     const ahead = this.#entries.slice(0, Math.max(at, 0));
     return ahead.every((entry) => entry.id.startsWith(LIVE_ID)) ? ahead : [];
   }
@@ -891,13 +887,13 @@ export class ChatStore {
     let ahead = hasOlder ? this.#entries.slice(0, from) : [];
     if (ahead.length > 0) {
       const oldest = Math.min(Infinity, ...fresh.map((entry) => timeOf(entry) ?? Infinity));
-      const held = new Set(fresh.map(messageKey));
+      const held = new Set(fresh.map(keyOfEntry));
       ahead = ahead.filter(
-        (entry) => !held.has(messageKey(entry)) && (timeOf(entry) ?? Infinity) < oldest,
+        (entry) => !held.has(keyOfEntry(entry)) && (timeOf(entry) ?? Infinity) < oldest,
       );
     }
     for (const entry of fresh) {
-      const key = messageKey(entry);
+      const key = keyOfEntry(entry);
       if (key !== null) this.#keys.add(key);
     }
     this.#entries = [...ahead, ...fresh, ...this.#entries.slice(from)];
@@ -1053,7 +1049,7 @@ export class ChatStore {
           entry.type === "message" &&
           entry.message.role === "user" &&
           (timeOf(entry) ?? 0) >= since &&
-          !this.#pendingBeside.has(messageKey(entry) ?? "") &&
+          !this.#pendingBeside.has(keyOfEntry(entry) ?? "") &&
           messageText(entry.message as unknown as SessionMessage) === pending.sent.text,
       );
   }
@@ -1722,7 +1718,7 @@ export class ChatStore {
       timestamp: new Date(message.timestamp ?? Date.now()).toISOString(),
       message,
     } as unknown as SessionEntry;
-    const key = messageKey(entry);
+    const key = keyOfEntry(entry);
     if (key !== null) {
       if (this.#keys.has(key)) return;
       // From before what is shown (the server's replay reaches further back than the file's window): the older windows
@@ -1773,7 +1769,7 @@ export class ChatStore {
     if (kept.length === this.#entries.length) return;
     for (const entry of this.#entries.slice(anchor + 1)) {
       if (!dropped(entry)) continue;
-      const key = messageKey(entry);
+      const key = keyOfEntry(entry);
       if (key !== null) this.#keys.delete(key);
     }
     this.#entries = kept;
