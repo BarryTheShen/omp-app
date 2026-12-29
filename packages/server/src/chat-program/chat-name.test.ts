@@ -1,0 +1,121 @@
+/** The name a chat of a harness other than omp gets once its first message is answered. */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { withAppNotice, withAttached } from "@omp-app/contracts";
+import type { ChatMessage } from "@omp-app/contracts/chat";
+import { removeTree } from "../modules/A1/fs/remove-tree";
+import { ChatFile } from "./chat-file";
+import { nameAfterFirstAnswer } from "./chat-name";
+
+let folder = "";
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), "omp-names-"));
+});
+afterAll(() => removeTree(folder));
+
+/** A chat whose naming model replies with `reply`. */
+function chat(reply: () => string | Promise<string> = () => "<title>Retry queue</title>") {
+  const begin = (): ChatFile => ChatFile.begin(folder, "/work", () => undefined);
+  let file = begin();
+  const [asked, logged]: [string[], string[]] = [[], []];
+  const ends = new AbortController();
+  let hold = Promise.resolve();
+  const answered = (text: string, stopReason = "stop"): Promise<void> => {
+    const said = [
+      { role: "user", content: [{ type: "text", text }], timestamp: 0 },
+      { role: "assistant", content: [{ type: "text", text: "ok" }], stopReason, timestamp: 0 },
+    ] as ChatMessage[];
+    for (const message of said) file.append({ type: "message", message });
+    return nameAfterFirstAnswer(
+      {
+        file: () => file,
+        hold: () => hold,
+        ask: async ({ text }) => {
+          asked.push(text);
+          return reply();
+        },
+        name: (title) => file.rename(title, "auto"),
+        log: (words) => logged.push(words),
+      },
+      said,
+      ends.signal,
+    );
+  };
+  return {
+    asked,
+    logged,
+    ends,
+    answered,
+    file: () => file,
+    beginAnew: () => {
+      file = begin();
+    },
+    paused: (until: Promise<void>) => {
+      hold = until;
+    },
+  };
+}
+
+test("it is asked for once, of what the person said first, and saved as nobody's own", async () => {
+  const at = chat();
+  await at.answered(withAppNotice("watch", "The build is done."));
+  expect(at.asked).toEqual([]);
+  const other = chat();
+  await other.answered("not finished", "error");
+  expect(other.asked).toEqual([]);
+  await other.answered(
+    withAttached("the retry queue drops jobs", [{ name: "a.log", size: "1 B" }]),
+  );
+  expect(other.asked).toEqual(["<user>\nnot finished\n</user>"]);
+  expect(other.file().title).toBe("Retry queue");
+  const saved = ChatFile.open(other.file().path, () => undefined);
+  expect(saved.title).toBe("Retry queue");
+  expect(await Bun.file(other.file().path).text()).toContain('"source":"auto"');
+  await other.answered("and now");
+  expect(other.asked).toHaveLength(1);
+});
+
+test("a chat for which no name was found is not asked about again, nor one that did not get it", async () => {
+  for (const reply of [
+    "<title>none</title>",
+    "I cannot say.",
+    `<title>${"long ".repeat(20)}</title>`,
+  ]) {
+    const at = chat(() => reply);
+    await at.answered("hi");
+    await at.answered("the retry queue");
+    expect([at.asked.length, at.file().title, at.logged]).toEqual([1, "", []]);
+  }
+  const at = chat(() => Promise.reject(new Error("no money left")));
+  await at.answered("hi");
+  await at.answered("the retry queue", "aborted");
+  expect(at.asked).toHaveLength(1);
+  expect(at.logged).toEqual(["the chat got no name: no money left"]);
+});
+
+test("a paused chat asks once it goes on; one named or begun anew meanwhile keeps what it has", async () => {
+  const at = chat();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  at.paused(promise);
+  const naming = at.answered("the retry queue");
+  expect(at.asked).toEqual([]);
+  resolve();
+  await naming;
+  expect(at.file().title).toBe("Retry queue");
+
+  const named = chat(() => {
+    named.file().rename("Mine");
+    return "<title>Retry queue</title>";
+  });
+  await named.answered("the retry queue");
+  expect(named.file().title).toBe("Mine");
+
+  const anew = chat(() => {
+    anew.beginAnew();
+    return "<title>Retry queue</title>";
+  });
+  await anew.answered("the retry queue");
+  expect(anew.file().title).toBe("");
+});

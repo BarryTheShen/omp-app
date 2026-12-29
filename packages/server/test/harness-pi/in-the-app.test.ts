@@ -34,8 +34,9 @@ afterEach(async () => {
 async function computer(
   answer: (asked: Asked) => Reply | Promise<Reply>,
   settings: Told["settings"] = {},
+  name?: string,
 ) {
-  const model = startModel(answer);
+  const model = startModel(answer, name);
   models.push(model);
   const told: Told = {
     url: model.url,
@@ -97,6 +98,31 @@ const refusal = (call: Promise<unknown>) =>
     () => ({ code: "none", message: "it was taken" }),
     (failure: AppFailure) => failure.appError,
   );
+
+test(
+  "a chat gets its name from the cheapest model of its provider after its first answer, once, and not while it is paused",
+  async () => {
+    const pc = await computer(() => ({ text: "Beans first.", each: 50 }), {}, "The garden");
+    const app = appOn(await pc.start(), pc.folder);
+    const { threadId } = await app.openNew();
+    await app.request(threadId, "prompt", { text: "what do I plant" });
+    await until(() => pc.model.asked.length === 1, 5_000);
+    // The reply that is under way ends; what would come next waits.
+    await app.request(threadId, "pause", {});
+    await Bun.sleep(500);
+    expect(pc.model.named).toEqual([]);
+    await app.request(threadId, "resume", {});
+    await until(async () => (await app.listed())[0]?.title === "The garden", 10_000);
+    expect(pc.model.named.map(({ body, lines }) => [body.model, lines])).toEqual([
+      ["other", ["system", "user <user>\nwhat do I plant\n</user>"]],
+    ]);
+    await app.say(threadId, "and then");
+    expect(pc.model.named).toHaveLength(1);
+    // What names it is no part of the chat.
+    expect(JSON.stringify(pc.model.asked)).not.toContain("The garden");
+  },
+  TEST_MS,
+);
 
 test(
   "no request of a chat has a saved secret's value, wherever it was; a command prints it, and it comes back hidden",
