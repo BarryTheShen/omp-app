@@ -97,14 +97,62 @@ const LEADS_AWAY = /^(open in|attach|choose|download|print|full screen)/i;
 /** Whether `text` has these words of the robot's: "robot 3-1" is no part of "robot 3-12". */
 const holds = (text: string, words: string): boolean => new RegExp(`${words}(?!\\d)`).test(text);
 
-/** The messages of the reader's with `words` in any chat: a copy of a chat has its messages with the same ids. */
-function said(app: RealApp, words: string): number {
+/** The reader's messages in the chats' files, a line each. */
+function inFiles(app: RealApp): readonly string[] {
   const folder = join(app.agentDir, "sessions");
-  const lines = readdirSync(folder, { recursive: true, encoding: "utf8" })
+  return readdirSync(folder, { recursive: true, encoding: "utf8" })
     .filter((name) => name.endsWith(".jsonl"))
     .flatMap((name) => readFileSync(join(folder, name), "utf8").split("\n"))
-    .filter((line) => holds(line, words) && line.includes('"role":"user"'));
-  return new Set(lines.map((line) => (JSON.parse(line) as { id: string }).id)).size;
+    .filter((line) => line.includes('"role":"user"'));
+}
+
+/** How often `words` were said in any chat: a copy of a chat has its messages with the same ids. */
+const said = (lines: readonly string[], words: string): number =>
+  new Set(
+    lines
+      .filter((line) => holds(line, words))
+      .map((line) => (JSON.parse(line) as { id: string }).id),
+  ).size;
+
+/**
+ * In the page, before the app: what happens to its text fields, the last of it kept in `told`. A letter that was typed
+ * and is not there was never given by the browser, went elsewhere, or was written over; only this tells which.
+ */
+function keepTyping(): void {
+  const told: string[] = [];
+  Object.assign(window, { told });
+  const tell = (what: string, field: EventTarget | null) => {
+    const { value, selectionStart, selectionEnd } = field as HTMLTextAreaElement;
+    const place = field instanceof HTMLElement ? field.tagName : String(field);
+    const holds =
+      typeof value === "string" ? ` "${value.slice(0, 16)}" ${selectionStart}-${selectionEnd}` : "";
+    told.push(`${Math.round(performance.now())} ${what} ${place}${holds}`);
+    if (told.length > 90) told.splice(0, 30);
+  };
+  for (const kind of ["keydown", "beforeinput", "input", "focusin", "focusout"])
+    document.addEventListener(
+      kind,
+      (event) => {
+        const { key, data, inputType } = event as KeyboardEvent & InputEvent;
+        tell([kind, key ?? data, inputType].filter(Boolean).join(" "), event.target);
+      },
+      true,
+    );
+  const field = HTMLTextAreaElement.prototype;
+  const value = Object.getOwnPropertyDescriptor(field, "value");
+  const select = field.setSelectionRange;
+  if (value === undefined) return;
+  Object.defineProperty(field, "value", {
+    ...value,
+    set(next: string) {
+      tell(`the app writes "${String(next).slice(0, 16)}" over`, this);
+      value.set?.call(this, next);
+    },
+  });
+  field.setSelectionRange = function (...range) {
+    tell(`the app selects ${range[0]}-${range[1]} in`, this);
+    select.apply(this, range);
+  };
 }
 
 /** What `doing` gives, or a failure once nobody would wait for it any longer: a page that ended answers nothing. */
@@ -163,6 +211,7 @@ realTest(
     /** A browser of its own. */
     const browse = async (options: BrowserContextOptions = {}) => {
       const context = await browser.newContext(options);
+      await context.addInitScript(keepTyping);
       // Playwright's WebKit ends its page when asked for the push subscription, as Settings does; Safari answers.
       if (BROWSER === "webkit")
         await context.addInitScript(() => {
@@ -289,6 +338,13 @@ realTest(
     const back = new Set<string>();
     /** Those the robot took back into the box itself, to send them once more. */
     const again = new Set<string>();
+    const unsaid = () => {
+      const lines = inFiles(realApp);
+      return sent.filter(({ words }) => said(lines, words) === 0);
+    };
+    /** In no file as the robot had deleted a chat: said there, or still waiting there or elsewhere. */
+    const deleted = new Set<string>();
+    const missing = () => unsaid().filter(({ words }) => !back.has(words) && !deleted.has(words));
     const pressed = new Map<string, number>();
     const seldom = (thing: Thing) => 1 / (1 + (pressed.get(plain(thing.name)) ?? 0));
     const doings: readonly {
@@ -308,6 +364,10 @@ realTest(
           if (thing === undefined) return;
           pressed.set(plain(thing.name), (pressed.get(plain(thing.name)) ?? 0) + 1);
           await press(thing, random() < 0.06 ? "right" : "left");
+          if (thing.name === "Delete") {
+            await page.waitForTimeout(3_000);
+            for (const { words } of unsaid()) deleted.add(words);
+          }
           if (thing.name !== "Edit this message") return;
           await page.waitForTimeout(300);
           const box = messageBox(page).first();
@@ -365,9 +425,13 @@ realTest(
           // A chat that is still opening keeps the words in its box, and says so; on a phone's width Enter ends a line.
           const left = await box.inputValue().catch(() => "");
           const kept = left.includes(words);
-          if (!kept && left.trim() !== "")
+          if (!kept && left.trim() !== "") {
+            const told = await page.evaluate(() => (window as unknown as { told: string[] }).told);
+            note({ typed: words, holds: left, over: there, told });
             await finds(page, `"${words}" was typed, and the box holds "${left}"`, "letters");
-          else if (!kept) sent.push({ words, doing: count });
+            return;
+          }
+          if (!kept) sent.push({ words, doing: count });
           note({ [kept ? "kept" : "sent"]: words, at: page.url().split("#").at(-1) });
         },
       },
@@ -406,6 +470,11 @@ realTest(
           ]);
           note({ key });
           await page.keyboard.press(key ?? "Escape");
+          if (key !== "ArrowUp") return;
+          // In an empty box it brings back what was sent last, and a later press sends that once more.
+          const box = messageBox(page).first();
+          const there = await box.inputValue({ timeout: 1_000 }).catch(() => "");
+          for (const { words } of sent) if (holds(there, words)) again.add(words);
         },
       },
       {
@@ -497,8 +566,6 @@ realTest(
     const lasted = (Date.now() - began) / 60_000;
 
     // What was sent last still goes, and omp writes a message into its chat's file as its turn ends.
-    const missing = () =>
-      sent.filter(({ words }) => !back.has(words) && said(realApp, words) === 0);
     for (const until = Date.now() + 120_000; missing().length > 0 && Date.now() < until; )
       await new Promise((later) => setTimeout(later, 2_000));
     // One in no file may still wait in its chat, behind a question of omp's or a long turn: it stands there then.
@@ -510,6 +577,10 @@ realTest(
         await rows(page)
           .nth(at)
           .click({ timeout: 5_000 })
+          .catch(() => undefined);
+        // A chat whose program ended with the server is started first, and then has what waits in it.
+        await expect(messageBox(page).first())
+          .toHaveAttribute("data-live", "true", { timeout: 30_000 })
           .catch(() => undefined);
         await page.waitForTimeout(1_000);
         const shown = await page.evaluate(() =>
@@ -528,8 +599,9 @@ realTest(
     }
     for (const { words, doing } of missing())
       if (!waits.has(words)) found.push(`"${words}" is in no chat, at doing ${doing}`);
+    const lines = inFiles(realApp);
     for (const { words, doing } of sent)
-      if (!again.has(words) && said(realApp, words) > 1)
+      if (!again.has(words) && said(lines, words) > 1)
         found.push(`"${words}" is in its chat more than once, at doing ${doing}`);
 
     // The page tells what it saw as it leaves the front.
@@ -554,6 +626,9 @@ realTest(
       "",
       ...found.map((each) => `- FOUND ${each}`),
       ...[...waits].map((words) => `- still waits in its chat: "${words}"`),
+      ...[...deleted].map(
+        (words) => `- gone with a deleted chat, or not said yet then: "${words}"`,
+      ),
       ...[...new Set(realApp.misfits)].map((each) => `- MISFIT ${each}`),
       "",
       ...momentTable(moments(realApp)),
