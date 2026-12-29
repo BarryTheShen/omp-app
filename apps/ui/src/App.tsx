@@ -32,6 +32,7 @@ import { ConnectionBanner, REFUSED_WORDS } from "./ConnectionBanner";
 import { ConnectionDot } from "./ConnectionDot";
 import type { ChatController, ChatTarget } from "./chat/controller";
 import { deliverUnsentChats } from "./chat/deliverUnsentChats";
+import { newChatsOn, OMP_ID } from "./chat/newChatsOn";
 import { PhoneDetailsButton } from "./chat/PhoneDetailsButton";
 import { prefetchWindow } from "./chat/prefetch";
 import { chatNamed } from "./chat/savedTitles";
@@ -604,17 +605,24 @@ function Shell({
     void loadSettingsData().then(({ settings }) => {
       const text = interviewPrompt(settings);
       newChat(folder);
+      // They are omp's settings: whatever new chats run on, this one asks omp.
+      if (newChatsOn(client).getSnapshot().programs.length > 0)
+        places.runOn(places.getSnapshot().fresh.key, OMP_ID);
       const until = Date.now() + 10_000;
       const send = (): void => {
         const shown = middle.current?.focused();
-        if (shown?.controller.isNew === true && shown.composer !== undefined)
+        if (
+          shown?.controller.isNew === true &&
+          shown.controller.harness === undefined &&
+          shown.composer !== undefined
+        )
           shown.composer.suggest(text);
         else if (Date.now() < until) window.setTimeout(send, 100);
       };
       // Once the new chat is drawn, whose folder may be another than the one it had.
       window.setTimeout(send, 0);
     });
-  }, [newChat, folder]);
+  }, [newChat, folder, places, client]);
   const openById = useCallback(
     (threadId: ThreadId) => openChat({ kind: "existing", threadId, sessionFile: null }),
     [openChat],

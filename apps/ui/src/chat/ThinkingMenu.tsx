@@ -46,7 +46,8 @@ export function ThinkingMenu({
         // The levels this device saw last for the model at once; the answer takes their place. A chat that has not said
         // its model yet (just loaded) shows the one it had last, and these are that one's.
         const model =
-          controller.store.getSnapshot().model ?? keptModelLine(controller.threadId)?.model;
+          controller.store.getSnapshot().model ??
+          keptModelLine(controller.threadId, controller.harness)?.model;
         const kept = keptLevels(model?.id);
         setLevels(kept.get() ?? null);
         controller.thinkingLevels().then(
