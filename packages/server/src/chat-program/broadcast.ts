@@ -58,7 +58,6 @@ export function broadcastTool(server: ServerLine, chat: "job" | "own"): AppTool 
         : "For a persistent agent the user allows it (its menu in the chat list, May message everyone); any other chat is refused.",
     ),
     parameters: BROADCAST_PARAMETERS,
-    changesComputer: false,
     withOwnTools: chat === "job",
     run: async (params, { agent, signal }) => {
       if (agent === "sub")
