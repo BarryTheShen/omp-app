@@ -23,15 +23,14 @@ const UNREAD_ASSISTANT_FIELDS = [
   "fallbackCreditHandle",
 ];
 
-/** An assistant message without what omp keeps in it for its own next request. */
+/** An assistant message without what omp keeps in it for its own next request, or another harness of its calls. */
 export function readOfReply(message: Record<string, unknown>): Record<string, unknown> {
   const next = { ...message };
   for (const field of UNREAD_ASSISTANT_FIELDS) delete next[field];
   if (Array.isArray(message.content))
     next.content = message.content.map((part) => {
-      if (!isJsonObject(part) || part.type !== "thinking" || !("thinkingSignature" in part))
-        return part;
-      const { thinkingSignature: _signature, ...rest } = part;
+      if (!isJsonObject(part)) return part;
+      const { thinkingSignature: _signature, harness: _harness, ...rest } = part;
       return rest;
     });
   return next;
