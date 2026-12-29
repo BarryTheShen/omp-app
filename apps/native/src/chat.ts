@@ -225,6 +225,7 @@ export class NativeChat {
   readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
   #stopFirstAhead: (() => void) | undefined;
   readonly #gone = new Set<() => void>();
+  readonly #refused = new Set<(why: unknown) => void>();
   readonly #moved = new Set<(threadId: ThreadId) => void>();
   /**
    * When the open started (the screen made for the tap; a retry starts again), and when each of its steps ended (ms
@@ -353,6 +354,15 @@ export class NativeChat {
   }
 
   /**
+   * Hears that the server would not take the chat up again over a link that works, and why: it is as one that could not
+   * open, and what it shows stays. Returns what stops it.
+   */
+  onRefused(listener: (why: unknown) => void): () => void {
+    this.#refused.add(listener);
+    return () => this.#refused.delete(listener);
+  }
+
+  /**
    * The chat's id changed on the server (a new chat's kept-ready id gives way to its own as its first reply starts):
    * whoever holds the id (the screen's list, the chat kept for the next launch) takes the new one. Returns what stops it.
    */
@@ -433,15 +443,20 @@ export class NativeChat {
     this.#opening = this.#open().catch(async (failure: unknown) => {
       // The screen opens it again once the link is back, and its messages go then.
       if (!lostWithTheLink(failure)) this.#idKnown(failure);
-      this.#dropEarly();
-      const subscription = this.#subscription;
-      this.#subscription = null;
-      this.#live = false;
-      await subscription?.unsubscribe().catch(() => undefined);
-      await this.#release();
+      await this.#letGo();
       throw failure;
     });
     return this.#opening;
+  }
+
+  /** The chat is open no more: what it held on the server goes, until the next open. */
+  async #letGo(): Promise<void> {
+    this.#dropEarly();
+    const subscription = this.#subscription;
+    this.#subscription = null;
+    this.#live = false;
+    await subscription?.unsubscribe().catch(() => undefined);
+    await this.#release();
   }
 
   /** Waits for an open under way that has not given the chat its id yet (a message sent at once into a new chat). */
@@ -449,22 +464,32 @@ export class NativeChat {
     if (this.#threadId === null) await this.#opening?.catch(() => undefined);
   }
 
+  /** What an open asks for: a new chat that was open already has an id, and a start would begin another in its place. */
+  get #asked(): ChatTarget {
+    const { target } = this;
+    const threadId = this.#threadId;
+    return target.kind === "new" && threadId !== null
+      ? { kind: "existing", threadId, folder: target.folder }
+      : target;
+  }
+
   async #open(): Promise<void> {
+    const target = this.#asked;
     noteStep("opens chat");
-    notePlace({ chat: this.target.kind === "existing" ? this.target.threadId : null });
+    notePlace({ chat: target.kind === "existing" ? target.threadId : null });
     if (this.#opens++ > 0) this.#openedAt = performance.now();
-    else if (this.target.kind === "new") boxAttachments.beginNewChat(this.#newBox);
+    else if (target.kind === "new") boxAttachments.beginNewChat(this.#newBox);
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
     const opening = chat.open(
-      this.target.kind === "existing"
-        ? { threadId: this.target.threadId }
-        : { folderPath: this.target.folder, start: "new" },
+      target.kind === "existing"
+        ? { threadId: target.threadId }
+        : { folderPath: target.folder, start: "new" },
     );
     // A listed chat's window is read beside its open, as the web page does: on a slow link the two round trips went one
     // after the other (an open of 13 s, then the window). Awaited below; a failure meanwhile is not left unhandled.
-    const early = this.target.kind === "existing" ? (this.target.sessionFile ?? null) : null;
+    const early = target.kind === "existing" ? (target.sessionFile ?? null) : null;
     let reading: Promise<void> | undefined;
     if (early !== null) {
       this.#sessionFile = early;
@@ -473,13 +498,13 @@ export class NativeChat {
     }
     // A chat opened by its id goes live in one round trip where the server lets the chat's requests go beside its open
     // (`host.open-early`): the subscription and the setup go now; their events wait for the window (`held`).
-    if (this.target.kind === "existing" && this.client.hasCapability("host.open-early"))
-      this.#early = this.#goLive(this.target.threadId, true);
+    if (target.kind === "existing" && this.client.hasCapability("host.open-early"))
+      this.#early = this.#goLive(target.threadId, true);
     const opened = await opening;
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
     notePlace({ chat: opened.threadId });
-    if (this.target.kind === "new") {
+    if (target.kind === "new") {
       this.draft.keepFor(opened.threadId);
       unsentMessages.move(this.#newHome, threadHome(opened.threadId));
     }
@@ -487,7 +512,7 @@ export class NativeChat {
     this.#mark("open_ms");
     if (this.#disposed) return this.#release();
     if (reading !== undefined && opened.sessionFile === early) await reading;
-    else if (this.target.kind === "new") {
+    else if (target.kind === "new") {
       // A new chat has no file until its first reply is done: reading it only answered "not found", one round trip of up
       // to 8 s on the owner's link (2026-12-21) before the chat went live.
       this.#sessionFile = opened.sessionFile;
@@ -1972,12 +1997,15 @@ export class NativeChat {
           this.#followAgents(threadId).catch(() => undefined);
           return this.#retake(threadId, Math.round(performance.now() - started));
         })
-        .catch((failure: unknown) => {
-          if (this.#lostEmpty(failure)) this.#giveWay();
-          else
-            this.#trace(["chat-retake", "open-failed"], {
-              open_ms: Math.round(performance.now() - started),
-            });
+        .catch(async (failure: unknown) => {
+          if (this.#lostEmpty(failure)) return this.#giveWay();
+          this.#trace(["chat-retake", "open-failed"], {
+            open_ms: Math.round(performance.now() - started),
+          });
+          // Lost with this link too, the next one asks again; refused, it stood there as if it were still on its way back.
+          if (lostWithTheLink(failure) || this.#retaking !== retaking) return;
+          await this.#letGo();
+          for (const listener of [...this.#refused]) listener(failure);
         })
         .finally(() => {
           // Not a later return's: the link may have dropped and come back meanwhile.
