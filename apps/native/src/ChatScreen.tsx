@@ -1910,15 +1910,17 @@ export const ChatScreen = memo(function ChatScreen({
                                             }
                                           />
                                           {asksProgram && programs.length > 0 ? (
-                                            <RunsOnChoice
-                                              chat={chat}
-                                              onPick={(program) =>
-                                                host.runOn(paneKey, {
-                                                  program,
-                                                  persistent: chat.beginsPersistent,
-                                                })
-                                              }
-                                            />
+                                            <TourTarget name={tourName("runs-on", front)}>
+                                              <RunsOnChoice
+                                                chat={chat}
+                                                onPick={(program) =>
+                                                  host.runOn(paneKey, {
+                                                    program,
+                                                    persistent: chat.beginsPersistent,
+                                                  })
+                                                }
+                                              />
+                                            </TourTarget>
                                           ) : null}
                                           {asksKind ? (
                                             <TourTarget name={tourName("new-chat-kind", front)}>
