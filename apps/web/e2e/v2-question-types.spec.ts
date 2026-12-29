@@ -173,9 +173,13 @@ realTest.describe("new UI: what each question needs of the person", () => {
 
       // A day later, over a restart of the server: the file says so, and the chat went on with the other.
       const file = join(realApp.appDataDir, "threads", "question-clocks.json");
-      const clocks: { question: string }[] = JSON.parse(await readFile(file, "utf8"));
-      expect(clocks.map((clock) => clock.question)).toEqual(["logs"]);
-      const past = clocks.map((clock) => ({ ...clock, at: Date.now() - 1_000 }));
+      const clocks = async (): Promise<{ question: string }[]> =>
+        JSON.parse(await readFile(file, "utf8"));
+      // The button goes at the press, the file has it once the server does.
+      await expect
+        .poll(async () => (await clocks()).map((clock) => clock.question))
+        .toEqual(["logs"]);
+      const past = (await clocks()).map((clock) => ({ ...clock, at: Date.now() - 1_000 }));
       await writeFile(file, JSON.stringify(past));
       const context = page.context();
       await page.close();

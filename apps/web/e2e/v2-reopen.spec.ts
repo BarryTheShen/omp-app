@@ -341,6 +341,8 @@ realTest.describe("new UI reopening and typing ahead", () => {
           timeout: 30_000,
         })
         .toBe(true);
+      // Read later, the file would have the turn already.
+      await expect(transcript(page).getByText(/count-\d+ early/)).toBeVisible({ timeout: 30_000 });
       await first.box.fill("count_reply late");
       await first.box.press("Enter");
       await expect(transcript(first.page).getByText(/count-\d+ late/)).toBeVisible({
