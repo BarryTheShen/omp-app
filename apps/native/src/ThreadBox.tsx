@@ -10,7 +10,7 @@ import type { FolderPath, ThreadId, WorkDraftKey, WorkThreadImageUpload } from "
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
-import { harnessOf } from "../../ui/src/chat/harness";
+import { chatHas } from "../../ui/src/chat/harness";
 import { changeKept, homeOf, useKeptText } from "../../ui/src/panels/workbench/kept";
 import { boxAttachments } from "./boxAttachments";
 import type { NativeChat } from "./chat";
@@ -148,7 +148,7 @@ export const ThreadBox = memo(function ThreadBox({
       to={to}
       namesChats={to !== null}
       place={place}
-      secrets={harnessOf(to) === undefined}
+      secrets={chatHas(client, to, "secrets")}
       admit={threadPictures}
       quick={{ sent }}
       {...(below === undefined ? {} : { below })}
