@@ -17,6 +17,7 @@ import {
   HELPERS_SECTION,
   PERSISTENT_CHATS_SECTION,
   PersistentChatsPort,
+  RUNNING_HARNESSES_SECTION,
   RunningChatsPort,
   SessionFile,
   type SessionFileChanged,
@@ -1430,6 +1431,17 @@ export async function createCompositionServer(
           ),
         watch: (_threadId, changed) => replay.subscribe(runningChanged, () => changed()),
       },
+      ...(harnesses.others.length === 0
+        ? []
+        : [
+            {
+              name: RUNNING_HARNESSES_SECTION,
+              scope: "app" as const,
+              read: async () => runningChats.harnesses(),
+              watch: (_threadId: string | null, changed: () => void) =>
+                replay.subscribe(runningChanged, () => changed()),
+            },
+          ]),
       {
         name: "todos",
         scope: "app",
@@ -1590,6 +1602,7 @@ export async function createCompositionServer(
       const folder = FolderPath.safeParse((await sessionRowOf(threadId))?.cwd);
       return folder.success ? folder.data : null;
     },
+    harnessOf: async (threadId) => (await sessionRowOf(threadId))?.harness,
     lastActiveOf: async (threadId) => {
       const file = await sessionRowOf(threadId);
       return file === undefined ? null : Date.parse(file.updatedAt);
@@ -1711,6 +1724,7 @@ export async function createCompositionServer(
         display: sessionDisplayTitle,
       }),
     sessionFileOf: (threadId) => a0Runtime.sessionFileOf(threadId),
+    harnessOf: (threadId) => processRegistry.harnessOf(threadId),
     changes: [
       (listener) => processRegistry.onHeldChange(listener),
       (listener) => processRegistry.onBusyChange(() => listener()),
@@ -1881,6 +1895,7 @@ export async function createCompositionServer(
   const chatSearch = createChatSearchRegistration({
     files: chatSearchFiles,
     index: chatIndex,
+    harnessOf: (file) => harnesses.idOf(file),
     publish,
     logger,
   });
