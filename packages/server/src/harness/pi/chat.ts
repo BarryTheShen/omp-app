@@ -23,16 +23,21 @@ import {
 import type { ChatFile } from "../../chat-program/chat-file";
 import { HostMethodError } from "../../chat-program/method-error";
 import { NO_MODEL_HINT } from "../../chat-program/no-model";
-import type { HarnessedChat, OpenChat } from "../../chat-program/program";
+import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
 import type { Run, RunEvent } from "../../chat-program/turns";
 import { AppTools } from "./app-tools";
+import { counting } from "./entries";
 import { shown, shownCall } from "./forms";
 import { giveHelpers } from "./helpers";
+import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
 import { openModels, openSession, type PiOptions, settled, shell } from "./session";
 import { signInMethods } from "./sign-in";
+import { phasesOf, todosOf } from "./todos";
 
 type Message = Extract<AgentSessionEvent, { type: "message_end" }>["message"];
+
+export const PI_WAYS: HarnessWays = { traits: { ownTodos: true }, counting };
 
 export const piChat =
   (options: PiOptions = {}) =>
@@ -59,6 +64,7 @@ class PiChat implements HarnessedChat {
   #file!: ChatFile;
   #session!: AgentSession;
   #journal!: Journal;
+  #jobs!: Jobs;
   /** Has pi's session say something of its own; begins no run of the chat, as a plugin's message does. */
   #tell!: AgentSession["sendCustomMessage"];
   #say!: AgentSession["sendUserMessage"];
@@ -114,7 +120,12 @@ class PiChat implements HarnessedChat {
 
   readonly state = (): Pick<
     ChatHostState,
-    "model" | "thinkingLevel" | "contextUsage" | "isCompacting" | "autoCompactionEnabled"
+    | "model"
+    | "thinkingLevel"
+    | "contextUsage"
+    | "isCompacting"
+    | "autoCompactionEnabled"
+    | "todoPhases"
   > => {
     const { thinkingLevel, isCompacting } = this.#session;
     const model = modelOf(this.#session);
@@ -133,8 +144,11 @@ class PiChat implements HarnessedChat {
         : {}),
       isCompacting,
       autoCompactionEnabled: true,
+      todoPhases: todosOf(this.#chat.file()),
     };
   };
+
+  readonly works = (): boolean => this.#jobs.running > 0;
 
   readonly answer = async (run: Run): Promise<void> => {
     const message = run.messages.at(-1);
@@ -219,6 +233,9 @@ class PiChat implements HarnessedChat {
         return {};
       },
       set_thread_tools: async ({ tools }) => ({ toolNames: this.#tools.renew(tools) }),
+      get_jobs: async ({ recentLimit }) => ({ jobs: await this.#jobs.list(recentLimit) }),
+      inspect_job: async ({ jobId }) => ({ job: await this.#jobs.inspect(jobId) }),
+      cancel_job: async ({ jobId }) => ({ cancelled: await this.#jobs.cancel(jobId) }),
       ...signInMethods(this.#models, this.#chat),
     };
   }
@@ -247,6 +264,7 @@ class PiChat implements HarnessedChat {
   /** Where the chat's program takes part in pi's work. */
   #hook(pi: ExtensionAPI): void {
     this.#tools.register(pi);
+    this.#jobs = new Jobs(pi.events, this.#chat.settle);
     pi.on("tool_call", async () => void (await this.#run?.step()));
     pi.on("turn_end", async ({ message }) => {
       const run = this.#run;
@@ -426,6 +444,7 @@ const named = ({ provider, id, name }: ChatModel): ChatModel => ({ provider, id,
 function cardOf(event: Extract<AgentSessionEvent, { type: "tool_execution_end" }>): object & {
   readonly [field: string]: unknown;
 } {
+  if (event.toolName === "todo") return { phases: phasesOf(event.result?.details?.tasks) };
   if (event.toolName !== "bash") return {};
   const said = event.result?.structuredContent as { readonly exit_code?: number } | undefined;
   return {
