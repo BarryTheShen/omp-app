@@ -35,7 +35,7 @@ export interface PersonsSettings {
   readonly [name: string]: unknown;
 }
 
-const isGroup = (value: unknown): value is PersonsSettings =>
+export const isGroup = (value: unknown): value is PersonsSettings =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function readSettings({ folder, home, own }: PersonsFolders): PersonsSettings {
