@@ -61,7 +61,9 @@ const modules: Readonly<Record<string, object>> = {
 };
 const ours: Readonly<Record<string, object>> = {
   appTimes: { stepDone: () => {} },
+  boxAttachments: { boxAttachments: { beginNewChat: () => [] }, NEW_CHAT_BOX: "" },
   boxBack: { backToBox: () => {} },
+  boxFiles: { sendEach: async () => {} },
   ChatPills: { ChatPills: nothing },
   ChatTop: { ChatTop: nothing },
   ClockTap: {
@@ -103,7 +105,8 @@ const ours: Readonly<Record<string, object>> = {
   lookPrefs: { useLookPrefs: () => ({}) },
   mention: { useMentions: () => {} },
   modelCache: { keepModelsOf: () => ({ stop: () => {}, warm: () => {} }) },
-  NewChatKind: { NewChatKind: nothing },
+  NewChatChoices: { NewChatKind: nothing, RunsOnChoice: nothing },
+  newChatPrograms: { programChosen: () => undefined },
   openAgain: { openAgain: () => undefined },
   PaneHead: { PaneHead: nothing },
   PlanCard: { PlanCard: nothing },
@@ -135,6 +138,11 @@ const ours: Readonly<Record<string, object>> = {
   "tours/targets": { TourTarget: through, tourName: () => "", useTourAction: () => {} },
 };
 const shared: Readonly<Record<string, object>> = {
+  "chat/newChatsOn": {
+    OMP_ID: "",
+    newChatsOn: () => ({ runs: () => undefined }),
+    useNewChatsOn: () => ({ programs: [] }),
+  },
   "chat/openFailure": { chatIsGone: () => false },
   "chat/rows": { replyOf: nothing, toolResults: () => new Map() },
   "chat/transcriptRows": {
@@ -216,6 +224,7 @@ export function chatOf(threadId: string, first: readonly Row[]) {
     onGone: off,
     onMoved: off,
     onRefused: off,
+    onRunOn: off,
     open: async () => {},
     dispose: async () => {},
     keepAsLeft: () => {},

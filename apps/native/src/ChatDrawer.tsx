@@ -43,6 +43,7 @@ import {
 import Animated, { runOnJS, useAnimatedReaction } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HELPER_ROWS, helpersSaid } from "../../ui/src/agents/helpers";
+import { useNewChatsOn } from "../../ui/src/chat/newChatsOn";
 import { dashboardLabel, useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
@@ -306,7 +307,8 @@ const ChatDrawer = memo(function ChatDrawer({
     if (searching) readOlder();
   }, [searching, readOlder]);
   const meaning = useMeaningSearch(client, query);
-  const places = placesFound(query, column !== null);
+  const { programs } = useNewChatsOn(client);
+  const places = placesFound(query, { wide: column !== null, programs: programs.length > 0 });
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
   const finger = useRef(false);

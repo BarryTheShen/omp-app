@@ -12,6 +12,7 @@ export class RunsOn {
   readonly #client: AppClient;
   readonly #store: ChatStore;
   #harness: string | undefined;
+  #fixed = false;
   /** The chat the last open answered for. */
   #opened: ThreadId | undefined;
 
@@ -25,6 +26,18 @@ export class RunsOn {
   /** Its name on the server; undefined for omp. */
   get harness(): string | undefined {
     return this.#harness;
+  }
+
+  /**
+   * Whether the chat stays on it: from the first message the server took. An Edit of that one empties the chat again, and
+   * it still is that program's.
+   */
+  get fixed(): boolean {
+    return this.#fixed;
+  }
+
+  fix(): void {
+    this.#fixed = true;
   }
 
   /** Whether it can do this of what the app offers: what it cannot is not offered, nor asked for. */

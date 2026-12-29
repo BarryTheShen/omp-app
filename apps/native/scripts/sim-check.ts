@@ -2481,25 +2481,12 @@ await step(
 );
 
 await step(
-  "a chat of another program than omp: it answers, offers nothing its program lacks, shows its own accounts' limits, goes back to an earlier message, and says so once the server has gone back to a version without it",
+  "a chat of another program than omp: New chat begins it with the words written before it was chosen, it answers, offers nothing its program lacks, shows its own accounts' limits, goes back to an earlier message, and says so once the server has gone back to a version without it",
   async () => {
     env.SIM_ECHO = "1";
     await restartServer();
     let had: string;
     try {
-      const chats = port("ChatSessionPort");
-      // No screen has a button for one yet.
-      const begun = (await chats.open?.({
-        folderPath: dirs.workspace,
-        start: "new",
-        harness: "echo",
-        harnesses: true,
-      })) as { threadId: string };
-      await chats.request?.({
-        threadId: begun.threadId,
-        method: "prompt",
-        params: { text: "words for the echo" },
-      });
       had = `${flow("other-program")}${flow("other-program-back")}`;
     } finally {
       delete env.SIM_ECHO;
