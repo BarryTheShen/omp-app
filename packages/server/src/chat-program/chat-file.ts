@@ -39,6 +39,9 @@ export type NewEntry = WithoutBase<SessionEntry> & {
 export type Counting = (entries: readonly SessionEntry[]) => readonly SessionEntry[];
 const all: Counting = (entries) => entries;
 
+type Hidden = <Said>(said: Said) => Said;
+const asItIs: Hidden = (said) => said;
+
 /** The title line, its newline included. */
 const TITLE_BYTES = 256;
 /** A picture stands in an entry as this and the hash of its bytes. */
@@ -60,6 +63,7 @@ export class ChatFile {
   readonly #pictures: string;
   readonly #failed: (error: Error) => void;
   readonly #counting: Counting;
+  readonly #hidden: Hidden;
   #entries: SessionEntry[] = [];
   /** How many messages the chat has, those included that are in the file alone. */
   #messageCount = 0;
@@ -75,6 +79,7 @@ export class ChatFile {
     of: Pick<ChatFile, "id" | "path" | "folder" | "startedAt"> & { readonly pictures?: string },
     failed: (error: Error) => void,
     counting: Counting,
+    hidden: Hidden,
   ) {
     this.id = of.id;
     this.path = of.path;
@@ -84,27 +89,34 @@ export class ChatFile {
     this.#pictures = of.pictures ?? join(dirname(dirname(dirname(of.path))), "blobs");
     this.#failed = failed;
     this.#counting = counting;
+    this.#hidden = hidden;
   }
 
   /**
    * A new chat's, among those of its harness (`root`). `failed` hears of an entry the disk did not take; it is written
-   * with the next.
+   * with the next. `hidden`: takes out of an entry what is not to stand there, the saved secrets' values (`secrets.ts`).
    */
   static begin(
     root: string,
     folder: string,
     failed: (error: Error) => void,
     counting: Counting = all,
+    hidden: Hidden = asItIs,
   ): ChatFile {
     const id = Bun.randomUUIDv7();
     const startedAt = new Date().toISOString();
     const name = `${startedAt.replace(/[:.]/g, "-")}_${id}.jsonl`;
     const path = join(sessionBucketPath(folder, root), name);
-    return new ChatFile({ id, path, folder, startedAt }, failed, counting);
+    return new ChatFile({ id, path, folder, startedAt }, failed, counting, hidden);
   }
 
   /** A saved chat's, which goes on. */
-  static open(path: string, failed: (error: Error) => void, counting: Counting = all): ChatFile {
+  static open(
+    path: string,
+    failed: (error: Error) => void,
+    counting: Counting = all,
+    hidden: Hidden = asItIs,
+  ): ChatFile {
     const lines = wholeLines(path);
     const first = [lines.next().value, lines.next().value].map((line) => line?.text ?? "");
     const { header, titleSlot } = parseSessionContent(`${first.join("\n")}\n`);
@@ -119,6 +131,7 @@ export class ChatFile {
       },
       failed,
       counting,
+      hidden,
     );
     file.#size = Buffer.byteLength(first.join("\n")) + 1;
     for (const { text, end } of lines) {
@@ -149,6 +162,7 @@ export class ChatFile {
       },
       this.#failed,
       (entries) => entries.slice(-1),
+      this.#hidden,
     );
   }
 
@@ -178,7 +192,7 @@ export class ChatFile {
 
   /** Adds an entry to the chat, and to its file once that has a message; its id. */
   append(entry: NewEntry): string {
-    const { type, id = crypto.randomUUID(), ...said } = entry;
+    const { type, id = crypto.randomUUID(), ...said } = this.#hidden(entry);
     this.#add({
       type,
       id,

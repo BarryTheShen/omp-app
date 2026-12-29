@@ -2,7 +2,7 @@
 import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
 import { TURNS_METHODS } from "../../chat-program/turns";
 
-export const PI = { harness: "pi", version: "1.12.0", features: ["typed", "todos"] };
+export const PI = { harness: "pi", version: "1.12.0", features: ["typed", "todos", "secrets"] };
 
 /** What it answers. */
 export const PI_METHODS = [

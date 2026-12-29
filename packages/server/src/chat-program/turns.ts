@@ -29,6 +29,7 @@ import type { ChatFile } from "./chat-file";
 import { SessionEventStream } from "./events";
 import type { ChatFrame, ChatMethods } from "./frame";
 import { HostMethodError } from "./method-error";
+import type { Secrets } from "./secrets";
 import { withFilePaths } from "./sent-files";
 
 /** What a chat answers through its turns; its program adds the models and what more it has. */
@@ -93,6 +94,8 @@ export interface TurnsOptions {
   readonly works?: () => boolean;
   /** Tells a server that takes the chat over what more of the harness's is live. */
   readonly replay?: () => void;
+  /** What is said is known to a run once they are, and without their values. Left out: the chat has none. */
+  readonly secrets?: Pick<Secrets, "known" | "hidden">;
   /** Finds a run's `background`, before it is answered; fails once the run is stopped. */
   readonly background?: (
     messages: readonly QueuedMessage[],
@@ -263,7 +266,11 @@ export class Turns {
       return { steering: of("steering"), followUp: of("followUp") };
     },
     remove_queued_message: async ({ message, queue }) => {
-      const found = this.#waiting.find((each) => each.text === message && each.queue === queue);
+      // By its words as they are shown.
+      const words = this.#hidden(message);
+      const found = this.#waiting.find(
+        (each) => this.#hidden(each.text) === words && each.queue === queue,
+      );
       if (found === undefined) return { removed: false };
       this.#takeBack([found]);
       return { removed: true, ...queued(found) };
@@ -305,7 +312,7 @@ export class Turns {
       requests.resend();
       return {};
     },
-    live_events: async () => ({ events: this.#events.live() }),
+    live_events: async () => ({ events: this.#hidden(this.#events.live()) }),
   };
 
   #state(): ChatHostState {
@@ -342,7 +349,7 @@ export class Turns {
   #queue(): ChatHostState["queuedMessages"] {
     const of = <Each>(name: QueueName, read: (message: Said) => Each): Each[] =>
       this.#waiting.filter(({ queue }) => queue === name).map(read);
-    const text = (message: Said): string => message.text;
+    const text = (message: Said): string => this.#hidden(message.text);
     const pictures = ({ images }: Said) => images ?? [];
     return {
       steering: of("steering", text),
@@ -424,26 +431,29 @@ export class Turns {
   }
 
   async #answer({
-    messages,
+    messages: said,
     again = false,
     work = this.#options.answer,
   }: Beginning): Promise<void> {
     const run: OpenRun = {
       stop: new AbortController(),
-      requests: requestsOf(messages),
+      requests: requestsOf(said),
       messages: [],
       ended: Promise.withResolvers(),
     };
     this.#run = run;
     this.#events.forward({ type: "agent_start" });
+    const { secrets, background } = this.#options;
+    await secrets?.known;
+    const messages = this.#hidden(said);
     if (!again) for (const message of messages) this.#show(run, message);
     let failure: unknown;
     try {
-      const background = await this.#options.background?.(messages, run.stop.signal);
+      const found = await background?.(messages, run.stop.signal);
       await work({
         messages: messages.map((message) => this.#given(message)),
         again,
-        background: background ?? null,
+        background: this.#hidden(found ?? null),
         signal: run.stop.signal,
         emit: (event) => this.#tell(run, event),
         step: () => this.#step(run),
@@ -466,14 +476,20 @@ export class Turns {
 
   async #step(run: OpenRun): Promise<readonly QueuedMessage[]> {
     await this.hold(run.stop.signal);
-    const sent = owesResults(run.messages)
+    const waited = owesResults(run.messages)
       ? []
       : this.#waiting.filter(({ queue }) => queue === "steering");
-    if (sent.length === 0) return [];
-    this.#wait(this.#waiting.filter((each) => !sent.includes(each)));
-    run.requests.push(...requestsOf(sent));
+    if (waited.length === 0) return [];
+    this.#wait(this.#waiting.filter((each) => !waited.includes(each)));
+    run.requests.push(...requestsOf(waited));
+    const sent = this.#hidden(waited);
     for (const message of sent) this.#show(run, message);
     return sent.map((message) => this.#given(message));
+  }
+
+  #hidden<Value>(value: Value): Value {
+    const { secrets } = this.#options;
+    return secrets === undefined ? value : secrets.hidden(value);
   }
 
   /** What a person said, as the harness gets it. */

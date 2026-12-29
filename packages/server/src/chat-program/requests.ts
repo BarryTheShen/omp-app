@@ -82,6 +82,11 @@ export class HostRequests {
     return true;
   }
 
+  /** Nobody is left to answer: the chat ends. */
+  get closed(): boolean {
+    return this.#closed !== undefined;
+  }
+
   /** Fails every waiting and later request: nobody is left to answer them. */
   closeAll(message: string): void {
     this.#closed ??= new Error(message);

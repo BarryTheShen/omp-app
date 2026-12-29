@@ -68,6 +68,7 @@ export class ChatFrame {
   /** What the program asks the server: its dialogs, the app's own tools. */
   readonly requests: HostRequests;
   readonly #link: ChatLink;
+  readonly #hidden: <Told>(told: Told) => Told;
   readonly #sends: SendOnce;
   readonly #gate = new InputGate();
   /** Answers outside the order, and work put in the messages' own: drained before the chat ends. */
@@ -77,15 +78,21 @@ export class ChatFrame {
   #seq = 0;
   #stopped = false;
 
-  constructor(link: ChatLink) {
+  /**
+   * `hidden`: takes out of an event what is not to be told, the saved secrets' values (`secrets.ts`). Not out of the other
+   * lines, which name files and chats: a name with a secret's value in it would be another's.
+   */
+  constructor(link: ChatLink, hidden: <Told>(told: Told) => Told = (told) => told) {
     this.#link = link;
+    this.#hidden = hidden;
     this.requests = new HostRequests((message) => this.#write(message));
     this.#sends = new SendOnce((id, answer) => this.#respond(id, answer));
   }
 
   /** Sends one of the chat's events. */
   readonly emit = (event: ChatEvent): void => {
-    if (this.#write({ kind: "event", seq: this.#seq + 1, event })) this.#seq += 1;
+    if (this.#write({ kind: "event", seq: this.#seq + 1, event: this.#hidden(event) }))
+      this.#seq += 1;
   };
 
   /**
