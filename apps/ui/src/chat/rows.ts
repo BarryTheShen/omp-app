@@ -1,5 +1,5 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
-import { signedOutOf } from "@omp-app/contracts/chat-host";
+import { signedOutOf, withoutWait } from "@omp-app/contracts/chat-host";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import { thinkingKey } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
@@ -153,9 +153,8 @@ function failure(entry: SessionEntry): { readonly error: string; readonly empty:
   if (entry.type !== "message" || entry.message.role !== "assistant") return null;
   const message = entry.message as AssistantMessage;
   if (message.stopReason !== "error") return null;
-  const error = message.errorMessage?.trim();
   return {
-    error: error === undefined || error === "" ? "The request failed." : error,
+    error: withoutWait(message.errorMessage ?? "") || "The request failed.",
     empty: saidNothing(message),
   };
 }

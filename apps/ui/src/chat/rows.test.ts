@@ -229,8 +229,9 @@ describe("buildRows", () => {
       });
     const entries = [
       message("u1", { role: "user", content: "first", timestamp: T }),
-      failed("a1", T + 1, "503 Overloaded"),
-      failed("a2", T + 2, "503 Overloaded"),
+      failed("a1", T + 1, "503 Overloaded retry-after-ms=2000"),
+      // Each names a wait of its own, which is not for reading.
+      failed("a2", T + 2, "503 Overloaded retry-after-ms=4000"),
       failed("a3", T + 3, "401 Invalid API key"),
     ];
     const [, row, ...more] = buildRows({ ...idle, entries });
