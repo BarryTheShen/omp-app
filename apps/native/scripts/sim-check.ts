@@ -2290,7 +2290,7 @@ await step("the server restarts mid-reply: the app reconnects by itself and send
 
 /**
  * Makes the thread `id` a long one: `before` updates, a question, and `after` more, a minute apart. They go into its file
- * while the server is stopped, as posting them takes minutes; each is taller than a phone's screen.
+ * while the server is stopped, as posting them takes minutes. A few of them are lines on the screen, others three screens.
  */
 async function lengthen(id: string, before: number, after: number): Promise<void> {
   await stopServer();
@@ -2302,7 +2302,7 @@ async function lengthen(id: string, before: number, after: number): Promise<void
     text: [
       `Report ${number}.`,
       ...Array.from(
-        { length: 12 + ((number * 7) % 11) },
+        { length: 4 + ((number * 17) % 37) },
         () =>
           "It says in two lines on a phone what was done in this one and what came of all that.",
       ),
@@ -2343,8 +2343,9 @@ await step(
   async () => {
     const title = "A question further up";
     const id = await threadThatAsks(title, []);
-    // The list guesses how high an entry is from the few it has drawn. A real thread of this length had one of its last
-    // entries over the question for good (`flashListHold.test.ts` has the reason; these even ones did not show it here).
+    // The list guesses how high an entry is from the few it has drawn. Until Dec 29 it moved those before the question with
+    // each new guess and not those after it: one from far below was then taken to stand where the question does. With
+    // entries of about one height it came upon the question's neighbour in time, and all was well.
     await lengthen(id, 19, 73);
     await port("WorkThreadsPort").seen?.({ id, at: Date.now() });
     const hung = flow("wb-question-up", { THREAD: title });
