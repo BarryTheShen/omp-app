@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import type {
   AgentId,
   FolderPath,
+  HarnessInfo,
   RunningChat,
   RunningChatState,
   RunningSession,
@@ -72,6 +73,8 @@ import type { ChatTarget } from "../chat/controller";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { dashboardLabel } from "../dashboard/waiting";
 import { folderName } from "../folders/folder";
+import { GoOnItems } from "../goOn/GoOnDialog";
+import { goOn } from "../goOn/goOn";
 import { InboxButton } from "../inbox/InboxButton";
 import { isImeEnter } from "../keys/ime";
 import { KEYS, keycap } from "../keys/table";
@@ -275,6 +278,7 @@ export function Sidebar({
   const persistent = usePersistentChats(client);
   const canMove = hasPersistentChats(client);
   const canWake = hasWakeUps(client);
+  const going = goOn(client);
   /** Agents, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
@@ -430,6 +434,7 @@ export function Sidebar({
       setWaking({ id, title: shownTitleOf(id) });
       setWakeUpsOpen(true);
     },
+    goOn: (id, to) => going.ask(id, shownTitleOf(id), to),
     rename: (id, typed) => {
       const session = sessionOf(id);
       if (session !== undefined) rename(session, typed);
@@ -518,6 +523,7 @@ export function Sidebar({
         canMove={canMove}
         canWake={canWake}
         canStop={runningOf.has(session.id)}
+        goesOnIn={going.programs(session.id)}
         does={does}
       />,
     );
@@ -545,6 +551,7 @@ export function Sidebar({
         canMove={canMove}
         canWake={canWake && session !== null}
         canStop={session !== null && runningOf.has(chat)}
+        {...(session === null ? {} : { goesOnIn: going.programs(chat) })}
         does={does}
       />,
     );
@@ -579,6 +586,7 @@ export function Sidebar({
         canMove={canMove && chat.sessionFile !== null}
         // A chat stopped before omp has written its file would leave no chat behind: Stop waits for the file.
         canStop={chat.sessionFile !== null}
+        {...(chat.sessionFile === null ? {} : { goesOnIn: going.programs(chat.threadId) })}
         does={does}
       />,
     );
@@ -1066,6 +1074,7 @@ interface RowDeeds {
   readonly allowToAll: (id: ThreadId, may: boolean) => void;
   readonly takeRequests: (id: ThreadId, takes: boolean) => void;
   readonly wakeUps: (id: ThreadId) => void;
+  readonly goOn: (id: ThreadId, to: HarnessInfo) => void;
   readonly rename: (id: ThreadId, typed: string) => void;
   readonly addTodo: (id: ThreadId) => void;
   readonly remove: (id: ThreadId) => void;
@@ -1073,6 +1082,8 @@ interface RowDeeds {
   readonly stop: (id: ThreadId) => void;
   readonly swipe: (id: ThreadId, open: boolean) => void;
 }
+
+const NOWHERE: readonly HarnessInfo[] = [];
 
 /** One object for good that does each deed as the list last drawn does it. */
 const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
@@ -1083,6 +1094,7 @@ const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
   allowToAll: (id, may) => now.current?.allowToAll(id, may),
   takeRequests: (id, takes) => now.current?.takeRequests(id, takes),
   wakeUps: (id) => now.current?.wakeUps(id),
+  goOn: (id, to) => now.current?.goOn(id, to),
   rename: (id, typed) => now.current?.rename(id, typed),
   addTodo: (id) => now.current?.addTodo(id),
   remove: (id) => now.current?.remove(id),
@@ -1111,6 +1123,7 @@ const ChatRow = memo(function ChatRow({
   canMove = false,
   canWake = false,
   canStop = false,
+  goesOnIn = NOWHERE,
   helpers,
   unfolded = false,
   does,
@@ -1150,6 +1163,8 @@ const ChatRow = memo(function ChatRow({
   readonly canWake?: boolean;
   /** Stop running in its menu, for a chat that runs on the server now (D1). */
   readonly canStop?: boolean;
+  /** The programs it can be gone on with in, in its menu: the same list for as long as they are the same. */
+  readonly goesOnIn?: readonly HarnessInfo[];
   /** "3 helpers, 2 working", for a chat that had some in the last day; its arrow shows them (`unfolded`). */
   readonly helpers?: string;
   readonly unfolded?: boolean;
@@ -1170,7 +1185,7 @@ const ChatRow = memo(function ChatRow({
   const titleButton = useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The row has a menu: a saved chat's Rename and Delete, a running chat's Stop running, or both. */
-  const hasMenu = saved || canMove || canStop;
+  const hasMenu = saved || canMove || canStop || goesOnIn.length > 0;
   const canPin = saved && !persistent;
   const now = {
     saved,
@@ -1181,6 +1196,7 @@ const ChatRow = memo(function ChatRow({
     persistent,
     mayToAll: mayToAll !== undefined,
     takesRequests: takesRequests !== undefined,
+    goesOnIn,
   };
   /** What the open menu offers, as it was when it opened: an entry that came or went moved the others under the pointer. */
   const [offers, setOffers] = useState(now);
@@ -1390,6 +1406,7 @@ const ChatRow = memo(function ChatRow({
                     {WAKE_UPS.menu}
                   </DropdownMenuItem>
                 )}
+                <GoOnItems programs={offers.goesOnIn} onPick={(to) => does.goOn(id, to)} />
                 {offers.saved && (
                   <DropdownMenuItem onClick={() => setEditing(true)}>
                     <PencilLine />

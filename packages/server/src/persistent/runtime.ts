@@ -10,6 +10,7 @@ import {
   type PersistentChatsResult,
   QUIET_SUMMARY_TOKENS,
   type SessionFile,
+  type SessionFilePath,
   type StreamKey,
   streamKey,
   type ThreadId,
@@ -26,6 +27,8 @@ export interface PersistentChatsContext {
   readonly book: PersistentBook;
   /** A chat's row; null while its first reply runs and it has no file; undefined: there is no such chat. */
   readonly rowOf: (chat: ThreadId) => Promise<SessionFile | null | undefined>;
+  /** Whose chat a file is; undefined: omp's. */
+  readonly harnessOf: (file: SessionFilePath) => string | undefined;
   /** Hears of each chat whose row changed, and of each whose file is there no more (`gone`). */
   readonly onRowChange: (listener: (chat: ThreadId, gone: boolean) => void) => () => void;
   /** Whether a chat is a job of an agent with a folder of its own: it is that one's, and ends with the job. */
@@ -79,7 +82,10 @@ export function createPersistentChats(context: PersistentChatsContext): Persiste
       book.list().map(async ({ chat, since, toAll, requests }): Promise<PersistentChat[]> => {
         const session = missing.has(chat) ? undefined : await context.rowOf(chat);
         if (session === undefined) missing.add(chat);
-        return session === undefined ? [] : [{ chat, since, session, toAll, requests }];
+        if (session === undefined) return [];
+        const harness = session === null ? undefined : context.harnessOf(session.sessionFile);
+        const runsOn = harness === undefined ? {} : { harness };
+        return [{ chat, since, session, ...runsOn, toAll, requests }];
       }),
     );
     return { chats: rows.flat() };

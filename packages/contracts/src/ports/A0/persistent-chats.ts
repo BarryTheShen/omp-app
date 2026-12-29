@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
-import { definePort } from "../../core/envelope";
+import { definePort, HarnessId } from "../../core/envelope";
 import { ThreadId } from "../../core/ids";
 import { SessionFile } from "../A1/session-file-store";
 
@@ -20,6 +20,8 @@ export const PersistentChat = z.object({
   since: z.int().nonnegative(),
   /** Its row, its subagents left out; null while its first reply runs, as omp writes its file after that. */
   session: SessionFile.nullable(),
+  /** Whose chat it is, once it has a row; left out for omp's. Beside the row, which an app from before reads strictly. */
+  harness: HarnessId.optional(),
   /** Whether it may send a message to all (`A0.broadcasts`), in its own name: only the person allows it that. */
   toAll: z.boolean(),
   /**

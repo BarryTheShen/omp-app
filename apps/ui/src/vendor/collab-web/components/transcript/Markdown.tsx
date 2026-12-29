@@ -55,8 +55,8 @@ export const ThreadLinkContext = createContext<
 >(null);
 
 /**
- * omp-app: opens a chat a message names (`@Home servers`, an `omp-chat:<id>` link; `chatsAsLinks`). Without one, such a
- * link is text.
+ * omp-app: opens a chat a message names (`@Home servers`, an `omp-chat:<id>` link; `chatsAsLinks`), or a notice about
+ * another chat. Without one, such a link is text.
  */
 export const ChatLinkContext = createContext<((chat: ThreadId) => void) | null>(null);
 

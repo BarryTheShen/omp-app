@@ -13,6 +13,7 @@ import { TURNS_METHODS } from "./turns";
 export const PROGRAM_METHODS = [
   ...TURNS_METHODS,
   "get_available_commands",
+  "sum_up_for_another",
 ] as const satisfies readonly ChatHostMethod[];
 
 const COMPACT = /^\s*\/compact(?:\s+(.*?))?\s*$/s;
