@@ -12,6 +12,7 @@ import type {
   ExtensionAPI,
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
+import { brand } from "@omp-app/contracts/brand";
 import type { ChatModel } from "@omp-app/contracts/chat";
 import {
   type ChatEvent,
@@ -100,7 +101,7 @@ class PiChat implements HarnessedChat {
     const { session, manager, given, missing } = await openSession(
       this.#file,
       this.#models,
-      { ours: { name: "omp-app", factory: (pi) => this.#hook(pi) }, notes: this.#chat.notes },
+      { ours: { name: brand.name, factory: (pi) => this.#hook(pi) }, notes: this.#chat.notes },
       this.#options,
       before,
     );
