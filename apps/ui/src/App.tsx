@@ -61,6 +61,7 @@ import {
 } from "./folders/folder";
 import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
+import { GoOnDialog } from "./goOn/GoOnDialog";
 import { useRunningInbox } from "./inbox/feed";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
 import { KEYS, keycap } from "./keys/table";
@@ -868,7 +869,7 @@ function Shell({
       data-app-root="true"
     >
       {/* The app's one link engine (`links/LinkEngine.tsx`): every rendered text follows its links the same way. */}
-      <LinkEngine client={client} over={places.over}>
+      <LinkEngine client={client} over={places.over} onChat={openById}>
         <ThreadLinkContext value={threads.show}>
           <ThreadIdsContext value={threads.known}>
             <GoToVoiceContext value={threads.goToVoice}>
@@ -1096,6 +1097,7 @@ function Shell({
                   onOpenChange={setToAll}
                   onChat={openChat}
                 />
+                <GoOnDialog client={client} onOpen={openById} />
                 {settingsLoaded && (
                   <Boundary page="settings" onClose={() => setSettings(false)}>
                     <Suspense fallback={null}>

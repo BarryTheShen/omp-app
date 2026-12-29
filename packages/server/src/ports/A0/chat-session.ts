@@ -90,7 +90,10 @@ import {
   type PromptParams,
   type PromptResultEvent,
   parseChatHostParams,
+  type QueuedMessage,
+  QueueName,
   type ShellRunResult,
+  type SummedUpForAnother,
 } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import { ChatHostClient, ChatHostRequestError } from "../../chat-program/client";
@@ -282,6 +285,13 @@ function noteFirstPrompt(entry: ChatEntry, sent: string): void {
 }
 /** The connection a queued task opens a chat for (#14): no page has it, so the task lets its view go once it has sent. */
 const TASK_CONNECTION = "app:tasks";
+
+/** What no page asks of a chat, and what one hears that does. */
+const APPS_OWN: Partial<Record<ChatHostMethod, string>> = {
+  leave_notice: "Only the app itself leaves a notice in a chat.",
+  summarise_when_quiet: "Only the app itself says when a chat is summarised.",
+  sum_up_for_another: "Only the app itself has a chat summed up for another (A0.goOn).",
+};
 /** A call the app makes itself, for no page. */
 const ownCall = (): PortHandlerContext => ({
   signal: new AbortController().signal,
@@ -1857,15 +1867,9 @@ export class ChatSessionPortRuntime {
       });
     }
     // Its notice would read as the app's, and which chats are persistent agents says when one is summarised.
-    if (method === "leave_notice" || method === "summarise_when_quiet")
-      throw new AppFailure({
-        code: "permission",
-        message:
-          method === "leave_notice"
-            ? "Only the app itself leaves a notice in a chat."
-            : "Only the app itself says when a chat is summarised.",
-        retryable: false,
-      });
+    const why = APPS_OWN[method];
+    if (why !== undefined)
+      throw new AppFailure({ code: "permission", message: why, retryable: false });
     if (method === "prompt") noteFirstPrompt(entry, (params.value as PromptParams).text);
     const isAgents = this.#context.isAgentsChat?.(args.threadId) === true;
     // Where a file attached to the chat goes is not asked of a host behind a wall, which may name any folder, nor of
@@ -3600,6 +3604,53 @@ export class ChatSessionPortRuntime {
     pauseAt: async (threadId: ThreadId, percent: number): Promise<void> => {
       const folder = this.#context.processRegistry.folderOf(threadId);
       if (folder !== undefined) await this.#usagePause?.setMark(threadId, folder, percent);
+    },
+  };
+
+  /** What it takes to go on with a chat in another one (`go-on/`). */
+  readonly goOn = {
+    /** Has the chat's program write down what the other needs; it is started for that where none runs the chat. */
+    sumUp: async (asked: ThreadId): Promise<SummedUpForAnother> => {
+      const threadId = this.#aliases.get(asked) ?? asked;
+      await this.#whenOpened(threadId);
+      const opened = this.#entryOrUndefined(threadId) === undefined;
+      if (opened) await this.open({ threadId }, ownCall());
+      const entry = this.#entry(threadId);
+      try {
+        await this.#ensureRunning(entry);
+        if (!entry.methods.includes("sum_up_for_another"))
+          throw unavailable(
+            "This chat still runs on an older version of the app. It takes this one as soon as it is at rest: try again then.",
+          );
+        return await entry.client.request("sum_up_for_another", {});
+      } finally {
+        if (opened) this.#releaseView(entry, TASK_CONNECTION);
+      }
+    },
+    /**
+     * Takes back what waits in a chat that runs, those whose text `goes`; what its program takes up meanwhile is not
+     * among it.
+     */
+    takeWaiting: async (
+      asked: ThreadId,
+      goes: (text: string) => boolean,
+    ): Promise<readonly QueuedMessage[]> => {
+      const entry = this.#entryOrUndefined(this.#aliases.get(asked) ?? asked);
+      if (entry === undefined || !this.#isRunning(entry)) return [];
+      const { queuedMessages } = await entry.client.request("get_state", {});
+      const taken: QueuedMessage[] = [];
+      for (const queue of QueueName.options)
+        for (const message of queuedMessages[queue].filter(goes)) {
+          const back = await entry.client.request("remove_queued_message", { message, queue });
+          if (back.removed)
+            taken.push({ text: back.text, ...(back.images && { images: back.images }) });
+        }
+      return taken;
+    },
+    /** Has the chat read what waits for it (`A0PortContext.toTell`) now, where its program can without a turn. */
+    tell: (asked: ThreadId): void => {
+      const entry = this.#entryOrUndefined(this.#aliases.get(asked) ?? asked);
+      if (entry !== undefined && this.#isRunning(entry)) void this.#leaveNotices(entry);
     },
   };
 
