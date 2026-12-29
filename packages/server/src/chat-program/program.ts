@@ -16,7 +16,7 @@ import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
 /** What a harness brings to its chats. */
-export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state"> {
+export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state" | "works"> {
   /** What it answers beside its turns: its models, and what more it has. */
   readonly methods: ChatMethods;
   /** Those of them that may take long, and what ends one: they are answered whatever else still is. */
@@ -26,7 +26,7 @@ export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state"> {
 }
 
 /** The chat, as its harness has it. */
-export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone"> {
+export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "settle"> {
   readonly frame: ChatFrame;
   /** Its file; another's once the chat began anew. */
   readonly file: () => ChatFile;
@@ -75,6 +75,7 @@ export async function runProgram(
       another: begin,
       answer: async (run) => harness?.answer(run),
       state: () => harness?.state() ?? {},
+      works: () => harness?.works?.() === true,
     });
     harness = await harnessed({
       frame,
@@ -82,6 +83,7 @@ export async function runProgram(
       hold: turns.hold,
       begin: turns.begin,
       alone: turns.alone,
+      settle: turns.settle,
       tools: appTools(frame, traits),
       notes,
     });
