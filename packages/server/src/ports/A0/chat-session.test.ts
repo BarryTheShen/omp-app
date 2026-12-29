@@ -3011,6 +3011,23 @@ describe("the chat session runtime: the host's requests and UI state", () => {
     }
   }
 
+  test("the app's own chat for a sign-in keeps no one waiting for you, and ends as its page closes it", async () => {
+    const created: FakeChatHost[] = [];
+    const { processRegistry, runtime, open, handlers } = runtimeWithIdleClose(created, 60_000);
+    await open({ folderPath: folder, start: "new", apart: true }, call("one"));
+    const [process] = created;
+    process?.emitRequest("ui-1", "ui.confirm", confirm);
+    process?.emitRequest("ui-2", "ui.input", { title: "Which one?" });
+    await ticks();
+    expect(runtime.isApart(authorityThread)).toBe(true);
+    expect(runtime.waiting.waitingFor(authorityThread)).toBe(false);
+    expect(runtime.waiting.asks()).toEqual([]);
+    await getHandler(handlers, "close")({ threadId: authorityThread }, call("one"));
+    await ticks(20);
+    expect(processRegistry.has(authorityThread)).toBe(false);
+    expect(process?.status).toBe("stopped");
+  });
+
   test("a call of a page's tool or URI scheme is answered only by the page that gave it, and keeps no one waiting for you", async () => {
     const created: FakeChatHost[] = [];
     const { processRegistry, runtime, open, handlers } = runtimeWithIdleClose(created, 1_000);

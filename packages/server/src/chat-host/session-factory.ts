@@ -491,7 +491,8 @@ export async function createChatSession(
         modelRegistry.getError()?.message ??
         (parsed.model !== undefined ? created.modelFallbackMessage : undefined);
       if (problem !== undefined) throw new Error(problem);
-      notice(NO_MODEL_HINT);
+      hint = NO_MODEL_HINT;
+      notice(hint);
     }
   } catch (error) {
     await session.dispose().catch(() => undefined);
