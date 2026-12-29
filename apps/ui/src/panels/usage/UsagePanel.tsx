@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController, ChatUsage } from "../../chat/controller";
+import { RUNS_ON, useProgramOf } from "../../chat/newChatsOn";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
 import { useLacks } from "../../chat/useLacks";
 import { oldReadingAt, onFreshLimits, useLimits } from "../../dashboard/limits";
@@ -947,14 +948,23 @@ export function UsagePanel({
   // Another program's chat spends the accounts that is signed in to; one that reads none leaves omp's.
   const harness = limits ? chat.harness : undefined;
   const runsOn = client.harnesses.find(({ id }) => id === harness)?.name;
+  const program = useProgramOf(client, chat);
   return (
     <div className="flex flex-col divide-y divide-l2">
-      {!lacks.has("statistics") && (
+      {(program !== null || !lacks.has("statistics")) && (
         <Section title="This chat">
+          {program !== null && (
+            <dl className="flex items-baseline justify-between gap-3 text-[0.8125rem]">
+              <dt className="text-t3">{RUNS_ON}</dt>
+              <dd className="min-w-0 truncate text-t1">{program}</dd>
+            </dl>
+          )}
           {chat === null ? (
             <p className="text-[0.8125rem] text-t3">Open a chat to see its usage.</p>
           ) : (
-            <ChatUsageSection key={chat.threadId ?? "new"} chat={chat} client={client} />
+            !lacks.has("statistics") && (
+              <ChatUsageSection key={chat.threadId ?? "new"} chat={chat} client={client} />
+            )
           )}
         </Section>
       )}

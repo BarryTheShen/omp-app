@@ -41,6 +41,7 @@ import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { EndRoom } from "./endRoom";
 import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
+import type { Lacks } from "./harness";
 import { MessageActions } from "./MessageActions";
 import { ReadingPlaces } from "./readingPlaces";
 import { replyOf, type TranscriptRow, toolResults } from "./rows";
@@ -1335,7 +1336,7 @@ export function TranscriptList({
         </div>
       )}
       {empty && welcome !== null && (
-        <Welcome folder={welcome.folder} onSuggest={welcome.onSuggest} />
+        <Welcome folder={welcome.folder} lacks={snapshot.lacks} onSuggest={welcome.onSuggest} />
       )}
       {!empty && !atEnd && !follows && (
         // Only for a reader who left the end; on a phone a round button in the corner, clear of the text being read.
@@ -1375,9 +1376,11 @@ const GREETING = "What are we working on?";
  */
 function Welcome({
   folder,
+  lacks,
   onSuggest,
 }: {
   readonly folder: string;
+  readonly lacks: Lacks;
   readonly onSuggest: (text: string) => void;
 }): ReactNode {
   const phone = usePhone();
@@ -1391,9 +1394,9 @@ function Welcome({
       />
     );
   const keys: readonly (readonly [string, string])[] = [
-    ["/", "commands"],
+    ...(lacks.has("commands") ? [] : ([["/", "commands"]] as const)),
     ["@", "files"],
-    ["!", "shell"],
+    ...(lacks.has("shell") ? [] : ([["!", "shell"]] as const)),
     ...(phone ? [] : ([["Enter", "send"]] as const)),
   ];
   return (

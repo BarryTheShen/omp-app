@@ -17,6 +17,7 @@ import { DebugLog } from "./DebugLog";
 import { Devices } from "./Devices";
 import { Line } from "./Line";
 import { LookScopeSwitch } from "./LookScope";
+import { NewChatsSection } from "./NewChatsSection";
 import { OmpSection } from "./OmpSection";
 import { QuickPromptsSection } from "./QuickPromptsSection";
 import { SearchSection } from "./SearchSection";
@@ -116,6 +117,8 @@ export function AppPage({
       {phone && <QuickPromptsSection />}
       <Anchor id="server" />
       <ServerSection focusLink={focusServerLink} />
+      <Anchor id="new-chats" />
+      <NewChatsSection client={client} />
       <Anchor id="omp" />
       <OmpSection client={client} />
       <Anchor id="search" />

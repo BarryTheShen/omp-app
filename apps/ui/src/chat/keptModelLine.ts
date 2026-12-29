@@ -9,14 +9,17 @@ import type { ChatModel } from "./store";
 export interface ModelLine {
   readonly model: ChatModel;
   readonly role: string | null;
-  readonly thinkingLevel: string;
+  /** Null on a program that has none. */
+  readonly thinkingLevel: string | null;
 }
 
 const KEY = "omp-app:model-lines";
 /** The most chats whose line is kept: the oldest goes first. */
 const KEPT = 300;
-/** A new chat's line (it has no thread id yet): the one a new chat showed last. */
+/** A new chat's line (it has no thread id yet): the one a new chat on the same program showed last. */
 const NEW = "*new";
+const keyOf = (threadId: string | null, harness: string | undefined): string =>
+  threadId ?? (harness === undefined ? NEW : `${NEW}:${harness}`);
 
 function all(): Record<string, ModelLine> {
   try {
@@ -27,14 +30,17 @@ function all(): Record<string, ModelLine> {
   }
 }
 
-/** The line `threadId` (null: a new chat) last showed whole; null for a chat this browser has not shown. */
-export function keptModelLine(threadId: string | null): ModelLine | null {
-  return all()[threadId ?? NEW] ?? null;
+/**
+ * The line `threadId` (null: a new chat, on the program `harness`) last showed whole; null for a chat this browser has not
+ * shown.
+ */
+export function keptModelLine(threadId: string | null, harness?: string): ModelLine | null {
+  return all()[keyOf(threadId, harness)] ?? null;
 }
 
-/** Keeps `line` as `threadId`'s (null: a new chat), unless it is the one kept already. */
-export function keepModelLine(threadId: string | null, line: ModelLine): void {
-  const key = threadId ?? NEW;
+/** Keeps `line` as `threadId`'s (null: a new chat, on the program `harness`), unless it is the one kept already. */
+export function keepModelLine(threadId: string | null, line: ModelLine, harness?: string): void {
+  const key = keyOf(threadId, harness);
   const { [key]: before, ...others } = all();
   if (
     before !== undefined &&

@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ChatController, type ChatTarget, type PaneAsk } from "../chat/controller";
 import { LinkReopens } from "../chat/reopens";
@@ -57,7 +57,8 @@ function drawInPlace(pane: () => ParentNode | null, draw: () => void): void {
  * A chat's controller for as long as a view draws it; `id` tells one chat drawn from the next, and until the next one's
  * controller is made nothing is returned. A chat the page kept open (`chatCache`) is taken from there and shown as it is
  * now; it goes back there when the view moves on. A chat that could not open, or whose omp the server no longer has once
- * the link is back, is opened afresh: a new controller in its place, with what its message box held.
+ * the link is back, is opened afresh: a new controller in its place, with what its message box held. So is a new chat
+ * that is to run on another program than it was opened on, before anything was said in it.
  */
 export function useOpenedChat(
   client: AppClient,
@@ -69,6 +70,11 @@ export function useOpenedChat(
   const [opened, setOpened] = useState<(OpenedChat & { readonly id: string }) | null>(null);
   const latest = useRef({ chat, hears });
   latest.current = { chat, hears };
+  const program = chat.target.kind === "new" ? chat.target.harness : undefined;
+  const toProgram = useRef<(() => void) | null>(null);
+  // In a microtask: before the page is painted, and past the commit, in which nothing can be drawn at once (`flushSync`).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another program is the cue
+  useLayoutEffect(() => queueMicrotask(() => toProgram.current?.()), [program]);
   useEffect(() => {
     let times = 0;
     let leave = (): void => undefined;
@@ -82,6 +88,11 @@ export function useOpenedChat(
     };
     const follow = (next: ChatController, kept: boolean): void => {
       latest.current.hears.onController?.(next);
+      toProgram.current = () => {
+        const { target } = latest.current.chat;
+        if (target.kind !== "new" || next.target.kind !== "new" || next.store.hasMessages) return;
+        if (target.harness !== next.target.harness) afresh(next);
+      };
       if (!kept) void next.open(times === 0 ? latest.current.hears.firstOpen : undefined);
       const stopFollowing = reopens.follow(next.store);
       const stopAsks = next.onPaneAsk((ask) => {
@@ -97,6 +108,7 @@ export function useOpenedChat(
         afresh(next);
       });
       leave = () => {
+        toProgram.current = null;
         stopAsks();
         stopFollowing();
         latest.current.hears.onController?.(null);
@@ -114,7 +126,10 @@ export function useOpenedChat(
       const next = take(
         begun && threadId !== null ? { kind: "existing", threadId, sessionFile } : asked,
       );
-      if (next.chat !== before) next.chat.draft.goesOnFrom(before.draft);
+      if (next.chat !== before) {
+        next.chat.draft.goesOnFrom(before.draft);
+        next.chat.beginsPersistent = before.beginsPersistent;
+      }
       times += 1;
       drawInPlace(
         () => latest.current.hears.pane(),
