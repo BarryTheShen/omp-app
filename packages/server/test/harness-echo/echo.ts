@@ -2,12 +2,14 @@
  * A harness that answers with the words it was sent, one by one: it stands in for every harness but omp in the tests of
  * the server and of the apps. Its chats run on `src/chat-program/`, as a real one's do.
  *
- * - `read <file>` reads the file with a tool first, and answers with what is in it. So does a message files came with.
+ * - `read <file>` reads the file with a tool first, and answers with what is in it: also a skill's (`skill://<name>`). So
+ *   does a message files came with.
  * - It says how many pictures came.
  * - `env <name>` is answered with what that variable is in its program.
  * - `call_tool <name> <arguments as JSON>` calls one of the app's own tools and answers with what came; `sub_tool` does so
  *   as a subagent of the chat would.
- * - `told <words>` is answered with the lines that have these words, of what the app tells every chat.
+ * - `told <words>` is answered with the lines that have these words, of what the app tells every chat and of what the
+ *   person wrote for theirs.
  * - `earlier` is answered with what was said to it before, as its model would be given it again.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
@@ -22,6 +24,7 @@ import type {
 import type { ChatHostMethod, QueuedMessage } from "@omp-app/contracts/chat-host";
 import type { AppToolResult } from "../../src/chat-program/app-tool";
 import type { ChatFile } from "../../src/chat-program/chat-file";
+import { withSkillPath } from "../../src/chat-program/instructions";
 import type { HarnessedChat, OpenChat } from "../../src/chat-program/program";
 import { withFilePaths } from "../../src/chat-program/sent-files";
 import { type Run, TURNS_METHODS } from "../../src/chat-program/turns";
@@ -47,7 +50,8 @@ const nameOf = ({ provider, id }: ChatModel): string => `${provider}/${id}`;
 /** How long a word takes. */
 const WORD_MS = Number(process.env.ECHO_WORD_MS ?? 5);
 
-export function echoChat({ frame, file, tools, notes }: OpenChat): HarnessedChat {
+export function echoChat(chat: OpenChat): HarnessedChat {
+  const { frame, file, tools } = chat;
   /** The model the chat was last set to. */
   const model = (): ChatModel => {
     const set = file().entries.findLast((entry) => entry.type === "model_change");
@@ -55,7 +59,7 @@ export function echoChat({ frame, file, tools, notes }: OpenChat): HarnessedChat
   };
   return {
     state: () => ({ model: model() }),
-    answer: (run) => new Answer(run, model(), { file: file(), tools, notes }).give(),
+    answer: (run) => new Answer(run, model(), { ...chat, file: file() }).give(),
     methods: {
       set_model: async ({ provider, modelId }) => {
         const chosen = MODELS.find((each) => each.provider === provider && each.id === modelId);
@@ -81,7 +85,15 @@ function filesOf(text: string): string[] {
 }
 
 /** What of the chat an answer is made with. */
-type Chat = Pick<OpenChat, "tools" | "notes"> & { readonly file: ChatFile };
+type Chat = Omit<OpenChat, "file"> & { readonly file: ChatFile };
+
+/** All that a model of the echo's would be told before the chat. */
+const toldTo = ({ notes, instructions: { files, skills } }: Chat): string =>
+  [
+    notes,
+    ...files.map(({ text }) => text),
+    ...skills.filter(({ listed }) => listed).map((each) => `- ${each.name}: ${each.description}`),
+  ].join("\n");
 
 class Answer {
   readonly #run: Run;
@@ -108,7 +120,11 @@ class Answer {
       if (variable !== undefined) said.push(`${variable}: ${process.env[variable] ?? "not there"}`);
       const [, words] = /^told (.+)$/.exec(text) ?? [];
       if (words !== undefined)
-        said.push(...this.#chat.notes.split("\n").filter((line) => line.includes(words)));
+        said.push(
+          ...toldTo(this.#chat)
+            .split("\n")
+            .filter((line) => line.includes(words)),
+        );
       if (text === "earlier") said.push(...this.#earlier());
       const [, agent, name, args] = /^(call|sub)_tool (\w+) (\{.*\})$/s.exec(text) ?? [];
       if (name !== undefined && args !== undefined)
@@ -185,7 +201,9 @@ class Answer {
   /** What is in a file, read by a call of the app's `read` tool. */
   #read(path: string): Promise<string> {
     return this.#use("read", { path }, async () => {
-      const text = await Bun.file(resolve(this.#chat.file.folder, path)).text();
+      const { file, instructions } = this.#chat;
+      const found = withSkillPath(path, instructions.skills);
+      const text = await Bun.file(resolve(file.folder, found)).text();
       return { content: [{ type: "text", text }] };
     });
   }
