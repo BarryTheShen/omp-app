@@ -521,6 +521,8 @@ export type UsageRuleScopesResult = z.infer<typeof UsageRuleScopesResult>;
 export const PauseProviderArgs = z.strictObject({
   providerId: z.string().min(1).max(128),
   paused: z.boolean(),
+  /** Of this harness's own accounts (`UsageLimitStore.others`), not of omp's. */
+  harness: z.string().min(1).max(64).optional(),
 });
 export type PauseProviderArgs = z.infer<typeof PauseProviderArgs>;
 

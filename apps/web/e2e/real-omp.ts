@@ -38,6 +38,8 @@ const FILE_WATCH_REGISTRY = resolve(
 );
 const LOGGING = resolve(APP_ROOT, "packages/server/src/logging/index.ts");
 const ECHO = resolve(APP_ROOT, "packages/server/test/harness-echo/harness.ts");
+/** The echo beside omp or not; `limits`: what is said of its accounts' limits, as `omp usage --json` prints it. */
+type Echo = boolean | { readonly limits: unknown };
 export const screenshots = resolve(APP_ROOT, ".data/screenshots");
 
 /** Waits through the shell's initial layout frames, then until no finite animation or transition is running. */
@@ -401,7 +403,7 @@ async function startServer(
     readonly port: number;
     readonly serverFolder: string;
     readonly fileWatchFailure: "watcher-limit" | undefined;
-    readonly echo: boolean;
+    readonly echo: Echo;
   },
 ): Promise<{ readonly process: ChildProcess; readonly url: string }> {
   const script = join(root, "app-root-server.ts");
@@ -537,7 +539,7 @@ const server = await createCompositionServer({
   chatWrapper: ${options.chatWrapper === undefined ? "undefined" : JSON.stringify(options.chatWrapper)},
   ompArgs: ${options.noModel || !options.defaultModel ? "[]" : '["--model", "fake/fake-model"]'},
   fileWatch,
-  harnesses: ${options.echo} ? (at) => [echoHarness(at)] : undefined,
+  harnesses: ${options.echo === false ? "undefined" : `(at) => [echoHarness(at, ${options.echo === true ? "undefined" : JSON.stringify(options.echo.limits)})]`},
   idleCloseMs: ${options.idleCloseMs === undefined ? "undefined" : options.idleCloseMs},
   logger: createLogger({ dir: ${JSON.stringify(join(root, "logs"))} }),
   statsIntervalMs: 1000,
@@ -640,7 +642,7 @@ export const realTest = test.extend<{
   /** The app's default folder is the home folder: the server runs in it, as on the desktop. */
   serverInHome: boolean;
   /** Beside omp's chats the server runs those of the echo (`packages/server/test/harness-echo/`), as no build does. */
-  echo: boolean;
+  echo: Echo;
 }>({
   idleCloseMs: [undefined, { option: true }],
   seedSessions: [0, { option: true }],
