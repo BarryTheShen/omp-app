@@ -15,6 +15,8 @@ export interface AppSection {
   readonly phoneOnly?: boolean;
   /** Not on a phone, which has no keyboard (Keys). */
   readonly notOnPhone?: boolean;
+  /** Only on a server with more programs than omp to run a chat (New chats). */
+  readonly choosesProgram?: boolean;
 }
 
 export const APP_SECTIONS: readonly AppSection[] = [
@@ -49,6 +51,12 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "notifications", title: "Notifications", words: "push bark iphone alerts" },
   { id: "quick-prompts", title: "Quick prompts", words: "phone prompts buttons", phoneOnly: true },
   { id: "server", title: "Server", words: "address connect another server link" },
+  {
+    id: "new-chats",
+    title: "New chats",
+    words: "new chats run on program start begin",
+    choosesProgram: true,
+  },
   { id: "omp", title: OMP, words: `${OMP} version update switch` },
   { id: "search", title: "Search by meaning", words: "embedding semantic search chats" },
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
@@ -59,17 +67,19 @@ export const APP_SECTIONS: readonly AppSection[] = [
 
 /**
  * The sections a search (already trimmed and lower-cased) finds: by title or by their words. `sections`: another app's
- * own (the iPhone app has some the web app has not).
+ * own (the iPhone app has some the web app has not). `programs`: whether there is a program to choose for new chats.
  */
 export function appSectionsMatching(
   needle: string,
   phone: boolean,
   sections: readonly AppSection[] = APP_SECTIONS,
+  programs = false,
 ): readonly AppSection[] {
   if (needle === "") return [];
   return sections.filter(
     (section) =>
       (phone ? section.notOnPhone !== true : section.phoneOnly !== true) &&
+      (programs || section.choosesProgram !== true) &&
       `${section.title}\n${section.words}`.toLowerCase().includes(needle),
   );
 }

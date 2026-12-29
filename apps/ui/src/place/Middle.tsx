@@ -16,6 +16,7 @@ import { HelperName, HelperView } from "../agents/HelperView";
 import { Boundary } from "../Boundary";
 import type { ComposerHandle } from "../chat/Composer";
 import type { ChatController, ChatTarget } from "../chat/controller";
+import { type NewChatsOn, newChatsOn, OMP_ID, useNewChatsOn } from "../chat/newChatsOn";
 import { newChatHome, unsentMessages } from "../chat/unsent";
 import { DashboardPlace } from "../dashboard/DashboardPlace";
 import { attend } from "../inbox/feed";
@@ -23,6 +24,7 @@ import { FileOpenerScope, LinkPlace } from "../links/LinkEngine";
 import { OpenFile } from "../panels/files/OpenFile";
 import { showPanel } from "../panels/panel-state";
 import { SidePanel } from "../panels/SidePanel";
+import { isPhone } from "../phone";
 import { AgentPlace } from "../standing/AgentPlace";
 import { agentNamed } from "../standing/useAgents";
 import { Caret } from "./caret";
@@ -89,8 +91,19 @@ export function Middle({
   const [begun] = useState(() => new Map<ThreadId, OpenChat>());
 
   const under = chatUnder(state);
-  const main = under === null ? null : openChatOf(under, state, begun);
-  const chats = drawn(state, main, begun, composers);
+  const { known } = useNewChatsOn(client);
+  const opens = (place: ChatPlace): OpenChat => openChatOf(place, state, begun, newChatsOn(client));
+  // What new chats begin on was never heard on this device: a moment later it is, and the chat is not begun on another.
+  const main = under === null || (isFresh(under) && !known) ? null : opens(under);
+  const chats = drawn(state, main, opens, composers);
+  // A new chat left with nothing in its box: the next one begins on the standard program again.
+  const { key: freshKey } = state.fresh;
+  const freshDrawn = chats.some(({ box }) => box === freshKey) ? freshKey : null;
+  const drawnBefore = useRef<string | null>(null);
+  useEffect(() => {
+    if (drawnBefore.current === freshKey && freshDrawn === null) places.runOn(freshKey, null);
+    drawnBefore.current = freshDrawn;
+  }, [places, freshKey, freshDrawn]);
   const inFront =
     here.file === undefined && (here.place.kind === "chat" || here.place.kind === "new");
   const chatShown = inFront && !(phone && here.list === true);
@@ -125,7 +138,12 @@ export function Middle({
     },
     onSent: (chat, made) => {
       if (made === null) {
-        places.sent(chat.box);
+        const { target } = chat;
+        const program = target.kind === "new" ? target.harness : undefined;
+        places.sent(
+          chat.box,
+          program ?? (newChatsOn(client).getSnapshot().programs.length > 0 ? OMP_ID : undefined),
+        );
         void takeLeftOver(places);
         return;
       }
@@ -145,6 +163,11 @@ export function Middle({
         });
     },
     onNewChat: () => places.go({ place: { kind: "new" } }),
+    onRunOn: (chat, program) => {
+      places.runOn(chat.box, program);
+      // From the menu it was chosen in back to the words; not on a phone, whose keyboard would come up.
+      if (!isPhone()) caret.request(chat.id);
+    },
   }));
 
   useEffect(() => onChat(controller), [controller, onChat]);
@@ -344,13 +367,23 @@ type ChatPlace = Extract<Place, { kind: "chat" | "new" }>;
 
 function openChatOf(
   place: ChatPlace,
-  { fresh }: Places,
+  { fresh, on }: Places,
   begun: ReadonlyMap<ThreadId, OpenChat>,
+  programs: NewChatsOn,
 ): OpenChat {
   if (place.kind === "new") {
     const { key, folder } = place.sent ?? fresh;
+    const chosen = on?.[key];
+    // Words that went keep to their program, also on a server that has it no more: it says so, and they come back.
+    const harness =
+      place.sent === undefined ? programs.runs(chosen) : chosen === OMP_ID ? undefined : chosen;
     // Its folder is part of its name: a new chat begins in one, so in another it is opened anew, with the same words.
-    return { id: `${key} ${folder}`, box: key, target: { kind: "new", folder }, folder };
+    return {
+      id: `${key} ${folder}`,
+      box: key,
+      target: { kind: "new", folder, ...(harness === undefined ? {} : { harness }) },
+      folder,
+    };
   }
   return {
     id: begun.get(place.id)?.id ?? place.id,
@@ -368,12 +401,12 @@ function openChatOf(
 function drawn(
   state: Places,
   main: OpenChat | null,
-  begun: ReadonlyMap<ThreadId, OpenChat>,
+  opens: (place: ChatPlace) => OpenChat,
   composers: ReadonlyMap<string, ComposerHandle>,
 ): readonly OpenChat[] {
   const chats = main === null ? [] : [main];
   const add = (place: ChatPlace, wanted: (chat: OpenChat) => boolean): void => {
-    const chat = openChatOf(place, state, begun);
+    const chat = opens(place);
     if (wanted(chat) && !chats.some(({ id }) => id === chat.id)) chats.push(chat);
   };
   for (const { place } of state.steps)

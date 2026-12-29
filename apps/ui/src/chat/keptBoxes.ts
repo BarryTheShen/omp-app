@@ -49,7 +49,7 @@ const KEPT_FOR_MS = 30 * 24 * 60 * 60_000;
 const TIMES = "times";
 const NOT_UPLOADED = "It was not uploaded yet when the page closed: add it again.";
 /** An uploaded file is in the folder of its chat, and a new chat's box comes back in another new chat. */
-const OTHER_CHAT = "It went to a chat that was not begun: add it again.";
+export const OTHER_CHAT = "It went to a chat that was not begun: add it again.";
 
 /** A box is kept under its chat's names: a new chat's pane, and the chat's id once it has one (`ChatDraft`'s keys). */
 export class KeptBoxes {
