@@ -302,9 +302,11 @@ class PiChat implements HarnessedChat {
     const message = run.messages.at(-1);
     if (message === undefined) return;
     const file = this.#chat.file();
-    const id = lastSaid(file, 1)[0];
+    const [id, before] = lastSaid(file, 2).reverse();
     await this.#renew(async () => {
-      if (!this.#stale && file === this.#file && this.#model() !== undefined) return;
+      // Stopped before pi was given it, while the memory was searched, the message before stands in the file alone.
+      const heard = before === undefined || this.#journal.has(before);
+      if (heard && !this.#stale && file === this.#file && this.#model() !== undefined) return;
       const anew = file === this.#file;
       await this.#end(anew ? "reload" : "new");
       await this.open({ anew, ...(id === undefined ? {} : { before: id }) });
