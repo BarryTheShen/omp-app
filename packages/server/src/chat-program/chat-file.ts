@@ -23,6 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import type { ChatMessage, EntryBase, ImageContent, SessionEntry } from "@omp-app/contracts/chat";
 import { parseSessionContent } from "../modules/A1/sessions/parser";
 import { sessionBucketPath } from "../modules/A1/sessions/paths";
+import type { SessionTitleSource } from "../modules/A1/sessions/types";
 
 type WithoutBase<Entry> = Entry extends EntryBase ? Omit<Entry, keyof EntryBase> : never;
 /** What is said of an entry. Its time and the entry it follows come with writing it, and an id where it has none yet. */
@@ -74,6 +75,7 @@ export class ChatFile {
   /** A line was cut off after them, by a disk that took no more or a program that ended. */
   #torn = false;
   #title = "";
+  #named: SessionTitleSource = "user";
 
   private constructor(
     of: Pick<ChatFile, "id" | "path" | "folder" | "startedAt"> & { readonly pictures?: string },
@@ -147,6 +149,7 @@ export class ChatFile {
     file.#saved = file.#entries.length;
     file.#torn = statSync(path).size > file.#size;
     file.#title = titleSlot.title;
+    file.#named = titleSlot.source ?? "user";
     return file;
   }
 
@@ -218,9 +221,9 @@ export class ChatFile {
     if (entry.type === "message") this.#messageCount++;
   }
 
-  /** Names the chat; a name longer than its line is cut. */
-  rename(title: string): void {
-    const line = titleLine(title);
+  /** Names the chat; a name longer than its line is cut. `by`: the person or the chat itself, or nobody (`auto`). */
+  rename(title: string, by: SessionTitleSource = "user"): void {
+    const line = titleLine(title, by);
     if (this.#size > 0) {
       const file = openSync(this.path, constants.O_WRONLY);
       try {
@@ -230,6 +233,7 @@ export class ChatFile {
       }
     }
     this.#title = line.title;
+    this.#named = by;
   }
 
   #save(): void {
@@ -240,7 +244,7 @@ export class ChatFile {
     if (this.#size === 0) {
       const head = { type: "session", version: 3, id: this.id, timestamp: this.startedAt };
       const whole = Buffer.concat([
-        titleLine(this.#title).bytes,
+        titleLine(this.#title, this.#named).bytes,
         Buffer.from(json({ ...head, cwd: this.folder }) + lines),
       ]);
       mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
@@ -333,7 +337,10 @@ function entryOf(line: string): SessionEntry | undefined {
 const json = (value: unknown): string => `${JSON.stringify(value)}\n`;
 
 /** The title line, and the title as it fits there. */
-function titleLine(title: string): { readonly title: string; readonly bytes: Buffer } {
+function titleLine(
+  title: string,
+  source: SessionTitleSource,
+): { readonly title: string; readonly bytes: Buffer } {
   const at = new Date().toISOString();
   const line = (text: string, pad: string): Buffer =>
     Buffer.from(
@@ -341,7 +348,7 @@ function titleLine(title: string): { readonly title: string; readonly bytes: Buf
         type: "title",
         v: 1,
         title: text,
-        ...(text === "" ? {} : { source: "user" }),
+        ...(text === "" ? {} : { source }),
         updatedAt: at,
         pad,
       }),
