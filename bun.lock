@@ -271,6 +271,7 @@
     "@shopify/flash-list@2.3.3": "patches/@shopify%2Fflash-list@2.3.3.patch",
     "@oh-my-pi/pi-agent-core@19.9.1": "patches/@oh-my-pi%2Fpi-agent-core@19.9.1.patch",
     "@expo/metro-config@58.0.24": "patches/@expo%2Fmetro-config@58.0.24.patch",
+    "@earendil-works/pi-coding-agent@1.12.0": "patches/@earendil-works%2Fpi-coding-agent@1.12.0.patch",
     "pi-background-tasks@2.8.0": "patches/pi-background-tasks@2.8.0.patch",
   },
   "packages": {

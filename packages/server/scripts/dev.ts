@@ -105,6 +105,7 @@ import {
 import { type Harness, Harnesses } from "../src/harness/harness";
 import { NewerChat, newerHarness } from "../src/harness/newer-chat";
 import { ompHarness } from "../src/harness/omp";
+import { piCommand, piHarness } from "../src/harness/pi/harness";
 import { openLaunchHistory } from "../src/launch-history";
 import {
   buildDebugReport,
@@ -266,7 +267,7 @@ export interface CompositionServerOptions {
    */
   readonly ompBin?: string;
   readonly ompArgs?: readonly string[];
-  /** Test seam: harnesses beside omp; no build of the app has one. */
+  /** Test seam: the harnesses beside omp, in place of pi. */
   readonly harnesses?: (server: {
     readonly appDataDir: string;
     readonly homeDir: string;
@@ -577,6 +578,14 @@ export async function createCompositionServer(
   }
   const instanceId = crypto.randomUUID();
   const omp = health.status === "ok" && probe.version !== null ? { version: probe.version } : null;
+  /** pi, where its program is. */
+  const withPi = (): readonly Harness[] => {
+    const command = piCommand(chatHostBinary);
+    if (command === null) return [];
+    const log = chatLog(logger, "pi");
+    const onProblem = (reason: string): void => log.warn("harness.does_not_start", { reason });
+    return [piHarness({ appDataDir, homeDir, command, onProblem })];
+  };
   const harnesses = new Harnesses(
     ompHarness({
       agentDir,
@@ -603,7 +612,7 @@ export async function createCompositionServer(
         };
       },
     }),
-    options.harnesses?.({ appDataDir, homeDir }),
+    options.harnesses?.({ appDataDir, homeDir }) ?? withPi(),
     OMPS_OWN,
     () => ({
       [YOUR_YES_VARIABLE]: JSON.stringify(yourYes.lines),
@@ -2059,6 +2068,7 @@ export async function createCompositionServer(
     resting,
     links,
     answerOrder: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
+    harnessOf: (args) => harnesses.asksOf(args, (threadId) => a0Runtime.sessionFileOf(threadId)),
     filled: (args) => pictures.filled(args),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     greeted: (connectionId, client) => deviceVersions.heard(connectionId, client.version),
