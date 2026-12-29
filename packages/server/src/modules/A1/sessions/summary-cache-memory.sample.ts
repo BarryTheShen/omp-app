@@ -36,7 +36,8 @@ const MiB = 1024 * 1024;
 
 /**
  * Times one first-page listing and samples the process's resident memory while it runs. RSS can only be read in real time, so
- * the sampler is a real interval: it measures, and nothing waits on it.
+ * the sampler is a real interval: it measures, and nothing waits on it. It collects first: garbage that a busy computer has
+ * not come to yet is not what the listing holds.
  */
 async function measureFirstPage(store: SessionFileStore, input: SampleInput): Promise<Measurement> {
   Bun.gc(true);
@@ -45,6 +46,7 @@ async function measureFirstPage(store: SessionFileStore, input: SampleInput): Pr
   const originalOpen = fs.open.bind(fs);
   const opens = spyOn(fs, "open").mockImplementation(async (...args) => originalOpen(...args));
   const sampler = setInterval(() => {
+    Bun.gc(true);
     peak = Math.max(peak, process.memoryUsage.rss());
   }, 5);
   const started = performance.now();
