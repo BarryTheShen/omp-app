@@ -22,7 +22,7 @@ interface KeptServer {
   /** The menus of chats that another program than omp runs, by its name. */
   readonly menus?: Readonly<Record<string, KeptMenu>>;
   readonly hub?: ModelHub;
-  /** By model (`provider/id`), and under `LAST` the levels read last, whatever the model. */
+  /** By model (`provider/id`, another program's after its name), and under `LAST` the levels read last, whatever the model. */
   readonly levels?: Readonly<Record<string, readonly string[]>>;
   /** The box's model line as each chat last showed it whole (by thread id, `keyOfNew` for a new chat), oldest first. */
   readonly chips?: Readonly<Record<string, string>>;
@@ -35,6 +35,8 @@ const keyOfNew = (harness?: string): string => (harness === undefined ? "*new" :
 
 const file = () => new File(Paths.document, "model-cache.json");
 const LAST = "*";
+const keyOfLevels = (model: string, harness?: string): string =>
+  harness === undefined ? model : `${harness}:${model}`;
 let kept: Record<string, KeptServer> | null = null;
 
 function all(): Record<string, KeptServer> {
@@ -74,16 +76,14 @@ export function modelCache(server: string) {
     keepHub: (hub: ModelHub): void => keep(server, { hub }, false),
     /**
      * The levels the server named last for `model`; for null (a new chat whose model is not known yet), those it named
-     * last for any model.
+     * last for any model. Another program than omp (`harness`) may know other levels of the same model: its are apart.
      */
-    levels: (model: string | null): readonly string[] | null =>
-      all()[server]?.levels?.[model ?? LAST] ?? null,
-    keepLevels: (model: string, levels: readonly string[]): void =>
-      keep(
-        server,
-        { levels: { ...all()[server]?.levels, [model]: levels, [LAST]: levels } },
-        false,
-      ),
+    levels: (model: string | null, harness?: string): readonly string[] | null =>
+      all()[server]?.levels?.[keyOfLevels(model ?? LAST, harness)] ?? null,
+    keepLevels: (model: string, levels: readonly string[], harness?: string): void => {
+      const [own, last] = [keyOfLevels(model, harness), keyOfLevels(LAST, harness)];
+      keep(server, { levels: { ...all()[server]?.levels, [own]: levels, [last]: levels } }, false);
+    },
     /** The model line `thread` (null: a new chat on `harness`) last showed whole, for its box's first frame. */
     chip: (thread: string | null, harness?: string): string | null =>
       all()[server]?.chips?.[thread ?? keyOfNew(harness)] ?? null,

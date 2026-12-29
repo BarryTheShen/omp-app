@@ -128,6 +128,20 @@ describe("models kept on the phone", () => {
     expect(again.levels(null)).toEqual(["off", "high"]);
   });
 
+  test("a new chat of omp's does not begin with the levels another program knows, nor the other way round", () => {
+    const cache = modelCache(SERVER);
+    cache.keepLevels("openai/gpt-6", ["off", "low", "high"]);
+    cache.keepLevels("openai/gpt-6", ["minimal"], "echo");
+    expect([cache.levels(null), cache.levels("openai/gpt-6")]).toEqual([
+      ["off", "low", "high"],
+      ["off", "low", "high"],
+    ]);
+    expect([cache.levels(null, "echo"), cache.levels("openai/gpt-6", "echo")]).toEqual([
+      ["minimal"],
+      ["minimal"],
+    ]);
+  });
+
   test("an unreadable file shows nothing kept rather than failing the chat", () => {
     files.set("documents/model-cache.json", "{not json");
     const chat = fakeChat([]);
