@@ -4185,6 +4185,31 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     await last.runtime.dispose();
   });
 
+  test("one that takes the computer down as it starts does so three times, and what waits in it goes to it once opened", async () => {
+    const dir = await ended(false, queue([], ["then a pear"]));
+    for (const _ of [1, 2, 3]) {
+      const down = Promise.withResolvers<void>();
+      const { runtime } = server(dir, {
+        processRegistry: registryKeeping([], (process) => {
+          process.start = () => {
+            down.resolve();
+            return new Promise(() => undefined);
+          };
+        }),
+      });
+      void runtime.goOnWithWaiting();
+      await down.promise;
+      await runtime.dispose();
+    }
+    const { created, runtime, open } = server(dir);
+    await runtime.goOnWithWaiting();
+    expect(created).toHaveLength(0);
+    await open();
+    await until(() => paramsOf(created[0], "prompt").length === 2);
+    expect(paramsOf(created[0], "prompt")[1]?.text).toBe("then a pear");
+    await runtime.dispose();
+  });
+
   test("a reply that settled, was stopped with its chat or was finished while no server was there is not taken up", async () => {
     const dir = join(scratch, crypto.randomUUID());
     const begun = async () => {

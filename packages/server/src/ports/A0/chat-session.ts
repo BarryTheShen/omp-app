@@ -121,6 +121,7 @@ import {
 } from "./usage-pause";
 import { type ResumeOutcome, UsageResume, usageResumeFile } from "./usage-resume";
 import {
+  CUTS_TAKEN_UP,
   type KeptWaiting,
   type LeftWaiting,
   WaitingMessages,
@@ -3179,12 +3180,11 @@ export class ChatSessionPortRuntime {
 
   /** Notes that the reply under way was cut off, for the chat's new omp (`#giveLeft`). */
   async #noteCut(entry: ChatEntry, left: LeftWaiting): Promise<void> {
-    const { goal, cuts = 0 } = left;
+    entry.cuts = (left.cuts ?? 0) + 1;
     const by = await this.#cutOffBy(entry.bootstrap, left);
     if (by === null) return;
     entry.cutOff = by;
-    entry.goalCut = goal;
-    entry.cuts = cuts + 1;
+    entry.goalCut = left.goal;
   }
 
   /**
@@ -3197,7 +3197,8 @@ export class ChatSessionPortRuntime {
     if (waiting === undefined) return;
     await waiting.read;
     for (const [threadId, left] of [...waiting.left]) {
-      if (left.pausedAt !== null) continue;
+      // What waits in one that was cut off too often goes to it once somebody opens it.
+      if (left.pausedAt !== null || (left.cuts ?? 0) >= CUTS_TAKEN_UP) continue;
       // One whose omp is there still says itself how it stands (`#takeOver`).
       const waits = () =>
         !this.#closed &&
@@ -3214,6 +3215,7 @@ export class ChatSessionPortRuntime {
           if (waits()) waiting.keep(threadId, null);
           continue;
         }
+        await waiting.count(threadId);
         const entry = await this.#openToGoOn(threadId, waits);
         if (entry === null) {
           // No such chat any more.
