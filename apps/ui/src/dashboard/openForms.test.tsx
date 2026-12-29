@@ -20,6 +20,7 @@ function farServer(answers: Readonly<Record<string, unknown>>, slow: string) {
   const port = new Proxy({}, { get: method });
   const client = {
     connectionState: "open",
+    harnesses: [],
     port: () => port,
     subscribe: () => new Promise(() => undefined),
     onOutage: () => () => undefined,
