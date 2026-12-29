@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
-import { definePort } from "../../core/envelope";
+import { definePort, HarnessId } from "../../core/envelope";
 import { FolderPath, ThreadId } from "../../core/ids";
 
 /** The longest title, text, question and link label; the most questions in one ask, choices in one question. */
@@ -466,6 +466,8 @@ export const WorkThreadList = z.strictObject({
         threadId: ThreadId,
         title: z.string().max(WORK_THREAD_TITLE_MAX).nullable(),
         folder: FolderPath.nullable().optional(),
+        /** Whose chat it is, for who asked (`harnesses` of the call); left out for omp's. */
+        harness: HarnessId.optional(),
       }),
     )
     .optional(),
@@ -635,6 +637,8 @@ export const WorkThreadsPort = definePort({
          * `owner`.
          */
         since: z.string().max(80).optional(),
+        /** The answer names the harness of each of its chats (`host.harnesses`). */
+        harnesses: z.boolean().optional(),
       }),
       result: WorkThreadList,
     },

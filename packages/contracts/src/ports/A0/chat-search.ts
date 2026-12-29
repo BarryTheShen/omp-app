@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
-import { definePort } from "../../core/envelope";
+import { definePort, HarnessId } from "../../core/envelope";
 import { FolderPath, SessionFilePath, ThreadId } from "../../core/ids";
 
 /**
@@ -71,6 +71,8 @@ export const ChatSearchMatch = z
     passage: z.string(),
     /** How close, from 0 to 1 (cosine similarity). */
     score: z.number(),
+    /** Whose chat it is, for who asked (`harnesses` of the call); left out for omp's. */
+    harness: HarnessId.optional(),
   })
   .strict();
 export type ChatSearchMatch = z.infer<typeof ChatSearchMatch>;
@@ -79,6 +81,8 @@ export const SearchChatsArgs = z
   .object({
     query: z.string().min(1).max(1_000),
     limit: z.number().int().min(1).max(50).optional(),
+    /** The answer names each chat's harness (`host.harnesses`). */
+    harnesses: z.boolean().optional(),
   })
   .strict();
 export type SearchChatsArgs = z.infer<typeof SearchChatsArgs>;
