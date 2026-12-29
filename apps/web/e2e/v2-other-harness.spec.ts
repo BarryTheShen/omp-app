@@ -1,6 +1,6 @@
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
 import { ChatSessionPort, FolderPath } from "@omp-app/contracts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { chatList, chatRow, messageBox, shownChat, transcript, welcome } from "./middle";
 import { png } from "./png";
 import { codeToType, expect, type RealApp, realTest, startNewChat } from "./real-omp";
@@ -355,6 +355,66 @@ realTest.describe("a chat of another program than omp", () => {
         const command = "echo it is $OF_OMPS_FILE";
         await send(page, `call_tool bash ${JSON.stringify({ command })}`);
         await expect(transcript(page)).toContainText("it is kept-for-omp", { timeout: MINUTE });
+      },
+    );
+  });
+
+  echoTest.describe("whose program says its accounts' limits", () => {
+    const limit = (label: string, hours: number, usedFraction: number) => ({
+      window: {
+        id: `${hours}h`,
+        label,
+        durationMs: hours * 3_600_000,
+        resetsAt: Date.now() + 3_600_000,
+      },
+      amount: { usedFraction },
+    });
+    echoTest.use({
+      echo: {
+        limits: {
+          reports: [
+            {
+              provider: "echo",
+              metadata: { email: "pat@example.com" },
+              limits: [limit("5 Hour", 5, 0.6), limit("7 Day", 168, 0.2)],
+            },
+          ],
+        },
+      },
+    });
+    echoTest(
+      "shows them in its Usage panel and pauses at its mark by them, and the dashboard has them beside omp's",
+      async ({ realApp, newEcho }) => {
+        const page = await open(realApp, await newEcho());
+        await send(page, "hello there");
+        await answered(page, "hello there");
+        await page.keyboard.press("Control+Alt+KeyB");
+        const accounts = page.getByRole("region", { name: "Your accounts in Echo" });
+        const full = (within: Locator) =>
+          within.getByRole("progressbar", { name: "echo, 5 hour limit" });
+        await expect(full(accounts)).toHaveAttribute("aria-valuenow", "60", { timeout: MINUTE });
+
+        const pause = page.getByRole("region", { name: "Pause at the limit" });
+        await pause.getByRole("textbox", { name: "Pause at this percent" }).fill("50");
+        await pause.getByRole("switch", { name: "Pause this chat at its usage limit" }).click();
+        const paused = page.locator('[data-tour="paused"]');
+        await expect(paused).toContainText("At 50% of echo's 5-hour limit", { timeout: MINUTE });
+        await pause.getByRole("switch", { name: "Pause this chat at its usage limit" }).click();
+        await expect(paused).toHaveCount(0, { timeout: MINUTE });
+
+        // An omp chat's panel has omp's accounts, which are none here.
+        await startNewChat(page);
+        await live(page);
+        await expect(
+          page.getByRole("region", { name: "Your accounts", exact: true }),
+        ).toContainText("Your accounts report no usage limits.", { timeout: MINUTE });
+        await expect(accounts).toHaveCount(0);
+        await page.keyboard.press("Control+Shift+KeyD");
+        await expect(
+          full(page.getByRole("region", { name: "Usage windows in Echo" })),
+        ).toHaveAttribute("aria-valuenow", "60", { timeout: MINUTE });
+        nothingRefused(realApp);
+        expect(realApp.problems).toEqual([]);
       },
     );
   });

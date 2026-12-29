@@ -605,21 +605,31 @@ function ProviderLimits({
 }
 
 /**
- * The signed-in accounts' usage limits as omp reports them, read when the panel opens and every minute after; the
- * dashboard shows them too (#2836).
+ * The signed-in accounts' usage limits as omp reports them, or the program `harness` that another chat runs on, read when
+ * the panel opens and every minute after; the dashboard shows them too (#2836).
  */
-export function AccountsSection({ client }: { readonly client: AppClient }): ReactNode {
-  const { result, problem, now } = useLimits(client, "usage");
+export function AccountsSection({
+  client,
+  harness,
+  only,
+}: {
+  readonly client: AppClient;
+  readonly harness?: string | undefined;
+  /** The providers to show; all when left out. */
+  readonly only?: readonly string[];
+}): ReactNode {
+  const { result, problem, now } = useLimits(client, "usage", harness);
   if (result === null) return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;
   if (result.state === "unavailable")
     return <p className="text-[0.8125rem] text-t3">{result.reason}</p>;
   const fetched = new Date(result.fetchedAt);
+  const providers = result.providers.filter(({ providerId }) => only?.includes(providerId) ?? true);
   return (
     <>
-      {result.providers.length === 0 && (
+      {providers.length === 0 && (
         <p className="text-[0.8125rem] text-t3">Your accounts report no usage limits.</p>
       )}
-      {result.providers.map((provider) => (
+      {providers.map((provider) => (
         <ProviderLimits
           key={provider.providerId}
           provider={provider}
@@ -628,7 +638,11 @@ export function AccountsSection({ client }: { readonly client: AppClient }): Rea
           onPause={(paused) =>
             client
               .port(ChatSessionPort)
-              .pauseProvider({ providerId: provider.providerId, paused })
+              .pauseProvider({
+                providerId: provider.providerId,
+                paused,
+                ...(harness === undefined ? {} : { harness }),
+              })
               .then(
                 (done) => done.chats,
                 (failure: unknown) => {
@@ -903,6 +917,9 @@ export function UsagePanel({
 }): ReactNode {
   const lacks = useLacks(chat);
   const limits = chat !== null && !lacks.has("limits");
+  // Another program's chat spends the accounts that is signed in to; one that reads none leaves omp's.
+  const harness = limits ? chat.harness : undefined;
+  const runsOn = client.harnesses.find(({ id }) => id === harness)?.name;
   return (
     <div className="flex flex-col divide-y divide-l2">
       {!lacks.has("statistics") && (
@@ -924,8 +941,8 @@ export function UsagePanel({
           <UsageBudgetSection key={chat.threadId ?? "new"} client={client} chat={chat} />
         </Section>
       )}
-      <Section title="Your accounts">
-        <AccountsSection client={client} />
+      <Section title={runsOn === undefined ? "Your accounts" : `Your accounts in ${runsOn}`}>
+        <AccountsSection key={harness ?? ""} client={client} harness={harness} />
       </Section>
     </div>
   );

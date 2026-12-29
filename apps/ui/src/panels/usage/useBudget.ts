@@ -1,16 +1,15 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  type UsageBudgetsResult,
-  UsageLimitStore,
-  type UsageSharesResult,
-} from "@omp-app/contracts";
+import type { UsageBudgetsResult, UsageSharesResult } from "@omp-app/contracts";
 import { useEffect, useRef, useState } from "react";
-import { afterOutage, follow } from "../../follow";
+import { onFreshLimits } from "../../dashboard/limits";
+import { afterOutage } from "../../follow";
 import { ownLastSeen } from "../../lastSeen";
 
 /** A chat as the browser's controller and the phone's both ask it. */
 interface Chat {
   readonly threadId: string | null;
+  /** The program it runs on; undefined for omp. */
+  readonly harness?: string | undefined;
   usageShares(): Promise<UsageSharesResult>;
   usageBudgets(): Promise<UsageBudgetsResult>;
 }
@@ -60,10 +59,7 @@ export function useBudget(client: AppClient, chat: Chat) {
       );
     };
     read();
-    const stops = [
-      follow(client.subscribe(UsageLimitStore, "changed"), read),
-      afterOutage(client, read),
-    ];
+    const stops = [onFreshLimits(client, chat.harness, read), afterOutage(client, read)];
     return () => {
       alive = false;
       for (const stop of stops) stop();
