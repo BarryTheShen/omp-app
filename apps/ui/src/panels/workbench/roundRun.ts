@@ -48,6 +48,8 @@ import { outboxOf } from "./threads";
 export const TAKE_BACK_MS = 5_000;
 /** How long the line says what became of a question that went by itself. */
 const TOLD_MS = 5_000;
+/** How soon what is written is on this device: an app that crashes or is ended has no time to look away. */
+const KEPT_WITHIN_MS = 1_000;
 
 const ON_THE_WAY = new WeakMap<AppClient, Set<string>>();
 /** The questions whose answer this page is sending: a round left and opened again at once does not ask them again. */
@@ -71,11 +73,13 @@ export class RoundRun {
   readonly #onLost: (reason: string) => void;
   #holding: ReturnType<typeof setTimeout> | undefined;
   #telling: ReturnType<typeof setTimeout> | undefined;
+  #keeping: ReturnType<typeof setTimeout> | undefined;
   /** omp's questions whose own card is sending their answer. */
   readonly #answering = new Set<string>();
-  /** The questions whose kept draft was read, and those that have one kept. */
+  /** The questions whose kept draft was read. */
   readonly #read = new Map<string, Promise<void>>();
-  readonly #kept = new Set<string>();
+  /** What is kept of each, as this round read or kept it; `here`: on this device alone. */
+  readonly #kept = new Map<string, { readonly draft: Draft; readonly here: boolean }>();
   #closed = false;
   #lookedAway = false;
   /** The questions that wait, as heard last. */
@@ -135,7 +139,9 @@ export class RoundRun {
     this.#sendHeld();
     this.#begun();
     this.#change((round) => give(round, given, Date.now()));
-    if (this.#round?.held != null) this.#holding = setTimeout(this.#sendHeld, TAKE_BACK_MS);
+    if (this.#round?.held == null) return;
+    this.#holding = setTimeout(this.#sendHeld, TAKE_BACK_MS);
+    this.#keepSoon();
   }
 
   toTheEnd(): void {
@@ -162,6 +168,7 @@ export class RoundRun {
       const item = round.left[0];
       return item === undefined ? round : setDraft(round, item.key, draft);
     });
+    this.#keepSoon();
   }
 
   /** Words said for a question, which come seconds after: false when it has its answer by then. */
@@ -169,8 +176,10 @@ export class RoundRun {
     const round = this.#round;
     if (round === null || !round.left.some(({ key }) => key === item.key)) return false;
     this.#begun(round.left.find(({ key }) => key === item.key));
-    this.#set(setDraft(round, item.key, add(round.drafts[item.key] ?? EMPTY_DRAFT)));
-    if (this.#closed) this.#keepDrafts();
+    const draft = add(round.drafts[item.key] ?? EMPTY_DRAFT);
+    this.#set(setDraft(round, item.key, draft));
+    if (this.#lookedAway) this.#addToKept(item, draft, add);
+    else this.#keepSoon();
     return true;
   }
 
@@ -203,6 +212,7 @@ export class RoundRun {
     this.lookAway();
     this.#closed = true;
     clearTimeout(this.#telling);
+    clearTimeout(this.#keeping);
   }
 
   readonly #sendHeld = (): void => {
@@ -315,7 +325,7 @@ export class RoundRun {
     let shown: Draft | undefined;
     const reading = readKept(this.#client, keptAt(item), (held) => {
       const draft = this.#drafts(held)[question.id];
-      if (draft !== undefined) this.#kept.add(item.key);
+      if (draft !== undefined) this.#kept.set(item.key, { draft, here: false });
       const round = this.#round;
       // What was picked or written since wins.
       if (round === null || round.drafts[item.key] !== shown) return;
@@ -346,13 +356,45 @@ export class RoundRun {
       else this.#keep(item, draft);
     }
   }
-  #keep(item: ThreadItem, draft: Draft): void {
+  /** Keeps it on this device while it is still being written, with what can still be taken back. */
+  #keepSoon(): void {
+    this.#keeping ??= setTimeout(() => {
+      this.#keeping = undefined;
+      const round = this.#round;
+      if (round === null) return;
+      for (const item of round.left) {
+        const draft = round.drafts[item.key];
+        if (item.kind !== "thread" || draft === undefined || round.over.includes(item.key))
+          continue;
+        this.#keep(item, draft, true);
+      }
+      const written = round.held && writtenFor(round.held);
+      if (round.held !== null && written !== null) this.#keep(round.held.item, written, true);
+    }, KEPT_WITHIN_MS);
+  }
+  #keep(item: ThreadItem, draft: Draft, here = false): void {
     const { question } = item.asked;
-    if (!worthKeeping(draft, question) && !this.#kept.has(item.key)) return;
-    this.#kept.add(item.key);
-    void changeKept(this.#client, keptAt(item), (held) =>
-      JSON.stringify({ ...this.#drafts(held), [question.id]: draft }),
+    const kept = this.#kept.get(item.key);
+    if (kept === undefined && !worthKeeping(draft, question)) return;
+    // Kept already: what stands there by now may be newer, written in the question's thread.
+    if (kept?.draft === draft && (here || !kept.here)) return;
+    this.#kept.set(item.key, { draft, here });
+    void changeKept(
+      this.#client,
+      keptAt(item),
+      (held) => JSON.stringify({ ...this.#drafts(held), [question.id]: draft }),
+      here,
     );
+  }
+  /** Words said before the person looked away: they go to what is kept by now. `draft`: what the round holds with them. */
+  #addToKept(item: ThreadItem, draft: Draft, add: (draft: Draft) => Draft): void {
+    const { id } = item.asked.question;
+    this.#kept.set(item.key, { draft, here: false });
+    void changeKept(this.#client, keptAt(item), (held) => {
+      const drafts = this.#drafts(held);
+      const now = drafts[id];
+      return JSON.stringify({ ...drafts, [id]: now === undefined ? draft : add(now) });
+    });
   }
   /** The answer is with the server: what was kept of it goes. */
   async #forget(item: ThreadItem): Promise<void> {
