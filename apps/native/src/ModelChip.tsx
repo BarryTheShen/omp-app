@@ -248,16 +248,22 @@ function ModelMenu({
   };
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      {/* Any touch outside the menu puts it away as it lands: a tap, and a touch that starts to scroll the chat too. */}
-      <Pressable style={styles.scrim} onPressIn={onClose} accessibilityLabel="Close the model menu">
-        <Animated.View ref={jumps.ref} onLayout={jumps.onLayout}>
-          <Pressable
+      <View style={styles.scrim}>
+        {/* Any touch outside the menu puts it away as it lands: a tap, and a touch that starts to scroll the chat too. It
+            lies behind the menu, not around it: a labelled button around the rows hides them from VoiceOver. */}
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPressIn={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close the model menu"
+        />
+        <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} pointerEvents="box-none">
+          <View
             style={[
               styles.menu,
               { marginBottom: inItsPlace ? insets.bottom + 12 : boxHome(insets.bottom) + 72 },
               over,
             ]}
-            onPress={() => undefined}
           >
             {roles.length > 0 ? (
               <>
@@ -339,9 +345,9 @@ function ModelMenu({
               </Pressable>
             </View>
             {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
-          </Pressable>
+          </View>
         </Animated.View>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
