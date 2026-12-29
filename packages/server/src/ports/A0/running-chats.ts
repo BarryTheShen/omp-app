@@ -5,6 +5,7 @@ import {
   type RunningChat,
   type RunningChatState,
   RunningChatsPort,
+  type RunningHarnesses,
   type SessionFilePath,
   type StreamKey,
   streamKey,
@@ -30,6 +31,8 @@ export interface RunningChatsContext {
   readonly titleOf: (threadId: ThreadId) => Promise<string | null>;
   /** The session file it runs, known before omp writes it; undefined when the app does not know it. */
   readonly sessionFileOf: (threadId: ThreadId) => SessionFilePath | undefined;
+  /** Whose chat a held one is; undefined for omp's. */
+  readonly harnessOf: (threadId: ThreadId) => string | undefined;
   /** Each way the list can change: a process held or let go, a turn started or ended, a pause, a question. */
   readonly changes: readonly ((listener: () => void) => () => void)[];
   /** Publishes an event into the replay hub. */
@@ -103,6 +106,8 @@ const stateOf = (chat: HeldChat, waiting: boolean): RunningChatState =>
  */
 export function createRunningChatsRuntime(context: RunningChatsContext): {
   readonly registration: PortRegistration;
+  /** Whose chat each listed one is that is not omp's. */
+  readonly harnesses: () => RunningHarnesses;
   readonly stop: () => void;
 } {
   const now = context.now ?? Date.now;
@@ -118,24 +123,35 @@ export function createRunningChatsRuntime(context: RunningChatsContext): {
   };
   const stops = context.changes.map((subscribe) => subscribe(announce));
 
+  // Not the chats kept ready behind a window's New chat (`provisional-…`): no one's chat yet, they showed as "New
+  // chat · Idle" with a Pause and an Open that could not open them, and a task sent to one failed (live test, round
+  // 12). A kept-ready chat joins the list once it takes its first message and gets its own id.
+  const listed = (): HeldChat[] =>
+    context.held().filter((chat) => !chat.threadId.startsWith("provisional-"));
+
+  const harnesses = (): RunningHarnesses =>
+    Object.fromEntries(
+      listed().flatMap(({ threadId }) => {
+        const harness = context.harnessOf(threadId);
+        return harness === undefined ? [] : [[threadId, harness]];
+      }),
+    );
+
   const handlers = {
-    list: async (): Promise<{ chats: RunningChat[] }> => {
-      // Not the chats kept ready behind a window's New chat (`provisional-…`): no one's chat yet, they showed as "New
-      // chat · Idle" with a Pause and an Open that could not open them, and a task sent to one failed (live test, round
-      // 12). A kept-ready chat joins the list once it takes its first message and gets its own id.
+    list: async (args: unknown): Promise<{ chats: RunningChat[] }> => {
+      const named = (args as { harnesses?: boolean }).harnesses === true ? harnesses() : {};
       const chats = await Promise.all(
-        context
-          .held()
-          .filter((chat) => !chat.threadId.startsWith("provisional-"))
-          .map(
-            async (chat): Promise<RunningChat> => ({
-              threadId: chat.threadId,
-              folder: chat.folder as FolderPath,
-              title: await context.titleOf(chat.threadId).catch(() => null),
-              sessionFile: context.sessionFileOf(chat.threadId) ?? null,
-              state: stateOf(chat, context.waitingFor(chat.threadId)),
-            }),
-          ),
+        listed().map(async (chat): Promise<RunningChat> => {
+          const harness = named[chat.threadId];
+          return {
+            threadId: chat.threadId,
+            folder: chat.folder as FolderPath,
+            title: await context.titleOf(chat.threadId).catch(() => null),
+            sessionFile: context.sessionFileOf(chat.threadId) ?? null,
+            state: stateOf(chat, context.waitingFor(chat.threadId)),
+            ...(harness === undefined ? {} : { harness }),
+          };
+        }),
       );
       chats.sort(
         (left, right) =>
@@ -173,6 +189,7 @@ export function createRunningChatsRuntime(context: RunningChatsContext): {
 
   return {
     registration: { port: RunningChatsPort, context, handlers },
+    harnesses,
     stop() {
       clearTimeout(timer);
       timer = undefined;
