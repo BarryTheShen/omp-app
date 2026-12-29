@@ -15,9 +15,10 @@ import {
   type OpenThreadArgs,
   SessionFileStore,
   TasksPort,
-  type ThreadId,
+  ThreadId,
   type UsageRule,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import type { ChatHostMethod, ChatHostMethodMap } from "@omp-app/contracts/chat-host";
 import { scout } from "../../test/e2e/agents-rig";
 import { crash, endServers, type RunningServer, setup, until } from "../../test/e2e/whole-server";
@@ -143,6 +144,75 @@ test(
     const refused = { code: "permission", message: "This chat cannot do that.", retryable: false };
     expect(await refusal(ask(threadId, "compact", {}))).toEqual(refused);
     expect(await refusal(ask(threadId, "goal", { op: "drop" }))).toEqual(refused);
+  },
+  TEST_MS,
+);
+
+test(
+  "a version of the app that does not know its harness says so and leaves it be: what waits for it goes once one that does is back",
+  async () => {
+    const pc = await computer();
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId, sessionFile } = await app.openNew();
+    await app.say(threadId, "hello");
+    await pc.stop(first);
+    await crash(pc.folder);
+    const asLeft = await Bun.file(sessionFile).text();
+
+    const older = await pc.start({ harnesses: () => [] });
+    const back = appOn(older, pc.folder);
+    const words = `This chat needs a newer version of ${brand.name}`;
+    const said = await refusal(back.open({ threadId }));
+    expect(said).toMatchObject({ code: "unavailable", retryable: false });
+    expect(said.message).toStartWith(words);
+    // One that is nowhere is still told from it.
+    const nowhere = ThreadId.parse(crypto.randomUUID());
+    expect(await refusal(back.open({ threadId: nowhere }))).toMatchObject({
+      notFoundReason: "chat_gone",
+    });
+    expect(await back.listed()).toEqual([]);
+
+    const queue = older.client.port(TasksPort);
+    const free = { kind: "free" } as const;
+    const folder = FolderPath.parse(pc.folder);
+    await queue.add({ text: "go on", target: { kind: "chat", threadId }, when: free });
+    await queue.add({
+      text: "begin",
+      target: { kind: "new", folder, harness: "echo" },
+      when: free,
+    });
+    const waits = { state: "waiting", problem: expect.stringContaining(words) };
+    await until(
+      async () => (await queue.list({})).tasks.every(({ problem }) => problem !== null),
+      10_000,
+    );
+    // An app from before is not told of a harness.
+    expect((await queue.list({})).tasks).toMatchObject([waits, waits]);
+    expect((await queue.list({})).tasks[1]?.target).toEqual({ kind: "new", folder });
+    expect((await queue.list({ harnesses: true })).tasks[1]?.target).toMatchObject({
+      harness: "echo",
+    });
+    expect(await Bun.file(sessionFile).text()).toBe(asLeft);
+    await pc.stop(older);
+
+    const newer = appOn(await pc.start(), pc.folder);
+    await until(async () => {
+      const chats = await newer.listed();
+      return chats.length === 2 && chats.every((chat) => (chat.messageCount ?? 0) % 2 === 0);
+    }, 20_000);
+    const chats = await newer.listed();
+    expect(chats.map((chat) => [chat.harness, chat.firstPrompt, chat.messageCount])).toEqual(
+      expect.arrayContaining([
+        ["echo", "hello", 4],
+        ["echo", "begin", 2],
+      ]),
+    );
+    const { tasks } = await newer.client.port(TasksPort).list({});
+    expect(tasks.map(({ state, problem }) => [state, problem])).toEqual([
+      ["sent", null],
+      ["sent", null],
+    ]);
   },
   TEST_MS,
 );
