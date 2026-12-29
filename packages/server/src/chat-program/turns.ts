@@ -28,6 +28,7 @@ import type {
 import type { ChatFile } from "./chat-file";
 import { SessionEventStream } from "./events";
 import type { ChatFrame, ChatMethods } from "./frame";
+import { isMcpCommand, NO_MCP_COMMAND } from "./mcp";
 import { HostMethodError } from "./method-error";
 import type { Secrets } from "./secrets";
 import { withFilePaths } from "./sent-files";
@@ -254,6 +255,8 @@ export class Turns {
     prompt: async ({ text, images, streamingBehavior }, { id }) => {
       if (text.trim() === RETRY && !images?.length) return { resultFollows: this.#retry(id) };
       if (isEmpty({ text, images })) return { resultFollows: false };
+      // A model that is sent it would make something up.
+      if (isMcpCommand(text)) throw new Error(NO_MCP_COMMAND);
       if (this.#run !== undefined && streamingBehavior === undefined)
         throw new HostMethodError("agent_busy", "The chat is at work.");
       const queue = streamingBehavior === "followUp" ? "followUp" : "steering";
