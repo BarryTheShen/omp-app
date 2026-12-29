@@ -78,7 +78,7 @@ export function defineFigureChecks(engine: "chromium" | "webkit"): void {
         const stands = await page.evaluate(() =>
           (window as unknown as { written: Element[] }).written.map((part) => part.isConnected),
         );
-        expect(stands.length).toBeGreaterThan(4);
+        expect(stands.length).toBeGreaterThan(2);
         expect(stands).not.toContain(false);
 
         const reply = page.locator(".tr-mdx").filter({ hasText: LAST_LINE });

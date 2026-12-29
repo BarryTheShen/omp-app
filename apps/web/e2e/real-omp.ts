@@ -817,6 +817,8 @@ export const realTest = test.extend<{
           // WebKit's words for a request that a reload cut short, though the page catches it: the link's ping is under
           // way at any moment.
           if (/\/ping due to access control checks\.$/.test(error.message)) return;
+          // PDF.js throws it in its own worker for a file that is closed while it is read.
+          if (error.message === "Worker was terminated") return;
           problems.push(
             `page error: ${error.message}${(error.stack ?? "").split("\n").slice(1, 5).join("")}`,
           );
