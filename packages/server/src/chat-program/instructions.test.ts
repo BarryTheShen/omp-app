@@ -31,7 +31,9 @@ const folders = (folder: string): PersonsFolders => ({
 });
 /** The files a chat in this folder is told whole, by their paths in the home folder. */
 const filesFor = (folder: string): string[] =>
-  readInstructions(folders(folder)).files.map(({ path }) => relative(home, path));
+  readInstructions(folders(folder)).files.map(({ path }) =>
+    relative(home, path).replaceAll("\\", "/"),
+  );
 const skillsFor = (folder: string) => readInstructions(folders(folder)).skills;
 
 test("what is for all chats comes first, then the folders down to the chat's, and the rules last", async () => {
@@ -182,7 +184,7 @@ test("it is what omp reads itself", async () => {
     [process.execPath, "-e", OMPS, JSON.stringify(places.map((place) => join(home, place)))],
     {
       cwd: resolve(import.meta.dir, "../.."),
-      env: { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir() },
+      env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmpdir() },
       stderr: "pipe",
     },
   );

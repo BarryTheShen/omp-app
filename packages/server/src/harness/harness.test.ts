@@ -23,8 +23,8 @@ test("a chat's harness goes by its name, or by where its file lies; one left unn
 });
 
 test("a call to the server is about the chat it names: by the chat's id, its file, or the harness itself", () => {
-  const omp = harnessStandIn("omp", { root: "/home/me/.omp/agent/sessions" });
-  const echo = harnessStandIn("echo", { root: "/home/me/app/chats/echo/sessions" });
+  const omp = harnessStandIn("omp", { root: join("/home/me", ".omp/agent/sessions") });
+  const echo = harnessStandIn("echo", { root: join("/home/me", "app/chats/echo/sessions") });
   const harnesses = new Harnesses(omp, [echo]);
   const files = new Map([
     [ThreadId.parse("of-echo"), join(echo.root, "a.jsonl")],
