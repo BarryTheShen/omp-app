@@ -4,6 +4,7 @@
  * `usage_limit_after_job` refuses the turn a job's result starts once.
  */
 import { afterEach, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ChatSessionPort, FolderPath, SessionFileStore, type ThreadId } from "@omp-app/contracts";
 import { chatFiles } from "./tui-terminal";
@@ -23,9 +24,12 @@ realTest(
   async () => {
     const rig = await setup("60000");
     const folder = FolderPath.parse(rig.folder);
-    const file = Bun.file(join(rig.appDataDir, "usage-resume.json"));
-    const kept = async (): Promise<Kept> =>
-      (await file.exists()) ? await file.json() : { version: 1, chats: {}, paused: [] };
+    const file = join(rig.appDataDir, "usage-resume.json");
+    // Opened once: `Bun.file` goes by the length it saw at `exists()`, and cuts off a longer one put there meanwhile.
+    const kept = async (): Promise<Kept> => {
+      const text = await readFile(file, "utf8").catch(() => null);
+      return text === null ? { version: 1, chats: {}, paused: [] } : JSON.parse(text);
+    };
 
     const before = await rig.start();
     const chats = before.client.port(ChatSessionPort);

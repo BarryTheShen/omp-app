@@ -4,7 +4,7 @@
  * them end to end in `test/e2e/sdk-chat-session-*.test.ts`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -39,6 +39,17 @@ function hostPath(posix: string): string {
   return process.platform === "win32" && posix.startsWith("/")
     ? `C:${posix.replaceAll("/", "\\")}`
     : posix;
+}
+
+/**
+ * The chats the server keeps in `path` now; null before it is there. Opened once: Bun 1.3's `Bun.file` goes by the length
+ * it saw at `exists()`, and cut off the longer file that took its place meanwhile.
+ */
+async function keptIn(
+  path: string,
+): Promise<{ readonly chats: object; readonly paused: readonly string[] } | null> {
+  const text = await readFile(path, "utf8").catch(() => null);
+  return text === null ? null : JSON.parse(text);
 }
 
 const encoder = new TextEncoder();
@@ -4009,10 +4020,7 @@ describe("the chat session runtime: the app's own continue after a usage limit (
     if (paused) {
       await getHandler(before.handlers, "request")(request(authorityThread, "pause"), call("one"));
     }
-    const kept = async () => {
-      const file = Bun.file(usageResumeFile);
-      return (await file.exists()) ? await file.json() : { chats: {}, paused: [] };
-    };
+    const kept = async () => (await keptIn(usageResumeFile)) ?? { chats: {}, paused: [] };
     for (const end = Date.now() + 5_000; Date.now() < end; await Bun.sleep(1)) {
       const marks = await kept();
       if (authorityThread in marks.chats && marks.paused.length === (paused ? 1 : 0)) break;
@@ -4408,10 +4416,7 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
     const reset = clock.now + 3_600_000;
     read(fiveHour("anthropic", 100, reset));
     await until(() => runtime.usagePauses.usagePausesIn(folder)[0]?.hold != null);
-    const kept = async (): Promise<string[] | undefined> => {
-      const file = Bun.file(usageResumeFile);
-      return (await file.exists()) ? (await file.json()).paused : undefined;
-    };
+    const kept = async () => (await keptIn(usageResumeFile))?.paused;
     // Written three times: before the pause, with it, and once it is known for the rule's own.
     for (let still = 0, end = Date.now() + 5_000; still < 20 && Date.now() < end; ) {
       still = (await kept())?.length === 0 ? still + 1 : 0;
