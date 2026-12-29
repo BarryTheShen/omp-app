@@ -457,6 +457,7 @@ export function ThreadScreen({
                 kept={replyBox}
                 sent={sent}
                 localFolder={localFolder}
+                to={files}
                 onSend={send}
                 chat={mentionChat}
                 testID="thread-reply"

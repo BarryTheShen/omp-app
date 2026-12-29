@@ -73,9 +73,11 @@ import {
 import { readEnded, wakeFailure } from "../../ui/src/agents/endedRead";
 import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
+import { type ChatFeature, harnessOf } from "../../ui/src/chat/harness";
 import { expandMentions } from "../../ui/src/chat/mentionLabels";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
+import { RunsOn } from "../../ui/src/chat/runsOn";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
 import { askOnce } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
@@ -162,6 +164,8 @@ export type ChatTarget =
       readonly folder: FolderPath;
       /** The name its box and messages are kept under until it has an id (`freeHome`); the phone's one without. */
       readonly home?: string;
+      /** The program it is to run on, by its name on the server; omp without. */
+      readonly harness?: string;
     };
 
 export class NativeChat {
@@ -189,6 +193,7 @@ export class NativeChat {
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
+  readonly #program: RunsOn;
   readonly #sender: MessageSender;
   /** Messages sent into a new chat that has no id yet. */
   readonly #awaitingId: { resolve(): void; reject(failure: unknown): void }[] = [];
@@ -259,6 +264,11 @@ export class NativeChat {
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#folder = target.folder;
+    this.#program = new RunsOn(
+      client,
+      this.store,
+      target.kind === "existing" ? harnessOf(target.threadId) : target.harness,
+    );
     this.#windows = windows;
     openChats(client).add(this);
     // What the phone kept of this chat shows at once instead of a spinner (over a slow link the open takes seconds to
@@ -382,6 +392,16 @@ export class NativeChat {
     );
   }
 
+  /** The program that runs the chat, by its name on the server; undefined for omp. */
+  get harness(): string | undefined {
+    return this.#program.harness;
+  }
+
+  /** Whether the chat's program can do this of what the app offers: what it cannot is not offered, nor asked for. */
+  can(feature: ChatFeature): boolean {
+    return this.#program.can(feature);
+  }
+
   /** The folder the chat works in; null when the app does not know it. */
   get folder(): FolderPath | null {
     return this.#folder;
@@ -483,10 +503,18 @@ export class NativeChat {
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
-    const opening = chat.open(
-      target.kind === "existing"
-        ? { threadId: target.threadId }
-        : { folderPath: target.folder, start: "new" },
+    const { harness } = this;
+    const opening = this.#program.open((asked) =>
+      chat.open(
+        target.kind === "existing"
+          ? { threadId: target.threadId, ...asked }
+          : {
+              folderPath: target.folder,
+              start: "new",
+              ...(harness === undefined ? {} : { harness }),
+              ...asked,
+            },
+      ),
     );
     // A listed chat's window is read beside its open, as the web page does: on a slow link the two round trips went one
     // after the other (an open of 13 s, then the window). Awaited below; a failure meanwhile is not left unhandled.
@@ -1277,7 +1305,7 @@ export class NativeChat {
    * menu's Roles and its rows' role tags (as the web app's `refreshRoles`).
    */
   async refreshRoles(): Promise<void> {
-    if (this.#noRoles) return;
+    if (this.#noRoles || !this.can("roles")) return;
     await this.#whenOpen();
     try {
       const roles = await this.#request("get_role_models", {});
@@ -1364,12 +1392,14 @@ export class NativeChat {
   /** How often plan mode was switched here: what was read before a switch does not take it back on the screen. */
   #planSets = 0;
   async #readPlanMode(): Promise<void> {
+    if (!this.can("plan")) return;
     const sets = this.#planSets;
     const status = await this.#request("get_plan_mode", {});
     if (!this.#disposed && sets === this.#planSets) this.store.setPlanMode(status);
   }
 
   async #readGoal(): Promise<void> {
+    if (!this.can("goal")) return;
     const answer = await this.#request("goal", { op: "get" });
     if (!this.#disposed) this.store.setGoal(answer.goal);
   }
@@ -1391,6 +1421,7 @@ export class NativeChat {
 
   /** omp's `/` commands for this chat, read once and then kept current by omp's `available_commands`. */
   commands(): Promise<readonly ChatHostCommand[]> {
+    if (!this.can("commands")) return Promise.resolve([]);
     if (this.#commands === null) {
       const read = this.#whenOpen()
         .then(() => this.#request("get_available_commands", {}))
@@ -1418,7 +1449,7 @@ export class NativeChat {
    * before the chat exists or when omp cannot answer.
    */
   async extensionCompletions(text: string, caret: number): Promise<readonly ExtensionCompletion[]> {
-    if (this.#threadId === null) return [];
+    if (this.#threadId === null || !this.can("commands")) return [];
     try {
       return (await this.#request("extension_completions", { text, caret })).items;
     } catch {
@@ -1499,7 +1530,7 @@ export class NativeChat {
   #followUsagePause(): void {
     const folder = this.#folder;
     this.#stopUsagePause();
-    if (folder === null) return;
+    if (folder === null || !this.can("limits")) return;
     let heard = false;
     this.#stopUsagePause = follow(
       this.client.subscribe(SessionFileStore, "usagePauseChanged"),
@@ -1629,8 +1660,7 @@ export class NativeChat {
     });
     const setup = Promise.all([
       this.#chat().setEventOptions({ threadId, messageUpdates: "delta" }),
-      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
-      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+      this.#askInCards(),
       this.#readState(),
       this.#readPlanMode().catch(() => undefined),
       // omp follows it with `goal_updated` from here on.
@@ -1639,6 +1669,15 @@ export class NativeChat {
     subscribing.catch(() => undefined);
     setup.catch(() => undefined);
     return Object.assign(heard, { threadId, subscribing, setup });
+  }
+
+  /** omp's questions come as one card each, not field by field, from now on (the web app's `#askInCards`). */
+  async #askInCards(): Promise<void> {
+    if (!this.can("questions")) return;
+    await Promise.all([
+      this.#request("set_ask_dialog", { enabled: true }).catch(() => undefined),
+      this.#request("set_form_dialog", { enabled: true }).catch(() => undefined),
+    ]);
   }
 
   /** Lets go of what went beside an open that did not take it (the chat moved, or the open failed). */
@@ -1709,6 +1748,7 @@ export class NativeChat {
    * transcripts stay beside its file. Asked again whenever the view is taken again, as that drops the subscription.
    */
   async #followAgents(threadId: ThreadId): Promise<void> {
+    if (!this.can("subagents")) return;
     await this.#chat().setSubagentSubscription({ threadId, level: "progress" });
     const [{ subagents }, ended] = await Promise.all([
       this.#request("get_subagents", {}),
