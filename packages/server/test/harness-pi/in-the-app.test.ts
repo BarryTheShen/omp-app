@@ -6,12 +6,14 @@ import { join } from "node:path";
 import {
   AgentsPort,
   type AppFailure,
+  BroadcastsPort,
   ChatSessionPort,
   FolderPath,
   McpCommandsPort,
   McpConfigPort,
   type OpenThreadArgs,
   PasteFileStore,
+  RunningChatsPort,
   SecretStore,
   type SessionFilePath,
   SessionFileStore,
@@ -338,6 +340,39 @@ test(
     await app.chats.pauseAll({ paused: false });
     await app.settled(threadId);
     expect(pc.model.asked.at(-1)?.lines.at(-1)).toBe("user held");
+  },
+  TEST_MS,
+);
+
+test(
+  "it stands among the running chats as it works, and a message to all reaches it",
+  async () => {
+    const pc = await computer(({ lines }) =>
+      lines.at(-1) === "user long" ? { text: "word ".repeat(300), each: 10 } : { text: "ok" },
+    );
+    const { client } = await pc.start();
+    const app = appOn({ client } as RunningServer, pc.folder);
+    const { threadId, sessionFile } = await app.openNew();
+    await app.request(threadId, "prompt", { text: "long" });
+    const running = client.port(RunningChatsPort);
+    await until(
+      async () => (await running.list({})).chats.some(({ state }) => state === "working"),
+      5_000,
+    );
+    expect((await running.list({})).chats).toMatchObject([{ threadId, sessionFile }]);
+    await client.port(BroadcastsPort).send({
+      text: "The power goes at noon.",
+      to: { agents: true, chats: true },
+      hours: null,
+      zone: "Europe/Berlin",
+      call: "one",
+    });
+    const heard = () =>
+      pc.model.asked.some(({ lines }) => lines.at(-1)?.includes("The power goes at noon."));
+    await until(heard, 10_000);
+    await app.settled(threadId);
+    await running.stop({ threadId });
+    expect((await running.list({})).chats).toEqual([]);
   },
   TEST_MS,
 );
