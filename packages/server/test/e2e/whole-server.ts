@@ -129,9 +129,11 @@ export async function setup(
     ...given,
   } as Record<string, string>;
   if (omp) await startFakeProvider(agentDir, env);
-  const start = async (options: Pick<CompositionServerOptions, "quietSummary"> = {}) => {
+  /** `harnesses`: others than the computer's, as a server from another time has them. */
+  const start = async (
+    options: Pick<CompositionServerOptions, "quietSummary" | "harnesses"> = {},
+  ) => {
     const server = await createCompositionServer({
-      ...options,
       port: 0,
       env,
       homeDir: home,
@@ -140,6 +142,7 @@ export async function setup(
       ompArgs: ["--model", "fake/fake-model"],
       ...(omp ? {} : { ompBin: join(root, "no-omp") }),
       ...(harnesses === undefined ? {} : { harnesses }),
+      ...options,
     });
     servers.push(server);
     return link({ server });

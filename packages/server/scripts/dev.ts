@@ -100,6 +100,7 @@ import {
   parseFrameAncestors,
 } from "../src/frame-ancestors";
 import { type Harness, Harnesses } from "../src/harness/harness";
+import { NewerChat, newerHarness } from "../src/harness/newer-chat";
 import { ompHarness } from "../src/harness/omp";
 import { openLaunchHistory } from "../src/launch-history";
 import {
@@ -657,6 +658,13 @@ export async function createCompositionServer(
   const replay = new EventReplayHub();
 
   const resolveThread: A0PortContext["resolveThread"] = async (threadId, _signal) => {
+    // Looked for first: for an id that is nowhere the store reads the head of every chat's file.
+    const newer = await newerHarness(
+      join(appDataDir, "chats"),
+      harnesses.others.map(({ id }) => id),
+      threadId,
+    );
+    if (newer !== null) throw new NewerChat(newer);
     const file = await sessionFileStore.resolveThread(threadId);
     if (file === undefined) return undefined;
     return {
