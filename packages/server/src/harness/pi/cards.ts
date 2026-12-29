@@ -5,25 +5,18 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ToolResultMessage } from "@omp-app/contracts/chat";
 import { type Known, shown, shownCall } from "./forms";
-import type { CameTo } from "./helper-chats";
 import { rowOf, type Task } from "./jobs";
 import { phasesOf } from "./todos";
 
 export type PiMessage = Extract<AgentSessionEvent, { type: "message_end" }>["message"];
 type ToolEnd = Extract<AgentSessionEvent, { type: "tool_execution_end" }>;
 
-/** What the chat knows that a call does not say. */
-export interface OfTheChat extends Known {
-  /** The helpers a call has waited for. */
-  readonly helpers?: (call: string) => readonly CameTo[];
-}
-
 export class Cards {
-  readonly #chat: OfTheChat;
+  readonly #chat: Known;
   /** By the tool's call, until its message comes. */
   readonly #read = new Map<string, object>();
 
-  constructor(chat: OfTheChat = {}) {
+  constructor(chat: Known = {}) {
     this.#chat = chat;
   }
 
@@ -34,7 +27,7 @@ export class Cards {
 
   /** The result of a tool that has ended. */
   resultOf(end: ToolEnd): object {
-    const read = readBeside(end, this.#chat);
+    const read = readBeside(end);
     this.#read.set(end.toolCallId, read);
     return { ...end.result, details: { ...end.result?.details, ...read } };
   }
@@ -56,10 +49,7 @@ export class Cards {
   }
 }
 
-function readBeside(
-  { toolCallId, toolName, result, durationMs }: ToolEnd,
-  { helpers }: OfTheChat,
-): object {
+function readBeside({ toolName, result, durationMs }: ToolEnd): object {
   const said = result?.structuredContent;
   switch (toolName) {
     case "todo":
@@ -73,8 +63,6 @@ function readBeside(
     }
     case "web_search":
       return foundOf(said as Found | undefined);
-    case "subagent":
-      return { results: helpers?.(toolCallId) ?? [] };
     case "bg_run":
     case "bg_status":
     case "bg_logs":

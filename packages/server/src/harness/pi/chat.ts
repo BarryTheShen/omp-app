@@ -39,18 +39,19 @@ import { counting, keptFrom, picturesOf } from "./entries";
 import { keepJobsIn } from "./environment";
 import { signedOutOf } from "./failures";
 import { noticeOf } from "./forms";
+import { type Asks, hideResults, type Refused } from "./helper";
 import { HelperChats } from "./helper-chats";
-import { giveHelpers, type Refused } from "./helpers";
+import { registerHelperTools } from "./helpers";
 import { Jobs } from "./jobs";
 import { AGAIN, Journal } from "./journal";
 import { McpTools } from "./mcp";
 import {
   askedBeside,
   type From,
+  openHelper,
   openModels,
   openSession,
   type PiOptions,
-  settled,
   shell,
 } from "./session";
 import { signInMethods } from "./sign-in";
@@ -71,18 +72,13 @@ export const piChat =
   async (chat: OpenChat): Promise<HarnessedChat> => {
     const models = await openModels(options, chat);
     const pi = new PiChat(chat, models, options);
-    if (options.plugins?.includes("helpers") === true)
-      giveHelpers({
-        models: () => openModels(options, chat),
-        settings: () => settled(options.settings, chat),
-        before: pi.beforeHelpers,
-        own: (session) => pi.isOf(session),
-        begins: (session, call) => pi.helpers.begins(session, call),
-        over: (call) => pi.helpers.over(call),
-      });
     await pi.open();
+    await pi.helpers.findUntold();
     // Once the server knows the chat: until then it hears nothing of it.
-    setImmediate(pi.tellNoModel);
+    setImmediate(() => {
+      pi.tellNoModel();
+      pi.tellWhoWasCutOff();
+    });
     return pi;
   };
 
@@ -102,6 +98,8 @@ class PiChat implements HarnessedChat {
   #tell!: AgentSession["sendCustomMessage"];
   #say!: AgentSession["sendUserMessage"];
   #run: Run | undefined;
+  /** A run that tells the chat of its helpers' ends is to begin as soon as it may. */
+  #reporting = false;
   /** The chat's model, where pi has it no more, until another is chosen. */
   #gone: string | undefined;
   /** pi's session is not the chat any more: it is made anew before the next run. */
@@ -129,19 +127,17 @@ class PiChat implements HarnessedChat {
       hidden: chat.secrets.hidden,
       notice: (message) => this.#warn(message),
     });
-    this.helpers = new HelperChats(chat);
-    this.#cards = new Cards({
-      task: (id) => taskOf(chat.file(), id),
-      helpers: (call) => this.helpers.cameTo(call),
+    this.helpers = new HelperChats({
+      chat,
+      open: (file, asks, hook) => openHelper(file, models, hook, chat, options, asks),
+      ready: (tool, args) => this.#ready(tool, args),
+      asks: this.#asksWith,
+      ended: this.#reportHelpers,
     });
+    this.#cards = new Cards({ task: (id) => taskOf(chat.file(), id) });
     this.#signIns = signInMethods(models, chat, () => this.#takeUp());
     this.#heard = onSignIn(dirname(dirname(chat.file().path)), () => this.#takeUp());
     this.methods = this.#answers();
-  }
-
-  /** Whether this session of pi's is the chat's. */
-  isOf(session: AgentSession): boolean {
-    return session === this.#session;
   }
 
   /** Makes pi's session of the chat's file: with all of it, or with what came before an entry that is about to be said. */
@@ -219,7 +215,7 @@ class PiChat implements HarnessedChat {
     };
   };
 
-  readonly works = (): boolean => this.#jobs.running > 0;
+  readonly works = (): boolean => this.#jobs.running > 0 || this.helpers.busy;
 
   readonly replay = (): void => {
     this.tellNoModel();
@@ -229,6 +225,49 @@ class PiChat implements HarnessedChat {
   /** Says of a chat without a model that it needs a sign-in, before anybody writes to it in vain. */
   readonly tellNoModel = (): void => {
     if (this.#hasNone) this.#warn(NO_MODEL);
+  };
+
+  /**
+   * Says in the chat which helpers its last program ended with. Its agent reads it with what is said next: a chat that is
+   * opened to be read, or whose program the person ended, does not begin to work by that.
+   */
+  readonly tellWhoWasCutOff = (): void => {
+    if (!this.helpers.untold) return;
+    void this.#tell(this.helpers.take());
+    this.#journal.keep();
+  };
+
+  /** Helpers ended: a chat at rest begins a run with what they found, one at work reads it at its next step. */
+  readonly #reportHelpers = (): void => {
+    if (this.#run !== undefined || this.#reporting) return;
+    this.#reporting = true;
+    this.#chat.begin((run) => {
+      this.#reporting = false;
+      return this.#during(run, () => this.#tell(this.helpers.take(), { triggerTurn: true }));
+    });
+  };
+
+  readonly beginsAnew = (): void => {
+    this.#reporting = false;
+    void this.helpers.leave();
+  };
+
+  /** With what a helper asks: the model by this name, or the chat's own. */
+  readonly #asksWith = async (name?: string): Promise<Asks> => {
+    const { thinkingLevel } = this.#session;
+    const own = this.#model();
+    if (name === undefined) {
+      const refusal = await this.#refusal();
+      if (refusal !== undefined || own === undefined) throw new Error(refusal ?? NO_MODEL);
+      return { model: own, thinkingLevel };
+    }
+    const available = await this.#models.getAvailable();
+    const model =
+      available.find(({ provider, id }) => `${provider}/${id}` === name) ??
+      available.find(({ provider, id }) => id === name && provider === own?.provider);
+    if (model !== undefined) return { model, thinkingLevel };
+    const names = available.map(({ provider, id }) => `${provider}/${id}`);
+    throw new Error(`There is no model "${name}". There are: ${names.join(", ")}.`);
   };
 
   /** Nobody chose a model for the chat, nor could pi: nobody was signed in to a provider. */
@@ -477,6 +516,7 @@ class PiChat implements HarnessedChat {
   readonly close = async (): Promise<void> => {
     this.#heard.dispose();
     this.#signIns.stop();
+    await this.helpers.leave();
     await this.#renewing;
     await this.#end("quit");
     // A token that is being renewed is saved first: the old one is spent.
@@ -495,17 +535,13 @@ class PiChat implements HarnessedChat {
   #hook(pi: ExtensionAPI): void {
     this.#tools.register(pi);
     this.#mcpTools.register(pi);
+    registerHelperTools(pi, this.helpers);
     this.#jobs = new Jobs(pi.events, this.#chat.settle);
     pi.on("tool_call", async ({ toolName, input }) => {
       await this.#run?.step();
       return this.#ready(toolName, input);
     });
-    // As the chat's file has it: a chat that goes on from there is to ask the same.
-    pi.on("tool_result", ({ content, details, structuredContent }) => {
-      const given = { content, details, structuredContent };
-      const hidden = this.#chat.secrets.hidden(given);
-      return hidden === given ? undefined : hidden;
-    });
+    hideResults(pi, this.#chat.secrets.hidden);
     pi.on("turn_end", async ({ message }) => {
       const run = this.#run;
       if (run === undefined || message.role !== "assistant") return;
@@ -519,6 +555,8 @@ class PiChat implements HarnessedChat {
       for (const { text, images = [] } of said)
         await this.#say([{ type: "text", text }, ...images], { deliverAs: "steer" });
       await this.#leaveAll({ deliverAs: "steer" });
+      if (this.helpers.untold && !this.#reporting && !run.signal.aborted)
+        await this.#tell(this.helpers.take(), { triggerTurn: true, deliverAs: "steer" });
     });
     // After a stop pi still sums up a chat that is over its limit, for a request that never comes.
     pi.on("session_before_compact", () => ({ cancel: this.#run?.signal.aborted === true }));
@@ -545,21 +583,6 @@ class PiChat implements HarnessedChat {
     }
     return undefined;
   }
-
-  /** A helper's shell is pi's own, which knows no secrets: a command has their values from here on. */
-  readonly beforeHelpers = async (
-    tool: string,
-    args: unknown,
-    signal?: AbortSignal,
-  ): Promise<Refused | undefined> => {
-    await this.#chat.hold(signal);
-    const refused = this.#ready(tool, args);
-    if (refused !== undefined) return refused;
-    const given = args as { command?: unknown };
-    if (COMMANDS.includes(tool) && typeof given.command === "string")
-      given.command = this.#chat.secrets.filled(given.command);
-    return undefined;
-  };
 
   /** Why the chat's model cannot be asked, in the app's words: pi would name commands of its terminal. */
   async #refusal(): Promise<string | undefined> {
@@ -590,6 +613,8 @@ class PiChat implements HarnessedChat {
       this.#cards.clear();
       this.#run = undefined;
       await this.#leaveAll();
+      // One ended as the run did, after its last step.
+      if (this.helpers.untold) this.#reportHelpers();
     }
   }
 

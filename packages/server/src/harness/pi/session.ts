@@ -1,19 +1,21 @@
 /**
- * Makes pi's session for a chat: with what the app chose for it and nothing that lies in a folder. pi's own way
- * (`createAgentSession` told nothing) reads plugins, MCP servers, skills, instructions, settings and models from the
- * person's pi folder and from the chat's, and trusts both.
+ * Makes pi's session for a chat or for one of its helpers: with what the app chose for it and nothing that lies in a
+ * folder. pi's own way (`createAgentSession` told nothing) reads plugins, MCP servers, skills, instructions, settings and
+ * models from the person's pi folder and from the chat's, and trusts both.
  */
 import { dirname, join } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 import {
   type AgentSession,
+  type CreateAgentSessionOptions,
   createAgentSession,
   createBashToolDefinition,
   createLocalBashOperations,
   createSyntheticSourceInfo,
   DefaultResourceLoader,
   defineTool,
+  type ExtensionAPI,
   type InlineExtension,
   ModelRuntime,
   SessionManager,
@@ -28,6 +30,7 @@ import type { ModelWindow } from "../../chat-program/summed-up";
 import { forPi } from "./entries";
 import { PI_FOLDER } from "./environment";
 import { tellInOurWords } from "./failures";
+import type { Asks } from "./helper";
 import { type PluginName, plugin } from "./plugins";
 import { signIns } from "./sign-ins";
 
@@ -49,11 +52,14 @@ const INSTRUCTIONS = `You are a coding agent in a chat of ${brand.name}, on the 
 - Name files by their paths.
 - Keep your answers short and plain.`;
 
-const createModels = ModelRuntime.create.bind(ModelRuntime);
+const OF_A_HELPER = `You help a coding agent with one piece of its work. Do it with your tools, then say shortly what you did and found, with the paths of the files.
+
+- Nobody answers a question of yours: decide, and say what you decided.
+- Your last message is all that the agent reads of your work.`;
 
 /** The models of the person's sign-ins. */
 export async function modelsOf({ providers }: PiOptions): Promise<ModelRuntime> {
-  const models = await createModels({
+  const models = await ModelRuntime.create({
     credentials: signIns,
     modelsPath: null,
     modelsStorePath: join(PI_FOLDER, "models-store.json"),
@@ -101,8 +107,8 @@ export async function openModels(
   return models;
 }
 
-/** pi's settings for the chat and its helpers. */
-export function settled(
+/** pi's settings for a chat or a helper. */
+function settled(
   settings: PiOptions["settings"],
   { summedUpAt }: Pick<OpenChat, "summedUpAt">,
 ): SettingsManager {
@@ -137,6 +143,10 @@ export interface PiSession {
   readonly given: readonly string[];
   /** The plugins it could not take, and why. */
   readonly missing: readonly { readonly path: string; readonly error: string }[];
+}
+
+/** pi's session of a chat. */
+interface ChatSession extends PiSession {
   /** The model the chat had, where pi has it no more: pi's session has another one then, which nobody chose. */
   readonly gone: string | undefined;
 }
@@ -162,14 +172,76 @@ export async function openSession(
   { ours, notes, instructions: { files, skills }, secrets, summedUpAt }: OfTheApp,
   { plugins = [], settings }: PiOptions,
   { before, anew = false }: From = {},
+): Promise<ChatSession> {
+  const { model: had, thinkingLevel } = file.setTo;
+  // Named, or pi takes another provider's for one that is signed out, and says it nowhere.
+  const model = had === undefined ? undefined : modelBy(models, had);
+  const made = await sessionOf(
+    file,
+    { secrets, summedUpAt, settings, ...(before === undefined ? {} : { before }) },
+    {
+      agentsFilesOverride: () => ({
+        agentsFiles: files.map(({ path, text }) => ({ path, content: text })),
+      }),
+      skillsOverride: () => ({
+        skills: skills.map(({ name, description, path, listed }) => ({
+          name,
+          description,
+          filePath: path,
+          baseDir: dirname(path),
+          sourceInfo: createSyntheticSourceInfo(path, { source: "omp-app" }),
+          disableModelInvocation: !listed,
+        })),
+        diagnostics: [],
+      }),
+      systemPrompt: INSTRUCTIONS,
+      appendSystemPrompt: [notes],
+      extensionFactories: [ours, ...(await Promise.all(plugins.map(plugin)))],
+    },
+    {
+      modelRuntime: models,
+      ...(model === undefined ? {} : { model }),
+      // pi itself would look for it only where something was said already.
+      ...(thinkingLevel === undefined
+        ? {}
+        : { thinkingLevel: (thinkingLevel ?? "off") as ThinkingLevel }),
+      sessionStartEvent: { type: "session_start", reason: anew ? "reload" : "startup" },
+    },
+  );
+  return { ...made, gone: model === undefined ? had : undefined };
+}
+
+/** pi's session for the helper with this transcript. It is told nothing of the person's, nor of the chat's plugins. */
+export const openHelper = (
+  file: ChatFile,
+  models: ModelRuntime,
+  hook: (pi: ExtensionAPI) => void,
+  { secrets, summedUpAt }: Pick<OpenChat, "secrets" | "summedUpAt">,
+  { settings }: PiOptions,
+  { model, thinkingLevel }: Asks,
+): Promise<PiSession> =>
+  sessionOf(
+    file,
+    { secrets, summedUpAt, settings },
+    { systemPrompt: OF_A_HELPER, extensionFactories: [{ name: brand.name, factory: hook }] },
+    { modelRuntime: models, model, thinkingLevel },
+  );
+
+async function sessionOf(
+  file: ChatFile,
+  {
+    before,
+    settings,
+    secrets,
+    summedUpAt,
+  }: Pick<OpenChat, "secrets" | "summedUpAt"> & Pick<PiOptions, "settings"> & Pick<From, "before">,
+  told: Partial<ConstructorParameters<typeof DefaultResourceLoader>[0]>,
+  asks: CreateAgentSessionOptions,
 ): Promise<PiSession> {
   const cwd = file.folder;
   const entries = await forPi(file, before);
   // pi goes on with this very list: what it adds is to be told from what it was given.
   const given = entries.map(({ id }) => id);
-  const { model: had, thinkingLevel } = file.setTo;
-  // Named, or pi takes another provider's for one that is signed out, and says it nowhere.
-  const model = had === undefined ? undefined : modelBy(models, had);
   const manager = SessionManager.inMemory(cwd, undefined, entries);
   const settingsManager = settled(settings, { summedUpAt });
   const resourceLoader = new DefaultResourceLoader({
@@ -181,48 +253,20 @@ export async function openSession(
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    agentsFilesOverride: () => ({
-      agentsFiles: files.map(({ path, text }) => ({ path, content: text })),
-    }),
-    skillsOverride: () => ({
-      skills: skills.map(({ name, description, path, listed }) => ({
-        name,
-        description,
-        filePath: path,
-        baseDir: dirname(path),
-        sourceInfo: createSyntheticSourceInfo(path, { source: "omp-app" }),
-        disableModelInvocation: !listed,
-      })),
-      diagnostics: [],
-    }),
-    systemPrompt: INSTRUCTIONS,
-    appendSystemPrompt: [notes],
-    extensionFactories: [ours, ...(await Promise.all(plugins.map(plugin)))],
+    ...told,
   });
   await resourceLoader.reload();
   const { session } = await createAgentSession({
+    ...asks,
     cwd,
     agentDir: PI_FOLDER,
-    modelRuntime: models,
-    ...(model === undefined ? {} : { model }),
-    // pi itself would look for it only where something was said already.
-    ...(thinkingLevel === undefined
-      ? {}
-      : { thinkingLevel: (thinkingLevel ?? "off") as ThinkingLevel }),
     settingsManager,
     resourceLoader,
     sessionManager: manager,
     tools: offered(),
     customTools: [shellTool(cwd, secrets.filled)],
-    sessionStartEvent: { type: "session_start", reason: anew ? "reload" : "startup" },
   });
-  return {
-    session,
-    manager,
-    given,
-    missing: resourceLoader.getExtensions().errors,
-    gone: model === undefined ? had : undefined,
-  };
+  return { session, manager, given, missing: resourceLoader.getExtensions().errors };
 }
 
 /** A model by its name in a chat's file. */
