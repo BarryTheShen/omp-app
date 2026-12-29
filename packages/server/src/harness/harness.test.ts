@@ -22,12 +22,13 @@ test("a chat's harness goes by its name, or by where its file lies; one left unn
   }
 });
 
-test("omp's own variables in the server's environment reach omp's programs alone", async () => {
+test("omp's own variables in the server's environment reach omp's programs alone, what every chat is told each one's", async () => {
   const start = async () => ({ command: ["run"], args: [], env: { OWN: "1" }, file: null });
   const harnesses = new Harnesses(
     harnessStandIn("omp", { start }),
     [harnessStandIn("echo", { start })],
     ["OF_OMPS_FILE"],
+    () => ({ YOUR_YES: "[]" }),
   );
   const chat = { threadId: ThreadId.parse("chat"), folder: FolderPath.parse("/work") };
   const omps = {
@@ -41,13 +42,14 @@ test("omp's own variables in the server's environment reach omp's programs alone
     const echo = await harnesses.start({ ...chat, harness: "echo" });
     expect(echo.env).toMatchObject({
       OWN: "1",
+      YOUR_YES: "[]",
       PI_CODING_AGENT_DIR: undefined,
       OMP_PROFILE: undefined,
       OF_OMPS_FILE: undefined,
     });
     expect(Object.keys(echo.env)).toEqual(expect.arrayContaining(Object.keys(omps)));
     expect(Object.keys(echo.env)).not.toContain("OMP_APP_TEST_MARK");
-    expect((await harnesses.start(chat)).env).toEqual({ OWN: "1" });
+    expect((await harnesses.start(chat)).env).toEqual({ OWN: "1", YOUR_YES: "[]" });
     await expect(harnesses.start({ ...chat, harness: "gone" })).rejects.toThrow('no "gone"');
   } finally {
     delete Bun.env.OMP_APP_TEST_MARK;
