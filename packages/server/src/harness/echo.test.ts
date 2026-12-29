@@ -4,6 +4,7 @@
  */
 import { afterEach, test as everywhere, expect } from "bun:test";
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type AddTaskArgs,
@@ -13,13 +14,18 @@ import {
   ChatSessionPort,
   FolderPath,
   type OpenThreadArgs,
+  PasteFileStore,
   SessionFileStore,
   TasksPort,
   ThreadId,
+  TodosPort,
   type UsageRule,
   WakeUpsPort,
+  WorkThreadsPort,
+  withAttached,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
+import type { ChatMessage } from "@omp-app/contracts/chat";
 import type { ChatHostMethod, ChatHostMethodMap } from "@omp-app/contracts/chat-host";
 import { scout } from "../../test/e2e/agents-rig";
 import { crash, endServers, type RunningServer, setup, until } from "../../test/e2e/whole-server";
@@ -70,6 +76,40 @@ function appOn({ client }: RunningServer, at: string) {
     listed: async (harnesses = true) =>
       (await store.listSessions({ folder, ...(harnesses ? { harnesses } : {}) })).sessions,
   };
+}
+
+/** What was said in a chat and answered by tools, by its file: whose words, and the words. */
+async function saidIn(sessionFile: string): Promise<(readonly [role: string, text: string])[]> {
+  // (The last piece is empty, or a line that is being written.)
+  const lines = (await Bun.file(sessionFile).text()).split("\n").slice(0, -1);
+  return lines
+    .flatMap((line): Extract<ChatMessage, { content: unknown }>[] => JSON.parse(line).message ?? [])
+    .flatMap(({ role, content }) =>
+      (typeof content === "string" ? [] : content).flatMap((part) =>
+        part.type === "text" ? [[role, part.text] as const] : [],
+      ),
+    );
+}
+
+/** What the echo's agent answers in a chat once one of the app's tools it was told to call has. */
+async function calling(
+  app: ReturnType<typeof appOn>,
+  { threadId, sessionFile }: Pick<ChatOpenResult, "threadId" | "sessionFile">,
+  tool: string,
+  args: object,
+  agent: "call" | "sub" = "call",
+): Promise<string> {
+  const text = `${agent}_tool ${tool} ${JSON.stringify(args)}`;
+  const before = existsSync(sessionFile) ? (await saidIn(sessionFile)).length : 0;
+  await app.request(threadId, "prompt", { text, streamingBehavior: "followUp" });
+  let answer: string | undefined;
+  await until(async () => {
+    const said = existsSync(sessionFile) ? (await saidIn(sessionFile)).slice(before) : [];
+    const asked = said.findIndex(([role, words]) => role === "user" && words === text);
+    answer = said.slice(asked + 1).find(([role]) => role === "assistant")?.[1];
+    return asked !== -1 && answer !== undefined;
+  }, 20_000);
+  return answer ?? "";
 }
 
 /** What a call is refused with. */
@@ -360,11 +400,7 @@ test(
     await app.request(threadId, "prompt", waits);
     await crash(pc.folder);
 
-    const said = async () =>
-      (await Bun.file(sessionFile).text())
-        .split("\n")
-        .flatMap((line) => (line === "" ? [] : [JSON.parse(line)]))
-        .flatMap(({ message }) => (message ? [[message.role, message.content[0].text]] : []));
+    const said = () => saidIn(sessionFile);
     await until(async () => (await said()).at(-1)?.join() === "assistant,and then this", 20_000);
     const told = expect.stringContaining("ended in the middle of your reply");
     expect(await said()).toEqual([
@@ -407,6 +443,103 @@ test(
       code: "conflict",
       message: "Scout works with omp only: start this chat in a folder of yours.",
     });
+  },
+  TEST_MS,
+);
+
+test(
+  "its agent opens a thread, posts and asks in it, adds to the shared to-do list and says what the chat is",
+  async () => {
+    const pc = await computer();
+    const app = appOn(await pc.start(), pc.folder);
+    const chat = await app.openNew();
+    const threads = app.client.port(WorkThreadsPort);
+
+    const work = { title: "Slow start", kind: "bug", text: "It takes 30 s." };
+    expect(await calling(app, chat, "thread_open", work)).toStartWith("Opened thread ");
+    const [thread] = (await threads.list({})).threads;
+    if (thread === undefined) throw new Error("no thread was opened");
+    const { id } = thread;
+    expect(thread).toMatchObject({ title: "Slow start", kind: "bug", owner: chat.threadId });
+    await calling(app, chat, "thread_update", { id, text: "Found it.", eta: "+2h" });
+    const questions = [{ id: "how", type: "decide", question: "Mend it now?" }];
+    await calling(app, chat, "thread_ask", { id, questions });
+    const { summary, entries } = await threads.read({ id });
+    expect(summary).toMatchObject({ state: "open", unanswered: 1 });
+    const by = { kind: "chat", threadId: chat.threadId };
+    expect(entries).toMatchObject([
+      { type: "created", by, text: "It takes 30 s." },
+      { type: "update", by, text: "Found it." },
+      { type: "question", by, questions: [{ id: "how", question: "Mend it now?" }] },
+    ]);
+    const answer = { picked: [], typed: "yes, today", skipped: false };
+    await threads.answer({ id, ask: entries[2]?.id ?? "", questionId: "how", answer });
+    await until(
+      async () =>
+        (await saidIn(chat.sessionFile)).some(
+          ([role, text]) => role === "assistant" && text.includes("yes, today"),
+        ),
+      20_000,
+    );
+
+    await calling(app, chat, "shared_todos", { action: "add", title: "Water the plants" });
+    const todos = async () => (await app.client.port(TodosPort).list({})).items;
+    expect(await todos()).toMatchObject([{ title: "Water the plants", createdBy: by }]);
+    expect(await calling(app, chat, "persistent_agent", { persistent: true })).toContain(
+      "is a persistent agent now",
+    );
+
+    // What only the chat's own agent may do.
+    const sub = (tool: string, args: object) => calling(app, chat, tool, args, "sub");
+    expect(await sub("thread_open", work)).toContain("A subagent only reads Workbench");
+    expect(await sub("shared_todos", { action: "add", title: "More" })).toContain("can only list");
+    expect(await sub("persistent_agent", { persistent: false })).toContain(
+      "Only the chat's own agent",
+    );
+    expect(await sub("broadcast", { text: "All", to: "all", hours: 1 })).toContain(
+      "to all: put it",
+    );
+    expect(await sub("thread_read", { id })).toContain("Found it.");
+    expect((await threads.list({})).threads).toHaveLength(1);
+    expect(await todos()).toHaveLength(1);
+  },
+  TEST_MS,
+);
+
+test(
+  "a file sent in a thread is named by its path to whoever reads the thread, also once another chat leads it",
+  async () => {
+    const pc = await computer();
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const [lead, other] = [await app.openNew(), await app.openNew()];
+    const threads = app.client.port(WorkThreadsPort);
+    const { folder } = await app.client.port(PasteFileStore).folder({ threadId: lead.threadId });
+    const path = join(folder, "a list.txt");
+    await writeFile(path, "bread and butter");
+    const { id } = await threads.open({
+      title: "Shopping",
+      kind: "task",
+      text: withAttached("This is the list.", [{ name: "a list.txt", size: "16 B" }]),
+      to: { kind: "chat", threadId: lead.threadId },
+      images: [],
+    });
+    const named = `  - \`${path}\` (16 B)`;
+    for (const chat of [lead, other]) {
+      const read = await calling(app, chat, "thread_read", { id });
+      expect(read).toContain(named);
+      expect(read).not.toContain("local://");
+    }
+    await threads.setOwner({ id, owner: other.threadId });
+
+    await pc.stop(first);
+    await crash(pc.folder);
+    const next = appOn(await pc.start(), pc.folder);
+    await next.open({ threadId: other.threadId });
+    expect(await calling(next, other, "thread_read", { id })).toContain(named);
+    // To the person's app the thread is as it was.
+    const [opened] = (await next.client.port(WorkThreadsPort).read({ id })).entries;
+    expect(opened).toMatchObject({ text: expect.stringContaining("`local://a list.txt`") });
   },
   TEST_MS,
 );

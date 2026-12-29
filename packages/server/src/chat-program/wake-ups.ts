@@ -2,12 +2,9 @@
  * The `wake_up` tool: a chat of the person's sets the times at which it is woken. The server keeps them and rings
  * (`wake-ups/runtime.ts`); the tool passes the call on as an `app.wake_up` request.
  */
-import type { TSchema } from "@oh-my-pi/pi-ai";
-import type { ToolDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { WAKE_UP_TEXT_MAX } from "@omp-app/contracts";
 import { WAKE_UP_DAYS, WAKE_UP_TOOL, type WakeUpRequest } from "@omp-app/contracts/chat-host";
-import type { HostRequests } from "../chat-program/requests";
-import { appToolDefinition, askServer } from "./tool-definition";
+import { type AppTool, askServer, type ServerLine } from "./app-tool";
 
 const WAKE_UP_DESCRIPTION = [
   'Wakes this chat at a set time, every day or on some days, for as long as you leave it set: at that time your text comes into this chat as an `<app-notice source="wake-up">`, also when nobody has the app open, the chat rests or the server was restarted.',
@@ -49,29 +46,20 @@ const WAKE_UP_PARAMETERS = {
   required: ["op"],
 } as const;
 
-/** The tool, made before the session that holds it; the chat's loop gives it the host's requests to the server. */
-export class WakeUpTool {
-  #requests: HostRequests | undefined;
-
-  attach(requests: HostRequests): void {
-    this.#requests = requests;
-  }
-
-  readonly definition: ToolDefinition = appToolDefinition({
+export function wakeUpTool(server: ServerLine): AppTool {
+  return {
     name: WAKE_UP_TOOL,
     label: "Wake-ups",
     description: WAKE_UP_DESCRIPTION,
-    parameters: WAKE_UP_PARAMETERS as unknown as TSchema,
-    // It writes to the app's list, never on the computer.
-    approval: "read",
+    parameters: WAKE_UP_PARAMETERS,
+    changesComputer: false,
     // Named in the prompt, and read in full once it is wanted.
-    loadMode: "discoverable",
-    strict: false,
-    execute: (_toolCallId, params, signal, _onUpdate, ctx) => {
-      if (ctx.agent?.kind === "sub")
+    withOwnTools: false,
+    run: async (params, { agent, signal }) => {
+      if (agent === "sub")
         throw new Error("Only the chat's own agent sets when it is woken: say it in your report.");
       // The server reads it anew, and says what is wrong with it.
-      return askServer(this.#requests, "app.wake_up", params as WakeUpRequest, signal);
+      return askServer(server, "app.wake_up", params as WakeUpRequest, signal);
     },
-  });
+  };
 }

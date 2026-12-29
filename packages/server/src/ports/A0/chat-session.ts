@@ -97,9 +97,9 @@ import {
   type ShellRunResult,
 } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
-import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-host/work-threads";
 import { ChatHostClient, ChatHostRequestError } from "../../chat-program/client";
 import { lightEvent } from "../../chat-program/light-event";
+import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-program/work-threads";
 import type { ChatStart, Harness } from "../../harness/harness";
 import { NewerChat } from "../../harness/newer-chat";
 import { chatLog, type Logger } from "../../logging";
