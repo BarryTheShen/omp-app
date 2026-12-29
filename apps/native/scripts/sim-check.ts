@@ -326,8 +326,25 @@ const server = await createCompositionServer({
     process.env.SIM_EXTENSION === undefined
       ? ["--model", "fake/fake-model"]
       : ["--extension", process.env.SIM_EXTENSION],
-  // Beside omp's chats those of the echo, as no build has them: in the step of it alone.
-  harnesses: process.env.SIM_ECHO === undefined ? undefined : (at) => [echoHarness(at)],
+  // Beside omp's chats those of the echo, as no build has them: in the step of it alone. Its accounts are 60% used.
+  harnesses:
+    process.env.SIM_ECHO === undefined
+      ? undefined
+      : (at) => [
+          echoHarness(at, {
+            reports: [
+              {
+                provider: "echo",
+                limits: [
+                  {
+                    window: { id: "5h", label: "5 Hour", resetsAt: Date.now() + 3_600_000 },
+                    amount: { usedFraction: 0.6 },
+                  },
+                ],
+              },
+            ],
+          }),
+        ],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
   // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
   // within a minute; one left longer starts again from its file.
@@ -2464,7 +2481,7 @@ await step(
 );
 
 await step(
-  "a chat of another program than omp: it answers, offers nothing its program lacks, and says so once the server has gone back to a version without it",
+  "a chat of another program than omp: it answers, offers nothing its program lacks, shows its own accounts' limits, and says so once the server has gone back to a version without it",
   async () => {
     env.SIM_ECHO = "1";
     await restartServer();

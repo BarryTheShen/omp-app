@@ -2586,7 +2586,7 @@ export class ChatSessionPortRuntime {
 
   /**
    * Pauses or continues, by hand, every running chat whose model is the provider's (#14), as Pause all does for all. It is
-   * pressed beside how full the window of omp's account is: a chat of another harness counts where it spends that one.
+   * pressed beside how full a window is, omp's or another harness's: every chat that spends that one counts.
    */
   async pauseProvider(args: PauseProviderArgs): Promise<PauseAllResult> {
     const method = args.paused ? "pause" : "resume";
@@ -2594,12 +2594,14 @@ export class ChatSessionPortRuntime {
       method,
       provider: args.providerId,
     });
-    const running = [...this.#entries].filter(
-      ([, entry]) =>
-        this.#isRunning(entry) &&
-        this.#isMetered(entry.bootstrap.harness) &&
-        this.#meterOf(entry.bootstrap.harness, args.providerId) === args.providerId,
-    );
+    const meter = this.#meterOf(args.harness, args.providerId);
+    const running = [...this.#entries]
+      .filter(
+        ([, { bootstrap }]) =>
+          this.#isMetered(bootstrap.harness) &&
+          this.#meterOf(bootstrap.harness, args.providerId) === meter,
+      )
+      .filter(([, entry]) => this.#isRunning(entry));
     const providers = await Promise.all(
       running.map(([threadId]) => this.#providerOf(threadId).catch(() => null)),
     );
