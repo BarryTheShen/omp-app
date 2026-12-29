@@ -260,9 +260,9 @@ const PagesColumn = memo(function PagesColumn({
             onRole={onRole}
           />
         ) : page.name === "SettingsRoles" ? (
-          <RolesScreen onRole={onRole} />
+          <RolesScreen client={client} onRole={onRole} />
         ) : (
-          <RoleScreen roleId={page.params.roleId} />
+          <RoleScreen client={client} roleId={page.params.roleId} />
         )}
       </Layer>
     );
