@@ -16,7 +16,7 @@ const last = ({ lines }: Asked): string => lines.at(-1) ?? "";
 
 /** The chat has one helper look around, who waits for a file by its task's name. */
 const looking = (asked: Asked): Reply => {
-  if (last(asked) === "user go") return call("subagent", { agent: "helper", task: "look around" });
+  if (last(asked) === "user go") return call("subagent", { task: "look around" });
   const where = /^user Task: look (\w+)$/.exec(last(asked))?.[1];
   if (where === undefined) return { text: "all is well", tokens: 200 };
   const wait = `touch ${where}-began; until [ -e ${where} ]; do sleep 0.05; done; echo seen`;
@@ -119,7 +119,7 @@ test("two at once: each ends for itself; one stopped from the app, and the chat 
   const at = await place((asked) =>
     last(asked) === "user go"
       ? call("subagent", {
-          tasks: ["left", "right"].map((where) => ({ agent: "helper", task: `look ${where}` })),
+          tasks: ["left", "right"].map((where) => ({ task: `look ${where}` })),
         })
       : looking(asked),
   );
@@ -187,7 +187,7 @@ test("a helper's command gets a saved secret's value, which is told nowhere; no 
   const value = "made-up-value-0001";
   const placeholder = "$$ONE_ABCDEFGH1234$$";
   const steps: Reply[] = [
-    call("subagent", { agent: "helper", task: "use it" }),
+    call("subagent", { task: "use it" }),
     call("bash", { command: `cat it.txt; printf %s '${placeholder}' | wc -c` }),
     call("write", { path: "other.txt", content: placeholder }),
     { text: `It is ${placeholder}.` },

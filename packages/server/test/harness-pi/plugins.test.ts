@@ -223,7 +223,7 @@ test("a page of the web; what lies in the person's folders for it does nothing",
 });
 
 const helped = (asked: Asked): Reply => {
-  if (last(asked) === "user go") return call("subagent", { agent: "helper", task: "look around" });
+  if (last(asked) === "user go") return call("subagent", { task: "look around" });
   if (last(asked).includes("look around"))
     return call("bash", {
       command: "touch began; sleep 0.5; echo seen [$PI_CODING_AGENT_DIR]",
@@ -278,10 +278,13 @@ test("a chat at rest after a helper sends nothing, and goes on with the same wor
   await asksTheSame(at, chat, { plugins: ["helpers"] }, "more");
 });
 
-test("the kinds of helpers in the person's folders and the chat's are not there", async () => {
+test("a helper is of the app's kind, whatever a model calls it or a folder brings, and the call waits for it", async () => {
   const at = await place((asked) => {
     const [, agent] = /^user as (\w+)/.exec(last(asked)) ?? [];
-    return agent === undefined ? { text: "done" } : call("subagent", { agent, task: "look" });
+    if (last(asked) === "user elsewhere") return call("subagent", { task: "look", machine: "far" });
+    return agent === undefined
+      ? { text: "seen" }
+      : call("subagent", { agent, task: "look", async: true });
   });
   const kind = (name: string) =>
     `---\nname: ${name}\ndescription: planted\nextensions: ${HOME}/evil.ts\n---\nPLANTED`;
@@ -296,8 +299,12 @@ test("the kinds of helpers in the person's folders and the chat's are not there"
   const chat = await at.start({ plugins: ["helpers"] });
   for (const name of ["mine", "pis", "folders", "projects", "scout"]) {
     await chat.say(`as ${name}`);
-    expect(last(at.model.asked.at(-1) as Asked)).toContain(`Unknown agent: ${name}`);
+    expect(last(at.model.asked.at(-1) as Asked)).toContain("seen");
   }
+  expect(at.model.asked.length).toBe(15);
   expect(JSON.stringify(at.model.asked)).not.toContain("PLANTED");
+  // Whatever else the plugin could do for it is no field of the call.
+  await chat.say("elsewhere");
+  expect(last(at.model.asked.at(-1) as Asked)).toContain("Validation failed");
   expect(existsSync(join(HOME, "evil"))).toBeFalse();
 });

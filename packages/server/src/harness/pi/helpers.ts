@@ -43,8 +43,9 @@ export interface Refused {
 }
 
 /** The one kind of helper so far; the plugin's own run other companies' programs too. */
+export const HELPER = "helper";
 const KIND = `---
-name: helper
+name: ${HELPER}
 description: Does a piece of work by itself and says what came of it
 systemPromptMode: replace
 inheritProjectContext: false
@@ -65,7 +66,7 @@ export function giveHelpers({ models, settings, before, own, begins, over }: For
     mkdirSync(join(PI_FOLDER, path, ".."), { recursive: true });
     writeFileSync(join(PI_FOLDER, path), text);
   };
-  write("agents/helper.md", KIND);
+  write(`agents/${HELPER}.md`, KIND);
   // The person's other agents' folder is not pi's, yet the plugin reads kinds of helpers there.
   const subagents = { disableBuiltins: true, agentExcludeDirs: ["~/.agents"] };
   write("settings.json", JSON.stringify({ subagents }));
@@ -95,14 +96,69 @@ const helpers: ExtensionFactory = async (pi) => {
 };
 export default helpers;
 
+/** What the agent says of one helper. */
+const ONE = {
+  task: {
+    type: "string",
+    description:
+      "What it is to do. It starts cold: say the goal, the paths, and what you want back. The user sees it by the first line",
+  },
+  cwd: { type: "string", description: "The folder it works in; left out: this one" },
+  model: { type: "string", description: "Left out: the one of this chat" },
+};
+const FIELDS = { type: "object", additionalProperties: false };
+
+/**
+ * The plugin's tool for one kind of helper that the call waits for. Its own words name kinds that are not there, and
+ * its other arguments have a helper run on another computer, by another program, or leave files and worktrees.
+ */
+const TOOL = {
+  description:
+    "Start helpers that work with your tools, each in a chat of its own that the user can watch: one with task, or several at the same time with tasks. The call answers once all of them are done.",
+  parameters: {
+    ...FIELDS,
+    properties: {
+      ...ONE,
+      tasks: {
+        type: "array",
+        minItems: 1,
+        items: { ...FIELDS, properties: ONE, required: ["task"] },
+        description: "Several at once, in place of task",
+      },
+      context: {
+        type: "string",
+        enum: ["fresh", "fork"],
+        description: "fork: it knows all that stands in this chat; left out: nothing of it",
+      },
+    },
+  } as unknown as ToolDefinition["parameters"],
+};
+
+interface Asked {
+  readonly task?: string;
+  readonly tasks?: readonly object[];
+}
+
 function waitedFor(tool: ToolDefinition): ToolDefinition {
   if (tool.name !== "subagent") return tool;
   return {
     ...tool,
+    ...TOOL,
+    // Models that know the plugin say these of their own accord.
+    prepareArguments: (args) => {
+      const { agent: _, async: __, ...rest } = args as Record<string, unknown>;
+      return rest;
+    },
     execute: (id, params, ...rest) =>
       calls.run(id, async () => {
+        const { tasks, ...one } = params as Asked;
+        const agent = HELPER;
+        const asked =
+          tasks === undefined
+            ? { ...one, agent }
+            : { ...one, tasks: tasks.map((task) => ({ ...task, agent })) };
         try {
-          return await tool.execute(id, { ...(params as object), async: false } as never, ...rest);
+          return await tool.execute(id, { ...asked, async: false } as never, ...rest);
         } finally {
           told(id);
         }
