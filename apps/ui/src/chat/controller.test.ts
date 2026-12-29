@@ -13,6 +13,7 @@ import { keepDraftsIn } from "./drafts";
 import { fakeKeeper } from "./fakeKeeper";
 
 const THREAD = "01a00000-0000-7000-8000-000000000001" as ThreadId;
+const NEXT = "01a00000-0000-7000-8000-000000000002" as ThreadId;
 const STREAM = `A0.chatSession/event/${THREAD}`;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -27,6 +28,12 @@ function setUp(
   const states = new Set<(event: { state: string }) => void>();
   const links = new Set<() => void>();
   const outages = new Set<() => void>();
+  /** The chats the server no longer has. */
+  const gone = new Set<ThreadId>();
+  const isThere = (threadId: ThreadId | undefined): void => {
+    if (threadId !== undefined && gone.has(threadId))
+      throw new AppFailure({ code: "not_found", message: "No open thread", retryable: false });
+  };
   const answers: Record<string, unknown> = {
     get_state: { queuedMessages: { steering: [], followUp: [] }, isStreaming: false },
     get_subagents: { subagents: [] },
@@ -35,10 +42,11 @@ function setUp(
     live_events: { events: [] },
   };
   const chat = {
-    open: async () => {
-      asked.push("open");
+    open: async ({ threadId, start }: { threadId?: ThreadId; start?: string }) => {
+      asked.push(start === "new" ? "open new" : "open");
       await chat.opens();
-      return { threadId: THREAD, sessionFile };
+      isThere(threadId);
+      return { threadId: start === "new" ? NEXT : THREAD, sessionFile };
     },
     opens: async (): Promise<void> => undefined,
     close: async () => {
@@ -62,8 +70,9 @@ function setUp(
         throw new AppFailure({ code: "not_found", message: "Nothing waits", retryable: false });
       return null;
     },
-    request: async ({ method }: { method: string }) => {
-      asked.push(method);
+    request: async ({ threadId, method }: { threadId: ThreadId; method: string }) => {
+      isThere(threadId);
+      asked.push(method === "prompt" ? `prompt ${threadId}` : method);
       if (answers[method] instanceof Error) throw answers[method];
       return answers[method] ?? {};
     },
@@ -178,6 +187,16 @@ function setUp(
       for (const state of ["reconnecting", "open"])
         for (const listener of states) listener({ state });
       for (const listener of links) listener();
+    },
+    /** Another server is there, which has no chat of before. */
+    serverRestarts: () => {
+      gone.add(THREAD);
+      (client as { instanceId: string }).instanceId = "server-2";
+      for (const state of ["reconnecting", "open"])
+        for (const listener of states) listener({ state });
+      for (const listener of links) listener();
+      for (const listener of resyncs)
+        listener({ stream: STREAM, reason: "instance-changed" } as never);
     },
     /** A spare takes the link's place: the state stays "open" throughout. */
     spareTakesOver: () => {
@@ -417,6 +436,24 @@ describe("ChatController", () => {
       expect(entries()).toEqual(numbers(491, 500));
       await controller.dispose();
     });
+  });
+
+  test("an empty chat gone with its server is begun again once, and a message sent as the new server is there goes to it", async () => {
+    const { controller, answers, count, opens, serverRestarts } = setUp({ ids: [] }, "/s/a.jsonl");
+    answers.prompt = { resultFollows: true };
+    await controller.open();
+    await settle();
+    opens(async () => {
+      await settle();
+      await settle();
+    });
+    serverRestarts();
+    await controller.send("hello there");
+    await settle();
+    expect(count("open new")).toBe(1);
+    expect(count(`prompt ${NEXT}`)).toBe(1);
+    expect(controller.held).toBe(true);
+    await controller.dispose();
   });
 
   test("two spares shortly after each other: the first one's lost answer does not undo the second one's hold", async () => {

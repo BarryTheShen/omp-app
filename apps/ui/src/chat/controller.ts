@@ -348,7 +348,11 @@ export class ChatController {
   /** Events were missed and not read again yet: at once, or, while no pane shows it, in its turn. */
   #missed: { readonly instanceChanged: boolean } | null = null;
   /** The state asked for as the link `link` came (`STATE_AT_ONCE_MS`): events found missing then need no second one. */
-  #stateOfLink: { readonly link: number; readonly read: Promise<void> } | null = null;
+  #stateOfLink: {
+    readonly link: number;
+    readonly threadId: ThreadId | null;
+    readonly read: Promise<void>;
+  } | null = null;
   /** Events before the subscription is acknowledged are the server's replay: history, not new requests. */
   #live = false;
   /**
@@ -497,9 +501,10 @@ export class ChatController {
   }
 
   #readNow(instanceChanged: boolean): Promise<void> {
-    const asked = this.#stateOfLink?.link === this.#link ? this.#stateOfLink.read : null;
+    const asked = this.#stateOfLink?.link === this.#link ? this.#stateOfLink : null;
     this.#stateOfLink = null;
-    const state = asked ?? this.#stateFirst();
+    const of = asked === null ? this.#threadId : asked.threadId;
+    const state = asked?.read ?? this.#stateFirst();
     this.#catchUpLive();
     void afterStates().then(() => {
       if (!this.#disposed) this.#refreshWindow("resync");
@@ -514,10 +519,12 @@ export class ChatController {
         await this.#followAgents(threadId).catch(() => undefined);
       },
       async (failure: unknown) => {
-        if (this.#disposed || !notOpenOnServer(failure)) return;
+        // One begun again meanwhile is another chat to the server.
+        if (this.#disposed || !notOpenOnServer(failure) || of === null || of !== this.#threadId)
+          return;
         this.#viewTaken = false;
         this.#held = false;
-        if (await this.#renewEmpty().catch(() => false)) return;
+        if (await this.#renewEmpty(of).catch(() => false)) return;
         if (this.#disposed) return;
         this.#openAfresh();
       },
@@ -2693,8 +2700,8 @@ export class ChatController {
     try {
       await this.client.port(ChatSessionPort).open({ threadId });
     } catch {
-      // The next link's own view, when this link went before the answer.
-      if (link === this.#link) this.#viewTaken = false;
+      // The next link's own view, when this link went before the answer; or that of the chat begun again meanwhile.
+      if (link === this.#link && threadId === this.#threadId) this.#viewTaken = false;
       return false;
     }
     if (this.#disposed || this.#parked) {
@@ -2735,7 +2742,11 @@ export class ChatController {
         !this.#disposed &&
         Date.now() - this.#lastEventAt > STATE_AT_ONCE_MS
       ) {
-        this.#stateOfLink = { link: this.#link, read: this.#stateFirst() };
+        this.#stateOfLink = {
+          link: this.#link,
+          threadId: this.#threadId,
+          read: this.#stateFirst(),
+        };
       }
       void this.#holdAgain();
     });
@@ -2753,7 +2764,7 @@ export class ChatController {
     if (!(await this.#takeViewBack(threadId))) {
       // Gone from the server while the link was down: a new chat with nothing in it yet starts again in its place. When
       // this link went too, the next one asks.
-      if (link === this.#link) await this.#renewEmpty().catch(() => false);
+      if (link === this.#link) await this.#renewEmpty(threadId).catch(() => false);
       return;
     }
     // What it heard of its subagents went with the view: after a dropped line, ones that had ended ran on in the list, and
@@ -2774,6 +2785,7 @@ export class ChatController {
   async #bringBack(failure: AppFailure): Promise<boolean> {
     const threadId = this.#threadId;
     if (threadId === null || this.#disposed) return false;
+    if (this.#renewing !== null) return this.#renewing;
     if (failure.appError.code === "not_found") {
       // The server holds no view of a chat it no longer has.
       this.#viewTaken = false;
@@ -2784,7 +2796,7 @@ export class ChatController {
         return true;
       }
     }
-    return this.#renewEmpty();
+    return this.#renewEmpty(threadId);
   }
 
   /**
@@ -2793,10 +2805,22 @@ export class ChatController {
    * its stream, the options a chat is opened with, its subagents, and the tools a page gives it (`onHeld`). A new chat is
    * one; so is a chat opened by its id that turned out empty (a host's panel keeps the id of the chat it showed before
    * anything was written). What is typed stays in the box. Whether it was renewed.
+   *
+   * Once for each chat (`old`) that is gone: the page that finds the server started anew and a message sent at that
+   * moment both came here, each began a chat, and the message went to one while the page showed the other.
    */
-  async #renewEmpty(): Promise<boolean> {
-    const old = this.#threadId;
-    if (old === null || this.#disposed || this.#parked) return false;
+  #renewEmpty(old: ThreadId): Promise<boolean> {
+    if (this.#renewing !== null) return this.#renewing;
+    if (this.#threadId !== old) return Promise.resolve(true);
+    this.#renewing = this.#startInPlace(old).finally(() => {
+      this.#renewing = null;
+    });
+    return this.#renewing;
+  }
+  #renewing: Promise<boolean> | null = null;
+
+  async #startInPlace(old: ThreadId): Promise<boolean> {
+    if (this.#disposed || this.#parked) return false;
     // A chat opened by its id counts as empty only once its transcript was read and held nothing, and not when an edit
     // rewound it to its start (its messages are in the file, past the leaf): such a chat is never replaced.
     if (this.target.kind !== "new" && !this.#windowRead) return false;
