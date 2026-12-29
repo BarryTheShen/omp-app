@@ -40,6 +40,10 @@ const LOGGING = resolve(APP_ROOT, "packages/server/src/logging/index.ts");
 const ECHO = resolve(APP_ROOT, "packages/server/test/harness-echo/harness.ts");
 /** The echo beside omp or not; `limits`: what is said of its accounts' limits, as `omp usage --json` prints it. */
 type Echo = boolean | { readonly limits: unknown };
+const PI = resolve(APP_ROOT, "packages/server/src/harness/pi/harness.ts");
+const PI_PROGRAM = resolve(APP_ROOT, "packages/server/test/harness-pi/main.ts");
+/** pi beside omp on the same fake model, or as a build has it; an object: what else its program is told (`Told`, `test/harness-pi/pi.ts`). */
+type Pi = boolean | Readonly<Record<string, unknown>>;
 export const screenshots = resolve(APP_ROOT, ".data/screenshots");
 
 /** Waits through the shell's initial layout frames, then until no finite animation or transition is running. */
@@ -377,15 +381,28 @@ function waitForLine(process: ChildProcess, predicate: (line: string) => boolean
   return promise;
 }
 
-async function startProvider(agentDir: string, env: Record<string, string>): Promise<ChildProcess> {
+async function startProvider(
+  agentDir: string,
+  env: Record<string, string>,
+): Promise<{ readonly process: ChildProcess; readonly origin: string }> {
   const child = spawn("bun", [FAKE_PROVIDER, agentDir], {
     cwd: agentDir,
     env,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  await waitForLine(child, (value) => value.startsWith("READY "));
-  return child;
+  const ready = await waitForLine(child, (value) => value.startsWith("READY "));
+  return { process: child, origin: `http://127.0.0.1:${ready.slice("READY ".length)}` };
 }
+
+/** What pi's program is told of its model and its plugins, which are those a build has (`src/harness/pi/main.ts`). */
+const toldPi = (pi: Pi, modelAt = "") => ({
+  url: `${modelAt}/v1`,
+  window: 100_000,
+  settings: {},
+  plugins: ["web", "background", "todo", "helpers"],
+  searchAt: modelAt,
+  ...(pi === true ? {} : pi),
+});
 
 async function startServer(
   root: string,
@@ -404,9 +421,24 @@ async function startServer(
     readonly serverFolder: string;
     readonly fileWatchFailure: "watcher-limit" | undefined;
     readonly echo: Echo;
+    readonly pi: Pi;
+    /** Where the fake model answers. */
+    readonly modelAt: string | undefined;
   },
 ): Promise<{ readonly process: ChildProcess; readonly url: string }> {
   const script = join(root, "app-root-server.ts");
+  const beside = [
+    ...(options.echo === false
+      ? []
+      : [
+          `echoHarness(at, ${options.echo === true ? "undefined" : JSON.stringify(options.echo.limits)})`,
+        ]),
+    ...(options.pi === false
+      ? []
+      : [
+          `piHarness({ ...at, command: [process.execPath, ${JSON.stringify(PI_PROGRAM)}], env: ${JSON.stringify({ TRY_PI: JSON.stringify(toldPi(options.pi, options.modelAt)) })} })`,
+        ]),
+  ];
   await writeFile(
     script,
     `import { existsSync } from "node:fs";
@@ -417,6 +449,7 @@ import { createLogger } from ${JSON.stringify(LOGGING)};
 import { sessionBucketName } from ${JSON.stringify(SESSION_PATHS)};
 import { FileWatchRegistry } from ${JSON.stringify(FILE_WATCH_REGISTRY)};
 import { echoHarness } from ${JSON.stringify(ECHO)};
+import { piHarness } from ${JSON.stringify(PI)};
 // Not as the server starts again: what was said in the chat since is in the file.
 const chatFile = async (file, lines, when) => {
   if (existsSync(file)) return;
@@ -539,7 +572,7 @@ const server = await createCompositionServer({
   chatWrapper: ${options.chatWrapper === undefined ? "undefined" : JSON.stringify(options.chatWrapper)},
   ompArgs: ${options.noModel || !options.defaultModel ? "[]" : '["--model", "fake/fake-model"]'},
   fileWatch,
-  harnesses: ${options.echo === false ? "undefined" : `(at) => [echoHarness(at, ${options.echo === true ? "undefined" : JSON.stringify(options.echo.limits)})]`},
+  harnesses: ${beside.length === 0 ? "undefined" : `(at) => [${beside.join(", ")}]`},
   idleCloseMs: ${options.idleCloseMs === undefined ? "undefined" : options.idleCloseMs},
   logger: createLogger({ dir: ${JSON.stringify(join(root, "logs"))} }),
   statsIntervalMs: 1000,
@@ -618,7 +651,8 @@ export interface SeedWorkspace {
  * A spec can seed files in omp's agent folder before the fake provider and app server start with `realTest.use({ seedAgentFiles: { "RULES.md": text } })`.
  * A notice test can exercise the watcher-limit message with `realTest.use({ fileWatchFailure: "watcher-limit" })`.
  * A spec whose default folder is the home folder, as on the desktop (the server runs in it), uses `realTest.use({ serverInHome: true })`.
- * A server that runs chats of another harness beside omp's, the echo, is `realTest.use({ echo: true })`.
+ * A server that runs chats of another harness beside omp's, the echo, is `realTest.use({ echo: true })`; one whose chats
+ * on pi ask the fake model too, `realTest.use({ pi: true })`.
  */
 export const realTest = test.extend<{
   realApp: RealApp;
@@ -643,6 +677,8 @@ export const realTest = test.extend<{
   serverInHome: boolean;
   /** Beside omp's chats the server runs those of the echo (`packages/server/test/harness-echo/`), as no build does. */
   echo: Echo;
+  /** Beside omp's chats the server runs pi's, with the program of pi's own tests. */
+  pi: Pi;
 }>({
   idleCloseMs: [undefined, { option: true }],
   seedSessions: [0, { option: true }],
@@ -662,6 +698,7 @@ export const realTest = test.extend<{
   fileWatchFailure: [undefined, { option: true }],
   serverInHome: [false, { option: true }],
   echo: [false, { option: true }],
+  pi: [false, { option: true }],
   realApp: async (
     {
       browser,
@@ -683,6 +720,7 @@ export const realTest = test.extend<{
       serverInHome,
       fileWatchFailure,
       echo,
+      pi,
     },
     use,
     testInfo,
@@ -756,7 +794,7 @@ export const realTest = test.extend<{
       PI_NO_TITLE: "1",
       ...serverEnv,
     };
-    let provider: ChildProcess | undefined;
+    let provider: Awaited<ReturnType<typeof startProvider>> | undefined;
     let server: { readonly process: ChildProcess; readonly url: string } | undefined;
     const pages: Page[] = [];
     const contexts: BrowserContext[] = [];
@@ -782,6 +820,8 @@ export const realTest = test.extend<{
         serverFolder: serverInHome ? home : folder,
         fileWatchFailure,
         echo,
+        pi,
+        modelAt: provider?.origin,
       });
       // A port of 0 is a free port picked at each start. The first start's port is kept, so a restart comes back at the
       // same address (and the browser's storage for that address still applies).
@@ -868,6 +908,8 @@ export const realTest = test.extend<{
           serverFolder: serverInHome ? home : folder,
           fileWatchFailure,
           echo,
+          pi,
+          modelAt: provider?.origin,
         });
         url = server.url;
         serverPid = server.process.pid;
@@ -937,8 +979,8 @@ export const realTest = test.extend<{
       await Promise.all(contexts.map((context) => context.close().catch(() => undefined)));
       for (const child of extraOmp) await stopChild(child);
       await stopChild(server?.process);
-      if (provider?.stdin) provider.stdin.end();
-      await stopChild(provider);
+      provider?.process.stdin?.end();
+      await stopChild(provider?.process);
       // What the server said, beside a failed test's pictures.
       if (testInfo.status !== testInfo.expectedStatus)
         await cp(join(root, "logs"), testInfo.outputPath("server-log"), { recursive: true }).catch(
