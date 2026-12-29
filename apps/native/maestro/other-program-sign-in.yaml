@@ -1,0 +1,89 @@
+# A chat of another program than omp that nobody is signed in to a provider for (the echo, as one that wants a sign-in):
+# its new chat says so as it opens, and Sign in opens Settings, Providers at that program's own sign-in, under omp's. A key
+# is typed hidden there (screenshots sign-in-program-*: the section at the top of the page, the key as dots, the provider
+# with "Sign in again" and no "in use"). Back in the chat the strip is gone, the model is there, and a message is answered.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible: "Runs on: omp"
+    timeout: 30000
+- tapOn: "Runs on: omp"
+- extendedWaitUntil:
+    visible: "Echo"
+    timeout: 10000
+- tapOn: "Echo"
+- extendedWaitUntil:
+    visible: "No model is set up yet"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: sign-in-program-1-no-model
+# The model menu with nothing in it leads there too.
+- tapOn: "Model: .*"
+- tapOn: "All models…"
+- extendedWaitUntil:
+    visible: "Nobody is signed in to a provider yet."
+    timeout: 20000
+- takeScreenshot: sign-in-program-2-no-models
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 10000
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible: "Sign-in for Echo"
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      text: "Sign in to a provider…"
+      below: "Sign-in for Echo"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: sign-in-program-3-section
+- tapOn:
+    text: "Sign in to a provider…"
+    below: "Sign-in for Echo"
+- tapOn: "Valleys"
+- extendedWaitUntil:
+    visible: "With a key"
+    timeout: 20000
+- tapOn: "With a key"
+- extendedWaitUntil:
+    visible: "Finish sign-in"
+    timeout: 20000
+- tapOn:
+    text: "Enter the Valleys key"
+    index: 1
+- inputText: "made-up-key"
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: sign-in-program-4-key
+- assertNotVisible: "made-up-key"
+- tapOn: "Finish sign-in"
+- extendedWaitUntil:
+    visible: "Sign in again"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: sign-in-program-5-signed-in
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Model: Echo.*"
+    timeout: 20000
+- assertNotVisible: "No model is set up yet"
+- tapOn:
+    id: "message-box"
+- inputText: "hello after the sign-in"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 60000
+- takeScreenshot: sign-in-program-6-answered

@@ -75,7 +75,13 @@ export type Screens = {
   ToDo: { readonly chat?: ThreadId } | undefined;
   /** `open`: the page at the right in a wide window, where none of those below is a screen of its own (`place.ts`). */
   Settings: { readonly open?: OpenSettings; readonly fromDrawer?: true } | undefined;
-  SettingsTab: { readonly tabId: string; readonly title: string; readonly fromDrawer?: true };
+  /** `signIn`: at this program's sign-in (`signInPage`). */
+  SettingsTab: {
+    readonly tabId: string;
+    readonly title: string;
+    readonly signIn?: string;
+    readonly fromDrawer?: true;
+  };
   SettingsApp: DrawerOpened;
   /** One of the app's parts (`appParts.ts`); `back`: what it was opened over, when not the list of them. */
   SettingsPart: {
@@ -507,6 +513,7 @@ export const Pages = memo(function Pages({
                   client={client}
                   folder={folder}
                   tabId={route.params.tabId}
+                  signIn={route.params.signIn}
                   onRoles={() => navigation.push("SettingsRoles")}
                   onRole={(roleId, title) => navigation.push("SettingsRole", { roleId, title })}
                 />

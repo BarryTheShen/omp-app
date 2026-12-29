@@ -116,7 +116,15 @@ import type { DetailsTab } from "./panelTabs";
 import type { PanePlace } from "./panePlace";
 import { SidePanel } from "./SidePanel";
 import { partOf } from "./settings/appParts";
-import { asColumns, asScreens, isSettings, openAt, partPage, ROLES } from "./settings/place";
+import {
+  asColumns,
+  asScreens,
+  isSettings,
+  openAt,
+  partPage,
+  ROLES,
+  signInPage,
+} from "./settings/place";
 import { WhatsNewAtLaunch } from "./settings/WhatsNewSheet";
 import { LIST_START } from "./sideSwipe";
 import {
@@ -643,6 +651,12 @@ export function Navigator({
       if (!wide) return over("SettingsRoles", undefined);
       setSettingsOpen(true);
       over("Settings", { open: openAt([ROLES]) });
+    },
+    openSignIn: (program) => {
+      const page = signInPage(program);
+      if (!wide) return over(page.name, page.params);
+      setSettingsOpen(true);
+      over("Settings", { open: openAt([page]) });
     },
     draft: (key) => drafts.get(key) ?? "",
     keepDraft: (key, text) => {
