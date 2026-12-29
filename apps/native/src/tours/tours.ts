@@ -4,6 +4,7 @@
  * when that part is not on screen) its words show in the middle. `before` names an action to run first (`useTourAction`).
  */
 import { brand } from "@omp-app/contracts/brand";
+import { OMP } from "../../../ui/src/ompName";
 
 export interface PhoneTourStep {
   readonly target: string | null;
@@ -177,6 +178,28 @@ export const REQUESTS_TOUR: PhoneTour = {
   ],
 };
 
+export const CHATS_ON_PI_TOUR: PhoneTour = {
+  id: "phone-chats-on-pi",
+  title: "Chats on pi",
+  steps: [
+    {
+      target: "runs-on",
+      title: "What a new chat runs on",
+      text: `In a new chat, Runs on stands above the message box: ${OMP}, as all your chats so far, or pi, a second agent program that comes with the app. What you have typed stays in the box. A chat stays on the program it began with.`,
+    },
+    {
+      target: null,
+      title: "Sign in once",
+      text: `pi has sign-ins of its own, apart from ${OMP}'s: Settings → Providers → Sign-in for pi. A chat that needs one says so, and its Sign in leads there.`,
+    },
+    {
+      target: null,
+      title: "What it has",
+      text: `Your instructions, skills, memory, secrets and MCP servers, Workbench, jobs and subagents, as a chat on ${OMP} has them. It has no plan mode, no goals and no roles.`,
+    },
+  ],
+};
+
 export const PHONE_TOURS: readonly PhoneTour[] = [
   BASICS_TOUR,
   WORKBENCH_TOUR,
@@ -185,6 +208,7 @@ export const PHONE_TOURS: readonly PhoneTour[] = [
   WAKE_UPS_TOUR,
   HELPERS_TOUR,
   REQUESTS_TOUR,
+  CHATS_ON_PI_TOUR,
 ];
 
 /** The phone tours that show what an update of What's new brought (by the update's id). */
@@ -194,6 +218,7 @@ export const UPDATE_TOURS: Readonly<Record<string, readonly string[]>> = {
   "2026-12-31-wake-ups": [WAKE_UPS_TOUR.id],
   "2027-01-02-helpers-in-the-list": [HELPERS_TOUR.id],
   "2027-01-02-feature-requests": [REQUESTS_TOUR.id],
+  "2027-01-10-chats-on-pi": [CHATS_ON_PI_TOUR.id],
 };
 
 export function phoneTour(id: string): PhoneTour | undefined {
