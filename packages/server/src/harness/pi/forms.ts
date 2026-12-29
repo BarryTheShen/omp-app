@@ -89,15 +89,6 @@ const FORMS: Readonly<Record<string, (args: Args, known: Known) => Shown>> = {
       },
     };
   },
-  subagent: ({ task, tasks }) => ({
-    name: "task",
-    args:
-      tasks === undefined
-        ? ofHelper(task)
-        : {
-            tasks: list(tasks).map((each) => ofHelper((each as { readonly task?: unknown }).task)),
-          },
-  }),
 };
 
 /** What is done to the to-do list, in omp's words for it; any other goes by its own. */
@@ -109,20 +100,6 @@ const TO_DO: Readonly<Record<string, string>> = {
   delete: "drop",
   deleted: "drop",
 };
-
-const LINE_CHARS = 80;
-/** What a helper's task is called: its first line. */
-export function firstLine(task: string): string {
-  const line = task.trim().split("\n", 1)[0] ?? "";
-  return line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS - 1)}…` : line;
-}
-
-/** A helper's task: its first line, and the whole of it where that is more. */
-function ofHelper(task: unknown): Args {
-  const whole = text(task)?.trim() ?? "";
-  const line = firstLine(whole);
-  return { description: line, ...(line === whole ? {} : { assignment: whole }) };
-}
 
 /** A call's name and arguments for the app. */
 export function shownCall(

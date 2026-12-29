@@ -25,7 +25,6 @@ const PLUGINS = {
     tools: ["bg_run", "bg_status", "bg_logs", "bg_kill"],
   },
   todo: { load: () => import("./todo.js"), tools: ["todo"] },
-  helpers: { load: () => import("./helpers"), tools: ["subagent"] },
 } as const satisfies Record<string, Plugin>;
 
 export type PluginName = keyof typeof PLUGINS;

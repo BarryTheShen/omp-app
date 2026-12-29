@@ -1,0 +1,293 @@
+/**
+ * One of a pi chat's helpers at work: a session of pi's own in this program, made from its transcript beside the chat's
+ * file and written there as the chat's own is. It lasts from its start, or from a message that wakes it, to its end; one
+ * that is woken is another of these, made from the same transcript, also under the chat's next program.
+ */
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type {
+  AgentSession,
+  AgentSessionEvent,
+  ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
+import type { AgentProgress } from "@omp-app/contracts/chat";
+import type { ChatFile, NewEntry } from "../../chat-program/chat-file";
+import type { HelperEnd, HelperRoster } from "../../chat-program/helpers";
+import type { OpenChat } from "../../chat-program/program";
+import { HELPER_DONE } from "../../modules/A1/sessions/parser";
+import { Cards, type PiMessage } from "./cards";
+import { Journal } from "./journal";
+import type { PiSession } from "./session";
+
+/** The one kind of helper there is, by the name the app shows. */
+export const HELPER = "helper";
+/** The ends of its calls a report has. */
+const RECENT_CALLS = 5;
+/** What a run came to whose last reply ended so; with any other it finished. */
+const CAME_TO: Readonly<Record<string, HelperEnd>> = { aborted: "aborted", error: "failed" };
+
+/** With what a helper asks. */
+export interface Asks {
+  readonly model: NonNullable<AgentSession["model"]>;
+  readonly thinkingLevel: ThinkingLevel;
+}
+
+export interface HelperOptions {
+  readonly id: string;
+  /** Its place among the chat's helpers. */
+  readonly index: number;
+  readonly file: ChatFile;
+  readonly asks: Asks;
+  /** The chat's call that started it; one that is woken has none. */
+  readonly call?: string;
+  readonly chat: OpenChat;
+  readonly roster: HelperRoster;
+  /** Makes pi's session of its file; `hook`: where it takes part in pi's work. */
+  readonly open: (
+    file: ChatFile,
+    asks: Asks,
+    hook: (pi: ExtensionAPI) => void,
+  ) => Promise<PiSession>;
+  /** Makes a call of its ready to run, or says why it may not. */
+  readonly ready: (tool: string, args: unknown) => Refused | undefined;
+}
+
+/** A call that does not run, and why: for the agent. */
+export interface Refused {
+  readonly block: true;
+  readonly reason: string;
+}
+
+export class Helper {
+  readonly id: string;
+  readonly file: ChatFile;
+  readonly #of: HelperOptions;
+  readonly #cards = new Cards();
+  readonly #recentTools: AgentProgress["recentTools"] = [];
+  /** Settled once it may ask its model for the first time: only so many helpers work at once. */
+  readonly #turn = Promise.withResolvers<void>();
+  /** It is ready to work, or fails where pi could make no session for it. */
+  readonly opened: Promise<void>;
+  #over: Promise<HelperEnd> | undefined;
+  #session!: AgentSession;
+  #journal!: Journal;
+  #waits = true;
+  #stopped = false;
+  #left = false;
+  /** Its last reply. */
+  #reply: Extract<PiMessage, { role: "assistant" }> | undefined;
+  #failure: string | undefined;
+  #began = Date.now();
+  #currentTool: string | undefined;
+  #toolCount = 0;
+  #tokens = 0;
+  #contextTokens: number | undefined;
+  #cost = 0;
+
+  constructor(of: HelperOptions) {
+    this.id = of.id;
+    this.file = of.file;
+    this.#of = of;
+    this.opened = this.#open();
+  }
+
+  /** The chat's program ended with it, or the chat did: its end is told to nobody. */
+  get left(): boolean {
+    return this.#left;
+  }
+
+  get tookMs(): number {
+    return Date.now() - this.#began;
+  }
+
+  /** Why it failed. */
+  get error(): string | undefined {
+    return this.#failure ?? this.#reply?.errorMessage;
+  }
+
+  /** Does what it is told, until it is done, fails or is stopped. */
+  work(text: string): Promise<HelperEnd> {
+    this.#over = this.#work(text);
+    return this.#over;
+  }
+
+  /** It may begin. */
+  begin(): void {
+    if (!this.#waits) return;
+    this.#waits = false;
+    this.#turn.resolve();
+    this.#report();
+  }
+
+  /** Says something to it: it reads that at its next step. */
+  async tell(text: string): Promise<void> {
+    await this.opened;
+    await this.#session.sendUserMessage(text, { deliverAs: "steer" });
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    await this.opened;
+    this.begin();
+    await this.#session.abort();
+    await this.#over;
+  }
+
+  /** Stops it as its chat's program ends: its transcript ends where it stood, and the next program finds that it does. */
+  async leave(): Promise<void> {
+    this.#left = true;
+    await this.stop();
+  }
+
+  async #open(): Promise<void> {
+    const { file, asks, open } = this.#of;
+    const { session, manager, given } = await open(file, asks, (pi) => this.#hook(pi));
+    this.#session = session;
+    this.#journal = new Journal(file, manager, given);
+    if (file.entries.length === 0) this.#keep({ type: "session_init", agent: HELPER });
+    session.subscribe((event) => this.#hear(event));
+    await session.bindExtensions({});
+    this.#journal.keep();
+  }
+
+  async #work(text: string): Promise<HelperEnd> {
+    await this.opened;
+    this.#began = Date.now();
+    this.#of.roster.lifecycle({ ...this.#named(), id: this.id, status: "started" });
+    this.#report();
+    try {
+      await this.#session.prompt(text, {
+        expandPromptTemplates: false,
+        // Stopped while pi made ready: until now there was nothing in it to stop.
+        preflightResult: () => {
+          if (this.#stopped) void this.#session.abort();
+        },
+      });
+    } catch (error) {
+      this.#failure = error instanceof Error ? error.message : String(error);
+    }
+    const status =
+      this.#failure === undefined
+        ? (CAME_TO[this.#reply?.stopReason ?? "aborted"] ?? "completed")
+        : "failed";
+    if (!this.#left) {
+      this.#journal.keep();
+      if (status === "completed") this.#keep({ type: "custom", customType: HELPER_DONE });
+      this.#of.roster.lifecycle({ ...this.#named(), id: this.id, status });
+    }
+    this.#session.dispose();
+    return status;
+  }
+
+  /** It is held where the chat is: before a request (`openModels`) and before a tool. */
+  #hook(pi: ExtensionAPI): void {
+    const { hold, secrets } = this.#of.chat;
+    pi.on("context", () => this.#turn.promise);
+    pi.on("tool_call", async ({ toolName, input }, { signal }) => {
+      await hold(signal);
+      return this.#of.ready(toolName, input);
+    });
+    hideResults(pi, secrets.hidden);
+    // After a stop pi still sums up what is over its limit, for a request that never comes.
+    pi.on("session_before_compact", () => ({ cancel: this.#stopped }));
+  }
+
+  #hear(event: AgentSessionEvent): void {
+    if (this.#left) return;
+    this.#journal.keep();
+    switch (event.type) {
+      case "message_end":
+        this.#said(event.message);
+        return;
+      case "tool_execution_start":
+        this.#currentTool = this.#cards.call(event.toolName, event.args).name;
+        this.#report();
+        return;
+      case "tool_execution_end":
+        this.#cards.resultOf(event);
+        this.#currentTool = undefined;
+        this.#toolCount += 1;
+        this.#recentTools.unshift({ endMs: Date.now() });
+        this.#recentTools.splice(RECENT_CALLS);
+        this.#report();
+        return;
+    }
+  }
+
+  #said(message: PiMessage): void {
+    if (message.role !== "user" && message.role !== "assistant" && message.role !== "toolResult")
+      return;
+    this.#keep({ type: "message", message: this.#cards.shown(message) } as NewEntry);
+    this.#journal.wrote(message);
+    if (message.role !== "assistant") return;
+    this.#reply = message;
+    const { input, output, cacheWrite, totalTokens, cost } = message.usage;
+    this.#tokens += input + output + cacheWrite;
+    this.#cost += cost.total;
+    if (totalTokens > 0) this.#contextTokens = totalTokens;
+    this.#report();
+    // What it uses counts to its chat's part of the person's limits.
+    if (totalTokens > 0)
+      this.#of.chat.frame.emit({
+        type: "subagent_spend",
+        provider: message.provider,
+        cost: cost.total,
+        tokens: totalTokens,
+      });
+  }
+
+  #named() {
+    const { index, call } = this.#of;
+    return {
+      index,
+      agent: HELPER,
+      agentSource: "bundled" as const,
+      description: this.file.title,
+      ...(call === undefined ? {} : { parentToolCallId: call }),
+      sessionFile: this.file.path,
+    };
+  }
+
+  #report(): void {
+    if (this.#of.roster.working(this.id) === undefined) return;
+    const { description, ...named } = this.#named();
+    const { contextWindow } = this.#of.asks.model;
+    this.#of.roster.progress({
+      ...named,
+      task: description,
+      progress: {
+        id: this.id,
+        agentSource: named.agentSource,
+        status: this.#waits ? "pending" : "running",
+        description,
+        ...(this.#currentTool === undefined ? {} : { currentTool: this.#currentTool }),
+        recentTools: [...this.#recentTools],
+        toolCount: this.#toolCount,
+        tokens: this.#tokens,
+        ...(this.#contextTokens === undefined ? {} : { contextTokens: this.#contextTokens }),
+        contextWindow,
+        cost: this.#cost,
+        durationMs: this.tookMs,
+        resolvedModel: this.#model,
+      },
+    });
+  }
+
+  /** As the app names a model with its level. */
+  get #model(): string {
+    const { model, thinkingLevel } = this.#session;
+    return `${model?.provider}/${model?.id}${thinkingLevel === "off" ? "" : `:${thinkingLevel}`}`;
+  }
+
+  #keep(entry: NewEntry | { readonly type: "session_init"; readonly agent: string }): void {
+    this.file.append(entry as NewEntry);
+  }
+}
+
+/** As the file has it a tool's result is hidden: a session that goes on from there is to ask the same. */
+export function hideResults(pi: ExtensionAPI, hide: OpenChat["secrets"]["hidden"]): void {
+  pi.on("tool_result", ({ content, details, structuredContent }) => {
+    const given = { content, details, structuredContent };
+    const hidden = hide(given);
+    return hidden === given ? undefined : hidden;
+  });
+}
