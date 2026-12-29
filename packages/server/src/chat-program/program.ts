@@ -22,6 +22,7 @@ import { type LeftNotice, leavingNotices } from "./left-notices";
 import { openLink } from "./link";
 import { McpServers } from "./mcp";
 import { openMemory } from "./memory";
+import { OneProgram } from "./one-program";
 import { personsFolders, readSettings } from "./persons-settings";
 import { QuietSummary } from "./quiet-summary";
 import { Secrets } from "./secrets";
@@ -111,6 +112,9 @@ export async function runProgram(
   try {
     const [root, saved] = rest;
     if (root === undefined) throw new Error("The folder of the chats is missing.");
+    const one = new OneProgram();
+    if (saved !== undefined && !one.runs(saved))
+      throw new Error("Another program of the app's runs this chat already.");
     const secrets = new Secrets();
     const frame = new ChatFrame(link, secrets.hidden);
     const failed = (error: Error): void =>
@@ -150,7 +154,11 @@ export async function runProgram(
         harness?.beginsAnew?.();
         return begin();
       },
-      answer: async (run) => harness?.answer(run),
+      answer: async (run) => {
+        // A new chat has its file from its first message on.
+        one.runs(turns.file.path);
+        return harness?.answer(run);
+      },
       state: () => harness?.state() ?? {},
       works: () => harness?.works?.() === true,
       replay: () => harness?.replay?.(),
