@@ -117,6 +117,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
   "A1.mcpConfig": ["servers", "setEnabled"],
   "A1.memoryStore": ["list", "get"],
   "A1.modelPreferenceStore": ["read", "set"],
+  "A1.newChatStore": ["read", "set"],
   "A1.ompCommandGateway": ["tools", "backgroundJobStops"],
   "A1.pasteFileStore": ["save", "saveFile", "folder"],
   "A1.planDocumentStore": ["load"],
