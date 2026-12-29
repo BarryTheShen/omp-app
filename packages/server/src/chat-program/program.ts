@@ -9,7 +9,7 @@ import type { ChatHostHello, ChatHostMethod } from "@omp-app/contracts/chat-host
 import { appNotes } from "./access-note";
 import type { AppTool } from "./app-tool";
 import { appTools } from "./app-tools";
-import { ChatFile } from "./chat-file";
+import { ChatFile, type Counting } from "./chat-file";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { openLink } from "./link";
 import type { HarnessTraits } from "./traits";
@@ -46,6 +46,7 @@ export type ProgramIdentity = Required<Pick<ChatHostHello, "harness" | "version"
 export async function runProgram(
   who: ProgramIdentity,
   harnessed: (chat: OpenChat) => HarnessedChat | Promise<HarnessedChat>,
+  counting?: Counting,
 ): Promise<never> {
   const opened = await openLink(process.argv.slice(2), () => process.exit(1));
   if (opened === null) return process.exit(1);
@@ -61,8 +62,8 @@ export async function runProgram(
         message: `The chat could not be saved: ${error.message}`,
       });
     const notes = await appNotes(process.env, TRAITS);
-    const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed);
-    const file = saved === undefined ? begin() : ChatFile.open(saved, failed);
+    const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed, counting);
+    const file = saved === undefined ? begin() : ChatFile.open(saved, failed, counting);
     let harness: HarnessedChat | undefined;
     const turns = new Turns({
       frame,

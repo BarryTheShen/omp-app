@@ -102,6 +102,12 @@ export async function forPi(file: ChatFile, before?: string): Promise<FileEntry[
   return found;
 }
 
+/** Of a chat that was summed up, what `forPi` gives pi; in the order of the file. */
+export function counting(entries: readonly AppEntry[]): readonly AppEntry[] {
+  const counted = new Set(sinceSummary(inPisOrder(entries)));
+  return entries.filter((entry) => counted.has(entry));
+}
+
 const ofPi = (entry: object | undefined): OfPi =>
   (entry as { readonly harness?: OfPi } | undefined)?.harness ?? {};
 

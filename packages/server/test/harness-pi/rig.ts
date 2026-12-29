@@ -15,7 +15,11 @@ import { TOLD, type Told } from "./pi";
 export const test = everywhere.skipIf(process.env.PI_TRY !== "container");
 /** The folder of the person whose chats these are. */
 export const HOME = homedir();
-export const PROGRAM = join(import.meta.dir, "main.ts");
+/** What starts a chat: from its source, or the one compiled (`compile.ts`), where the container is given its folder. */
+export const COMMAND: readonly string[] =
+  process.env.TRY_PI_COMPILED === undefined
+    ? [process.execPath, join(import.meta.dir, "main.ts")]
+    : [process.env.TRY_PI_COMPILED];
 
 const open: (() => unknown)[] = [];
 export async function endAll(): Promise<void> {
@@ -45,7 +49,7 @@ export async function place(answer: (asked: Asked, nth: number) => Reply | Promi
   await Bun.write(join(folder, "notes.txt"), "the notes\n");
   /** The chat's program; `saved`: the chat it goes on with. */
   const start = async (given: Given = {}, saved?: string) => {
-    const { program = [process.execPath, PROGRAM], env = {}, ...rest } = given;
+    const { program = COMMAND, env = {}, ...rest } = given;
     const log = join(root, `${crypto.randomUUID()}.log`);
     const told: Told = { url: model.url, window: 100_000, settings: {}, ...rest };
     const child = Bun.spawn([...program, chats, ...(saved === undefined ? [] : [saved])], {
