@@ -213,6 +213,7 @@ export class ChatFile {
 
   /** Adds an entry to the chat, and to its file once that has a message; its id. */
   append(said: NewEntry): string {
+    this.#takeInOthers();
     const { type, id = crypto.randomUUID(), ...more } = this.#hidden(said);
     const entry = {
       type,
@@ -245,6 +246,16 @@ export class ChatFile {
     if (said !== null) this.#goBackTo(entry?.parentId ?? null);
     this.append({ type: "custom", customType: WENT_BACK });
     return said;
+  }
+
+  /**
+   * Takes in what another program of the chat wrote to the file since. There are two where the first said nothing as a new
+   * server started, and the chat was then opened in another: neither may write over what was said in the other.
+   */
+  #takeInOthers(): void {
+    if (this.#size === 0 || this.#unsaved.length > 0) return;
+    const there = statSync(this.path, { throwIfNoEntry: false })?.size ?? 0;
+    if (!this.#torn && there > this.#size) this.#read(wholeLines(this.path, this.#size));
   }
 
   /** Takes in an entry, where it belongs: one that does not follow the last goes on from an earlier one. */
@@ -386,16 +397,19 @@ export class ChatFile {
   }
 }
 
-/** The whole lines of a file, each with where it ends in it; a last one that was cut off is none. */
-function* wholeLines(path: string): Generator<{ readonly text: string; readonly end: number }> {
+/** The whole lines of a file from this byte on, each with where it ends in it; a last one that was cut off is none. */
+function* wholeLines(
+  path: string,
+  start = 0,
+): Generator<{ readonly text: string; readonly end: number }> {
   const file = openSync(path, "r");
   try {
     let held = Buffer.allocUnsafe(READ_BYTES);
     let filled = 0;
-    let end = 0;
+    let end = start;
     for (;;) {
       if (filled === held.length) held = Buffer.concat([held], 2 * held.length);
-      const read = readSync(file, held, filled, held.length - filled, null);
+      const read = readSync(file, held, filled, held.length - filled, end + filled);
       if (read === 0) return;
       const bytes = held.subarray(0, filled + read);
       let from = 0;
