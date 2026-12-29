@@ -67,6 +67,7 @@ export * from "./host-requests";
 export * from "./host-tools";
 export * from "./jobs";
 export * from "./live";
+export * from "./mcp-servers";
 export * from "./persistent";
 export * from "./questions";
 export * from "./saved-secrets";

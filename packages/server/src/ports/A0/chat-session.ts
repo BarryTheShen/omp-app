@@ -206,6 +206,8 @@ interface ChatEntry {
   respawning?: Promise<void>;
   /** The host's requests waiting for the browser's answer: omp reports none of them once answered. */
   readonly openRequests: Map<string, OpenRequest>;
+  /** The calls of the person's MCP servers under way, by their requests (`app.mcp_call`): what ends each. */
+  readonly mcpCalls: Map<string, AbortController>;
   /** The UI state omp sends once (statuses, widgets, the title), by key, with the sequence that set it. */
   readonly uiState: Map<string, { readonly seq: number; readonly event: UiStateEvent }>;
   /** The app's tools and URI schemes, per connection and owner; the host gets them merged into one set. */
@@ -3028,6 +3030,7 @@ export class ChatSessionPortRuntime {
       methods: [],
       startedAt: Date.now(),
       openRequests: new Map(),
+      mcpCalls: new Map(),
       uiState: new Map(),
       hostTools: new Map(),
       hostUriSchemes: new Map(),
@@ -3345,6 +3348,7 @@ export class ChatSessionPortRuntime {
     const { event } = payload;
     if (event.type === "ui_cancel" || event.type === "tool_cancel" || event.type === "uri_cancel") {
       this.#closeRequest(entry, event.requestId);
+      entry.mcpCalls.get(event.requestId)?.abort();
     } else if (isUiStateEvent(event)) {
       if (clearsUiState(event)) entry.uiState.delete(uiStateKey(event));
       else entry.uiState.set(uiStateKey(event), { seq, event });
@@ -3381,6 +3385,12 @@ export class ChatSessionPortRuntime {
         ? Promise.reject(new Error("This app keeps no secrets."))
         : secretsFor(entry.bootstrap.folderPath, request.params.known, left);
     }
+    if (
+      request.method === "app.mcp_tools" ||
+      request.method === "app.mcp_call" ||
+      request.method === "app.mcp_sign_in"
+    )
+      return this.#mcpRequest(entry, request, left);
     const own = OWN_TOOLS[request.method];
     if (own !== undefined) {
       const [keeper, none] = own;
@@ -3398,6 +3408,34 @@ export class ChatSessionPortRuntime {
       this.#waitingChanged();
       this.#receive(entry, { kind: "host_request", request });
     });
+  }
+
+  /** The person's MCP servers, for a chat whose program runs none itself: those of its own folder, whatever it asks. */
+  async #mcpRequest(
+    entry: ChatEntry,
+    request: Extract<HostRequest, { readonly method: `app.mcp_${string}` }>,
+    left: AbortSignal,
+  ): Promise<unknown> {
+    const { mcpServers } = this.#context;
+    if (mcpServers === undefined) throw new Error("This app runs no MCP servers.");
+    const { folderPath, sessionFile } = entry.bootstrap;
+    switch (request.method) {
+      case "app.mcp_tools":
+        return mcpServers.tools(folderPath, request.params.known, left);
+      case "app.mcp_sign_in":
+        return mcpServers.signIn(folderPath, request.params, left);
+      case "app.mcp_call": {
+        const stop = new AbortController();
+        entry.mcpCalls.set(request.id, stop);
+        const beside = sessionFile.slice(0, -".jsonl".length);
+        try {
+          const either = AbortSignal.any([left, stop.signal]);
+          return await mcpServers.call(folderPath, request.params, beside, either);
+        } finally {
+          entry.mcpCalls.delete(request.id);
+        }
+      }
+    }
   }
 
   /** Answers a call of one of the app's own tools once those the agent made before it are (`ChatEntry.ownCalls`). */
@@ -4540,7 +4578,10 @@ export class ChatSessionPortRuntime {
     params: ChatHostMethodMap[M]["params"],
   ): Promise<ChatHostMethodMap[M]["result"]> {
     try {
-      return await entry.client.request(method, params);
+      const result = await entry.client.request(method, params);
+      // The other harnesses' chats have the same sign-in.
+      if (method === "mcp_reauth") this.#context.mcpServers?.changed();
+      return result;
     } catch (error) {
       throw requestFailure(method, error);
     }

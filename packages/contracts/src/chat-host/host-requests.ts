@@ -27,6 +27,13 @@ import {
   UriWriteAnswer,
   type UriWriteRequest,
 } from "./host-tools";
+import {
+  type McpCallRequest,
+  McpListing,
+  McpSignInAnswer,
+  type McpSignInRequest,
+  type McpToolsRequest,
+} from "./mcp-servers";
 import type { PersistentRequest } from "./persistent";
 import { SavedSecrets, type SavedSecretsRequest } from "./saved-secrets";
 import type { SharedTodosRequest } from "./shared-todos";
@@ -71,6 +78,16 @@ export interface ChatHostHostMethodMap {
   readonly "app.secrets": {
     readonly params: SavedSecretsRequest;
     readonly result: SavedSecrets;
+  };
+  /**
+   * The person's MCP servers for a program that runs none itself, now or once they change; one call of a tool of theirs;
+   * a sign-in to one. The server answers them itself, through a process of omp's; no page sees them.
+   */
+  readonly "app.mcp_tools": { readonly params: McpToolsRequest; readonly result: McpListing };
+  readonly "app.mcp_call": { readonly params: McpCallRequest; readonly result: ToolCallAnswer };
+  readonly "app.mcp_sign_in": {
+    readonly params: McpSignInRequest;
+    readonly result: McpSignInAnswer;
   };
 }
 export type ChatHostHostMethod = keyof ChatHostHostMethodMap;
@@ -163,6 +180,9 @@ export const HOST_METHOD_ANSWERS: {
   "app.persistent": ToolCallAnswer,
   "app.wake_up": ToolCallAnswer,
   "app.secrets": SavedSecrets,
+  "app.mcp_tools": McpListing,
+  "app.mcp_call": ToolCallAnswer,
+  "app.mcp_sign_in": McpSignInAnswer,
 };
 
 /** Whether a host's request names one of the host's methods; never an object's inherited names. */

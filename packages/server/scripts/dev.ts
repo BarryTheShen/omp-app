@@ -214,10 +214,12 @@ import {
 } from "../src/probe-cache";
 import {
   adoptRunningHosts,
+  chatEnvironment,
   hostsFolder,
   leaseProgram,
   limitAllChats,
   logOmpProcess,
+  mcpProgram,
   OmpProcessRegistry,
   restartsWhenSettled,
   sessionLeaseProbe,
@@ -632,6 +634,14 @@ export async function createCompositionServer(
   neverRunGitIn(agentStore.folder);
   /** The person's folders that agents may change. */
   const changedByAgents = () => agentStore.list().flatMap(({ can }) => can.writes);
+  // The person's MCP servers, for the chats whose harness runs none itself.
+  const mcpServers = mcpProgram({
+    program: chatHostProgram({ binary: chatHostBinary }),
+    env: chatEnvironment(env),
+    cwd: launchFolder,
+    // As omp's behind an agent's wall.
+    withheld: (folder) => agentStore.ofFolder(folder) !== undefined,
+  });
   // The agents at work, once they are made: chats of the server before ask for them as soon as they are taken over.
   const agentsThere = Promise.withResolvers<AgentsRuntime>();
   // The saved secrets, asked for by the same chats before they can be read.
@@ -1048,6 +1058,7 @@ export async function createCompositionServer(
         throw new Error("An agent's chat has no saved secrets.");
       return (await secretsThere.promise).forChat(folder, known, signal);
     },
+    mcpServers,
     replay,
     resolveThread,
     newestCopy: (sessionFile, threadId) => sessionFileStore.newestCopy(sessionFile, threadId),
@@ -1293,6 +1304,13 @@ export async function createCompositionServer(
     deviceOf: (connectionId) => devices.connections.deviceOf(connectionId),
   });
   const a1Context: A1PortContext = {
+    mcpChanged: mcpServers.changed,
+    mcpServersOf: (threadId) => {
+      const folder = processRegistry.folderOf(threadId);
+      if (folder === undefined || processRegistry.harnessOf(threadId) === undefined)
+        return undefined;
+      return mcpServers.now(folder).then((now) => now ?? { version: "", servers: [], tools: [] });
+    },
     sessionFileStore,
     processBusy: processRegistry,
     processPause: processRegistry,
@@ -2124,6 +2142,7 @@ export async function createCompositionServer(
             await processRegistry.closeAll();
           }
         } finally {
+          mcpServers.close();
           await helpers.close();
           await sessionFileStore.close();
           urlCatalog.dispose();
