@@ -77,7 +77,7 @@ export const piChat =
     // Once the server knows the chat: until then it hears nothing of it.
     setImmediate(() => {
       pi.tellNoModel();
-      pi.tellWhoWasCutOff();
+      pi.tellOfHelpers();
     });
     return pi;
   };
@@ -228,10 +228,10 @@ class PiChat implements HarnessedChat {
   };
 
   /**
-   * Says in the chat which helpers its last program ended with. Its agent reads it with what is said next: a chat that is
-   * opened to be read, or whose program the person ended, does not begin to work by that.
+   * Says in the chat which helpers ended that it does not know of, as those its last program ended with. Its agent reads it
+   * with what is said next: a chat that is opened to be read, or that the person stopped, does not begin to work by that.
    */
-  readonly tellWhoWasCutOff = (): void => {
+  readonly tellOfHelpers = (): void => {
     if (!this.helpers.untold) return;
     void this.#tell(this.helpers.take());
     this.#journal.keep();
@@ -357,6 +357,14 @@ class PiChat implements HarnessedChat {
       );
     return promise;
   };
+
+  /** What a plugin told a run that was stopped before its next step (a job is done): it waits in pi's queue alone. */
+  async #leaveUntaken(): Promise<void> {
+    const { agent } = this.#session;
+    const untaken = agent.peekQueuedMessages();
+    agent.clearSteeringQueue();
+    for (const message of untaken) if (message.role === "custom") await this.#tell(message);
+  }
 
   /** Puts in what the app left; `how`: for the next step of the run that is under way. */
   async #leaveAll(how?: { readonly deliverAs: "steer" }): Promise<void> {
@@ -614,9 +622,13 @@ class PiChat implements HarnessedChat {
       run.signal.removeEventListener("abort", stop);
       this.#cards.clear();
       this.#run = undefined;
+      await this.#leaveUntaken();
       await this.#leaveAll();
-      // One ended as the run did, after its last step.
-      if (this.helpers.untold) this.#reportHelpers();
+      // One ended as the run did, after its last step. After a stop no run begins by it.
+      if (this.helpers.untold) {
+        if (run.signal.aborted) this.tellOfHelpers();
+        else this.#reportHelpers();
+      }
     }
   }
 
