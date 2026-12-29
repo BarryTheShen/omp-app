@@ -1426,7 +1426,7 @@ export class NativeChat {
       const read = this.#whenOpen()
         .then(() => this.#request("get_available_commands", {}))
         // `/btw` too, after omp's own commands: omp lists it for its terminal only, and the app runs it.
-        .then((result) => withBtwCommand(result.commands));
+        .then(({ commands }) => (this.can("asides") ? withBtwCommand(commands) : commands));
       // A failed read is tried again next time.
       read.catch(() => {
         if (this.#commands === read) this.#commands = null;
@@ -1449,7 +1449,7 @@ export class NativeChat {
    * before the chat exists or when omp cannot answer.
    */
   async extensionCompletions(text: string, caret: number): Promise<readonly ExtensionCompletion[]> {
-    if (this.#threadId === null || !this.can("commands")) return [];
+    if (this.#threadId === null || !this.can("mentions")) return [];
     try {
       return (await this.#request("extension_completions", { text, caret })).items;
     } catch {
