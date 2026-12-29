@@ -37,6 +37,7 @@ import type { ChatController } from "./controller";
 import { FileChips } from "./FileChips";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
+import { useNewChatsOn } from "./newChatsOn";
 import { SignInSoonStrip } from "./SignInSoonStrip";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
@@ -95,18 +96,18 @@ export function ChatPane({
     [controller],
   );
   // The box's model line from its first frame: what the chat last showed whole until its state says otherwise.
-  const { model, role, thinkingLevel } = snapshot;
+  const { model, role, thinkingLevel, lacks } = snapshot;
+  const whole = model !== null && (thinkingLevel !== null || lacks.has("thinking"));
   const unused = controller.isNew && snapshot.entries.length === 0;
   useEffect(() => {
-    if (model === null || thinkingLevel === null) return;
-    keepModelLine(controller.threadId, { model, role, thinkingLevel });
+    if (!whole || model === null) return;
+    keepModelLine(controller.threadId, { model, role, thinkingLevel }, controller.harness);
     // Before its first message it is what the next new chat starts with, too.
-    if (unused) keepModelLine(null, { model, role, thinkingLevel });
-  }, [controller.threadId, unused, model, role, thinkingLevel]);
-  const kept =
-    model !== null && thinkingLevel !== null
-      ? null
-      : keptModelLine(controller.threadId, controller.isNew);
+    if (unused) keepModelLine(null, { model, role, thinkingLevel }, controller.harness);
+  }, [controller, controller.threadId, unused, model, role, thinkingLevel, whole]);
+  const kept = whole
+    ? null
+    : keptModelLine(controller.threadId, controller.isNew, controller.harness);
   const loadOlder = useCallback(() => void controller.loadOlder(), [controller]);
   // An opened thinking block or notice whose text came cut reads its whole entry through the chat.
   const wholeEntry = useCallback<ReadEntry>(
@@ -164,7 +165,6 @@ export function ChatPane({
   );
   const waiting = snapshot.requests[0];
   const approval = waiting?.method === "ui.approve" ? waiting.id : null;
-  const { lacks } = snapshot;
   const canEdit =
     !snapshot.working && snapshot.phase === "live" && !editing && !lacks.has("rewind");
   const actions = useMemo<RowActions>(
@@ -301,6 +301,10 @@ export function ChatPane({
       [which]: { open: !current[which].open, epoch: nextFold() },
     }));
   };
+  const { programs } = useNewChatsOn(controller.client);
+  /** A new chat with nothing said in it, whose person says here what it begins as. */
+  const begins =
+    controller.isNew && !isLiteView() && !snapshot.entries.some(({ type }) => type === "message");
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the pane's keys, from its message box or its transcript
     <div className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
@@ -346,12 +350,8 @@ export function ChatPane({
       )}
       <Composer
         controller={controller}
-        asksKind={
-          controller.isNew &&
-          !isLiteView() &&
-          hasPersistentChats(controller.client) &&
-          !snapshot.entries.some(({ type }) => type === "message")
-        }
+        asksKind={begins && hasPersistentChats(controller.client)}
+        asksProgram={begins && programs.length > 0}
         lacks={lacks}
         working={snapshot.working}
         pausedAt={snapshot.pausedAt}

@@ -19,8 +19,8 @@ export type BoxFolder = () => Promise<FolderPath>;
 export class BoxUpload {
   readonly #client: AppClient;
   readonly #file: File;
-  readonly #folder: BoxFolder;
-  readonly #reserved: () => ReadonlySet<string>;
+  #folder: BoxFolder;
+  #reserved: () => ReadonlySet<string>;
   #state: UploadState;
   #abort = new AbortController();
   #heard: ((state: UploadState) => void) | null = null;
@@ -59,6 +59,14 @@ export class BoxUpload {
           this.#say({ failed: failure instanceof Error ? failure.message : String(failure) });
       },
     );
+  }
+
+  /** Its box is another chat's now, a new one opened in the place of one not begun: it goes up into that one's folder. */
+  goTo(folder: BoxFolder, reserved: () => ReadonlySet<string>): void {
+    this.cancel();
+    this.#folder = folder;
+    this.#reserved = reserved;
+    this.start();
   }
 
   cancel(): void {
