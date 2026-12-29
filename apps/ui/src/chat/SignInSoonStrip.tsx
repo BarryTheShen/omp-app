@@ -5,8 +5,8 @@ import { useSignInSoon } from "./signInSoon";
 
 /**
  * Over the message box: the sign-in the chat's model needs ends within days, and can be made again now, with nothing
- * stopped. `hidden` while the chat asks something, the sign-in's own page among it, and for a chat whose accounts are not
- * omp's.
+ * stopped. `hidden` while the chat asks something, the sign-in's own page among it, and for a chat that signs in to
+ * nothing.
  */
 export const SignInSoonStrip = memo(function SignInSoonStrip({
   controller,
@@ -18,7 +18,7 @@ export const SignInSoonStrip = memo(function SignInSoonStrip({
   readonly provider: string | undefined;
   readonly hidden: boolean;
 }): ReactNode {
-  const soon = useSignInSoon(controller.client, provider);
+  const soon = useSignInSoon(controller, provider);
   const [signingIn, setSigningIn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   if (soon === null || hidden) return null;

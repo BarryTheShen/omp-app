@@ -10,6 +10,8 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { lastSeen } from "../lastSeen";
 import { useStatusSection } from "../status/useStatus";
+import type { ChatStore } from "./store";
+import { useLacks } from "./useLacks";
 
 const NO_ENDS: readonly SignInEnd[] = [];
 /** The words count days, then hours. */
@@ -65,10 +67,23 @@ export interface SignInSoon {
 
 /**
  * That the sign-in a chat's model needs (`provider`, omp's id) ends within days, so that it can be made again before the
- * chat stops; null while it does not, or was put off on this device (`signInWarning`).
+ * chat stops; null while it does not, or was put off on this device (`signInWarning`). The server says the ends of omp's
+ * sign-ins alone, so a chat of another program, which has sign-ins of its own, is told of none: made again in there, the
+ * one that ends would end all the same, with its warning gone.
  */
-export function useSignInSoon(client: AppClient, provider: string | undefined): SignInSoon | null {
-  const end = useSignInEnds(client).find((each) => each.provider === provider);
+export function useSignInSoon(
+  chat: {
+    readonly client: AppClient;
+    readonly store: ChatStore;
+    readonly harness: string | undefined;
+  },
+  provider: string | undefined,
+): SignInSoon | null {
+  // What it lacks changes as its open says which program it is.
+  useLacks(chat);
+  const ends = useSignInEnds(chat.client);
+  const end =
+    chat.harness === undefined ? ends.find((each) => each.provider === provider) : undefined;
   const given = useSyncExternalStore(listen, readPutOff, readPutOff);
   const [at, setAt] = useState(Date.now);
   const known = end !== undefined;
