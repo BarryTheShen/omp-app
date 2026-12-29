@@ -175,8 +175,10 @@ function lightReply(message: Json): Json {
         return { type: "thinking", thinking: "", thinkingCut: true, part: index };
       if (part.type === "redactedThinking") return { type: "redactedThinking" };
       if (part.type !== "toolCall" || typeof part.name !== "string") return part;
+      // `harness`: the call as another harness than omp made it, for that alone.
+      const { harness: _harness, ...call } = part;
       const args = lineArguments(part.name, part.arguments);
-      return args === part.arguments ? part : { ...part, arguments: args, argsCut: true };
+      return args === part.arguments ? call : { ...call, arguments: args, argsCut: true };
     }),
   };
 }
