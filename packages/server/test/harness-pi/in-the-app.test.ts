@@ -755,6 +755,78 @@ test(
 );
 
 test(
+  "a reply cut off as the computer was started again goes on by itself, with what waits behind it",
+  async () => {
+    const wait = { command: "while [ ! -e go ]; do sleep 0.1; done; echo it went" };
+    const pc = await computer(({ lines }) => {
+      const last = lines.at(-1) ?? "";
+      return last.startsWith("user wait")
+        ? { calls: [{ name: "bash", args: wait }] }
+        : { text: `re: ${last}` };
+    });
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const alone = await app.openNew();
+    const busy = await app.openNew();
+    await app.request(alone.threadId, "prompt", { text: "wait alone" });
+    await app.request(busy.threadId, "prompt", { text: "wait busy" });
+    await until(() => pc.model.asked.length === 2, 10_000);
+    await app.request(busy.threadId, "prompt", {
+      text: "then a pear",
+      streamingBehavior: "followUp",
+    });
+    const kept = (threadId: string): Promise<string> =>
+      Bun.file(join(pc.appDataDir, "waiting-messages", `${threadId}.json`))
+        .text()
+        .catch(() => "");
+    await until(async () => (await kept(busy.threadId)).includes("then a pear"), 5_000);
+    expect(await kept(alone.threadId)).not.toBe("");
+
+    // As it goes down in good order: every program is asked to end, all at once.
+    await Promise.all([crash(pc.folder, "SIGTERM"), pc.stop(first)]);
+    await crash(pc.folder);
+    await Bun.write(join(pc.folder, "go"), "");
+    await pc.start();
+    // Nobody opened them: each hears of it once, and then what waited.
+    const said = () => pc.model.asked.slice(2).map(({ lines }) => lines.at(-1) ?? "");
+    await until(() => said().length === 3, 20_000);
+    expect(said().filter((line) => line.includes("in the middle of your reply"))).toHaveLength(2);
+    expect(said()).toContain("user then a pear");
+    for (const { threadId } of [alone, busy])
+      await until(async () => (await kept(threadId)) === "", 10_000);
+    expect(said()).toHaveLength(3);
+  },
+  TEST_MS,
+);
+
+test(
+  "a reply that its program finished while the server was away is not taken up again",
+  async () => {
+    const pc = await computer(({ lines }) =>
+      lines.at(-1) === "user wait"
+        ? { calls: [{ name: "bash", args: { command: "while [ ! -e go ]; do sleep 0.1; done" } }] }
+        : { text: "All done." },
+    );
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId, sessionFile } = await app.openNew();
+    await app.request(threadId, "prompt", { text: "wait" });
+    const kept = () => existsSync(join(pc.appDataDir, "waiting-messages", `${threadId}.json`));
+    await until(kept, 10_000);
+    await until(() => pc.model.asked.length === 1, 10_000);
+    await pc.stop(first);
+    await Bun.write(join(pc.folder, "go"), "");
+    await until(async () => (await Bun.file(sessionFile).text()).includes("All done."), 20_000);
+    await crash(pc.folder);
+    await pc.start();
+    await until(() => !kept(), 20_000);
+    await Bun.sleep(1_000);
+    expect(pc.model.asked).toHaveLength(2);
+  },
+  TEST_MS,
+);
+
+test(
   "what is omp's alone passes it by: an update of omp, a pause of omp's accounts and the wall of agents",
   async () => {
     const pc = await computer(() => ({ text: "ok" }));
