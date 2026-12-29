@@ -1,0 +1,30 @@
+diff --git a/dist/src/core/registry.js b/dist/src/core/registry.js
+index b1266b8..1f7e9a0 100644
+--- a/dist/src/core/registry.js
++++ b/dist/src/core/registry.js
+@@ -912,6 +912,13 @@ export class BackgroundTaskRegistry {
+     async ensureRuntimeDir(ctx) {
+         if (this.runtimeDir)
+             return this.runtimeDir;
++        // omp-app: beside the chat's own file, by its whole path, and only once a job writes there.
++        const folder = this.env['PI_BG_OUTPUT_DIR'];
++        if (folder) {
++            await mkdir(folder, { recursive: true, mode: 0o700 });
++            this.runtimeDir = { abs: folder, display: folder };
++            return this.runtimeDir;
++        }
+         const sessionId = sanitizePathSegment(ctx.sessionId ?? `session-${String(process.pid)}`);
+         const runId = `${sessionId}-${String(process.pid)}`;
+         const runtimeDirAbs = join(ctx.cwd, '.pi', 'tasks', runId);
+diff --git a/dist/src/extension.js b/dist/src/extension.js
+index f0c0221..2cdf74e 100644
+--- a/dist/src/extension.js
++++ b/dist/src/extension.js
+@@ -502,7 +502,6 @@ export default async function backgroundTasksExtension(pi) {
+         currentCtx = ctx;
+         const nextRegistryCtx = currentRegistryCtx ?? registryContext(ctx);
+         currentRegistryCtx = nextRegistryCtx;
+-        await registry.ensureRuntimeDir(nextRegistryCtx);
+         if (disposed)
+             return;
+         updateUi(ctx);
