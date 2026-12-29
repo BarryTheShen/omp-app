@@ -19,6 +19,7 @@ import {
   SettingsManager,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { brand } from "@omp-app/contracts/brand";
 import type { ChatFile } from "../../chat-program/chat-file";
 import { forPi } from "./entries";
 import { PI_FOLDER } from "./environment";
@@ -37,7 +38,7 @@ export interface PiOptions {
   readonly settings?: Parameters<typeof SettingsManager.inMemory>[0];
 }
 
-const INSTRUCTIONS = `You are a coding agent in a chat of omp-app, on the person's own computer. You help by reading files, running commands, and changing and writing files.
+const INSTRUCTIONS = `You are a coding agent in a chat of ${brand.name}, on the person's own computer. You help by reading files, running commands, and changing and writing files.
 
 - Look before you change something, and check afterwards that it works.
 - Name files by their paths.
