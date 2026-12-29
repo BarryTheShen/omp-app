@@ -123,6 +123,8 @@ export interface AppServerOptions {
   readonly netLog?: NetLog;
   /** Which answers keep their place behind a chat's events over a full link (`answer-order.ts`). */
   readonly answerOrder?: AnswerOrder;
+  /** Whose program runs the chat a call is about, where it is not omp's: the log's lines name it (`chatLog`). */
+  readonly harnessOf?: (args: unknown) => string | undefined;
   /** Puts the pictures that went ahead of a message back into it (`pictures/ahead.ts`). */
   readonly filled?: (args: unknown) => unknown;
   /** The open links, for what asks where a chat's events are (`shown-check.ts`). */
@@ -524,6 +526,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     ...(options.timed === undefined ? {} : { timed: options.timed }),
     ...(options.greeted === undefined ? {} : { greeted: options.greeted }),
     ...(options.answerOrder === undefined ? {} : { answerOrder: options.answerOrder }),
+    ...(options.harnessOf === undefined ? {} : { harnessOf: options.harnessOf }),
     ...(options.filled === undefined ? {} : { filled: options.filled }),
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;

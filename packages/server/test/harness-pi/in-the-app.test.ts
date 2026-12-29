@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  AgentsPort,
   type AppFailure,
   ChatSessionPort,
   FolderPath,
@@ -14,11 +15,13 @@ import {
   SecretStore,
   type SessionFilePath,
   SessionFileStore,
+  TasksPort,
   type ThreadId,
   WorkThreadsPort,
   withAttached,
   YourYesPort,
 } from "@omp-app/contracts";
+import { brand } from "@omp-app/contracts/brand";
 import {
   type ChatEvent,
   type ChatHostMethod,
@@ -27,6 +30,8 @@ import {
 } from "@omp-app/contracts/chat-host";
 import { PI_METHODS } from "../../src/harness/pi/about";
 import { piHarness } from "../../src/harness/pi/harness";
+import { runMaintenance } from "../../src/launcher/maintenance-cli";
+import { scout } from "../e2e/agents-rig";
 import { crash, endServers, type RunningServer, setup, until } from "../e2e/whole-server";
 import { webServer } from "./mcp-web";
 import { type Asked, isSummary, type Reply, startModel } from "./model";
@@ -43,7 +48,11 @@ afterEach(async () => {
 /** A computer with pi and without omp. */
 async function computer(
   answer: (asked: Asked) => Reply | Promise<Reply>,
-  { name, ...more }: Partial<Told> & { readonly name?: string } = {},
+  {
+    name,
+    command = COMMAND,
+    ...more
+  }: Partial<Told> & { readonly name?: string; readonly command?: readonly string[] } = {},
 ) {
   const model = startModel(answer, name);
   models.push(model);
@@ -60,7 +69,7 @@ async function computer(
       harnesses: (at) => [
         piHarness({
           ...at,
-          command: COMMAND,
+          command,
           env: { [TOLD]: JSON.stringify(told) },
         }),
       ],
@@ -86,7 +95,8 @@ function appOn({ client }: RunningServer, at: string) {
     request,
     settled,
     open: (args: OpenThreadArgs) => chats.open({ ...args, harnesses: true }),
-    openNew: () => chats.open({ folderPath: folder, start: "new", harness: "pi", harnesses: true }),
+    openNew: (folderPath = folder) =>
+      chats.open({ folderPath, start: "new", harness: "pi", harnesses: true }),
     say: async (threadId: ThreadId, text: string): Promise<void> => {
       await request(threadId, "prompt", { text });
       await settled(threadId);
@@ -523,6 +533,116 @@ test(
     await app.delete(sessionFile);
     expect([sessionFile, beside].filter(existsSync)).toEqual([]);
     expect(await app.listed()).toEqual([]);
+  },
+  TEST_MS,
+);
+
+test(
+  "the app's own server has it beside omp, and a chat on it says that nobody is signed in",
+  async () => {
+    // As a person starts it: no test says which harnesses there are.
+    const pc = await setup("60000", {}, { omp: false });
+    const app = appOn(await pc.start(), pc.folder);
+    const { threadId, harness, sessionFile } = await app.openNew();
+    expect(harness).toBe("pi");
+    await app.say(threadId, "hello");
+    expect((await entriesOf(sessionFile)).at(-1).message.errorMessage).toStartWith(
+      "No model is set up yet. Nobody is signed in to a provider for pi",
+    );
+  },
+  TEST_MS,
+);
+
+test(
+  "a program that does not start, or is another pi, is said in one sentence, and asked again the next time",
+  async () => {
+    const heard: string[] = [];
+    const at = await computer(() => ({ text: "ok" }));
+    const program = join(at.folder, "pi.sh");
+    const harness = piHarness({
+      appDataDir: at.appDataDir,
+      homeDir: at.folder,
+      command: ["sh", program],
+      onProblem: (reason) => heard.push(reason),
+    });
+    const sentence = "pi, the program this chat runs on, does not start on this computer.";
+    expect(await harness.problem()).toBe(sentence);
+    await writeFile(program, "echo omp/19.8.14");
+    expect(await harness.problem()).toBe(sentence);
+    await writeFile(program, `echo pi/${harness.program.version}`);
+    expect(await harness.problem()).toBeNull();
+    expect(heard).toEqual([
+      expect.stringContaining("No such file"),
+      expect.stringContaining("omp/19.8.14"),
+    ]);
+
+    const pc = await computer(() => ({ text: "ok" }), {
+      command: ["sh", join(at.folder, "no.sh")],
+    });
+    const app = appOn(await pc.start(), pc.folder);
+    expect(await refusal(app.openNew())).toMatchObject({ code: "unavailable", message: sentence });
+  },
+  TEST_MS,
+);
+
+test(
+  "a version of the app without pi says so and leaves the chat be: what waits for it goes once pi is back",
+  async () => {
+    const pc = await computer(({ lines }) => ({ text: `re: ${lines.at(-1)}` }));
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId, sessionFile } = await app.openNew();
+    await app.say(threadId, "hello");
+    await pc.stop(first);
+    await crash(pc.folder);
+    const asLeft = await Bun.file(sessionFile).text();
+
+    const older = await pc.start({ harnesses: () => [] });
+    const back = appOn(older, pc.folder);
+    const words = `This chat needs a newer version of ${brand.name}`;
+    const said = await refusal(back.open({ threadId }));
+    expect(said).toMatchObject({ code: "unavailable", retryable: false });
+    expect(said.message).toStartWith(words);
+    expect(await back.listed()).toEqual([]);
+    const queue = older.client.port(TasksPort);
+    const target = { kind: "chat", threadId } as const;
+    await queue.add({ text: "go on", target, when: { kind: "free" } });
+    await until(
+      async () => (await queue.list({})).tasks[0]?.problem?.startsWith(words) === true,
+      10_000,
+    );
+    expect(await Bun.file(sessionFile).text()).toBe(asLeft);
+    await pc.stop(older);
+
+    await pc.start();
+    await until(() => pc.model.asked.at(-1)?.lines.at(-1) === "user go on", 20_000);
+  },
+  TEST_MS,
+);
+
+test(
+  "what is omp's alone passes it by: an update of omp, a pause of omp's accounts and the wall of agents",
+  async () => {
+    const pc = await computer(() => ({ text: "ok" }));
+    const running = await pc.start();
+    const app = appOn(running, pc.folder);
+    const { threadId } = await app.openNew();
+    await app.say(threadId, "hello");
+    const link = { origin: new URL(running.server.url).origin, token: running.server.token };
+    expect(await runMaintenance({ action: "status" }, link)).toMatchObject({ chats: [] });
+    expect(await runMaintenance({ action: "pause" }, link)).toEqual({ paused: 0 });
+    await app.say(threadId, "and again");
+    expect(pc.model.asked.at(-1)?.lines.at(-1)).toBe("user and again");
+
+    expect(await app.chats.pauseProvider({ providerId: "fake", paused: true })).toEqual({
+      chats: 0,
+    });
+
+    await running.client.port(AgentsPort).save({ agent: scout, revision: null });
+    const home = FolderPath.parse(join(pc.appDataDir, "agents", scout.id, "home"));
+    expect((await refusal(app.openNew(home))).message).toBe(
+      "Scout works with omp only: start this chat in a folder of yours.",
+    );
   },
   TEST_MS,
 );

@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 import type { AnswerOrder, AskedCall } from "./answer-order";
 import { ChatOpenings } from "./chat-openings";
-import type { Logger } from "./logging";
+import { chatLog, type Logger } from "./logging";
 import type { PortHandlerContext, PortRegistration, PortRegistry } from "./registry/ports";
 import type { EventReplayHub, ReplayEventFrame } from "./replay";
 
@@ -50,6 +50,8 @@ export interface DispatcherOptions {
   readonly greeted?: (connectionId: string, client: { name: string; version: string }) => void;
   /** Which answers keep their place behind a chat's events over a full link; without it every answer may go first. */
   readonly answerOrder?: AnswerOrder;
+  /** Whose program runs the chat a call is about, where it is not omp's: the log's lines name it (`chatLog`). */
+  readonly harnessOf?: (args: unknown) => string | undefined;
   /** Puts the pictures that went ahead of a message back into the call that names them (`PicturesAhead.filled`). */
   readonly filled?: (args: unknown) => unknown;
 }
@@ -152,6 +154,7 @@ export class DispatcherSession {
   readonly #timed: DispatcherOptions["timed"];
   readonly #greets: DispatcherOptions["greeted"];
   readonly #filled: DispatcherOptions["filled"];
+  readonly #harnessOf: DispatcherOptions["harnessOf"];
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
   /** The chats its client is opening, and the place of the answers among the chats' events. */
@@ -173,6 +176,7 @@ export class DispatcherSession {
     this.#timed = options.timed;
     this.#greets = options.greeted;
     this.#filled = options.filled;
+    this.#harnessOf = options.harnessOf;
     if (options.answerOrder !== undefined)
       this.#openings = new ChatOpenings(options.answerOrder, {
         hold: (stream) => socket.hold?.(stream),
@@ -380,7 +384,7 @@ export class DispatcherSession {
       if (!parsedResult.success) {
         // A handler that breaks its own result schema is a bug: say which one, never the payload.
         console.error(`[omp-app] ${label} returned a result that fails its schema`);
-        this.#logger?.error("port.bad_result", { call: label });
+        this.#log(args)?.error("port.bad_result", { call: label });
         this.#sendError(id, INTERNAL_ERROR);
         return;
       }
@@ -394,13 +398,13 @@ export class DispatcherSession {
       if (!(error instanceof AppFailure)) {
         console.error(`[omp-app] ${label} failed`, error);
         // The error text and stack only: never the call's arguments, which hold the user's words.
-        this.#logger?.error("port.crash", {
+        this.#log(args)?.error("port.crash", {
           call: label,
           message: error instanceof Error ? error.message : String(error),
           stack: error instanceof Error ? error.stack : undefined,
         });
       } else {
-        this.#logger?.warn("port.error", {
+        this.#log(args)?.warn("port.error", {
           call: label,
           code: error.appError.code,
           omp: error.appError.omp?.code,
@@ -423,7 +427,7 @@ export class DispatcherSession {
           : undefined;
       this.#timed?.(method === undefined ? label : `${label}:${method}`, ms);
       if (ms > 250) {
-        this.#logger?.warn("port.slow", {
+        this.#log(args)?.warn("port.slow", {
           call: label,
           ...(method === undefined ? {} : { method }),
           ms: Math.round(ms),
@@ -433,6 +437,11 @@ export class DispatcherSession {
         });
       }
     }
+  }
+
+  /** The log for what is said of a call. */
+  #log(args: unknown): Logger | undefined {
+    return this.#logger && chatLog(this.#logger, this.#harnessOf?.(args));
   }
 
   #cancel(frame: Extract<ClientFrame, { type: "cancel" }>): void {
