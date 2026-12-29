@@ -3,6 +3,7 @@ import {
   AppPort,
   type AppUpdateProgress,
   type AppUpdates,
+  type GoesBackTo,
   isNewerRelease,
 } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
@@ -26,6 +27,29 @@ export function serverUpdate(updates: AppUpdates | null): string | null {
     isNewerRelease(latest, updates.installed)
     ? latest
     : null;
+}
+
+/** Where Go back goes when not to the release from before the last update, and why; asked once that is known. */
+export function useGoesBackTo(client: AppClient, updates: AppUpdates | null): GoesBackTo | null {
+  const [instead, setInstead] = useState<GoesBackTo | null>(null);
+  const from = updates?.last?.from;
+  useEffect(() => {
+    let alive = true;
+    setInstead(null);
+    // A server from before this was asked goes back to what ran before, as it says.
+    if (from !== undefined)
+      client
+        .port(AppPort)
+        .goesBackTo({})
+        .then(
+          (next) => alive && setInstead(next),
+          () => undefined,
+        );
+    return () => {
+      alive = false;
+    };
+  }, [client, from]);
+  return instead;
 }
 
 /** What the update popup shows (`UpdatePopup.tsx`). */

@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppUpdates } from "@omp-app/contracts";
 import { brand } from "@omp-app/contracts/brand";
+import { hasOthersChats } from "../../harness/newer-chat";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
-import { AppUpdater, type AppUpdaterOptions, RELEASE_KEY } from "./app-updates";
+import { AppUpdater, type AppUpdaterOptions, RELEASE_BEFORE_PI, RELEASE_KEY } from "./app-updates";
 
 let dir: string | undefined;
 afterEach(async () => {
@@ -218,6 +219,69 @@ test("Go back installs the package kept from before the update, also of a releas
   expect(await settled).toContain(kept);
   expect((await one.read()).job).toMatchObject({ version: "0.3.1600", step: "installing" });
   expect(await readFile(kept, "utf8")).toBe("the package of 0.3.1600");
+});
+
+test("with a chat on pi, Go back stops at the release before pi's, and none from before it is installed", async () => {
+  dir = await mkdtemp(join(tmpdir(), "omp-app-updates-"));
+  const updates = join(dir, "updates");
+  // The update passed the release before pi's by: this computer ran an older one until then.
+  const [before, older] = ["0.3.1650", "0.3.1600"];
+  await mkdir(join(updates, `v${older}`), { recursive: true });
+  await writeFile(join(updates, `v${older}`, `omp-app_${older}_amd64.deb`), "the older package");
+  const last = { from: older, to: "0.3.1684", at: "2026-11-20T20:59:00Z" };
+  await writeFile(join(updates, "last.json"), JSON.stringify({ version: 1, ...last }));
+  const release = RELEASE.replace("0.3.1700", before);
+  const sums = `${SUM}  omp-app_${before}_amd64.deb\n`;
+  const hub = github({
+    [`${release}/SHA256SUMS`]: sums,
+    [`${release}/SHA256SUMS.sig`]: sign(null, Buffer.from(sums), KEYS.privateKey),
+    [`${release}/omp-app_${before}_amd64.deb`]: DEB,
+  });
+  const chats = join(dir, "chats");
+  const machine = computer();
+  const { promise: started, resolve } = Promise.withResolvers<readonly string[]>();
+  const setting = {
+    fetch: hub.fetch,
+    run: async (command: string, args: readonly string[]) => {
+      if (command === "systemd-run") resolve(args);
+      return await machine.run(command, args);
+    },
+    beforePi: before,
+    othersChats: () => hasOthersChats(chats),
+  };
+  const { updater: one } = await updater(setting);
+  // A harness's folder without a chat holds nobody back.
+  await mkdir(join(chats, "pi/sessions/-work"), { recursive: true });
+  expect((await one.read()).last).toEqual(last);
+  expect(await one.goesBackTo()).toBeNull();
+
+  await writeFile(join(chats, "pi/sessions/-work/2026_a.jsonl"), "{}\n");
+  const shown = await one.read();
+  expect(AppUpdates.parse(shown).last).toEqual({ ...last, from: before });
+  expect(await one.goesBackTo()).toEqual({
+    to: before,
+    why: expect.stringContaining(`stops at ${brand.name} ${before}`),
+  });
+  await expect(one.update(older)).rejects.toThrow("does not know the chats on pi");
+  expect((await one.read()).job).toBeNull();
+  await one.update(before);
+  expect(await started).toContain(join(updates, `v${before}`, `omp-app_${before}_amd64.deb`));
+
+  // One that ran the release before pi's, or a later one, goes back to what it ran.
+  for (const from of [before, "0.3.1660"]) {
+    await writeFile(join(updates, "last.json"), JSON.stringify({ version: 1, ...last, from }));
+    const { updater: other } = await updater(setting);
+    expect((await other.read()).last).toEqual({ ...last, from });
+    expect(await other.goesBackTo()).toBeNull();
+  }
+  // While that release is not named, there is no going back at all over such chats, and forward as ever.
+  const { beforePi: _, ...unnamed } = setting;
+  if (RELEASE_BEFORE_PI === null) {
+    const { updater: another } = await updater(unnamed);
+    expect((await another.read()).last).toBeNull();
+    await expect(another.update(before)).rejects.toThrow("does not know the chats on pi");
+    expect((await another.update("0.3.1700")).job).toMatchObject({ version: "0.3.1700" });
+  }
 });
 
 test("the old desktop app trusts the same key", async () => {
