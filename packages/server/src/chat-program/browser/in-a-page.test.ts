@@ -126,6 +126,33 @@ test("tabs opened at once have one line to the browser, which goes with them", a
   await relay.stop(true);
 });
 
+test("a chat ends though its browser answers nothing more", async () => {
+  let gone = false;
+  const relay = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request, server) =>
+      server.upgrade(request)
+        ? undefined
+        : Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${server.port}` }),
+    websocket: {
+      message: (socket, text) => {
+        const { id, method } = JSON.parse(String(text));
+        // The tab is there, and that is the last that is heard of the browser.
+        if (!gone) socket.send(JSON.stringify({ id, result: { targetId: "new" } }));
+        gone ||= method === "Target.createTarget";
+      },
+    },
+  });
+  const address = `http://127.0.0.1:${relay.port}`;
+  const chat = new Browser(async () => ({ address, whose: "person" }));
+  const opens = chat.open().catch(() => undefined);
+  await until(() => gone);
+  await chat.end();
+  await opens;
+  await relay.stop(true);
+});
+
 describe.skipIf(chrome === null)("the browser's tools in a page", () => {
   let folder: string;
   let site: ReturnType<typeof Bun.serve>;
