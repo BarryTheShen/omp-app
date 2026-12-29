@@ -14,12 +14,17 @@ import { type LastSeen, lastSeen } from "../lastSeen";
 import type { ChatController, ThinkingLevelName } from "./controller";
 import { keptModelLine } from "./keptModelLine";
 
-/** The levels a model offers, as this device saw them last. */
-const keptLevels = (model: string | undefined): LastSeen<readonly ThinkingLevelName[]> =>
-  lastSeen<readonly ThinkingLevelName[]>(`thinking.${model ?? ""}`, (stored) =>
-    Array.isArray(stored) && stored.every((level) => typeof level === "string")
-      ? (stored as ThinkingLevelName[])
-      : undefined,
+/** The levels a model offers, as this device saw them last; another program than omp may know others of the same one. */
+const keptLevels = (
+  harness: string | undefined,
+  model: string | undefined,
+): LastSeen<readonly ThinkingLevelName[]> =>
+  lastSeen<readonly ThinkingLevelName[]>(
+    `thinking.${harness === undefined ? "" : `${harness}:`}${model ?? ""}`,
+    (stored) =>
+      Array.isArray(stored) && stored.every((level) => typeof level === "string")
+        ? (stored as ThinkingLevelName[])
+        : undefined,
   );
 
 /**
@@ -48,7 +53,7 @@ export function ThinkingMenu({
         const model =
           controller.store.getSnapshot().model ??
           keptModelLine(controller.threadId, controller.isNew, controller.harness)?.model;
-        const kept = keptLevels(model?.id);
+        const kept = keptLevels(controller.harness, model?.id);
         setLevels(kept.get() ?? null);
         controller.thinkingLevels().then(
           (next) => {
