@@ -19,4 +19,5 @@ export const PI_METHODS = [
   "cancel_sign_in",
   "get_provider_accounts",
   "logout_account",
+  "set_thread_tools",
 ] as const satisfies readonly ChatHostMethod[];
