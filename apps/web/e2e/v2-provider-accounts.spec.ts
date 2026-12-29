@@ -38,7 +38,7 @@ realTest.use({
 realTest.describe("provider accounts", () => {
   realTest.setTimeout(300_000);
   const sheet = (page: Page) => page.getByRole("dialog", { name: "Settings" });
-  const signIn = (page: Page) => sheet(page).getByRole("region", { name: "Sign-in" });
+  const signIn = (page: Page) => sheet(page).getByRole("region", { name: "Sign-in", exact: true });
   const row = (page: Page) => signIn(page).getByRole("listitem", { name: "Test Accounts" });
 
   async function openProviders(page: Page): Promise<void> {

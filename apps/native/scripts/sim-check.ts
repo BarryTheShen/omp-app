@@ -332,17 +332,21 @@ const server = await createCompositionServer({
       ? undefined
       : (at) => [
           echoHarness(at, {
-            reports: [
-              {
-                provider: "echo",
-                limits: [
-                  {
-                    window: { id: "5h", label: "5 Hour", resetsAt: Date.now() + 3_600_000 },
-                    amount: { usedFraction: 0.6 },
-                  },
-                ],
-              },
-            ],
+            // In the step of its sign-in it wants one, and has no model until then.
+            signIn: process.env.SIM_ECHO === "signed-out",
+            limits: {
+              reports: [
+                {
+                  provider: "echo",
+                  limits: [
+                    {
+                      window: { id: "5h", label: "5 Hour", resetsAt: Date.now() + 3_600_000 },
+                      amount: { usedFraction: 0.6 },
+                    },
+                  ],
+                },
+              ],
+            },
           }),
         ],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them

@@ -25,21 +25,28 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ChatController } from "../chat/controller";
+import { OMP_ID } from "../chat/newChatsOn";
 import { useSignInEnds } from "../chat/signInSoon";
 import { moment } from "../clock";
 import { ownLastSeen } from "../lastSeen";
 import { OMP } from "../ompName";
+import { type SignInProgram, type SignsIn, signInAnchor } from "./programSignIn";
 import { SignInProgress } from "./SignInProgress";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** omp's providers and who is signed in, as this device listed them last. */
-const lastProviders = ownLastSeen<readonly LoginProvider[]>("login-providers");
+/** A program's providers and who is signed in, as this device listed them last; without a program omp's. */
+const lastProviders = (program: SignInProgram | undefined) =>
+  ownLastSeen<readonly LoginProvider[]>(
+    program === undefined ? "login-providers" : `login-providers:${program.id}`,
+  );
 
-/** A provider's accounts as this device listed them last: they show at once, and omp's answer replaces them. */
-const lastAccounts = (providerId: string) =>
-  ownLastSeen<ProviderAccounts>(`login-accounts:${providerId}`);
+/** A provider's accounts as this device listed them last: they show at once, and the program's answer replaces them. */
+const lastAccounts = (program: SignInProgram | undefined, providerId: string) =>
+  ownLastSeen<ProviderAccounts>(
+    `login-accounts:${program === undefined ? "" : `${program.id}/`}${providerId}`,
+  );
 
 /** Where a provider's sign-in comes from when it is no stored account, and where to sign out of it. */
 function sourceWords(source: ProviderAuthSource): string {
@@ -62,7 +69,7 @@ function sourceWords(source: ProviderAuthSource): string {
  */
 export function SignIn({ controller }: { readonly controller: ChatController | null }): ReactNode {
   return (
-    <section aria-label="Sign-in" className="mt-6">
+    <section id={signInAnchor(OMP_ID)} aria-label="Sign-in" className="mt-6">
       <h3 className="text-xs font-medium text-t3">Sign-in</h3>
       {controller === null ? (
         <p className="mt-2 text-sm text-t3">Open a chat to sign in: it is done inside a chat.</p>
@@ -73,9 +80,16 @@ export function SignIn({ controller }: { readonly controller: ChatController | n
   );
 }
 
-function Providers({ controller }: { readonly controller: ChatController }): ReactNode {
+/** The providers signed in to and a choice of any to sign in to, in the chat `controller`; `program`: whose, for omp's none. */
+export function Providers({
+  controller,
+  program,
+}: {
+  readonly controller: SignsIn;
+  readonly program?: SignInProgram;
+}): ReactNode {
   const [providers, setProviders] = useState<readonly LoginProvider[] | null>(
-    () => lastProviders.get() ?? null,
+    () => lastProviders(program).get() ?? null,
   );
   const [problem, setProblem] = useState<string | null>(null);
   /** How the last sign-in ended, when it was cancelled. */
@@ -86,13 +100,14 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
   const [choice, setChoice] = useState<string | null>(null);
   /** Counts the sign-ins and sign-outs, so each signed-in provider reads its accounts again after one. */
   const [changes, setChanges] = useState(0);
+  // omp's alone: another program's sign-in to the same provider is another one.
   const ends = useSignInEnds(controller.client);
   // Until the read answers, the list shown last; a read that fails keeps it, and says so.
   const read = useCallback(
     () =>
       controller.loginProviders().then(
         (listed) => {
-          lastProviders.set(listed);
+          lastProviders(program).set(listed);
           setProviders(listed);
         },
         (failure: unknown) => {
@@ -100,7 +115,7 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
           setProblem(`The providers could not be listed: ${words(failure)}`);
         },
       ),
-    [controller],
+    [controller, program],
   );
   useEffect(() => {
     void read();
@@ -137,8 +152,13 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
             key={provider.id}
             provider={provider}
             controller={controller}
+            program={program}
             changes={changes}
-            endsAt={ends.find((each) => each.provider === provider.id)?.endsAt}
+            endsAt={
+              program === undefined
+                ? ends.find((each) => each.provider === provider.id)?.endsAt
+                : undefined
+            }
             onAdd={busy === null ? () => login(provider) : null}
             onChanged={changed}
           />
@@ -186,7 +206,9 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
           </Button>
         </div>
       )}
-      {busy !== null && <SignInProgress controller={controller} name={busy.name} />}
+      {busy !== null && (
+        <SignInProgress controller={controller} name={busy.name} own={program !== undefined} />
+      )}
       {ended !== null && busy === null && (
         <p role="status" className="mt-2 text-sm text-t2">
           {ended}
@@ -208,13 +230,15 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
 function ProviderAccountsRow({
   provider,
   controller,
+  program,
   changes,
   endsAt,
   onAdd,
   onChanged,
 }: {
   readonly provider: LoginProvider;
-  readonly controller: ChatController;
+  readonly controller: SignsIn;
+  readonly program: SignInProgram | undefined;
   /** Bumped after every sign-in and sign-out: the accounts are read again. */
   readonly changes: number;
   /** When its sign-in ends, when the provider says so: signed in again before then, no chat stops. */
@@ -224,7 +248,7 @@ function ProviderAccountsRow({
   /** A sign-out happened: the provider list is read again. */
   readonly onChanged: () => void;
 }): ReactNode {
-  const [accounts, setAccounts] = useState(() => lastAccounts(provider.id).get() ?? null);
+  const [accounts, setAccounts] = useState(() => lastAccounts(program, provider.id).get() ?? null);
   const [problem, setProblem] = useState<string | null>(null);
   /** The account the sign-out question is about, while it is open. */
   const [leaving, setLeaving] = useState<ProviderAccount | null>(null);
@@ -236,7 +260,7 @@ function ProviderAccountsRow({
     let current = true;
     controller.providerAccounts(provider.id).then(
       (read) => {
-        lastAccounts(provider.id).set(read);
+        lastAccounts(program, provider.id).set(read);
         if (!current) return;
         setAccounts(read);
         setProblem(null);
@@ -248,7 +272,7 @@ function ProviderAccountsRow({
     return () => {
       current = false;
     };
-  }, [controller, provider.id, changes]);
+  }, [controller, program, provider.id, changes]);
 
   const signOut = (account: ProviderAccount): void => {
     setSigningOut(true);
@@ -256,7 +280,7 @@ function ProviderAccountsRow({
     controller
       .logoutAccount(provider.id, account.credentialId)
       .then((after) => {
-        lastAccounts(provider.id).set(after);
+        lastAccounts(program, provider.id).set(after);
         setAccounts(after);
         if (!after.removed) setProblem(`${account.label} was signed out already.`);
         onChanged();
@@ -279,7 +303,7 @@ function ProviderAccountsRow({
           onClick={() => onAdd?.()}
           data-tour="provider-add-account"
         >
-          {soon ? "Sign in again" : "Add another account"}
+          {soon || program?.severalAccounts === false ? "Sign in again" : "Add another account"}
         </Button>
       </div>
       {endsAt !== undefined && (
@@ -299,7 +323,8 @@ function ProviderAccountsRow({
                 <span className="block truncate text-t1">{account.label}</span>
                 <span className="block truncate text-xs text-t3">{account.detail}</span>
               </span>
-              {account.active && (
+              {/* The chat another program's sign-in runs in is nobody's. */}
+              {account.active && program === undefined && (
                 <span className="shrink-0 text-xs text-ok-ink">Used by this chat</span>
               )}
               <Button
