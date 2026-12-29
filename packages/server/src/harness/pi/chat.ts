@@ -25,6 +25,7 @@ import { HostMethodError } from "../../chat-program/method-error";
 import { NO_MODEL_HINT } from "../../chat-program/no-model";
 import type { HarnessedChat, OpenChat } from "../../chat-program/program";
 import type { Run, RunEvent } from "../../chat-program/turns";
+import { AppTools } from "./app-tools";
 import { shown, shownCall } from "./forms";
 import { giveHelpers } from "./helpers";
 import { AGAIN, Journal } from "./journal";
@@ -53,6 +54,7 @@ class PiChat implements HarnessedChat {
   readonly #chat: OpenChat;
   readonly #models: ModelRuntime;
   readonly #options: PiOptions;
+  readonly #tools: AppTools;
   /** What pi's session is of: the chat's file, until the chat begins anew. */
   #file!: ChatFile;
   #session!: AgentSession;
@@ -72,6 +74,7 @@ class PiChat implements HarnessedChat {
     this.#chat = chat;
     this.#models = models;
     this.#options = options;
+    this.#tools = new AppTools(chat.tools);
     this.methods = this.#answers();
   }
 
@@ -82,7 +85,7 @@ class PiChat implements HarnessedChat {
     const { session, manager, given, missing } = await openSession(
       this.#file,
       this.#models,
-      { name: "omp-app", factory: (pi) => this.#hook(pi) },
+      { ours: { name: "omp-app", factory: (pi) => this.#hook(pi) }, notes: this.#chat.notes },
       this.#options,
       before,
     );
@@ -215,6 +218,7 @@ class PiChat implements HarnessedChat {
         this.#session.abortBash();
         return {};
       },
+      set_thread_tools: async ({ tools }) => ({ toolNames: this.#tools.renew(tools) }),
       ...signInMethods(this.#models, this.#chat),
     };
   }
@@ -242,6 +246,7 @@ class PiChat implements HarnessedChat {
 
   /** Where the chat's program takes part in pi's work. */
   #hook(pi: ExtensionAPI): void {
+    this.#tools.register(pi);
     pi.on("tool_call", async () => void (await this.#run?.step()));
     pi.on("turn_end", async ({ message }) => {
       const run = this.#run;
