@@ -1,5 +1,6 @@
 # The thread THREAD, read to its end, whose question waits far above it, opened from its chat's Workbench and left as it
-# opens, at that question: sim-check.ts reads what stands there.
+# opens, at that question: sim-check.ts reads what stands there. Opened twice: the second time the phone has the thread, so
+# its list starts with all of its entries.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -13,6 +14,19 @@ appId: app.ompapp.native
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn: "${THREAD}.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Should it go out as it is\\?"
+    timeout: 20000
+- tapOn: "Chat"
+- extendedWaitUntil:
+    notVisible:
+      id: "thread-reply"
     timeout: 20000
 - tapOn: "${THREAD}.*"
 - extendedWaitUntil:
