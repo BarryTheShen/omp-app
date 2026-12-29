@@ -86,6 +86,8 @@ export interface TurnsOptions {
   readonly state: () => HarnessState;
   /** Whether jobs of the harness's go on beside the runs. The chat rests once they have ended too (`settle`). */
   readonly works?: () => boolean;
+  /** Tells a server that takes the chat over what more of the harness's is live. */
+  readonly replay?: () => void;
 }
 
 type HarnessState = Pick<ChatHostState, "model" | "thinkingLevel" | "contextUsage"> &
@@ -289,6 +291,7 @@ export class Turns {
       if (this.#run !== undefined) emit({ type: "agent_start" });
       if (this.#pausedAt !== null) emit({ type: "pause_changed", pausedAt: this.#pausedAt });
       for (const event of this.#events.live()) emit(event);
+      this.#options.replay?.();
       requests.resend();
       return {};
     },
