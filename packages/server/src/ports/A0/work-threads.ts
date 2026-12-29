@@ -67,6 +67,8 @@ export interface WorkThreadsContext {
   readonly titleOf?: (threadId: ThreadId) => Promise<string | null>;
   /** A chat's folder (its session's working folder), where its threads' file links start; null when not known. */
   readonly folderOf?: (threadId: ThreadId) => Promise<FolderPath | null>;
+  /** Whose chat it is; undefined for omp's. */
+  readonly harnessOf?: (threadId: ThreadId) => Promise<string | undefined>;
   /** When a chat last did something: a thread's questions are set aside once it is long ago (`setAsideNow`). */
   readonly lastActiveOf?: LastActiveOf;
   /** The times the threads' chats gave (`eta`). */
@@ -668,25 +670,23 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   // on it; only a chat never read yet is waited for. Lists asked for while one is being made share it (pages read the
   // list on every change, and several pages are open at once: 2,571 slow lists of 0.6 s on 2026-11-30; a list waiting
   // on the minute's re-reads was still 0.5 s, up to 1.6 s, 73 times on 2026-12-09).
-  const chatsRead = new Map<
-    ThreadId,
-    { readonly title: string | null; readonly folder: FolderPath | null; readonly at: number }
-  >();
-  const chatsReading = new Map<
-    ThreadId,
-    Promise<{ readonly title: string | null; readonly folder: FolderPath | null }>
-  >();
-  const readChat = (
-    threadId: ThreadId,
-  ): Promise<{ readonly title: string | null; readonly folder: FolderPath | null }> => {
+  type ChatRead = {
+    readonly title: string | null;
+    readonly folder: FolderPath | null;
+    readonly harness: string | undefined;
+  };
+  const chatsRead = new Map<ThreadId, ChatRead & { readonly at: number }>();
+  const chatsReading = new Map<ThreadId, Promise<ChatRead>>();
+  const readChat = (threadId: ThreadId): Promise<ChatRead> => {
     const reading = chatsReading.get(threadId);
     if (reading !== undefined) return reading;
     const read = Promise.all([
       context.titleOf?.(threadId).catch(() => null) ?? null,
       context.folderOf?.(threadId).catch(() => null) ?? null,
+      context.harnessOf?.(threadId).catch(() => undefined),
     ])
-      .then(([title, folder]) => {
-        const fresh = { title: title?.slice(0, 200) ?? null, folder, at: now() };
+      .then(([title, folder, harness]) => {
+        const fresh = { title: title?.slice(0, 200) ?? null, folder, harness, at: now() };
         chatsRead.set(threadId, fresh);
         return fresh;
       })
@@ -694,9 +694,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     chatsReading.set(threadId, read);
     return read;
   };
-  const chatRead = async (
-    threadId: ThreadId,
-  ): Promise<{ readonly title: string | null; readonly folder: FolderPath | null }> => {
+  const chatRead = async (threadId: ThreadId): Promise<ChatRead> => {
     const known = chatsRead.get(threadId);
     if (known === undefined) return readChat(threadId);
     if (now() - known.at >= CHAT_TITLE_KEPT_MS) void readChat(threadId);
@@ -727,8 +725,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         ? []
         : await Promise.all(
             owners.map(async (threadId) => {
-              const { title, folder } = await chatRead(threadId);
-              return { threadId, title, folder };
+              const { title, folder, harness } = await chatRead(threadId);
+              return { threadId, title, folder, ...(harness === undefined ? {} : { harness }) };
             }),
           );
     return {
@@ -745,7 +743,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     // Taken before the list is made: what changes meanwhile is sent once more next time, never missed.
     const stamp = `${run}:${changes}`;
     const [of, count] = since.split(":");
-    const whole = await handlers.list(recent ? { closed: "recent" } : {});
+    const whole = await listOf(recent ? { closed: "recent" } : {});
     if (of !== run) return { ...whole, stamp };
     const at = Number(count);
     const { threads, mainChat, chats, briefing } = whole;
@@ -788,29 +786,46 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     return answer;
   };
 
+  type ListAsked = {
+    readonly owner?: ThreadId;
+    readonly closed?: "recent";
+    readonly since?: string;
+    readonly harnesses?: boolean;
+  };
+  /** The list as asked for, each chat in it with its harness. */
+  const listOf = ({ owner, closed, since }: ListAsked): Promise<WorkThreadList> => {
+    const recent = closed === "recent";
+    if (owner !== undefined) return makeList(owner, recent);
+    if (since !== undefined) return listSince(since, recent);
+    // Pages that ask at once share one read of the list, and one of the recent list; not one begun before the latest
+    // change, which it lacks: with the stamp of now, that change was never sent to the page (a new chat's name is
+    // long to read, and its thread did not show).
+    const going = recent ? listingRecent : listing;
+    if (going?.at === changes) return going.list;
+    const made = { at: changes, list: makeList(undefined, recent) };
+    if (recent) listingRecent = made;
+    else listing = made;
+    return made.list.finally(() => {
+      if (listingRecent === made) listingRecent = null;
+      if (listing === made) listing = null;
+    });
+  };
+  /** The list for an app that did not ask for harnesses: it would refuse one that names them. */
+  const unnamed = (list: WorkThreadList): WorkThreadList =>
+    list.chats?.some(({ harness }) => harness !== undefined) === true
+      ? { ...list, chats: list.chats.map(({ harness: _, ...chat }) => chat) }
+      : list;
+
   const handlers = {
-    list: (args: unknown, call?: Pick<PortHandlerContext, "client">): Promise<WorkThreadList> => {
-      if (call?.client === GLANCE_CLIENT) return handlers.list({ closed: "recent" }).then(glanced);
-      const { owner, closed, since } = (args ?? {}) as {
-        owner?: ThreadId;
-        closed?: "recent";
-        since?: string;
-      };
-      const recent = closed === "recent";
-      if (owner !== undefined) return makeList(owner, recent);
-      if (since !== undefined) return listSince(since, recent);
-      // Pages that ask at once share one read of the list, and one of the recent list; not one begun before the latest
-      // change, which it lacks: with the stamp of now, that change was never sent to the page (a new chat's name is
-      // long to read, and its thread did not show).
-      const going = recent ? listingRecent : listing;
-      if (going?.at === changes) return going.list;
-      const made = { at: changes, list: makeList(undefined, recent) };
-      if (recent) listingRecent = made;
-      else listing = made;
-      return made.list.finally(() => {
-        if (listingRecent === made) listingRecent = null;
-        if (listing === made) listing = null;
-      });
+    list: async (
+      args: unknown,
+      call?: Pick<PortHandlerContext, "client">,
+    ): Promise<WorkThreadList> => {
+      if (call?.client === GLANCE_CLIENT)
+        return glanced(unnamed(await listOf({ closed: "recent" })));
+      const asked = (args ?? {}) as ListAsked;
+      const list = await listOf(asked);
+      return asked.harnesses === true ? list : unnamed(list);
     },
     read: (args: unknown, call?: Pick<PortHandlerContext, "client">) => {
       const { id, have } = args as { id: string; have?: number };
@@ -827,7 +842,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       };
     },
     glance: async (): Promise<WorkThreadGlance> => {
-      const list = glanced(await handlers.list({ closed: "recent" }));
+      const list = glanced(unnamed(await listOf({ closed: "recent" })));
       const asking = list.threads
         .filter((summary) => summary.unanswered > 0)
         .sort((a, b) => b.updatedAt - a.updatedAt)

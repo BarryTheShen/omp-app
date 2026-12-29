@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
-import { definePort } from "../../core/envelope";
+import { definePort, HarnessId } from "../../core/envelope";
 import { FolderPath, SessionFilePath, ThreadId } from "../../core/ids";
 
 /**
@@ -20,12 +20,23 @@ export const RunningChat = z
     /** The session file it runs, to open it from any folder; null while the app does not know it yet. */
     sessionFile: SessionFilePath.nullable(),
     state: RunningChatState,
+    /** Whose chat it is, for who asked (`harnesses` of the call); left out for omp's. */
+    harness: HarnessId.optional(),
   })
   .strict();
 export type RunningChat = z.infer<typeof RunningChat>;
 
 export const RunningChatsList = z.object({ chats: z.array(RunningChat) }).strict();
 export type RunningChatsList = z.infer<typeof RunningChatsList>;
+
+/**
+ * Whose chat each running one is that is not omp's, by its id: a section of the status hub's scope `app` beside
+ * `running`, as a field of its own on a running chat would make every app from before refuse the whole list. Only on a
+ * server with other harnesses than omp.
+ */
+export const RUNNING_HARNESSES_SECTION = "running-harnesses";
+export const RunningHarnesses = z.record(z.string(), HarnessId);
+export type RunningHarnesses = z.infer<typeof RunningHarnesses>;
 
 /** The sentence a stop gives for a chat another tab or window has open: the person closes it there, then stops it. */
 export const RUNNING_STOP_OTHER_VIEW =
@@ -36,7 +47,11 @@ export const RunningChatsPort = definePort({
   name: "A0.runningChats",
   methods: {
     /** Those waiting for you first, then those working, then the paused, then the idle; each group by name. */
-    list: { args: z.object({}).strict(), result: RunningChatsList },
+    list: {
+      /** `harnesses`: the answer names each chat's harness (`host.harnesses`). */
+      args: z.strictObject({ harnesses: z.boolean().optional() }),
+      result: RunningChatsList,
+    },
     /**
      * Ends a chat's process. A turn that runs is asked to end first, as the Stop button ends it, and ends with the
      * process at most ten seconds later; a paused one ends with it at once. The chat stays in its folder's list, and
