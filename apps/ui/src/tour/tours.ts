@@ -5483,14 +5483,14 @@ const TO_ALL_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2026-12-30-persistent-agents",
-    when: "2026-12-28T16:51:00Z",
+    when: "2026-12-29T17:08:00Z",
     summary:
       "Persistent agents are chats now: choose Persistent agent above the message box of a new chat, or Move to Agents in the menu of one you have. They stand under Agents, whatever their folder. The form that made an agent of its own is gone; agents made with it before stay as they are.",
     tours: [PERSISTENT_AGENTS_TOUR],
   },
   {
     id: "2026-12-30-message-to-all",
-    when: "2026-12-28T16:50:00Z",
+    when: "2026-12-29T17:07:00Z",
     summary:
       "One message to all your agents, all your chats or both: the megaphone in the chat list. It wakes nobody, says until when it counts, shows who has read it, and can be taken back.",
     tours: [TO_ALL_TOUR],
