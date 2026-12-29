@@ -65,6 +65,7 @@ import {
   type UsageRule,
   type UsageRuleScopesResult,
   type UsageRulesResult,
+  type UsageSharesArgs,
   type UsageSharesResult,
   withAppNotice,
 } from "@omp-app/contracts";
@@ -600,11 +601,11 @@ function chatOpenElsewhere(cause?: unknown): AppFailure {
   );
 }
 
-/** What goes by how full a limit is, for a chat of another harness: the server reads the limits of omp's accounts. */
+/** What goes by how full a limit is, for a chat of a harness that does not read the limits of its accounts. */
 const notByUsage = (instead: string): AppFailure =>
   new AppFailure({
     code: "permission",
-    message: `The app reads the usage of omp's accounts only${instead}`,
+    message: `The app does not read the usage of this chat's accounts${instead}`,
     retryable: false,
   });
 
@@ -898,8 +899,7 @@ export class ChatSessionPortRuntime {
               [...this.#entries]
                 .filter(([, entry]) => this.#isRunning(entry))
                 .map(([threadId]) => threadId),
-            shareOf: (threadId, providerId) =>
-              context.usageShares?.shareOf(threadId, providerId) ?? null,
+            shareOf: (threadId, meter) => context.usageShares?.shareOf(threadId, meter) ?? null,
             providerOf: (threadId) => this.#providerOf(threadId),
             // A chat whose host never answers (one that never says hello) must not stall the rules for every chat.
             pause: (threadId) =>
@@ -917,7 +917,9 @@ export class ChatSessionPortRuntime {
             folderOf: (threadId) => context.processRegistry.folderOf(threadId),
             isAgents: (threadId) => context.isAgentsChat?.(threadId) === true,
             isMetered: (threadId) =>
-              this.#entryOrUndefined(threadId)?.bootstrap.harness === undefined,
+              this.#isMetered(this.#entryOrUndefined(threadId)?.bootstrap.harness),
+            meterOf: (threadId, providerId) =>
+              this.#meterOf(this.#entryOrUndefined(threadId)?.bootstrap.harness, providerId),
             ...(context.usagePace === undefined ? {} : { pace: context.usagePace }),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });
@@ -928,8 +930,8 @@ export class ChatSessionPortRuntime {
     const stopUsageReads =
       usagePause === undefined || context.usageLimits === undefined
         ? () => undefined
-        : context.usageLimits.subscribe((result) => {
-            void restored.then(() => usagePause.onUsage(result));
+        : context.usageLimits.subscribe((result, harness) => {
+            void restored.then(() => usagePause.onUsage(result, harness));
           });
     const stopProviderHolds =
       usagePause?.onJudged(() => {
@@ -1004,7 +1006,7 @@ export class ChatSessionPortRuntime {
     continueHeld: (args) => this.continueHeld(args as { threadId: ThreadId }),
     skipHeld: (args) => this.skipHeld(args as { threadId: ThreadId }),
     usageActivity: () => this.usageActivity(),
-    usageShares: () => this.usageShares(),
+    usageShares: (args) => this.usageShares(args as UsageSharesArgs),
     usageBudgets: () => this.usageBudgets(),
     setUsageBudget: (args) => this.setUsageBudget(args as SetUsageBudgetArgs),
     usageRuleScopes: () => this.usageRuleScopes(),
@@ -1066,7 +1068,10 @@ export class ChatSessionPortRuntime {
     const threadId = this.#aliases.get(args.threadId) ?? args.threadId;
     const folder = this.#context.processRegistry.folderOf(threadId);
     if (folder === undefined) throw notFound("Open the chat, then set its usage pause.");
-    if (args.percent !== null && this.#context.processRegistry.harnessOf(threadId) !== undefined)
+    if (
+      args.percent !== null &&
+      !this.#isMetered(this.#context.processRegistry.harnessOf(threadId))
+    )
       throw notByUsage(", so it cannot pause this chat at a limit. A rule by the clock can.");
     await usagePause.setMark(threadId, folder, args.percent);
     return null;
@@ -1097,7 +1102,7 @@ export class ChatSessionPortRuntime {
     const chats = [...new Set(rule.chats.map((id) => this.#aliases.get(id) ?? id))];
     if ((rule.fiveHourAt ?? rule.weeklyAt ?? rule.paceAt) !== null)
       for (const harness of await Promise.all(chats.map((id) => this.#harnessIdOf(id))))
-        if (harness !== undefined)
+        if (!this.#isMetered(harness))
           throw notByUsage(
             `: a rule with a limit cannot list a chat of ${this.#context.harnesses.named(harness)?.name ?? harness}. One by the clock can.`,
           );
@@ -1109,6 +1114,16 @@ export class ChatSessionPortRuntime {
   #log({ bootstrap }: ChatEntry): Logger | undefined {
     const { logger } = this.#context;
     return logger === undefined ? undefined : chatLog(logger, bootstrap.harness);
+  }
+
+  /** Whether the limits of the accounts a harness's chats spend are read. */
+  #isMetered(harness: string | undefined): boolean {
+    return harness === undefined || this.#context.usageLimits?.reads(harness) === true;
+  }
+
+  /** What the windows of a provider are counted under for a harness's chats (`LimitsByHarness.meter`). */
+  #meterOf(harness: string | undefined, providerId: string): string {
+    return this.#context.usageLimits?.meter(harness, providerId) ?? providerId;
   }
 
   /** Whose a chat is (`ChatStart.harness`), open here or not. */
@@ -1150,18 +1165,23 @@ export class ChatSessionPortRuntime {
     return { entries: [...this.#usagePauseOrFail().activity()] };
   }
 
-  /** Each provider's 5-hour window split among the chats that used it, chats named by the ids the pages know (#14). */
-  usageShares(): UsageSharesResult {
-    const shares = this.#context.usageShares?.snapshot() ?? { providers: [] };
+  /**
+   * Each provider's 5-hour window split among the chats that used it, chats named by the ids the pages know (#14): of
+   * omp's accounts, or of another harness's.
+   */
+  usageShares({ harness }: UsageSharesArgs): UsageSharesResult {
+    const { providers } = this.#context.usageShares?.snapshot() ?? { providers: [] };
     const known = new Map([...this.#aliases].map(([page, own]) => [own, page]));
     return {
-      providers: shares.providers.map((provider) => ({
-        ...provider,
-        chats: provider.chats.map((chat) => ({
-          ...chat,
-          threadId: known.get(chat.threadId) ?? chat.threadId,
-        })),
-      })),
+      providers: (this.#context.usageLimits?.of(harness, providers) ?? providers).map(
+        (provider) => ({
+          ...provider,
+          chats: provider.chats.map((chat) => ({
+            ...chat,
+            threadId: known.get(chat.threadId) ?? chat.threadId,
+          })),
+        }),
+      ),
     };
   }
 
@@ -1182,7 +1202,10 @@ export class ChatSessionPortRuntime {
     const threadId = this.#aliases.get(args.threadId) ?? args.threadId;
     const folder = this.#context.processRegistry.folderOf(threadId);
     if (folder === undefined) throw notFound("Open the chat, then set its budget.");
-    if (args.percent !== null && this.#context.processRegistry.harnessOf(threadId) !== undefined)
+    if (
+      args.percent !== null &&
+      !this.#isMetered(this.#context.processRegistry.harnessOf(threadId))
+    )
       throw notByUsage(", so it cannot give this chat a part of a limit.");
     await usagePause.setBudget(threadId, folder, args.percent);
     return null;
@@ -2285,8 +2308,8 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * Pauses or continues, by hand, every running chat whose model is the provider's (#14), as Pause all does for all: omp's
-   * chats, as it is pressed beside how full the window of omp's account is.
+   * Pauses or continues, by hand, every running chat whose model is the provider's (#14), as Pause all does for all. It is
+   * pressed beside how full the window of omp's account is: a chat of another harness counts where it spends that one.
    */
   async pauseProvider(args: PauseProviderArgs): Promise<PauseAllResult> {
     const method = args.paused ? "pause" : "resume";
@@ -2295,7 +2318,10 @@ export class ChatSessionPortRuntime {
       provider: args.providerId,
     });
     const running = [...this.#entries].filter(
-      ([, entry]) => entry.bootstrap.harness === undefined && this.#isRunning(entry),
+      ([, entry]) =>
+        this.#isRunning(entry) &&
+        this.#isMetered(entry.bootstrap.harness) &&
+        this.#meterOf(entry.bootstrap.harness, args.providerId) === args.providerId,
     );
     const providers = await Promise.all(
       running.map(([threadId]) => this.#providerOf(threadId).catch(() => null)),
@@ -2863,8 +2889,10 @@ export class ChatSessionPortRuntime {
     const { threadId, harness } = entry.bootstrap;
     this.#usageResume?.onEvent(threadId, event);
     this.#signInResume?.onEvent(threadId, event, harness);
-    // The windows it splits among the chats are omp's accounts'.
-    if (harness === undefined) this.#context.usageShares?.onEvent(threadId, event);
+    if (this.#isMetered(harness))
+      this.#context.usageShares?.onEvent(threadId, event, (provider) =>
+        this.#meterOf(harness, provider),
+      );
     if (event.type === "agent_start") {
       entry.promptPending = false;
       this.#context.processRegistry.setBusy(threadId, true);
@@ -3661,12 +3689,15 @@ export class ChatSessionPortRuntime {
   /** When the 5-hour window of the chat's provider next resets, by the last usage reading (#14); null: not known. */
   async taskResetOf(threadId: ThreadId): Promise<number | null> {
     const own = this.#aliases.get(threadId) ?? threadId;
-    if ((await this.#harnessIdOf(own)) !== undefined)
+    const harness = await this.#harnessIdOf(own);
+    if (!this.#isMetered(harness))
       throw notByUsage(
         ", so it cannot tell when this chat's limit starts over. Queue the message for when the chat is free, or for a time.",
       );
     const provider = await this.#providerOf(own).catch(() => null);
-    return provider === null ? null : (this.#usagePause?.resetOf(provider) ?? null);
+    return provider === null
+      ? null
+      : (this.#usagePause?.resetOf(this.#meterOf(harness, provider)) ?? null);
   }
 
   /**

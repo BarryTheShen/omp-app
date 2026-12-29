@@ -151,9 +151,13 @@ export class UsageShares {
 
   /**
    * A chat's event: each reply's price and tokens count to its provider's window at the next reading, its subagents'
-   * replies (`subagent_spend`) as its own.
+   * replies (`subagent_spend`) as its own. `meter`: what a provider's window is counted under for this chat.
    */
-  onEvent(threadId: ThreadId, event: ChatEvent): void {
+  onEvent(
+    threadId: ThreadId,
+    event: ChatEvent,
+    meter: (providerId: string) => string = (providerId) => providerId,
+  ): void {
     let provider: unknown;
     let cost = 0;
     let tokens = 0;
@@ -168,10 +172,11 @@ export class UsageShares {
       tokens = finite(usage?.totalTokens) ? Math.max(0, Math.round(usage.totalTokens)) : 0;
     } else return;
     if (typeof provider !== "string" || (cost === 0 && tokens === 0)) return;
-    const spent = this.#spent.get(provider) ?? new Map<ThreadId, Spend>();
+    const counted = meter(provider);
+    const spent = this.#spent.get(counted) ?? new Map<ThreadId, Spend>();
     const was = spent.get(threadId) ?? { cost: 0, tokens: 0 };
     spent.set(threadId, { cost: was.cost + cost, tokens: was.tokens + tokens });
-    this.#spent.set(provider, spent);
+    this.#spent.set(counted, spent);
     this.#keep();
   }
 
@@ -198,12 +203,15 @@ export class UsageShares {
     this.#keep();
   }
 
-  /** A fresh reading of the usage limits: each provider's 5-hour window's growth goes to the chats that spent. */
-  onReading(result: UsageLimitsResult): void {
+  /**
+   * A fresh reading of the usage limits: each provider's 5-hour window's growth goes to the chats that spent. `covers`:
+   * whether it is of the accounts a provider here is counted by; what was spent on others waits for theirs.
+   */
+  onReading(result: UsageLimitsResult, covers: (providerId: string) => boolean = () => true): void {
     if (result.state !== "ready") return;
     const now = this.#now();
     const providers = new Set([
-      ...this.#spent.keys(),
+      ...[...this.#spent.keys()].filter(covers),
       ...result.providers.map((provider) => provider.providerId),
     ]);
     for (const providerId of providers) {
