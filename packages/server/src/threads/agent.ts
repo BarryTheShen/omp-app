@@ -3,7 +3,6 @@ import {
   type AgentJob,
   AppFailure,
   type FolderPath,
-  type SessionFilePath,
   splitAttached,
   ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
@@ -26,10 +25,10 @@ import {
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import { type Found, type Quotes, quoteLines, quotesAsked } from "../authority/quotes";
+import { withFilePaths } from "../chat-program/sent-files";
 import { etaWords, readEta, type ThreadEtas } from "./etas";
 import { type QuestionClocks, readAfter } from "./question-clocks";
 import type { QuestionTypes } from "./question-types";
-import { withFilePaths } from "./sent-files";
 import { askerOf, type SharedThreads } from "./shared";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 import { goingOn, setIn, titled } from "./words";
@@ -329,8 +328,8 @@ function entryLines(
 async function byFilePaths(
   entries: readonly WorkThreadEntry[],
   mainChat: ThreadId | null,
-  chatFile: (chat: ThreadId) => Promise<SessionFilePath | undefined>,
-  here: ThreadId,
+  chatFile: (chat: ThreadId) => Promise<string | undefined>,
+  here: ThreadId | null,
 ): Promise<readonly WorkThreadEntry[]> {
   let lead: ThreadId | null = null;
   const named: WorkThreadEntry[] = [];
@@ -455,7 +454,7 @@ export interface ThreadCallContext {
   /** Where the asking chat reads a picture kept in this file; the file itself for a chat that reaches it. */
   readonly pictureFor?: (file: string) => Promise<string>;
   /** A chat's file, beside which lies what was attached to its messages; undefined for a chat that is gone. */
-  readonly chatFile?: (chat: ThreadId) => Promise<SessionFilePath | undefined>;
+  readonly chatFile?: (chat: ThreadId) => Promise<string | undefined>;
   /** Looks up the user's own words where a chat says they stand. */
   readonly quotes?: Pick<Quotes, "find" | "keep" | "of">;
 }
@@ -492,7 +491,7 @@ export async function answerThreadCall(
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
-  const { tool, agent, params } = request.data;
+  const { tool, agent, params, filePaths } = request.data;
   if (tool !== "thread_read" && agent === "sub") {
     return refused(
       "A subagent only reads Workbench (thread_read); the chat's own agent changes it.",
@@ -845,7 +844,12 @@ export async function answerThreadCall(
         const entries =
           chatFile === undefined
             ? read.entries
-            : await byFilePaths(read.entries, store.mainChat(), chatFile, chat.threadId);
+            : await byFilePaths(
+                read.entries,
+                store.mainChat(),
+                chatFile,
+                filePaths === true ? null : chat.threadId,
+              );
         return said(
           [
             rowOf(read.summary, chat.threadId, shared?.with(read.summary.id)).slice(2),

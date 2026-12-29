@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { HostRequest } from "@omp-app/contracts/chat-host";
-import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../src/chat-host/work-threads";
+import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../src/chat-program/work-threads";
 import {
   type Chat,
   chatHostChats,
