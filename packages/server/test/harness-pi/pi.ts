@@ -20,6 +20,8 @@ export interface Told {
   /** These of pi's own providers are at the model's address too. */
   readonly also?: readonly string[];
   readonly plugins?: readonly PluginName[];
+  /** Where the web is searched; else nowhere, as there is no network. */
+  readonly searchAt?: string;
   /** So many times faster goes the program's clock. */
   readonly faster?: number;
 }
@@ -42,12 +44,16 @@ export function options(): PiOptions {
     has = ["m", "other"],
     also = [],
     plugins = [],
+    searchAt,
   }: Told = JSON.parse(process.env[TOLD] ?? "{}");
   // The plugin for the web asks no address of this computer, unless its settings say so.
   if (plugins.includes("web"))
     writeFileSync(
       join(process.env.PI_CODING_AGENT_DIR ?? "", "web-search.json"),
-      JSON.stringify({ ssrf: { allowRanges: ["127.0.0.0/8"] } }),
+      JSON.stringify({
+        ssrf: { allowRanges: ["127.0.0.0/8"] },
+        ...(searchAt === undefined ? {} : { exaApiKey: "none", exaBaseUrl: searchAt }),
+      }),
     );
   const model = (id: string) => ({
     id,
