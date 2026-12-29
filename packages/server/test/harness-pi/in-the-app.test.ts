@@ -6,6 +6,8 @@ import {
   type AppFailure,
   ChatSessionPort,
   FolderPath,
+  McpCommandsPort,
+  McpConfigPort,
   type OpenThreadArgs,
   PasteFileStore,
   SecretStore,
@@ -15,10 +17,16 @@ import {
   withAttached,
   YourYesPort,
 } from "@omp-app/contracts";
-import type { ChatEvent, ChatHostMethod, ChatHostMethodMap } from "@omp-app/contracts/chat-host";
+import {
+  type ChatEvent,
+  type ChatHostMethod,
+  type ChatHostMethodMap,
+  signedOutOf,
+} from "@omp-app/contracts/chat-host";
 import { PI_METHODS } from "../../src/harness/pi/about";
 import { piHarness } from "../../src/harness/pi/harness";
 import { crash, endServers, type RunningServer, setup, until } from "../e2e/whole-server";
+import { webServer } from "./mcp-web";
 import { type Asked, isSummary, type Reply, startModel } from "./model";
 import { TOLD, type Told } from "./pi";
 import { COMMAND, entriesOf, test } from "./rig";
@@ -370,6 +378,120 @@ test(
       expect(before?.tools).toContain(name);
     expect(after).toEqual(before as typeof after);
     expect(pc.model.asked.at(-1)?.lines.join("\n")).not.toContain("local://a list");
+  },
+  TEST_MS,
+);
+
+test(
+  "it has the person's MCP servers: turned off in Settings, cut off by a restart of the server, and signed in to from the chat",
+  async () => {
+    const web = webServer();
+    // The model calls a tool it has been given, and searches for one it has not.
+    const pc = await computer((asked) => {
+      const said = asked.lines.at(-1) ?? "";
+      const [, tool = "", word = ""] = /^user use (\S+) ?(\S*)/.exec(said) ?? [];
+      const declared = JSON.stringify(asked.body.tools).match(
+        new RegExp(`mcp__\\w+_${tool}(?=")`),
+      )?.[0];
+      if (tool !== "" && declared !== undefined)
+        return { calls: [{ name: declared, args: { word: "tree" } }] };
+      if (tool !== "")
+        return { calls: [{ name: "tool_search", args: { query: `${tool} ${word}` } }] };
+      const found = /^tool Loaded[\s\S]*?- (mcp__\S+?):/.exec(said)?.[1];
+      if (found !== undefined) return { calls: [{ name: found, args: { word: "tree" } }] };
+      return { text: said };
+    });
+    const mcpServers = {
+      words: {
+        type: "stdio",
+        command: process.execPath,
+        args: [join(import.meta.dir, "mcp-server.ts")],
+      },
+      web: { type: "http", url: web.url },
+    };
+    await writeFile(join(pc.agentDir, "mcp.json"), JSON.stringify({ mcpServers }));
+    // No daemon of omp's: the servers are the process's own.
+    await writeFile(join(pc.agentDir, "config.yml"), "mcp:\n  shared: false\n");
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId } = await app.openNew();
+    const heard = await app.hear(threadId);
+    const answered = () => pc.model.asked.at(-1)?.lines.at(-1);
+    await app.say(threadId, "use say Says");
+    expect(answered()).toBe("tool said tree");
+
+    // The sign-in, from the chat.
+    const notice = heard.find(({ type }) => type === "notice");
+    expect(signedOutOf(notice?.type === "notice" ? notice.message : "")).toMatchObject({
+      name: "web",
+      mcp: true,
+    });
+    const signIn = app.request(threadId, "mcp_reauth", { name: "web" });
+    const page = () => heard.find((event) => event.type === "ui_open_url");
+    await until(() => page() !== undefined, 10_000);
+    const opened = page();
+    await fetch(opened?.type === "ui_open_url" ? opened.url : "");
+    expect(await signIn).toEqual({ name: "web", status: "connected", cancelled: false });
+    await app.say(threadId, "use ask Asks");
+    expect(answered()).toBe("tool asked tree");
+    const live = first.client.port(McpCommandsPort);
+    const states = async () =>
+      (await live.servers({ threadId })).servers.map(({ name, status }) => [name, status]);
+    expect(await states()).toEqual([
+      ["web", "ready"],
+      ["words", "ready"],
+    ]);
+
+    const tried = {
+      operation: "test",
+      operationId: "1",
+      threadId,
+      name: "web",
+      scope: "user",
+    } as const;
+    expect((await live.action(tried)).message).toBe("Connected to the MCP server. Found 1 tool.");
+
+    // omp's command for them never goes to the model.
+    await expect(app.request(threadId, "prompt", { text: "/mcp list" })).rejects.toThrow(
+      "Settings",
+    );
+
+    // Turned off and on again.
+    const folder = FolderPath.parse(pc.folder);
+    const turn = (enabled: boolean) =>
+      first.client
+        .port(McpConfigPort)
+        .setEnabled({ folder, scope: "user", name: "words", enabled });
+    const instructions = () => JSON.stringify(pc.model.asked.at(-1)?.body.messages);
+    const found = async () => {
+      await app.say(threadId, "use say Says");
+      return answered() === "tool said tree";
+    };
+    await turn(false);
+    // Nobody asked the servers' process: the news reaches the chat by itself.
+    await until(async () => !(await found()), 10_000);
+    expect(await states()).toEqual([["web", "ready"]]);
+    await turn(true);
+    await until(found, 10_000);
+    expect(instructions()).toContain("- web");
+
+    // The server goes in a call, and the next one starts the servers anew.
+    await app.request(threadId, "prompt", { text: "use wait Waits" });
+    const inCall = () =>
+      heard.some(
+        (event) => event.type === "tool_execution_start" && event.toolName === "mcp__words_wait",
+      );
+    await until(inCall, 10_000);
+    await pc.stop(first);
+    const next = appOn(await pc.start(), pc.folder);
+    await next.open({ threadId });
+    await next.settled(threadId);
+    expect(answered()).toContain("The app started anew during this call.");
+    await next.say(threadId, "use say Says");
+    expect(answered()).toBe("tool said tree");
+    // Nothing of a server's in what the chat's program had, or kept.
+    expect(JSON.stringify(heard)).not.toContain("made-access");
+    web.close();
   },
   TEST_MS,
 );

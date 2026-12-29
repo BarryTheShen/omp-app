@@ -39,6 +39,8 @@ export interface ChatLink {
    * stops telling.
    */
   readonly onServerAttached?: (listener: () => void) => () => void;
+  /** Whether a server is there now; left out: for as long as the link is open. */
+  readonly attached?: () => boolean;
 }
 
 /** A request, as its method gets it beside the parameters. */
@@ -85,7 +87,7 @@ export class ChatFrame {
   constructor(link: ChatLink, hidden: <Told>(told: Told) => Told = (told) => told) {
     this.#link = link;
     this.#hidden = hidden;
-    this.requests = new HostRequests((message) => this.#write(message));
+    this.requests = new HostRequests((message) => this.#write(message), link.attached);
     this.#sends = new SendOnce((id, answer) => this.#respond(id, answer));
   }
 
