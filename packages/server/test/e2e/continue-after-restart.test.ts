@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ChatSessionPort, FolderPath, SessionFileStore, type ThreadId } from "@omp-app/contracts";
+import { RESUME_AFTER_START_MS } from "../../src/ports/A0/usage-resume";
 import { echoHarness, echoSignIn } from "../harness-echo/harness";
 import { chatFiles } from "./tui-terminal";
 import { crash, endServers, setup, until } from "./whole-server";
@@ -244,7 +245,7 @@ realTest(
 // Chats that outlive their server are Linux's: they start by `setsid`, and `crash` finds them in `/proc`.
 const linuxTest = process.platform === "linux" ? test : test.skip;
 linuxTest(
-  "another harness's chat goes on too after a usage limit, and after an ended sign-in once somebody signed in again",
+  "another harness's chat goes on too after a usage limit, and after an ended sign-in once somebody signed in again; a server that does not know it leaves it to one that does",
   async () => {
     const rig = await setup("60000", {}, { harnesses: (at) => [echoHarness(at)], omp: false });
     const folderPath = FolderPath.parse(rig.folder);
@@ -283,8 +284,17 @@ linuxTest(
     const over = Object.entries(marks).map(([id, mark]) => [id, { ...mark, at: 0 }]);
     await limits.write(JSON.stringify({ ...rest, chats: Object.fromEntries(over) }));
     await Bun.write(echoSignIn(rig.env.HOME as string), "");
+    // First as a version of the app that does not know their harness, after "Go back": it leaves both as they are.
+    const kept = async () => [await limits.json(), await signIns.json()];
+    const asKept = await kept();
+    const older = await rig.start({ harnesses: () => [] });
+    await Bun.sleep(RESUME_AFTER_START_MS + 5_000);
+    expect(await kept()).toEqual(asKept);
+    expect(await Promise.all(answered.map((goesOn) => goesOn()))).toEqual([false, false]);
+    await rig.stop(older);
+
     await rig.start();
     for (const goesOn of answered) await until(goesOn, 60_000);
   },
-  120_000,
+  180_000,
 );
