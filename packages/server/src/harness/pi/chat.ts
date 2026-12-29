@@ -22,6 +22,8 @@ import {
   signedOutWords,
 } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
+import { withSkillPath } from "../../chat-program/instructions";
+import { RECALLED } from "../../chat-program/memory";
 import { HostMethodError } from "../../chat-program/method-error";
 import { NO_MODEL_HINT } from "../../chat-program/no-model";
 import type { HarnessedChat, HarnessWays, OpenChat } from "../../chat-program/program";
@@ -98,10 +100,11 @@ class PiChat implements HarnessedChat {
   async open(before?: string): Promise<void> {
     this.#file = this.#chat.file();
     this.#stale = false;
+    const { notes, instructions } = this.#chat;
     const { session, manager, given, missing } = await openSession(
       this.#file,
       this.#models,
-      { ours: { name: brand.name, factory: (pi) => this.#hook(pi) }, notes: this.#chat.notes },
+      { ours: { name: brand.name, factory: (pi) => this.#hook(pi) }, notes, instructions },
       this.#options,
       before,
     );
@@ -174,15 +177,24 @@ class PiChat implements HarnessedChat {
     await this.#during(run, async () => {
       await this.#checkSignIn();
       if (id !== undefined && this.#journal.has(id)) await this.#again();
-      else await this.#ask(message, id, run.signal);
+      else await this.#ask(message, id, run);
     });
   };
 
   /** Has pi answer a message, the chat's entry by this id. */
-  async #ask({ text, images = [] }: QueuedMessage, id: string | undefined, signal: AbortSignal) {
+  async #ask(
+    { text, images = [] }: QueuedMessage,
+    id: string | undefined,
+    { signal, background }: Run,
+  ) {
     if (id !== undefined) this.#asked.push(id);
     // Until pi has begun, it has not taken the message: the next try begins with another session.
     this.#stale = true;
+    if (background !== null)
+      await this.#tell(
+        { customType: RECALLED, content: background, display: false },
+        { deliverAs: "nextTurn" },
+      );
     await this.#session.prompt(text, {
       images: [...images],
       expandPromptTemplates: false,
@@ -278,7 +290,17 @@ class PiChat implements HarnessedChat {
   #hook(pi: ExtensionAPI): void {
     this.#tools.register(pi);
     this.#jobs = new Jobs(pi.events, this.#chat.settle);
-    pi.on("tool_call", async () => void (await this.#run?.step()));
+    pi.on("tool_call", async ({ input }) => {
+      await this.#run?.step();
+      const given = input as { path?: unknown };
+      if (typeof given.path !== "string") return undefined;
+      try {
+        given.path = withSkillPath(given.path, this.#chat.instructions.skills);
+      } catch (error) {
+        return { block: true, reason: (error as Error).message };
+      }
+      return undefined;
+    });
     pi.on("turn_end", async ({ message }) => {
       const run = this.#run;
       if (run === undefined || message.role !== "assistant") return;
