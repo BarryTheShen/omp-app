@@ -482,7 +482,11 @@ class PiChat implements HarnessedChat {
       const run = this.#run;
       if (run === undefined || message.role !== "assistant") return;
       if (message.stopReason === "error" || message.stopReason === "aborted") return;
-      const said = await run.step();
+      const said = await run.step().catch((error: unknown) => {
+        // Stopped during a tool: no step comes any more, and pi would say that this failed.
+        if (run.signal.aborted) return [];
+        throw error;
+      });
       this.#asked.push(...lastSaid(this.#file, said.length));
       for (const { text, images = [] } of said)
         await this.#say([{ type: "text", text }, ...images], { deliverAs: "steer" });
