@@ -186,7 +186,7 @@ export function MessageBox({
   onSend,
   onQuick,
   onSpoken,
-  onSettings,
+  settings,
   stop = null,
   hold,
   chips,
@@ -249,8 +249,8 @@ export function MessageBox({
   readonly onQuick?: (prompt: string) => void;
   /** A recording's words, which come seconds after it ended: the box may be gone by then. */
   readonly onSpoken: (words: string, send: boolean) => void;
-  /** ＋'s row for the chat's settings; absent: no such row. */
-  readonly onSettings?: () => void;
+  /** ＋'s row for the chat's settings, and which it has; absent: no such row. */
+  readonly settings?: { readonly detail: string; readonly onOpen: () => void };
   /** With nothing typed ↑ is ■ (omp works). */
   readonly stop?: { readonly stopping: boolean; readonly run: () => void } | null;
   /** What a touch and hold on ↑ does. */
@@ -986,12 +986,15 @@ export function MessageBox({
                     },
                   }
                 : {})}
-              {...(onSettings === undefined
+              {...(settings === undefined
                 ? {}
                 : {
-                    onSettings: () => {
-                      leavePanel();
-                      onSettings();
+                    settings: {
+                      detail: settings.detail,
+                      onOpen: () => {
+                        leavePanel();
+                        settings.onOpen();
+                      },
                     },
                   })}
             />

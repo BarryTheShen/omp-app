@@ -16,6 +16,7 @@ import { memo, type ReactNode, type RefObject, useEffect, useRef, useState } fro
 import { Alert, Pressable, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { btwQuestion } from "../../ui/src/btw/btw";
+import type { Lacks } from "../../ui/src/chat/harness";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
@@ -367,7 +368,7 @@ export const Composer = memo(function Composer({
       onSend={(message, by) => void send(message, by)}
       onQuick={sendQuick}
       onSpoken={spoken}
-      onSettings={() => setSheet(true)}
+      settings={{ detail: settingsOf(lacks), onOpen: () => setSheet(true) }}
       stop={stoppable ? { stopping, run: () => void stop() } : null}
       hold={{
         hint: working
@@ -429,3 +430,10 @@ export const Composer = memo(function Composer({
     </MessageBox>
   );
 });
+
+/** What there is to set of this chat (`ChatSheet`): another program's may have no roles and no plan mode. */
+function settingsOf(lacks: Lacks): string {
+  const [roles, plan] = [!lacks.has("roles"), !lacks.has("plan")];
+  if (roles && plan) return "Model, roles and plan mode";
+  return `Model${roles ? " and roles" : ""}${plan ? " and plan mode" : ""}`;
+}
