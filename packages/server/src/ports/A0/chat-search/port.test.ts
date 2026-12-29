@@ -2,9 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type ChatSearchMatch, FolderPath, SessionFilePath, ThreadId } from "@omp-app/contracts";
 import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import { BATCH, embed } from "./embeddings";
-import { createChatSearchRegistration, NO_INDEX } from "./port";
+import { type ChatSearchIndex, createChatSearchRegistration, NO_INDEX } from "./port";
 
 const dirs: string[] = [];
 const servers: { stop(force?: boolean): void }[] = [];
@@ -41,11 +42,12 @@ async function files() {
 }
 
 type Handler = (args: unknown, call: unknown) => Promise<unknown>;
-function port(paths: { settings: string; key: string }) {
+function port(paths: { settings: string; key: string }, index: ChatSearchIndex = NO_INDEX) {
   const published: unknown[] = [];
   const registration = createChatSearchRegistration({
     files: paths,
-    index: NO_INDEX,
+    index,
+    harnessOf: (file) => (file.startsWith("/chats/pi/") ? "pi" : undefined),
     publish: (_key, payload) => published.push(payload),
   });
   const handlers = registration.handlers as Record<string, Handler>;
@@ -145,6 +147,24 @@ describe("Search by meaning's settings", () => {
     expect(await call("test")).toMatchObject({
       ok: false,
       message: "the embedding service answered 401: no key",
+    });
+  });
+
+  test("a match of another harness than omp names it to those who ask alone", async () => {
+    const match = (sessionFile: string): ChatSearchMatch => ({
+      threadId: ThreadId.parse("one"),
+      title: "",
+      folder: FolderPath.parse("/w"),
+      sessionFile: SessionFilePath.parse(sessionFile),
+      passage: "",
+      score: 1,
+    });
+    const matches = [match("/sessions/a.jsonl"), match("/chats/pi/sessions/b.jsonl")];
+    const { call } = port(await files(), { ...NO_INDEX, search: async () => matches });
+    await call("setSettings", { address: service().address, model: "m", enabled: true });
+    expect(await call("search", { query: "roof" })).toEqual({ matches });
+    expect(await call("search", { query: "roof", harnesses: true })).toEqual({
+      matches: [matches[0], { ...matches[1], harness: "pi" }],
     });
   });
 

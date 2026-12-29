@@ -34,6 +34,7 @@ const client = {
   onOutage: () => () => undefined,
   onConnectionState: () => () => undefined,
   connectionState: "open",
+  harnesses: [],
   hasCapability: (key: string) => key === "host.threads-waiting",
 } as unknown as AppClient;
 
