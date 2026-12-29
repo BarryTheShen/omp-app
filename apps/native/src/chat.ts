@@ -2003,6 +2003,9 @@ export class NativeChat {
       return;
     }
     if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
+    // Nor does an event bring the summary that `/compact` makes between two turns; one within a turn comes with its end.
+    if (payload.event.type === "auto_compaction_end" && !this.store.getSnapshot().working)
+      this.#refreshWindow("compacted");
     if (payload.event.type === "model_changed") this.#readState().catch(() => undefined);
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
