@@ -12,3 +12,7 @@ declare module "proper-lockfile" {
     },
   ): Promise<() => Promise<void>>;
 }
+
+/** pi's plugins (`plugins.ts`), which come without types. */
+declare module "pi-web-access/dist/index.js";
+declare module "pi-background-tasks/dist/extensions/background-tasks.js";
