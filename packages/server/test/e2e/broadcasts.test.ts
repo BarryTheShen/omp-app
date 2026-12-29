@@ -228,11 +228,12 @@ describe("a message to all, on real omp", () => {
       const { opens, says, runs, sends, list, settled } = of(await start(), folder);
       await opens(chat);
       await model.with_(words);
-      await until(async () => (await list())[0]?.chats === 1, STEP_MS);
       await settled(chat);
       await says(chat, "count_reply after-the-restart");
       expect(places(await model.with_("after-the-restart"), words)).toHaveLength(1);
       await settled(chat);
+      // Heard by this turn at the latest: a slow computer's server may be back only after the turn that read it.
+      await until(async () => (await list())[0]?.chats === 1, STEP_MS);
 
       await says(chat, "slow_tool 30");
       await runs(chat, "sleep 30");
