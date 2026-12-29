@@ -218,7 +218,18 @@ test("a sign-in the provider takes no longer is said as signed out, until somebo
     status: 401,
     body: { error: { message: "User not found.", code: 401 } },
   });
-  expect(said).toContain("User not found.");
+  expect(said).toBe("401 User not found.");
+}, 30_000);
+
+test("any other refusal is said in the provider's words and not in its JSON, and pi asks again as before", async () => {
+  const refused = await refusedBy("anthropic");
+  const busy = await refused.with({ status: 529, body: anthropics("overloaded_error", "Busy") });
+  expect(busy.said).toBe("529 Busy (overloaded_error)");
+  expect(busy.times).toBe(4);
+  // pi knows this one by its JSON alone, and stays with it.
+  const own = await refused.with({ status: 400, body: anthropics("api_error", "Not now") });
+  expect(own.said).toContain('"type":"api_error"');
+  expect(own.times).toBe(4);
 }, 30_000);
 
 test("a token that is not renewed says signed out where the renewal was refused, and not where the provider was down", async () => {
