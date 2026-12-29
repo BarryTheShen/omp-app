@@ -1985,6 +1985,7 @@ export async function createCompositionServer(
         name,
         version: program.version,
         methods: [...program.methods],
+        features: [...program.features],
       })),
     ],
     replay,
