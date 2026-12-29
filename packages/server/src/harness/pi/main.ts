@@ -1,7 +1,5 @@
-/** One pi chat, as the server starts it (`harness.ts`). */
+/** What the server starts of pi (`harness.ts`). */
 import "./environment";
-import { runProgram } from "../../chat-program/program";
-import { PI } from "./about";
-import { PI_WAYS, piChat } from "./chat";
+import { run } from "./run";
 
-void runProgram(PI, piChat({ plugins: ["web", "background", "todo", "helpers"] }), PI_WAYS);
+run({ plugins: ["web", "background", "todo", "helpers"] });

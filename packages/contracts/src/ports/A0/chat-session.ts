@@ -464,6 +464,12 @@ export const UsageSharesResult = z.strictObject({
 });
 export type UsageSharesResult = z.infer<typeof UsageSharesResult>;
 
+/** Whose accounts' windows: another harness's that reads its own (`UsageLimitStore.others`), else omp's. */
+export const UsageSharesArgs = z.strictObject({
+  harness: z.string().min(1).max(64).optional(),
+});
+export type UsageSharesArgs = z.infer<typeof UsageSharesArgs>;
+
 /**
  * The rule a hold of a chat's own budget names (#14): no usage rule has it, so a page that knows budgets says so, and an
  * older one reads it as a rule it no longer has.
@@ -590,7 +596,7 @@ export const ChatSessionPort = definePort({
     /** What the usage pause did, newest first (#2836). */
     usageActivity: { args: z.strictObject({}), result: UsageActivityResult },
     /** Each provider's 5-hour window split among the chats that used it, an estimate (#14). */
-    usageShares: { args: z.strictObject({}), result: UsageSharesResult },
+    usageShares: { args: UsageSharesArgs, result: UsageSharesResult },
     /** The chats' own budgets of their provider's 5-hour window (#14). */
     usageBudgets: { args: z.strictObject({}), result: UsageBudgetsResult },
     /** Sets or removes a chat's own budget; it is judged at once (#14). */

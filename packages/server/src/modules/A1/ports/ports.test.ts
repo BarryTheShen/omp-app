@@ -268,6 +268,11 @@ function createContext(
       read: async () => ({ state: "unavailable" as const, reason: "Not read in this test." }),
       subscribe: () => () => undefined,
     },
+    limitsByHarness: {
+      others: async () => [],
+      subscribeOthers: () => () => undefined,
+      of: () => [],
+    },
     usageReadings: { pace: () => ({ windows: [] }) },
     providerAccountStore: {
       listProviders: async () => {

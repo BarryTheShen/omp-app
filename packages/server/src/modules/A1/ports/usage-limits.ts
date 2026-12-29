@@ -5,7 +5,8 @@ import { assertNotAborted, createA1PortRegistration } from "./helper";
 
 /**
  * The usage limits omp reports; every fresh read, a page's or the server's own watch, goes to every page as `changed`.
- * `pace` gives each window's burn rate and forecast from the server's own readings (#2836).
+ * Those of another harness's accounts come as `others` and `otherChanged`. `pace` gives each window's burn rate and
+ * forecast from the server's own readings (#2836).
  */
 export function createUsageLimitStoreRegistration(context: A1PortContext): PortRegistration {
   return createA1PortRegistration(
@@ -15,13 +16,19 @@ export function createUsageLimitStoreRegistration(context: A1PortContext): PortR
         assertNotAborted(handlerContext);
         return context.usageLimitStore.read();
       },
-      pace: async (_args, handlerContext) => {
+      others: async (_args, handlerContext) => {
         assertNotAborted(handlerContext);
-        return context.usageReadings.pace();
+        return { harnesses: await context.limitsByHarness.others() };
       },
-      history: async (_args, handlerContext) => {
+      pace: async ({ harness }, handlerContext) => {
         assertNotAborted(handlerContext);
-        return context.usageReadings.history();
+        const { windows } = context.usageReadings.pace();
+        return { windows: context.limitsByHarness.of(harness, windows) };
+      },
+      history: async ({ harness }, handlerContext) => {
+        assertNotAborted(handlerContext);
+        const { windows } = context.usageReadings.history();
+        return { windows: context.limitsByHarness.of(harness, windows) };
       },
     },
     context.publish,
@@ -29,6 +36,10 @@ export function createUsageLimitStoreRegistration(context: A1PortContext): PortR
       {
         event: "changed",
         subscribe: (listener) => context.usageLimitStore.subscribe(listener),
+      },
+      {
+        event: "otherChanged",
+        subscribe: (listener) => context.limitsByHarness.subscribeOthers(listener),
       },
     ],
     context.watchStreamActivity,

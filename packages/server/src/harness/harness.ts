@@ -57,6 +57,11 @@ export interface Harness {
   /** When somebody last signed in to a provider here, in epoch ms; null while nobody is. */
   signedInAt(provider: string): Promise<number | null>;
   /**
+   * What prints how full the limits of the accounts are that its chats spend, as `omp usage --json` does; null while nobody
+   * is signed in. Left out: they are not known, and what goes by them is refused for its chats.
+   */
+  limits?(): Promise<Pick<ChatProgram, "command" | "env"> | null>;
+  /**
    * When what a new chat in the folder starts from was last changed (settings, models, sign-ins, what the folder brings):
    * asked before a chat is given out that was kept ready since. Left out: its new chats are not kept ready.
    */
@@ -108,14 +113,32 @@ export class Harnesses {
     if (harness === undefined) throw new Error(`this server has no "${chat.harness}"`);
     const program = await harness.start(chat);
     const env = { ...this.#told(), ...program.env };
-    if (harness === this.omp) return { ...program, env };
+    return { ...program, env: harness === this.omp ? env : { ...this.#withoutOmps(), ...env } };
+  }
+
+  /** What prints the limits of each harness but omp that can say them, by its id. */
+  limits(): Map<
+    string,
+    { readonly name: string; readonly program: NonNullable<Harness["limits"]> }
+  > {
+    return new Map(
+      this.others.flatMap((harness) => {
+        if (harness.limits === undefined) return [];
+        const program = async () => {
+          const asked = (await harness.limits?.()) ?? null;
+          return asked && { ...asked, env: { ...this.#withoutOmps(), ...asked.env } };
+        };
+        return [[harness.id, { name: harness.name, program }]];
+      }),
+    );
+  }
+
+  /** What of the server's environment is omp's alone, taken out. */
+  #withoutOmps(): ChatProgram["env"] {
     const omps = Object.keys(Bun.env).filter(
       (name) => OMPS_VARIABLE.test(name) || this.#ompsOwn.has(name),
     );
-    return {
-      ...program,
-      env: { ...Object.fromEntries(omps.map((name) => [name, undefined])), ...env },
-    };
+    return Object.fromEntries(omps.map((name) => [name, undefined]));
   }
 
   /** Whose chat a file is, by where it lies. */

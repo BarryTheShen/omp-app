@@ -1,14 +1,17 @@
-/**
- * When somebody last signed in to a provider of pi's, written beside its chats: pi's own file of sign-ins has no time, and
- * is written again with each token that is renewed. A chat that stopped for want of a sign-in is tried again by it.
- */
+/** Where pi's sign-ins are, and what is known of them beside. */
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
 
 type Times = Record<string, number>;
 
-/** `root`: the folder of pi's chats. */
+/** pi's own file of the person's sign-ins, its terminal program's too. */
+export const signInsOf = (home: string): string => join(home, ".pi", "agent", "auth.json");
+
+/**
+ * When somebody last signed in to a provider, beside the chats (`root`: their folder): pi's own file has no time, and is
+ * written again with each token that is renewed. A chat that stopped for want of a sign-in is tried again by it.
+ */
 const fileOf = (root: string): string => join(dirname(root), "signed-in.json");
 
 export async function signedInTimes(root: string): Promise<Times> {

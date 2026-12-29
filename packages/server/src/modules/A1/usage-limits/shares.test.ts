@@ -129,6 +129,32 @@ describe("each chat's part of its provider's 5-hour window (#14)", () => {
     expect(shares.snapshot().providers[0]).toMatchObject({ used: 18, outside: 18 });
   });
 
+  test("what a chat of another harness spends waits for a reading of its own accounts", async () => {
+    const clock = { at: START };
+    const shares = await open(clock);
+    const its = (used: number): UsageLimitsResult => {
+      const reading = read(used);
+      if (reading.state !== "ready") throw new Error("no reading");
+      return {
+        ...reading,
+        providers: reading.providers.map((each) => ({ ...each, providerId: "other/anthropic" })),
+      };
+    };
+    const [ofOmp, ofOther] = [
+      (meter: string) => !meter.startsWith("other/"),
+      (meter: string) => meter.startsWith("other/"),
+    ];
+    shares.onReading(read(10), ofOmp);
+    shares.onReading(its(40), ofOther);
+    shares.onEvent(A, reply(2));
+    shares.onEvent(B, reply(2), (provider) => `other/${provider}`);
+    clock.at += 5 * MIN;
+    shares.onReading(read(20), ofOmp);
+    shares.onReading(its(70), ofOther);
+    expect([shares.shareOf(A, "anthropic"), shares.shareOf(B, "anthropic")]).toEqual([10, null]);
+    expect(shares.shareOf(B, "other/anthropic")).toBe(30);
+  });
+
   test("a chat's subagents' replies count as the chat's own, on their own provider", async () => {
     const clock = { at: START };
     const shares = await open(clock);
