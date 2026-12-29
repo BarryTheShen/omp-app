@@ -41,6 +41,7 @@ import type { ChatController, ChatTarget, PaneAsk } from "../chat/controller";
 import { deliverUnsentChats } from "../chat/deliverUnsentChats";
 import { ChatDraft } from "../chat/drafts";
 import { firstPromptOf } from "../chat/firstPrompts";
+import { newChatsOn, useNewChatsOn } from "../chat/newChatsOn";
 import { useFolder } from "../folders/useFolder";
 import { watchLink } from "../linkCheck";
 import { watchStuckLink } from "../linkRescue";
@@ -93,10 +94,14 @@ interface Shown {
   readonly askedAtLoad?: true;
 }
 
-const newChat = (folder: FolderPath): Shown => ({
-  key: crypto.randomUUID(),
-  target: { kind: "new", folder },
-});
+/** On what the person's new chats run on; the view has no choice of its own for it. */
+function newChat(client: AppClient, folder: FolderPath): Shown {
+  const harness = newChatsOn(client).runs(undefined);
+  return {
+    key: crypto.randomUUID(),
+    target: { kind: "new", folder, ...(harness === undefined ? {} : { harness }) },
+  };
+}
 
 /**
  * What a new chat's text and message on its way are kept under until it has an id: one name for all of a folder's, as on
@@ -139,6 +144,8 @@ export function LiteShell({
   readonly launchFolder: FolderPath;
 }): ReactNode {
   const { folder } = useFolder(client, launchFolder);
+  // What a new chat runs on, which a browser that shows the view for the first time has yet to hear.
+  const { known } = useNewChatsOn(client);
   // The framing app's greeting, suggestions and placeholder (#2845), from the address, then from what it sends.
   const { settings } = useEmbed();
   const choices = useMemo(
@@ -169,9 +176,11 @@ export function LiteShell({
     <div data-app-root="true" className="flex h-full min-w-0 flex-col bg-panel">
       <ConnectionBanner client={client} />
       <LiteContext value={choices}>
-        <ChatLinkContext value={openNamedChat}>
-          <LiteChats key={folder} client={client} folder={folder} />
-        </ChatLinkContext>
+        {known && (
+          <ChatLinkContext value={openNamedChat}>
+            <LiteChats key={folder} client={client} folder={folder} />
+          </ChatLinkContext>
+        )}
       </LiteContext>
     </div>
   );
@@ -190,7 +199,7 @@ function LiteChats({
   const [shown, setShown] = useState<Shown>(() => {
     const asked = liteChat(window.location.search);
     return asked === null
-      ? newChat(folder)
+      ? newChat(client, folder)
       : {
           key: crypto.randomUUID(),
           target: { kind: "existing", threadId: asked, sessionFile: null },
@@ -210,7 +219,7 @@ function LiteChats({
         // Text typed in the chat this one replaces is the new chat's, under the key its box reads (`ChatDraft.forNewChat`).
         if (ask.draft !== undefined)
           ChatDraft.forNewChat(client, newChatName(folder)).change(ask.draft);
-        setShown(newChat(folder));
+        setShown(newChat(client, folder));
       },
       // The chat the address named at load, if the server no longer has it (a chat nobody wrote in is stopped and forgotten
       // after a while), is replaced by a new one with nothing said. Its first open only: any other failure, and any
@@ -230,7 +239,7 @@ function LiteChats({
       onNew={() => {
         // A new chat with nothing in it is the new chat already.
         if (shown.target.kind === "new" && controller.threadId === null) return;
-        setShown(newChat(folder));
+        setShown(newChat(client, folder));
       }}
       onOpen={(chat) => {
         if (chat.id !== controller.threadId)
