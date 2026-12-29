@@ -480,3 +480,51 @@ test("a chat left at its very first words opens there and says so, though a list
     jest.useRealTimers();
   }
 });
+
+test("a list that opens in its middle draws the row it opens at and those next to it, none over another", async () => {
+  const { RecyclerViewManager } = await import(
+    "../node_modules/@shopify/flash-list/dist/recyclerview/RecyclerViewManager.js"
+  );
+  // A thread that opens at its question: how high a text is, is known only from the few drawn, and changes with each.
+  const rows = Array.from({ length: 100 }, (_, at) =>
+    at % 5 === 0
+      ? { key: `r${at}`, type: "line", height: 28 }
+      : { key: `r${at}`, type: "text", height: 700 + ((at * 37) % 11) * 180 },
+  );
+  const opensAt = 28;
+  const manager = new RecyclerViewManager({
+    data: rows,
+    keyExtractor: (row: (typeof rows)[number]) => row.key,
+    getItemType: (row: (typeof rows)[number]) => row.type,
+    renderItem: () => null,
+    initialScrollIndex: opensAt,
+  } as never);
+  const drawn = (): number[] =>
+    [...manager.getRenderStack().values()].map(({ index }) => index).sort((a, b) => a - b);
+  const settle = () => {
+    for (let pass = 0, more = true; more && pass < 50; pass += 1) {
+      manager.updateLayoutParams(VIEW, 0);
+      const measured = drawn().map((index) => ({
+        index,
+        dimensions: { width: VIEW.width, height: rows[index]?.height ?? 0 },
+      }));
+      more = manager.modifyChildrenLayout(measured, rows.length);
+    }
+  };
+  const inOrder = () => {
+    const from = drawn()[0] ?? 0;
+    expect(drawn()).toEqual(drawn().map((_, at) => from + at));
+    for (const index of drawn().slice(1)) {
+      const above = manager.getLayout(index - 1);
+      expect(manager.getLayout(index).y).toBeCloseTo(above.y + above.height);
+    }
+  };
+  settle();
+  inOrder();
+  expect(drawn()).toContain(opensAt);
+  // Once it is on the screen, those around it are drawn too.
+  manager.isFirstPaintOnUiComplete = true;
+  settle();
+  inOrder();
+  expect(drawn()).toContain(opensAt);
+});
