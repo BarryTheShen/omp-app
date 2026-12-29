@@ -180,7 +180,8 @@ export async function asksTheSame(
     JSON.stringify(
       asked.map(({ body }) => [body.prompt_cache_key, body.messages, body.tools]),
     ).replace(/call_\w+/g, "c");
-  expect(live[0]?.body.prompt_cache_key).toBe(running.hello.session.id);
+  // A summary, which may come first, carries no id.
+  expect(live.at(-1)?.body.prompt_cache_key).toBe(running.hello.session.id);
   expect(unnamed(again)).toBe(unnamed(live));
   await anew.end();
   return again.at(-1)?.lines ?? [];
