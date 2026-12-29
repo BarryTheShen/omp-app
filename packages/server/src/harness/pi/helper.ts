@@ -10,12 +10,16 @@ import type {
   ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentProgress } from "@omp-app/contracts/chat";
+import type { Browser } from "../../chat-program/browser/browser";
+import { browserTools } from "../../chat-program/browser/tools";
 import type { ChatFile, NewEntry } from "../../chat-program/chat-file";
 import type { HelperEnd, HelperRoster } from "../../chat-program/helpers";
 import type { OpenChat } from "../../chat-program/program";
 import { HELPER_DONE } from "../../modules/A1/sessions/parser";
+import { ofTheApp } from "./app-tools";
 import { Cards, type PiMessage } from "./cards";
 import { Journal } from "./journal";
+import { McpTools } from "./mcp";
 import type { PiSession } from "./session";
 
 /** The one kind of helper there is, by the name the app shows. */
@@ -62,6 +66,10 @@ export class Helper {
   readonly file: ChatFile;
   readonly #of: HelperOptions;
   readonly #cards = new Cards();
+  readonly #mcpTools: McpTools;
+  /** With tabs of its own, which are closed once it is over. */
+  readonly #browser: Browser | undefined;
+  #closing: Promise<void> | undefined;
   readonly #recentTools: AgentProgress["recentTools"] = [];
   /** Settled once it may ask its model for the first time: only so many helpers work at once. */
   readonly #turn = Promise.withResolvers<void>();
@@ -71,7 +79,8 @@ export class Helper {
   #session!: AgentSession;
   #journal!: Journal;
   #waits = true;
-  #stopped = false;
+  /** Fired by its stop. */
+  readonly #stopped = new AbortController();
   #left = false;
   /** Its last reply. */
   #reply: Extract<PiMessage, { role: "assistant" }> | undefined;
@@ -87,6 +96,15 @@ export class Helper {
     this.id = of.id;
     this.file = of.file;
     this.#of = of;
+    const { mcpServers, browser, file, secrets } = of.chat;
+    this.#mcpTools = new McpTools({
+      servers: mcpServers,
+      file,
+      hidden: secrets.hidden,
+      // Of a server that wants a sign-in the person hears once: the chat says it as its next run begins.
+      notice: () => undefined,
+    });
+    this.#browser = browser?.beside();
     this.opened = this.#open();
   }
 
@@ -125,7 +143,7 @@ export class Helper {
   }
 
   async stop(): Promise<void> {
-    this.#stopped = true;
+    this.#stopped.abort();
     await this.opened;
     this.begin();
     await this.#session.abort();
@@ -136,6 +154,7 @@ export class Helper {
   async leave(): Promise<void> {
     this.#left = true;
     await this.stop();
+    await this.#closing;
   }
 
   async #open(): Promise<void> {
@@ -147,6 +166,7 @@ export class Helper {
     session.subscribe((event) => this.#hear(event));
     await session.bindExtensions({});
     this.#journal.keep();
+    await this.#mcpTools.take(this.#stopped.signal);
   }
 
   async #work(text: string): Promise<HelperEnd> {
@@ -159,7 +179,7 @@ export class Helper {
         expandPromptTemplates: false,
         // Stopped while pi made ready: until now there was nothing in it to stop.
         preflightResult: () => {
-          if (this.#stopped) void this.#session.abort();
+          if (this.#stopped.signal.aborted) void this.#session.abort();
         },
       });
     } catch (error) {
@@ -174,13 +194,19 @@ export class Helper {
       if (status === "completed") this.#keep({ type: "custom", customType: HELPER_DONE });
       this.#of.roster.lifecycle({ ...this.#named(), id: this.id, status });
     }
+    await this.#session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
     this.#session.dispose();
+    // Not waited for: what it found does not depend on a browser that may be far away.
+    this.#closing = this.#browser?.end();
     return status;
   }
 
   /** It is held where the chat is: before a request (`openModels`) and before a tool. */
   #hook(pi: ExtensionAPI): void {
     const { hold, secrets } = this.#of.chat;
+    this.#mcpTools.register(pi);
+    if (this.#browser !== undefined)
+      for (const tool of browserTools(this.#browser)) pi.registerTool(ofTheApp(tool, "sub"));
     pi.on("context", () => this.#turn.promise);
     pi.on("tool_call", async ({ toolName, input }, { signal }) => {
       await hold(signal);
@@ -188,7 +214,7 @@ export class Helper {
     });
     hideResults(pi, secrets.hidden);
     // After a stop pi still sums up what is over its limit, for a request that never comes.
-    pi.on("session_before_compact", () => ({ cancel: this.#stopped }));
+    pi.on("session_before_compact", () => ({ cancel: this.#stopped.signal.aborted }));
   }
 
   #hear(event: AgentSessionEvent): void {

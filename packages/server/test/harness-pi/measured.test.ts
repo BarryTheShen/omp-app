@@ -3,8 +3,10 @@ import { afterEach, expect } from "bun:test";
 import { rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SessionFileStore, StatsPort } from "@omp-app/contracts";
+import { PERSONS_FOLDER_VARIABLE } from "../../src/chat-program/persons-settings";
 import { crash, until } from "../e2e/whole-server";
 import { appOn, computer, endAll as endApps } from "./app";
+import { MadeServers, server, tool } from "./made-servers";
 import { type Asked, isSummary, type Reply } from "./model";
 import { endAll, picture, place, test } from "./rig";
 
@@ -71,6 +73,56 @@ test("a chat with all three plugins", async () => {
   const letters = JSON.stringify(tools).length + JSON.stringify(messages[0]).length;
   console.log(tools.length, "tools and the instructions:", letters, "letters");
 });
+
+test("six helpers at once, of a person who wrote 40 KB of instructions and 60 skills", async () => {
+  const at = await place(({ lines }) => {
+    if (lines[1]?.startsWith("user look") === true)
+      return lines.length === 2
+        ? { calls: [{ name: "bash", args: { command: "until [ -e on ]; do sleep 0.05; done" } }] }
+        : { text: "seen" };
+    if (lines.at(-1) !== "user go") return { text: "ok" };
+    const tasks = Array.from({ length: 6 }, (_, nth) => ({ task: `look ${nth}` }));
+    return { calls: [{ name: "task", args: { tasks } }] };
+  });
+  const own = join(at.root, "person");
+  await Bun.write(join(own, "AGENTS.md"), "Name every file by its whole path. ".repeat(1_170));
+  for (let nth = 0; nth < 60; nth++)
+    await Bun.write(
+      join(own, `skills/skill-${nth}/SKILL.md`),
+      `---\ndescription: ${`How the work of kind ${nth} is done here. `.repeat(6)}\n---\nIts words.\n`,
+    );
+  const mcp = new MadeServers({
+    servers: [server("garden"), server("post"), server("wood")],
+    tools: ["garden", "post", "wood"].flatMap((of) =>
+      Array.from({ length: 30 }, (_, nth) => tool(of, `does_${nth}`)),
+    ),
+  });
+  const chat = await at.start({
+    plugins: ["web", "background", "todo"],
+    env: { [PERSONS_FOLDER_VARIABLE]: own },
+    mcp,
+  });
+  await chat.say("hello");
+  await Bun.sleep(1_000);
+  console.log("before them:", await memoryOf(chat.child.pid));
+  await chat.ask("prompt", { text: "go" });
+  const theirs = () => at.model.asked.filter(({ lines }) => lines[1]?.startsWith("user look"));
+  await until(() => theirs().length === 6, 10_000);
+  const asked = at.model.asked.find(({ lines }) => lines.at(-1) === "user go")?.at ?? 0;
+  const after = theirs().map((each) => each.at - asked);
+  console.log("each asks first after:", after.join(", "), "ms");
+  const { messages, tools = [] } = theirs()[0]?.body ?? { messages: [] };
+  console.log(
+    `it is told ${JSON.stringify(messages[0]).length} letters and ${tools.length} tools of`,
+    `${JSON.stringify(tools).length} letters`,
+  );
+  await Bun.sleep(1_000);
+  console.log("six at work:", await memoryOf(chat.child.pid));
+  await Bun.write(join(at.folder, "on"), "");
+  await chat.settled();
+  await Bun.sleep(1_000);
+  console.log("after them:", await memoryOf(chat.child.pid));
+}, 60_000);
 
 /** 206 MB; `PAIRS=150000` makes it 3 GB (then with `TMPDIR` on a disk, and more memory for the container). */
 const PAIRS = Number(process.env.PAIRS ?? 10_000);

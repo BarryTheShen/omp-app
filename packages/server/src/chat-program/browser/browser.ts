@@ -33,11 +33,20 @@ export interface OpenedTab {
 
 type Line = BrowserForChat & { readonly line: CdpConnection };
 
+/** What those know of one another that work in the same browser: a chat and its helpers. */
+interface Together {
+  /** Whose each tab is that one of them works in, by its target. One that was closed stays: its end takes a moment. */
+  readonly whose: Map<string, Browser>;
+  /** Tabs that are being opened, and by whom: the browser lists one before its target is known here. */
+  readonly opening: Map<Promise<unknown>, Browser>;
+}
+
 /** How long the browser may take to say where it is. */
 const ANSWER_MS = 5_000;
 
 export class Browser {
   readonly #find: (signal?: AbortSignal) => Promise<BrowserForChat>;
+  readonly #together: Together;
   #line: Line | null = null;
   readonly #tabs = new Map<string, Tab>();
   /** The tabs that are not the chat's, by the name they were listed under. */
@@ -48,24 +57,41 @@ export class Browser {
   /** The one worked in last. */
   #last: string | null = null;
 
-  constructor(find: (signal?: AbortSignal) => Promise<BrowserForChat>) {
+  constructor(
+    find: (signal?: AbortSignal) => Promise<BrowserForChat>,
+    together: Together = { whose: new Map(), opening: new Map() },
+  ) {
     this.#find = find;
+    this.#together = together;
+  }
+
+  /** The same browser for one that works beside this one: with tabs of its own, and neither is told of the other's. */
+  beside(): Browser {
+    return new Browser(this.#find, this.#together);
   }
 
   /** Opens an empty tab in the browser chosen for chats now, behind the one the person looks at. */
   async open(signal?: AbortSignal): Promise<OpenedTab> {
     const { line } = await this.#connected(signal, true);
-    const { targetId } = await line.send<{ targetId: string }>("Target.createTarget", {
-      url: "about:blank",
-      background: true,
-    });
-    return this.tab(this.#take(new Tab(targetId, false)), signal);
+    if (signal?.aborted) this.#leaveUnused();
+    signal?.throwIfAborted();
+    const opening = line
+      .send<{ targetId: string }>("Target.createTarget", { url: "about:blank", background: true })
+      .then(({ targetId }) => this.#take(new Tab(targetId, false)));
+    this.#together.opening.set(opening, this);
+    try {
+      return await this.tab(await opening, signal);
+    } finally {
+      this.#together.opening.delete(opening);
+    }
   }
 
   /** Makes one of the others the chat's; the person's own stays when the chat is done with it. */
   async use(name: string, signal?: AbortSignal): Promise<OpenedTab> {
     const target = this.#others.get(name);
     if (target === undefined) throw new Error(`The user has no tab ${name} in your list.`);
+    if (this.#isAnothers(target))
+      throw new Error(`Another agent of this chat works in ${name} now.`);
     const own = this.#nameOf(target);
     return this.tab(own ?? this.#take(new Tab(target, !this.#came.has(target))), signal);
   }
@@ -102,10 +128,11 @@ export class Browser {
     const { targetInfos } = await line.send<{ targetInfos: readonly TargetInfo[] }>(
       "Target.getTargets",
     );
+    await Promise.allSettled(this.#together.opening.keys());
     const own: ListedTab[] = [];
     const others: ListedTab[] = [];
     for (const { targetId, type, title, url, openerId } of targetInfos) {
-      if (type !== "page") continue;
+      if (type !== "page" || this.#isAnothers(targetId) || this.#isAnothers(openerId)) continue;
       let name = this.#nameOf(targetId);
       if (name === undefined && openerId !== undefined && this.#nameOf(openerId) !== undefined)
         name = this.#take(new Tab(targetId, false));
@@ -120,20 +147,35 @@ export class Browser {
   async close(name: string): Promise<void> {
     const { tab } = await this.tab(name);
     this.#forget(name);
-    await tab.off();
+    if (this.#line !== null) await tab.off(this.#line.line);
     this.#leaveUnused();
   }
 
   /** Closes what the chat opened, and leaves. */
   async end(): Promise<void> {
+    const { opening } = this.#together;
+    await Promise.allSettled([...opening].flatMap(([tab, by]) => (by === this ? [tab] : [])));
     const tabs = [...this.#tabs.values()];
-    const line = this.#line;
+    const line = this.#line?.line;
     this.#tabs.clear();
     this.#others.clear();
     this.#last = null;
     this.#line = null;
-    await Promise.allSettled(tabs.map((tab) => tab.off()));
-    line?.line.close();
+    for (const tab of tabs) this.#giveBack(tab);
+    if (line === undefined) return;
+    await Promise.allSettled(tabs.map((tab) => tab.off(line)));
+    line.close();
+  }
+
+  /** One of those beside this works in it. */
+  #isAnothers(target: string | undefined): boolean {
+    const whose = target === undefined ? undefined : this.#together.whose.get(target);
+    return whose !== undefined && whose !== this;
+  }
+
+  /** A tab of the person's own is anybody's again. */
+  #giveBack({ target, theirs }: Tab): void {
+    if (theirs) this.#together.whose.delete(target);
   }
 
   /** Holds no line to a browser in which the chat has no tab: the person's keeps from renewing itself while one is there. */
@@ -146,10 +188,13 @@ export class Browser {
   #take(tab: Tab): string {
     const name = `t${++this.#count}`;
     this.#tabs.set(name, tab);
+    this.#together.whose.set(tab.target, this);
     return name;
   }
 
   #forget(name: string): void {
+    const tab = this.#tabs.get(name);
+    if (tab !== undefined) this.#giveBack(tab);
     this.#tabs.delete(name);
     if (this.#last === name) this.#last = [...this.#tabs.keys()].at(-1) ?? null;
   }
