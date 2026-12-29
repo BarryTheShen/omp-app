@@ -82,6 +82,8 @@ export interface Places {
    * (`takeLeft`).
    */
   readonly left: readonly string[];
+  /** The program chosen for a new chat, by its box; the others begin on the person's standard one (`NewChatsOn`). */
+  readonly on?: Readonly<Record<string, string>>;
   /** Chats and agents deleted from here (`keyOf`): steps to them are passed over. */
   readonly gone: readonly string[];
 }
@@ -196,24 +198,46 @@ function nearest(places: Places, n: number, direction: number, phone: boolean): 
 export const canGo = (places: Places, direction: 1 | -1, phone: boolean): boolean =>
   nearest(places, now(places).n, direction, phone) !== undefined;
 
-/** The first message of the new chat `key` went: it is a chat of its own, and New chat begins the next one. */
-export function sent(places: Places, key: string): Places {
+/**
+ * The first message of the new chat `key` went: it is a chat of its own, and New chat begins the next one. `program`:
+ * what it runs on, which its words keep to from now on, whatever the standard one becomes.
+ */
+export function sent(places: Places, key: string, program?: string): Places {
   if (places.fresh.key !== key) return places;
   // Of the steps to the new chat only the last one shown was to this one.
   const before = places.steps.slice(0, places.at + 1).findLastIndex(({ place }) => isFresh(place));
   const at = before >= 0 ? before : places.steps.findIndex(({ place }) => isFresh(place));
-  return {
+  const next: Places = {
     ...places,
     steps: places.steps.map((step, index) =>
       index === at ? { ...step, place: { kind: "new", sent: places.fresh } } : step,
     ),
     fresh: newBox(places.fresh.folder),
   };
+  return program === undefined ? next : runOn(next, key, program);
+}
+
+/** The new chat of the box `key` runs on this program; null: on the standard one again. */
+export function runOn(places: Places, key: string, program: string | null): Places {
+  if (places.on?.[key] === (program ?? undefined)) return places;
+  const { on: before, ...rest } = places;
+  // Those of boxes that nothing leads to any more go.
+  const there = new Set([
+    places.fresh.key,
+    ...places.left,
+    ...places.steps.flatMap(({ place }) =>
+      place.kind === "new" && place.sent !== undefined ? [place.sent.key] : [],
+    ),
+  ]);
+  const on = Object.entries({ ...before, [key]: program }).filter(
+    (each): each is [string, string] => each[1] !== null && there.has(each[0]),
+  );
+  return on.length === 0 ? rest : { ...rest, on: Object.fromEntries(on) };
 }
 
 /** The new chat `key`, whose first message went, has its id: every step to it is a step to that chat. */
 export function became(places: Places, key: string, chat: ChatPlace): Places {
-  const known = nowKnown(sent(places, key), key, chat);
+  const known = runOn(nowKnown(sent(places, key), key, chat), key, null);
   // Its box is that chat's: New chat must not go on with it.
   return known.left.includes(key)
     ? { ...known, left: known.left.filter((each) => each !== key) }
@@ -338,6 +362,7 @@ export function readPlaces(raw: string | null): Places | null {
     at: at - from,
     fresh,
     left: strings(kept.left),
+    ...(record(kept.on) === null ? {} : { on: stringsBy(record(kept.on) ?? {}) }),
     gone: strings(kept.gone),
   };
 }
@@ -495,6 +520,11 @@ function parsed(raw: string | null): Record<string, unknown> | null {
 
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+
+const stringsBy = (value: Record<string, unknown>): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(value).filter((each): each is [string, string] => typeof each[1] === "string"),
+  );
 
 const strings = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((each): each is string => typeof each === "string") : [];

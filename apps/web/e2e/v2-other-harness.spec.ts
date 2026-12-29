@@ -7,8 +7,8 @@ import { codeToType, expect, type RealApp, realTest, startNewChat } from "./real
 
 /**
  * Chats of another program than omp in the web app, beside the real omp's: the echo
- * (`packages/server/test/harness-echo/`), which answers with the words it was sent and stands for every such program. No
- * page has a button for a new one yet, so a test starts it by itself.
+ * (`packages/server/test/harness-echo/`), which answers with the words it was sent and stands for every such program. One
+ * test begins its chat as a person does, from New chat; the others ask the server for one (`newEcho`) and look at the rest.
  */
 const echoTest = realTest.extend<{ newEcho: () => Promise<string> }>({
   newEcho: async ({ realApp }, use) => {
@@ -38,6 +38,7 @@ const echoTest = realTest.extend<{ newEcho: () => Promise<string> }>({
 
 const MINUTE = 60_000;
 const model = (page: Page) => page.getByRole("button", { name: /^Model: / });
+const runsOn = (page: Page) => shownChat(page).getByRole("button", { name: /^Runs on: / });
 const attached = (page: Page) =>
   page.getByRole("list", { name: "Attachments" }).getByRole("listitem");
 const words = (name: string, count: number) =>
@@ -90,6 +91,16 @@ async function choose(page: Page, title: string, item: string): Promise<void> {
   await page.getByRole("menuitem", { name: item }).click();
 }
 
+/** Has the new chat on the screen run on another program, and waits until its box is that one's. */
+async function runOn(page: Page, program: "omp" | "Echo"): Promise<void> {
+  await runsOn(page).click();
+  await page.getByRole("menuitemradio", { name: program, exact: true }).click();
+  await expect(runsOn(page)).toHaveAccessibleName(`Runs on: ${program}`);
+  await live(page);
+  if (program === "Echo") await expect(model(page)).toHaveAccessibleName("Model: Echo");
+  else await expect(model(page)).not.toHaveAccessibleName("Model: Echo");
+}
+
 /** What a chat's program does not answer was never asked of it. */
 const nothingRefused = (realApp: RealApp) =>
   expect(
@@ -113,6 +124,64 @@ realTest.describe("a chat of another program than omp", () => {
       gitRepo: false,
     },
   });
+
+  echoTest(
+    "is begun from New chat, with what stands in the box, over a change of mind and a reload; the setting has the next begin so",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await live(page);
+      await expect(runsOn(page)).toHaveAccessibleName("Runs on: omp");
+      await messageBox(page).fill("and this");
+      await runOn(page, "Echo");
+      await expect(messageBox(page)).toHaveValue("and this");
+      await page.reload();
+      await live(page);
+      await expect(runsOn(page)).toHaveAccessibleName("Runs on: Echo");
+      await expect(messageBox(page)).toHaveValue("and this");
+
+      const list = Buffer.from("bread and butter");
+      await page
+        .getByLabel("Files to attach")
+        .setInputFiles({ name: "a list.txt", mimeType: "text/plain", buffer: list });
+      const file = attached(page).filter({ hasText: "a list.txt" });
+      await expect(file).toContainText("16 B");
+      for (const program of ["omp", "Echo"] as const) {
+        await runOn(page, program);
+        await expect(messageBox(page)).toHaveValue("and this");
+        await expect(messageBox(page)).toBeFocused();
+        await expect(file).toContainText("16 B");
+      }
+      await messageBox(page).press("Enter");
+      await answered(page, "bread and butter");
+      await expect(runsOn(page)).toHaveCount(0);
+      await page.keyboard.press("Control+Alt+KeyB");
+      const facts = page.getByRole("region", { name: "This chat" });
+      await expect(facts).toContainText("Runs onEcho");
+
+      // The choice was for that chat alone; the setting is for every one after it, on every device.
+      await startNewChat(page);
+      await live(page);
+      await expect(runsOn(page)).toHaveAccessibleName("Runs on: omp");
+      await expect(facts).toContainText("Runs onomp");
+      const other = await realApp.open({ path: "/" });
+      await expect(runsOn(other)).toHaveAccessibleName("Runs on: omp");
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("combobox", { name: "New chats run on" }).click();
+      await page.getByRole("option", { name: "Echo" }).click();
+      await page.keyboard.press("Escape");
+      for (const each of [page, other]) {
+        await expect(runsOn(each)).toHaveAccessibleName("Runs on: Echo");
+        await expect(model(each)).toHaveAccessibleName("Model: Echo");
+      }
+      await send(other, "hello there");
+      await expect(transcript(other).getByText("hello there", { exact: true })).toHaveCount(2, {
+        timeout: MINUTE,
+      });
+      nothingRefused(realApp);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 
   echoTest(
     "answers word by word, is stopped, asked again and paused, takes what waits for its turn, and uses its tool",

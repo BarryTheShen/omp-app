@@ -82,6 +82,7 @@ import { backToBox } from "./backToBox";
 import { ChatDraft } from "./drafts";
 import { noteFirstPrompt } from "./firstPrompts";
 import { type ChatFeature, harnessOf } from "./harness";
+import { OMP_ID } from "./newChatsOn";
 import {
   chatIsGone,
   lostWithTheLink,
@@ -217,7 +218,9 @@ export type PaneAsk =
   | { readonly kind: "reopen"; readonly by: "person" | "link" }
   | { readonly kind: "new-chat"; readonly draft?: string }
   /** To show one of the chat's helpers in its place. */
-  | { readonly kind: "helper"; readonly id: string; readonly file: SessionFilePath | null };
+  | { readonly kind: "helper"; readonly id: string; readonly file: SessionFilePath | null }
+  /** To have this new chat run on another of the server's programs, with what its box holds. */
+  | { readonly kind: "run-on"; readonly program: string };
 
 export type ChatTarget =
   | {
@@ -228,7 +231,8 @@ export type ChatTarget =
       /** The folder it runs in when that is not the list's: a running chat opened from another folder (D1). */
       readonly folder?: FolderPath;
     }
-  | { readonly kind: "new"; readonly folder: FolderPath };
+  /** `harness`: the program it is to run on, by its id on the server; omp without. */
+  | { readonly kind: "new"; readonly folder: FolderPath; readonly harness?: string };
 
 /** How long a chat shown working may hear no event before the page asks omp whether its turn still runs. */
 const QUIET_MS = 20_000;
@@ -449,7 +453,11 @@ export class ChatController {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#sessionFile = target.kind === "existing" ? target.sessionFile : null;
     if (this.#sessionFile === null) this.#shown.resolve();
-    this.#program = new RunsOn(client, this.store, harnessOf(this.#threadId));
+    this.#program = new RunsOn(
+      client,
+      this.store,
+      target.kind === "new" ? target.harness : harnessOf(target.threadId),
+    );
     this.#closeInPage = openInPage(this);
     this.#stopLeaving = asPageGoes(() => this.#keepAsLeft());
     this.#draft =
@@ -663,7 +671,7 @@ export class ChatController {
     return this.target.kind === "new";
   }
 
-  /** Whether this new chat becomes a persistent agent with its first message (`NewChatKind`); the tab keeps it. */
+  /** Whether this new chat becomes a persistent agent with its first message (`NewChatChoices`); the tab keeps it. */
   get beginsPersistent(): boolean {
     return this.#beginsPersistent;
   }
@@ -742,6 +750,11 @@ export class ChatController {
     this.#askPane({ kind: "new-chat", ...(draft === undefined || draft === "" ? {} : { draft }) });
   }
 
+  /** This new chat, nothing said in it yet, runs on another program: it is opened again there. */
+  runOn(program: string): void {
+    this.#askPane({ kind: "run-on", program });
+  }
+
   /** Shows one of the chat's helpers in the chat's place; without an id the first of its list: one that works, else the last. */
   openHelper(id = this.store.getSnapshot().agents[0]?.id): void {
     if (id === undefined) return;
@@ -787,7 +800,12 @@ export class ChatController {
       chat.open(
         this.target.kind === "existing"
           ? { threadId: this.target.threadId, ...asked }
-          : { folderPath: this.target.folder, start: "new", ...asked },
+          : {
+              folderPath: this.target.folder,
+              start: "new",
+              ...(this.target.harness === undefined ? {} : { harness: this.target.harness }),
+              ...asked,
+            },
       ),
     );
     opening.catch(() => undefined);
@@ -1495,6 +1513,15 @@ export class ChatController {
       // Asked for as a message goes: the sender is made before the chat has its folder.
       get folder() {
         return controller.#chatFolder ?? controller.folder;
+      },
+      get harness() {
+        return controller.harness;
+      },
+      belongsOn: (harness = OMP_ID) => {
+        if (harness !== OMP_ID && !this.client.harnesses.some(({ id }) => id === harness))
+          return false;
+        this.runOn(harness);
+        return true;
       },
       get home() {
         return controller.#home;

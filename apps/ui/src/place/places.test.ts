@@ -24,6 +24,7 @@ import {
   type Places,
   placesAt,
   readPlaces,
+  runOn,
   STEPS,
   sent,
   takeLeft,
@@ -238,6 +239,18 @@ describe("places", () => {
     const moved = freshIn(begun(), OTHER);
     expect(moved.fresh).toEqual({ key: "box-1", folder: OTHER });
     expect(freshIn(moved, OTHER)).toBe(moved);
+  });
+
+  test("the program chosen for a new chat stays its own over a reload, and the next one begins without", () => {
+    const chosen = runOn(begun(), "box-1", "echo");
+    expect(readPlaces(JSON.stringify(chosen))?.on).toEqual({ "box-1": "echo" });
+    const next = sent(chosen, "box-1", "echo");
+    expect(next.on?.[next.fresh.key]).toBeUndefined();
+    // Its first message is still on the way, and came back after a reload: it goes on the same program.
+    expect(takeLeft(lost(next, "box-1"), "box-1").on).toEqual({ "box-1": "echo" });
+    // It is a chat of its own, which knows what it runs on.
+    expect(became(next, "box-1", chat("made")).on).toBeUndefined();
+    expect(runOn(chosen, "box-1", null).on).toBeUndefined();
   });
 
   test("it is there again after a reload", () => {
