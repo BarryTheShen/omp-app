@@ -117,7 +117,6 @@ test("a plugin's tool has the card of the app's that does the same: no raw argum
     hostname: "127.0.0.1",
     fetch: () => Response.json({ results: pages.map((page) => ({ ...page, text: "All of it" })) }),
   });
-  const helper = (task: string) => ({ task });
   const calls = (job: string, page: string) => [
     { name: "web_search", args: { queries: ["trees", "leaves"] } },
     { name: "fetch_content", args: { url: page } },
@@ -127,8 +126,11 @@ test("a plugin's tool has the card of the app's that does the same: no raw argum
     { name: "bg_run", args: { name: "Wait for rain", command: "sleep 60", isAgent: false } },
     { name: "bg_status", args: {} },
     { name: "bg_kill", args: { taskId: job } },
-    { name: "subagent", args: helper("Look around\nand say what is there") },
-    { name: "subagent", args: { tasks: [helper("Look left"), helper("Look right")] } },
+    { name: "task", args: { tasks: [{ task: "Look around\nand say what is there" }] } },
+    {
+      name: "task",
+      args: { tasks: [{ task: "Look left", name: "left" }, { task: "Look right" }] },
+    },
   ];
   const at = await place(({ lines }) => {
     if (!lines.some((line) => line.includes("go on, all of it"))) return { text: "nothing there" };
@@ -138,7 +140,7 @@ test("a plugin's tool has the card of the app's that does the same: no raw argum
     return call === undefined ? { text: "done" } : { calls: [call] };
   });
   const given = {
-    plugins: ["web", "todo", "background", "helpers"] as const,
+    plugins: ["web", "todo", "background"] as const,
     searchAt: `http://127.0.0.1:${web.port}`,
   };
   const chat = await at.start(given);
@@ -162,9 +164,9 @@ test("a plugin's tool has the card of the app's that does the same: no raw argum
   expect(drawn[5]).toContain("async running");
   expect(drawn[6]).toMatch(/running .*Wait for rain/);
   expect(drawn[7]).toMatch(/cancelled .*Wait for rain/);
-  // A helper's row: what it is called by the chat's list of them, its task, and its words.
-  expect(drawn[8]).toMatch(/and say what is there Helper-1 done .*nothing there/);
-  expect(drawn[9]).toMatch(/Helper-2 done Look left .*Helper-3 done Look right/);
+  // A helper's row: what it is called by the chat's list of them, and its task.
+  expect(drawn[8]).toMatch(/and say what is there LookAround started Look around/);
+  expect(drawn[9]).toMatch(/Left started Look left .*LookRight started Look right/);
   expect(drawn.join("\n")).not.toMatch(/\{ ?&quot;|Mission|fan-out/);
   expect(results.filter(({ isError }) => isError)).toEqual([]);
   await asksTheSame(at, chat, given, "on");

@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { AppFailure } from "@omp-app/contracts";
 import { openChatFile } from "./chat-file";
 import { isJsonObject } from "./parser";
-import { isCollectedTranscriptName } from "./subagents";
+import { isCollectedTranscriptName } from "./paths";
 
 /** One part of a worker transcript: its entries, from `fromByte` (its first line's start) to `nextByte`. */
 export interface SubagentPage {

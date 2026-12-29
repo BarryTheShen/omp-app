@@ -1,6 +1,7 @@
 import type { Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { isCollectedTranscriptName } from "./paths";
 import { scanRecordedOutcomes } from "./recorded-outcomes";
 import { type SubagentScanCache, sharedSubagentScanCache } from "./subagent-cache";
 import { readTranscriptFacts, type TranscriptFacts } from "./subagent-scanner";
@@ -13,17 +14,8 @@ import type {
 } from "./types";
 import { workerFailureReason } from "./worker-reason";
 
-function isAdvisorTranscriptName(name: string): boolean {
-  return name === "__advisor.jsonl" || (name.startsWith("__advisor.") && name.endsWith(".jsonl"));
-}
-
 function tombstoneName(transcriptName: string): string {
   return `${transcriptName}.tombstone`;
-}
-
-/** A file the collector walks as a transcript: a `.jsonl` that is neither a backup nor an advisor. */
-export function isCollectedTranscriptName(name: string): boolean {
-  return name.endsWith(".jsonl") && !name.includes(".bak") && !isAdvisorTranscriptName(name);
 }
 
 /** Whether a live omp holds one worker's own session. `free` means none does, so the worker cannot still be running. */
