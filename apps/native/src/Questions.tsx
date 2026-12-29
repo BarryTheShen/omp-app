@@ -140,6 +140,7 @@ function Card({
           prefill={request.method === "ui.editor" ? (request.params.prefill ?? "") : ""}
           placeholder={request.method === "ui.input" ? request.params.placeholder : undefined}
           multiline={request.method === "ui.editor"}
+          secret={request.method === "ui.input" && request.params.secret === true}
           sending={sending}
           onSubmit={(value) => void answer({ value })}
           onSkip={skip}
@@ -847,6 +848,7 @@ function TextAnswer({
   prefill,
   placeholder,
   multiline,
+  secret,
   sending,
   onSubmit,
   onSkip,
@@ -855,6 +857,8 @@ function TextAnswer({
   prefill: string;
   placeholder?: string | undefined;
   multiline: boolean;
+  /** A key or a password: hidden as it is typed. */
+  secret: boolean;
   sending: boolean;
   onSubmit: (value: string) => void;
   onSkip: () => void;
@@ -869,6 +873,14 @@ function TextAnswer({
         value={value}
         onChangeText={(text) => setValue(() => text)}
         multiline={multiline}
+        {...(secret
+          ? {
+              secureTextEntry: true,
+              textContentType: "oneTimeCode" as const,
+              autoCapitalize: "none" as const,
+              autoCorrect: false,
+            }
+          : {})}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}
         accessibilityLabel={title}

@@ -12,7 +12,7 @@ import {
   withoutOpenThreadId,
 } from "@omp-app/contracts";
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@omp-app/contracts/chat";
-import { signedOutOf } from "@omp-app/contracts/chat-host";
+import { noModelOf, signedOutOf } from "@omp-app/contracts/chat-host";
 import { useRecyclingState } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -66,7 +66,7 @@ import {
 import type { ToolResultLike } from "../../ui/src/vendor/collab-web/tool-render/types";
 import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
-import { FailureStrip, SignedOutStrip } from "./FailureStrip";
+import { FailureStrip, NoModelStrip, SignedOutStrip } from "./FailureStrip";
 import { FigureView, RowKeyContext } from "./FigureView";
 import { useFollowLink, useLinkedFiles } from "./links";
 import { useLookPrefs } from "./lookPrefs";
@@ -1167,6 +1167,14 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
       <Text style={styles.muted} numberOfLines={1}>
         {notice.text}
       </Text>
+    );
+  const noModel = noModelOf(notice.text);
+  if (noModel !== null)
+    return (
+      <NoModelStrip
+        what={noModel}
+        onDismiss={actions === null ? undefined : () => actions.dismiss(notice.id)}
+      />
     );
   const signedOut = signedOutOf(notice.text);
   if (signedOut !== null)

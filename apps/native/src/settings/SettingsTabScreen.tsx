@@ -5,7 +5,8 @@
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef } from "react";
+import { ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 import type { SettingDef, SettingsTab } from "../../../ui/src/settings/data";
 import { changedHere, forTerminal, sections, TERMINAL_FOLD } from "../../../ui/src/settings/model";
 import { Button } from "../dashboard/kit";
@@ -14,6 +15,7 @@ import { ScopeSwitch } from "../SettingsScreen";
 import { colors } from "../theme";
 import { useToTop } from "../toTop";
 import { McpPart } from "./McpPart";
+import { ProgramSignIns } from "./ProgramSignIns";
 import { SecretsPart } from "./SecretsPart";
 import { SettingRow } from "./SettingRow";
 import { SignInPart } from "./SignInPart";
@@ -23,12 +25,15 @@ export function SettingsTabScreen({
   client,
   folder,
   tabId,
+  signIn,
   onRoles,
   onRole,
 }: {
   client: AppClient;
   folder: FolderPath | null;
   tabId: string;
+  /** Providers: opened at the sign-in of this program (`HarnessInfo.id`), from a chat without a model. */
+  signIn?: string | undefined;
   /** Roles and models (omp's model hub). */
   onRoles: () => void;
   /** One role's screen: the web search role for the search engines. */
@@ -36,6 +41,13 @@ export function SettingsTabScreen({
 }) {
   const settings = useSettings(client, folder);
   const atTop = useToTop();
+  // The program's sign-in is brought to the top, again as what stands over it fills, until the reader moves the page.
+  const page = useRef<ScrollViewInstance>(null);
+  const at = useRef({ part: 0, sign: null as number | null, moved: false });
+  const toSignIn = (): void => {
+    const { part, sign, moved } = at.current;
+    if (sign !== null && !moved) page.current?.scrollTo({ y: part + sign, animated: false });
+  };
   const tab = settings.data?.tabs.find((each) => each.id === tabId);
   const { here, terminal } = forTerminal(settings.visible.filter((def) => def.tab === tabId));
   const changed = terminal.filter((def) =>
@@ -43,6 +55,10 @@ export function SettingsTabScreen({
   ).length;
   return (
     <ScrollView
+      ref={page}
+      onScrollBeginDrag={() => {
+        at.current.moved = true;
+      }}
       automaticallyAdjustsScrollIndicatorInsets={false}
       scrollsToTop={atTop}
       style={styles.screen}
@@ -61,8 +77,23 @@ export function SettingsTabScreen({
             <Text style={styles.problem}>{settings.config.problem}</Text>
           )}
           {tab.id === "providers" ? (
-            <View style={styles.part}>
+            <View
+              style={styles.part}
+              onLayout={({ nativeEvent }) => {
+                at.current.part = nativeEvent.layout.y;
+                toSignIn();
+              }}
+            >
               <SignInPart />
+              <ProgramSignIns
+                client={client}
+                folder={folder}
+                onPlace={(program, y) => {
+                  if (program !== signIn) return;
+                  at.current.sign = y;
+                  toSignIn();
+                }}
+              />
               <View style={styles.links}>
                 <Button
                   label="Search engines and their keys"

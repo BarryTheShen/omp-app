@@ -17,7 +17,12 @@ export type SettingsPage =
   /** One of omp's tabs. */
   | {
       readonly name: "SettingsTab";
-      readonly params: { readonly tabId: string; readonly title: string };
+      /** `signIn`: at the sign-in of this program (`HarnessInfo.id`), in Providers. */
+      readonly params: {
+        readonly tabId: string;
+        readonly title: string;
+        readonly signIn?: string;
+      };
     }
   | { readonly name: "SettingsRoles"; readonly params: undefined }
   | {
@@ -42,8 +47,19 @@ export interface OpenSettings {
 }
 
 export const APP: SettingsPage = { name: "SettingsApp", params: undefined };
+const tabPage = (tabId: string, title: string): SettingsPage => ({
+  name: "SettingsTab",
+  params: { tabId, title },
+});
 /** Where omp's roles are, one page further. */
-const MODEL: SettingsPage = { name: "SettingsTab", params: { tabId: "model", title: "Model" } };
+const MODEL = tabPage("model", "Model");
+/** Where a program's providers are signed in to. */
+export const signInPage = (
+  program: string,
+): Extract<SettingsPage, { readonly name: "SettingsTab" }> => ({
+  name: "SettingsTab",
+  params: { tabId: "providers", title: "Providers", signIn: program },
+});
 export const ROLES: SettingsPage = { name: "SettingsRoles", params: undefined };
 
 let last: OpenSettings = { at: 0, pages: [APP] };
@@ -65,7 +81,15 @@ export function openAt(pages: readonly SettingsPage[]): OpenSettings {
   const all = [...(over(first) ?? []), first, ...rest];
   const [section = APP] = all;
   const at = last.at + 1;
-  last = { at, pages: [section] };
+  // Opened again it is at its start.
+  last = {
+    at,
+    pages: [
+      section.name === "SettingsTab"
+        ? tabPage(section.params.tabId, section.params.title)
+        : section,
+    ],
+  };
   return { at, pages: all };
 }
 
@@ -99,11 +123,12 @@ export const isSettings = ({ name }: Route): boolean => name.startsWith("Setting
 /** A page of Settings without what is only about how its screen came in; null for the list of sections. */
 function pageOf({ name, params }: Route): SettingsPage | null {
   const given = (params ?? {}) as Readonly<Record<string, string>>;
-  const { part, title = "", tabId, roleId } = given;
+  const { part, title = "", tabId, signIn, roleId } = given;
   if (name === "SettingsApp") return APP;
   if (name === "SettingsPart" && part !== undefined) return { name, params: { part, title } };
   if (name === "SettingsRoles") return ROLES;
-  if (name === "SettingsTab" && tabId !== undefined) return { name, params: { tabId, title } };
+  if (name === "SettingsTab" && tabId !== undefined)
+    return signIn === undefined ? tabPage(tabId, title) : signInPage(signIn);
   if (name === "SettingsRole" && roleId !== undefined) return { name, params: { roleId, title } };
   return null;
 }

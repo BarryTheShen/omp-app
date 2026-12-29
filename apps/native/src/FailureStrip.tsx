@@ -4,7 +4,7 @@
  * app continues the chat by itself, the strip says when, Retry becomes Continue now, and Don't continue leaves the chat
  * stopped.
  */
-import { type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
+import { type NoModel, noModelOf, type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -28,6 +28,10 @@ export interface FailureActions {
   readonly signIn?: (name: string, mcp?: boolean) => Promise<boolean>;
   /** Whether a sign-in the chat says is missing still is. */
   readonly isSignInMissing: (what: SignedOut) => Promise<boolean>;
+  /** Whether the chat has no model; null until that is known. */
+  readonly noModel: boolean | null;
+  /** Opens Settings at the sign-in of the chat's program, for a chat without a model; absent as `signIn` is. */
+  readonly setUpModel?: () => void;
 }
 
 export const FailureContext = createContext<FailureActions | null>(null);
@@ -44,6 +48,8 @@ interface FailureStripProps {
 }
 
 export function FailureStrip({ error, latest, tries }: FailureStripProps) {
+  const noModel = noModelOf(error);
+  if (noModel !== null) return <NoModelStrip what={noModel} latest={latest} tries={tries} failed />;
   const signedOut = signedOutOf(error);
   return signedOut === null ? (
     <Failure error={error} latest={latest} tries={tries} />
@@ -139,6 +145,81 @@ export function SignedOutStrip({
         ) : null}
         {what.mcp ? null : (
           <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
+        )}
+      </View>
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </View>
+  );
+}
+
+/**
+ * A chat with no model, as nobody is signed in to a provider for its program (the web app's `NoModelRow`): Sign in, which
+ * opens Settings at that program's sign-in. Once the chat has a model, a turn that stopped for want of one (`failed`) has
+ * Go on instead, and a notice goes. An older one, or a subagent's, is one dim line.
+ */
+export function NoModelStrip({
+  what,
+  latest = true,
+  tries = 1,
+  failed = false,
+  onDismiss,
+}: {
+  what: NoModel;
+  latest?: boolean;
+  tries?: number;
+  failed?: boolean;
+  onDismiss?: (() => void) | undefined;
+}) {
+  const actions = useContext(FailureContext);
+  const [problem, setProblem] = useState<string | null>(null);
+  const missing = actions?.noModel ?? null;
+  const over = missing === false && !failed;
+  useEffect(() => {
+    if (over) onDismiss?.();
+  }, [over, onDismiss]);
+  const setUp = actions?.setUpModel;
+  if (actions === null || setUp === undefined || !latest)
+    return (
+      <Text style={styles.note}>
+        The chat stopped here{tries > 1 ? ` ${tries} times` : ""}: {what.title}.
+      </Text>
+    );
+  // A notice from before a sign-in comes again as the chat opens.
+  if (!failed && missing !== true) return null;
+  const back = missing === false;
+  return (
+    <View style={[styles.strip, styles.warns]} accessibilityRole="alert">
+      <View style={styles.headRow}>
+        <Text style={styles.missing}>
+          {back ? "This chat stopped while it had no model" : what.title}
+        </Text>
+        {onDismiss === undefined ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss"
+            onPress={onDismiss}
+            hitSlop={12}
+          >
+            <Icon name="xmark" size={12} color={colors.muted} />
+          </Pressable>
+        )}
+      </View>
+      {back ? null : <Text style={styles.what}>{what.text}</Text>}
+      <View style={styles.buttons}>
+        {back ? (
+          <Button
+            icon="play.fill"
+            label="Go on"
+            primary
+            onPress={() => {
+              setProblem(null);
+              actions
+                .retry()
+                .catch((failure: unknown) => setProblem(`Could not go on: ${say(failure)}`));
+            }}
+          />
+        ) : (
+          <Button icon="person.badge.key" label="Sign in" primary onPress={setUp} />
         )}
       </View>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}

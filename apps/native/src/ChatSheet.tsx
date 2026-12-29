@@ -42,6 +42,7 @@ export function ChatSheet({
   model,
   planMode,
   onRoles,
+  onSignIn,
   startPicking = false,
 }: {
   chat: NativeChat;
@@ -53,6 +54,8 @@ export function ChatSheet({
   planMode: PlanModeStatus | null;
   /** Opens omp's roles and models (Settings → Model, its roles page); the sheet goes first. */
   onRoles: () => void;
+  /** Opens the sign-in of the chat's program (Settings → Providers); absent where it has none. */
+  onSignIn: (() => void) | undefined;
 }) {
   useKeyboardPlaceHeld(visible);
   const lacks = useLacks(chat);
@@ -100,6 +103,7 @@ export function ChatSheet({
               });
             }}
             onRoles={onRoles}
+            onSignIn={onSignIn}
           />
         ) : (
           <>
@@ -166,6 +170,7 @@ function ModelPicker({
   onRole,
   onPick,
   onRoles,
+  onSignIn,
 }: {
   chat: NativeChat;
   current: ChatModel | null;
@@ -173,6 +178,8 @@ function ModelPicker({
   onPick: (model: ChatModel) => void;
   /** Opens omp's roles and models (Settings → Model). */
   onRoles: () => void;
+  /** Opens the sign-in of the chat's program (Settings → Providers); absent where it has none. */
+  onSignIn: (() => void) | undefined;
 }) {
   // The list the server sent last shows at once; its answer replaces it (over a slow link it takes seconds).
   const [menu, setMenu] = useState<{
@@ -309,9 +316,23 @@ function ModelPicker({
           stickySectionHeadersEnabled={false}
           renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
           ListEmptyComponent={
-            <Text style={styles.hint}>
-              {answered || problem !== null ? "No model matches." : "Checking for new models…"}
-            </Text>
+            answered && menu.models.length === 0 && onSignIn !== undefined ? (
+              <>
+                <Text style={styles.hint}>Nobody is signed in to a provider yet.</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onSignIn}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <Text style={styles.label}>Sign in</Text>
+                  <Icon name="chevron.right" size={13} color={colors.muted} />
+                </Pressable>
+              </>
+            ) : (
+              <Text style={styles.hint}>
+                {answered || problem !== null ? "No model matches." : "Checking for new models…"}
+              </Text>
+            )
           }
           ListFooterComponent={
             <>
