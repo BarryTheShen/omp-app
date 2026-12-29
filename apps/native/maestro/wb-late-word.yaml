@@ -1,5 +1,5 @@
-# The keyboard still holds its correction for the last word, typed on its keys, as Send is pressed in the thread THREAD: the
-# text does not come back into the box with it (sim-check.ts counts the messages), and what is typed next stands there alone.
+# The keyboard still holds its correction for the last word, typed on its keys, as Send is pressed in a thread: the text does
+# not come back into the box with it. What is written next goes by itself, and each once (sim-check.ts reads the thread).
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -8,13 +8,13 @@ appId: app.ompapp.native
     visible: "Chats"
     timeout: 30000
 - tapOn: "Chats"
-- tapOn: "call_tool thread_open.*${THREAD}.*"
+- tapOn: "call_tool thread_open.*"
 - tapOn: "Details.*"
 - tapOn: "Workbench"
 - extendedWaitUntil:
-    visible: "${THREAD}.*"
+    visible: "Native check.*"
     timeout: 20000
-- tapOn: "${THREAD}.*"
+- tapOn: "Native check.*"
 - tapOn:
     id: "thread-reply"
 - inputText: "real pairs instead of made up ones if you "
@@ -29,8 +29,6 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: late-word-sent
 - inputText: "and one more"
-- extendedWaitUntil:
-    visible:
-      id: "thread-reply"
-      text: "[Aa]nd one more"
-    timeout: 10000
+- tapOn: "Send reply"
+- waitForAnimationToEnd
+- takeScreenshot: late-word-next

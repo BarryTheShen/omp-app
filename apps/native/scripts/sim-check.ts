@@ -1203,15 +1203,15 @@ await step(
 await step(
   "Workbench: a word the keyboard corrects as the message goes does not bring the text back into the box",
   async () => {
-    const title = "A late correction";
-    const id = await threadThatAsks(title, []);
-    const hung = flow("wb-late-word", { THREAD: title });
-    const { entries } = (await port("WorkThreadsPort").read?.({ id })) as {
-      entries: { type: string; text?: string }[];
-    };
-    const sent = entries.filter((entry) => entry.type === "message");
-    if (sent.length !== 1) throw new Error(`${hung}the thread holds ${sent.length} messages`);
-    return `${hung}"${sent[0]?.text}" went once`;
+    const hung = flow("wb-late-word");
+    await sleep(1_000);
+    const { entries } = await madeThread();
+    const sent = entries.flatMap(({ text = "" }) =>
+      /^real pairs|and one more/i.test(text) ? [text] : [],
+    );
+    if (sent.length !== 2 || sent[1]?.toLowerCase() !== "and one more")
+      throw new Error(`${hung}the thread holds ${JSON.stringify(sent)}`);
+    return `${hung}"${sent[0]}" went once, and what was written next by itself`;
   },
 );
 
