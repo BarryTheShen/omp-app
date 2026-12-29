@@ -17,7 +17,7 @@ interface Plugin {
 
 const PLUGINS = {
   web: {
-    load: () => import("pi-web-access/dist/index.js"),
+    load: () => import("./web"),
     tools: ["web_search", "fetch_content", "get_search_content"],
   },
   background: {
@@ -50,4 +50,31 @@ export function withTools(pi: ExtensionAPI, add: (tool: ToolDefinition) => void)
   return new Proxy(pi, {
     get: (all, name) => (name === "registerTool" ? add : Reflect.get(all, name)),
   });
+}
+
+/** A plugin's tool that does not ask the agent for `names`, nor heeds them from it; `given` stands in their place. */
+export function without(
+  tool: ToolDefinition,
+  names: readonly string[],
+  given: Readonly<Record<string, unknown>> = {},
+): ToolDefinition {
+  const { parameters, prepareArguments } = tool;
+  const { properties, required = [] } = parameters as unknown as {
+    readonly properties: Readonly<Record<string, unknown>>;
+    readonly required?: readonly string[];
+  };
+  const kept = (all: object) =>
+    Object.fromEntries(Object.entries(all).filter(([name]) => !names.includes(name)));
+  return {
+    ...tool,
+    parameters: {
+      ...parameters,
+      properties: kept(properties),
+      required: required.filter((name) => !names.includes(name)),
+    } as unknown as ToolDefinition["parameters"],
+    prepareArguments: (args) => {
+      const all = { ...kept(args as object), ...given };
+      return prepareArguments === undefined ? all : prepareArguments(all);
+    },
+  };
 }

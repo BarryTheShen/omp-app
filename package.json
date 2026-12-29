@@ -30,6 +30,7 @@
     "@shopify/flash-list@2.3.3": "patches/@shopify%2Fflash-list@2.3.3.patch",
     "expo-updates@58.0.23": "patches/expo-updates@58.0.23.patch",
     "pi-background-tasks@2.8.0": "patches/pi-background-tasks@2.8.0.patch",
+    "pi-web-access@0.49.0": "patches/pi-web-access@0.49.0.patch",
     "react-native-enriched-markdown@1.2.0": "patches/react-native-enriched-markdown@1.2.0.patch"
   }
 }

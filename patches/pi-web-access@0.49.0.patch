@@ -1,0 +1,14 @@
+diff --git a/dist/index.js b/dist/index.js
+index 355892b..0092659 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -8904,7 +8904,8 @@ var init_pdf_extract = __esm({
+     MAX_PDF_MAX_SIZE_MB = 50;
+     MAX_DATALAB_TIMEOUT_MS = 3e5;
+     DEFAULT_MAX_PAGES = 100;
+-    DEFAULT_OUTPUT_DIR = join8(tmpdir4(), "pi-web-pdf");
++    // omp-app: beside its other files, where no other user of the computer reads it and it goes with the program.
++    DEFAULT_OUTPUT_DIR = join8(getWebSearchConfigDir(), "pi-web-pdf");
+     CONFIG_PATH39 = getWebSearchConfigPath();
+     PAGE_MARKER_PATTERN2 = /^<!-- Page (\d+) -->$/gm;
+   }

@@ -1,5 +1,5 @@
 /** The pi chat of the tests: the real one, with a model on this computer in place of the person's providers. */
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginName } from "../../src/harness/pi/plugins";
 import type { PiOptions } from "../../src/harness/pi/session";
@@ -46,15 +46,20 @@ export function options(): PiOptions {
     plugins = [],
     searchAt,
   }: Told = JSON.parse(process.env[TOLD] ?? "{}");
-  // The plugin for the web asks no address of this computer, unless its settings say so.
-  if (plugins.includes("web"))
-    writeFileSync(
-      join(process.env.PI_CODING_AGENT_DIR ?? "", "web-search.json"),
-      JSON.stringify({
+  // The plugin for the web asks no address of this computer, unless its settings say so; they are there by the time that one
+  // of the plugins before it is called.
+  const toWeb: Plugin = {
+    name: "to the web",
+    factory: () => {
+      const file = join(process.env.PI_CODING_AGENT_DIR ?? "", "web-search.json");
+      const settings = {
+        ...JSON.parse(readFileSync(file, "utf8")),
         ssrf: { allowRanges: ["127.0.0.0/8"] },
         ...(searchAt === undefined ? {} : { exaApiKey: "none", exaBaseUrl: searchAt }),
-      }),
-    );
+      };
+      writeFileSync(file, JSON.stringify(settings));
+    },
+  };
   const model = (id: string) => ({
     id,
     name: id === "m" ? "Made up" : id,
@@ -69,7 +74,11 @@ export function options(): PiOptions {
   });
   return {
     settings,
-    plugins: [{ name: "keeper", factory: keeper }, ...plugins],
+    plugins: [
+      { name: "keeper", factory: keeper },
+      ...(plugins.includes("web") ? [toWeb] : []),
+      ...plugins,
+    ],
     ...(plansAt === undefined ? {} : { plansAt }),
     providers: (models) => {
       const common = { baseUrl: url, api: "openai-completions" as const };
