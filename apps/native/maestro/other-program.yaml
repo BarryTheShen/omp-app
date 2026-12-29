@@ -75,3 +75,4 @@ appId: app.ompapp.native
 - takeScreenshot: other-4-details
 - assertNotVisible: "Workbench"
 - assertNotVisible: "Progress"
+- tapOn: "Close the details"
