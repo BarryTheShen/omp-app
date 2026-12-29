@@ -183,10 +183,16 @@ realTest.describe("a chat of another program than omp", () => {
         await expect(runsOn(each)).toHaveAccessibleName("Runs on: Echo");
         await expect(model(each)).toHaveAccessibleName("Model: Echo");
       }
-      await send(other, "hello there");
-      await expect(transcript(other).getByText("hello there", { exact: true })).toHaveCount(2, {
-        timeout: MINUTE,
-      });
+      // A side panel in another app has no choice of its own: it goes by the setting.
+      const panel = await realApp.open({ path: "/lite" });
+      await live(panel);
+      await expect(model(panel)).toHaveAccessibleName("Model: Echo");
+      for (const each of [other, panel]) {
+        await send(each, "hello there");
+        await expect(transcript(each).getByText("hello there", { exact: true })).toHaveCount(2, {
+          timeout: MINUTE,
+        });
+      }
       nothingRefused(realApp);
       expect(realApp.problems).toEqual([]);
     },
