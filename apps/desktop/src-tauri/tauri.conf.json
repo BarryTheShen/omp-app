@@ -30,6 +30,7 @@
     "resources": {
       "resources/ui": "ui",
       "resources/chat-host": "chat-host",
+      "resources/pi": "pi",
       "resources/omp-app-desktop-server": "omp-app-desktop-server",
       "resources/pi_natives.linux-x64.node": "pi_natives.linux-x64.node"
     },

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import type { ServerFrame } from "@omp-app/contracts";
+import type { AppError, ServerFrame } from "@omp-app/contracts";
 import {
   AppFailure,
   CapabilityMap,
@@ -40,6 +40,8 @@ const TestPort = definePort({
   events: {},
 });
 
+const REFUSED: AppError = { code: "conflict", message: "Not now.", retryable: true };
+
 /** A socket that records its frames and reports when `count` results have been sent. */
 function socketAwaiting(id: string, count: number) {
   const frames: ServerFrame[] = [];
@@ -59,11 +61,12 @@ function socketAwaiting(id: string, count: number) {
   return { socket, done };
 }
 
-/** Opens a connection to a dispatcher whose two methods throw the given errors, and calls both. */
-async function callBoth(
+/** Opens a connection to a dispatcher whose methods throw the given errors, or answer what none may, and calls all. */
+async function callAll(
   dir: string,
   crash: unknown,
   refuse: unknown,
+  harnessOf?: (args: unknown) => string | undefined,
 ): Promise<{ readonly frames: ServerFrame[] }> {
   const logger = createLogger({ dir });
   const registry = createPortRegistry([
@@ -92,8 +95,9 @@ async function callBoth(
       capabilities: CapabilityMap.parse({}),
     }),
     logger,
+    ...(harnessOf === undefined ? {} : { harnessOf }),
   });
-  const { socket, done } = socketAwaiting("abcdef12-3456-7890-abcd-ef1234567890", 2);
+  const { socket, done } = socketAwaiting("abcdef12-3456-7890-abcd-ef1234567890", 3);
   const session = dispatcher.open(socket);
   session.receive(
     serializeFrame({
@@ -105,6 +109,7 @@ async function callBoth(
   for (const [id, method] of [
     ["call-1", "crash"],
     ["call-2", "refuse"],
+    ["call-3", "slow"],
   ] as const) {
     session.receive(
       JSON.stringify({ type: "call", id, port: "A0.dispatchertest", method, args: {} }),
@@ -169,7 +174,7 @@ async function callSlow(dir: string): Promise<void> {
 describe("the dispatcher's fallback for an unexpected error", () => {
   test("the app reads a plain sentence with no internal word, and the detail is only in the debug log", async () => {
     const dir = await tempDir();
-    const { frames } = await callBoth(dir, new Error("disk on fire at /srv/data"), undefined);
+    const { frames } = await callAll(dir, new Error("disk on fire at /srv/data"), undefined);
 
     const reply = frames.find((frame) => frame.type === "result" && frame.id === "call-1");
     expect(reply).toMatchObject({
@@ -190,6 +195,19 @@ describe("the dispatcher's fallback for an unexpected error", () => {
     expect(text).toContain("disk on fire at /srv/data");
   });
 
+  test("a failure in a chat of another harness names it in the log; an unnamed one is omp's or no chat's", async () => {
+    for (const harness of ["echo", undefined]) {
+      const dir = await tempDir();
+      await callAll(dir, new Error("no such chat"), new AppFailure(REFUSED), () => harness);
+      const lines = readLogTail(dir, 20).split("\n");
+      for (const event of ["port.crash", "port.error", "port.bad_result"]) {
+        const line = lines.find((each) => each.includes(` ${event} `));
+        expect(line).toBeDefined();
+        expect(line?.includes(" harness=echo")).toBe(harness === "echo");
+      }
+    }
+  });
+
   test("an AppFailure's cause reaches the debug log as its code and message, and the reply carries only the app's own sentence", async () => {
     const dir = await tempDir();
     const refusal = new AppFailure(
@@ -205,7 +223,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
         ),
       },
     );
-    const { frames } = await callBoth(dir, undefined, refusal);
+    const { frames } = await callAll(dir, undefined, refusal);
 
     const reply = frames.find((frame) => frame.type === "result" && frame.id === "call-2");
     expect(reply).toMatchObject({
@@ -235,7 +253,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
         ),
       },
     );
-    await callBoth(dir, undefined, refusal);
+    await callAll(dir, undefined, refusal);
 
     const text = readLogTail(dir, 20);
     expect(text).toContain("port.error call=A0.dispatchertest.refuse");

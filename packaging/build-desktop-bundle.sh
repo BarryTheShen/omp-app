@@ -7,8 +7,8 @@
 #
 # The bundle holds the "omp app" window and, as its resources, what the Linux package installs in
 # /usr/lib/omp-app-desktop (packaging/build-desktop-deb.sh): the server the window starts (omp-app-desktop-server), the
-# chat host (chat-host), omp's native addon for this system (packages/server/scripts/native-addon.ts) and the built web
-# app (ui). Agent access is Linux's alone (platforms PLAN, P4), so nothing of it is bundled here. The bundles are not
+# chat host (chat-host), what pi, the other program for chats inside it, reads from the disk (pi), omp's native addon for
+# this system (packages/server/scripts/native-addon.ts) and the built web app (ui). Agent access is Linux's alone (platforms PLAN, P4), so nothing of it is bundled here. The bundles are not
 # signed yet (an Apple Developer ID and a Windows certificate are still to be decided): macOS opens it after right-click
 # → Open, Windows after SmartScreen's "More info → Run anyway".
 # CARGO_TARGET_DIR, if set, must be an absolute path.
@@ -35,7 +35,7 @@ out="$root/dist/desktop"
 cd "$root"
 
 # The web app, the server and the chat host, as Tauri resources; each build script writes omp's native addon files for
-# this system next to the program it compiles.
+# this system next to the program it compiles, and the chat host's pi's folder too.
 bun run build
 rm -rf "$crate/resources"
 mkdir -p "$crate/resources"
@@ -48,6 +48,10 @@ for program in omp-app-desktop-server chat-host; do
     exit 1
   }
 done
+[[ -f "$crate/resources/pi/package.json" ]] || {
+  echo "the build wrote no pi folder beside the chat host" >&2
+  exit 1
+}
 
 # The bundle's resources are the files built here: tauri.conf.json names Linux's (no .exe, Linux's native addon), which
 # the merge below takes out (null) before it names these.

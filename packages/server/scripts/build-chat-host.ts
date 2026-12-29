@@ -15,12 +15,17 @@
  * line: omp's worker threads and subprocesses re-enter the program with their selectors, and `--version`,
  * `--smoke-test`, omp's subcommands and its terminal UI work as in omp's binary.
  *
+ * pi, the other program for the app's chats, is in it as well (`pi-program.ts`).
+ *
  *   <that Bun> packages/server/scripts/build-chat-host.ts <outfile>
+ *
+ * pi's tests name what is to run in pi's place after it (`test/harness-pi/`).
  */
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { CHAT_HOST_BUN_VERSION } from "./chat-host-bun";
 import { COMPILE_TARGET, installNativeAddon } from "./native-addon";
+import { installPiFiles, PI_WORKER, piPlugin } from "./pi-program";
 
 if (Bun.version !== CHAT_HOST_BUN_VERSION) {
   console.error(
@@ -241,9 +246,10 @@ async function legacyPiModulesPlugin(): Promise<Bun.BunPlugin> {
   };
 }
 
-const outfile = resolve(process.argv[2] ?? "chat-host");
+const [out = "chat-host", piEntry] = process.argv.slice(2);
+const outfile = resolve(out);
 const output = await Bun.build({
-  entrypoints: [join(import.meta.dir, "../src/chat-host/main.ts")],
+  entrypoints: [join(import.meta.dir, "../src/chat-host/main.ts"), PI_WORKER],
   // omp's own (COMPILED_EXTERNAL_DEPENDENCIES): native runtime dependencies come from omp's on-demand install.
   external: ["@huggingface/transformers", "fastembed", "onnxruntime-node"],
   files: await embeddedStatsDashboard(),
@@ -258,7 +264,11 @@ const output = await Bun.build({
   // facade chunks of identical content and hash; the source folder in each name keeps same-named ones apart.
   naming: { chunk: "chunks/[dir]/[name]-[hash].[ext]" },
   minify: { identifiers: false, keepNames: true },
-  plugins: [createJsonParsePlugin(), await legacyPiModulesPlugin()],
+  plugins: [
+    createJsonParsePlugin(),
+    await legacyPiModulesPlugin(),
+    piPlugin(piEntry === undefined ? undefined : resolve(piEntry)),
+  ],
   compile: {
     execArgv: [`--user-agent=${USER_AGENT}`],
     outfile,
@@ -275,4 +285,7 @@ if (!output.success) {
   process.exit(1);
 }
 console.log(`chat host compiled: ${outfile}`);
-await installNativeAddon(packageDir, dirname(outfile));
+await Promise.all([
+  installNativeAddon(packageDir, dirname(outfile)),
+  installPiFiles(dirname(outfile)),
+]);

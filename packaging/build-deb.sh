@@ -5,8 +5,8 @@
 #
 # The package holds one self-contained command (/usr/lib/omp-app/omp-app, run as /usr/bin/omp-app, a link to it: Bun's
 # runtime plus the server, compiled from packages/server/scripts/omp-app.ts), the chat host that runs every chat and
-# answers omp's own commands (omp's own command line, built from the pinned package: /usr/lib/omp-app/chat-host), omp's
-# native addon beside both, one file per CPU variant (packages/server/scripts/native-addon.ts), the built web app
+# answers omp's own commands (omp's own command line, built from the pinned package: /usr/lib/omp-app/chat-host; inside it
+# also pi, the other program for chats, which reads /usr/lib/omp-app/pi), omp's native addon beside both, one file per CPU variant (packages/server/scripts/native-addon.ts), the built web app
 # (/usr/share/omp-app/ui), a desktop entry, an icon, and a user service (/usr/lib/systemd/user/omp-app.service) that its
 # postinst enables for every user, so the server starts at login. omp needs no separate install.
 set -euo pipefail

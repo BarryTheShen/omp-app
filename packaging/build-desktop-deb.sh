@@ -5,8 +5,8 @@
 #
 # The package holds the "omp app" window (/usr/bin/omp-app-desktop) and, in /usr/lib/omp-app-desktop, the server that
 # window starts (omp-app-desktop-server: the omp-app command's server, compiled with Bun), the chat host that runs every
-# chat and answers omp's own commands (chat-host: omp's own command line, built from the pinned package), omp's native
-# addon, one file per CPU variant, which both load from their own folder (packages/server/scripts/native-addon.ts), the
+# chat and answers omp's own commands (chat-host: omp's own command line, built from the pinned package; inside it also pi,
+# the other program for chats, which reads the folder pi), omp's native addon, one file per CPU variant, which both load from their own folder (packages/server/scripts/native-addon.ts), the
 # built web app (ui), and an applications-menu entry. The server runs the omp it holds, so omp needs no separate install. The
 # package shares no file with the omp-app command package (packaging/build-deb.sh), so both can be
 # installed. The prerequisites are in apps/desktop/README.md.
@@ -78,6 +78,8 @@ paths=$(dpkg-deb -c "$out/$package" | awk '{ print $NF }' | sed 's#^\./##')
 for path in usr/bin/omp-app-desktop usr/lib/omp-app-desktop/omp-app-desktop-server \
   usr/lib/omp-app-desktop/ui/index.html usr/lib/omp-app-desktop/chat-host \
   usr/lib/omp-app-desktop/pi_natives.linux-x64.node \
+  usr/lib/omp-app-desktop/pi/package.json usr/lib/omp-app-desktop/pi/photon_rs_bg.wasm \
+  usr/lib/omp-app-desktop/pi/pi-subagents/package.json \
   usr/share/applications/omp-app-desktop.desktop \
   usr/bin/omp-app-device usr/lib/omp-app-device/omp-app-device \
   usr/lib/omp-app-device/openssh/usr/sbin/sshd usr/lib/omp-app-device/openssh/usr/lib/openssh/sftp-server \

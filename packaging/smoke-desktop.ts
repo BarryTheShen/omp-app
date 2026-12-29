@@ -1,6 +1,7 @@
 /**
  * Starts the built desktop window (`cargo tauri build`'s program, beside its resources) in a throwaway home and checks
- * it starts its server: the server records itself in `<home>/.local/state/omp-app/instance.json`, and its page loads.
+ * it starts its server: the server records itself in `<home>/.local/state/omp-app/instance.json`, its page loads, and a
+ * chat on pi opens there (`packages/server/scripts/smoke-pi.ts`).
  * The platforms workflow runs it on macOS and Windows after packaging/build-desktop-bundle.sh.
  *
  *   bun packaging/smoke-desktop.ts <the window's program>
@@ -9,6 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { checkPi } from "../packages/server/scripts/smoke-pi";
 
 const [program] = process.argv.slice(2);
 if (program === undefined || !existsSync(program)) {
@@ -30,6 +32,7 @@ let server: number | undefined;
 try {
   const deadline = Date.now() + 150_000;
   let address: string | undefined;
+  let link = "";
   while (Date.now() < deadline && window.exitCode === null) {
     if (existsSync(record)) {
       const kept = JSON.parse(await readFile(record, "utf8")) as { pid?: number; url?: string };
@@ -43,6 +46,7 @@ try {
         ))
       ) {
         address = url;
+        link = kept.url ?? "";
         break;
       }
     }
@@ -57,6 +61,10 @@ try {
     );
   }
   console.log(`the window started its server, which serves its page at ${address}`);
+  await checkPi(link, home).catch(async (error: unknown) => {
+    await explain();
+    throw error;
+  });
 } finally {
   window.kill();
   // The window leaves its server running, as it does for a person; this check stops it.

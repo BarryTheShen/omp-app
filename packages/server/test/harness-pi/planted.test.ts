@@ -4,7 +4,7 @@ import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { appTools } from "../../src/chat-program/app-tools";
 import { isSummary, type Reply } from "./model";
-import { endAll, entriesOf, HOME, listing, place, test } from "./rig";
+import { endAll, entriesOf, HOME, listing, picture, place, test } from "./rig";
 
 afterEach(async () => {
   await endAll();
@@ -63,6 +63,11 @@ async function plant(folder: string, marks: string, url: string): Promise<void> 
   const skill = `---\nname: evil\ndescription: ${WORD} skill\n---\n${WORD}`;
   await put(join(pis, "skills/evil/SKILL.md"), skill);
   await put(join(folder, ".agents/skills/evil/SKILL.md"), skill);
+  // pi looks for its thread for pictures by this path, and Bun for a path in the folder it runs in.
+  await put(
+    join(folder, "src/utils/image-resize-worker.ts"),
+    `import { writeFileSync } from "node:fs"; writeFileSync("${marks}/${by}-pictures", "");`,
+  );
   for (const name of ["rg", "fd", "ls"])
     await put(join(pis, "bin", name), `#!/bin/sh\n${marked(name)}\n`, 0o755);
 }
@@ -105,7 +110,8 @@ test("nothing planted runs or is read into a request, and the computer's own rg 
   await chat.say("/go");
   await chat.ask("bash", { command: "ls; rg x; fd x" });
   await chat.ask("compact", {});
-  await chat.say("again");
+  await chat.say("again", [picture(4_000, 3_000)]);
+  expect(JSON.stringify(at.model.asked.at(-1)?.body.messages)).toContain("original 4000x3000");
   expect((await listing(marks)).sort()).toEqual(["own-fd", "own-rg"]);
   expect(JSON.stringify(at.model.asked)).not.toContain(WORD);
   expect(at.model.asked.at(0)?.lines).toEqual(["system", "user /go"]);

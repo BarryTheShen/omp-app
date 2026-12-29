@@ -4,6 +4,7 @@
  *
  * - `__omp_app_chat [omp's launch flags]` runs one chat on omp's SDK, speaking the app's protocol on stdin and stdout
  *   (`chat.ts`).
+ * - `__omp_app_pi` runs one chat on pi, the other program for the app's chats, with nothing of omp's (`harness/pi/`).
  * - `__omp_app_leases` answers which chats a live omp holds, by omp's own lease lookup (`leases.ts`), for the server.
  * - `__omp_app_mcp` runs the person's MCP servers for the chats of other harnesses (`mcp-servers.ts`), for the server.
  * - `__omp_app_wall <file> <command>` keeps the wall around an agent's chat, which it runs (`omp-host/wall-keeper.ts`).
@@ -29,6 +30,7 @@ import {
   CHAT_HOST_CHAT_ARG,
   CHAT_HOST_LEASES_ARG,
   CHAT_HOST_MCP_ARG,
+  CHAT_HOST_PI_ARG,
   CHAT_HOST_WALL_ARG,
 } from "@omp-app/contracts/chat-host/args";
 import { returnFreedMemory } from "./freed-memory";
@@ -42,6 +44,10 @@ if (Bun.isMainThread && argv[0] === CHAT_HOST_CHAT_ARG) {
   // chat would launch its own browser instead of the shared one (`tools/browser/registry.ts:222-230`).
   declareWorkerHostEntry();
   void import("./chat").then(({ runChat }) => runChat(argv.slice(1)));
+} else if (Bun.isMainThread && argv[0] === CHAT_HOST_PI_ARG) {
+  // Its arguments are where those of a program of its own would be, as it has them from source.
+  process.argv.splice(2, 1);
+  void import("../harness/pi/compiled");
 } else if (Bun.isMainThread && argv[0] === CHAT_HOST_LEASES_ARG) {
   // omp asks its daemon from a worker thread that re-enters this program.
   declareWorkerHostEntry();

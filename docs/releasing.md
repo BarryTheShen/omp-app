@@ -50,7 +50,7 @@ It only ever builds `main` and never starts from a pull request. Only one run go
 
 Nothing is published until every step before it has passed: when a smoke test fails, the run fails and the release does not exist. `release` creates the GitHub release `v<version>`, titled `omp app <version>`, with the files above attached, tagged on the commit that was built.
 
-**macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come.
+**macOS, Windows and the iPhone.** Once the release is published, `desktop-other` builds the window's bundle on GitHub's macOS and Windows runners from the released commit (`packaging/build-desktop-bundle.sh`) and checks that each window starts its server and that a chat on pi opens there (`packaging/smoke-desktop.ts`), and `iphone-app` builds the iPhone app's `.ipa` files. When all are done, `add` puts them on the release, each with its `.sha256` file. One that fails is missing there, and the others still come.
 
 ### The key that signs a release
 
@@ -92,7 +92,7 @@ You need a checkout with `bun install --frozen-lockfile` done, `dpkg-deb`, and B
 CHAT_HOST_BUN=/path/to/bun-1.5.0/bun bash packaging/build-deb.sh 0.3.1
 ```
 
-It builds the UI (`bun run build`), compiles `packages/server/scripts/omp-app.ts` into one program with Bun's runtime, and the version (`packages/server/scripts/build-server.ts`), with omp's native addon beside it (one file per CPU variant, `packages/server/scripts/native-addon.ts`; omp's browser relay, which the command runs, loads the addon), compiles the chat host (`packages/server/scripts/build-chat-host.ts`), and stages the package: `/usr/lib/omp-app/omp-app` (run as `/usr/bin/omp-app`, a link), `/usr/lib/omp-app/chat-host`, the native addon files beside them, `/usr/share/omp-app/ui`, an applications-menu entry (`packaging/omp-app.desktop`), the icon, and the user service (`packaging/omp-app.service`, installed at `/usr/lib/systemd/user/omp-app.service`). Its post-install script enables the service for every user (`systemctl --global enable omp-app.service`) and its pre-removal script turns that off again on removal. The result is `dist/release/omp-app_<version>_amd64.deb` and `dist/release/SHA256SUMS`.
+It builds the UI (`bun run build`), compiles `packages/server/scripts/omp-app.ts` into one program with Bun's runtime, and the version (`packages/server/scripts/build-server.ts`), with omp's native addon beside it (one file per CPU variant, `packages/server/scripts/native-addon.ts`; omp's browser relay, which the command runs, loads the addon), compiles the chat host (`packages/server/scripts/build-chat-host.ts`; pi is inside it, and what pi reads from the disk lies beside it, `packages/server/scripts/pi-program.ts`), and stages the package: `/usr/lib/omp-app/omp-app` (run as `/usr/bin/omp-app`, a link), `/usr/lib/omp-app/chat-host`, the native addon files and the folder `pi` beside them, `/usr/share/omp-app/ui`, an applications-menu entry (`packaging/omp-app.desktop`), the icon, and the user service (`packaging/omp-app.service`, installed at `/usr/lib/systemd/user/omp-app.service`). Its post-install script enables the service for every user (`systemctl --global enable omp-app.service`) and its pre-removal script turns that off again on removal. The result is `dist/release/omp-app_<version>_amd64.deb` and `dist/release/SHA256SUMS`.
 
 **The window:**
 
@@ -100,7 +100,7 @@ It builds the UI (`bun run build`), compiles `packages/server/scripts/omp-app.ts
 CHAT_HOST_BUN=/path/to/bun-1.5.0/bun bash packaging/build-desktop-deb.sh 0.3.1
 ```
 
-It needs Rust and the Linux libraries listed in [apps/desktop/README.md](../apps/desktop/README.md). It builds the UI, puts the UI, the compiled server (`omp-app-desktop-server`), the chat host and omp's native addon files into `apps/desktop/src-tauri/resources/` (git-ignored), and has Tauri build the package (`bun run tauri build --bundles deb`), which it recompresses with xz. It then checks the package's name, version and contents, that it shares no file with the terminal command's package (so both can be installed), and that its menu entry is named "omp app" with a New Window action. The result is `dist/desktop/omp-app-desktop_<version>_amd64.deb` and `dist/desktop/SHA256SUMS`. If you set `CARGO_TARGET_DIR`, it must be an absolute path.
+It needs Rust and the Linux libraries listed in [apps/desktop/README.md](../apps/desktop/README.md). It builds the UI, puts the UI, the compiled server (`omp-app-desktop-server`), the chat host with the folder `pi`, and omp's native addon files into `apps/desktop/src-tauri/resources/` (git-ignored), and has Tauri build the package (`bun run tauri build --bundles deb`), which it recompresses with xz. It then checks the package's name, version and contents, that it shares no file with the terminal command's package (so both can be installed), and that its menu entry is named "omp app" with a New Window action. The result is `dist/desktop/omp-app-desktop_<version>_amd64.deb` and `dist/desktop/SHA256SUMS`. If you set `CARGO_TARGET_DIR`, it must be an absolute path.
 
 ## Checking a package
 
@@ -111,7 +111,7 @@ xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
   bash packaging/desktop-smoke-test.sh dist/desktop/omp-app-desktop_<version>_amd64.deb
 ```
 
-- `packaging/smoke-test.sh` unpacks the package into a temporary folder and runs the installed command there, with its own home, state, agent and data folders; nothing outside the temporary folder is touched. What it checks is listed in [testing.md](testing.md#the-desktop-checks).
+- `packaging/smoke-test.sh` unpacks the package into a temporary folder and runs the installed command there, with its own home, state, agent and data folders; nothing outside the temporary folder is touched. It needs `bun` on the path and the repository's packages installed (one check asks the server for a chat on pi). What it checks is listed in [testing.md](testing.md#the-desktop-checks).
 - `packaging/desktop-smoke-test.sh` runs the window under a virtual display and a private session bus, and refuses to run when `WAYLAND_DISPLAY` is set or `DISPLAY` is not a virtual display. It needs `xvfb`, `xdotool`, ImageMagick, `dbus-x11`, Python 3, and `bun` on the path (one check runs the fake model). Its screenshots go into a `screenshots` folder beside the package.
 
 ## How an installed app gets an update
