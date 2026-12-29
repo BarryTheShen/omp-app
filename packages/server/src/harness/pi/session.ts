@@ -57,15 +57,16 @@ export interface PiSession {
   readonly given: readonly string[];
 }
 
-/** pi's session for the chat with this file; `ours` is what the chat's program does in it. */
+/** pi's session for the chat with this file, or with what came `before` one of its entries; `ours` is what the chat's program does in it. */
 export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
   ours: InlineExtension,
   { plugins = [], settings }: PiOptions,
+  before?: string,
 ): Promise<PiSession> {
   const cwd = file.folder;
-  const entries = await forPi(file);
+  const entries = await forPi(file, before);
   // pi goes on with this very list: what it adds is to be told from what it was given.
   const given = entries.map(({ id }) => id);
   const manager = SessionManager.inMemory(cwd, undefined, entries);

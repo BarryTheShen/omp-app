@@ -1,0 +1,22 @@
+/** What pi's program is, as the server knows it without reading any of pi's code. */
+import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
+import { TURNS_METHODS } from "../../chat-program/turns";
+
+export const PI = { harness: "pi", version: "1.12.0", features: ["typed"] };
+
+/** What it answers. */
+export const PI_METHODS = [
+  ...TURNS_METHODS,
+  "set_model",
+  "get_model_menu",
+  "set_thinking_level",
+  "get_available_thinking_levels",
+  "compact",
+  "bash",
+  "abort_bash",
+  "get_login_providers",
+  "login",
+  "cancel_sign_in",
+  "get_provider_accounts",
+  "logout_account",
+] as const satisfies readonly ChatHostMethod[];

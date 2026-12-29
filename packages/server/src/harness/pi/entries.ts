@@ -71,10 +71,11 @@ export function forFile(entry: PiEntry, follows?: string | null): NewEntry {
 
 /**
  * What pi is given of a chat that goes on: what counts since the last summary, and the last entry of each kind that a
- * plugin builds itself up from again, wherever it stands.
+ * plugin builds itself up from again, wherever it stands. `before`: only what came before this entry.
  */
-export async function forPi(file: ChatFile): Promise<FileEntry[]> {
-  const entries = sinceSummary(inPisOrder(file.entries));
+export async function forPi(file: ChatFile, before?: string): Promise<FileEntry[]> {
+  const end = file.entries.findLastIndex(({ id }) => id === before);
+  const entries = sinceSummary(inPisOrder(end < 0 ? file.entries : file.entries.slice(0, end)));
   const found: FileEntry[] = [
     {
       type: "session",
