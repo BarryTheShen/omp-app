@@ -68,7 +68,17 @@ test("each has the card of the app's tool that does the same, with what it did i
     const result = messages.find(({ toolCallId }) => toolCallId === call.id);
     return [`${call.name}: ${draw(call, result)}`];
   });
-  console.log(drawn.join("\n"));
+  expect(drawn.map((card) => card.split(" ¦ ")[0]?.replace(/ wall .*/, ""))).toEqual([
+    "read: notes.txt :1-5",
+    "write: new.ts 3 lines",
+    "edit: notes.txt +1 −1",
+    "bash: echo out; exit 3",
+    "grep: /WORDS/ in . i",
+    "glob: sub/*.txt",
+    "read: sub",
+  ]);
+  expect(drawn[3]).toContain("exit 3");
+  expect(drawn[3]).toMatch(/wall \d+ms/);
   const results = messages.filter(({ role }) => role === "toolResult");
   expect(results.map(({ toolName }) => toolName)).toEqual(SHOWN);
   // What the page hears while they run has the same names.
