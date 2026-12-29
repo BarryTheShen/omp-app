@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useNewChatsOn } from "../chat/newChatsOn";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { OMP } from "../ompName";
 import { HourDial } from "./HourDial";
@@ -30,6 +31,7 @@ import {
   menuChoices,
   NIGHT_PRESETS,
   nightsLabel,
+  ompRunsOn,
   timeOf,
   windowWords,
 } from "./ompUpdates";
@@ -141,6 +143,7 @@ const keptUpdates = lastSeen("omp-updates", checkedBy(OmpUpdates));
 export function OmpSection({ client }: { readonly client: AppClient }): ReactNode {
   const [info, setInfo] = useLastSeen(keptServer);
   const version = info === null ? undefined : (info.omp?.version ?? null);
+  const { programs } = useNewChatsOn(client);
   const [updates, setUpdates] = useLastSeen(keptUpdates);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -218,7 +221,7 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           ? "\u00a0"
           : version === null
             ? `This server found no ${OMP} to run.`
-            : `Your chats run on ${OMP} ${version}.`}
+            : ompRunsOn(version, programs.length > 0)}
       </p>
       {updates !== null && schedule !== undefined && job !== null && (
         <>

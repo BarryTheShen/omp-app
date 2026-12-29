@@ -1,9 +1,18 @@
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
-import { ChatSessionPort, FolderPath } from "@omp-app/contracts";
+import { ChatSessionPort, FolderPath, RunningChatsPort } from "@omp-app/contracts";
 import type { Locator, Page } from "@playwright/test";
 import { chatList, chatRow, messageBox, shownChat, transcript, welcome } from "./middle";
 import { png } from "./png";
-import { codeToType, expect, type RealApp, realTest, startNewChat } from "./real-omp";
+import {
+  codeToType,
+  expect,
+  type RealApp,
+  realTest,
+  startNewChat,
+  waitForFiniteAnimations,
+} from "./real-omp";
 
 /**
  * Chats of another program than omp in the web app, beside the real omp's: the echo
@@ -542,6 +551,152 @@ realTest.describe("a chat of another program than omp", () => {
         await expect(
           full(page.getByRole("region", { name: "Usage windows in Echo" })),
         ).toHaveAttribute("aria-valuenow", "60", { timeout: MINUTE });
+        nothingRefused(realApp);
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+  });
+
+  echoTest.describe("that wants a sign-in", () => {
+    echoTest.use({ echo: { signIn: true } });
+    const noModel = (page: Page) =>
+      transcript(page).getByRole("alert").filter({ hasText: "No model is set up yet" });
+    const settings = (page: Page) => page.getByRole("dialog", { name: "Settings", exact: true });
+    const signIn = (page: Page) => settings(page).getByRole("region", { name: "Sign-in for Echo" });
+    /** A page in the colours of its system, which `picture` changes. */
+    const opened = async (realApp: RealApp): Promise<Page> => {
+      const page = await realApp.open({ path: "/" });
+      await page.getByRole("button", { name: "Match the system" }).click();
+      return page;
+    };
+    const picture = async (page: Page, name: string) => {
+      for (const colorScheme of ["dark", "light"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await waitForFiniteAnimations(page);
+        await page.screenshot({ path: echoTest.info().outputPath(`${name}-${colorScheme}.png`) });
+      }
+    };
+    /** A new chat on the echo, as a person begins it. */
+    const begin = async (page: Page): Promise<void> => {
+      await startNewChat(page);
+      await runsOn(page).click();
+      await page.getByRole("menuitemradio", { name: "Echo", exact: true }).click();
+      await expect(runsOn(page)).toHaveAccessibleName("Runs on: Echo");
+      await live(page);
+    };
+    const choose = async (page: Page, provider: string): Promise<void> => {
+      await signIn(page).getByRole("combobox", { name: "Provider to sign in to" }).click();
+      await page.getByRole("option", { name: provider }).click();
+      await signIn(page).getByRole("button", { name: "Sign in", exact: true }).click();
+    };
+
+    echoTest(
+      "says so in its new chat, and from there leads to its own sign-in in Settings, whose key is hidden and gives the chat its models",
+      async ({ realApp }) => {
+        const KEY = "made-up-key-of-the-echo";
+        const page = await opened(realApp);
+        await begin(page);
+        await expect(noModel(page)).toBeVisible({ timeout: MINUTE });
+        await picture(page, "no-model");
+
+        // The menu with nothing in it leads there too.
+        await model(page).click();
+        await page.getByText("Nobody is signed in to a provider yet.").waitFor({ timeout: MINUTE });
+        await picture(page, "no-model-menu");
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Sign in", exact: true })
+          .click();
+        await expect(signIn(page)).toBeInViewport({ timeout: MINUTE });
+        await page.keyboard.press("Escape");
+        await expect(settings(page)).toHaveCount(0);
+        await noModel(page).getByRole("button", { name: "Sign in" }).click();
+        await expect(signIn(page)).toBeInViewport({ timeout: MINUTE });
+
+        await choose(page, "Valleys");
+        await signIn(page).getByRole("button", { name: "With a key" }).click({ timeout: MINUTE });
+        const box = signIn(page).getByLabel("Enter the Valleys key");
+        await expect(box).toHaveAttribute("type", "password");
+        await box.fill(KEY);
+        await picture(page, "sign-in-key");
+        await signIn(page).getByRole("button", { name: "Finish sign-in" }).click();
+        const valleys = signIn(page).getByRole("listitem", { name: "Valleys", exact: true });
+        await expect(valleys).toContainText("Signed in with a key", { timeout: MINUTE });
+        await expect(valleys.getByRole("button", { name: "Sign in again" })).toBeVisible();
+        await expect(valleys).not.toContainText("Used by this chat");
+        await picture(page, "signed-in");
+
+        // Settings' own chat stands nowhere: what runs is the chat the page opened with, and this one.
+        const client = createAppClient({
+          url: `${realApp.origin.replace(/^http/, "ws")}/ws`,
+          token: realApp.token,
+          webSocketFactory: (url) =>
+            new WebSocket(url, {
+              headers: { origin: realApp.origin },
+            } as unknown as string[]) as unknown as WebSocketLike,
+          reconnect: { maxAttempts: 1 },
+        });
+        const { chats } = await client.port(RunningChatsPort).list({});
+        client.dispose();
+        expect(chats).toHaveLength(2);
+
+        await page.keyboard.press("Escape");
+        await expect(model(page)).toHaveAccessibleName("Model: Echo", { timeout: MINUTE });
+        await expect(noModel(page)).toHaveCount(0);
+        await send(page, "hello there");
+        await expect(transcript(page).getByText("hello there", { exact: true })).toHaveCount(2, {
+          timeout: MINUTE,
+        });
+        expect(realApp.log()).not.toContain(KEY);
+        nothingRefused(realApp);
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    echoTest(
+      "goes on with the message it stopped at once somebody has signed in on a phone, where its sign-in says why it does not start",
+      async ({ realApp }) => {
+        const page = await opened(realApp);
+        await begin(page);
+        await send(page, "hello there");
+        await expect(noModel(page).getByRole("button", { name: "Sign in" })).toBeVisible({
+          timeout: MINUTE,
+        });
+        await expect(noModel(page)).toHaveCount(1);
+
+        const missing = join(realApp.appDataDir, "echo-missing");
+        await writeFile(missing, "");
+        const phone = await opened(realApp);
+        await phone.setViewportSize({ width: 390, height: 844 });
+        await phone.keyboard.press("Control+,");
+        await settings(phone).getByRole("button", { name: "Providers" }).click();
+        await expect(signIn(phone).getByRole("alert")).toContainText(
+          "Echo is not set up on this computer.",
+          { timeout: MINUTE },
+        );
+        await signIn(phone).scrollIntoViewIfNeeded();
+        await picture(phone, "phone-not-started");
+        await rm(missing);
+        await signIn(phone).getByRole("button", { name: "Try again" }).click();
+        await choose(phone, "Hills");
+        await signIn(phone)
+          .getByRole("button", { name: "With an account" })
+          .click({ timeout: MINUTE });
+        await expect(
+          signIn(phone).getByRole("link", { name: "Open the sign-in page" }),
+        ).toBeVisible({ timeout: MINUTE });
+        await signIn(phone).getByLabel("Paste the code").fill("abc");
+        await picture(phone, "phone-sign-in");
+        await signIn(phone).getByRole("button", { name: "Finish sign-in" }).click();
+        await expect(
+          signIn(phone).getByRole("listitem", { name: "Hills", exact: true }),
+        ).toContainText("Signed in with an account", { timeout: MINUTE });
+        await picture(phone, "phone-signed-in");
+
+        await page.getByRole("button", { name: "Go on" }).click({ timeout: MINUTE });
+        await expect(transcript(page).getByText("hello there", { exact: true })).toHaveCount(2, {
+          timeout: MINUTE,
+        });
         nothingRefused(realApp);
         expect(realApp.problems).toEqual([]);
       },

@@ -38,8 +38,8 @@ const FILE_WATCH_REGISTRY = resolve(
 );
 const LOGGING = resolve(APP_ROOT, "packages/server/src/logging/index.ts");
 const ECHO = resolve(APP_ROOT, "packages/server/test/harness-echo/harness.ts");
-/** The echo beside omp or not; `limits`: what is said of its accounts' limits, as `omp usage --json` prints it. */
-type Echo = boolean | { readonly limits: unknown };
+/** The echo beside omp or not, and what more of it a test wants (`EchoGiven`, harness.ts). */
+type Echo = boolean | { readonly limits?: unknown; readonly signIn?: boolean };
 const PI = resolve(APP_ROOT, "packages/server/src/harness/pi/harness.ts");
 const PI_PROGRAM = resolve(APP_ROOT, "packages/server/test/harness-pi/main.ts");
 /** pi beside omp on the same fake model, or as a build has it; an object: what else its program is told (`Told`, `test/harness-pi/pi.ts`). */
@@ -442,9 +442,7 @@ async function startServer(
   const beside = [
     ...(options.echo === false
       ? []
-      : [
-          `echoHarness(at, ${options.echo === true ? "undefined" : JSON.stringify(options.echo.limits)})`,
-        ]),
+      : [`echoHarness(at, ${options.echo === true ? "{}" : JSON.stringify(options.echo)})`]),
     ...(options.pi === false
       ? []
       : [

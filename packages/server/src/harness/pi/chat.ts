@@ -238,9 +238,7 @@ class PiChat implements HarnessedChat {
       if ((await this.#models.getAvailable()).length === 0) return;
       await this.#end("reload");
       await this.open({ anew: true });
-      const model = this.#model();
-      if (model !== undefined)
-        this.#chat.frame.emit({ type: "config_update", model: named(model) });
+      this.#chat.frame.emit({ type: "model_changed" });
     }).catch((error: Error) => this.#warn(`The sign-in was not taken up: ${error.message}`));
   }
 

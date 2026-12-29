@@ -1,18 +1,28 @@
 /** The echo as a harness of a server (`harnesses` of the composition's options): what no build of the app has. */
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Harness } from "../../src/harness/harness";
-import { ECHO, ECHO_METHODS } from "./echo";
+import { ECHO, ECHO_METHODS, ECHO_SIGN_IN_METHODS } from "./echo";
+import { echoSignIn, WANTS_SIGN_IN } from "./sign-in";
+
+export { echoSignIn } from "./sign-in";
 
 const PROGRAM = join(import.meta.dir, "main.ts");
 
-/** A file that is there once somebody signed in, as old as that. */
-export const echoSignIn = (home: string): string => join(home, ".echo-sign-in");
+/** While this file is in the app data folder, an echo that wants a sign-in does not start. */
+const ECHO_MISSING = "echo-missing";
 
-/** `limits`: how full its accounts' limits are, in the form `omp usage --json` prints; it reads none when left out. */
+export interface EchoGiven {
+  /** How full its accounts' limits are, in the form `omp usage --json` prints; it reads none when left out. */
+  readonly limits?: unknown;
+  /** It wants a sign-in before it has a model (`sign-in.ts`); left out, it knows nothing of any. */
+  readonly signIn?: boolean;
+}
+
 export function echoHarness(
   server: { readonly appDataDir: string; readonly homeDir: string },
-  limits?: unknown,
+  { limits, signIn = false }: EchoGiven = {},
 ): Harness {
   const root = join(server.appDataDir, "chats", ECHO.harness, "sessions");
   return {
@@ -21,7 +31,7 @@ export function echoHarness(
     root,
     program: {
       version: ECHO.version,
-      methods: ECHO_METHODS,
+      methods: signIn ? ECHO_SIGN_IN_METHODS : ECHO_METHODS,
       features: [...ECHO.features, ...(limits === undefined ? [] : ["limits"])],
     },
     start: async ({ goesOn }) => {
@@ -29,11 +39,14 @@ export function echoHarness(
       return {
         command: [process.execPath, PROGRAM],
         args: file === null ? [root] : [root, file],
-        env: { HOME: server.homeDir },
+        env: { HOME: server.homeDir, ...(signIn ? { [WANTS_SIGN_IN]: "1" } : {}) },
         file,
       };
     },
-    problem: async () => null,
+    problem: async () =>
+      signIn && existsSync(join(server.appDataDir, ECHO_MISSING))
+        ? "Echo is not set up on this computer."
+        : null,
     heldElsewhere: async () => "no",
     signedInAt: () =>
       stat(echoSignIn(server.homeDir)).then(

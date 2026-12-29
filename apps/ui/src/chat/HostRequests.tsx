@@ -186,10 +186,11 @@ function RequestCard({
       );
       break;
     case "ui.input": {
-      const { signIn, placeholder } = request.params;
+      const { signIn, placeholder, secret = false } = request.params;
       const box = (
         <TextAnswer
-          half={half()}
+          half={secret ? null : half()}
+          secret={secret}
           initial=""
           placeholder={placeholder}
           multiline={false}
@@ -374,6 +375,7 @@ function TextAnswer({
   initial,
   placeholder,
   multiline,
+  secret = false,
   busy,
   onAnswer,
 }: {
@@ -382,6 +384,8 @@ function TextAnswer({
   readonly initial: string;
   readonly placeholder?: string | undefined;
   readonly multiline: boolean;
+  /** A key or a password: hidden as it is typed. */
+  readonly secret?: boolean;
   readonly busy: boolean;
   readonly onAnswer: Answer;
 }): ReactNode {
@@ -408,6 +412,7 @@ function TextAnswer({
       ) : (
         <Input
           aria-label="Your answer"
+          {...(secret ? { type: "password", autoComplete: "new-password" } : {})}
           placeholder={placeholder}
           value={text}
           onChange={(event) => type(event.target.value)}
