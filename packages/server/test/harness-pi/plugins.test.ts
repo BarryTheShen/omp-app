@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Asked, Reply } from "./model";
-import { endAll, entriesOf, HOME, place, test, until } from "./rig";
+import { asksTheSame, endAll, entriesOf, type Given, HOME, place, test, until } from "./rig";
 
 afterEach(endAll);
 
@@ -80,6 +80,33 @@ const working =
     last(asked) === "user go"
       ? call("bg_run", { name, command, isAgent: false, ...more })
       : { text: "done" };
+
+test("a job that ends in a reply the person then stops stands in the chat, and is read with the next message", async () => {
+  const at = await place((asked) =>
+    last(asked) === "user talk"
+      ? { text: "long", after: 30_000 }
+      : working("Wait for the rain", "until [ -e rain ]; do sleep 0.05; done")(asked),
+  );
+  const given: Given = { plugins: ["background"] };
+  const chat = await at.start(given);
+  await chat.ask("prompt", { text: "go" });
+  await until(() => chat.events.some(({ type }) => type === "prompt_result"));
+  await chat.ask("prompt", { text: "talk" });
+  await until(() => at.model.asked.length === 3);
+  await Bun.write(join(at.folder, "rain"), "");
+  await until(async () => !(await chat.ask("get_state", {})).hasPendingAsyncWork);
+  await chat.ask("abort", {});
+  await chat.settled();
+  expect((await entriesOf(chat.file)).at(-1)).toMatchObject({ customType: "async-result" });
+  await Bun.sleep(QUIET_MS);
+  expect(at.model.asked).toHaveLength(3);
+  const lines = await asksTheSame(at, chat, given, "and?");
+  expect(lines.slice(-3)).toEqual([
+    "user talk",
+    expect.stringContaining("<background-task-notification>"),
+    "user and?",
+  ]);
+});
 
 test("a job: in the chat's list with what it wrote; no rest and no handing back before it is answered", async () => {
   const command = "echo dry; until [ -e rain ]; do sleep 0.05; done; echo wet; exit 3";
