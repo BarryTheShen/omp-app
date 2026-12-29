@@ -146,6 +146,18 @@ export class Harnesses {
     return this.others.find(({ root }) => file.startsWith(root + sep)) ?? this.omp;
   }
 
+  /** The harness a call to the server is about, as a chat names it: by the call's own word, its chat or its file. */
+  asksOf(args: unknown, fileOf: (threadId: ThreadId) => string | undefined): string | undefined {
+    const { harness, threadId, sessionFile } = (args ?? {}) as {
+      readonly harness?: string;
+      readonly threadId?: ThreadId;
+      readonly sessionFile?: string;
+    };
+    if (typeof harness === "string") return this.asked(harness);
+    const file = sessionFile ?? (threadId === undefined ? undefined : fileOf(threadId));
+    return file === undefined ? undefined : this.idOf(file);
+  }
+
   /** The same as a chat names it: undefined for omp's. */
   idOf(file: string): string | undefined {
     const harness = this.of(file);
