@@ -52,6 +52,47 @@ const PAGES: Record<string, string> = {
     <input type=file hidden onchange="this.previousElementSibling.textContent = this.files[0].name">`,
 };
 
+async function until(check: () => boolean): Promise<void> {
+  for (const end = Date.now() + 5_000; !check(); await Bun.sleep(20))
+    if (Date.now() > end) throw new Error(`timed out: ${check}`);
+}
+
+test("a tab that the browser lists before it has said that it is open is not taken for the user's", async () => {
+  const targets = [{ targetId: "theirs", type: "page", title: "Theirs", url: "about:blank" }];
+  // As the person's own does, by the relay of its extension.
+  const relay = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request, server) =>
+      server.upgrade(request)
+        ? undefined
+        : Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${server.port}` }),
+    websocket: {
+      message: async (socket, text) => {
+        const { id, method } = JSON.parse(String(text));
+        if (method === "Target.createTarget") {
+          targets.push({ targetId: "new", type: "page", title: "New", url: "about:blank" });
+          await Bun.sleep(100);
+        }
+        const result =
+          method === "Target.getTargets" ? { targetInfos: targets } : { targetId: "new" };
+        socket.send(JSON.stringify({ id, result }));
+      },
+    },
+  });
+  const chat = new Browser(async () => ({
+    address: `http://127.0.0.1:${relay.port}`,
+    whose: "person",
+  }));
+  const helper = chat.beside();
+  const opens = helper.open().catch(() => undefined);
+  await until(() => targets.length === 2);
+  const { others } = await chat.list();
+  expect(others.map(({ title }) => title)).toEqual(["Theirs"]);
+  await Promise.all([chat.end(), helper.end(), opens]);
+  await relay.stop(true);
+});
+
 describe.skipIf(chrome === null)("the browser's tools in a page", () => {
   let folder: string;
   let site: ReturnType<typeof Bun.serve>;
@@ -60,8 +101,13 @@ describe.skipIf(chrome === null)("the browser's tools in a page", () => {
   let asked = 0;
 
   /** What a tool answers, or why it failed, in words. */
-  const call = async (name: string, params: object, signal?: AbortSignal): Promise<string> => {
-    const tool = browserTools(browser).find((one) => one.name === name);
+  const call = async (
+    name: string,
+    params: object,
+    signal?: AbortSignal,
+    of = browser,
+  ): Promise<string> => {
+    const tool = browserTools(of).find((one) => one.name === name);
     if (tool === undefined) throw new Error(`no tool ${name}`);
     try {
       const { content } = await tool.run(params, { agent: "main", signal });
@@ -412,6 +458,60 @@ describe.skipIf(chrome === null)("the browser's tools in a page", () => {
     );
     expect(result.value).toContain('"name":"Mine"');
     line.close();
+  }, 30_000);
+
+  test("a helper beside the chat has tabs of its own: neither is told of the other's, and only its own go with it", async () => {
+    const helper = browser.beside();
+    const does = (name: string, params: object): Promise<string> =>
+      call(name, params, undefined, helper);
+    const at = (path: string) => ({ url: `${site.url.origin}${path}` });
+    const theirs = await app.open(`${site.url.origin}/files`);
+    await until(() => app.tabs().some(({ id, title }) => id === theirs && title === "Files"));
+    const users = (list: string): readonly string[] => list.match(/^u\d+ .*$/gm) ?? [];
+    const before = users(await call("browser_tabs", {}));
+    const there = app.tabs().map(({ id }) => id);
+    await Promise.all([open("/late"), does("browser_open", at("/leads"))]);
+    const led = await does("browser_do", {
+      steps: [{ do: "click", on: "text=In a tab of its own" }],
+    });
+    expect(led).toMatch(/perhaps by this page: t\d+/);
+    // The one its page opened is its own, too.
+    const chats = await call("browser_tabs", {});
+    expect(users(chats)).toEqual(before);
+    expect(chats).toMatch(/^t\d+ "Late"/m);
+    expect(chats).not.toContain("/leads");
+    const helpers = await does("browser_tabs", {});
+    expect(helpers).toMatch(/^t\d+ "Leads"/m);
+    expect(helpers).not.toContain("/late");
+
+    // One of the user's that the helper was asked to work in is no other's meanwhile.
+    const named = (list: string) => /^(u\d+) "Files"/m.exec(list)?.[1];
+    const use = { use: named(chats) };
+    await does("browser_tabs", { use: named(await does("browser_tabs", { find: "/files" })) });
+    expect(await call("browser_tabs", use)).toBe(
+      `FAILED Another agent of this chat works in ${use.use} now.`,
+    );
+    await helper.end();
+    await until(() => app.tabs().length === there.length + 1);
+    expect(app.tabs().map(({ id }) => id)).toEqual(expect.arrayContaining(there));
+    expect(await call("browser_tabs", use)).toContain('"Files"');
+  }, 30_000);
+
+  test("a tab that is just being opened as its helper is stopped is closed too", async () => {
+    await open("/form");
+    const before = app.tabs().length;
+    for (const ms of [0, 1, 2, 4, 8, 16, 32]) {
+      const helper = browser.beside();
+      const stop = new AbortController();
+      const opens = call("browser_open", { url: `${site.url.origin}/leads` }, stop.signal, helper);
+      await Bun.sleep(ms);
+      stop.abort();
+      await opens;
+      await helper.end();
+    }
+    // Whatever would still come is there by then, and Chrome takes its time to close one that was just opened.
+    await Bun.sleep(500);
+    await until(() => app.tabs().length === before);
   }, 30_000);
 
   test("the server is asked where the browser is for a new tab, not for each call", async () => {
