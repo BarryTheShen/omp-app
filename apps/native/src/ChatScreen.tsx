@@ -48,6 +48,7 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated, { useDerivedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { newChatsOn, useNewChatsOn } from "../../ui/src/chat/newChatsOn";
 import { chatIsGone } from "../../ui/src/chat/openFailure";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
@@ -68,7 +69,9 @@ import { hasPersistentChats } from "../../ui/src/standing/persistentChats";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import { stepDone } from "./appTimes";
+import { boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
 import { backToBox } from "./boxBack";
+import { sendEach } from "./boxFiles";
 import { ChatPills } from "./ChatPills";
 import { ChatTop } from "./ChatTop";
 import { Composer, type Mention } from "./Composer";
@@ -100,7 +103,8 @@ import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
 import { keepModelsOf } from "./modelCache";
-import { NewChatKind } from "./NewChatKind";
+import { NewChatKind, RunsOnChoice } from "./NewChatChoices";
+import { programChosen } from "./newChatPrograms";
 import { openAgain } from "./openAgain";
 import { PaneHead } from "./PaneHead";
 import { PlanCard } from "./PlanCard";
@@ -220,6 +224,15 @@ export interface ChatHost {
   readonly named: (key: string, threadId: ThreadId) => void;
   /** The server named the folder of a chat opened without one. */
   readonly inFolder: (key: string, folder: FolderPath) => void;
+  /**
+   * This new chat, nothing said in it yet, runs on another program: it is opened again there, with what is in its box.
+   * `program`: the one chosen for it (`HarnessInfo.id`); without, the one new chats run on now. `persistent`: it becomes
+   * an agent, as chosen in it.
+   */
+  readonly runOn: (
+    key: string,
+    ask: { readonly program?: string; readonly persistent: boolean },
+  ) => void;
   /** The server lost this new, empty chat (it restarted): a new one takes its place. */
   readonly lost: (key: string) => void;
   /** The server has no such chat, neither running nor saved. */
@@ -336,10 +349,14 @@ export const ChatScreen = memo(function ChatScreen({
   useEffect(() => {
     const stopGone = chat.onGone(() => host.lost(paneKey));
     const stopRefused = chat.onRefused(notOpen);
+    const stopRunOn = chat.onRunOn((program) =>
+      host.runOn(paneKey, { program, persistent: chat.beginsPersistent }),
+    );
     const stopMoved = chat.onMoved((threadId) => host.named(paneKey, threadId));
     return () => {
       stopGone();
       stopRefused();
+      stopRunOn();
       stopMoved();
       void chat.dispose();
     };
@@ -369,6 +386,11 @@ export const ChatScreen = memo(function ChatScreen({
       current = false;
     };
   }, [chat, attempt, host, paneKey, notOpen]);
+  // What is attached to a new chat went up into the folder of the one opened before it, and goes into its own now.
+  useEffect(() => {
+    if (target.kind === "new")
+      void sendEach(client, chat, boxAttachments.beginNewChat(target.home));
+  }, [client, chat, target]);
   useEffect(() => {
     if (failure === null) return;
     return openAgain(client, failure.why, () => setAttempt((count) => count + 1));
@@ -471,11 +493,21 @@ export const ChatScreen = memo(function ChatScreen({
       ),
     [snapshot, transcript, groupTools],
   );
-  /** A new chat with nothing said in it yet, which may still become a persistent agent. */
-  const asksKind =
-    target.kind === "new" &&
-    hasPersistentChats(client) &&
-    !snapshot.entries.some(({ type }) => type === "message");
+  /** A new chat with nothing said in it yet: what it begins as is its person's to say. */
+  const begins = target.kind === "new" && !snapshot.entries.some(({ type }) => type === "message");
+  const asksKind = begins && hasPersistentChats(client);
+  const { programs } = useNewChatsOn(client);
+  const asksProgram = begins && chat.programOpen;
+  // What new chats run on changed (in Settings, on another device, with the server) before anything was said in this one.
+  const standard =
+    target.kind === "new"
+      ? newChatsOn(client).runs(programChosen(target.home ?? NEW_CHAT_BOX))
+      : undefined;
+  const elsewhere = asksProgram && target.kind === "new" && standard !== target.harness;
+  useEffect(() => {
+    if (elsewhere && !chat.store.hasMessages)
+      host.runOn(paneKey, { persistent: chat.beginsPersistent });
+  }, [elsewhere, chat, host, paneKey]);
   useDrawn("chat");
   // What this chat keeps its person waiting for: nothing on screen yet, its newest messages still being read (a kept
   // copy shows meanwhile), an older window at the top they scrolled to.
@@ -1692,6 +1724,17 @@ export const ChatScreen = memo(function ChatScreen({
                                           lacks.has("signIn")
                                         }
                                       />
+                                      {asksProgram && programs.length > 0 ? (
+                                        <RunsOnChoice
+                                          chat={chat}
+                                          onPick={(program) =>
+                                            host.runOn(paneKey, {
+                                              program,
+                                              persistent: chat.beginsPersistent,
+                                            })
+                                          }
+                                        />
+                                      ) : null}
                                       {asksKind ? (
                                         <TourTarget name={tourName("new-chat-kind", front)}>
                                           <NewChatKind chat={chat} />
