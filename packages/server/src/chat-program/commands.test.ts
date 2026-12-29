@@ -57,7 +57,7 @@ test("any other message is one like any other, but for omp's command for its MCP
   for (const text of ["/compact", "/compactly", "/tmp is full", "/skill:baking a loaf"])
     expect(await say(text)).toEqual({ resultFollows: true });
   expect(asked).toEqual(["/compact", "/compactly", "/tmp is full", "/skill:baking a loaf"]);
-  expect(say("/mcp list")).rejects.toThrow("Only omp's chats have /mcp");
+  expect(say("/mcp list")).rejects.toThrow("This chat has no /mcp");
 });
 
 test("a message that names a skill tells the model to read it first, with the files sent along by their paths", () => {
