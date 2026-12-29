@@ -20,6 +20,8 @@ export const carriesPlaceholder = (
 ): string =>
   `Saved secrets are filled in only for commands (${commands.join(", ")}), and this ${tool} call holds the placeholder of ${name}. Put the value where it is needed with a command instead.`;
 
+const AGAIN_MS = 5_000;
+
 const PLACEHOLDERS = new RegExp(SECRET_PLACEHOLDER_PATTERN.source, "g");
 /** Without the secret's name, which the person may have changed since a model wrote it. */
 const codeOf = (placeholder: string): string => placeholder.replace(/^\$\$[A-Z0-9]+_/, "$$$$");
@@ -38,18 +40,28 @@ export class Secrets {
   /** Settles once the server has said what is saved, or that it says nothing. */
   readonly known: Promise<void> = this.#first.promise;
 
-  /** Hears of every change for as long as the chat runs. */
-  async follow(requests: HostRequests, log: (message: string) => void): Promise<void> {
-    try {
-      for (let known: string | null = null; ; ) {
+  /**
+   * Hears of every change for as long as the chat runs. The server cannot always say it, as while the person's settings
+   * have a mistake in them: it is asked again after `againMs`.
+   */
+  async follow(
+    requests: HostRequests,
+    log: (message: string) => void,
+    againMs = AGAIN_MS,
+  ): Promise<void> {
+    for (let known: string | null = null; !requests.closed; ) {
+      try {
         const now: SavedSecrets = await requests.send("app.secrets", { known }).answer;
         this.take(now);
         this.#first.resolve();
         known = now.version;
+      } catch (error) {
+        this.#first.resolve();
+        if (requests.closed) return;
+        log(`secrets: ${(error as Error).message}`);
+        // The chat's end does not wait for it.
+        await new Promise<void>((later) => setTimeout(later, againMs).unref());
       }
-    } catch (error) {
-      if (!requests.closed) log(`secrets: no more is heard of them: ${(error as Error).message}`);
-      this.#first.resolve();
     }
   }
 
