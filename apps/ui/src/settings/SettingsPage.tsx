@@ -45,6 +45,8 @@ import {
   valueText,
   wide,
 } from "./model";
+import { ProgramSignIns } from "./ProgramSignIns";
+import { signInAnchor } from "./programSignIn";
 import { SearchKeys } from "./SearchKeys";
 import { SettingControl } from "./SettingControl";
 import { SignIn } from "./SignIn";
@@ -55,8 +57,11 @@ const APP_TAB = "app";
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** Where the settings open: the app's tab, or its Server section with the cursor in the link field. */
-export type SettingsPlace = "app" | "server";
+/**
+ * Where the settings open: the app's tab, its Server section with the cursor in the link field, or the sign-in of a
+ * program that runs chats (`HarnessInfo.id`).
+ */
+export type SettingsPlace = "app" | "server" | { readonly signIn: string };
 
 /**
  * omp's settings in one sheet, as Tern's prefs page: tabs with what changed, search, and each row's Reset. On a phone it
@@ -137,7 +142,9 @@ function SettingsSheet({
   const config = useConfig(client, thisFolder ? { layer, folder } : { layer, folder: null });
   const versions = useAppVersions(client);
   // On a phone the tab list comes first, then the chosen tab; elsewhere, or for the Server section, the app's own tab.
-  const [tabId, setTabId] = useState<string | null>(phone && place === "app" ? null : APP_TAB);
+  const [tabId, setTabId] = useState<string | null>(
+    typeof place === "object" ? "providers" : phone && place === "app" ? null : APP_TAB,
+  );
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const { programs } = useNewChatsOn(client);
@@ -150,17 +157,22 @@ function SettingsSheet({
   useEffect(() => {
     pageRef.current?.scrollTo({ top: 0 });
   }, [tabId, searching]);
-  /** An App section a search result opened: after the scroll to the top above, the page goes to it. */
-  const [goTo, setGoTo] = useState<string | null>(null);
+  /** The section to show, by its element's id: after the scroll to the top above, the page goes to it. */
+  const [goTo, setGoTo] = useState<string | null>(
+    typeof place === "object" ? signInAnchor(place.signIn) : null,
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a page of omp's settings is there once they are read
   useEffect(() => {
     if (goTo === null) return;
-    document.getElementById(appSectionAnchor(goTo))?.scrollIntoView({ block: "start" });
+    const section = document.getElementById(goTo);
+    if (section === null) return;
+    section.scrollIntoView({ block: "start" });
     setGoTo(null);
-  }, [goTo]);
+  }, [goTo, data]);
   const openSection = (id: string): void => {
     setQuery("");
     setTabId(APP_TAB);
-    setGoTo(id);
+    setGoTo(appSectionAnchor(id));
   };
 
   const byKey = useMemo(() => new Map((data?.settings ?? []).map((def) => [def.key, def])), [data]);
@@ -426,6 +438,7 @@ function SettingsSheet({
                   tab.id === "providers" ? (
                     <>
                       <SignIn controller={controller} />
+                      <ProgramSignIns client={client} folder={folder} />
                       <SearchKeys controller={controller} onClose={onClose} />
                       <SavedSecrets client={client} />
                     </>
