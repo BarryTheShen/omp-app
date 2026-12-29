@@ -887,280 +887,288 @@ function Shell({
             <ThreadIdsContext value={threads.known}>
               <GoToVoiceContext value={threads.goToVoice}>
                 <OpenSignIn value={openSignIn}>
-                <ConnectionBanner client={client} onChangeServer={showServers} />
-                <UpdatePopup client={client} />
-                <DownloadsTray />
-                <RequestPrompt client={client} />
-                <SecretNotice client={client} />
-                <WordsNotice client={client} />
-                <Sidebar
-                  client={client}
-                  folderMenu={<FolderMenu client={client} choice={choice} />}
-                  folder={folder}
-                  home={choice.home}
-                  list={list}
-                  running={running}
-                  middle={inTheMiddle}
-                  hidden={(phone && !listInFront) || listHidden}
-                  onOpen={openChat}
-                  onNewChat={() => newChat(folder)}
-                  // A chat this page still holds open shows without its file: reading it ahead would be a read for nothing.
-                  onPrefetch={(session) => {
-                    if (!chatCache.holds(client, session.id))
-                      prefetchWindow(client, session.id, session.sessionFile);
-                  }}
-                  onDelete={forget}
-                  onSettings={showSettings}
-                  onAgent={showAgent}
-                  onHelper={showHelper}
-                  onAllHelpers={(target) => {
-                    openChat(target);
-                    showPanel("agents");
-                  }}
-                  onToAll={() => setToAll(true)}
-                  onDashboard={showDashboard}
-                  dashboardWaiting={dashboardWaiting}
-                  onAddTodo={addChatTodo}
-                  onStopRunning={stopRunning}
-                  onWhatsNew={showWhatsNew}
-                  onShortcuts={showShortcuts}
-                  places={places}
-                  phone={phone}
-                  connection={
-                    // In the desktop window the line also says which server it shows, and switches to another.
-                    desktopBridgeNow !== null && !phone ? (
-                      <ServerMenu
-                        client={client}
-                        bridge={desktopBridgeNow}
-                        onAddServer={addServer}
-                      />
-                    ) : (
-                      <ConnectionDot client={client} line={!phone} />
-                    )
-                  }
-                  edge={
-                    phone ? undefined : (
-                      <ColumnEdge
-                        column={LIST_COLUMN}
-                        width={chatList.width}
-                        onResize={chatList.resize}
-                      />
-                    )
-                  }
-                  onHide={phone ? undefined : toggleList}
-                />
-                <main
-                  data-tour="middle"
-                  className={cn(
-                    // z-1: over the unseen sheet an open menu lays on the page. A click here closes the menu and does what it
-                    // is for; the sheet would take it, and only the next one would.
-                    "relative z-1 my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-l2 bg-panel max-sm:m-0 max-sm:rounded-none max-sm:border-0",
-                    listInFront && !details && "hidden",
-                    listHidden && "ml-1.5",
-                  )}
-                >
-                  {phone && !details && (
-                    // The phone's top bar: back to the list (marked while another chat waits on you), the chat's name, its
-                    // details, a new chat.
-                    <div
-                      data-tour="phone-top-bar"
-                      className="flex h-11 shrink-0 items-center gap-1 px-1"
-                    >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-11 shrink-0 text-t2"
-                        aria-label={waitsElsewhere ? "Chats, one waiting on you" : "Chats"}
-                        onClick={() => showList(true)}
-                      >
-                        <ChevronLeft />
-                        {/* On the narrowest phones the chat's name needs the room more. */}
-                        <span className="max-[359px]:hidden">Chats</span>
-                        {waitsElsewhere && (
-                          <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
-                        )}
-                      </Button>
-                      {here.place.kind !== "chat" && here.place.kind !== "new" ? (
-                        // A chat's helper; the dashboard or an agent's page of a window that was wide: a phone's own fill
-                        // its screen.
-                        <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium text-t1">
-                          <PlaceName place={here.place} controller={shownChat} />
-                        </h1>
-                      ) : (
-                        <TitleMenu
-                          client={client}
-                          list={list}
-                          focused={inTheMiddle.chat}
-                          onDelete={forget}
-                        />
-                      )}
-                      <PhoneDetailsButton
-                        chat={shownChat}
-                        waiting={shownWaiting}
-                        fresh={shownNew}
-                        onOpen={(panel) => showPanel(panel ?? sidePanel.panel)}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-11 shrink-0 text-t2"
-                        aria-label="New chat"
-                        onClick={() => newChat(folder)}
-                      >
-                        <SquarePen />
-                      </Button>
-                    </div>
-                  )}
-                  {details && (
-                    <ChatDetails
-                      client={client}
-                      folder={folder}
-                      chat={shownChat}
-                      openGoal={setGoalFor}
-                      openChat={(target) => {
-                        hidePanel();
-                        openChat(target);
-                      }}
-                      onBack={() => {
-                        hidePanel();
-                        showList(false);
-                      }}
-                    />
-                  )}
-                  {/* Kept while the details show, hidden, so the chat is as it was when they close. */}
-                  <div className={cn("flex min-h-0 flex-1 flex-col", details && "hidden")}>
-                    <Middle
-                      ref={middle}
-                      client={client}
-                      places={places}
-                      folder={folder}
-                      phone={phone}
-                      panel={!phone && sidePanel.open ? sidePanel.panel : null}
-                      leading={
-                        listHidden ? (
-                          <Button
-                            data-tour="chat-list-show"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="shrink-0 text-t3 hover:text-t1"
-                            aria-label="Show the chat list"
-                            title={`Show the chat list  ${keycap(KEYS.chatList)}`}
-                            onClick={toggleList}
-                          >
-                            <PanelLeftOpen />
-                          </Button>
-                        ) : undefined
-                      }
-                      onChat={setShownChat}
-                      onOpenChat={openChat}
-                      onGoal={setGoalFor}
-                      onThread={threads.show}
-                    />
-                  </div>
-                </main>
-                {!phone && (
-                  <PanelRail
-                    chat={shownChat}
-                    onDashboard={toggleDashboard}
-                    dashboardShown={inDashboard}
+                  <ConnectionBanner client={client} onChangeServer={showServers} />
+                  <UpdatePopup client={client} />
+                  <DownloadsTray />
+                  <RequestPrompt client={client} />
+                  <SecretNotice client={client} />
+                  <WordsNotice client={client} />
+                  <Sidebar
+                    client={client}
+                    folderMenu={<FolderMenu client={client} choice={choice} />}
+                    folder={folder}
+                    home={choice.home}
+                    list={list}
+                    running={running}
+                    middle={inTheMiddle}
+                    hidden={(phone && !listInFront) || listHidden}
+                    onOpen={openChat}
+                    onNewChat={() => newChat(folder)}
+                    // A chat this page still holds open shows without its file: reading it ahead would be a read for nothing.
+                    onPrefetch={(session) => {
+                      if (!chatCache.holds(client, session.id))
+                        prefetchWindow(client, session.id, session.sessionFile);
+                    }}
+                    onDelete={forget}
+                    onSettings={showSettings}
+                    onAgent={showAgent}
+                    onHelper={showHelper}
+                    onAllHelpers={(target) => {
+                      openChat(target);
+                      showPanel("agents");
+                    }}
+                    onToAll={() => setToAll(true)}
+                    onDashboard={showDashboard}
                     dashboardWaiting={dashboardWaiting}
-                    workbenchWaiting={shownWaiting}
-                    workThreads={workThreads}
-                  />
-                )}
-                <Palette
-                  open={palette}
-                  onOpenChange={setPalette}
-                  client={client}
-                  list={list}
-                  places={places}
-                  middle={middle}
-                  folder={folder}
-                  onOpenChat={openChat}
-                  onNewChat={newChatBeside}
-                  onShortcuts={showShortcuts}
-                  onSetGoal={setGoalFor}
-                  onSettings={showSettings}
-                  onDashboard={showDashboard}
-                  onAddServer={addServer}
-                  onNewWindow={newWindow}
-                  onInbox={showInbox}
-                  onWhatsNew={showWhatsNew}
-                  onToAll={() => setToAll(true)}
-                />
-                {desktopBridgeNow !== null && (
-                  <AddServer
-                    bridge={desktopBridgeNow}
-                    open={addingServer}
-                    onOpenChange={setAddingServer}
-                  />
-                )}
-                <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
-                <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} places={places} />
-                <SetupHost
-                  client={client}
-                  onSignIn={showSettings}
-                  onOpening={() => setSettings(false)}
-                  onFineTune={fineTune}
-                />
-                <GoalDialog controller={goalFor} onClose={() => setGoalFor(null)} />
-                <MessageToAll
-                  client={client}
-                  open={toAll}
-                  onOpenChange={setToAll}
-                  onChat={openChat}
-                />
-                <GoOnDialog client={client} onOpen={openById} />
-                {settingsLoaded && (
-                  <Boundary page="settings" onClose={() => setSettings(false)}>
-                    <Suspense fallback={null}>
-                      <ThreadLinkContext
-                        value={(thread) => {
-                          setSettings(false);
-                          threads.show(thread);
-                        }}
-                      >
-                        <SettingsPage
+                    onAddTodo={addChatTodo}
+                    onStopRunning={stopRunning}
+                    onWhatsNew={showWhatsNew}
+                    onShortcuts={showShortcuts}
+                    places={places}
+                    phone={phone}
+                    connection={
+                      // In the desktop window the line also says which server it shows, and switches to another.
+                      desktopBridgeNow !== null && !phone ? (
+                        <ServerMenu
                           client={client}
-                          folder={folder}
-                          controller={settingsChat}
-                          phone={phone}
-                          place={settingsPlace}
-                          open={settings}
-                          onOpenChange={setSettings}
-                          onWhatsNew={() => {
-                            setSettings(false);
-                            showWhatsNew();
-                          }}
+                          bridge={desktopBridgeNow}
+                          onAddServer={addServer}
                         />
-                      </ThreadLinkContext>
-                    </Suspense>
-                  </Boundary>
-                )}
-                {dashboardLoaded && (
-                  <Boundary page="dashboard" onClose={() => setDashboard(false)}>
-                    <Suspense fallback={null}>
-                      <DashboardPage
+                      ) : (
+                        <ConnectionDot client={client} line={!phone} />
+                      )
+                    }
+                    edge={
+                      phone ? undefined : (
+                        <ColumnEdge
+                          column={LIST_COLUMN}
+                          width={chatList.width}
+                          onResize={chatList.resize}
+                        />
+                      )
+                    }
+                    onHide={phone ? undefined : toggleList}
+                  />
+                  <main
+                    data-tour="middle"
+                    className={cn(
+                      // z-1: over the unseen sheet an open menu lays on the page. A click here closes the menu and does what it
+                      // is for; the sheet would take it, and only the next one would.
+                      "relative z-1 my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-l2 bg-panel max-sm:m-0 max-sm:rounded-none max-sm:border-0",
+                      listInFront && !details && "hidden",
+                      listHidden && "ml-1.5",
+                    )}
+                  >
+                    {phone && !details && (
+                      // The phone's top bar: back to the list (marked while another chat waits on you), the chat's name, its
+                      // details, a new chat.
+                      <div
+                        data-tour="phone-top-bar"
+                        className="flex h-11 shrink-0 items-center gap-1 px-1"
+                      >
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-11 shrink-0 text-t2"
+                          aria-label={waitsElsewhere ? "Chats, one waiting on you" : "Chats"}
+                          onClick={() => showList(true)}
+                        >
+                          <ChevronLeft />
+                          {/* On the narrowest phones the chat's name needs the room more. */}
+                          <span className="max-[359px]:hidden">Chats</span>
+                          {waitsElsewhere && (
+                            <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
+                          )}
+                        </Button>
+                        {here.place.kind !== "chat" && here.place.kind !== "new" ? (
+                          // A chat's helper; the dashboard or an agent's page of a window that was wide: a phone's own fill
+                          // its screen.
+                          <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium text-t1">
+                            <PlaceName place={here.place} controller={shownChat} />
+                          </h1>
+                        ) : (
+                          <TitleMenu
+                            client={client}
+                            list={list}
+                            focused={inTheMiddle.chat}
+                            onDelete={forget}
+                          />
+                        )}
+                        <PhoneDetailsButton
+                          chat={shownChat}
+                          waiting={shownWaiting}
+                          fresh={shownNew}
+                          onOpen={(panel) => showPanel(panel ?? sidePanel.panel)}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-11 shrink-0 text-t2"
+                          aria-label="New chat"
+                          onClick={() => newChat(folder)}
+                        >
+                          <SquarePen />
+                        </Button>
+                      </div>
+                    )}
+                    {details && (
+                      <ChatDetails
                         client={client}
-                        open={dashboard}
-                        onOpenChange={setDashboard}
-                        onOpenChat={openChat}
+                        folder={folder}
+                        chat={shownChat}
+                        openGoal={setGoalFor}
+                        openChat={(target) => {
+                          hidePanel();
+                          openChat(target);
+                        }}
+                        onBack={() => {
+                          hidePanel();
+                          showList(false);
+                        }}
                       />
-                    </Suspense>
-                  </Boundary>
-                )}
-                {agent !== null && (
-                  <Boundary onClose={() => setAgent(null)}>
-                    <Suspense fallback={null}>
-                      <AgentPage
+                    )}
+                    {/* Kept while the details show, hidden, so the chat is as it was when they close. */}
+                    <div className={cn("flex min-h-0 flex-1 flex-col", details && "hidden")}>
+                      <Middle
+                        ref={middle}
                         client={client}
-                        id={agent}
-                        onClose={() => setAgent(null)}
+                        places={places}
+                        folder={folder}
+                        phone={phone}
+                        panel={!phone && sidePanel.open ? sidePanel.panel : null}
+                        leading={
+                          listHidden ? (
+                            <Button
+                              data-tour="chat-list-show"
+                              variant="ghost"
+                              size="icon-sm"
+                              className="shrink-0 text-t3 hover:text-t1"
+                              aria-label="Show the chat list"
+                              title={`Show the chat list  ${keycap(KEYS.chatList)}`}
+                              onClick={toggleList}
+                            >
+                              <PanelLeftOpen />
+                            </Button>
+                          ) : undefined
+                        }
+                        onChat={setShownChat}
+                        onOpenChat={openChat}
+                        onGoal={setGoalFor}
                         onThread={threads.show}
                       />
-                    </Suspense>
-                  </Boundary>
-                )}
+                    </div>
+                  </main>
+                  {!phone && (
+                    <PanelRail
+                      chat={shownChat}
+                      onDashboard={toggleDashboard}
+                      dashboardShown={inDashboard}
+                      dashboardWaiting={dashboardWaiting}
+                      workbenchWaiting={shownWaiting}
+                      workThreads={workThreads}
+                    />
+                  )}
+                  <Palette
+                    open={palette}
+                    onOpenChange={setPalette}
+                    client={client}
+                    list={list}
+                    places={places}
+                    middle={middle}
+                    folder={folder}
+                    onOpenChat={openChat}
+                    onNewChat={newChatBeside}
+                    onShortcuts={showShortcuts}
+                    onSetGoal={setGoalFor}
+                    onSettings={showSettings}
+                    onDashboard={showDashboard}
+                    onAddServer={addServer}
+                    onNewWindow={newWindow}
+                    onInbox={showInbox}
+                    onWhatsNew={showWhatsNew}
+                    onToAll={() => setToAll(true)}
+                  />
+                  {desktopBridgeNow !== null && (
+                    <AddServer
+                      bridge={desktopBridgeNow}
+                      open={addingServer}
+                      onOpenChange={setAddingServer}
+                    />
+                  )}
+                  <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
+                  <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} places={places} />
+                  <SetupHost
+                    client={client}
+                    onSignIn={showSettings}
+                    onOpening={() => setSettings(false)}
+                    onFineTune={fineTune}
+                  />
+                  <GoalDialog controller={goalFor} onClose={() => setGoalFor(null)} />
+                  <MessageToAll
+                    client={client}
+                    open={toAll}
+                    onOpenChange={setToAll}
+                    onChat={openChat}
+                  />
+                  <GoOnDialog
+                    client={client}
+                    onOpen={openById}
+                    onToast={(words) => {
+                      const chat = middle.current?.focused();
+                      chat?.controller.store.toast(words, "error");
+                      return chat != null;
+                    }}
+                  />
+                  {settingsLoaded && (
+                    <Boundary page="settings" onClose={() => setSettings(false)}>
+                      <Suspense fallback={null}>
+                        <ThreadLinkContext
+                          value={(thread) => {
+                            setSettings(false);
+                            threads.show(thread);
+                          }}
+                        >
+                          <SettingsPage
+                            client={client}
+                            folder={folder}
+                            controller={settingsChat}
+                            phone={phone}
+                            place={settingsPlace}
+                            open={settings}
+                            onOpenChange={setSettings}
+                            onWhatsNew={() => {
+                              setSettings(false);
+                              showWhatsNew();
+                            }}
+                          />
+                        </ThreadLinkContext>
+                      </Suspense>
+                    </Boundary>
+                  )}
+                  {dashboardLoaded && (
+                    <Boundary page="dashboard" onClose={() => setDashboard(false)}>
+                      <Suspense fallback={null}>
+                        <DashboardPage
+                          client={client}
+                          open={dashboard}
+                          onOpenChange={setDashboard}
+                          onOpenChat={openChat}
+                        />
+                      </Suspense>
+                    </Boundary>
+                  )}
+                  {agent !== null && (
+                    <Boundary onClose={() => setAgent(null)}>
+                      <Suspense fallback={null}>
+                        <AgentPage
+                          client={client}
+                          id={agent}
+                          onClose={() => setAgent(null)}
+                          onThread={threads.show}
+                        />
+                      </Suspense>
+                    </Boundary>
+                  )}
                 </OpenSignIn>
               </GoToVoiceContext>
             </ThreadIdsContext>
