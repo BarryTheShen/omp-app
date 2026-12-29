@@ -11,27 +11,29 @@
  *   the runs (`works`), which leave the chat unsettled.
  * - `/retry` alone asks for the last request again: what the apps send for a press on Retry, and the server once a limit
  *   is over. It never reaches a model.
+ * - A chat goes back to an earlier message (`navigate_tree`), and what is said next follows that one.
  */
 import type {
   AssistantMessage,
   ChatMessage,
   SessionEvent,
+  SessionStats,
   UserMessage,
 } from "@omp-app/contracts/chat";
 import type {
   ChatHostMethod,
   ChatHostState,
+  NavigateTreeResult,
   PromptResultEvent,
   QueuedMessage,
   QueueName,
 } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "./chat-file";
 import { SessionEventStream } from "./events";
+import { forModel } from "./for-model";
 import type { ChatFrame, ChatMethods } from "./frame";
-import { isMcpCommand, NO_MCP_COMMAND } from "./mcp";
 import { HostMethodError } from "./method-error";
 import type { Secrets } from "./secrets";
-import { withFilePaths } from "./sent-files";
 
 /** What a chat answers through its turns; its program adds the models and what more it has. */
 export const TURNS_METHODS = [
@@ -44,7 +46,9 @@ export const TURNS_METHODS = [
   "get_state",
   "set_event_options",
   "new_session",
+  "navigate_tree",
   "set_session_name",
+  "get_session_stats",
   "hand_back",
   "replay_live",
   "live_events",
@@ -58,7 +62,7 @@ export type RunEvent = Exclude<
 
 /** One run, as the harness gets it. */
 export interface Run {
-  /** What is asked, files sent along named by their paths; for another try, what the last request asked. */
+  /** What is asked, as a model is to have it (`forModel`); for another try, what the last request asked. */
   readonly messages: readonly QueuedMessage[];
   /** The last request again: the chat has these messages already. */
   readonly again: boolean;
@@ -95,6 +99,8 @@ export interface TurnsOptions {
   readonly works?: () => boolean;
   /** Tells a server that takes the chat over what more of the harness's is live. */
   readonly replay?: () => void;
+  /** The chat went back: the harness goes on from what its file says now. Left out: it reads the file for each run. */
+  readonly wentBack?: () => Promise<void>;
   /** What is said is known to a run once they are, and without their values. Left out: the chat has none. */
   readonly secrets?: Pick<Secrets, "known" | "hidden">;
   /** Finds a run's `background`, before it is answered; fails once the run is stopped. */
@@ -257,8 +263,6 @@ export class Turns {
       if (text.trim() === RETRY && !images?.length)
         return { resultFollows: this.#retry(id, begins) };
       if (isEmpty({ text, images })) return { resultFollows: false };
-      // A model that is sent it would make something up.
-      if (isMcpCommand(text)) throw new Error(NO_MCP_COMMAND);
       if (this.#run !== undefined && streamingBehavior === undefined)
         throw new HostMethodError("agent_busy", "The chat is at work.");
       const queue = streamingBehavior === "followUp" ? "followUp" : "steering";
@@ -306,6 +310,15 @@ export class Turns {
       this.#file = this.#options.another();
       this.#options.frame.sessionChanged(sequence);
       return { cancelled: false };
+    },
+    navigate_tree: ({ entryId }) => this.alone(() => this.#goBack(entryId)),
+    get_session_stats: async () => {
+      const { contextUsage } = this.#options.state();
+      return {
+        sessionFile: this.#file.path,
+        ...spentIn(this.#file.messages),
+        ...(contextUsage === undefined ? {} : { contextUsage }),
+      };
     },
     set_session_name: async ({ name }) => {
       if (name.trim() === "") throw new Error("A chat's name cannot be empty.");
@@ -391,6 +404,26 @@ export class Turns {
     }
     begins();
     void this.#work({ messages: [message] });
+  }
+
+  /** Goes back in the chat (`ChatFile.rewind`), which keeps the model and the level it is set to. */
+  async #goBack(entryId: string): Promise<NavigateTreeResult> {
+    const { model, thinkingLevel } = this.#options.state();
+    const file = this.#file;
+    const said = file.rewind(entryId);
+    const set = file.setTo;
+    const name = model && `${model.provider}/${model.id}`;
+    if (name !== undefined && name !== set.model)
+      file.append({ type: "model_change", model: name });
+    if (thinkingLevel !== undefined && thinkingLevel !== set.thinkingLevel)
+      file.append({ type: "thinking_level_change", thinkingLevel });
+    await this.#options.wentBack?.();
+    const { leafId } = file;
+    // It is the file's last entry too, but a window that shows the chat to its end would read nothing anew for that.
+    this.#options.frame.emit({ type: "leaf_changed", leafId, atEnd: false });
+    if (said === null) return { cancelled: false, leafId };
+    const { text, images = [] } = questionOf(said);
+    return { cancelled: false, leafId, editorText: text, editorImages: images };
   }
 
   /** Another try at the last request; false when it was answered, or something runs. */
@@ -509,7 +542,7 @@ export class Turns {
 
   /** What a person said, as the harness gets it. */
   #given(said: QueuedMessage): QueuedMessage {
-    return { ...queued(said), text: withFilePaths(said.text, this.#file.path) };
+    return { ...queued(said), text: forModel(said.text, this.#file.path) };
   }
 
   /** The chat shows what a person said, as the run takes it up. */
@@ -629,6 +662,25 @@ function questionOf({ content }: UserMessage): QueuedMessage {
     text: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
     images: content.flatMap((part) => (part.type === "image" ? [part] : [])),
   });
+}
+
+/** What these messages came to. */
+function spentIn(
+  messages: readonly ChatMessage[],
+): Omit<SessionStats, "sessionFile" | "contextUsage"> {
+  const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let [userMessages, assistantMessages, toolCalls, cost] = [0, 0, 0, 0];
+  for (const message of messages) {
+    if (message.role === "user") userMessages += 1;
+    if (message.role !== "assistant") continue;
+    assistantMessages += 1;
+    toolCalls += message.content.filter(({ type }) => type === "toolCall").length;
+    if (message.usage === undefined) continue;
+    for (const kind of ["input", "output", "cacheRead", "cacheWrite"] as const)
+      tokens[kind] += message.usage[kind];
+    cost += message.usage.cost.total;
+  }
+  return { userMessages, assistantMessages, toolCalls, tokens, premiumRequests: 0, cost };
 }
 
 /** A reply that was stopped or failed. */

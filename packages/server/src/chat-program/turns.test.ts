@@ -37,7 +37,7 @@ const say = (run: Run, message: AssistantMessage): void => {
 function chat(
   answer: (run: Run) => Promise<void>,
   command?: () => Promise<void>,
-  more: Pick<TurnsOptions, "background" | "answered" | "works"> = {},
+  more: Pick<TurnsOptions, "background" | "answered" | "works" | "wentBack"> = {},
 ) {
   const begin = (): ChatFile =>
     ChatFile.begin(join(folder, "sessions"), "/work", (error) => {
@@ -562,4 +562,90 @@ test("a job that goes on beside the runs keeps the chat from its rest until it h
   at.turns.settle();
   await at.quiet();
   expect(at.told().slice(-3)).toEqual(["ends", "2 completed", "settled"]);
+});
+
+test("a chat goes back to an earlier message, which comes back for the box, and keeps the model it is set to", async () => {
+  const wentBack: unknown[] = [];
+  const at = chat(
+    async (run) => say(run, reply("answered", { provider: "p", model: "m" })),
+    undefined,
+    { wentBack: async () => void wentBack.push(at.turns.file.messages.length) },
+  );
+  const asks = (id: string, text: string, images?: (typeof PICTURE)[]) =>
+    at.ask(id, "prompt", { text, ...(images === undefined ? {} : { images }) });
+  const { file } = at.turns;
+  file.append({ type: "model_change", model: "p/other" });
+  await asks("1", "one");
+  await at.quiet();
+  file.append({ type: "model_change", model: "p/m" });
+  await asks("2", "two", [PICTURE]);
+  await at.quiet();
+  const saidAs = (text: string) =>
+    file.entries.find((entry) => entry.type === "message" && textOf(entry.message) === text)?.id;
+  const [second, first] = [saidAs("two [image]"), saidAs("one")];
+
+  await at.ask("3", "navigate_tree", { entryId: second });
+  expect(at.answerTo("3")?.result).toEqual({
+    cancelled: false,
+    leafId: file.leafId,
+    editorText: "two",
+    editorImages: [PICTURE],
+  });
+  expect(wentBack).toEqual([2]);
+  expect(at.events().at(-2)).toEqual({ type: "leaf_changed", leafId: file.leafId, atEnd: false });
+  // It is set to that model there too: nothing says so again.
+  expect(file.entries.filter(({ type }) => type === "model_change")).toHaveLength(2);
+  await asks("4", "instead");
+  await at.quiet();
+  expect(file.messages.map(textOf)).toEqual(["one", "answered", "instead", "answered"]);
+
+  // To before the first message, where the chat was set to another model.
+  await at.ask("5", "navigate_tree", { entryId: first });
+  expect(at.answerTo("5")?.result).toMatchObject({ editorText: "one", editorImages: [] });
+  expect(
+    file.entries.map((entry) => (entry.type === "model_change" ? entry.model : entry.type)),
+  ).toEqual(["p/other", "custom", "p/m"]);
+  await at.ask("6", "navigate_tree", { entryId: "no such" });
+  expect(at.answerTo("6")).toMatchObject({ error: { message: "The chat has no such message." } });
+  expect(at.told().at(-1)).toBe("settled");
+});
+
+test("a chat does not go back while it is at work, and says what is in its context", async () => {
+  const { promise: until, resolve: end } = Promise.withResolvers<void>();
+  const at = chat(async (run) => {
+    say(
+      run,
+      reply("answered", {
+        content: [
+          { type: "toolCall", id: "1", name: "read", arguments: {} },
+          { type: "text", text: "read" },
+        ],
+        usage: {
+          input: 5,
+          output: 3,
+          cacheRead: 100,
+          cacheWrite: 7,
+          totalTokens: 115,
+          cost: { total: 0.25 },
+        },
+      }),
+    );
+    await until;
+  });
+  await at.ask("1", "prompt", { text: "one" });
+  await at.quiet();
+  const { file } = at.turns;
+  await at.ask("2", "navigate_tree", { entryId: file.leafId });
+  expect(at.answerTo("2")).toMatchObject({ error: { code: "session_busy" } });
+  await at.ask("3", "get_session_stats");
+  expect(at.answerTo("3")?.result).toEqual({
+    sessionFile: file.path,
+    userMessages: 1,
+    assistantMessages: 1,
+    toolCalls: 1,
+    tokens: { input: 5, output: 3, cacheRead: 100, cacheWrite: 7 },
+    premiumRequests: 0,
+    cost: 0.25,
+  });
+  end();
 });
