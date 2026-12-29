@@ -33,6 +33,9 @@ export function signedOutModel(
     : known[0];
 }
 
+/** A message was refused for want of a sign-in, and the chat has said so. */
+export class SignedOut extends Error {}
+
 /** What the chat says while nobody is signed in to its model's provider. */
 export function signedOutHint(provider: string): string {
   const listed = getOAuthProviders().find(({ id }) => id === provider)?.name;

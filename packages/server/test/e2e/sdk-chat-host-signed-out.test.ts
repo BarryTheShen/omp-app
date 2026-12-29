@@ -158,6 +158,61 @@ describe("a saved chat whose provider is signed out", () => {
     );
 
     programTest(
+      `${program.name}: messages that waited in a paused chat wait on when it goes on signed out, and go after a sign-in`,
+      async () => {
+        const chat = await chats.start(command, {
+          folders: await chats.prepare({
+            agentFiles: { "extensions/sign-in.ts": EXTENSION },
+            nativeDiscovery: true,
+          }),
+          saved: savedOn("signed-out/fake-model"),
+        });
+        chat.client.onRequest(async () => ({ value: "a-key" }));
+        await chat.client.hello;
+        const waits = async () => {
+          const { queuedMessages, pausedAt } = await chat.client.request("get_state", {});
+          return [queuedMessages.steering, pausedAt !== undefined];
+        };
+        const said = (from: number) =>
+          chat.events.slice(from).flatMap(({ event }) => {
+            if (event.type !== "message_end" || event.message.role !== "user") return [];
+            const { content } = event.message;
+            if (typeof content === "string") return [content];
+            return content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+          });
+        await chat.client.request("pause", {});
+        const messages = ["say hello", "and then this"];
+        for (const text of messages) await chat.client.request("prompt", { text });
+        expect(await waits()).toEqual([messages, true]);
+
+        const before = chat.events.length;
+        await chat.client.request("resume", {});
+        await chat.nextAfter(
+          before,
+          (event) => event.type === "ui_notify" && event.message === signedOutWords("Signed Out"),
+        );
+        await chat.nextAfter(
+          before,
+          (event) => event.type === "pause_changed" && event.pausedAt !== null,
+        );
+        await Bun.sleep(1_000);
+        expect(await waits()).toEqual([messages, true]);
+        expect(said(before)).toEqual([]);
+
+        await chat.client.request("login", { providerId: "signed-out" });
+        await chat.client.request("resume", {});
+        await chat.nextAfter(before, (event) => event.type === "session_settled");
+        expect(await waits()).toEqual([[], false]);
+        expect(said(before)).toEqual(messages);
+        const results = chat.events.flatMap(({ event }) =>
+          event.type === "prompt_result" ? [event.status] : [],
+        );
+        expect(results).toEqual(["completed", "completed"]);
+      },
+      120_000,
+    );
+
+    programTest(
       `${program.name}: a model omp does not know is refused as before`,
       async () => {
         const chat = await chats.start(command, { saved: savedOn("gone/some-model") });

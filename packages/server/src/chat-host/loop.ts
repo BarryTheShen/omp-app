@@ -131,7 +131,7 @@ import { type HostAnswer, SendOnce } from "./send-once";
 import type { ChatSession } from "./session-factory";
 import { SettleWatcher } from "./settle";
 import { SignIn } from "./sign-in";
-import { signedOutHint } from "./signed-out";
+import { SignedOut, signedOutHint } from "./signed-out";
 import {
   cancelSubagent,
   readSubagentTranscript,
@@ -292,7 +292,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   /** Messages for this chat while it is paused and at rest: they stand with omp's queue until it goes on. */
   const waiting = new Waiting({
     paused: () => agentPauseGate.paused,
+    pause: () => void agentPauseGate.pause(),
     streams: () => session.isStreaming,
+    queued: ({ text, queue }) => session.getQueuedMessages()[queue].includes(text),
+    takeQueued: ({ text, queue }) => session.takeQueuedMessage(text, queue) !== undefined,
     changed: () => {
       const { steering, followUp, liveSteered } = session.getQueuedMessages();
       const images = queuedImages(session);
@@ -634,7 +637,9 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       const restored = session.clearQueue({ forInterrupt: true });
       await interrupt();
       return {
-        steering: [...waited.steering, ...restored.steering].map(queuedMessage),
+        steering: [...waiting.stopped(), ...waited.steering, ...restored.steering].map(
+          queuedMessage,
+        ),
         followUp: [...waited.followUp, ...restored.followUp].map(queuedMessage),
       };
     },
@@ -1267,7 +1272,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         throw error;
       const hint = signedOutHint(session.model.provider);
       ui.notify(hint, "warning");
-      throw new Error(hint);
+      throw new SignedOut(hint);
     });
 
   /** Starts a message's turn, or lets it wait in a chat that is paused and at rest (`waiting.ts`). */
@@ -1289,23 +1294,40 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       });
       return start.admitted ? { kind: "admitted" } : { kind: "failed", error: start.error };
     }
+    let owed = ticket;
+    // A result goes by the runs since its prompt was taken.
+    const oweAnew = (): PromptTicket => {
+      results.discard(owed);
+      owed = results.begin(ticket.requestId);
+      return owed;
+    };
     waiting.add({
       ...queuedMessage(message),
       queue: asked === "followUp" ? "followUp" : "steering",
-      start: async () => {
-        // A result goes by the runs since its prompt was taken, which is now.
-        results.discard(ticket);
-        const now = results.begin(ticket.requestId);
+      start: async (done) => {
+        const now = oweAnew();
         const start = await startPrompt({
           ticket: now,
           results,
           tracker,
-          run: (onPromptAdmitted) => run(onPromptAdmitted, asked ?? "steer"),
+          run: async (onPromptAdmitted) => {
+            try {
+              const invoked = await run(onPromptAdmitted, asked ?? "steer");
+              if (done(invoked ? "done" : "answered")) oweAnew();
+              return invoked;
+            } catch (error) {
+              if (done("refused")) {
+                oweAnew();
+                // Nobody else hears why. (A missing sign-in is told in the chat already, `withModelHint`.)
+                if (!(error instanceof SignedOut)) ui.notify(errorMessage(error), "error");
+              }
+              throw error;
+            }
+          },
         });
         if (!start.admitted) results.fail(now, start.error.message);
-        return start.admitted;
       },
-      taken: () => results.settle(ticket),
+      taken: () => results.settle(owed),
     });
     return { kind: "admitted" };
   };
