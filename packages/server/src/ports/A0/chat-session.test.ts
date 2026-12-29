@@ -516,6 +516,28 @@ async function until(ready: () => boolean, ms = 5_000): Promise<void> {
   for (const end = Date.now() + ms; !ready() && Date.now() < end; ) await Bun.sleep(1);
 }
 
+/** One provider's 5-hour window at `usedPercent`, resetting at `resetsAt` (epoch ms). */
+function fiveHour(providerId: string, usedPercent: number, resetsAt: number): UsageLimitsResult {
+  return {
+    state: "ready",
+    fetchedAt: new Date(0).toISOString(),
+    providers: [
+      {
+        providerId,
+        windows: [
+          {
+            label: "5 Hour",
+            usedPercent,
+            resetsAt: new Date(resetsAt).toISOString(),
+            accounts: 1,
+            durationMs: 5 * 3_600_000,
+          },
+        ],
+      },
+    ],
+  };
+}
+
 /**
  * What a file of the runtime's holds now, before its first write `none`. Opened once: Bun 1.3's `Bun.file` goes by the
  * length it saw at `exists()`, and cut off the longer file that took its place meanwhile.
@@ -3943,6 +3965,27 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
     expect(paramsOf(created[2], "goal")).toEqual([]);
   });
 
+  test("paused in the middle of a reply as it ended, it is told so once it is to go on, and not once it was stopped", async () => {
+    for (const stop of [false, true]) {
+      const { created, handlers, timer, first } = await opened();
+      const ask = (method: string) =>
+        getHandler(handlers, "request")(request(authorityThread, method, {}), call("one"));
+      first.emitEvent({ type: "agent_start" });
+      await ask("pause");
+      first.crash();
+      timer.fireAll();
+      await until(() => paramsOf(created[1], "pause").length === 1);
+      await ticks();
+      expect(paramsOf(created[1], "prompt")).toEqual([]);
+      if (stop) await ask("abort");
+      await ask("resume");
+      await ticks();
+      expect(
+        paramsOf(created[1], "prompt").map(({ text }) => splitAppNotice(String(text))),
+      ).toEqual(stop ? [] : [expect.objectContaining({ source: "restart" })]);
+    }
+  });
+
   test("ending in a reply that was stopped, it is not told to go on", async () => {
     const { created, handlers, timer, first } = await opened();
     first.emitEvent({ type: "agent_start" });
@@ -4314,6 +4357,61 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
         { text: "two", streamingBehavior: "followUp" },
       ]);
       await part.runtime.dispose();
+    }
+  });
+
+  test("a reply a usage rule held as the computer was started again goes on once the rule lets it, also when somebody looked at it", async () => {
+    for (const looked of [false, true]) {
+      const dir = join(scratch, crypto.randomUUID());
+      const clock = { now: Date.now() };
+      let read: (result: UsageLimitsResult) => void = () => undefined;
+      const held = () => {
+        const timer = firingTimer();
+        const more: Partial<A0PortContext> = {
+          usageResumeClock: { now: () => clock.now, timer },
+          usagePauseFile: join(dir, "rules", "usage-pause.json"),
+          usageLimits: {
+            subscribe: (listener) => {
+              read = listener;
+              return () => undefined;
+            },
+          },
+        };
+        return { ...server(dir, more), timer };
+      };
+      const first = held();
+      await first.open();
+      const [host] = first.created;
+      if (host === undefined) throw new Error("missing fake host");
+      host.extraState = { model: { provider: "anthropic", id: "opus" } };
+      host.emitEvent({ type: "agent_start" });
+      const handlers = first.runtime.registrations[0]?.handlers as HandlerSet;
+      await getHandler(handlers, "setUsagePause")(
+        { threadId: authorityThread, percent: 90 },
+        call("one"),
+      );
+      const reset = clock.now + 3_600_000;
+      read(fiveHour("anthropic", 91, reset));
+      await until(() => first.runtime.usagePauses.usagePausesIn(folder)[0]?.hold != null);
+      const rules = join(dir, "rules", "usage-pause.json");
+      while (!JSON.stringify(await keptIn(rules, null)).includes("anthropic")) await Bun.sleep(1);
+      await first.runtime.dispose();
+
+      const next = held();
+      await next.runtime.goOnWithWaiting();
+      expect(next.created).toHaveLength(0);
+      if (looked) {
+        await next.open();
+        await ticks();
+        expect(paramsOf(next.created[0], "pause")).toHaveLength(1);
+        await next.stop();
+        expect(paramsOf(next.created[0], "prompt")).toEqual([]);
+      }
+      clock.now = reset + 3_600_000;
+      next.timer.fireAll();
+      await until(() => paramsOf(next.created.at(-1), "prompt").length === 1);
+      expect(next.created).toHaveLength(looked ? 2 : 1);
+      await next.runtime.dispose();
     }
   });
 
@@ -4740,28 +4838,6 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
   afterAll(async () => {
     await removeTree(scratch);
   });
-
-  /** One provider's 5-hour window at `usedPercent`, resetting at `resetsAt` (epoch ms). */
-  function fiveHour(providerId: string, usedPercent: number, resetsAt: number): UsageLimitsResult {
-    return {
-      state: "ready",
-      fetchedAt: new Date(0).toISOString(),
-      providers: [
-        {
-          providerId,
-          windows: [
-            {
-              label: "5 Hour",
-              usedPercent,
-              resetsAt: new Date(resetsAt).toISOString(),
-              accounts: 1,
-              durationMs: 5 * 3_600_000,
-            },
-          ],
-        },
-      ],
-    };
-  }
 
   test("a chat marked through the port pauses at its limit on its model's provider, resumes at the reset, and the list hears each change", async () => {
     const created: FakeChatHost[] = [];
