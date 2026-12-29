@@ -137,8 +137,9 @@ export function BoxField({
         // Six lines at most on a phone, twelve on a computer, each plus its padding: a full box shows whole lines. A
         // computer's also leaves its buttons in a short window (35% of it at most). A phone's empty box keeps its
         // placeholder (the model's name) on one line: WebKit ignores `white-space` on `::placeholder`, so a long name
-        // wrapped and was cut by the box; it takes `placeholder-shown` instead.
-        className={`relative block w-full resize-none bg-transparent text-t1 outline-none [field-sizing:content] placeholder:text-t3 ${face} ${phone ? "max-h-[calc(6lh_+_22px)] min-h-[1lh] min-w-0 placeholder:truncate placeholder-shown:truncate" : "max-h-[min(calc(12lh_+_1rem),35dvh)] min-h-[2lh]"}`}
+        // wrapped and was cut by the box; it takes `placeholder-shown` instead. As `pre`, never `nowrap`: with that,
+        // WebKit swallows the first letter typed into a box that was just emptied of more than one line.
+        className={`relative block w-full resize-none bg-transparent text-t1 outline-none [field-sizing:content] placeholder:text-t3 ${face} ${phone ? "max-h-[calc(6lh_+_22px)] min-h-[1lh] min-w-0 placeholder:truncate placeholder-shown:overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-pre" : "max-h-[min(calc(12lh_+_1rem),35dvh)] min-h-[2lh]"}`}
         aria-label={label}
         data-live={live}
         placeholder={placeholder}
