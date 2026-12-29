@@ -519,6 +519,7 @@ export function WorkbenchScreen({
             kept={`compose:${chatId}`}
             sent={null}
             localFolder={localFolder}
+            to={chatId}
             onSend={openFromMessage}
             chat={mentionChat}
             testID="workbench-message"
