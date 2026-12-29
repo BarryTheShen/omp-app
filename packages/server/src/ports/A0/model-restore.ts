@@ -1,4 +1,5 @@
 import { AppFailure } from "@omp-app/contracts";
+import { modelGoneWords } from "../../chat-program/model-gone";
 
 /**
  * omp 18.6.3 and later refuse a chat whose saved model cannot be restored, instead of carrying on with another
@@ -26,7 +27,7 @@ export function savedModelFromOmpText(text: string): string | undefined {
 export function modelUnavailableFailure(model: string): AppFailure {
   return new AppFailure({
     code: "model_unavailable",
-    message: `This chat used ${model}, which is not available any more. Pick another model to open it.`,
+    message: modelGoneWords(model, "open it"),
     retryable: false,
   });
 }

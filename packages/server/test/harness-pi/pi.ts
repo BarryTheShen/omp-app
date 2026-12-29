@@ -15,6 +15,10 @@ export interface Told {
   readonly provider?: string;
   /** Where each provider is asked how full the person's plan is. */
   readonly plansAt?: Readonly<Record<string, string>>;
+  /** The models its provider has; else both. */
+  readonly has?: readonly string[];
+  /** These of pi's own providers are at the model's address too. */
+  readonly also?: readonly string[];
   readonly plugins?: readonly PluginName[];
   /** So many times faster goes the program's clock. */
   readonly faster?: number;
@@ -35,6 +39,8 @@ export function options(): PiOptions {
     signIn,
     provider,
     plansAt,
+    has = ["m", "other"],
+    also = [],
     plugins = [],
   }: Told = JSON.parse(process.env[TOLD] ?? "{}");
   // The plugin for the web asks no address of this computer, unless its settings say so.
@@ -61,7 +67,7 @@ export function options(): PiOptions {
     ...(plansAt === undefined ? {} : { plansAt }),
     providers: (models) => {
       const common = { baseUrl: url, api: "openai-completions" as const };
-      const made = { ...common, models: [model("m"), model("other")] };
+      const made = { ...common, models: has.map(model) };
       if (provider !== undefined) models.registerProvider(provider, made);
       else
         models.registerProvider("fake", {
@@ -69,12 +75,20 @@ export function options(): PiOptions {
           name: "Made up",
           ...(signIn === undefined ? { apiKey: "none" } : { oauth: account(signIn) }),
         });
+      for (const each of also) models.registerProvider(each, { baseUrl: url });
     },
   };
 }
 
-const renewed = async (address: string) =>
-  (await (await fetch(address)).json()) as { access: string; refresh: string; expires: number };
+async function renewed(address: string) {
+  const response = await fetch(address);
+  // As pi's sign-in to Anthropic says it.
+  if (!response.ok)
+    throw new Error(
+      `HTTP request failed. status=${response.status}; body=${await response.text()}`,
+    );
+  return (await response.json()) as { access: string; refresh: string; expires: number };
+}
 
 /** A sign-in as a provider's own, at an address of the test's. */
 const account = (address: string) => ({
