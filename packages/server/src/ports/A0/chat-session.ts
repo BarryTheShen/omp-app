@@ -735,6 +735,12 @@ function replayPart(payload: ChatSessionEvent): ReplayPart {
   }
 }
 
+/** Whether it tells what was said or done in a turn. */
+function isOfATurn(payload: ChatSessionEvent): boolean {
+  const { turn, key = "" } = replayPart(payload);
+  return (turn !== undefined && turn !== "end") || key.startsWith("tool:");
+}
+
 /** What shows as a notice in the chat, with its × to close it. */
 const NOTICES: ReadonlySet<string> = new Set(["command_output", "notice", "ui_notify"]);
 const isNotice = (payload: ChatSessionEvent): boolean =>
@@ -2814,6 +2820,11 @@ export class ChatSessionPortRuntime {
       for (const listener of [...entry.payloadListeners]) listener(payload);
       return;
     }
+    // The chat went back: a page that opens now has the turns that still count from the chat's file, and hears of no other.
+    if (payload.kind === "event" && payload.event.type === "leaf_changed")
+      this.#context.replay.forget(entry.stream, (frame) =>
+        isOfATurn(frame.payload as ChatSessionEvent),
+      );
     const { seq } = this.#context.replay.publish(entry.stream, payload, replayPart(payload));
     for (const listener of [...entry.payloadListeners]) listener(payload);
     if (payload.kind === "host_request") {
