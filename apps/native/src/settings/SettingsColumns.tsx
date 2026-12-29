@@ -255,6 +255,7 @@ const PagesColumn = memo(function PagesColumn({
             client={client}
             folder={folder}
             tabId={page.params.tabId}
+            signIn={page.params.signIn}
             onRoles={() => upTo(index + 1, ROLES)}
             onRole={onRole}
           />

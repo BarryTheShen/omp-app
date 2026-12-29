@@ -30,7 +30,7 @@ appId: app.ompapp.native
 - tapOn: "App"
 - tapOn: "omp"
 - extendedWaitUntil:
-    visible: "Your chats run on omp .*|This server found no omp to run."
+    visible: "Chats on omp run on its version .*|This server found no omp to run."
     timeout: 20000
 - tapOn: "App"
 - tapOn: "Watches"
