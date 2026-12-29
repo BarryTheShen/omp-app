@@ -800,6 +800,34 @@ test(
 );
 
 test(
+  "a new chat's first message, which waits as the chat is paused, is there after the computer was started again",
+  async () => {
+    const pc = await computer(({ lines }) => ({ text: `re: ${lines.at(-1)}` }));
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId } = await app.openNew();
+    await app.request(threadId, "pause", {});
+    await app.request(threadId, "prompt", { text: "a first plum" });
+    await until(
+      () => existsSync(join(pc.appDataDir, "waiting-messages", `${threadId}.json`)),
+      10_000,
+    );
+    await pc.stop(first);
+    await crash(pc.folder);
+
+    const back = appOn(await pc.start(), pc.folder);
+    await back.open({ threadId });
+    expect(await back.request(threadId, "get_state", {})).toMatchObject({
+      queuedMessages: { steering: ["a first plum"] },
+    });
+    expect(pc.model.asked).toEqual([]);
+    await back.request(threadId, "resume", {});
+    await until(() => pc.model.asked.at(-1)?.lines.at(-1) === "user a first plum", 20_000);
+  },
+  TEST_MS,
+);
+
+test(
   "a reply that its program finished while the server was away is not taken up again",
   async () => {
     const pc = await computer(({ lines }) =>
