@@ -31,7 +31,10 @@ export async function addTask(client: AppClient, given: AddTaskArgs): Promise<Ta
       return await tasks.add(task);
     } catch (failure) {
       if (!(failure instanceof LinkLost)) throw failure;
-      const queued = (await tasks.list({})).tasks.find(
+      // (A new chat's program is named to those alone who ask.)
+      const named = task.target.kind === "new" && task.target.harness !== undefined;
+      const listed = await tasks.list(named ? { harnesses: true } : {});
+      const queued = listed.tasks.find(
         (each) =>
           each.createdAt >= since &&
           each.text === task.text.trim() &&
