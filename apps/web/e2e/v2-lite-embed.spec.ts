@@ -14,7 +14,8 @@ async function stop(server: Server): Promise<void> {
  * message and lets you leave it out; the chat gets the host's tool, and the fake model's call of it reaches the host page,
  * whose answer reaches the chat.
  */
-const HOST_PORT = 41_000 + Math.floor(Math.random() * 20_000);
+/** Below the ports Linux gives to connections: one of those may be taken already. */
+const HOST_PORT = 20_000 + Math.floor(Math.random() * 12_000);
 const HOST_APP = `http://127.0.0.1:${HOST_PORT}`;
 
 /**

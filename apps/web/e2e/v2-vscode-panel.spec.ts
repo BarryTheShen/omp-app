@@ -11,7 +11,7 @@ import { APP_ROOT, codeToType, expect, realTest } from "./real-omp";
  * once; its chat is an ordinary chat in the app's folder on the server, with omp's own tools and the panel's tools by
  * name; the open file goes with each message.
  */
-const port = 41_000 + Math.floor(Math.random() * 20_000);
+const port = 20_000 + Math.floor(Math.random() * 12_000);
 const WEBVIEW = `http://localhost:${port}`;
 
 /** The panel's page script as the extension ships it: one script, built from the source. */
