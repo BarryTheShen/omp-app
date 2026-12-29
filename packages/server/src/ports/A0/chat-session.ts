@@ -143,6 +143,10 @@ interface ChatEntry {
   unsubscribe: () => void;
   /** Views per connection: what its opens took, less what its closes let go. */
   readonly viewers: Map<string, number>;
+  /** The app's own, for a sign-in from Settings (`OpenThreadArgs.apart`): in no list, and gone with its last view. */
+  apart?: boolean;
+  /** Sign-ins under way in it: the person may be on the provider's page, with the app behind, its link gone. */
+  signingIn: number;
   /** Events before the chat's own id is known (`#rekey`); published once it is. */
   readonly startupEvents: ChatSessionEvent[];
   rekeyed: boolean;
@@ -1305,15 +1309,16 @@ export class ChatSessionPortRuntime {
    */
   readonly waiting = {
     // A call of a page's tool waits for that page, not for you.
-    waitingFor: (threadId: ThreadId): boolean =>
-      [
-        ...(this.#entries.get(this.#aliases.get(threadId) ?? threadId)?.openRequests.values() ??
-          []),
-      ].some(({ request }) => isHostDialogRequest(request)),
+    waitingFor: (threadId: ThreadId): boolean => {
+      const entry = this.#entryOrUndefined(threadId);
+      if (entry === undefined || entry.apart === true) return false;
+      return [...entry.openRequests.values()].some(({ request }) => isHostDialogRequest(request));
+    },
     /** Each chat with omp's questions that stop it until you answer (`isOmpQuestion`), oldest first. */
     asks: (): readonly WaitingAsks[] => {
       const chats: WaitingAsks[] = [];
       for (const entry of this.#entries.values()) {
+        if (entry.apart === true) continue;
         const requests: OmpQuestionRequest[] = [];
         let at = 0;
         for (const open of [...entry.openRequests.values()].sort(
@@ -1446,7 +1451,8 @@ export class ChatSessionPortRuntime {
     };
     // A new chat in a folder with one ready takes it: no omp to start, no wait (#2760). Only omp's are kept ready.
     const harness = "start" in args ? this.#context.harnesses.asked(args.harness) : undefined;
-    if ("start" in args && args.start === "new" && harness === undefined) {
+    const apart = "start" in args && args.apart === true;
+    if ("start" in args && args.start === "new" && harness === undefined && !apart) {
       await this.#refuseWhenUnable({});
       const taken = await this.#takeSpare(args.folderPath, call, step, count);
       if (taken !== undefined) {
@@ -1490,6 +1496,7 @@ export class ChatSessionPortRuntime {
 
     const process = registry.acquire(chatStart(bootstrap));
     const entry = this.#newEntry(bootstrap, process);
+    entry.apart = apart;
     entry.unsubscribe = this.#listen(entry);
     this.#entries.set(bootstrap.threadId, entry);
     this.#addViewer(entry, call.connectionId);
@@ -2415,6 +2422,11 @@ export class ChatSessionPortRuntime {
     }
     // Only a chat others still watch is told the viewers' preferences again: the last view leaving tells the host nothing.
     if (entry.viewers.size > 0) await this.#arbitrateQuietly(entry);
+    // Nobody can open it again. One that does not stop now is stopped by the registry, as any unused chat.
+    else if (entry.apart === true)
+      void this.#context.processRegistry
+        .stopIfUnwatched(entry.bootstrap.threadId, "opened")
+        .catch(() => undefined);
     return null;
   }
 
@@ -2445,6 +2457,16 @@ export class ChatSessionPortRuntime {
         if (entry.viewers.size > 0) await this.#arbitrateQuietly(entry);
       }),
     );
+  }
+
+  /** Whether the chat is the app's own (`OpenThreadArgs.apart`), which no list shows. */
+  isApart(threadId: ThreadId): boolean {
+    return this.#entryOrUndefined(threadId)?.apart === true;
+  }
+
+  /** Whether somebody signs in to a provider in the chat now. */
+  signsIn(threadId: ThreadId): boolean {
+    return (this.#entryOrUndefined(threadId)?.signingIn ?? 0) > 0;
   }
 
   /** How many views one connection holds on a chat. */
@@ -2529,6 +2551,7 @@ export class ChatSessionPortRuntime {
       rekeyed: false,
       methods: [],
       startedAt: Date.now(),
+      signingIn: 0,
       openRequests: new Map(),
       mcpCalls: new Map(),
       uiState: new Map(),
@@ -3940,6 +3963,8 @@ export class ChatSessionPortRuntime {
     method: M,
     params: ChatHostMethodMap[M]["params"],
   ): Promise<ChatHostMethodMap[M]["result"]> {
+    const signsIn = method === "login";
+    if (signsIn) entry.signingIn += 1;
     try {
       const result = await entry.client.request(method, params);
       // The other harnesses' chats have the same sign-in.
@@ -3947,6 +3972,8 @@ export class ChatSessionPortRuntime {
       return result;
     } catch (error) {
       throw requestFailure(method, error);
+    } finally {
+      if (signsIn) entry.signingIn -= 1;
     }
   }
 
