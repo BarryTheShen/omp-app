@@ -44,6 +44,13 @@ const button = (at: At, how: How = {}, ...parts: Part[]): Part =>
     ...parts,
   );
 const one = { props: { numberOfLines: 1 } };
+/** A row a list put at its place, and a list 600 points high of such rows. */
+const row = (at: At, how: Style = {}): Part =>
+  view(at, {
+    style: { position: "absolute", flexDirection: "column", left: at[0], top: at[1] - 100, ...how },
+  });
+const list = (...rows: Part[]): Part =>
+  scroll([0, 100, 390, 600], {}, view([0, 100, 390, 2_000], {}, ...rows));
 
 /** What a look tells of the screen, each text as wide as `whole` says (by the estimate where it says nothing). */
 function look(parts: readonly Part[], whole: number | null = null, typeScale = 1): string[] {
@@ -91,6 +98,11 @@ describe("what does not fit on the phone's screen is found", () => {
 
   test("a button half over another", () => {
     expect(look([button([20, 20, 100, 44]), button([90, 20, 100, 44])])).toEqual(["covered 30"]);
+  });
+
+  test("a list's rows over each other, once for the list, by the two that are so the most", () => {
+    const rows = [row([0, 100, 390, 60]), row([0, 130, 390, 80]), row([0, 140, 390, 200])];
+    expect(look([list(...rows)])).toEqual(["covered 70"]);
   });
 
   test("at a larger type, by the size it then has, and no further than a text lets it grow", () => {
@@ -162,6 +174,26 @@ describe("what is meant to be so is not", () => {
     [
       "a row with a button of its own",
       button([0, 20, 390, 44], {}, button([340, 20, 44, 44])),
+      null,
+    ],
+    ["rows that follow each other", list(row([0, 100, 390, 60]), row([0, 160, 390, 60])), null],
+    [
+      "what flies over the rows, one piece over another",
+      list(
+        view([10, 100, 20, 20], { style: { position: "absolute", left: 0, top: 0 } }),
+        view([15, 105, 20, 20], { style: { position: "absolute", left: 0, top: 0 } }),
+      ),
+      null,
+    ],
+    ["rows side by side", list(row([0, 100, 190, 60]), row([200, 100, 190, 60])), null],
+    [
+      "a row that is not shown, and one below the list's end",
+      list(
+        row([0, 100, 390, 60]),
+        row([0, 100, 390, 60], { opacity: 0 }),
+        row([0, 720, 390, 60]),
+        row([0, 740, 390, 60]),
+      ),
       null,
     ],
     [
