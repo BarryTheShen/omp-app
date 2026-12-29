@@ -67,7 +67,10 @@ test("a chat with all four plugins", async () => {
   console.log(tools.length, "tools and the instructions:", letters, "letters");
 });
 
-test("a chat of 206 MB that was summed up again and again goes on", async () => {
+/** 206 MB; `PAIRS=150000` makes it 3 GB (then with `TMPDIR` on a disk, and more memory for the container). */
+const PAIRS = Number(process.env.PAIRS ?? 10_000);
+
+test("a long chat that was summed up again and again goes on", async () => {
   const at = await place(({ lines }) => ({ text: isSummary(lines) ? "in short" : "seen" }));
   const settings = { compaction: { keepRecentTokens: 1 } };
   const short = await at.start({ settings });
@@ -90,10 +93,13 @@ test("a chat of 206 MB that was summed up again and again goes on", async () => 
     const { id } = JSON.parse(line) as { id: string };
     file.write(`${line.replaceAll(id, `old-${nth++}`).replace(/the first|seen/, text)}\n`);
   };
-  for (let pair = 1; pair <= 10_000; pair++) {
+  for (let pair = 1; pair <= PAIRS; pair++) {
     for (const line of [first, second])
       put(line, crypto.getRandomValues(Buffer.alloc(7_500)).toString("base64"));
-    if (pair % 100 === 0) put(summary);
+    if (pair % 100 === 0) {
+      put(summary);
+      await file.flush();
+    }
   }
   file.write(`${entries.join("\n")}\n`);
   await file.end();
@@ -109,5 +115,5 @@ test("a chat of 206 MB that was summed up again and again goes on", async () => 
   const last = at.model.asked.at(-1)?.lines ?? [];
   expect(last.at(-1)).toBe("user and now");
   expect(last.length).toBeLessThan(10);
-  expect((await chat.ask("get_state", {})).messageCount).toBe(20_008);
-}, 60_000);
+  expect((await chat.ask("get_state", {})).messageCount).toBe(2 * PAIRS + 8);
+}, 600_000);
