@@ -16,6 +16,7 @@ import type { GithubRefsService } from "../github-refs";
 import type { readHostMetadata } from "../host";
 import type { MemoryStoreService } from "../memory";
 import type { ModelPreferenceStoreService } from "../model-preferences";
+import type { NewChatStoreService } from "../new-chats";
 import type { PasteFileStoreService } from "../paste-files";
 import type { SessionPinStoreService } from "../pins";
 import type { PlanDocumentStoreService } from "../plans";
@@ -41,6 +42,8 @@ export interface A1PortContext {
   readonly modelPreferenceStore: ModelPreferenceStoreService;
   /** The app's look for every device (V258), in the app's data folder. */
   readonly appLookStore: AppLookStoreService;
+  /** What the person's new chats begin as, in the app's data folder. */
+  readonly newChatStore: NewChatStoreService;
   /** Voice input's settings and its recordings with their transcription queue (V259), in the app's data folder. */
   readonly speechSettings: SpeechSettingsStore;
   readonly speechRecordings: SpeechRecordings;
