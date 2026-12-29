@@ -10,6 +10,7 @@ import type { FolderPath, ThreadId, WorkDraftKey, WorkThreadImageUpload } from "
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
+import { harnessOf } from "../../ui/src/chat/harness";
 import { changeKept, homeOf, useKeptText } from "../../ui/src/panels/workbench/kept";
 import { boxAttachments } from "./boxAttachments";
 import type { NativeChat } from "./chat";
@@ -28,9 +29,9 @@ export const ThreadBox = memo(function ThreadBox({
   kept,
   sent,
   localFolder,
+  to,
   onSend,
   chat = null,
-  to = null,
   testID,
 }: {
   client: AppClient;
@@ -49,6 +50,8 @@ export const ThreadBox = memo(function ThreadBox({
   sent: readonly string[] | null;
   /** The folder its files go up into (`chatFolder`); undefined: it takes none. */
   localFolder: (() => Promise<FolderPath>) | undefined;
+  /** The chat it writes to, which is told which chats the words name; null while there is none: `@` offers no chats. */
+  to: ThreadId | null;
   /**
    * Sends the words and pictures; the box is empty meanwhile, and gets them back when it fails. What it answers with is
    * done only if nothing else was typed, sent or opened since.
@@ -56,8 +59,6 @@ export const ThreadBox = memo(function ThreadBox({
   onSend: (text: string, images: WorkThreadImageUpload[]) => Promise<(() => void) | undefined>;
   /** The chat whose files and extensions `@` offers; none: only the other chats, by `to`. */
   chat?: NativeChat | null;
-  /** The chat that gets its messages, and is told which chats they name; none: `@` offers no chats. */
-  to?: ThreadId | null;
   /** The box's test id, for the simulator checks. */
   testID: string;
 }) {
@@ -147,6 +148,7 @@ export const ThreadBox = memo(function ThreadBox({
       to={to}
       namesChats={to !== null}
       place={place}
+      secrets={harnessOf(to) === undefined}
       admit={threadPictures}
       quick={{ sent }}
       {...(below === undefined ? {} : { below })}
