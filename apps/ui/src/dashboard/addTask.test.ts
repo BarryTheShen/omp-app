@@ -1,7 +1,10 @@
 import { type AppClient, LinkLost } from "@omp-app/client";
-import type { AddTaskArgs, ThreadId } from "@omp-app/contracts";
-import { expect, test } from "vitest";
+import type { AddTaskArgs, FolderPath, ThreadId } from "@omp-app/contracts";
+import { expect, test, vi } from "vitest";
 import { addTask } from "./addTask";
+
+const theirs = vi.hoisted(() => ({ runs: "echo" as string | undefined }));
+vi.mock("../chat/newChatsOn", () => ({ newChatsOn: () => ({ runs: () => theirs.runs }) }));
 
 const task: AddTaskArgs = {
   text: "go on",
@@ -38,4 +41,14 @@ test("the same words queued an hour ago are another task", async () => {
   const { queue, client } = serverThat(false, 1, [before]);
   await addTask(client, task);
   expect(queue).toHaveLength(2);
+});
+
+test("a task for a new chat has it run on what the person's new chats do", async () => {
+  const target = { kind: "new", folder: "/garden" as FolderPath } as const;
+  const { queue, client } = serverThat(true, 0);
+  await addTask(client, { ...task, target });
+  theirs.runs = undefined;
+  await addTask(client, { ...task, target });
+  expect(queue).toMatchObject([{ target: { ...target, harness: "echo" } }, { target }]);
+  expect(queue[1]).not.toHaveProperty("target.harness");
 });
