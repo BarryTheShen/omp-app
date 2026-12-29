@@ -739,6 +739,11 @@ export class ChatController {
     this.#askPane({ kind: "new-chat", ...(draft === undefined || draft === "" ? {} : { draft }) });
   }
 
+  /** Whether this new chat can still run on another program (`runOn`): its first message fixes it. */
+  get programOpen(): boolean {
+    return this.isNew && !this.#program.fixed;
+  }
+
   /** This new chat, nothing said in it yet, runs on another program: it is opened again there. */
   runOn(program: string): void {
     this.#askPane({ kind: "run-on", program });
@@ -848,7 +853,11 @@ export class ChatController {
     notePlace({ chat: opened.threadId });
     if (this.target.kind === "new") {
       this.#draft.keepFor(opened.threadId);
-      unsentMessages.move(newChatHome(this.#paneChat), threadHome(opened.threadId));
+      unsentMessages.begun(
+        newChatHome(this.#paneChat),
+        threadHome(opened.threadId),
+        this.target.harness,
+      );
     }
     this.#sessionFile = opened.sessionFile;
     this.#openTaken();
@@ -1511,7 +1520,10 @@ export class ChatController {
         if (!this.store.hasMessages && this.#threadId !== null)
           noteFirstPrompt(this.#threadId, firstPromptTextOf(message.text));
         this.#becomesPersistent();
-        return this.#request("prompt", message, sendId);
+        return this.#request("prompt", message, sendId).then((answer) => {
+          this.#program.fix();
+          return answer;
+        });
       },
       bringBack: (failure) => this.#bringBack(failure).catch(() => false),
       readState: () => this.#refreshState().catch(() => undefined),

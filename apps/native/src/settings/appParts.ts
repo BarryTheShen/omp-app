@@ -27,6 +27,7 @@ export const APP_PARTS: readonly (readonly AppPart[])[] = [
     part("sharing", "Sharing"),
   ],
   [
+    part("new-chats", "New chats"),
     part("omp", OMP),
     part("wake-ups", "Wake-ups"),
     part("watches", "Watches"),

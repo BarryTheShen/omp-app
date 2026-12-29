@@ -15,6 +15,7 @@ import {
 } from "@omp-app/contracts";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { RUNS_ON, useProgramOf } from "../../ui/src/chat/newChatsOn";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
 import { useLacks } from "../../ui/src/chat/useLacks";
 import { oldReadingAt, useLimits } from "../../ui/src/dashboard/limits";
@@ -61,11 +62,20 @@ export function UsageTab({ chat }: { chat: NativeChat }) {
   // Another program's chat spends the accounts that is signed in to; one that reads none leaves omp's.
   const harness = lacks.has("limits") ? undefined : chat.harness;
   const runsOn = chat.client.harnesses.find(({ id }) => id === harness)?.name;
+  const program = useProgramOf(chat.client, chat);
   return (
     <>
-      {lacks.has("statistics") ? null : (
+      {program === null && lacks.has("statistics") ? null : (
         <Section title="This chat">
-          <ChatUsageSection chat={chat} />
+          {program === null ? null : (
+            <View style={styles.figure}>
+              <Text style={styles.figureName}>{RUNS_ON}</Text>
+              <Text style={[styles.figureValue, styles.program]} numberOfLines={1}>
+                {program}
+              </Text>
+            </View>
+          )}
+          {lacks.has("statistics") ? null : <ChatUsageSection chat={chat} />}
         </Section>
       )}
       {lacks.has("limits") ? null : (
@@ -764,6 +774,7 @@ const styles = StyleSheet.create({
   figure: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   figureName: { color: colors.muted, fontSize: 14 },
   figureValue: { color: colors.text, fontSize: 14, fontVariant: ["tabular-nums"] },
+  program: { flexShrink: 1 },
   track: { height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: "hidden" },
   fill: { height: 6, borderRadius: 3 },
   percentRow: { flexDirection: "row", alignItems: "center", gap: 8 },
