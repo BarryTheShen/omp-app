@@ -283,20 +283,14 @@ function ModelMenu({
     // The levels the server named for this model last show at once (over a slow link its answer takes seconds); read
     // again each time: another chat or the terminal may have changed the roles, and a new model its levels.
     const cache = modelCache(serverOrigin());
-    // (Another program than omp may know other levels of the same model.)
     const { harness } = chat;
-    const kept =
-      harness === undefined
-        ? model === null
-          ? null
-          : modelKey(model)
-        : `${harness}:${model === null ? "" : modelKey(model)}`;
-    setLevels(cache.levels(kept));
+    const kept = model === null ? null : modelKey(model);
+    setLevels(cache.levels(kept, harness));
     chat.refreshRoles().catch(() => undefined);
     chat.thinkingLevels().then(
       (read) => {
         setLevels(read);
-        if (kept !== null) cache.keepLevels(kept, read);
+        if (kept !== null) cache.keepLevels(kept, read, harness);
       },
       () => setLevels((shown) => shown ?? []),
     );
