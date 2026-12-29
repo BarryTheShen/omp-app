@@ -13,6 +13,7 @@ import { ChatFile, type Counting } from "./chat-file";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
+import { openMemory } from "./memory";
 import { personsFolders } from "./persons-settings";
 import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
@@ -69,19 +70,30 @@ export async function runProgram(
         level: "error",
         message: `The chat could not be saved: ${error.message}`,
       });
-    const notes = await appNotes(process.env, traits);
-    const instructions = readInstructions(personsFolders(process.env));
+    const folders = personsFolders(process.env);
+    const instructions = readInstructions(folders);
+    const memory = openMemory(folders, process.env, {
+      file: () => turns.file,
+      warn: (message) => frame.emit({ type: "notice", level: "warning", message }),
+      log: link.log,
+    });
+    const notes = [await appNotes(process.env, traits), ...(memory === null ? [] : [memory.note])];
     const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed, counting);
     const file = saved === undefined ? begin() : ChatFile.open(saved, failed, counting);
     let harness: HarnessedChat | undefined;
     const turns = new Turns({
       frame,
       file,
-      another: begin,
+      another: () => {
+        // What is left of the chat that ends here.
+        void memory?.end();
+        return begin();
+      },
       answer: async (run) => harness?.answer(run),
       state: () => harness?.state() ?? {},
       works: () => harness?.works?.() === true,
       replay: () => harness?.replay?.(),
+      ...(memory === null ? {} : { background: memory.forFirst, answered: memory.answered }),
     });
     harness = await harnessed({
       frame,
@@ -90,8 +102,8 @@ export async function runProgram(
       begin: turns.begin,
       alone: turns.alone,
       settle: turns.settle,
-      tools: appTools(frame, traits),
-      notes,
+      tools: [...appTools(frame, traits), ...(memory?.tools ?? [])],
+      notes: notes.join("\n\n"),
       instructions,
     });
     const { methods, outsideTheOrder = [], close } = harness;
@@ -112,6 +124,7 @@ export async function runProgram(
       ]),
       close: async () => {
         await Promise.all([turns.close(), close?.()]);
+        await memory?.end();
       },
     });
     stopHandback();
