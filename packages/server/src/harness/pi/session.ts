@@ -26,7 +26,6 @@ import type { OpenChat } from "../../chat-program/program";
 import type { Secrets } from "../../chat-program/secrets";
 import { forPi } from "./entries";
 import { PI_FOLDER } from "./environment";
-import { type McpServers, mcp } from "./mcp";
 import { type PluginName, plugin } from "./plugins";
 import { SignIns } from "./sign-ins";
 import { signInsOf } from "./signed-in";
@@ -35,7 +34,6 @@ import { signInsOf } from "./signed-in";
 export interface PiOptions {
   /** pi's plugins: by name, or as they are. */
   readonly plugins?: readonly (PluginName | InlineExtension)[];
-  readonly servers?: McpServers;
   /** Adds providers to pi's own. */
   readonly providers?: (models: ModelRuntime) => void;
   /** Settings of pi's beside the app's. */
@@ -127,7 +125,7 @@ export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
   { ours, notes, instructions: { files, skills }, secrets }: OfTheApp,
-  { plugins = [], servers, settings }: PiOptions,
+  { plugins = [], settings }: PiOptions,
   { before, anew = false }: From = {},
 ): Promise<PiSession> {
   const cwd = file.folder;
@@ -161,11 +159,7 @@ export async function openSession(
     }),
     systemPrompt: INSTRUCTIONS,
     appendSystemPrompt: [notes],
-    extensionFactories: [
-      ours,
-      ...(await Promise.all(plugins.map(plugin))),
-      ...(servers === undefined ? [] : [mcp(servers)]),
-    ],
+    extensionFactories: [ours, ...(await Promise.all(plugins.map(plugin)))],
   });
   await resourceLoader.reload();
   const { session } = await createAgentSession({
