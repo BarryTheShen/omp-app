@@ -4,6 +4,7 @@ import {
   type CountedRows,
   EntryPlaces,
   entryAt,
+  LateEvents,
   rowEntry,
   rowsAt,
   type ThumbInput,
@@ -195,4 +196,32 @@ test("a thumb that went as far as a short chat did is no jump; one that left a l
   // Dec 24, 10:35: 18 pt of the 42 a chat of three rows can scroll.
   expect(thumbJumped(at(0.92), at(0.83), 18, 42)).toBe(false);
   expect(thumbJumped(at(1), at(0.87), 49, 7487)).toBe(true);
+});
+
+describe("LateEvents", () => {
+  test("an event from before the rows were laid out anew is late, until the content has its new height", () => {
+    const events = new LateEvents();
+    // A header of 158, rows 7,600 high and a foot of 152.
+    expect(events.isLate(7_910 - 7_910, 0)).toBe(false);
+    // A row turned out 1,200 higher: two events still have the content from before.
+    expect(events.isLate(7_910 - 9_110, 16)).toBe(true);
+    expect(events.isLate(7_910 - 9_110, 33)).toBe(true);
+    expect(events.isLate(9_110 - 9_110, 50)).toBe(false);
+  });
+
+  test("a content higher for good than what is counted is late a quarter of a second, and then no more", () => {
+    const events = new LateEvents();
+    expect(events.isLate(0, 0)).toBe(false);
+    expect(events.isLate(40, 100)).toBe(true);
+    expect(events.isLate(40, 340)).toBe(true);
+    expect(events.isLate(40, 351)).toBe(false);
+    expect(events.isLate(40, 367)).toBe(false);
+  });
+
+  test("what the pixels round is not late, nor is the first event", () => {
+    const events = new LateEvents();
+    expect(events.isLate(12, 0)).toBe(false);
+    expect(events.isLate(12.67, 16)).toBe(false);
+    expect(events.isLate(11.8, 33)).toBe(false);
+  });
 });

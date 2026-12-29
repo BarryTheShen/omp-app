@@ -134,7 +134,15 @@ import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
 import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
-import { type CountedRows, EntryPlaces, entryAt, rowEntry, rowsAt, thumbPlace } from "./thumbPlace";
+import {
+  type CountedRows,
+  EntryPlaces,
+  entryAt,
+  LateEvents,
+  rowEntry,
+  rowsAt,
+  thumbPlace,
+} from "./thumbPlace";
 import { toTop, useToTop } from "./toTop";
 import { touchedControl, touchedElement } from "./touched";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
@@ -1025,6 +1033,7 @@ export const ChatScreen = memo(function ChatScreen({
   const thumb = useRef<ChatThumbHandle>(null);
   const thumbOffset = useRef(0);
   const [entryPlaces] = useState(() => new EntryPlaces());
+  const [lateEvents] = useState(() => new LateEvents());
   const placeThumb = (nativeEvent: {
     contentOffset: { y: number };
     contentSize: { height: number };
@@ -1043,6 +1052,9 @@ export const ChatScreen = memo(function ChatScreen({
     const offset = nativeEvent.contentOffset.y;
     const view = nativeEvent.layoutMeasurement.height;
     const header = shown.getFirstItemOffset();
+    // The content by the app's own count, with the rows as they are laid out now.
+    const high = header + shown.getChildContainerDimensions().height + end.foot();
+    if (lateEvents.isLate(nativeEvent.contentSize.height - high, Date.now())) return;
     const { start: startIndex, end: endIndex } = rowsAt(
       (row) => shown.getLayout(row),
       Math.min(rows.length, shown.props.data?.length ?? 0),

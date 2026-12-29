@@ -70,6 +70,31 @@ export function rowsAt(
   return { start, end };
 }
 
+/** The longest an event is taken for a late one: should the content be higher for good than what is counted, it is learnt. */
+const LATE_MS = 250;
+
+/**
+ * Tells the scroll events that were on their way as the rows were laid out anew: they say where the list stood among the
+ * places before, and iOS moves the list along with its rows a moment after. Placed among the new ones, the thumb went a
+ * third up its track and back (the phone's bar-jump reports, 2026-12-29). Such an event has the content's height from
+ * before, so what the content is higher than the app's own count of it is another than it was.
+ */
+export class LateEvents {
+  #over = Number.NaN;
+  #since: number | null = null;
+
+  /** `over`: by how much the content is higher, in this event, than the header, the rows and the foot are now. */
+  isLate(over: number, now: number): boolean {
+    if (Math.abs(over - this.#over) > 1) {
+      this.#since ??= now;
+      if (now - this.#since < LATE_MS) return true;
+    }
+    this.#over = over;
+    this.#since = null;
+    return false;
+  }
+}
+
 /** A move of the thumb this much of its track by itself is a jump. */
 const JUMP = 0.08;
 
