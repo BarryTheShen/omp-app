@@ -11,6 +11,11 @@ export interface Reply {
   readonly tokens?: number;
   /** It is refused with this. */
   readonly status?: number;
+  readonly headers?: Readonly<Record<string, string>>;
+  /** What it is refused with, as this provider writes it. */
+  readonly body?: object;
+  /** What it is refused with where it asked over a socket. */
+  readonly event?: object;
   /** How long it takes before the first word, and for each one after. */
   readonly after?: number;
   readonly each?: number;
@@ -53,7 +58,7 @@ const textOf = (content: string | null | undefined | readonly Part[]): string =>
         )
         .join(" ");
 
-function linesOf({ messages }: Asked["body"]): string[] {
+function linesOf({ messages = [] }: Asked["body"]): string[] {
   return messages.map(({ role, content, tool_calls = [] }) => {
     if (role === "system" || role === "developer") return "system";
     const calls = tool_calls.map((call) => `→ ${call.function.name}`);
@@ -75,21 +80,35 @@ export function startModel(
     port: 0,
     hostname: "127.0.0.1",
     idleTimeout: 0,
-    fetch: async (request) => {
+    websocket: {
+      // OpenAI's Codex asks over a socket.
+      message: async (socket, said) => {
+        const body = JSON.parse(String(said)) as Asked["body"];
+        const one: Asked = { at: Date.now(), token: "", body, lines: [] };
+        asked.push(one);
+        socket.send(JSON.stringify((await answers(one, asked.length)).event ?? {}));
+      },
+    },
+    fetch: async (request, server) => {
+      if (server.upgrade(request)) return undefined;
       if (request.method === "GET")
         return new Response(PAGE, { headers: { "content-type": "text/html" } });
-      const body = (await request.json()) as Asked["body"];
+      // Packed, where a provider's own way of asking packs it: what it says is not read then.
+      const body = (await request.json().catch(() => ({}))) as Asked["body"];
       const one: Asked = {
         at: Date.now(),
         token: request.headers.get("authorization")?.replace("Bearer ", "") ?? "",
         body,
         lines: linesOf(body),
       };
-      const names = JSON.stringify(body.messages[0]).includes("You name the chats");
+      const names = JSON.stringify(body.messages?.[0] ?? "").includes("You name the chats");
       (names ? named : asked).push(one);
       const reply = names ? { text: `<title>${name}</title>` } : await answers(one, asked.length);
-      if (reply.status !== undefined)
-        return Response.json({ error: { message: reply.text ?? "no" } }, { status: reply.status });
+      if (reply.status !== undefined) {
+        const { status, headers = {} } = reply;
+        const body = reply.body ?? { error: { message: reply.text ?? "no" } };
+        return Response.json(body, { status, headers });
+      }
       return new Response(stream(reply), { headers: { "content-type": "text/event-stream" } });
     },
   });
