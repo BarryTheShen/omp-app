@@ -78,6 +78,7 @@ import { useKeyboardNow } from "./KeyboardNow";
 import { boxHome, useKeyboardRoom } from "./keyboard";
 import { useKeysPull } from "./keyboardPull";
 import { tookPlace } from "./keyboardRules";
+import { LateCorrection } from "./lateCorrection";
 import { useLatest } from "./latest";
 import { QuickPanel } from "./QuickPanel";
 import { SidewaysScroll } from "./sideSwipeScroll";
@@ -110,8 +111,6 @@ const COMES_MS = 1_000;
 const RISES_MS = 2_000;
 /** The room under the box, over the keyboard or the home indicator. */
 const UNDER = 8;
-/** How soon after a send a change to the field is the keyboard's own autocorrection on its way down (`emptiedAt`). */
-const KEYBOARD_COMMIT_MS = 500;
 const NOTHING: readonly Attached[] = [];
 
 const say = (failure: unknown): string =>
@@ -586,12 +585,7 @@ export function MessageBox({
         .catch(() => undefined);
   }
 
-  /**
-   * When a send last emptied the box and put the keyboard away: iOS then applies its pending autocorrection to the field
-   * ("doen" became "down" after "snaps doen" went out), which puts the sent text back into it (2026-12-10). A change
-   * within `KEYBOARD_COMMIT_MS` of that is that commit, not the reader typing: the box stays empty.
-   */
-  const emptiedAt = useRef(0);
+  const [late] = useState(() => new LateCorrection());
   function send(by: SentBy) {
     const value = textNow.current;
     // A file that did not get there stays in the box, to be tried again.
@@ -601,7 +595,6 @@ export function MessageBox({
     jumps.tag("send");
     if (downOnSend) {
       field.current?.blur();
-      emptiedAt.current = Date.now();
       if (panel === "quick" || panel === "attach") leavePanel();
     }
     // As omp's terminal sends (`imageMarkers.ts`): a picture whose marker was deleted stays behind, the others go
@@ -612,6 +605,7 @@ export function MessageBox({
     const files = items.flatMap((each) =>
       each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
     );
+    late.took(value, downOnSend);
     write("");
     changeHeld((now) => now.filter((each) => !items.some(({ key }) => key === each.key)));
     setProblem(null);
@@ -787,8 +781,7 @@ export function MessageBox({
                 value={text}
                 onScroll={({ nativeEvent }) => setBoxScroll(nativeEvent.contentOffset.y)}
                 onChangeText={(next) => {
-                  if (textNow.current === "" && Date.now() - emptiedAt.current < KEYBOARD_COMMIT_MS)
-                    return;
+                  if (textNow.current === "" && late.is(next)) return;
                   smoothKey();
                   setProblem(null);
                   const kept = keptEdit(textNow.current, next, links.keys());
