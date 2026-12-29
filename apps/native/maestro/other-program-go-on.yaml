@@ -22,7 +22,7 @@ appId: app.ompapp.native
     text: "Go on"
     enabled: true
 - extendedWaitUntil:
-    visible: "Goes on from .*, on Echo.*"
+    visible: ".*Goes on from .*, on Echo.*"
     timeout: 90000
 - extendedWaitUntil:
     visible: "Copy reply"
@@ -56,16 +56,16 @@ appId: app.ompapp.native
     text: "words for the echo, .*"
     index: 0
 - extendedWaitUntil:
-    visible: "Goes on from .*, on Echo.*"
+    visible: ".*Goes on from .*, on Echo.*"
     timeout: 60000
-- tapOn: "Goes on from .*, on Echo.*"
+- tapOn: ".*Goes on from .*, on Echo.*"
 - extendedWaitUntil:
     visible: "Open that chat"
     timeout: 10000
 - takeScreenshot: other-9-opened
 - tapOn: "Open that chat"
 - extendedWaitUntil:
-    visible: "Goes on in .*, on omp.*"
+    visible: ".*Goes on in .*, on omp.*"
     timeout: 60000
 - assertVisible: "HELLO FROM THE PHONE"
 - takeScreenshot: other-9-first
