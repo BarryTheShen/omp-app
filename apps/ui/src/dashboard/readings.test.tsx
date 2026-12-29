@@ -11,6 +11,7 @@ function reading<List>() {
   const answers: ((list: List) => void)[] = [];
   let changed = (): void => undefined;
   const client = {
+    harnesses: [],
     noteEvent: () => undefined,
     onOutage: () => () => undefined,
     port: () => ({ list: () => new Promise((answer) => answers.push(answer)) }),
