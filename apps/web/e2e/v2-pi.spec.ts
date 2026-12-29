@@ -210,6 +210,7 @@ otherTest(
       ["get_search_content", found, /^read what was found on the web/],
       ["thread_open", { title: "Look", kind: "task", text: "To do" }, /Opened thread/],
       ["shared_todos", { action: "add", title: "Buy milk" }, /Added "Buy milk" to the list/],
+      ["helper_stop", { id: "Nobody" }, /^helper_stop .*No helper is called "Nobody"/],
     ];
     for (const [name, args] of tools) await useTool(page, name, args);
     // The model sees a picture, and has no words of the tool's to repeat.
