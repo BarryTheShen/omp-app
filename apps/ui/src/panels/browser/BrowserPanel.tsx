@@ -323,12 +323,12 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
         <>
           {/* The app's own browser, labelled: with your own browser chosen, it is still here to use by hand. */}
           <div className="flex items-center border-b border-l2">
-            <span className="shrink-0 pl-4 text-xs text-t3">The app's browser</span>
+            <span className="shrink-0 pr-2 pl-4 text-xs text-t3">The app's browser</span>
             <div
               ref={pageRow}
               role="tablist"
               aria-label="Pages"
-              className="row-scroll flex min-w-0 flex-1 items-center gap-1 px-2 py-1"
+              className="row-scroll flex min-w-0 flex-1 items-center gap-1 py-1 pr-2"
             >
               {tabs.map((page) => (
                 <div key={page.id} className="flex shrink-0 items-center">
