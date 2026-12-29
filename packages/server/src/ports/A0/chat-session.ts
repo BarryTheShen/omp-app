@@ -1332,6 +1332,12 @@ export class ChatSessionPortRuntime {
     step("resolved");
     await registry.whenGone(bootstrap.threadId, "opened");
     step("gone");
+    // Before the look for one that has it open already: two opens of a chat at once would both find none, and each event
+    // would then reach the pages twice.
+    if (!this.#entries.has(bootstrap.threadId)) {
+      await this.#refuseChatHeldElsewhere(bootstrap);
+      step("lease");
+    }
     // A connection that closed while this open waited released its views before this one was added; nothing awaits
     // between this check and the view, so an open that passes it is released by its connection's close.
     if (call.signal.aborted) throw cancelled("Opening the chat was cancelled.");
@@ -1350,8 +1356,6 @@ export class ChatSessionPortRuntime {
       return this.#openResult(existing);
     }
 
-    await this.#refuseChatHeldElsewhere(bootstrap);
-    step("lease");
     const process = registry.acquire(this.#processOptions(bootstrap));
     const entry = this.#newEntry(bootstrap, process);
     entry.unsubscribe = this.#listen(entry);
