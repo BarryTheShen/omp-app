@@ -785,6 +785,26 @@ describe("the chat session runtime: opening a chat", () => {
     expect(probed).toEqual([authorityThread]);
   });
 
+  test("two devices that open a chat at once share it: each event is told once", async () => {
+    const created: FakeChatHost[] = [];
+    const looked = Promise.withResolvers<"inactive">();
+    const runtimeContext = { ...context(created), leaseProbe: () => looked.promise };
+    const open = getHandler(handlersFor(runtimeContext), "open");
+    const both = ["phone", "desktop"].map((device) =>
+      open({ threadId: authorityThread }, call(device)),
+    );
+    await ticks();
+    looked.resolve("inactive");
+    await Promise.all(both);
+    created[0]?.emitEvent({ type: "agent_start" });
+    await ticks();
+    const told = replayed(runtimeContext, authorityThread).filter(
+      (payload) => payloadKind(payload) === "event",
+    );
+    expect(told).toEqual([{ kind: "event", event: { type: "agent_start" } }]);
+    expect(created).toHaveLength(1);
+  });
+
   test("a chat is busy from agent_start until the host reports it settled, and a yielded run does not end it", async () => {
     const created: FakeChatHost[] = [];
     const runtimeContext = context(created);
