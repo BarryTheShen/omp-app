@@ -16,7 +16,7 @@ import { piHarness } from "../../src/harness/pi/harness";
 import { crash, endServers, type RunningServer, setup, until } from "../e2e/whole-server";
 import { type Asked, type Reply, startModel } from "./model";
 import { TOLD, type Told } from "./pi";
-import { entriesOf, PROGRAM, test } from "./rig";
+import { COMMAND, entriesOf, test } from "./rig";
 
 const TEST_MS = 60_000;
 const models: ReturnType<typeof startModel>[] = [];
@@ -37,7 +37,7 @@ async function computer(answer: (asked: Asked) => Reply | Promise<Reply>) {
       harnesses: (at) => [
         piHarness({
           ...at,
-          command: [process.execPath, PROGRAM],
+          command: COMMAND,
           env: { [TOLD]: JSON.stringify(told) },
         }),
       ],
