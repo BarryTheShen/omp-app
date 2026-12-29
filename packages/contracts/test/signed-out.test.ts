@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { providerWord, signedOutOf, signedOutWords } from "../src/chat-host/protocol";
+import {
+  mcpSignedOutWords,
+  providerWord,
+  signedOutOf,
+  signedOutWords,
+} from "../src/chat-host/protocol";
 
 test("a missing sign-in is known by each way it is said, and named as its person knows it", () => {
   const claude = {
@@ -26,6 +31,7 @@ test("a missing sign-in is known by each way it is said, and named as its person
       ?.account,
   ).toBe("me@example.com");
   expect(ended("A Cursor (Claude, GPT, etc.) account")).toBe("Your Cursor account was signed out");
+  expect(signedOutOf(mcpSignedOutWords("claude"))).toMatchObject({ name: "claude", mcp: true });
   for (const other of ["", "The request failed.", "429 No API key quota left", "omp ended"])
     expect(signedOutOf(other)).toBeNull();
   expect(providerWord("github-copilot", "GitHub Copilot")).toBe("GitHub Copilot");
