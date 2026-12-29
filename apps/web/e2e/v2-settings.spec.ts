@@ -473,7 +473,7 @@ realTest.describe("new UI settings", () => {
     // Opened before New chat's omp is up, the list waits for it.
     await openSettings(page);
     await tab(page, "Providers").click();
-    const signIn = sheet(page).getByRole("region", { name: "Sign-in" });
+    const signIn = sheet(page).getByRole("region", { name: "Sign-in", exact: true });
     // The test environment gives omp an Anthropic key: signed in; the others are one choice away. omp 19.3 names the
     // provider "Anthropic (Claude Pro/Max)" beside a separate "…, 1-year token" sign-in.
     await expect(

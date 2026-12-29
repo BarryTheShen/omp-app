@@ -33,7 +33,8 @@ export default function (pi) {
 
 const PAGE = "https://login.example.invalid/callback?client=app";
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Settings" });
-const signInSection = (page: Page) => sheet(page).getByRole("region", { name: "Sign-in" });
+const signInSection = (page: Page) =>
+  sheet(page).getByRole("region", { name: "Sign-in", exact: true });
 
 realTest.describe("new UI: signing in to a provider", () => {
   realTest.setTimeout(240_000);

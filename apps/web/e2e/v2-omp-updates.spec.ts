@@ -46,7 +46,9 @@ realTest.describe("new UI omp updates", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await openOmp(page);
-      await expect(section(page)).toContainText(`Your chats run on omp ${await pinnedOmp()}.`);
+      await expect(section(page)).toContainText(
+        `Chats on omp run on its version ${await pinnedOmp()}.`,
+      );
       await expect(toggle(page)).toHaveCount(0);
     },
   );

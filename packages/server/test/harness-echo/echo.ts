@@ -16,6 +16,8 @@
  * - `about <subject>`, said first, gives the chat that name; `about nothing` has the asking for a name fail.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  *
+ * Where a test asks for it, it wants a sign-in first (`sign-in.ts`).
+ *
  * Summed up, it holds that so many messages were, with what was asked to be kept.
  */
 import { resolve } from "node:path";
@@ -36,6 +38,7 @@ import { RECALLED } from "../../src/chat-program/memory";
 import type { HarnessedChat, OpenChat } from "../../src/chat-program/program";
 import type { Run } from "../../src/chat-program/turns";
 import { renewThreadTools } from "../../src/chat-program/work-threads";
+import { EchoSignIns, SIGN_IN_METHODS, WANTS_SIGN_IN } from "./sign-in";
 
 export const ECHO = { harness: "echo", version: "1.0.0", features: ["secrets"] };
 export const ECHO_METHODS: readonly ChatHostMethod[] = [
@@ -44,6 +47,12 @@ export const ECHO_METHODS: readonly ChatHostMethod[] = [
   "get_model_menu",
   "set_thread_tools",
   "compact",
+];
+
+/** What it answers too where it wants a sign-in. */
+export const ECHO_SIGN_IN_METHODS: readonly ChatHostMethod[] = [
+  ...ECHO_METHODS,
+  ...SIGN_IN_METHODS,
 ];
 
 const MODELS: readonly [ChatModel, ...ChatModel[]] = [
@@ -65,14 +74,19 @@ export function echoChat(chat: OpenChat): HarnessedChat {
     const set = file().entries.findLast((entry) => entry.type === "model_change");
     return MODELS.find((each) => nameOf(each) === set?.model) ?? PLAIN;
   };
+  const signIns = process.env[WANTS_SIGN_IN] === undefined ? undefined : new EchoSignIns(chat);
   return {
-    state: () => ({ model: model() }),
-    answer: (run) => new Answer(run, model(), { ...chat, file: file() }).give(),
+    state: () => (signIns?.any === false ? {} : { model: model() }),
+    answer: async (run) => {
+      if (signIns?.any === false) throw new Error(signIns.missing);
+      await new Answer(run, model(), { ...chat, file: file() }).give();
+    },
     aside: async ({ text }) => {
       const [, subject = "none"] = /about (.+)/.exec(text) ?? [];
       if (subject === "nothing") throw new Error("nothing comes to mind");
       return `<title>${subject}</title>`;
     },
+    ...(signIns === undefined ? {} : { outsideTheOrder: ["login", "cancel_sign_in"] }),
     methods: {
       set_model: async ({ provider, modelId }) => {
         const chosen = MODELS.find((each) => each.provider === provider && each.id === modelId);
@@ -82,9 +96,13 @@ export function echoChat(chat: OpenChat): HarnessedChat {
         return chosen;
       },
       get_model_menu: async () => ({
-        models: MODELS.map(({ provider, id, name }) => ({ provider, modelId: id, name })),
+        models:
+          signIns?.any === false
+            ? []
+            : MODELS.map(({ provider, id, name }) => ({ provider, modelId: id, name })),
         recent: [],
       }),
+      ...signIns?.methods,
       set_thread_tools: async ({ tools: specs }) => ({ toolNames: renewThreadTools(tools, specs) }),
       compact: ({ customInstructions: kept }) =>
         alone(async () => {

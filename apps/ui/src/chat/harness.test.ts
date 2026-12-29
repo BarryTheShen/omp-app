@@ -12,15 +12,17 @@ describe("what a chat lacks", () => {
   test("is each feature whose method its program does not answer, and what it would have to name", () => {
     expect(LACKS_NOTHING.size).toBe(0);
     // A program that answers every method there is has not said that it reads limits, secrets and to-dos.
-    expect([...lacksOf(CHAT_HOST_METHODS)]).toEqual(["limits", "secrets", "todos"]);
+    const unsaid = ["limits", "secrets", "todos", "accounts"];
+    expect([...lacksOf(CHAT_HOST_METHODS)]).toEqual(unsaid);
     const lacks = lacksOf(CHAT_HOST_METHODS.filter((method) => method !== "bash"));
-    expect([...lacks]).toEqual(["limits", "secrets", "todos", "shell"]);
+    expect([...lacks]).toEqual([...unsaid, "shell"]);
     // An older program of the same harness answers fewer.
     expect(lacksOf([]).size).toBeGreaterThan(lacks.size);
   });
 
   test("is not what its program names, whatever else that names", () => {
-    expect([...lacksOf(CHAT_HOST_METHODS, ["typed", "todos", "secrets"])]).toEqual(["limits"]);
+    const named = ["typed", "todos", "secrets", "accounts"];
+    expect([...lacksOf(CHAT_HOST_METHODS, named)]).toEqual(["limits"]);
   });
 });
 

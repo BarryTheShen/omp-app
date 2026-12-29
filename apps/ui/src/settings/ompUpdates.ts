@@ -4,6 +4,7 @@
  */
 
 import { OMP_UPDATE_HOURS } from "@omp-app/contracts";
+import { OMP } from "../ompName";
 
 /** "Nov 13": the day a night's run began, in this device's time. */
 export const dayOf = (at: string): string =>
@@ -12,6 +13,12 @@ export const dayOf = (at: string): string =>
 /** "2:14 PM": when Update now was asked, in this device's time. */
 export const timeOf = (at: string): string =>
   new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** What omp's section begins with; `others`: chats run on other programs too. */
+export const ompRunsOn = (version: string, others: boolean): string =>
+  others
+    ? `Chats on ${OMP} run on its version ${version}.`
+    : `Your chats run on ${OMP} ${version}.`;
 
 /** An hour of the day in words: "midnight", "3 a.m.", "noon", "9 p.m.". */
 export function hourWords(hour: number): string {
