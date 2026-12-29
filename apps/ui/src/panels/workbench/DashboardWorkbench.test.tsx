@@ -34,6 +34,7 @@ it("a thread still on its way to the server offers no pin, rename or close yet",
   );
   const client = {
     connectionState: "open",
+    harnesses: [],
     port: () => port,
     subscribe: () => new Promise(() => undefined),
     onOutage: () => () => undefined,

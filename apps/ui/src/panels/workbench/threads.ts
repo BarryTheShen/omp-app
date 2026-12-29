@@ -15,12 +15,14 @@ import {
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
+import { naming, noteNamed } from "../../chat/harness";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { afterOutage, follow, ReadAgain } from "../../follow";
 import { checkedBy, lastSeen } from "../../lastSeen";
 import { whenLinkQuiet, whenNoneWaits } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
+import { asItCan } from "../../serverCan";
 import { slowLink } from "../../slowLink";
 import { followStatusSection } from "../../status/feed";
 import { formBack, postBack, renameKept } from "./kept";
@@ -432,7 +434,10 @@ class SharedList {
         stopGoing();
       };
       const kept = this.owner === null && this.#state.list === null ? keptList.get() : undefined;
-      if (kept !== undefined) this.#set({ list: kept, missing: false });
+      if (kept !== undefined) {
+        noteNamed(kept.chats ?? []);
+        this.#set({ list: kept, missing: false });
+      }
       this.#readSoon();
     }
     return () => {
@@ -535,15 +540,19 @@ class SharedList {
         : held === null || (this.#all && held.left !== undefined)
           ? ""
           : (held.stamp ?? "");
-    this.client
-      .port(WorkThreadsPort)
-      .list({
-        ...(this.owner === null ? {} : { owner: this.owner }),
-        ...(this.#all ? {} : { closed: "recent" as const }),
-        ...(since === undefined ? {} : { since }),
-      })
+    asItCan(
+      () => naming(this.client),
+      (as) =>
+        this.client.port(WorkThreadsPort).list({
+          ...(this.owner === null ? {} : { owner: this.owner }),
+          ...(this.#all ? {} : { closed: "recent" as const }),
+          ...(since === undefined ? {} : { since }),
+          ...as,
+        }),
+    )
       .then(
         (read) => {
+          noteNamed(read.chats ?? []);
           const shown = this.#state.list;
           let list = read.since === "found" && shown !== null ? withNews(shown, read) : read;
           for (const news of this.#news) {
