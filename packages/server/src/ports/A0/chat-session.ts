@@ -1809,6 +1809,8 @@ export class ChatSessionPortRuntime {
       throw error;
     }
     preparing.took = true;
+    // It stands nowhere else until its turn begins, which can take minutes.
+    if (entry.preparing === preparing) this.#keepWaiting(entry);
     if (markedFromPrompt && (result as { readonly resultFollows?: unknown }).resultFollows !== true)
       unmark();
     if (MESSAGE_METHODS.has(method)) {
@@ -2547,21 +2549,8 @@ export class ChatSessionPortRuntime {
         entry.goalCut = entry.goalOn;
       }
       entry.working = false;
-      const { preparing, queue } = entry;
+      entry.queue = this.#queueOf(entry);
       entry.preparing = undefined;
-      if (preparing?.took === true) {
-        const { text, images = [] } = preparing.message;
-        const steering = queue?.steering ?? [];
-        entry.queue = {
-          steering: [text, ...steering],
-          followUp: queue?.followUp ?? [],
-          images: {
-            steering: [images, ...steering.map((_, at) => queue?.images?.steering[at] ?? [])],
-            followUp: queue?.images?.followUp ?? [],
-          },
-        };
-        this.#keepWaiting(entry);
-      }
       // One that ended while it was being started again is that start's to try once more.
       if (entry.respawning === undefined) this.#startAgainSoon(entry);
     }
@@ -2575,7 +2564,6 @@ export class ChatSessionPortRuntime {
         this.#keepWaiting(entry);
       } else if (event.type === "queue_update") {
         entry.queue = event;
-        this.#keepWaiting(entry);
         // In a paused chat it waits there, in the one or the other.
         const { preparing } = entry;
         if (
@@ -2583,8 +2571,11 @@ export class ChatSessionPortRuntime {
           [event.steering, event.followUp].some((queue) => queue.includes(preparing.message.text))
         )
           entry.preparing = undefined;
-      } else if (event.type === "prompt_result") entry.preparing = undefined;
-      else if (event.type === "goal_updated") entry.goalOn = event.state?.enabled === true;
+        this.#keepWaiting(entry);
+      } else if (event.type === "prompt_result") {
+        entry.preparing = undefined;
+        this.#keepWaiting(entry);
+      } else if (event.type === "goal_updated") entry.goalOn = event.state?.enabled === true;
       else if (event.type === "agent_start") {
         entry.working = true;
         entry.preparing = undefined;
@@ -3067,12 +3058,28 @@ export class ChatSessionPortRuntime {
       }
   }
 
+  /** What waits in the chat's queue, behind the message a turn is prepared for: omp took that one, and it is in no file. */
+  #queueOf({ queue, preparing }: ChatEntry): WaitingQueue | undefined {
+    if (preparing?.took !== true) return queue;
+    const { text, images = [] } = preparing.message;
+    const steering = queue?.steering ?? [];
+    return {
+      steering: [text, ...steering],
+      followUp: queue?.followUp ?? [],
+      images: {
+        steering: [images, ...steering.map((_, at) => queue?.images?.steering[at] ?? [])],
+        followUp: queue?.images?.followUp ?? [],
+      },
+    };
+  }
+
   /**
    * What the chat has left to do, as it is kept: what waits in its queue, and a reply under way; null: nothing. One
    * `stopped` on purpose has no reply to go on with, and one paused in the middle of a reply is the reader's to go on with.
    */
   #waitingOf(entry: ChatEntry, stopped = false): KeptWaiting | null {
-    const { queue, pausedAt, goalOn, cuts } = entry;
+    const { pausedAt, goalOn, cuts } = entry;
+    const queue = this.#queueOf(entry);
     const underWay =
       !stopped &&
       (entry.working === true || entry.cutOff !== undefined) &&
@@ -3085,6 +3092,7 @@ export class ChatSessionPortRuntime {
       ...(queue?.images === undefined ? {} : { images: queue.images }),
       pausedAt: pausedAt ?? null,
       goal: goalOn === true,
+      ...(underWay || typeof pausedAt === "number" ? {} : { idle: true }),
       ...(cuts === undefined ? {} : { cuts }),
     };
   }
@@ -3150,8 +3158,12 @@ export class ChatSessionPortRuntime {
     };
   }
 
-  /** What cut off a chat's reply that was under way at `at`; null: nothing, it was finished while no server was there. */
-  async #cutOffBy(chat: ThreadBootstrap | undefined, at: number): Promise<string | null> {
+  /** What cut off the reply that was under way in a chat; null: nothing, or it was finished while no server was there. */
+  async #cutOffBy(
+    chat: ThreadBootstrap | undefined,
+    { idle, at }: LeftWaiting,
+  ): Promise<string | null> {
+    if (idle === true) return null;
     const ended = "the app had ended with it";
     const { cutOffBy } = this.#context;
     if (cutOffBy === undefined || chat?.sessionFile == null) return ended;
@@ -3159,8 +3171,9 @@ export class ChatSessionPortRuntime {
   }
 
   /** Notes that the reply under way was cut off, for the chat's new omp (`#giveLeft`). */
-  async #noteCut(entry: ChatEntry, { goal, cuts = 0, at }: LeftWaiting): Promise<void> {
-    const by = await this.#cutOffBy(entry.bootstrap, at);
+  async #noteCut(entry: ChatEntry, left: LeftWaiting): Promise<void> {
+    const { goal, cuts = 0 } = left;
+    const by = await this.#cutOffBy(entry.bootstrap, left);
     if (by === null) return;
     entry.cutOff = by;
     entry.goalCut = goal;
@@ -3189,7 +3202,7 @@ export class ChatSessionPortRuntime {
         // Finished meanwhile, with all that waited behind it: it is not opened for nothing.
         if (
           steering.length + followUp.length === 0 &&
-          (await this.#cutOffBy(chat, left.at)) === null
+          (await this.#cutOffBy(chat, left)) === null
         ) {
           if (waits()) waiting.keep(threadId, null);
           continue;
@@ -3417,6 +3430,8 @@ export class ChatSessionPortRuntime {
         options.images !== undefined && options.images.length > 0
           ? { images: [...options.images] }
           : {};
+      const preparing = { message: { text, ...images }, took: false };
+      if (!state.isStreaming) entry.preparing = preparing;
       // A steer goes as one whatever the state read said: omp takes it into a running turn, or starts a turn when none
       // runs. Notices told together (a burst of alerts) each read "idle", and the second, sent plain, met the turn the
       // first had started: "Agent is already processing" (Dec 19).
@@ -3428,7 +3443,10 @@ export class ChatSessionPortRuntime {
           // The host takes it once by this: a server that ended before it kept that this went sends it again.
           ...(options.sendId === undefined ? {} : { sendId: options.sendId }),
         });
+        preparing.took = true;
+        if (entry.preparing === preparing) this.#keepWaiting(entry);
       } catch (failure) {
+        if (entry.preparing === preparing) entry.preparing = undefined;
         // A reply began since the state was read, or omp ended before it took the message: it goes at a later look.
         const code = failure instanceof ChatHostRequestError ? failure.code : undefined;
         if (code === "agent_busy") return { outcome: "busy" };

@@ -14,8 +14,10 @@ export interface WaitingQueue {
 
 /** What a chat has left to do, for the omp after this one: what waits in its queue, and a reply that is under way. */
 export interface KeptWaiting extends WaitingQueue {
-  /** When the reader paused the chat (epoch ms); null: a reply was under way. */
+  /** When the reader paused the chat (epoch ms); null: a reply was under way, unless `idle`. */
   readonly pausedAt: number | null;
+  /** No reply was: what waits is for one that had not begun. */
+  readonly idle?: boolean;
   /** omp's goal mode was on. */
   readonly goal: boolean;
   /** How often that reply was cut off before, each time with the app; absent: never. */
@@ -37,6 +39,7 @@ const Kept = z.object({
   images: z.object({ steering: Pictures, followUp: Pictures }).optional(),
   pausedAt: z.number().nullable(),
   goal: z.boolean(),
+  idle: z.boolean().optional(),
   cuts: z.number().optional(),
   // A server from before kept messages only, without the time.
   at: z.number().default(0),

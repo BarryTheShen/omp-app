@@ -4211,6 +4211,38 @@ describe("the chat session runtime: messages waiting in a chat outlive its omp a
     }
   });
 
+  test("one that omp took and prepares a turn for goes to the next omp, with no word of a reply cut off", async () => {
+    const dir = join(scratch, crypto.randomUUID());
+    const chat = { kind: "chat", threadId: authorityThread } as const;
+    for (const sent of ["by the person", "by the app"]) {
+      const { created, runtime, open, send } = server(dir);
+      await open();
+      const [host] = created;
+      if (host === undefined) throw new Error("missing fake host");
+      const emit = host.emitEvent.bind(host);
+      // omp says nothing of the turn yet.
+      host.emitEvent = () => undefined;
+      const give = (text: string) =>
+        sent === "by the person" ? send(text) : runtime.tasks.deliver(chat, text);
+      await give("a quince");
+      await untilKept(dir, (now) => JSON.stringify(now).includes("a quince"));
+      // It stands in the chat then.
+      emit({ type: "agent_start" });
+      await untilKept(dir, (now) => !JSON.stringify(now).includes("a quince"));
+      emit({ type: "session_settled" });
+      await give("a medlar");
+      await runtime.dispose();
+
+      const next = server(dir);
+      await next.runtime.goOnWithWaiting();
+      expect(paramsOf(next.created[0], "prompt")).toEqual([
+        { text: "a medlar", streamingBehavior: "steer" },
+      ]);
+      await untilKept(dir, (now) => now === null);
+      await next.runtime.dispose();
+    }
+  });
+
   test("one that an omp which outlived its server said is not said again, whoever opens the chat", async () => {
     for (const opened of [false, true]) {
       const kept = await ended(false, queue(["one"], ["two", "two"]));
