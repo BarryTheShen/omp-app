@@ -84,6 +84,13 @@ export interface SendingChat {
   readonly client: AppClient;
   readonly store: ChatStore;
   readonly folder: FolderPath | null;
+  /** The program it runs on; undefined for omp. */
+  readonly harness?: string | undefined;
+  /**
+   * What is kept here to begin the chat was written for another program (`harness`, undefined for omp). True when the
+   * chat is opened on that one instead, which sends it then; false when the server has no such program.
+   */
+  belongsOn?(harness: string | undefined): boolean;
   /** Where what it has on its way is kept: under its id, or its pane while it has none. */
   readonly home: UnsentHome;
   readonly disposed: boolean;
@@ -215,8 +222,16 @@ export class MessageSender {
     mode: "auto" | "followUp",
     images: readonly ChatHostImage[],
   ): Promise<void> {
-    const { home, folder } = this.#chat;
-    const message = { sendId: newSendId(), at: Date.now(), text, mode, images, folder };
+    const { home, folder, harness } = this.#chat;
+    const message: UnsentMessage = {
+      sendId: newSendId(),
+      at: Date.now(),
+      text,
+      mode,
+      images,
+      folder,
+      ...(harness === undefined ? {} : { harness }),
+    };
     // Said before the box is emptied, which would leave the rest of a picture here.
     picturesAhead(this.#chat.client).claim(images);
     unsentMessages.keep(home, message);
@@ -308,9 +323,14 @@ export class MessageSender {
   }
 
   async #resume(): Promise<void> {
+    const begins = beginsChat(this.#chat.home);
     const kept = await this.#kept();
     if (kept.length > 0) await this.#chat.whenShown?.();
     if (this.#chat.disposed) return;
+    // Sent to a new chat on another program: never to the model and account of the one this chat has.
+    const [first] = kept;
+    const others = begins && kept.every(({ harness }) => harness !== this.#chat.harness);
+    if (first !== undefined && others && this.#chat.belongsOn?.(first.harness) === true) return;
     const waiting = kept.filter(
       ({ sendId, withNextReply }) => withNextReply && !this.#onTheWay.has(sendId),
     );
@@ -318,7 +338,10 @@ export class MessageSender {
     for (const message of kept) {
       if (this.#chat.disposed) return;
       if (message.withNextReply || this.#onTheWay.has(message.sendId)) continue;
-      if (Date.now() - message.at > UNSENT_FOR_MS) this.#giveBack(message, "it waited for a day");
+      if (begins && message.harness !== this.#chat.harness)
+        this.#giveBack(message, "this server does not have the program it was for");
+      else if (Date.now() - message.at > UNSENT_FOR_MS)
+        this.#giveBack(message, "it waited for a day");
       else
         this.#deliver(message, true).catch((failure: unknown) =>
           this.#giveBack(message, errorText(failure)),

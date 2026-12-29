@@ -8,12 +8,18 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatController } from "../chat/controller";
+import { useNewChatsOn } from "../chat/newChatsOn";
 import { useLate } from "../late";
 import { OMP } from "../ompName";
 import { SavedSecrets } from "../secrets/SavedSecrets";
 import { AppPage } from "./AppPage";
 import { shortVersion, useAppVersions } from "./AppVersionSection";
-import { type AppSection, appSectionAnchor, appSectionsMatching } from "./appSections";
+import {
+  APP_SECTIONS,
+  type AppSection,
+  appSectionAnchor,
+  appSectionsMatching,
+} from "./appSections";
 import {
   loadSettingsData,
   type SettingDef,
@@ -134,6 +140,9 @@ function SettingsSheet({
   const [tabId, setTabId] = useState<string | null>(phone && place === "app" ? null : APP_TAB);
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
+  const { programs } = useNewChatsOn(client);
+  /** The App page's sections the search found. */
+  const appSections = appSectionsMatching(needle, phone, APP_SECTIONS, programs.length > 0);
   /** The page's scroller: a section, and a search, open at its top, not where the page before was scrolled to. */
   const pageRef = useRef<HTMLDivElement>(null);
   const searching = needle !== "";
@@ -199,7 +208,7 @@ function SettingsSheet({
         // a result only after tabbing through every section (desktop live test, round 13).
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-          const first = appSectionsMatching(needle, phone)[0];
+          const [first] = appSections;
           if (first === undefined) return;
           event.preventDefault();
           openSection(first.id);
@@ -301,7 +310,7 @@ function SettingsSheet({
     <SearchResults
       data={data}
       defs={visible}
-      sections={appSectionsMatching(needle, phone)}
+      sections={appSections}
       onOpenSection={openSection}
       needle={needle}
       config={config}

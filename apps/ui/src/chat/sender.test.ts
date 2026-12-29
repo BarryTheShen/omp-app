@@ -296,6 +296,28 @@ describe("sending a chat's messages", () => {
     expect(next.last().text).toBe("on its way");
   });
 
+  test("the first words of a chat on another program are never sent to omp", async () => {
+    const home = newChatHome("other-program");
+    const before = chatOf({ home, harness: "echo" });
+    before.sender.send("hello", "auto", []).catch(() => undefined);
+    await settle();
+    before.last().fail(new OpensAgain());
+    await settle();
+    // Loaded again with a server that has the program: the chat is opened on it, and sends them there.
+    const wanted: (string | undefined)[] = [];
+    const onOmp = chatOf({ home, belongsOn: (harness) => wanted.push(harness) > 0 });
+    onOmp.sender.resume();
+    await onOmp.sender.whenSent();
+    expect([wanted, onOmp.asked, await keptIn(home)]).toEqual([["echo"], [], ["hello"]]);
+    // With one that lost it: they go back to the box.
+    const back: string[] = [];
+    const without = chatOf({ home, belongsOn: () => false });
+    without.store.onSendDropped(({ text }) => back.push(text));
+    without.sender.resume();
+    await without.sender.whenSent();
+    expect([back, without.asked]).toEqual([["hello"], []]);
+  });
+
   test("a chat that opens again leaves the message to the next go at it, still shown; nobody is told it failed", async () => {
     const { sender, shown } = chatOf({
       home: newChatHome("pane"),
