@@ -19,8 +19,11 @@ export const RESUME_AFTER_START_MS = 30_000;
  */
 export const RESUME_RECHECK_MS = 60_000;
 
-/** What the app's retry found: sent, or why it sent nothing (`held`: an omp update or a usage rule holds the app's continues). */
-export type ResumeOutcome = "sent" | "busy" | "paused" | "gone" | "held";
+/**
+ * What the app's retry found: sent, or why it sent nothing (`held`: an omp update or a usage rule holds the app's continues;
+ * `newer`: only a newer version of the app can run the chat, `NewerChat`).
+ */
+export type ResumeOutcome = "sent" | "busy" | "paused" | "gone" | "held" | "newer";
 
 /** A chat's retry: when (epoch ms), and the chat's folder, which nothing says while the chat has no omp. */
 export interface DueRetry {
@@ -228,6 +231,8 @@ export class UsageResume {
     this.#found.delete(threadId);
     // Stopped, answered, or refused anew: that holds.
     if (this.#due.get(threadId) !== due) return;
+    // Kept as it is, on disk too, for a server that can run it: this one does not look again.
+    if (outcome === "newer") return;
     // A turn runs now, or an omp update or a usage rule holds the app's continues: look again; a turn ending well drops
     // the retry (#2781, 2026-11-01 19:31: dropped as busy, lost). One that failed (the chat's omp ended, or did not start)
     // too: nothing else continues that chat (2026-12-23 06:01: it stayed stopped).
