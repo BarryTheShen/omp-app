@@ -15,6 +15,7 @@ import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
 import { openMemory } from "./memory";
 import { personsFolders } from "./persons-settings";
+import { Secrets } from "./secrets";
 import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
@@ -39,6 +40,12 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
   readonly notes: string;
   /** What the person wrote for their chats, as it was when this program started. */
   readonly instructions: Instructions;
+  /**
+   * The person's saved secrets. The chat's events and its file have none of their values already; the harness takes them out
+   * of each request to its model and of what its own methods answer, asks before each tool whether it may run (`refusal`),
+   * and puts them into commands.
+   */
+  readonly secrets: Pick<Secrets, "hidden" | "filled" | "refusal">;
 }
 
 /** What a harness says of itself, for what every chat's program does. */
@@ -63,7 +70,8 @@ export async function runProgram(
   try {
     const [root, saved] = rest;
     if (root === undefined) throw new Error("The folder of the chats is missing.");
-    const frame = new ChatFrame(link);
+    const secrets = new Secrets();
+    const frame = new ChatFrame(link, secrets.hidden);
     const failed = (error: Error): void =>
       frame.emit({
         type: "notice",
@@ -78,8 +86,10 @@ export async function runProgram(
       log: link.log,
     });
     const notes = [await appNotes(process.env, traits), ...(memory === null ? [] : [memory.note])];
-    const begin = (): ChatFile => ChatFile.begin(root, process.cwd(), failed, counting);
-    const file = saved === undefined ? begin() : ChatFile.open(saved, failed, counting);
+    const begin = (): ChatFile =>
+      ChatFile.begin(root, process.cwd(), failed, counting, secrets.hidden);
+    const file =
+      saved === undefined ? begin() : ChatFile.open(saved, failed, counting, secrets.hidden);
     let harness: HarnessedChat | undefined;
     const turns = new Turns({
       frame,
@@ -93,6 +103,7 @@ export async function runProgram(
       state: () => harness?.state() ?? {},
       works: () => harness?.works?.() === true,
       replay: () => harness?.replay?.(),
+      secrets,
       ...(memory === null ? {} : { background: memory.forFirst, answered: memory.answered }),
     });
     harness = await harnessed({
@@ -105,12 +116,14 @@ export async function runProgram(
       tools: [...appTools(frame, traits), ...(memory?.tools ?? [])],
       notes: notes.join("\n\n"),
       instructions,
+      secrets,
     });
     const { methods, outsideTheOrder = [], close } = harness;
     frame.introduce({ ...turns.methods, ...methods }, () => ({
       ...who,
       session: { id: turns.file.id, file: turns.file.path, cwd: turns.file.folder },
     }));
+    void secrets.follow(frame.requests, link.log);
     const stopHandback = link.handBackWhenAlone(() => turns.idle);
     for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, link.stopInput);
     await frame.serve({

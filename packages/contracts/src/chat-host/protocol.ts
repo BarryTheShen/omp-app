@@ -69,6 +69,7 @@ export * from "./jobs";
 export * from "./live";
 export * from "./persistent";
 export * from "./questions";
+export * from "./saved-secrets";
 export * from "./shared-todos";
 export * from "./signed-out";
 export * from "./subagents";
