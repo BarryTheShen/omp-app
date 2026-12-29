@@ -1,6 +1,8 @@
+import type { AppClient } from "@omp-app/client";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
+import { openAChat } from "./openAChat";
 
 /**
  * The Model tab's first part (#2838): which model each of omp's roles uses is set in omp's model panel (Alt+M), not in
@@ -8,9 +10,11 @@ import type { ChatController } from "../chat/controller";
  * models…" does.
  */
 export function ModelRoles({
+  client,
   controller,
   onClose,
 }: {
+  readonly client: AppClient;
   readonly controller: ChatController | null;
   readonly onClose: () => void;
 }): ReactNode {
@@ -20,7 +24,7 @@ export function ModelRoles({
       <div className="mt-2 flex flex-col items-start gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <p className="min-w-0 flex-1 text-sm text-t2">
           {controller === null
-            ? "Open a chat to set the roles: its model panel reads them in the chat's folder."
+            ? openAChat(client, "set the roles: its model panel reads them in the chat's folder.")
             : "Which model each role uses (default, slow, smol, …) and at which thinking level, for this project or everywhere."}
         </p>
         <Button
