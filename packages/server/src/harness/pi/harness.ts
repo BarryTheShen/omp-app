@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CHAT_HOST_PI_ARG } from "@omp-app/contracts/chat-host/args";
+import { isRun } from "../../chat-program/one-program";
 import type { Harness } from "../harness";
 import { LIMITS, PI, PI_METHODS } from "./about";
 import { signedInTimes, signInsOf } from "./signed-in";
@@ -61,8 +62,11 @@ export function piHarness({
       onProblem?.(reason);
       return "pi, the program this chat runs on, does not start on this computer.";
     },
-    // pi's own terminal program opens none of the app's files.
-    heldElsewhere: async () => "no",
+    // pi's own terminal program opens none of the app's files: only a program of the app's from before can still run it.
+    heldElsewhere: async ({ file }, { ownPid } = {}) =>
+      ownPid === undefined && isRun(file) ? "yes" : "no",
+    heldWords:
+      "The program it ran in before the app started anew is still there and does not answer yet. Try again in a moment.",
     signedInAt: async (provider) => (await signedInTimes(root))[provider] ?? null,
     limits: async () =>
       (await Bun.file(signInsOf(homeDir)).exists())
