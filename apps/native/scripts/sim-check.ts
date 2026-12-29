@@ -42,6 +42,8 @@ const SERVER_SCRIPT = join(ROOT, "packages/server/scripts/dev.ts");
 const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
 const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
 const APP_UPDATES = join(ROOT, "packages/server/src/ports/A0/app-updates.ts");
+/** Chats of another program than omp, for the tests. */
+const ECHO = join(ROOT, "packages/server/test/harness-echo/harness.ts");
 const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
 const STAND_IN = join(ROOT, "packages/server/test/fake-provider/stand-in-sign-in.ts");
 const [udid, outArg] = process.argv.slice(2);
@@ -272,6 +274,7 @@ await writeFile(
   `import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
 import { createLogger } from ${JSON.stringify(LOGGING)};
 import { AppUpdater } from ${JSON.stringify(APP_UPDATES)};
+import { echoHarness } from ${JSON.stringify(ECHO)};
 import { existsSync, readFileSync } from "node:fs";
 const release = existsSync(${JSON.stringify(releaseFile)})
   ? JSON.parse(readFileSync(${JSON.stringify(releaseFile)}, "utf8"))
@@ -323,6 +326,8 @@ const server = await createCompositionServer({
     process.env.SIM_EXTENSION === undefined
       ? ["--model", "fake/fake-model"]
       : ["--extension", process.env.SIM_EXTENSION],
+  // Beside omp's chats those of the echo, as no build has them: in the step of it alone.
+  harnesses: process.env.SIM_ECHO === undefined ? undefined : (at) => [echoHarness(at)],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
   // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
   // within a minute; one left longer starts again from its file.
@@ -2593,6 +2598,35 @@ await step(
         delete env.OMP_APP_CHROME;
       }
     }),
+);
+
+await step(
+  "a chat of another program than omp: it answers, offers nothing its program lacks, and says so once the server has gone back to a version without it",
+  async () => {
+    env.SIM_ECHO = "1";
+    await restartServer();
+    let had: string;
+    try {
+      const chats = port("ChatSessionPort");
+      // No screen has a button for one yet.
+      const begun = (await chats.open?.({
+        folderPath: dirs.workspace,
+        start: "new",
+        harness: "echo",
+        harnesses: true,
+      })) as { threadId: string };
+      await chats.request?.({
+        threadId: begun.threadId,
+        method: "prompt",
+        params: { text: "words for the echo" },
+      });
+      had = flow("other-program");
+    } finally {
+      delete env.SIM_ECHO;
+      await restartServer();
+    }
+    return `${had}${flow("other-program-gone")}`;
+  },
 );
 
 await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>
