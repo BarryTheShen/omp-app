@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { whenLinkQuiet } from "../linkQuiet";
 import type { MenuItem } from "./ComposerMenu";
 import type { ChatController } from "./controller";
-import { keepFiles, keptCommands, keptFiles } from "./keptMenus";
+import { keepFiles, keptCommands, keptFiles, readCommands } from "./keptMenus";
 import {
   askedAs,
   type BoxState,
@@ -118,10 +118,8 @@ export function useComposerMenu(
   useEffect(() => {
     if (!wantsCommands || controller === null) return;
     let alive = true;
-    controller
-      .commands()
+    readCommands(controller)
       .then((list) => {
-        keptCommands(controller.folder, controller.harness).set(list);
         if (!alive) return;
         setCommands(list);
         setRead(true);

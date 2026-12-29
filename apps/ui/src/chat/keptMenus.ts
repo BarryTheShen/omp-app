@@ -15,6 +15,17 @@ export const keptCommands = (
 ): LastSeen<readonly ChatHostCommand[]> =>
   commands(harness === undefined ? folder : `${harness}:${folder}`);
 
+/** Reads a chat's, and keeps them for its program, which of a chat opened by a link is known only once its open answered. */
+export async function readCommands(chat: {
+  readonly folder: string | null;
+  readonly harness: string | undefined;
+  commands(): Promise<readonly ChatHostCommand[]>;
+}): Promise<readonly ChatHostCommand[]> {
+  const list = await chat.commands();
+  if (chat.folder !== null) keptCommands(chat.folder, chat.harness).set(list);
+  return list;
+}
+
 const files = lastSeenOf(
   "mention-files",
   FOLDERS_KEPT,
