@@ -14,6 +14,7 @@ import { type AskAside, nameAfterFirstAnswer } from "./chat-name";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
+import { McpServers } from "./mcp";
 import { openMemory } from "./memory";
 import { personsFolders } from "./persons-settings";
 import { Secrets } from "./secrets";
@@ -49,6 +50,8 @@ export interface OpenChat extends Pick<Turns, "hold" | "begin" | "alone" | "sett
    * and puts them into commands.
    */
   readonly secrets: Pick<Secrets, "hidden" | "filled" | "refusal">;
+  /** The person's MCP servers, for a harness that says it takes them (`HarnessWays.mcpServers`). */
+  readonly mcpServers: McpServers;
 }
 
 /** What a harness says of itself, for what every chat's program does. */
@@ -56,6 +59,8 @@ export interface HarnessWays {
   /** What of the traits holds for it. A file is not among them: the turns name each by its path (`sent-files.ts`). */
   readonly traits?: Omit<HarnessTraits, "opensLocal">;
   readonly counting?: Counting;
+  /** It gives its agent the tools of the person's MCP servers; else nobody asks for them. */
+  readonly mcpServers?: true;
 }
 
 /** What a chat's program is, as its server knows it (`Harness.program`). */
@@ -65,7 +70,7 @@ export type ProgramIdentity = Required<Pick<ChatHostHello, "harness" | "version"
 export async function runProgram(
   who: ProgramIdentity,
   harnessed: (chat: OpenChat) => HarnessedChat | Promise<HarnessedChat>,
-  { traits = {}, counting }: HarnessWays = {},
+  { traits = {}, counting, mcpServers: takesServers }: HarnessWays = {},
 ): Promise<never> {
   const opened = await openLink(process.argv.slice(2), () => process.exit(1));
   if (opened === null) return process.exit(1);
@@ -93,6 +98,7 @@ export async function runProgram(
       ChatFile.begin(root, process.cwd(), failed, counting, secrets.hidden);
     const file =
       saved === undefined ? begin() : ChatFile.open(saved, failed, counting, secrets.hidden);
+    const mcpServers = new McpServers(frame.requests, frame.emit);
     let harness: HarnessedChat | undefined;
     const ends = new AbortController();
     const turns = new Turns({
@@ -133,6 +139,7 @@ export async function runProgram(
       notes: notes.join("\n\n"),
       instructions,
       secrets,
+      mcpServers,
     });
     const { methods, outsideTheOrder = [], close } = harness;
     frame.introduce({ ...turns.methods, ...methods }, () => ({
@@ -140,6 +147,7 @@ export async function runProgram(
       session: { id: turns.file.id, file: turns.file.path, cwd: turns.file.folder },
     }));
     void secrets.follow(frame.requests, link.log);
+    if (takesServers) void mcpServers.follow(link.log);
     const stopHandback = link.handBackWhenAlone(() => turns.idle);
     for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, link.stopInput);
     await frame.serve({

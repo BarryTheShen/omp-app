@@ -24,6 +24,7 @@ export const PI_METHODS = [
   "get_login_providers",
   "login",
   "cancel_sign_in",
+  "mcp_reauth",
   "get_provider_accounts",
   "logout_account",
   "set_thread_tools",
