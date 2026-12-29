@@ -8,6 +8,7 @@ import {
   FolderPath,
   type OpenThreadArgs,
   PasteFileStore,
+  SecretStore,
   SessionFileStore,
   type ThreadId,
   WorkThreadsPort,
@@ -18,7 +19,7 @@ import type { ChatEvent, ChatHostMethod, ChatHostMethodMap } from "@omp-app/cont
 import { PI_METHODS } from "../../src/harness/pi/about";
 import { piHarness } from "../../src/harness/pi/harness";
 import { crash, endServers, type RunningServer, setup, until } from "../e2e/whole-server";
-import { type Asked, type Reply, startModel } from "./model";
+import { type Asked, isSummary, type Reply, startModel } from "./model";
 import { TOLD, type Told } from "./pi";
 import { COMMAND, entriesOf, test } from "./rig";
 
@@ -30,10 +31,17 @@ afterEach(async () => {
 }, TEST_MS);
 
 /** A computer with pi and without omp. */
-async function computer(answer: (asked: Asked) => Reply | Promise<Reply>) {
+async function computer(
+  answer: (asked: Asked) => Reply | Promise<Reply>,
+  settings: Told["settings"] = {},
+) {
   const model = startModel(answer);
   models.push(model);
-  const told: Told = { url: model.url, window: 100_000, settings: { retry: { baseDelayMs: 1 } } };
+  const told: Told = {
+    url: model.url,
+    window: 100_000,
+    settings: { retry: { baseDelayMs: 1 }, ...settings },
+  };
   const pc = await setup(
     "60000",
     {},
@@ -89,6 +97,65 @@ const refusal = (call: Promise<unknown>) =>
     () => ({ code: "none", message: "it was taken" }),
     (failure: AppFailure) => failure.appError,
   );
+
+test(
+  "no request of a chat has a saved secret's value, wherever it was; a command prints it, and it comes back hidden",
+  async () => {
+    const pc = await computer(
+      ({ lines }) => {
+        if (isSummary(lines)) return { text: "in short" };
+        const last = lines.at(-1) ?? "";
+        const [, name, args] = /^user (\w+) (\{.*\})$/s.exec(last) ?? [];
+        if (name === undefined || args === undefined) return { text: `re: ${last}` };
+        return { calls: [{ name, args: JSON.parse(args) }] };
+      },
+      { compaction: { keepRecentTokens: 1 } },
+    );
+    const value = "made-up-value-0001";
+    const later = "made-up-value-0002-later";
+    await Bun.write(join(pc.agentDir, "AGENTS.md"), `The word is ${value}.`);
+    await writeFile(join(pc.folder, "a.txt"), `first ${value} then ${later}`);
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const store = first.client.port(SecretStore);
+    const { placeholder } = await store.add({ name: "ONE", value });
+    const { threadId, sessionFile } = await app.openNew();
+    const heard = await app.hear(threadId);
+    const last = (): string => pc.model.asked.at(-1)?.lines.at(-1) ?? "";
+    const call = (name: string, args: object) =>
+      app.say(threadId, `${name} ${JSON.stringify(args)}`);
+    await app.say(threadId, `it is ${value}`);
+    expect(last()).toBe(`user it is ${placeholder}`);
+    await call("bash", { command: `printf %s '${placeholder}' | wc -c; echo '${placeholder}'` });
+    expect(last()).toBe(`tool ${value.length}\n${placeholder}\n`);
+    await call("write", { path: "b.txt", content: placeholder });
+    expect(last()).toStartWith("tool Saved secrets are filled in only for commands (bash)");
+    expect(await Bun.file(join(pc.folder, "b.txt")).exists()).toBe(false);
+    const typed = await app.request(threadId, "bash", { command: `echo ${value}` });
+    expect(typed.output).toBe(`${placeholder}\n`);
+
+    // What was said and read before it was saved is hidden from then on.
+    await call("read", { path: "a.txt" });
+    expect(last()).toContain(later);
+    const asked = pc.model.asked.length;
+    const two = await store.add({ name: "TWO", value: later });
+    await until(async () => {
+      await app.say(threadId, "and now");
+      return JSON.stringify(pc.model.asked.at(-1)?.lines).includes(two.placeholder as string);
+    }, 10_000);
+    await app.request(threadId, "compact", {});
+    await app.say(threadId, "after it");
+    expect(JSON.stringify(pc.model.asked.at(-1)?.body)).not.toContain(later);
+    expect(pc.model.asked.slice(asked).some(({ lines }) => isSummary(lines))).toBe(true);
+
+    const everything = JSON.stringify(pc.model.asked.map(({ body }) => body));
+    expect(everything).toContain(`The word is ${placeholder}.`);
+    expect(everything).not.toContain(value);
+    expect(JSON.stringify(heard)).not.toContain(value);
+    expect(await Bun.file(sessionFile).text()).not.toContain(value);
+  },
+  TEST_MS,
+);
 
 test(
   "a chat opens, answers, streams, uses a tool, is stopped, renamed and listed, and goes on under the next server",
