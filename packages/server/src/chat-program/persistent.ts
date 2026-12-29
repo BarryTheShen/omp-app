@@ -32,7 +32,6 @@ export function persistentAgentTool(server: ServerLine, { quietSummary }: Harnes
     label: "Persistent agent",
     description: describe(quietSummary === true),
     parameters: PERSISTENT_PARAMETERS,
-    changesComputer: false,
     withOwnTools: true,
     run: async (params, { agent, signal }) => {
       if (agent === "sub")

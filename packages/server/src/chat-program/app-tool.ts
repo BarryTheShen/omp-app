@@ -1,6 +1,7 @@
 /**
  * One of the app's own tools, as every harness gets it to make a tool of its own kind from: what the agent sees of it, and
- * what a call does. Each passes the call on to the server and gives the agent the answer.
+ * what a call does. Each passes the call on to the server and gives the agent the answer. All of them change what the app
+ * keeps, never the computer: an approval for a call would ask about nothing on the machine.
  */
 import type { ChatHostHostMethodMap, ToolCallAnswer } from "@omp-app/contracts/chat-host";
 import type { HostRequests } from "./requests";
@@ -11,8 +12,6 @@ export interface AppTool {
   readonly description: string;
   /** As a JSON schema: plain, so every provider takes it. */
   readonly parameters: object;
-  /** It changes what the app keeps, never the computer: an approval for it would ask about nothing on the machine. */
-  readonly changesComputer: false;
   /** Shown to the agent with the chat's own tools; false: it may wait behind a tool search. */
   readonly withOwnTools: boolean;
   /** Does one call. What is refused is thrown in words for the agent, which gets them as a failed call. */

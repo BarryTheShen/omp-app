@@ -15,7 +15,7 @@ export function appToolDefinition(tool: AppTool): ToolDefinition {
     label: tool.label,
     description: tool.description,
     parameters: tool.parameters as TSchema,
-    // omp asks for an approval by what a tool does to the computer: these do nothing to it (`changesComputer`).
+    // omp asks for an approval by what a tool does to the computer: these do nothing to it.
     approval: "read",
     loadMode: tool.withOwnTools ? "essential" : "discoverable",
     strict: false,
