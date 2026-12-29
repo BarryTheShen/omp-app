@@ -1,6 +1,7 @@
 /**
  * Starts the compiled app's command (`build-server.ts`, with the chat host beside it) in a throwaway home and checks it
- * serves: `--version` prints the version it was built with, and a start prints its address, whose root page answers. It
+ * serves: `--version` prints the version it was built with, and a start prints its address, whose root page answers, and
+ * where a chat on pi opens (`smoke-pi.ts`). It
  * runs in a folder that asks Bun to run a file of its own first, as a cloned project could, and nothing of that happens.
  * The platforms workflow runs it on macOS and Windows after building both programs there.
  *
@@ -10,6 +11,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkPi } from "./smoke-pi";
 
 const [folder, version] = process.argv.slice(2);
 if (folder === undefined || version === undefined) {
@@ -57,21 +59,23 @@ const tooLong = setTimeout(() => {
 }, 60_000);
 try {
   let text = "";
-  let address: string | undefined;
+  let link: string | undefined;
   for await (const chunk of child.stdout) {
     text += new TextDecoder().decode(chunk);
-    address = /http:\/\/127\.0\.0\.1:[0-9]+/.exec(text)?.[0];
-    if (address !== undefined) break;
+    link = /http:\/\/127\.0\.0\.1:[0-9]+\/#token=\S+(?=\s)/.exec(text)?.[0];
+    if (link !== undefined) break;
   }
-  if (address === undefined) {
+  if (link === undefined) {
     throw new Error(
       `the server ended without an address: ${text}${await new Response(child.stderr).text()}`,
     );
   }
-  const page = await (await fetch(`${address}/`)).text();
+  const [address = ""] = link.split("#");
+  const page = await (await fetch(address)).text();
   if (!page.includes("smoke page"))
     throw new Error(`the root page was not the web app's: ${page.slice(0, 200)}`);
   console.log(`started and served at ${address}`);
+  await checkPi(link, project);
   if (existsSync(ran)) throw new Error("the folder's bunfig.toml had its own file run");
   if (existsSync(state)) throw new Error("the folder's .env was read");
 } finally {
