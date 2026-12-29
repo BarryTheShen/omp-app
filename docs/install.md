@@ -147,7 +147,7 @@ Update the server to the newer version in Settings → App, with **Update server
 
 **In the app.** When a newer version is out, a card in the app says so, with **Update** when the app can do it itself, and **Later**. Settings → App → omp app says the same, and **Look for a newer release** looks now.
 
-- **Update server** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it and restarts the server; pages that are open load again by themselves. It needs the app to run as the user service, and `sudo` without a password (many rented servers have it so). Elsewhere the section says why it cannot, and shows the command for you to type. After an update, **Go back** installs the version before it.
+- **Update server** downloads the new version of the `omp-app` package, checks it against the signed sums, installs it and restarts the server; pages that are open load again by themselves. It needs the app to run as the user service, and `sudo` without a password (many rented servers have it so). Elsewhere the section says why it cannot, and shows the command for you to type. After an update, **Go back** installs the version before it. With chats on pi on the computer it goes no further back than the last release without pi: older ones do not know such chats.
 - **Update this app**, in the window on Linux, installs the newer window and asks for your password.
 
 **By hand.** Do [step 1](#the-shortest-way) again: the same block downloads the newest version and installs it over the old one. For the window take [its block](#how-do-i-install-the-window-on-linux). Then restart the server, as the old version runs on until you do (the first command reads the service's own file anew):

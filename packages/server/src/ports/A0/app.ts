@@ -14,6 +14,7 @@ import {
   type ClientTraceReport,
   type DebugReport,
   type EventsReport,
+  type GoesBackTo,
   OMP_UPDATE_HOURS,
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
@@ -160,6 +161,8 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
       },
       appUpdateProgress: (_args: unknown, _call: PortHandlerContext): AppUpdateProgress | null =>
         context.appUpdates?.progress() ?? null,
+      goesBackTo: async (): Promise<GoesBackTo | null> =>
+        (await context.appUpdates?.goesBackTo()) ?? null,
       reportClientError: (args: unknown, _call: PortHandlerContext): null => {
         const report = args as ClientErrorReport;
         const now = Date.now();
