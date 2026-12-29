@@ -574,3 +574,46 @@ realTest.describe("new UI lite view framed by a host that speaks the embed proto
     },
   );
 });
+
+realTest.describe("a host's panel whose new chats run on pi", () => {
+  realTest.setTimeout(240_000);
+  realTest.use({ pi: true, serverEnv: { OMP_APP_FRAME_ANCESTORS: HOST_APP } });
+
+  realTest(
+    "begins one there, as the setting says, and the host's tool is that chat's",
+    async ({ realApp, browser }) => {
+      const page = await realApp.open({ path: "/" });
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      const setting = page.getByRole("combobox", { name: "New chats run on" });
+      await setting.click();
+      await page.getByRole("option", { name: "pi", exact: true }).click();
+      await expect(setting).toContainText("pi");
+      const server = createServer((_request, response) => {
+        response.writeHead(200, { "Content-Type": "text/html" });
+        response.end(hostPage(realApp.origin, realApp.token));
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(HOST_PORT, "127.0.0.1", resolve);
+      });
+      const context = await browser.newContext();
+      try {
+        const host = await context.newPage();
+        await host.goto(`${HOST_APP}/doc`);
+        const panel = host.frameLocator('iframe[title="omp"]');
+        const box = panel.getByRole("textbox", { name: "Message" });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await expect(panel.getByRole("button", { name: "Model: Made up" })).toBeVisible();
+        await box.fill("call_tool page_title {}");
+        await box.press("Enter");
+        await expect(panel.getByText("tool said: host title: Host page title")).toBeVisible({
+          timeout: 60_000,
+        });
+      } finally {
+        await context.close();
+        await stop(server);
+      }
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+});
