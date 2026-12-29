@@ -52,7 +52,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { newChatsOn, useNewChatsOn } from "../../ui/src/chat/newChatsOn";
+import { newChatsOn, OMP_ID, useNewChatsOn } from "../../ui/src/chat/newChatsOn";
 import { chatIsGone } from "../../ui/src/chat/openFailure";
 import { replyOf, type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import type { ChatSnapshot } from "../../ui/src/chat/store";
@@ -254,6 +254,8 @@ export interface ChatHost {
   readonly openChat: (threadId: ThreadId) => void;
   /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
   readonly openRoles: () => void;
+  /** Settings at the sign-in of a program (`HarnessInfo.id`), from a chat without a model. */
+  readonly openSignIn: (program: string) => void;
   /** What was typed in this chat before, and where what is typed now is kept. */
   readonly draft: (key: string) => string;
   readonly keepDraft: (key: string, text: string) => void;
@@ -471,18 +473,24 @@ export const ChatScreen = memo(function ChatScreen({
   // A failed request's strip: Retry (or Continue now), Don't continue, and Switch model (the ＋ sheet, `sheetAsked`).
   const [sheetAsked, setSheetAsked] = useState(0);
   const { continuesAt } = snapshot;
+  const noModel = snapshot.phase === "live" ? snapshot.model === null : null;
+  const openSignIn = useLatest(() => host.openSignIn(chat.harness ?? OMP_ID));
   const failureActions = useMemo(
     (): FailureActions => ({
       continuesAt,
+      noModel,
       retry: () => chat.retry(),
       dontContinue: () => chat.cancelContinue(),
       switchModel: () => setSheetAsked((asked) => asked + 1),
       ...(lacks.has("signIn")
         ? {}
-        : { signIn: (name: string, mcp?: boolean) => chat.signBackIn(name, mcp) }),
+        : {
+            signIn: (name: string, mcp?: boolean) => chat.signBackIn(name, mcp),
+            setUpModel: openSignIn,
+          }),
       isSignInMissing: (what) => chat.isSignInMissing(what),
     }),
-    [chat, continuesAt, lacks],
+    [chat, continuesAt, lacks, noModel, openSignIn],
   );
   // Only what is new is worked out, and a row that draws the same stays the object it was, so its view is not drawn
   // again (`TranscriptRows`). With grouping off (Settings → App → Look), each call is drawn in its reply, as the web's
@@ -1837,6 +1845,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           sent={sent}
                                           onBtw={showQuestions}
                                           onRoles={host.openRoles}
+                                          onSignIn={lacks.has("signIn") ? undefined : openSignIn}
                                           gutter={gutter}
                                           panelHeight={boxPanel}
                                           startsTaller={startsTaller}
