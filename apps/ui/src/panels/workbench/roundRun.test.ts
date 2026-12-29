@@ -8,6 +8,7 @@ vi.mock("idb-keyval", async () => ({
   ...(await import("../../chat/fakeKeeper")).fakeKeeper(device),
 }));
 
+import { changeKept } from "./kept";
 import { EMPTY_DRAFT, IN_ITS_BOX, itemsOf, type ThreadItem, TO_ITS_THREAD } from "./round";
 import { RoundRun, TAKE_BACK_MS } from "./roundRun";
 
@@ -357,6 +358,46 @@ test("written and left for a thread, it is kept there, and read again on the way
   run.lookBack();
   await wait(10);
   expect(run.getSnapshot()?.drafts["t-a:e2:a"]?.typed).toBe("So far");
+});
+
+test("left from its thread, the round keeps no older words over those written there", async () => {
+  const { client, drafts } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a"));
+  await wait(10);
+  run.change({ ...EMPTY_DRAFT, typed: "So far" });
+  run.lookAway();
+  await wait(1_000);
+  const typed = (words: string) => ({ ...EMPTY_DRAFT, typed: words });
+  void changeKept(client, "answers:t-a:e2", () => JSON.stringify({ a: typed("So far, and on") }));
+  await wait(1_000);
+  // What was said just before comes to it there.
+  const [first] = items("a") as readonly ThreadItem[];
+  if (first === undefined) throw new Error("a question");
+  run.addWords(first, (draft) => ({ ...draft, typed: `${draft.typed} said` }));
+  run.close();
+  await wait(1_000);
+  expect(JSON.parse(drafts.get("answers:t-a:e2") ?? "{}")).toEqual({
+    a: { picked: [], typed: "So far, and on said", skipped: false },
+  });
+});
+
+test("an app that ends while one writes has what was written, and what was just given, the next time", async () => {
+  const { client, drafts, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  run.answer({ picked: [], typed: "Given", skipped: false });
+  run.change({ ...EMPTY_DRAFT, typed: "Half an" });
+  await wait(1_000);
+  // Nobody else hears of half the words.
+  expect([told, drafts.size]).toEqual([[], 0]);
+  const next = new RoundRun(server().client, () => undefined);
+  next.heard(items("a", "b"));
+  await wait(10);
+  expect(next.getSnapshot()?.drafts["t-a:e2:a"]?.typed).toBe("Given");
+  next.toTheEnd();
+  await wait(10);
+  expect(next.getSnapshot()?.drafts["t-b:e2:b"]?.typed).toBe("Half an");
 });
 
 test("asked while the end shows, a question waits for the next round, or for the last to be taken back", async () => {

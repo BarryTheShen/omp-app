@@ -166,11 +166,13 @@ const CHANGING = new WeakMap<
 /**
  * Changes what the box `key` keeps, while that box is not shown: on this device at once (`ChatDraft.rewrite`). Changes
  * made at the same time share one draft: each with its own read the same text, and the last one's was all that stayed.
+ * `here`: in this device's copy alone (`ChatDraft.rewriteHere`).
  */
 export async function changeKept(
   client: AppClient,
   key: WorkDraftKey,
   change: (held: string) => string,
+  here = false,
 ): Promise<void> {
   const home = homeOf(key);
   const boxes = CHANGING.get(client) ?? new Map();
@@ -179,7 +181,7 @@ export async function changeKept(
   boxes.set(home, box);
   box.by += 1;
   try {
-    await box.kept.rewrite(change);
+    await (here ? box.kept.rewriteHere(change) : box.kept.rewrite(change));
   } finally {
     box.by -= 1;
     if (box.by === 0) {

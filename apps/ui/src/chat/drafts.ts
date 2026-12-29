@@ -63,17 +63,20 @@ const scopeKey = (scope: DraftScope): string =>
 interface KeptHere {
   readonly text: string;
   readonly unsent: boolean;
+  /** What `rewriteHere` began from, and the app's copy has by now, for all this device knows. */
+  readonly from?: string;
 }
 const KEPT_VERSION = 2;
-const encodeKept = (kept: KeptHere): string =>
-  JSON.stringify({ v: KEPT_VERSION, text: kept.text, unsent: kept.unsent });
+const encodeKept = ({ text, unsent, from }: KeptHere): string =>
+  JSON.stringify({ v: KEPT_VERSION, text, unsent, from });
 function decodeKept(raw: string | undefined): KeptHere | undefined {
   if (raw === undefined) return undefined;
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed === "object" && parsed !== null) {
-      const { v, text, unsent } = parsed as { v?: unknown; text?: unknown; unsent?: unknown };
-      if (v === KEPT_VERSION && typeof text === "string") return { text, unsent: unsent === true };
+      const { v, text, unsent, from } = parsed as Record<string, unknown>;
+      if (v === KEPT_VERSION && typeof text === "string")
+        return { text, unsent: unsent === true, ...(typeof from === "string" ? { from } : {}) };
     }
   } catch {
     // The bare text of an older copy.
@@ -281,19 +284,38 @@ export class ChatDraft {
   async rewrite(change: Change): Promise<void> {
     await this.#step(async () => {
       const mine = await this.#here();
-      const held = this.#shown(mine?.text ?? "");
-      const next = change(held);
-      this.#changed ??= { was: mine, changes: [] };
+      const from = mine?.from;
+      this.#changed ??= {
+        was: from === undefined ? mine : { text: from, unsent: false },
+        changes: [],
+      };
       this.#changed.changes.push(change);
-      if (next === held) return;
-      const text = expandMentions(next, this.links);
-      await deviceKeeper()
-        .set(this.#loadKey, encodeKept({ text, unsent: true }))
-        .catch(() => undefined);
+      await this.#changeHere(mine, change);
     });
     // Another change's way there may have taken this one along.
     if (this.#changed !== null) this.#rewriting ??= this.#rewriteTheirs();
     await this.#rewriting;
+  }
+
+  /**
+   * `rewrite` in this device's copy alone, for words that are still being written: an app that ends has them the next
+   * time it reads them, and no other window hears of half of them. The change is to come again, by `rewrite`.
+   */
+  rewriteHere(change: Change): Promise<void> {
+    return this.#step(async () => {
+      const mine = await this.#here();
+      await this.#changeHere(mine, change, mine?.unsent ? mine.from : (mine?.text ?? ""));
+    });
+  }
+
+  async #changeHere(mine: KeptHere | undefined, change: Change, from?: string): Promise<void> {
+    const held = this.#shown(mine?.text ?? "");
+    const next = change(held);
+    if (next === held) return;
+    const kept = { text: expandMentions(next, this.links), unsent: true };
+    await deviceKeeper()
+      .set(this.#loadKey, encodeKept(from === undefined ? kept : { ...kept, from }))
+      .catch(() => undefined);
   }
 
   async #rewriteTheirs(): Promise<void> {
