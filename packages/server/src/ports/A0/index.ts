@@ -4,6 +4,8 @@ import type {
   ChatHostImage,
   ChatHostMethod,
   ChatHostMethodMap,
+  QueuedMessage,
+  SummedUpForAnother,
 } from "@omp-app/contracts/chat-host";
 import type { CommandSession } from "../../modules/A1/gateway/command-session";
 import type { OmpProcess } from "../../process";
@@ -134,6 +136,15 @@ export interface A0Runtime {
     stopTurn(threadId: ThreadId): Promise<void>;
     pauseAt(threadId: ThreadId, percent: number): Promise<void>;
   };
+  /** What it takes to go on with a chat in another one (`go-on/`; see the chat runtime). */
+  readonly goOn: {
+    sumUp(threadId: ThreadId): Promise<SummedUpForAnother>;
+    takeWaiting(
+      threadId: ThreadId,
+      goes: (text: string) => boolean,
+    ): Promise<readonly QueuedMessage[]>;
+    tell(threadId: ThreadId): void;
+  };
   /** Tells each chat at work what waits for it (`A0PortContext.toTell`). */
   tellAtWork(): void;
   /** A chat became a persistent agent, or a normal chat again. */
@@ -211,6 +222,7 @@ export function createA0Runtime(context: A0PortContext): A0Runtime {
     },
     hostRead: (threadId, method, params) => chat.runtime.hostRead(threadId, method, params),
     jobChats: chat.runtime.jobChats,
+    goOn: chat.runtime.goOn,
     tellAtWork: () => chat.runtime.tellAtWork(),
     persistentChanged: (threadId) => chat.runtime.persistentChanged(threadId),
     tasks: {

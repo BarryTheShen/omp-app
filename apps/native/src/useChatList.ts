@@ -33,6 +33,7 @@ import {
 } from "../../ui/src/chat/keepCurrent";
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
+import { type GoOn, goOn } from "../../ui/src/goOn/goOn";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
@@ -99,6 +100,8 @@ export interface ChatList extends Omit<OlderChats, "older"> {
   /** To Agents, as a persistent agent, or back to Chats. */
   readonly move: (id: ThreadId, toAgents: boolean) => Promise<void>;
   readonly allowToAll: (id: ThreadId, may: boolean) => Promise<void>;
+  /** Going on with one in another program. */
+  readonly going: GoOn;
   readonly rename: (id: ThreadId, name: string) => Promise<void>;
   readonly remove: (row: ChatRow) => Promise<void>;
   /** Ends a running chat's omp; it stays in its folder's list, and opening it starts it again. */
@@ -622,6 +625,7 @@ export function useChatList(client: AppClient): ChatList {
       setPinned,
       move,
       allowToAll: allow,
+      going: goOn(client),
       rename,
       remove,
       stop,
@@ -649,6 +653,7 @@ export function useChatList(client: AppClient): ChatList {
       setPinned,
       move,
       allow,
+      client,
       rename,
       remove,
       stop,

@@ -413,6 +413,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly cameBack: (threads: readonly WorkThreadId[]) => void;
   /** A question's time is over: the option its chat recommended is its answer, and the thread's chats go on with it. */
   readonly goAhead: (clock: QuestionClock) => Promise<void>;
+  /** The open threads a chat works in: its own, and those another shares with it. */
+  readonly openIn: (chat: ThreadId) => readonly WorkThreadSummary[];
+  /**
+   * Puts a chat into the place of another in one of these, as the person went on with that one in it (`go-on/`): the
+   * others of the thread are told here, the new one by its first message.
+   */
+  readonly goOver: (id: WorkThreadId, from: ThreadId, to: ThreadId) => Promise<void>;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
@@ -561,6 +568,15 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         inline,
       );
     }
+  };
+  /** Has another chat lead a thread; those that share it hear of it. */
+  const handTo = async (id: WorkThreadId, owner: ThreadId | null): Promise<WorkThreadSummary> => {
+    const { summary } = await store.post(id, { type: "owner", owner }, PERSON);
+    const [to, ...others] = chatsOf(summary);
+    if (to === undefined) return summary;
+    const news = `the person handed it to ${await chatNamed(to)}, which leads it from now on.`;
+    for (const chat of others) await tellOne(summary, chat, `${named(summary)}: ${news}`);
+    return summary;
   };
   /** The call a page's post is kept under (`WorkThreadStore.taken`): the same one sent again posts nothing. */
   const callOf = (args: unknown): string | undefined => {
@@ -1153,16 +1169,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const { id, owner } = args as { id: string; owner: ThreadId | null };
         const before = found(id);
         if (before.owner === owner) return before;
-        const { summary } = await store.post(before.id, { type: "owner", owner }, PERSON);
-        const [to, ...others] = chatsOf(summary);
-        if (to === undefined) return summary;
-        await tellOne(summary, to, handedNotice(summary));
-        for (const chat of others)
-          await tellOne(
-            summary,
-            chat,
-            `${named(summary)}: the person handed it to ${await chatNamed(to)}, which leads it from now on.`,
-          );
+        const summary = await handTo(before.id, owner);
+        const [to] = chatsOf(summary);
+        if (to !== undefined) await tellOne(summary, to, handedNotice(summary));
         return summary;
       }),
     share: (args: unknown): Promise<WorkThreadSummary> =>
@@ -1267,6 +1276,20 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     setAside: async () => {
       await lookAside();
       return aside;
+    },
+    openIn: (chat) => store.list().filter((one) => isOf(one, chat) && one.state !== "closed"),
+    goOver: async (id, from, to) => {
+      const { owner } = found(id);
+      if (owner === from) {
+        await handTo(id, to);
+        return;
+      }
+      await shared?.share(id, to);
+      await shared?.unshare(id, from);
+      const text = `${await chatNamed(to)} goes on here in the place of ${await chatNamed(from)}.`;
+      const { summary } = await store.post(id, { type: "update", text }, APP);
+      for (const chat of chatsOf(summary))
+        if (chat !== to) await tellOne(summary, chat, `${named(summary)}: ${text}`);
     },
     cameBack: (threads) => {
       for (const id of new Set(threads)) {

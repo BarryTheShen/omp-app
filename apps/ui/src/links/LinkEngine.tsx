@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import { type FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import { type FolderPath, ThreadId, WorkspaceRelativePath } from "@omp-app/contracts";
 import {
   createContext,
   type ReactNode,
@@ -15,6 +15,7 @@ import { openedFiles } from "../panels/files/openedFiles";
 import { waitOnShow } from "../perf/waits";
 import type { FileOver } from "../place/places";
 import {
+  ChatLinkContext,
   FileLinkContext,
   FilesAheadContext,
 } from "../vendor/collab-web/components/transcript/Markdown";
@@ -89,11 +90,14 @@ function follower(
 export function LinkEngine({
   client,
   over,
+  onChat,
   children,
 }: {
   readonly client: AppClient;
   /** Hears how a file open over the screen is closed, while it is (`PlaceStore.over`: a step back closes it). */
   readonly over?: (close: () => void) => () => void;
+  /** Shows the chat a text links to (`omp-chat:<id>`). */
+  readonly onChat: (chat: ThreadId) => void;
   readonly children: ReactNode;
 }): ReactNode {
   const [viewing, setViewing] = useState<{
@@ -116,9 +120,18 @@ export function LinkEngine({
     }),
     [client],
   );
+  const openChat = useCallback(
+    (linked: string) => {
+      const chat = ThreadId.safeParse(linked);
+      if (chat.success) onChat(chat.data);
+    },
+    [onChat],
+  );
   return (
     <OpenerContext value={opener}>
-      <LinkPlace folder={null}>{children}</LinkPlace>
+      <ChatLinkContext value={openChat}>
+        <LinkPlace folder={null}>{children}</LinkPlace>
+      </ChatLinkContext>
       {viewing !== null && (
         <FileDialog
           client={client}
