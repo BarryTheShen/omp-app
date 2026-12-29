@@ -10,6 +10,7 @@ let limits: () => void;
 let refused: boolean;
 const client = {
   onOutage: () => () => undefined,
+  port: () => ({}),
   subscribe: async () => ({
     onEvent: (listener: () => void) => {
       limits = listener;

@@ -1643,9 +1643,10 @@ export class NativeChat {
     await this.client.port(ChatSessionPort).setUsagePause({ threadId, percent });
   }
 
-  /** Each provider's 5-hour window split among the chats that used it, an estimate. */
+  /** Each 5-hour window of the accounts it spends, split among the chats that used it, an estimate. */
   usageShares(): Promise<UsageSharesResult> {
-    return this.client.port(ChatSessionPort).usageShares({});
+    const { harness } = this;
+    return this.client.port(ChatSessionPort).usageShares(harness === undefined ? {} : { harness });
   }
 
   /** The chats' own budgets, as the server keeps them. */
