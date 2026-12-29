@@ -1042,10 +1042,13 @@ export class ChatController {
     await this.client.port(ChatSessionPort).setUsagePause({ threadId, percent });
   }
 
-  /** Each provider's 5-hour window split among the chats that used it, an estimate (#14). */
+  /** Each 5-hour window of the accounts it spends, split among the chats that used it, an estimate (#14). */
   async usageShares(): Promise<UsageSharesResult> {
+    const { harness } = this;
     try {
-      return await this.client.port(ChatSessionPort).usageShares({});
+      return await this.client
+        .port(ChatSessionPort)
+        .usageShares(harness === undefined ? {} : { harness });
     } catch (failure) {
       throw olderServer(failure, "count each chat's part of the window");
     }
