@@ -9,9 +9,9 @@ const say = (failure: unknown): string =>
 
 /**
  * A request that failed, as one strip (Tern's error frame): what omp said, once, and what to do about it. Retry and
- * Switch model are offered on the chat's last word only. When the app continues the chat by itself after a usage limit
- * (#2781), the strip says when, Retry becomes Continue now, and Don't continue leaves the chat stopped. `tries`: how
- * often it failed, one try after the other.
+ * Switch model are offered on the chat's last word only. When the app continues the chat by itself (#2781), the strip
+ * says when, and no reason: the last failure may be another than the limit it waits for. Retry becomes Continue now
+ * then, and Don't continue leaves the chat stopped. `tries`: how often it failed, one try after the other.
  */
 export function FailureRow({
   error,
@@ -69,7 +69,7 @@ export function FailureRow({
       {latest && continuesAt !== null && (
         <p data-tour="continues-at" className="flex items-center gap-1.5 text-xs text-t2">
           <Clock aria-hidden="true" className="size-3.5 shrink-0" />
-          Continues by itself at {continueTime(continuesAt)}, after the usage limit resets.
+          Continues by itself at {continueTime(continuesAt)}.
         </p>
       )}
       <div className="flex flex-wrap gap-2">

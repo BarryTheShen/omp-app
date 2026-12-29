@@ -1,8 +1,8 @@
 /**
  * A request that failed, as one strip (the web app's `FailureRow`): what omp said, once (a long one in four lines, all
  * of it on a tap), and what to do about it. Retry and Switch model are offered on the chat's last word only. When the
- * app continues the chat by itself after a usage limit, the strip says when, Retry becomes Continue now, and Don't
- * continue leaves the chat stopped.
+ * app continues the chat by itself, the strip says when, Retry becomes Continue now, and Don't continue leaves the chat
+ * stopped.
  */
 import { type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
 import * as Clipboard from "expo-clipboard";
@@ -166,9 +166,7 @@ function Failure({ error, latest, tries }: FailureStripProps) {
       {continuing ? (
         <View style={styles.continues}>
           <Icon name="clock" size={13} color={colors.muted} />
-          <Text style={styles.note}>
-            Continues by itself at {continueTime(continuesAt)}, after the usage limit resets.
-          </Text>
+          <Text style={styles.note}>Continues by itself at {continueTime(continuesAt)}.</Text>
         </View>
       ) : null}
       <View style={styles.buttons}>
