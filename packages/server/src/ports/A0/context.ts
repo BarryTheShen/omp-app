@@ -11,6 +11,7 @@ import type {
 } from "@omp-app/contracts";
 import type {
   LeaveNoticeParams,
+  SavedSecrets,
   SummariseWhenQuietParams,
   ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
@@ -204,6 +205,15 @@ export interface A0PortContext {
   readonly agentNotes?: OwnToolAnswers;
   /** An agent's messages to all for `broadcast` (`app.broadcast`). */
   readonly broadcasts?: OwnToolAnswers;
+  /**
+   * The person's saved secrets for a chat's program that asks (`app.secrets`): where they are not the ones it knows, else
+   * once they change. Absent: there are none.
+   */
+  readonly secretsFor?: (
+    folder: FolderPath,
+    known: string | null,
+    signal: AbortSignal,
+  ) => Promise<SavedSecrets>;
   /** The person's persistent agents (`persistent/`); absent: no chat is one. */
   readonly persistent?: PersistentMarks;
   /**

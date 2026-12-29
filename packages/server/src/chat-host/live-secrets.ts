@@ -25,6 +25,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/secrets/settings";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { logger } from "@oh-my-pi/pi-utils";
+import { carriesPlaceholder, wasRemoved } from "../chat-program/secrets";
 
 const FILE = "secrets.yml";
 /** Writes come as a burst (a new file renamed over the old): one rebuild after it settles. */
@@ -249,18 +250,10 @@ export class LiveSecrets {
       if (secret?.removed === true) removed ??= secret.name;
       else carried ??= secret?.name ?? "a saved secret";
     });
-    if (removed !== undefined) {
-      return {
-        block: true,
-        reason: `This uses the secret ${removed}, which has been removed from the saved secrets, so it is not filled in. Ask for it to be saved again if it is still needed.`,
-      };
-    }
+    if (removed !== undefined) return { block: true, reason: wasRemoved(removed) };
     // A command runs with the value: omp fills it in when the call runs, so the call is saved with the placeholder.
     if (carried === undefined || COMMANDS.has(event.toolName)) return undefined;
-    return {
-      block: true,
-      reason: `Saved secrets are filled in only for commands (${[...COMMANDS].join(", ")}), and this ${event.toolName} call holds the placeholder of ${carried}. Put the value where it is needed with a command instead.`,
-    };
+    return { block: true, reason: carriesPlaceholder([...COMMANDS], event.toolName, carried) };
   }
 
   /**

@@ -41,16 +41,18 @@ import { signInMethods } from "./sign-in";
 import { todosOf } from "./todos";
 
 export const PI_WAYS: HarnessWays = { traits: { ownTodos: true }, counting };
+/** The tools whose calls get the values of the secrets they name (`shellTool`). */
+const COMMANDS = ["bash"];
 
 export const piChat =
   (options: PiOptions = {}) =>
   async (chat: OpenChat): Promise<HarnessedChat> => {
-    const hold = (signal?: AbortSignal): Promise<void> => chat.hold(signal);
-    const models = await openModels(options, hold);
+    const { hold } = chat;
+    const models = await openModels(options, chat);
     const pi = new PiChat(chat, models, options);
     if (options.plugins?.includes("helpers") === true)
       giveHelpers({
-        models: () => openModels(options, hold),
+        models: () => openModels(options, chat),
         settings: () => settled(options.settings),
         hold,
         own: (session) => pi.isOf(session),
@@ -100,11 +102,16 @@ class PiChat implements HarnessedChat {
   async open(before?: string): Promise<void> {
     this.#file = this.#chat.file();
     this.#stale = false;
-    const { notes, instructions } = this.#chat;
+    const { notes, instructions, secrets } = this.#chat;
     const { session, manager, given, missing } = await openSession(
       this.#file,
       this.#models,
-      { ours: { name: brand.name, factory: (pi) => this.#hook(pi) }, notes, instructions },
+      {
+        ours: { name: brand.name, factory: (pi) => this.#hook(pi) },
+        notes,
+        instructions,
+        secrets,
+      },
       this.#options,
       before,
     );
@@ -244,13 +251,14 @@ class PiChat implements HarnessedChat {
           return {};
         }),
       bash: async ({ command, excludeFromContext = false }) => {
+        const { hidden, filled } = this.#chat.secrets;
         const { output, exitCode, cancelled, truncated } = await this.#session.executeBash(
           command,
           undefined,
-          { excludeFromContext, operations: shell() },
+          { excludeFromContext, operations: shell(filled) },
         );
         this.#journal.keep();
-        return { output, exitCode, cancelled, truncated };
+        return { output: hidden(output), exitCode, cancelled, truncated };
       },
       abort_bash: async () => {
         this.#session.abortBash();
@@ -290,16 +298,25 @@ class PiChat implements HarnessedChat {
   #hook(pi: ExtensionAPI): void {
     this.#tools.register(pi);
     this.#jobs = new Jobs(pi.events, this.#chat.settle);
-    pi.on("tool_call", async ({ input }) => {
+    const { secrets, instructions } = this.#chat;
+    pi.on("tool_call", async ({ toolName, input }) => {
       await this.#run?.step();
+      const refusal = secrets.refusal(toolName, input, COMMANDS);
+      if (refusal !== null) return { block: true, reason: refusal };
       const given = input as { path?: unknown };
       if (typeof given.path !== "string") return undefined;
       try {
-        given.path = withSkillPath(given.path, this.#chat.instructions.skills);
+        given.path = withSkillPath(given.path, instructions.skills);
       } catch (error) {
         return { block: true, reason: (error as Error).message };
       }
       return undefined;
+    });
+    // As the chat's file has it: a chat that goes on from there is to ask the same.
+    pi.on("tool_result", ({ content, details, structuredContent }) => {
+      const given = { content, details, structuredContent };
+      const hidden = secrets.hidden(given);
+      return hidden === given ? undefined : hidden;
     });
     pi.on("turn_end", async ({ message }) => {
       const run = this.#run;
