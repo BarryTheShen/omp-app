@@ -22,7 +22,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { brand } from "@omp-app/contracts/brand";
 import type { ChatFile } from "../../chat-program/chat-file";
-import type { Instructions } from "../../chat-program/instructions";
+import type { OpenChat } from "../../chat-program/program";
+import type { Secrets } from "../../chat-program/secrets";
 import { forPi } from "./entries";
 import { PI_FOLDER } from "./environment";
 import { type McpServers, mcp } from "./mcp";
@@ -48,8 +49,14 @@ const INSTRUCTIONS = `You are a coding agent in a chat of ${brand.name}, on the 
 
 const createModels = ModelRuntime.create.bind(ModelRuntime);
 
-/** The models of the person's sign-ins, each asked only once `hold` lets it: a paused chat asks for nothing. */
-export async function openModels({ providers }: PiOptions, hold: Hold): Promise<ModelRuntime> {
+/**
+ * The models of the person's sign-ins. Each is asked only once `hold` lets it, as a paused chat asks for nothing, and
+ * without the values of the saved secrets, whoever asks and wherever in the request they stand.
+ */
+export async function openModels(
+  { providers }: PiOptions,
+  { hold, secrets }: Pick<OpenChat, "hold" | "secrets">,
+): Promise<ModelRuntime> {
   const models = await createModels({
     credentials: new SignIns(join(homedir(), ".pi", "agent", "auth.json")),
     modelsPath: null,
@@ -62,16 +69,13 @@ export async function openModels({ providers }: PiOptions, hold: Hold): Promise<
       model,
       async () => {
         await hold(request?.signal);
-        return stream(model, context, request);
+        return stream(model, secrets.hidden(context), request);
       },
       undefined,
       request?.signal,
     );
   return models;
 }
-
-/** Waits while the chat is paused; fails once it is stopped. */
-type Hold = (signal?: AbortSignal) => Promise<void>;
 
 /** pi's settings for the chat and its helpers. */
 export const settled = (settings: PiOptions["settings"]): SettingsManager =>
@@ -96,20 +100,16 @@ export interface PiSession {
 }
 
 /** What the app brings to a chat's session. */
-interface OfTheApp {
+interface OfTheApp extends Pick<OpenChat, "notes" | "instructions" | "secrets"> {
   /** What the chat's program does in it. */
   readonly ours: InlineExtension;
-  /** What the app tells every chat. */
-  readonly notes: string;
-  /** What the person wrote for their chats. */
-  readonly instructions: Instructions;
 }
 
 /** pi's session for the chat with this file, or with what came `before` one of its entries. */
 export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
-  { ours, notes, instructions: { files, skills } }: OfTheApp,
+  { ours, notes, instructions: { files, skills }, secrets }: OfTheApp,
   { plugins = [], servers, settings }: PiOptions,
   before?: string,
 ): Promise<PiSession> {
@@ -159,7 +159,7 @@ export async function openSession(
     resourceLoader,
     sessionManager: manager,
     tools: offered(),
-    customTools: [shellTool(cwd)],
+    customTools: [shellTool(cwd, secrets.filled)],
   });
   return { session, manager, given, missing: resourceLoader.getExtensions().errors };
 }
@@ -170,18 +170,22 @@ function offered(): string[] {
   return [has("rg") ? "+grep" : "-grep", has("fd", "fdfind") ? "+find" : "-find", "+ls"];
 }
 
-/** Runs commands as the person's own shell would: with nothing of pi's in the environment, nor its `bin/` in the PATH. */
-export function shell(): ReturnType<typeof createLocalBashOperations> {
+/**
+ * Runs commands as the person's own shell would: with nothing of pi's in the environment, nor its `bin/` in the PATH.
+ * `filled`: gives a command the values of the secrets it names.
+ */
+export function shell(filled: Secrets["filled"]): ReturnType<typeof createLocalBashOperations> {
   const { exec } = createLocalBashOperations();
   return {
-    exec: (command, cwd, options) => exec(command, cwd, { ...options, env: { ...process.env } }),
+    exec: (command, cwd, options) =>
+      exec(filled(command), cwd, { ...options, env: { ...process.env } }),
   };
 }
 
-function shellTool(cwd: string) {
+function shellTool(cwd: string, filled: Secrets["filled"]) {
   return defineTool(
     createBashToolDefinition(cwd, {
-      operations: shell(),
+      operations: shell(filled),
       // Its variables tell a program of the chat it runs in; omp's own commands read some by the same names.
       exposeSessionEnvironment: false,
     }) as unknown as ToolDefinition,

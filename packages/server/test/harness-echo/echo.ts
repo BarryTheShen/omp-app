@@ -12,6 +12,7 @@
  *   person wrote for theirs.
  * - `earlier` is answered with what was said to it before, as its model would be given it again; `recalled` with what the
  *   app recalled from other chats and gave with a message, as it stands in the chat's file.
+ * - `run <command>` runs it by a call of the tool `bash` and is answered with what it printed.
  * - `fail <reason>` fails for that reason; another try of it is answered.
  */
 import { resolve } from "node:path";
@@ -32,7 +33,7 @@ import { withFilePaths } from "../../src/chat-program/sent-files";
 import { type Run, TURNS_METHODS } from "../../src/chat-program/turns";
 import { renewThreadTools } from "../../src/chat-program/work-threads";
 
-export const ECHO = { harness: "echo", version: "1.0.0" };
+export const ECHO = { harness: "echo", version: "1.0.0", features: ["secrets"] };
 export const ECHO_METHODS: readonly ChatHostMethod[] = [
   ...TURNS_METHODS,
   "set_model",
@@ -140,6 +141,8 @@ class Answer {
       const [, agent, name, args] = /^(call|sub)_tool (\w+) (\{.*\})$/s.exec(text) ?? [];
       if (name !== undefined && args !== undefined)
         said.push(await this.#call(agent === "sub" ? "sub" : "main", name, JSON.parse(args)));
+      const [, command] = /^run (.+)$/s.exec(text) ?? [];
+      if (command !== undefined) said.push(await this.#runs(command));
       for (const file of filesOf(text)) said.push(await this.#read(file));
       if (said.length === 0) said.push(text);
       if (images.length > 0) said.push(`(pictures: ${images.length})`);
@@ -227,6 +230,17 @@ class Answer {
     });
   }
 
+  #runs(command: string): Promise<string> {
+    return this.#use("bash", { command }, async () => {
+      const { file, secrets } = this.#chat;
+      const shell = Bun.spawn(["sh", "-c", secrets.filled(command)], {
+        cwd: file.folder,
+        stdout: "pipe",
+      });
+      return { content: [{ type: "text", text: await new Response(shell.stdout).text() }] };
+    });
+  }
+
   /** What one of the app's own tools answers. */
   #call(agent: "main" | "sub", name: string, args: Record<string, unknown>): Promise<string> {
     return this.#use(name, args, async () => {
@@ -255,8 +269,13 @@ class Answer {
     await this.#step();
     const tool = { toolCallId: call.id, toolName: call.name };
     emit({ type: "tool_execution_start", ...tool, args });
-    const { isError, ...result } = await run().then(
-      (given) => ({ ...given, isError: false }),
+    const { secrets } = this.#chat;
+    const refusal = secrets.refusal(name, args, ["bash"]);
+    const { isError, ...result } = await (refusal === null
+      ? run()
+      : Promise.reject(new Error(refusal))
+    ).then(
+      (given) => ({ ...secrets.hidden(given), isError: false }),
       (error: Error): AppToolResult & { isError: boolean } => ({
         content: [{ type: "text", text: error.message }],
         isError: true,
