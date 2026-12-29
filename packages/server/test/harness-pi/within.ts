@@ -15,15 +15,17 @@ if (faster > 1) {
     wait(done, ms < 30_000 ? ms : ms / faster, ...rest)) as typeof setTimeout;
 }
 
-// Every address the program asks, for the test to read.
+// Every address the program asks, for the test to read. None but this computer's is really asked: outside the container (a
+// browser spec's server) there is a network, and a key in the environment would have pi ask its provider.
 const { TRY_PI_FETCHED: log } = process.env;
-if (log !== undefined) {
-  const ask = globalThis.fetch;
-  globalThis.fetch = Object.assign(
-    ((to: string | URL | Request, how?: RequestInit) => {
-      appendFileSync(log, `${to instanceof Request ? to.url : to}\n`);
-      return ask(to, how);
-    }) as typeof fetch,
-    ask,
-  );
-}
+const ask = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  (async (to: string | URL | Request, how?: RequestInit) => {
+    const address = to instanceof Request ? to.url : String(to);
+    if (log !== undefined) appendFileSync(log, `${address}\n`);
+    if (!["127.0.0.1", "localhost"].includes(new URL(address).hostname))
+      throw new TypeError(`No network in a test: ${address}`);
+    return ask(to, how);
+  }) as typeof fetch,
+  ask,
+);
