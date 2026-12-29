@@ -422,7 +422,8 @@ export const ChatScreen = memo(function ChatScreen({
     return client.onOutage(() => void preloadOpenThreads(client, liveOwner));
   }, [client, liveOwner]);
   // Edit: the chat goes back to just before the message, and its text and pictures go into the box.
-  const canEdit = !snapshot.working && snapshot.phase === "live";
+  const { lacks } = snapshot;
+  const canEdit = !snapshot.working && snapshot.phase === "live" && !lacks.has("rewind");
   const edit = useCallback(
     (entryId: string) => {
       chat.rewind(entryId).then(
@@ -449,10 +450,10 @@ export const ChatScreen = memo(function ChatScreen({
       retry: () => chat.retry(),
       dontContinue: () => chat.cancelContinue(),
       switchModel: () => setSheetAsked((asked) => asked + 1),
-      signIn: (name) => chat.signBackIn(name),
+      ...(lacks.has("signIn") ? {} : { signIn: (name: string) => chat.signBackIn(name) }),
       isSignInMissing: (what) => chat.isSignInMissing(what),
     }),
-    [chat, continuesAt],
+    [chat, continuesAt, lacks],
   );
   // Only what is new is worked out, and a row that draws the same stays the object it was, so its view is not drawn
   // again (`TranscriptRows`). With grouping off (Settings → App → Look), each call is drawn in its reply, as the web's
@@ -1670,7 +1671,9 @@ export const ChatScreen = memo(function ChatScreen({
                                         chat={chat}
                                         provider={snapshot.model?.provider}
                                         hidden={
-                                          snapshot.requests.length > 0 || snapshot.proposal !== null
+                                          snapshot.requests.length > 0 ||
+                                          snapshot.proposal !== null ||
+                                          lacks.has("signIn")
                                         }
                                       />
                                       {asksKind ? (
