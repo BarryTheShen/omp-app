@@ -69,6 +69,8 @@ const RENDERERS: Record<string, ToolRenderer> = {
 	task: taskRenderer,
 	todo: todoRenderer,
 	web_search: webSearchRenderer,
+	// omp-app: a query and what it found, here among the tools of the MCP servers.
+	tool_search: webSearchRenderer,
 	write: writeRenderer,
 	yield: yieldRenderer,
 };
