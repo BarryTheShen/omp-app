@@ -19,6 +19,8 @@ interface KeptServer {
   readonly readAt?: number;
   readonly roles?: readonly RoleModel[];
   readonly menu?: KeptMenu;
+  /** The menus of chats that another program than omp runs, by its name. */
+  readonly menus?: Readonly<Record<string, KeptMenu>>;
   readonly hub?: ModelHub;
   /** By model (`provider/id`), and under `LAST` the levels read last, whatever the model. */
   readonly levels?: Readonly<Record<string, readonly string[]>>;
@@ -77,8 +79,13 @@ export function modelCache(server: string) {
   return {
     roles: (): readonly RoleModel[] | null => all()[server]?.roles ?? null,
     keepRoles: (roles: readonly RoleModel[]): void => keep(server, { roles }, true),
-    menu: (): KeptMenu | null => all()[server]?.menu ?? null,
-    keepMenu: (menu: KeptMenu): void => keep(server, { menu }, true),
+    /** omp's menu, or that of the chats `harness` runs. */
+    menu: (harness?: string): KeptMenu | null =>
+      (harness === undefined ? all()[server]?.menu : all()[server]?.menus?.[harness]) ?? null,
+    keepMenu: (menu: KeptMenu, harness?: string): void => {
+      if (harness === undefined) keep(server, { menu }, true);
+      else keep(server, { menus: { ...all()[server]?.menus, [harness]: menu } }, false);
+    },
     hub: (): ModelHub | null => all()[server]?.hub ?? null,
     keepHub: (hub: ModelHub): void => {
       keep(server, { hub }, false);
@@ -138,7 +145,7 @@ export function keepModelsOf(
 ): { readonly warm: () => void; readonly stop: () => void } {
   const cache = modelCache(server);
   const roles = cache.roles();
-  if (roles !== null && chat.store.getSnapshot().roles.length === 0)
+  if (roles !== null && chat.can("roles") && chat.store.getSnapshot().roles.length === 0)
     chat.store.setRole(null, roles);
   let last = chat.store.getSnapshot().roles;
   const stop = chat.store.subscribe(() => {
@@ -150,7 +157,8 @@ export function keepModelsOf(
   let stopped = false;
   return {
     warm: () => {
-      if (stopped || cache.freshWithin(FRESH_MS)) return;
+      // What is kept so is omp's; another program's menu is read as it is opened.
+      if (stopped || chat.harness !== undefined || cache.freshWithin(FRESH_MS)) return;
       chat.refreshRoles().catch(() => undefined);
       chat.modelMenu().then(
         (menu) => {

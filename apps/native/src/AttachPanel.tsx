@@ -67,7 +67,8 @@ export function AttachPanel({
   onLibrary: () => void;
   /** Files, and where they go; absent when the box has no folder for them. */
   files?: { readonly detail: string; readonly onPick: () => void };
-  onSecret: () => void;
+  /** A secret; absent where nothing would put its value back. */
+  onSecret?: () => void;
   /** Recent recordings; absent while voice input is off. */
   onRecent?: () => void;
   /** The chat's settings; absent in a box that is not a chat's. */
@@ -244,12 +245,14 @@ export function AttachPanel({
         {files === undefined ? null : (
           <Row icon="paperclip" title="Files" detail={files.detail} onPress={files.onPick} />
         )}
-        <Row
-          icon="key"
-          title="Secret"
-          detail="The message gets its placeholder"
-          onPress={onSecret}
-        />
+        {onSecret === undefined ? null : (
+          <Row
+            icon="key"
+            title="Secret"
+            detail="The message gets its placeholder"
+            onPress={onSecret}
+          />
+        )}
         {onRecent === undefined ? null : (
           <Row
             icon="clock.arrow.circlepath"

@@ -190,6 +190,7 @@ export function chatOf(threadId: string, first: readonly Row[]) {
     model: null,
     olderLoad: "idle",
     phase: "live",
+    lacks: new Set(),
     planMode: null,
     proposal: null,
     queue: null,

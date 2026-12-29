@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { noteListed } from "../../ui/src/chat/chatsToMention";
 import { readFirstPrompts } from "../../ui/src/chat/firstPrompts";
+import { naming, noteHarnesses } from "../../ui/src/chat/harness";
 import {
   ENDED_REFRESH_MS,
   GROWN_EVERY_MS,
@@ -36,6 +37,8 @@ import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
+import { asItCan } from "../../ui/src/serverCan";
+import { followRunning } from "../../ui/src/sidebar/followRunning";
 import { heardMeanwhile } from "../../ui/src/sidebar/heardMeanwhile";
 import { inOrder } from "../../ui/src/sidebar/inOrder";
 import { chatsOf, endedFirst, firstPageArgs } from "../../ui/src/sidebar/listArgs";
@@ -263,6 +266,7 @@ export function useChatList(client: AppClient): ChatList {
     if (folder === null) return;
     // Another folder's list starts with its own chats as kept (else empty), never with the last folder's chats.
     const kept = cache.list(folder);
+    noteHarnesses([...(kept?.sessions ?? []), ...(kept?.running ?? [])]);
     setSessions(kept?.sessions ?? []);
     noteListed(kept?.sessions ?? []);
     setStarting(kept?.running ?? []);
@@ -287,21 +291,26 @@ export function useChatList(client: AppClient): ChatList {
             setContinuing((was) => keepSameSet(was, new Set(listed.chats.map((chat) => chat.id)))),
           () => undefined,
         );
-      const asked = firstPageArgs(client);
+      const words = () => firstPageArgs(client);
+      const asked = JSON.stringify(words());
       const [listed] = await Promise.all([
-        client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT, ...asked }),
+        asItCan(words, (args) =>
+          client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT, ...args }),
+        ),
         readPins(),
       ]);
       if (!isNewest()) return;
       const chats = chatsOf(listed);
+      noteHarnesses([...chats, ...(listed.running ?? [])]);
       cache.keepList(folder, {
         sessions: chats,
         running: listed.running ?? [],
         pins: [...pinsNow.current.ids],
       });
       if (!active) return;
-      // Asked before the server had said what it can do (a first start): once more, for the pinned ones.
-      if (asked.withPinned !== firstPageArgs(client).withPinned) soon();
+      // Asked before the server had said what it can do (a first start): once more, for the pinned ones, and for those of
+      // other programs than omp.
+      if (asked !== JSON.stringify(words())) soon();
       firstPage(listed);
       // What a read brought again is no news: nothing is drawn for it.
       setSessions((was) => keepSameList(was, chats));
@@ -350,7 +359,7 @@ export function useChatList(client: AppClient): ChatList {
         });
         if (change.folder === folder) soon();
       }),
-      follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
+      followRunning(client, (change) => {
         if (change.folder !== folder) return;
         turns.hears(change.id, change.busy);
         if (!change.busy) setSessions((current) => endedFirst(current, change.id));
@@ -410,7 +419,7 @@ export function useChatList(client: AppClient): ChatList {
       });
     });
     let ended: ReturnType<typeof setTimeout> | undefined;
-    const stopEnded = follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
+    const stopEnded = followRunning(client, (change) => {
       if (change.folder !== folder || change.busy) return;
       clearTimeout(ended);
       ended = setTimeout(run, ENDED_REFRESH_MS);
@@ -576,7 +585,7 @@ export function useChatList(client: AppClient): ChatList {
     () =>
       client
         .port(SessionFileStore)
-        .listFolders({ limit: LIST_LIMIT })
+        .listFolders({ limit: LIST_LIMIT, ...naming(client) })
         .then((result) => result.folders),
     [client],
   );

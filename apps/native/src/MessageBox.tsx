@@ -178,6 +178,7 @@ export function MessageBox({
   namesChats = false,
   place,
   onLate,
+  secrets = true,
   admit,
   quick,
   below,
@@ -225,6 +226,8 @@ export function MessageBox({
   readonly place: BoxPlace | null;
   /** Pictures chosen for it that came with the box gone from the screen, or another chat's in its place. */
   readonly onLate?: (pictures: Returned) => void;
+  /** ＋ offers a secret. False for a chat whose program would not put the value in its placeholder's place. */
+  readonly secrets?: boolean;
   /** The pictures of `picked` that may join what it holds, and what is said when some may not. */
   readonly admit?: {
     readonly of: (
@@ -1012,10 +1015,14 @@ export function MessageBox({
                       onPick: () => void attachFrom(filesTo),
                     },
                   })}
-              onSecret={() => {
-                leavePanel();
-                setSecret(true);
-              }}
+              {...(secrets
+                ? {
+                    onSecret: () => {
+                      leavePanel();
+                      setSecret(true);
+                    },
+                  }
+                : {})}
               {...(voiceOn
                 ? {
                     onRecent: () => {

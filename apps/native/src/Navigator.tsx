@@ -46,6 +46,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { forgetNewChatDraft } from "../../ui/src/chat/drafts";
+import { harnessOf } from "../../ui/src/chat/harness";
 import { follow } from "../../ui/src/follow";
 import { useReadElsewhere } from "../../ui/src/inbox/readElsewhere";
 import { parentOf } from "../../ui/src/panels/files/names";
@@ -399,12 +400,15 @@ export function Navigator({
     if (room.list !== ask.list) setLayout((was) => withList(was, windowWidth, room.list));
     if (room.panel !== ask.panel) setLayout((was) => withPanel(was, room.panel));
   }
-  /** A new chat in the list's folder; its text is kept under `home` until it has an id. */
-  function newChat(folder: FolderPath, home: string): OpenedChat {
+  /**
+   * A new chat in the list's folder; its text is kept under `home` until it has an id. `harness`: the program it is to
+   * run on, omp without.
+   */
+  function newChat(folder: FolderPath, home: string, harness?: string): OpenedChat {
     made.current += 1;
     return {
       key: `new-${made.current}`,
-      target: { kind: "new", folder, home },
+      target: { kind: "new", folder, home, ...(harness === undefined ? {} : { harness }) },
       threadId: null,
     };
   }
@@ -569,8 +573,9 @@ export function Navigator({
     lost: (key) => {
       const target = chats.panes.find((each) => each.key === key)?.target;
       if (target?.kind !== "new") return;
-      // The same name: what the lost one had on its way waits under it (`NativeChat`).
-      const next = newChat(target.folder, target.home ?? freeHome(chats, key));
+      // The same name: what the lost one had on its way waits under it (`NativeChat`). On the same program: with none
+      // named, that would go to omp, with its model and account.
+      const next = newChat(target.folder, target.home ?? freeHome(chats, key), target.harness);
       const text = drafts.get(key);
       if (text !== undefined) drafts.set(next.key, text);
       act({ type: "replace", key, chat: next });
@@ -582,7 +587,7 @@ export function Navigator({
       if (text.trim() === "" || of === null) act({ type: "gone", key, next: instead() });
       else {
         // A new chat whose first message was never sent, on a server that started again: its words go on in another.
-        const next = newChat(of, freeHome(chats, key));
+        const next = newChat(of, freeHome(chats, key), harnessOf(pane.threadId));
         drafts.set(next.key, text);
         act({ type: "replace", key, chat: next });
       }

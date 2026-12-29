@@ -29,6 +29,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid, noAgentsSaid } from "../../ui/src/agents/agentsSaid";
 import { doingNow, helperName, stateSaid } from "../../ui/src/agents/helpers";
+import { useLacks } from "../../ui/src/chat/useLacks";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, namedTodos, type TodoPhases } from "../../ui/src/todos/progress";
 import { AccessTab } from "./AccessTab";
@@ -47,7 +48,7 @@ import { KeyboardKeyPlace } from "./KeyboardKey";
 import { TabsBelowContext } from "./keyboard";
 import { PanelTabBar, TABS_HIGH } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
-import { type DetailsTab, tabOf } from "./panelTabs";
+import { type DetailsTab, tabOf, tabsOf, withOrder } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
 import { PanelScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
@@ -62,7 +63,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   chat,
   threadId,
   folder,
-  tab,
+  tab: asked,
   onTab,
   onClose,
   onOpenThread,
@@ -99,11 +100,14 @@ export const DetailsPanel = memo(function DetailsPanel({
   const agents = useChatPart(chat.store, ({ agents }) => agents);
   const unread = useChatPart(chat.store, ({ agentsUnread }) => agentsUnread);
   const known = useChatPart(chat.store, ({ agentsKnown }) => agentsKnown);
+  const [order, setOrder] = useState(barOrder);
+  // The modules this chat has: another program's may lack some. One asked for that it lacks opens as its first.
+  const tabs = tabsOf(order, useLacks(chat));
+  const tab = tabs.includes(asked) ? asked : (tabs[0] ?? asked);
   // The chat reads its newest ones as it opens; their list is of all.
   useEffect(() => {
     if (tab === "agents" && unread !== null) chat.readAllAgents();
   }, [tab, unread, chat]);
-  const [order, setOrder] = useState(barOrder);
   // The module open before this one: the title goes back to it. And every module opened, kept drawn.
   const [previous, setPrevious] = useState<DetailsTab | null>(null);
   const [visited, setVisited] = useState<ReadonlySet<DetailsTab>>(() => new Set([tab]));
@@ -298,11 +302,12 @@ export const DetailsPanel = memo(function DetailsPanel({
         </TabsBelowContext.Provider>
       </View>
       <PanelTabBar
-        order={order}
+        order={tabs}
         current={tab}
         onPick={onTab}
         onAgain={() => bodies.get(tab)?.scrollTo({ y: 0, animated: true })}
-        onReorder={(next) => {
+        onReorder={(moved) => {
+          const next = withOrder(order, moved);
           setOrder(next);
           keepBarOrder(next);
         }}
@@ -350,11 +355,14 @@ function Progress({ chat }: { chat: NativeChat }) {
   const tasks = phases.flatMap((phase) => phase.tasks);
   const done = tasks.filter(finished).length;
   const now = currentTask(phases);
+  const lacks = useLacks(chat);
   return (
     <>
-      <Section title="Goal">
-        <GoalCard chat={chat} />
-      </Section>
+      {lacks.has("goal") ? null : (
+        <Section title="Goal">
+          <GoalCard chat={chat} />
+        </Section>
+      )}
       <Section
         title="Todos"
         {...(tasks.length > 0 ? { aside: `${done}/${tasks.length} done` } : {})}

@@ -1,6 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { resolve } from "node:path";
 import type { ModelHub } from "@omp-app/contracts/chat-host";
+import { ChatStore } from "../../ui/src/chat/store";
 import { files } from "./fakeFiles";
 import "./fakeReactNative";
 import { Part } from "./threads/hooks";
@@ -24,6 +25,7 @@ test("a role changed on its page has its new model in the list of roles under it
   let now = hubWith("gpt-6");
   const chat = {
     client: { onOutage: () => () => undefined },
+    store: new ChatStore(),
     modelHub: async () => now,
   };
   setFocusedChat(chat as never);
