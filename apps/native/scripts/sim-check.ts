@@ -1830,6 +1830,55 @@ await step(
 );
 
 await step(
+  "Workbench: a long thread opens at its question, and none of its other entries lies over it",
+  async () => {
+    const title = "A question further up";
+    const id = await threadThatAsks(title, []);
+    // One line, or up to two screens: the list guesses the heights of those it has not drawn from the few it has.
+    const report = async (from: number, to: number) => {
+      for (let at = from; at <= to; at += 1) {
+        const lines = Array.from(
+          { length: ((at * 7) % 11) * 2 },
+          () =>
+            "It says in two lines on a phone what was done in this one and what came of all that.",
+        );
+        await inThread(id, "thread_update", { text: [`Report ${at}.`, ...lines].join("\n\n") });
+      }
+    };
+    await report(1, 8);
+    await inThread(id, "thread_ask", {
+      questions: [
+        {
+          id: "go",
+          type: "decide",
+          question: "Should it go out as it is?",
+          options: [{ label: "Yes" }, { label: "No" }, { label: "Only the first part" }],
+        },
+      ],
+    });
+    // What a chat posts within five seconds of its question stands before it.
+    await sleep(6_000);
+    await report(9, 24);
+    await port("WorkThreadsPort").seen?.({ id, at: Date.now() });
+    const hung = flow("wb-question-up", { THREAD: title });
+    const [bar, asked, ...reports] = edgesOf(
+      /: details$/,
+      /^Should it go out as it is\?/,
+      ...Array.from({ length: 24 }, (_, at) => new RegExp(`^Report ${at + 1}\\.`)),
+    );
+    if (bar == null || asked == null) throw new Error(`${hung}its question is not on the screen`);
+    const over = reports.flatMap((one, at) =>
+      one !== null && one.top < asked.bottom && one.bottom > asked.top ? [at + 1] : [],
+    );
+    if (over.length > 0) throw new Error(`${hung}report ${over.join(", ")} lies over its question`);
+    const under = asked.top - bar.bottom;
+    if (under < 0 || under > 120)
+      throw new Error(`${hung}its question is ${under} points under the bar`);
+    return `${hung}its question stands ${under} points under the bar`;
+  },
+);
+
+await step(
   "F13: the dashboard from the drawer's gauge: Overview with Statistics, every chat's questions, the running chats",
   async () => flow("f13-dashboard"),
 );

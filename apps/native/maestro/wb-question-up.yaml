@@ -1,0 +1,26 @@
+# The thread THREAD, read to its end, whose question waits far above it, opened from its chat's Workbench and left as it
+# opens, at that question: sim-check.ts reads what stands there.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*${THREAD}.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn: "${THREAD}.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Should it go out as it is\\?"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: wb-question-up

@@ -123,6 +123,17 @@ diff --git a/dist/recyclerview/RecyclerViewManager.js b/dist/recyclerview/Recycl
          if ((_b = this.layoutManager) === null || _b === void 0 ? void 0 : _b.requiresRepaint) {
              // console.log("requiresRepaint triggered");
              this.layoutManager.requiresRepaint = false;
+@@ -293,7 +299,9 @@
+             // re-estimate unmeasured items with an updated average height, changing
+             // the target item's position. Reading before recompute would capture a
+             // stale offset, causing the wrong items to be rendered.
+-            this.layoutManager.recomputeLayouts(0, initialScrollIndex);
++            // omp-app: all of them. With those below the target left where the estimates before had put them, other items
++            // than those under it were at its place: drawn over it, and for good.
++            this.layoutManager.recomputeLayouts(0, this.layoutManager.getLayoutCount() - 1);
+             const initialItemLayout = this.layoutManager.getLayout(initialScrollIndex);
+             const initialItemOffset = this.propsRef.horizontal
+                 ? initialItemLayout.x
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
