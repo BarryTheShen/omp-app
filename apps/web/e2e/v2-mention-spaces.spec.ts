@@ -168,6 +168,24 @@ realTest.describe("new UI @ menu: names with spaces", () => {
       await box(page).press("Backspace");
       await box(page).press("Backspace");
       await expect(box(page)).toHaveValue("see ");
+
+      // On a busy page the next frame comes late: all of it selected and deleted meanwhile is gone.
+      await box(page).pressSequentially("@lecture 3");
+      await expect(menu(page).getByRole("option", { name: /lecture 3 notes\.txt/ })).toBeVisible({
+        timeout: 30_000,
+      });
+      await box(page).press("Enter");
+      await expect(box(page)).toHaveValue('see @"lecture 3 notes.txt" ');
+      await box(page).press("Backspace");
+      await page.evaluate(() => {
+        const next = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (run) => window.setTimeout(() => next(run), 500);
+      });
+      await box(page).press("Backspace");
+      await box(page).press("ControlOrMeta+a");
+      await page.waitForTimeout(1_000);
+      await box(page).press("Delete");
+      await expect(box(page)).toHaveValue("");
       expect(realApp.problems).toEqual([]);
     },
   );
