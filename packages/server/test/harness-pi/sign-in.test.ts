@@ -92,6 +92,43 @@ test("a chat without a sign-in says so, a sign-in from the app answers it, and s
   expect(await Bun.file(AUTH).json()).toEqual({});
 });
 
+test("a job goes on over a message for which nobody was signed in, and its end wakes the chat", async () => {
+  const accounts = provider(3_600_000);
+  const signIn = () =>
+    Bun.write(
+      AUTH,
+      JSON.stringify({
+        fake: { type: "oauth", access: "a", refresh: "r", expires: Date.now() + 3_600_000 },
+      }),
+    );
+  await signIn();
+  const command = "until [ -e rain ]; do sleep 0.05; done; echo wet";
+  const at = await place(({ lines }) =>
+    lines.at(-1) === "user go"
+      ? { calls: [{ name: "bg_run", args: { name: "Wait for the rain", command } }] }
+      : { text: "done" },
+  );
+  const chat = await at.start({ signIn: accounts.url, plugins: ["background"] });
+  const told = () => chat.events.filter(({ type }) => type === "prompt_result").length;
+  const say = async (text: string): Promise<void> => {
+    const before = told();
+    await chat.ask("prompt", { text });
+    await until(() => told() > before);
+  };
+  await say("go");
+  await rm(AUTH);
+  await say("are you there");
+  expect(signedOutOf((await entriesOf(chat.file)).at(-1).message.errorMessage)).not.toBeNull();
+  await signIn();
+  await say("/retry");
+  expect(at.model.asked.at(-1)?.lines.at(-1)).toBe("user are you there");
+  const { jobs } = await chat.ask("get_jobs", {});
+  expect(jobs?.running.map(({ label }) => label)).toEqual(["Wait for the rain"]);
+  await Bun.write(join(at.folder, "rain"), "");
+  await chat.settled();
+  expect(at.model.asked.at(-1)?.lines.at(-1)).toContain("completed");
+});
+
 test("a sign-in is stopped by its question, or from outside", async () => {
   const accounts = provider(3_600_000);
   const at = await place(() => ({ text: "ok" }));

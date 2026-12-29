@@ -105,13 +105,21 @@ interface OfTheApp extends Pick<OpenChat, "notes" | "instructions" | "secrets"> 
   readonly ours: InlineExtension;
 }
 
-/** pi's session for the chat with this file, or with what came `before` one of its entries. */
+/** What a session of the chat is made from. */
+export interface From {
+  /** What came before this one of its entries; else all of it. */
+  readonly before?: string;
+  /** Another session of this chat's ends here, whose jobs go on in this one. */
+  readonly anew?: boolean;
+}
+
+/** pi's session for the chat with this file. */
 export async function openSession(
   file: ChatFile,
   models: ModelRuntime,
   { ours, notes, instructions: { files, skills }, secrets }: OfTheApp,
   { plugins = [], servers, settings }: PiOptions,
-  before?: string,
+  { before, anew = false }: From = {},
 ): Promise<PiSession> {
   const cwd = file.folder;
   const entries = await forPi(file, before);
@@ -160,6 +168,7 @@ export async function openSession(
     sessionManager: manager,
     tools: offered(),
     customTools: [shellTool(cwd, secrets.filled)],
+    sessionStartEvent: { type: "session_start", reason: anew ? "reload" : "startup" },
   });
   return { session, manager, given, missing: resourceLoader.getExtensions().errors };
 }

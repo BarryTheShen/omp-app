@@ -37,6 +37,8 @@ export interface Asked {
       readonly tool_call_id?: string;
     }[];
     readonly tools?: readonly { readonly function: { readonly name: string } }[];
+    /** By what the provider finds what it has stored of the chat. */
+    readonly prompt_cache_key?: string;
   };
   /** The messages in a line each: `user hello [picture]`, `assistant → bash`, `tool ok`; the instructions as `system`. */
   readonly lines: readonly string[];
