@@ -933,10 +933,10 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
 }
 
 /**
- * `SIM_PART=2/4` runs the second of the four blocks of steps below, so four simulators share the checks (about 25
- * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
+ * `SIM_PART=2/4` runs the second of the four blocks of steps below, so four simulators share the checks (under an
+ * hour each instead of three and a half on one); unset, every step runs. Each block is a run of steps in their order,
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
- * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
+ * at the step whose name begins with its entry here, balanced on the steps' times in run 52574116635. `SIM_PART=ipad`
  * runs the iPad's own steps instead, on an iPad, `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`), and
  * `SIM_PART=robot` a robot that uses the app by itself (`robot.ts`), `SIM_MINUTES` long, with `SIM_SEED`'s choices.
  * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words (or some of them, `these|those`),
@@ -945,8 +945,8 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
  */
 const PART_STARTS = [
   "pairs with a one-time code",
-  "F6: ",
-  "F16: ",
+  "F9: ",
+  "F15: ",
   "the server restarts mid-reply",
 ];
 const onIpad = process.env.SIM_PART === "ipad";
