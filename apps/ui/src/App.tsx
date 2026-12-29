@@ -1097,7 +1097,15 @@ function Shell({
                   onOpenChange={setToAll}
                   onChat={openChat}
                 />
-                <GoOnDialog client={client} onOpen={openById} />
+                <GoOnDialog
+                  client={client}
+                  onOpen={openById}
+                  onToast={(words) => {
+                    const chat = middle.current?.focused();
+                    chat?.controller.store.toast(words, "error");
+                    return chat != null;
+                  }}
+                />
                 {settingsLoaded && (
                   <Boundary page="settings" onClose={() => setSettings(false)}>
                     <Suspense fallback={null}>
