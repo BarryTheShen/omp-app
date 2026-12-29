@@ -295,7 +295,7 @@ export const Composer = memo(function Composer({
       return;
     }
     // omp's `!` (bash) and `$` (Python) runs, recorded in the chat; doubled, kept out of the model's context.
-    const run = items.length === 0 && chat.can("shell") ? shellRun(typed) : null;
+    const run = items.length === 0 ? shellRun(typed, chat.store.getSnapshot().lacks) : null;
     if (run !== null && run.input !== "") {
       try {
         await chat.runShell(run);
