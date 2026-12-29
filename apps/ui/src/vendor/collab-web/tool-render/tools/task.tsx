@@ -203,6 +203,9 @@ function Body({ args, result, host }: ToolRenderProps): ReactNode {
 		(a, b) => (num(a.durationMs) ?? 0) - (num(b.durationMs) ?? 0) || (num(a.index) ?? 0) - (num(b.index) ?? 0),
 	);
 
+	// A row below leads to its agent, by the id it was given: the name asked for may be an earlier one's.
+	const linked = ordered.length === 0 && !showProgress;
+
 	return (
 		<>
 			{resume && <Badge>resume {resume}</Badge>}
@@ -213,12 +216,12 @@ function Body({ args, result, host }: ToolRenderProps): ReactNode {
 						<div key={t.id ?? i}>
 							<Row
 								k={
-									t.id ? (
+									t.id && linked ? (
 										<AgentLink id={t.id} host={host}>
 											{taskIdLabel(t.id)}
 										</AgentLink>
 									) : (
-										<Badge tone="accent">{`#${i + 1}`}</Badge>
+										<Badge tone="accent">{t.id ? taskIdLabel(t.id) : `#${i + 1}`}</Badge>
 									)
 								}
 							>
