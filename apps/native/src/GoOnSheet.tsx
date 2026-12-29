@@ -32,7 +32,10 @@ export function GoOnSheet({
   const left = look === null ? null : stays(look);
   const hide = () => on.hide();
   // iOS shows no sheet over another one, and this one, shown for nobody to see, could not be opened again either.
-  const failedLater = (why: string) => Alert.alert(GO_ON.title(to.name), `“${title}”: ${why}`);
+  const failedLater = (why: string) => {
+    Alert.alert(GO_ON.title(to.name), GO_ON.failed(title, why));
+    return true;
+  };
   return (
     <Sheet visible={now !== null} onClose={hide}>
       <SheetHead
