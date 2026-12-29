@@ -26,7 +26,7 @@ test("pi goes back in the entries it was given, also to one from before a summar
   const model = startModel(answer);
   process.env[TOLD] = JSON.stringify({ url: model.url, window: 100_000, settings });
   const { options } = await import("./pi");
-  const models = await openModels(options());
+  const models = await openModels(options(), async () => undefined);
   const file = ChatFile.open(chat.file, () => undefined);
   const saidAs = (text: string) =>
     file.entries.find(
