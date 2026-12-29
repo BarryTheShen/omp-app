@@ -6,7 +6,8 @@
  *   chat's state, with its pictures, and can be taken back.
  * - A run shows the messages it answers and has the harness do the rest (`answer`). It ends once, with `agent_end`; then
  *   each prompt it took gets its one `prompt_result`, and once nothing runs or waits any more, `session_settled` is told.
- * - A pause holds a run before its next step.
+ * - A pause holds a run before its next step, and whatever else the harness asks for beside (`hold`).
+ * - A harness may begin a run of its own (`begin`), and do what no run may go beside (`alone`).
  * - `/retry` alone asks for the last request again: what the apps send for a press on Retry, and the server once a limit
  *   is over. It never reaches a model.
  */
@@ -81,8 +82,14 @@ export interface TurnsOptions {
    */
   readonly answer: (run: Run) => Promise<void>;
   /** What the chat's state says of the harness. */
-  readonly state: () => Pick<ChatHostState, "model" | "thinkingLevel" | "contextUsage">;
+  readonly state: () => HarnessState;
 }
+
+type HarnessState = Pick<ChatHostState, "model" | "thinkingLevel" | "contextUsage"> &
+  Partial<Pick<ChatHostState, "isCompacting" | "autoCompactionEnabled" | "todoPhases">>;
+
+/** What does a run. */
+type Work = TurnsOptions["answer"];
 
 /** A message for the chat. */
 interface Said extends QueuedMessage {
@@ -102,6 +109,14 @@ interface OpenRun {
   readonly ended: { readonly promise: Promise<void>; readonly resolve: () => void };
 }
 
+/** What a run begins with. */
+interface Beginning {
+  readonly messages: readonly Said[];
+  readonly again?: boolean;
+  /** Left out: the harness answers the messages. */
+  readonly work?: Work;
+}
+
 type Outcome = Pick<PromptResultEvent, "status" | "error">;
 
 const RETRY = "/retry";
@@ -111,7 +126,11 @@ export class Turns {
   readonly #events: SessionEventStream;
   #file: ChatFile;
   #waiting: readonly Said[] = [];
+  /** The harness's own runs that are still to begin. */
+  #own: readonly Work[] = [];
   #run: OpenRun | undefined;
+  /** What the harness does alone. */
+  #alone: Pick<OpenRun, "stop" | "ended"> | undefined;
   /** Runs follow one another: the last one may still be telling its results. */
   #working = false;
   /** Prompts whose end is still to be told. */
@@ -134,7 +153,7 @@ export class Turns {
 
   /** Nothing runs, and nothing waits to. */
   get settled(): boolean {
-    return this.#run === undefined && this.#waiting.length === 0;
+    return this.#run === undefined && this.#waiting.length === 0 && this.#own.length === 0;
   }
 
   /** The chat's program may end and be started again without a loss: a pause would be forgotten. */
@@ -145,8 +164,47 @@ export class Turns {
   /** The chat ends: stops what runs. */
   async close(): Promise<void> {
     this.#waiting = [];
+    this.#own = [];
     await this.#stop();
   }
+
+  /** Waits while the chat is paused, whether a run is under way or not; fails once `signal` fires. */
+  readonly hold = async (signal?: AbortSignal): Promise<void> => {
+    signal?.throwIfAborted();
+    while (this.#pausedAt !== null) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      this.#held.push(resolve);
+      signal?.addEventListener("abort", () => resolve(), { once: true });
+      await promise;
+      signal?.throwIfAborted();
+    }
+  };
+
+  /** Has a run begin that nobody's message asked for, once nothing else runs and the chat is not paused. */
+  readonly begin = (work: Work): void => {
+    this.#own = [...this.#own, work];
+    if (!this.#working) this.#goOn();
+  };
+
+  /**
+   * Does what no run may go beside: what is said meanwhile waits until it is done, and a stop ends it. Refused while
+   * something runs.
+   */
+  readonly alone = async <Done>(work: (signal: AbortSignal) => Promise<Done>): Promise<Done> => {
+    if (this.#working) throw new HostMethodError("session_busy", "The chat is at work.");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const stop = new AbortController();
+    this.#working = true;
+    this.#alone = { stop, ended: { promise, resolve } };
+    try {
+      return await work(stop.signal);
+    } finally {
+      this.#working = false;
+      this.#alone = undefined;
+      resolve();
+      this.#goOn();
+    }
+  };
 
   readonly methods: Required<Pick<ChatMethods, (typeof TURNS_METHODS)[number]>> = {
     prompt: async ({ text, images, streamingBehavior }, { id, answer }) => {
@@ -185,14 +243,14 @@ export class Turns {
     resume: async () => {
       this.#setPaused(null);
       this.#letGo();
-      const next = this.#working ? [] : this.#next();
-      if (next.length > 0) void this.#work(next);
+      if (!this.#working) this.#goOn();
       return { pausedAt: null };
     },
     get_state: async () => this.#state(),
     set_event_options: async (options) => this.#events.setOptions(options),
     new_session: async (_params, { sequence }) => {
       this.#takeBack(this.#waiting);
+      this.#own = [];
       await this.#stop();
       this.#file = this.#options.another();
       this.#options.frame.sessionChanged(sequence);
@@ -220,22 +278,22 @@ export class Turns {
   #state(): ChatHostState {
     const file = this.#file;
     return {
+      isCompacting: false,
+      autoCompactionEnabled: false,
+      todoPhases: [],
       ...this.#options.state(),
       isStreaming: this.#run !== undefined,
-      isCompacting: false,
       steeringMode: "all",
       followUpMode: "one-at-a-time",
       interruptMode: "immediate",
       sessionId: file.id,
       sessionFile: file.path,
       ...(file.title === "" ? {} : { sessionName: file.title }),
-      autoCompactionEnabled: false,
       messageCount: file.messages.length,
       queuedMessageCount: this.#waiting.length,
       hasPendingAsyncWork: false,
       isSettled: this.settled,
       queuedMessages: this.#queue(),
-      todoPhases: [],
       fastModeEnabled: false,
       fastModeActive: false,
       tokensPerSecond: null,
@@ -282,7 +340,7 @@ export class Turns {
       return;
     }
     begins();
-    void this.#work([message]);
+    void this.#work({ messages: [message] });
   }
 
   /** Another try at the last request; false when it was answered, or something runs. */
@@ -301,29 +359,47 @@ export class Turns {
         message.role === "user" ? [{ ...questionOf(message), queue: "steering", request }] : [],
       );
     begins();
-    void this.#work(asked, true);
+    void this.#work({ messages: asked, again: true });
     return true;
   }
 
-  /** What begins the next run: the first that waits, in a chat that is not paused. */
-  #next(): readonly Said[] {
+  /**
+   * What begins the next run in a chat that is not paused: the harness's own, whose words the next message is to find
+   * there; then the first message that waits.
+   */
+  #next(): Beginning | undefined {
+    if (this.#pausedAt !== null) return undefined;
+    const [work, ...own] = this.#own;
+    if (work !== undefined) {
+      this.#own = own;
+      return { messages: [], work };
+    }
     const next = this.#waiting.find(({ queue }) => queue === "steering") ?? this.#waiting[0];
-    if (this.#pausedAt !== null || next === undefined) return [];
+    if (next === undefined) return undefined;
     this.#wait(this.#waiting.filter((each) => each !== next));
-    return [next];
+    return { messages: [next] };
+  }
+
+  /** Begins what waits, in a chat where nothing runs. */
+  #goOn(): void {
+    const next = this.#next();
+    if (next !== undefined) void this.#work(next);
   }
 
   /** A run, and those that follow it: until nothing waits any more, or the chat is paused. */
-  async #work(messages: readonly Said[], again = false): Promise<void> {
+  async #work(first: Beginning): Promise<void> {
     this.#working = true;
     this.#unsettled = true;
-    await this.#answer(messages, again);
-    for (let next = this.#next(); next.length > 0; next = this.#next())
-      await this.#answer(next, false);
+    for (let next: Beginning | undefined = first; next !== undefined; next = this.#next())
+      await this.#answer(next);
     this.#working = false;
   }
 
-  async #answer(messages: readonly Said[], again: boolean): Promise<void> {
+  async #answer({
+    messages,
+    again = false,
+    work = this.#options.answer,
+  }: Beginning): Promise<void> {
     const run: OpenRun = {
       stop: new AbortController(),
       requests: requestsOf(messages),
@@ -335,7 +411,7 @@ export class Turns {
     if (!again) for (const message of messages) this.#show(run, message);
     let failure: unknown;
     try {
-      await this.#options.answer({
+      await work({
         messages: messages.map((message) => this.#given(message)),
         again,
         signal: run.stop.signal,
@@ -358,10 +434,7 @@ export class Turns {
   }
 
   async #step(run: OpenRun): Promise<readonly QueuedMessage[]> {
-    const { signal } = run.stop;
-    while (this.#pausedAt !== null && !signal.aborted)
-      await new Promise<void>((resolve) => this.#held.push(resolve));
-    signal.throwIfAborted();
+    await this.hold(run.stop.signal);
     const sent = owesResults(run.messages)
       ? []
       : this.#waiting.filter(({ queue }) => queue === "steering");
@@ -428,9 +501,9 @@ export class Turns {
     this.#tell(run, { type: "message_end", message: ended });
   }
 
-  /** Stops the run under way; done once it has ended. The first that waits then begins the next. */
+  /** Stops what is under way; done once it has ended. The first that waits then begins the next. */
   async #stop(): Promise<void> {
-    const run = this.#run;
+    const run = this.#run ?? this.#alone;
     if (run === undefined) return;
     run.stop.abort();
     this.#letGo();
