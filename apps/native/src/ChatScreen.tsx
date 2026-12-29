@@ -473,7 +473,9 @@ export const ChatScreen = memo(function ChatScreen({
       retry: () => chat.retry(),
       dontContinue: () => chat.cancelContinue(),
       switchModel: () => setSheetAsked((asked) => asked + 1),
-      ...(lacks.has("signIn") ? {} : { signIn: (name: string) => chat.signBackIn(name) }),
+      ...(lacks.has("signIn")
+        ? {}
+        : { signIn: (name: string, mcp?: boolean) => chat.signBackIn(name, mcp) }),
       isSignInMissing: (what) => chat.isSignInMissing(what),
     }),
     [chat, continuesAt, lacks],

@@ -1543,7 +1543,7 @@ export interface RowActions {
   readonly onDontContinue: () => Promise<void>;
   readonly onSwitchModel: () => void;
   /** Signs in to a provider the chat says is signed out, by its name; absent where no chat runs (a subagent's transcript). */
-  readonly onSignIn?: (name: string) => Promise<boolean>;
+  readonly onSignIn?: (name: string, mcp?: boolean) => Promise<boolean>;
   /** Whether a sign-in the chat says is missing still is. */
   readonly isSignInMissing?: (what: SignedOut) => Promise<boolean>;
   readonly onStopShell: () => Promise<void>;

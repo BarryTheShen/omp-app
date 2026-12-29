@@ -1055,9 +1055,9 @@ export class NativeChat {
     }
   }
 
-  /** Signs in again to a provider a row says is signed out, by its name there (`signBackIn`). */
-  signBackIn(name: string): Promise<boolean> {
-    return signBackIn(this, name);
+  /** Signs in again to a provider, or an MCP server (`mcp`), a row says is signed out, by its name there (`signBackIn`). */
+  signBackIn(name: string, mcp?: boolean): Promise<boolean> {
+    return signBackIn(this, name, mcp);
   }
 
   /** Whether the sign-in a row says is missing still is (`stillSignedOut`). */
