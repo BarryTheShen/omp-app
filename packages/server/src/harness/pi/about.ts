@@ -19,6 +19,7 @@ export const PI_METHODS = [
   "set_thinking_level",
   "get_available_thinking_levels",
   "compact",
+  "summarise_when_quiet",
   "btw",
   "btw_cancel",
   "get_btw_history",

@@ -504,6 +504,58 @@ test("a chat does not rest while its harness sums it up, and is not handed back 
   expect(at.turns.idle).toBe(true);
 });
 
+test("what nobody asked for is told to nobody, and ends for whatever is said or asked meanwhile", async () => {
+  const at = chat(async (run) => say(run, reply("yes")));
+  const ends: string[] = [];
+  /** Goes on until it is stopped. */
+  const unasked = (name: string): Promise<void> =>
+    at.turns.alone(
+      async (signal) => {
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        ends.push(name);
+      },
+      { unasked: true },
+    );
+  await at.turns.alone(async () => undefined, { unasked: true });
+  expect(at.told()).toEqual([]);
+
+  const first = unasked("for a message");
+  expect(await at.state()).toMatchObject({ isStreaming: false, isSettled: false });
+  await at.ask("1", "prompt", { text: "one" });
+  await first;
+  await at.quiet();
+  expect(at.told()).toEqual([
+    "waits: one",
+    "waits: ",
+    "begins",
+    "user one",
+    "assistant yes",
+    "ends",
+    "1 completed settled",
+    "settled",
+  ]);
+
+  void unasked("for a summary");
+  expect(await at.turns.alone(async () => "summed up")).toBe("summed up");
+  void unasked("for a run of the harness's");
+  at.turns.begin(async (run) => say(run, reply("it is done")));
+  await at.quiet();
+  void unasked("for another try");
+  await at.ask("2", "prompt", { text: "/retry" });
+  void unasked("for a pause");
+  await at.ask("3", "pause");
+  await at.quiet();
+  expect(ends).toEqual([
+    "for a message",
+    "for a summary",
+    "for a run of the harness's",
+    "for another try",
+    "for a pause",
+  ]);
+});
+
 test("a job that goes on beside the runs keeps the chat from its rest until it has ended, with a run of its own or without", async () => {
   let works = true;
   const at = chat(async (run) => say(run, reply("yes")), undefined, { works: () => works });
