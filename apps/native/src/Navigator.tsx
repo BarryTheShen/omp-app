@@ -770,7 +770,8 @@ export function Navigator({
   // A chat deleted elsewhere while it is on screen gives way to the newest one (or a new one), or its window closes when
   // others are open. Only a chat seen on the list counts: a new chat has no row until its first reply, and the list holds
   // the newest 50 only. Of several, or in a wide window, a chat of another folder than the list's stays: choosing a
-  // folder there changes the list beside the chats, not the chats.
+  // folder there changes the list beside the chats, not the chats. Nor is one deleted whose program the server no longer
+  // has (an older version of it runs again), though its list has it no more: it stays, and says what it needs.
   const seen = useRef(new Set<string>()).current;
   useEffect(() => {
     for (const row of rows) seen.add(row.id);
@@ -779,11 +780,13 @@ export function Navigator({
       const { key, threadId } = pane;
       if (threadId === null || !seen.has(threadId)) continue;
       if (rows.some((row) => row.id === threadId)) continue;
+      const harness = harnessOf(threadId);
+      if (harness !== undefined && !client.harnesses.some(({ id }) => id === harness)) continue;
       const listed = rows.some((row) => row.file?.folder === folderOf(pane));
       if ((wide || chats.panes.length > 1) && !listed) continue;
       act({ type: "gone", key, next: instead() });
     }
-  }, [chats, loaded, rows, instead, seen, wide]);
+  }, [chats, loaded, rows, instead, seen, wide, client]);
 
   // A chat's name: from this folder's list, the other folders' rows, or the running chats (a chat of another folder,
   // opened from the list or from an agent, is in neither of the first two until its folder is read).
