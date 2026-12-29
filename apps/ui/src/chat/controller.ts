@@ -2562,6 +2562,9 @@ export class ChatController {
       this.#liveTurns += 1;
     // A finished turn is read back from the file, so every entry shows with omp's own id.
     if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
+    // Nor does an event bring the summary that `/compact` makes between two turns; one within a turn comes with its end.
+    if (payload.event.type === "auto_compaction_end" && !this.store.getSnapshot().working)
+      this.#refreshWindow("compacted");
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
       this.#followLeaf(payload.event.leafId, payload.event.atEnd);
