@@ -11,6 +11,7 @@ import type { AppTool } from "./app-tool";
 import { appTools } from "./app-tools";
 import { ChatFile, type Counting } from "./chat-file";
 import { type AskAside, nameAfterFirstAnswer } from "./chat-name";
+import { withCommands } from "./commands";
 import { ChatFrame, type ChatMethods } from "./frame";
 import { type Instructions, readInstructions } from "./instructions";
 import { openLink } from "./link";
@@ -22,7 +23,8 @@ import type { HarnessTraits } from "./traits";
 import { Turns, type TurnsOptions } from "./turns";
 
 /** What a harness brings to its chats. */
-export interface HarnessedChat extends Pick<TurnsOptions, "answer" | "state" | "works" | "replay"> {
+export interface HarnessedChat
+  extends Pick<TurnsOptions, "answer" | "state" | "works" | "replay" | "wentBack"> {
   /** What it answers beside its turns: its models, and what more it has. */
   readonly methods: ChatMethods;
   /** Those of them that may take long, and what ends one: they are answered whatever else still is. */
@@ -113,6 +115,7 @@ export async function runProgram(
       state: () => harness?.state() ?? {},
       works: () => harness?.works?.() === true,
       replay: () => harness?.replay?.(),
+      wentBack: async () => harness?.wentBack?.(),
       secrets,
       ...(memory === null ? {} : { background: memory.forFirst }),
       answered: (messages) => {
@@ -141,8 +144,13 @@ export async function runProgram(
       secrets,
       mcpServers,
     });
-    const { methods, outsideTheOrder = [], close } = harness;
-    frame.introduce({ ...turns.methods, ...methods }, () => ({
+    const { outsideTheOrder = [], close } = harness;
+    const methods = withCommands(
+      { ...turns.methods, ...harness.methods },
+      instructions.skills,
+      (message) => frame.emit({ type: "notice", level: "error", message }),
+    );
+    frame.introduce(methods, () => ({
       ...who,
       session: { id: turns.file.id, file: turns.file.path, cwd: turns.file.folder },
     }));

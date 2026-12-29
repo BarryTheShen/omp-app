@@ -16,7 +16,9 @@ import {
   type OpenThreadArgs,
   PasteFileStore,
   SecretStore,
+  SessionFilePath,
   SessionFileStore,
+  StatsPort,
   TasksPort,
   ThreadId,
   TodosPort,
@@ -198,7 +200,7 @@ test(
     expect(folder).toStartWith(sessionFile.replace(/\.jsonl$/, ""));
 
     const refused = { code: "permission", message: "This chat cannot do that.", retryable: false };
-    expect(await refusal(ask(threadId, "compact", {}))).toEqual(refused);
+    expect(await refusal(ask(threadId, "fork", { entryId: "1" }))).toEqual(refused);
     expect(await refusal(ask(threadId, "goal", { op: "drop" }))).toEqual(refused);
   },
   TEST_MS,
@@ -589,6 +591,87 @@ test(
     await next.open({ threadId: chat.threadId });
     expect(await answerTo(next, chat, "told plainly")).toBe(
       all.replace("Always plainly.", "Always plainly, and briefly."),
+    );
+  },
+  TEST_MS,
+);
+
+test(
+  "it goes back to an earlier message and on from there, also under the next server; what it came to has both ways",
+  async () => {
+    const pc = await computer();
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const chat = await app.openNew();
+    const { threadId } = chat;
+    const sessionFile = SessionFilePath.parse(chat.sessionFile);
+    /** What was said in the chat as an app shows it, with the entries. */
+    const shown = async ({ client }: RunningServer) => {
+      const { entries } = await client.port(SessionFileStore).readEntryWindow({ sessionFile });
+      return entries.flatMap((entry) => {
+        const { id, message } = entry as { id: string; message?: ChatMessage };
+        if (message === undefined || !("content" in message)) return [];
+        const [part] = message.content as readonly { readonly text?: string }[];
+        return [{ id, text: `${message.role} ${part?.text}` }];
+      });
+    };
+    const words = async (server: RunningServer) => (await shown(server)).map(({ text }) => text);
+    for (const text of ["one", "two", "three"]) await app.say(threadId, text);
+    const second = (await shown(first)).find(({ text }) => text === "user two");
+    const went = await app.request(threadId, "navigate_tree", { entryId: second?.id ?? "" });
+    expect(went).toMatchObject({ cancelled: false, editorText: "two", editorImages: [] });
+    expect(await words(first)).toEqual(["user one", "assistant one"]);
+    // Its model is given nothing of what it left.
+    expect(await answerTo(app, chat, "earlier")).toBe("one");
+    const spent = async ({ client }: RunningServer) =>
+      (await client.port(StatsPort).chat({ file: sessionFile })).chat;
+    expect(await app.request(threadId, "get_session_stats", {})).toMatchObject({
+      sessionFile,
+      userMessages: 2,
+      assistantMessages: 2,
+    });
+    expect(await spent(first)).toMatchObject({ requests: 4, tokens: 8, unpriced: 4 });
+
+    await pc.stop(first);
+    await crash(pc.folder);
+    const second_ = await pc.start();
+    const next = appOn(second_, pc.folder);
+    await next.open({ threadId });
+    const now = ["user one", "assistant one", "user earlier", "assistant one"];
+    expect(await words(second_)).toEqual(now);
+    expect(await answerTo(next, chat, "earlier")).toBe("one\n\nearlier");
+    expect(await spent(second_)).toMatchObject({ requests: 5 });
+  },
+  TEST_MS,
+);
+
+test(
+  "what is typed after a / is listed: it is summed up as asked, and a skill that is named is read",
+  async () => {
+    const pc = await computer();
+    await mkdir(join(pc.folder, ".omp", "skills", "baking"), { recursive: true });
+    await writeFile(
+      join(pc.folder, ".omp", "skills", "baking", "SKILL.md"),
+      "---\nname: baking\ndescription: Bread and cakes\n---\nWarm the oven first.\n",
+    );
+    const app = appOn(await pc.start(), pc.folder);
+    const chat = await app.openNew();
+    const { commands } = await app.request(chat.threadId, "get_available_commands", {});
+    expect(commands).toMatchObject([
+      { name: "compact", source: "builtin" },
+      { name: "skill:baking", description: "Bread and cakes", source: "skill" },
+    ]);
+    const typed = "/skill:baking a loaf";
+    expect(await answerTo(app, chat, typed)).toBe(
+      'Use the skill "baking" for this: read `skill://baking` first, and do as it says.\n\na loaf',
+    );
+    // As it was typed, for the person.
+    expect((await saidIn(chat.sessionFile))[0]).toEqual(["user", typed]);
+    const { resultFollows } = await app.request(chat.threadId, "prompt", { text: "/compact oven" });
+    expect(resultFollows).toBe(false);
+    await until(
+      async () => (await Bun.file(chat.sessionFile).text()).includes("Kept: oven"),
+      10_000,
     );
   },
   TEST_MS,
