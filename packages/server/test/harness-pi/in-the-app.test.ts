@@ -1,0 +1,223 @@
+/** A pi chat as an app has it: a whole server with pi as a harness beside no omp (as `src/harness/echo.test.ts`). */
+import { afterEach, expect } from "bun:test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  type AppFailure,
+  ChatSessionPort,
+  FolderPath,
+  type OpenThreadArgs,
+  SessionFileStore,
+  type ThreadId,
+} from "@omp-app/contracts";
+import type { ChatEvent, ChatHostMethod, ChatHostMethodMap } from "@omp-app/contracts/chat-host";
+import { PI_METHODS } from "../../src/harness/pi/about";
+import { piHarness } from "../../src/harness/pi/harness";
+import { crash, endServers, type RunningServer, setup, until } from "../e2e/whole-server";
+import { type Asked, type Reply, startModel } from "./model";
+import { TOLD, type Told } from "./pi";
+import { entriesOf, PROGRAM, test } from "./rig";
+
+const TEST_MS = 60_000;
+const models: ReturnType<typeof startModel>[] = [];
+afterEach(async () => {
+  await endServers();
+  for (const model of models.splice(0)) await model.stop();
+}, TEST_MS);
+
+/** A computer with pi and without omp. */
+async function computer(answer: (asked: Asked) => Reply | Promise<Reply>) {
+  const model = startModel(answer);
+  models.push(model);
+  const told: Told = { url: model.url, window: 100_000, settings: { retry: { baseDelayMs: 1 } } };
+  const pc = await setup(
+    "60000",
+    {},
+    {
+      harnesses: (at) => [
+        piHarness({
+          ...at,
+          command: [process.execPath, PROGRAM],
+          env: { [TOLD]: JSON.stringify(told) },
+        }),
+      ],
+      omp: false,
+    },
+  );
+  return { ...pc, model };
+}
+
+function appOn({ client }: RunningServer, at: string) {
+  const folder = FolderPath.parse(at);
+  const chats = client.port(ChatSessionPort);
+  const store = client.port(SessionFileStore);
+  const request = <M extends ChatHostMethod>(
+    threadId: ThreadId,
+    method: M,
+    params: ChatHostMethodMap[M]["params"],
+  ) => chats.request({ threadId, method, params }) as Promise<ChatHostMethodMap[M]["result"]>;
+  const settled = (threadId: ThreadId) =>
+    until(async () => (await request(threadId, "get_state", {})).isSettled, 10_000);
+  return {
+    chats,
+    request,
+    settled,
+    open: (args: OpenThreadArgs) => chats.open({ ...args, harnesses: true }),
+    openNew: () => chats.open({ folderPath: folder, start: "new", harness: "pi", harnesses: true }),
+    say: async (threadId: ThreadId, text: string): Promise<void> => {
+      await request(threadId, "prompt", { text });
+      await settled(threadId);
+    },
+    listed: async () => (await store.listSessions({ folder, harnesses: true })).sessions,
+    hear: async (threadId: ThreadId): Promise<ChatEvent[]> => {
+      const heard: ChatEvent[] = [];
+      const events = await client.subscribe(ChatSessionPort, "event", { scope: threadId });
+      events.onEvent((payload) => {
+        if (payload.kind === "event") heard.push(payload.event);
+      });
+      return heard;
+    },
+  };
+}
+
+const refusal = (call: Promise<unknown>) =>
+  call.then(
+    () => ({ code: "none", message: "it was taken" }),
+    (failure: AppFailure) => failure.appError,
+  );
+
+test(
+  "a chat opens, answers, streams, uses a tool, is stopped, renamed and listed, and goes on under the next server",
+  async () => {
+    const pc = await computer(({ lines }) => {
+      const last = lines.at(-1) ?? "";
+      if (last === "user read it")
+        return { text: "I read.", calls: [{ name: "read", args: { path: "a.txt" } }] };
+      if (last === "user long") return { text: "word ".repeat(500), each: 20 };
+      return { text: `re: ${last}` };
+    });
+    await writeFile(join(pc.folder, "a.txt"), "what is in it");
+    const first = await pc.start();
+    const app = appOn(first, pc.folder);
+    const { threadId, harness, methods, sessionFile } = await app.openNew();
+    expect(harness).toBe("pi");
+    expect([...methods].sort()).toEqual([...PI_METHODS].sort());
+    const heard = await app.hear(threadId);
+    await app.say(threadId, "hello");
+    await app.say(threadId, "read it");
+    const kinds = heard.map(({ type }) => type);
+    for (const type of ["message_update", "tool_execution_start", "tool_execution_end"] as const)
+      expect(kinds).toContain(type);
+    // Stopped in the middle.
+    await app.request(threadId, "prompt", { text: "long" });
+    const from = heard.length;
+    await until(() => heard.slice(from).some(({ type }) => type === "message_update"), 5_000);
+    await app.request(threadId, "abort", {});
+    expect((await entriesOf(sessionFile)).at(-1).message.stopReason).toBe("aborted");
+    // A message while it works.
+    await app.request(threadId, "prompt", { text: "long" });
+    await app.request(threadId, "prompt", { text: "wait", streamingBehavior: "followUp" });
+    const { queuedMessages } = await app.request(threadId, "get_state", {});
+    expect(queuedMessages.followUp).toEqual(["wait"]);
+    await app.request(threadId, "abort", {});
+    await app.settled(threadId);
+    expect(pc.model.asked.at(-1)?.lines.at(-1)).toBe("user wait");
+    await app.request(threadId, "set_session_name", { name: "On pi" });
+    const row = { id: threadId, harness: "pi", title: "On pi" };
+    await until(async () => (await app.listed())[0]?.title === "On pi", 10_000);
+    expect(await app.listed()).toMatchObject([row]);
+
+    // The next server finds the program that runs on, then one that has none any more.
+    await pc.stop(first);
+    const second = await pc.start();
+    const next = appOn(second, pc.folder);
+    expect((await next.open({ threadId })).harness).toBe("pi");
+    await next.say(threadId, "and again");
+    await pc.stop(second);
+    await crash(pc.folder);
+    const last = appOn(await pc.start(), pc.folder);
+    await last.open({ threadId });
+    await last.say(threadId, "once more");
+    const { lines = [] } = pc.model.asked.at(-1) ?? {};
+    expect(lines.slice(0, 7)).toEqual([
+      "system",
+      "user hello",
+      "assistant re: user hello",
+      "user read it",
+      "assistant I read. → read",
+      "tool what is in it",
+      "assistant re: tool what is in it",
+    ]);
+    expect(lines.slice(-3)).toEqual([
+      "user and again",
+      "assistant re: user and again",
+      "user once more",
+    ]);
+  },
+  TEST_MS,
+);
+
+test(
+  "a reply its program ends in the middle of is taken up by the next one, and what waited is sent after it",
+  async () => {
+    const pc = await computer(({ lines }) => ({
+      text: lines.at(-1) === "user long" ? "word ".repeat(500) : "ok",
+      each: 10,
+    }));
+    const app = appOn(await pc.start(), pc.folder);
+    const { threadId, sessionFile } = await app.openNew();
+    await app.request(threadId, "prompt", { text: "long" });
+    await app.request(threadId, "prompt", { text: "and this", streamingBehavior: "followUp" });
+    await until(() => pc.model.asked.length === 1, 5_000);
+    await crash(pc.folder);
+    await until(() => pc.model.asked.at(-1)?.lines.at(-1) === "user and this", 20_000);
+    expect(pc.model.asked.at(1)?.lines.at(-1)).toContain("ended in the middle of your reply");
+    await until(
+      async () => (await entriesOf(sessionFile)).at(-1).message?.role === "assistant",
+      10_000,
+    );
+  },
+  TEST_MS,
+);
+
+test(
+  "a second device that joins in the middle of a reply gets the whole of it, in one piece",
+  async () => {
+    const text = Array.from({ length: 200 }, (_, at) => `word-${at}`).join(" ");
+    const pc = await computer(() => ({ text, each: 5 }));
+    const running = await pc.start();
+    const app = appOn(running, pc.folder);
+    const { threadId } = await app.openNew();
+    await app.request(threadId, "prompt", { text: "go" });
+    const other = appOn(pc.link(running), pc.folder);
+    expect((await other.open({ threadId })).harness).toBe("pi");
+    const heard = await other.hear(threadId);
+    expect((await other.request(threadId, "get_state", {})).isStreaming).toBeTrue();
+    await until(() => heard.some(({ type }) => type === "prompt_result"), 20_000);
+    expect(JSON.stringify(heard)).toContain(`"text":"${text}"`);
+  },
+  TEST_MS,
+);
+
+test(
+  "what its program lacks is refused in words, and its chats are paused with all",
+  async () => {
+    const pc = await computer(() => ({ text: "ok" }));
+    const app = appOn(await pc.start(), pc.folder);
+    const { threadId } = await app.openNew();
+    await app.say(threadId, "hello");
+    expect(await app.request(threadId, "goal", { op: "get" })).toEqual({ goal: null, state: null });
+    expect(await refusal(app.request(threadId, "goal", { op: "drop" }))).toMatchObject({
+      message: "This chat cannot do that.",
+    });
+    expect(await app.chats.pauseAll({ paused: true })).toEqual({ chats: 1 });
+    const { length } = pc.model.asked;
+    await app.request(threadId, "prompt", { text: "held" });
+    await Bun.sleep(500);
+    expect(pc.model.asked.length).toBe(length);
+    await app.chats.pauseAll({ paused: false });
+    await app.settled(threadId);
+    expect(pc.model.asked.at(-1)?.lines.at(-1)).toBe("user held");
+  },
+  TEST_MS,
+);
