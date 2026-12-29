@@ -1,5 +1,6 @@
 /** How full the person's plans are: as pi's program says it, and as a server goes by it for a pi chat. */
 import { afterEach, expect } from "bun:test";
+import { rm } from "node:fs/promises";
 import { ChatSessionPort, FolderPath, UsageLimitStore } from "@omp-app/contracts";
 import { LIMITS } from "../../src/harness/pi/about";
 import { piHarness } from "../../src/harness/pi/harness";
@@ -72,9 +73,10 @@ function plans(failing: readonly string[] = []) {
   return { asked, plansAt: { anthropic: at, "openai-codex": at } };
 }
 
-/** The person signed in to both, and gave a key for a third. */
-const signIn = (home: string) =>
-  Bun.write(
+/** The person signed in to both, and gave a key for a third; until the test ends, as the next chat would spend them. */
+const signIn = (home: string) => {
+  ending.push(() => rm(signInsOf(home), { force: true }));
+  return Bun.write(
     signInsOf(home),
     JSON.stringify({
       ...Object.fromEntries(
@@ -86,6 +88,7 @@ const signIn = (home: string) =>
       openrouter: { type: "api_key", key: "made-up-key" },
     }),
   );
+};
 
 async function printed({ plansAt }: ReturnType<typeof plans>) {
   const told: Told = { url: "http://127.0.0.1:1", window: 100_000, settings: {}, plansAt };
