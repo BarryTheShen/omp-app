@@ -148,3 +148,21 @@ test("a plugin's message begins a run of its own", async () => {
   expect(chat.events.filter(({ type }) => type === "agent_start").length).toBe(2);
   await asksTheSame(at, chat, {}, "and then?");
 });
+
+test("a chat that begins anew has nothing of the one before, and a file of its own", async () => {
+  const at = await place(plain);
+  const chat = await at.start();
+  await chat.say("keep one");
+  await chat.ask("new_session", {});
+  await chat.say("kept");
+  expect(at.model.asked.at(-1)?.lines).toEqual([
+    "system",
+    "user kept",
+    "assistant → kept",
+    "tool nothing",
+  ]);
+  const { sessionFile } = await chat.ask("get_state", {});
+  expect(sessionFile).not.toBe(chat.file);
+  const said = (await entriesOf(sessionFile as string)).filter(({ type }) => type === "message");
+  expect(said.length).toBe(4);
+});

@@ -46,10 +46,16 @@ export async function place(answer: (asked: Asked, nth: number) => Reply | Promi
   /** The chat's program; `saved`: the chat it goes on with. */
   const start = async (given: Given = {}, saved?: string) => {
     const { program = [process.execPath, PROGRAM], env = {}, ...rest } = given;
+    const log = join(root, `${crypto.randomUUID()}.log`);
     const told: Told = { url: model.url, window: 100_000, settings: {}, ...rest };
     const child = Bun.spawn([...program, chats, ...(saved === undefined ? [] : [saved])], {
       cwd: folder,
-      env: { ...process.env, ...env, [TOLD]: JSON.stringify(told) } as Record<string, string>,
+      env: {
+        ...process.env,
+        ...env,
+        [TOLD]: JSON.stringify(told),
+        TRY_PI_FETCHED: log,
+      } as Record<string, string>,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "inherit",
@@ -93,6 +99,14 @@ export async function place(answer: (asked: Asked, nth: number) => Reply | Promi
       ask,
       settled,
       inTool,
+      /** Every address it asked, once. */
+      fetched: async (): Promise<string[]> => {
+        const asked = await Bun.file(log)
+          .text()
+          .catch(() => "");
+        const addresses = asked.split("\n").filter((address) => address !== "");
+        return [...new Set(addresses.map((each) => each.replace("/chat/completions", "")))];
+      },
       file: hello.session.file as string,
       /** Says something and waits until all is answered. */
       say: async (text: string, images?: ChatHostMethodMap["prompt"]["params"]["images"]) => {

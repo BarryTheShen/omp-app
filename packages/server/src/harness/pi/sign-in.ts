@@ -3,10 +3,13 @@
  * the page to open. The provider sends the browser back to this computer, which another device's cannot reach: the address
  * it ends on can be pasted instead.
  */
+import { dirname } from "node:path";
 import type { AuthInteraction, AuthPrompt } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { SignInLink } from "@omp-app/contracts/chat-host";
 import type { ChatFrame, ChatMethods } from "../../chat-program/frame";
+import type { OpenChat } from "../../chat-program/program";
+import { deviceId, noteSignIn } from "./signed-in";
 
 type SignInMethods = Required<
   Pick<
@@ -18,7 +21,9 @@ type SignInMethods = Required<
 /** pi keeps one account for each provider. */
 const THE_ONE = 1;
 
-export function signInMethods(models: ModelRuntime, frame: ChatFrame): SignInMethods {
+export function signInMethods(models: ModelRuntime, { frame, file }: OpenChat): SignInMethods {
+  // The folder of all chats: it holds one for each folder worked in.
+  const root = (): string => dirname(dirname(file().path));
   let running: AbortController | undefined;
   const accounts = async (providerId: string): Promise<{ type: "oauth" | "api_key" } | undefined> =>
     (await models.listCredentials()).find((each) => each.providerId === providerId);
@@ -46,13 +51,17 @@ export function signInMethods(models: ModelRuntime, frame: ChatFrame): SignInMet
       const stop = new AbortController();
       running = stop;
       try {
-        await models.login(providerId, "oauth", asks(frame, provider.auth.oauth.name, stop));
+        const device = await deviceId(root());
+        await models.login(providerId, "oauth", asks(frame, provider.auth.oauth.name, stop), {
+          getDeviceId: () => device,
+        });
       } catch (error) {
         if (!stop.signal.aborted) throw error;
         return { providerId, cancelled: true };
       } finally {
         running = undefined;
       }
+      await noteSignIn(root(), providerId);
       return { providerId, cancelled: false };
     },
     cancel_sign_in: async () => {
