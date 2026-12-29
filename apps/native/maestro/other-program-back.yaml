@@ -1,0 +1,43 @@
+# The chat of another program than omp (other-program.yaml), still on screen: Edit goes back to before a message, which
+# comes back to the box (other-7-edited), and what is typed after a / is what that program has (other-8-commands).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- tapOn:
+    id: "message-box"
+- inputText: "one more thing"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "ONE MORE THING"
+    timeout: 60000
+# The menu comes with Edit once the reply is read back from the chat's file.
+- longPressOn: "one more thing"
+- extendedWaitUntil:
+    visible: "Edit"
+    timeout: 30000
+- tapOn: "Edit"
+- extendedWaitUntil:
+    notVisible: "ONE MORE THING"
+    timeout: 20000
+- assertVisible: "HELLO FROM THE PHONE"
+- assertVisible:
+    id: "message-box"
+    text: "one more thing"
+- takeScreenshot: other-7-edited
+- tapOn:
+    id: "message-box"
+- eraseText: 30
+- inputText: "/"
+- extendedWaitUntil:
+    visible: "/compact.*"
+    timeout: 30000
+- assertNotVisible: "/btw.*"
+- takeScreenshot: other-8-commands
+- eraseText: 3
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "HELLO FROM THE PHONE"
+    timeout: 60000
+- assertNotVisible: "ONE MORE THING"
