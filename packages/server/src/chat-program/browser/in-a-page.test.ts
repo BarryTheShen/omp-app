@@ -93,6 +93,39 @@ test("a tab that the browser lists before it has said that it is open is not tak
   await relay.stop(true);
 });
 
+test("tabs opened at once have one line to the browser, which goes with them", async () => {
+  let made = 0;
+  let there = 0;
+  const relay = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request, server) =>
+      server.upgrade(request)
+        ? undefined
+        : Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${server.port}` }),
+    websocket: {
+      open: () => {
+        made += 1;
+        there += 1;
+      },
+      close: () => {
+        there -= 1;
+      },
+      message: (socket, text) => {
+        const { id } = JSON.parse(String(text));
+        socket.send(JSON.stringify({ id, result: { targetId: `new ${id}` } }));
+      },
+    },
+  });
+  const address = `http://127.0.0.1:${relay.port}`;
+  const chat = new Browser(async () => ({ address, whose: "person" }));
+  await Promise.allSettled([chat.open(), chat.open()]);
+  expect([made, there]).toEqual([1, 1]);
+  await chat.end();
+  await until(() => there === 0);
+  await relay.stop(true);
+});
+
 describe.skipIf(chrome === null)("the browser's tools in a page", () => {
   let folder: string;
   let site: ReturnType<typeof Bun.serve>;

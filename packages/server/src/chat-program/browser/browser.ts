@@ -48,6 +48,8 @@ export class Browser {
   readonly #find: (signal?: AbortSignal) => Promise<BrowserForChat>;
   readonly #together: Together;
   #line: Line | null = null;
+  /** Settled once no line is being made. */
+  #connecting: Promise<unknown> = Promise.resolve();
   readonly #tabs = new Map<string, Tab>();
   /** The tabs that are not the chat's, by the name they were listed under. */
   readonly #others = new Map<string, string>();
@@ -212,8 +214,20 @@ export class Browser {
   }
 
   /** The line to the browser. `chosen`: to the one chosen now, though there is one to that chosen before. */
-  async #connected(signal?: AbortSignal, chosen = false): Promise<Line> {
-    const there = this.#line?.line.closed === false ? this.#line : null;
+  #connected(signal?: AbortSignal, chosen = false): Promise<Line> {
+    if (this.#there !== null && !chosen) return Promise.resolve(this.#there);
+    // One at a time: tabs opened at once would each make a line, and all but the last would stay for good.
+    const line = this.#connecting.then(() => this.#connect(signal, chosen));
+    this.#connecting = line.catch(() => undefined);
+    return line;
+  }
+
+  get #there(): Line | null {
+    return this.#line?.line.closed === false ? this.#line : null;
+  }
+
+  async #connect(signal: AbortSignal | undefined, chosen: boolean): Promise<Line> {
+    const there = this.#there;
     if (there !== null && !chosen) return there;
     const found = await this.#find(signal);
     const { address } = found;
