@@ -1061,6 +1061,12 @@ export async function createCompositionServer(
       return (await secretsThere.promise).forChat(folder, known, signal);
     },
     mcpServers,
+    browserFor: async (folder) => {
+      // The person's browser is signed in as them, and the app's holds what they signed in to there.
+      if (agentStore.ofFolder(folder) !== undefined)
+        throw new Error("An agent's chat has no browser.");
+      return browserRuntime.forChat();
+    },
     replay,
     resolveThread,
     newestCopy: (sessionFile, threadId) => sessionFileStore.newestCopy(sessionFile, threadId),

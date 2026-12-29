@@ -8,6 +8,7 @@ import {
   type StreamKey,
   streamKey,
 } from "@omp-app/contracts";
+import type { BrowserForChat } from "@omp-app/contracts/chat-host";
 import type { RelayHost } from "../../../browser/edge-relay";
 import type { BrowserFrame, ServerBrowser } from "../../../browser/server-browser";
 import type { Logger } from "../../../logging";
@@ -49,6 +50,11 @@ export interface BrowserPortContext {
 
 export interface BrowserRuntime {
   readonly registration: PortRegistration;
+  /**
+   * Where a chat finds the browser it works with, for a program that does not go by omp's settings: the one chosen for
+   * chats, or the app's own where none is, started here. Refused in words that say what is missing.
+   */
+  readonly forChat: () => Promise<BrowserForChat>;
   /** Settles the checks made at start (tests wait for it). */
   readonly ready: Promise<void>;
   stop(): Promise<void>;
@@ -167,6 +173,23 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
     const address = browser?.address() ?? null;
     if (address !== null && (await settings.read("browser.cdpUrl")) === address)
       await settings.write("browser.cdpUrl", null);
+  };
+
+  const forChat = async (): Promise<BrowserForChat> => {
+    if ((await target()) === "edge") {
+      const known = edge.state();
+      const { connected, problem: why } = known.connected ? known : await edge.refresh();
+      if (connected) return { address: edge.address(), whose: "person" };
+      throw unavailable(
+        why ??
+          "The user's own browser is chosen for chats, and is not connected now: it has to run, with the extension in it (Browser panel).",
+      );
+    }
+    const running = needBrowser();
+    await start(running);
+    const address = running.address();
+    if (address === null) throw unavailable("The app's browser did not start.");
+    return { address, whose: "app", downloads: running.downloads };
   };
 
   const stopWatching = async (id: string): Promise<void> => {
@@ -298,6 +321,7 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
 
   return {
     registration: { port: BrowserPort, context, handlers },
+    forChat,
     ready,
     async stop() {
       stopStreams();
