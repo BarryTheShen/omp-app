@@ -96,3 +96,18 @@ export function noteNamed(
 /** The harness of chat `id`; undefined for omp's, and for a chat nothing was said of. */
 export const harnessOf = (id: string | null): string | undefined =>
   id === null ? undefined : others.get(id);
+
+/**
+ * Whether chat `id`, which need not be open here, has a feature, as far as a list named its program; with no chat, or one
+ * nothing was said of, as omp's.
+ */
+export function chatHas(
+  client: Pick<AppClient, "harnesses">,
+  id: string | null,
+  feature: ChatFeature,
+): boolean {
+  const harness = harnessOf(id);
+  if (harness === undefined) return true;
+  const named = client.harnesses.find((each) => each.id === harness);
+  return !lacksOf(named?.methods ?? [], named?.features).has(feature);
+}
