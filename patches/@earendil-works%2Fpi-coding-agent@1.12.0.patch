@@ -1,0 +1,36 @@
+diff --git a/dist/utils/image-resize.js b/dist/utils/image-resize.js
+index 30e6aa4..75351ef 100644
+--- a/dist/utils/image-resize.js
++++ b/dist/utils/image-resize.js
+@@ -71,9 +71,11 @@ export async function resizeImage(inputBytes, mimeType, options) {
+     // Bun compiled executables resolve worker entrypoints by string path, not via
+     // new URL(..., import.meta.url). Try the string path first under Bun so the
+     // release binary uses the embedded worker instead of falling back in-process.
+-    if (typeof process.versions.bun === "string") {
++    // omp-app: by the name it has in the app's program (`scripts/pi-program.ts`), and only there: from source Bun looks for
++    // such a path in the folder the chat works in, and would run what lies there.
++    if (/\$bunfs|~BUN/i.test(import.meta.url)) {
+         try {
+-            return await resizeImageInWorker("./src/utils/image-resize-worker.ts", inputBytes, mimeType, options);
++            return await resizeImageInWorker("./harness/pi/picture-worker.ts", inputBytes, mimeType, options);
+         }
+         catch { }
+     }
+diff --git a/dist/utils/photon.js b/dist/utils/photon.js
+index 3078895..ac585b3 100644
+--- a/dist/utils/photon.js
++++ b/dist/utils/photon.js
+@@ -32,11 +32,8 @@ function pathOrNull(file) {
+ }
+ function getFallbackWasmPaths() {
+     const execDir = path.dirname(process.execPath);
+-    return [
+-        path.join(execDir, WASM_FILENAME),
+-        path.join(execDir, "photon", WASM_FILENAME),
+-        path.join(process.cwd(), WASM_FILENAME),
+-    ];
++    // omp-app: in the folder of pi's files beside the program, and never in the one it works in.
++    return [path.join(execDir, "pi", WASM_FILENAME)];
+ }
+ function patchPhotonWasmRead() {
+     const originalReadFileSync = fs.readFileSync.bind(fs);
