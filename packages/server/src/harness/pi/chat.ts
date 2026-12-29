@@ -14,38 +14,22 @@ import type {
   ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 import type { ChatModel, ToolResultMessage } from "@omp-app/contracts/chat";
-import type {
-  ChatEvent,
-  ChatHostMethod,
-  ChatHostState,
-  QueuedMessage,
+import {
+  type ChatEvent,
+  type ChatHostState,
+  providerWord,
+  type QueuedMessage,
+  signedOutWords,
 } from "@omp-app/contracts/chat-host";
 import type { ChatFile } from "../../chat-program/chat-file";
 import { HostMethodError } from "../../chat-program/method-error";
 import { NO_MODEL_HINT } from "../../chat-program/no-model";
 import type { HarnessedChat, OpenChat } from "../../chat-program/program";
-import { type Run, type RunEvent, TURNS_METHODS } from "../../chat-program/turns";
+import type { Run, RunEvent } from "../../chat-program/turns";
 import { shown, shownCall } from "./forms";
 import { AGAIN, Journal } from "./journal";
 import { openModels, openSession, type PiOptions, shell } from "./session";
 import { signInMethods } from "./sign-in";
-
-export const PI = { harness: "pi", version: "1.12.0", features: ["typed"] };
-export const PI_METHODS = [
-  ...TURNS_METHODS,
-  "set_model",
-  "get_model_menu",
-  "set_thinking_level",
-  "get_available_thinking_levels",
-  "compact",
-  "bash",
-  "abort_bash",
-  "get_login_providers",
-  "login",
-  "cancel_sign_in",
-  "get_provider_accounts",
-  "logout_account",
-] as const satisfies readonly ChatHostMethod[];
 
 type Message = Extract<AgentSessionEvent, { type: "message_end" }>["message"];
 
@@ -70,6 +54,8 @@ class PiChat implements HarnessedChat {
   #tell!: AgentSession["sendCustomMessage"];
   #say!: AgentSession["sendUserMessage"];
   #run: Run | undefined;
+  /** pi's session is not the chat any more: it is made anew before the next run. */
+  #stale = false;
   /** What the person said and pi is still to take up, by its entries in the file. */
   readonly #asked: string[] = [];
   /** What a tool's result says for its card beside pi's own, by its call, until the result's message comes. */
@@ -93,14 +79,16 @@ class PiChat implements HarnessedChat {
       );
   }
 
-  /** Makes pi's session of the chat's file. */
-  async open(): Promise<void> {
+  /** Makes pi's session of the chat's file; `before`: with what came before this entry, which is about to be said. */
+  async open(before?: string): Promise<void> {
     this.#file = this.#chat.file();
+    this.#stale = false;
     const { session, manager, given } = await openSession(
       this.#file,
       this.#models,
       { name: "omp-app", factory: (pi) => this.#hook(pi) },
       this.#options,
+      before,
     );
     this.#session = session;
     this.#journal = new Journal(this.#file, manager, given);
@@ -128,7 +116,8 @@ class PiChat implements HarnessedChat {
     ChatHostState,
     "model" | "thinkingLevel" | "contextUsage" | "isCompacting" | "autoCompactionEnabled"
   > => {
-    const { model, thinkingLevel, isCompacting } = this.#session;
+    const { thinkingLevel, isCompacting } = this.#session;
+    const model = modelOf(this.#session);
     const usage = this.#session.getContextUsage();
     return {
       ...(model === undefined ? {} : { model: named(model) }),
@@ -148,41 +137,36 @@ class PiChat implements HarnessedChat {
   };
 
   readonly answer = async (run: Run): Promise<void> => {
-    if (this.#chat.file() !== this.#file) {
-      await this.#end();
-      await this.open();
-    }
-    const asked = this.#lastSaid(run.messages.length);
-    const [id] = asked.slice(-1);
-    if (id !== undefined && this.#journal.has(id)) return this.#during(run, () => this.#again());
-    // Another try of what pi never heard: it was refused before a run of pi's began.
-    run.messages.slice(0, -1).forEach((message, at) => {
-      this.#leave(message, asked[at]);
-    });
     const message = run.messages.at(-1);
     if (message === undefined) return;
-    let begun = false;
+    const file = this.#chat.file();
+    const id = lastSaid(file, 1)[0];
+    if (this.#stale || file !== this.#file || modelOf(this.#session) === undefined) {
+      await this.#end();
+      await this.open(id);
+    }
     await this.#during(run, async () => {
-      if (id !== undefined) this.#asked.push(id);
-      try {
-        if (this.#session.model === undefined) throw new Error(NO_MODEL_HINT);
-        await this.#session.prompt(message.text, {
-          images: [...(message.images ?? [])],
-          expandPromptTemplates: false,
-          preflightResult: (what) => {
-            begun = what === "started";
-            // Stopped while pi made ready: until now there was nothing in it to stop.
-            if (run.signal.aborted) void this.#session.abort();
-          },
-        });
-      } finally {
-        if (!begun) {
-          this.#asked.length = 0;
-          this.#leave(message, id);
-        }
-      }
+      await this.#checkSignIn();
+      if (id !== undefined && this.#journal.has(id)) await this.#again();
+      else await this.#ask(message, id, run.signal);
     });
   };
+
+  /** Has pi answer a message, the chat's entry by this id. */
+  async #ask({ text, images = [] }: QueuedMessage, id: string | undefined, signal: AbortSignal) {
+    if (id !== undefined) this.#asked.push(id);
+    // Until pi has begun, it has not taken the message: the next try begins with another session.
+    this.#stale = true;
+    await this.#session.prompt(text, {
+      images: [...images],
+      expandPromptTemplates: false,
+      preflightResult: () => {
+        this.#stale = false;
+        // Stopped while pi made ready: until now there was nothing in it to stop.
+        if (signal.aborted) void this.#session.abort();
+      },
+    });
+  }
 
   readonly methods: HarnessedChat["methods"];
 
@@ -234,7 +218,7 @@ class PiChat implements HarnessedChat {
         this.#session.abortBash();
         return {};
       },
-      ...signInMethods(this.#models, this.#chat.frame),
+      ...signInMethods(this.#models, this.#chat),
     };
   }
 
@@ -267,7 +251,7 @@ class PiChat implements HarnessedChat {
       if (run === undefined || message.role !== "assistant") return;
       if (message.stopReason === "error" || message.stopReason === "aborted") return;
       const said = await run.step();
-      this.#asked.push(...this.#lastSaid(said.length));
+      this.#asked.push(...lastSaid(this.#file, said.length));
       for (const { text, images = [] } of said)
         await this.#say([{ type: "text", text }, ...images], { deliverAs: "steer" });
     });
@@ -280,6 +264,18 @@ class PiChat implements HarnessedChat {
       );
       return said.length === messages.length ? undefined : { messages: said };
     });
+  }
+
+  /** Fails, in the app's words, where pi would name commands of its terminal: nobody is signed in. */
+  async #checkSignIn(): Promise<void> {
+    const model = modelOf(this.#session);
+    if (model !== undefined && (await this.#models.checkAuth(model.provider)) !== undefined) return;
+    // pi has not heard the message.
+    this.#stale = true;
+    if (model === undefined) throw new Error(NO_MODEL_HINT);
+    const provider = this.#models.getProvider(model.provider);
+    const listed = provider?.auth.oauth?.name ?? provider?.name;
+    throw new Error(signedOutWords(providerWord(model.provider, listed)));
   }
 
   /** A run of the chat, while pi does `work`. */
@@ -305,29 +301,6 @@ class PiChat implements HarnessedChat {
   async #again(): Promise<void> {
     const nothing = { customType: AGAIN, content: "", display: false };
     await this.#tell(nothing, { triggerTurn: true });
-  }
-
-  /** Puts a message into pi's session that no run of pi's took up, so that it stands there as in the chat's file. */
-  #leave({ text, images = [] }: QueuedMessage, id: string | undefined): void {
-    const { sessionManager } = this.#session;
-    const message = {
-      role: "user" as const,
-      content: [{ type: "text" as const, text }, ...images],
-      timestamp: Date.now(),
-    };
-    if (id !== undefined) this.#journal.wrote(message, id);
-    sessionManager.appendMessage(message);
-    this.#journal.keep();
-    this.#session.refreshContext();
-  }
-
-  /** The last messages a person said, by their entries. */
-  #lastSaid(count: number): string[] {
-    if (count === 0) return [];
-    return this.#file.entries
-      .filter((entry) => entry.type === "message" && entry.message.role === "user")
-      .slice(-count)
-      .map(({ id }) => id);
   }
 
   #warn(message: string): void {
@@ -431,6 +404,19 @@ class PiChat implements HarnessedChat {
     return shown({ ...message, details } as ToolResultMessage) as unknown as Said;
   }
 }
+
+/** The last messages a person said in a chat, by their entries. */
+function lastSaid(file: ChatFile, count: number): string[] {
+  if (count === 0) return [];
+  return file.entries
+    .filter((entry) => entry.type === "message" && entry.message.role === "user")
+    .slice(-count)
+    .map(({ id }) => id);
+}
+
+/** The model of pi's session: one by the provider "unknown" stands for none. */
+const modelOf = ({ model }: AgentSession): AgentSession["model"] =>
+  model?.provider === "unknown" ? undefined : model;
 
 const named = ({ provider, id, name }: ChatModel): ChatModel => ({ provider, id, name });
 
