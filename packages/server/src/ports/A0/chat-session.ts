@@ -3166,6 +3166,7 @@ export class ChatSessionPortRuntime {
     throw new AppFailure({
       code: "conflict",
       message:
+        this.#harnessOf(bootstrap).heldWords ??
         "This chat is open outside the app, for example in a terminal. Close it there, then open it here.",
       retryable: true,
       conflictReason: "held_elsewhere",
@@ -4201,10 +4202,13 @@ export class ChatSessionPortRuntime {
     const resolved = await this.#context.resolveThread(threadId, signal);
     if (resolved === undefined) return;
     if ((await this.#heldElsewhere(threadId, resolved.sessionFile)) !== "yes") return;
+    const { heldWords } = this.#context.harnesses.of(resolved.sessionFile);
     throw new AppFailure({
       code: "conflict",
       message:
-        "This chat is open outside the app, for example in a terminal, so nothing was sent. Close it there, then reload this page.",
+        heldWords === undefined
+          ? "This chat is open outside the app, for example in a terminal, so nothing was sent. Close it there, then reload this page."
+          : `Nothing was sent. ${heldWords}`,
       retryable: true,
     });
   }
