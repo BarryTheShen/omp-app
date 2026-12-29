@@ -6,6 +6,7 @@ import type { ChatFile } from "../../chat-program/chat-file";
 const KEPT = "rpiv-todo-state";
 
 interface Task {
+  readonly id: number;
   readonly subject: string;
   readonly description?: string;
   readonly status: "pending" | "in_progress" | "completed" | "deleted";
@@ -26,9 +27,14 @@ export function phasesOf(tasks: readonly Task[] = []): TodoPhase[] {
   return listed.length === 0 ? [] : [{ name: "Tasks", tasks: listed }];
 }
 
-/** The list of the chat with this file. */
-export function todosOf({ entries }: ChatFile): TodoPhase[] {
+function tasksOf({ entries }: ChatFile): readonly Task[] {
   const last = entries.findLast((entry) => entry.type === "custom" && entry.customType === KEPT);
-  if (last?.type !== "custom") return [];
-  return phasesOf((last.data as { readonly tasks: readonly Task[] }).tasks);
+  return last?.type === "custom" ? (last.data as { readonly tasks: readonly Task[] }).tasks : [];
 }
+
+/** The list of the chat with this file. */
+export const todosOf = (file: ChatFile): TodoPhase[] => phasesOf(tasksOf(file));
+
+/** A task by its number. */
+export const taskOf = (file: ChatFile, id: number): string | undefined =>
+  tasksOf(file).find((task) => task.id === id)?.subject;
