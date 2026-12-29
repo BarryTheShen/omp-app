@@ -2569,8 +2569,12 @@ export class ChatSessionPortRuntime {
       } else if (event.type === "queue_update") {
         entry.queue = event;
         this.#keepWaiting(entry);
-        // In a paused chat it waits there.
-        if (entry.preparing !== undefined && event.steering.includes(entry.preparing.message.text))
+        // In a paused chat it waits there, in the one or the other.
+        const { preparing } = entry;
+        if (
+          preparing !== undefined &&
+          [event.steering, event.followUp].some((queue) => queue.includes(preparing.message.text))
+        )
           entry.preparing = undefined;
       } else if (event.type === "prompt_result") entry.preparing = undefined;
       else if (event.type === "goal_updated") entry.goalOn = event.state?.enabled === true;
