@@ -78,6 +78,7 @@ import {
 } from "@omp-app/contracts/chat-host";
 import { SessionEventStream } from "../chat-program/events";
 import { ChatFrame, type ChatLink, type ChatMethods } from "../chat-program/frame";
+import { sumUpForAnother } from "../chat-program/go-on";
 import { HostMethodError } from "../chat-program/method-error";
 import { NO_MODEL_HINT } from "../chat-program/no-model";
 import { renewThreadTools } from "../chat-program/work-threads";
@@ -183,6 +184,8 @@ const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "leave_notice",
   // Told as the server starts the chat, whatever command runs then.
   "summarise_when_quiet",
+  // The chat's model writes for minutes.
+  "sum_up_for_another",
 ]);
 
 /**
@@ -889,6 +892,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       quietSummary.set(when);
       return {};
     },
+    sum_up_for_another: () =>
+      sumUpForAnother(session.sessionManager.getBranchView(), async (promptText, signal) => {
+        const asked = { promptText, signal, purpose: "go-on", dedupeReply: false };
+        return (await session.runEphemeralTurn(asked)).replyText;
+      }),
     get_jobs: async ({ recentLimit }) => ({ jobs: listJobs(session, recentLimit) }),
     inspect_job: async ({ jobId }) => ({ job: inspectJob(session, jobId) }),
     cancel_job: async ({ jobId }) => ({ cancelled: cancelJob(session, jobId) }),

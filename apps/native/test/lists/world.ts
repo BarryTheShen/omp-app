@@ -345,6 +345,7 @@ export class Server {
         if (file === undefined) return registry.has(id) ? null : undefined;
         return SessionFile.safeParse(mapSession({ ...file, subagents: [] })).data;
       },
+      harnessOf: () => undefined,
       onRowChange: (heard: (id: string, gone: boolean) => void) =>
         replay.subscribe(streamKey(SessionFileStore.name, "changed"), ({ payload }) => {
           const { id, kind } = payload as { readonly id: string; readonly kind: string };

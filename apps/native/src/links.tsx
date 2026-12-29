@@ -124,8 +124,8 @@ export function LinkPlace({
 const THREAD_LINK = /^omp-thread:([A-Za-z0-9_-]{1,64})$/;
 
 /**
- * Inside this, a thread's link opens the thread (`onOpenThread`), and that of a chat a message names (`chatsAsLinks`) the
- * chat (`onOpenChat`); any other link is followed as around it.
+ * Inside this, a thread's link opens the thread (`onOpenThread`), and that of a chat a message (`chatsAsLinks`) or a
+ * notice names the chat (`onOpenChat`); any other link is followed as around it.
  */
 export function ThreadLinks({
   onOpenThread,

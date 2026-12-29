@@ -81,6 +81,7 @@ import { askDetails } from "./detailsAsked";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
 import { goInFiles } from "./filesPlace";
+import { GoOnSheet } from "./GoOnSheet";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { showsChat, useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
@@ -1157,6 +1158,7 @@ export function Navigator({
             </NavigationContainer>
             <UpdateBanner client={client} overChat={onChats && !drawerOpen && !detailsOpen} />
             <WhatsNewAtLaunch />
+            <GoOnSheet client={client} onOpen={showChat} />
             <InboxBanner
               news={banner.news}
               onClose={banner.clear}

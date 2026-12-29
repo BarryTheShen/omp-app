@@ -70,6 +70,7 @@ async function rig() {
       const has = there.get(id);
       return has === undefined ? undefined : has === "starting" ? null : rowNamed(id);
     },
+    harnessOf: (file) => (file.includes(LIST) ? "pi" : undefined),
     onRowChange: (listener) => {
       rowChanged = listener;
       return () => undefined;
@@ -126,13 +127,12 @@ test("the person makes a chat one and a normal chat again; it is told with its n
   await set(NET, true);
   await set(LIST, true);
   expect(await names()).toEqual([NET, LIST]);
-  expect((await list())[0]).toEqual({
-    chat: NET,
-    since: 1_001,
-    session: rowNamed(NET),
-    toAll: false,
-    requests: false,
-  });
+  // The one that another program runs names it; its row, which older apps read too, does not.
+  const no = { toAll: false, requests: false };
+  expect(await list()).toEqual([
+    { chat: NET, since: 1_001, session: rowNamed(NET), ...no },
+    { chat: LIST, since: 1_002, session: rowNamed(LIST), harness: "pi", ...no },
+  ]);
   expect(waits(NET)).toEqual([
     "The user made this chat a persistent agent: its work goes on for good, and it stands under Agents in their chat list. Once that work has ended you may make it a normal chat again (persistent_agent).",
   ]);

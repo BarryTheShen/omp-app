@@ -5636,6 +5636,12 @@ const CHATS_ON_PI_TOUR: Tour = {
       text: `Your instructions, skills, memory, secrets and MCP servers, Workbench, jobs and subagents, as a chat on ${OMP} has them. It has no plan mode, no goals and no roles, and the app leaves those out. To begin every new chat on pi, choose it in the settings at <b>New chats run on</b>.`,
       action: next,
     },
+    {
+      target: null,
+      title: "A chat you have",
+      text: "It stays on its program. <b>Go on in pi…</b> in its menu begins a new chat there that has a summary of it and its last messages. The first one stays as it is.",
+      action: next,
+    },
   ],
 };
 
@@ -5648,7 +5654,7 @@ export const UPDATES: readonly Update[] = [
     id: "2027-01-10-chats-on-pi",
     when: "2026-12-30T22:55:00Z",
     summary:
-      "A chat can run on pi, a second agent program that comes with the app, beside your chats on omp: choose it at Runs on, above the message box of a new chat. It knows your instructions, skills, memory, secrets and MCP servers, and has sign-ins of its own, in the settings under Providers.",
+      "A chat can run on pi, a second agent program that comes with the app, beside your chats on omp: choose it at Runs on, above the message box of a new chat. It knows your instructions, skills, memory, secrets and MCP servers, and has sign-ins of its own, in the settings under Providers. Go on in pi, in a chat's menu, begins one that takes up what that chat was about.",
     tours: [CHATS_ON_PI_TOUR],
   },
   {
