@@ -1,9 +1,7 @@
-/** One pi chat with the tests' model, as `src/harness/pi/main.ts` is one with the person's. */
+/** pi with the tests' model, as `src/harness/pi/main.ts` is with the person's. */
 import "./within";
 import "../../src/harness/pi/environment";
-import { runProgram } from "../../src/chat-program/program";
-import { PI } from "../../src/harness/pi/about";
-import { PI_WAYS, piChat } from "../../src/harness/pi/chat";
+import { run } from "../../src/harness/pi/run";
 import { options } from "./pi";
 
-void runProgram(PI, piChat(options()), PI_WAYS);
+run(options());
