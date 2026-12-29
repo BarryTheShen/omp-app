@@ -54,6 +54,8 @@ export interface Harness {
     chat: { readonly id: ThreadId; readonly file: SessionFilePath },
     how?: { readonly thorough?: boolean; readonly ownPid?: number | undefined },
   ): Promise<"no" | "yes" | "unknown">;
+  /** Where such a chat is and what to do, in words for the person. Left out: in a terminal, where it is to be closed. */
+  readonly heldWords?: string;
   /** When somebody last signed in to a provider here, in epoch ms; null while nobody is. */
   signedInAt(provider: string): Promise<number | null>;
   /**
