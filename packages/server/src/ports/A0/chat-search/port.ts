@@ -6,6 +6,7 @@ import {
   type ChatSearchStatus,
   type ChatSearchTest,
   type SearchChatsArgs,
+  type SessionFilePath,
   type SetChatSearchSettingsArgs,
   type StreamKey,
   streamKey,
@@ -40,6 +41,8 @@ export const NO_INDEX: ChatSearchIndex = {
 export interface ChatSearchPortContext {
   readonly files: ChatSearchFiles;
   readonly index: ChatSearchIndex;
+  /** Whose chat a file is; undefined for omp's. */
+  readonly harnessOf?: (file: SessionFilePath) => string | undefined;
   readonly publish: (key: StreamKey, payload: unknown) => unknown;
   readonly logger?: Logger;
   readonly fetch?: typeof fetch;
@@ -114,11 +117,18 @@ export function createChatSearchRegistration(context: ChatSearchPortContext): Po
       args: unknown,
       _call: PortHandlerContext,
     ): Promise<{ matches: ChatSearchMatch[] }> => {
-      const { query, limit } = args as SearchChatsArgs;
+      const { query, limit, harnesses } = args as SearchChatsArgs;
       const config = await readChatSearchConfig(context.files);
       if (!config.enabled) return { matches: [] };
       try {
-        return { matches: await context.index.search(config, query, limit ?? 20) };
+        const matches = await context.index.search(config, query, limit ?? 20);
+        if (harnesses !== true) return { matches };
+        return {
+          matches: matches.map((match) => {
+            const harness = context.harnessOf?.(match.sessionFile);
+            return harness === undefined ? match : { ...match, harness };
+          }),
+        };
       } catch (failure) {
         throw new AppFailure({
           code: "unavailable",

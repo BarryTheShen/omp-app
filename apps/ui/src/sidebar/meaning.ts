@@ -1,6 +1,8 @@
 import type { AppClient } from "@omp-app/client";
 import { type ChatSearchMatch, ChatSearchPort } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
+import { naming, noteNamed } from "../chat/harness";
+import { asItCan } from "../serverCan";
 
 /** How long typing pauses before the search by meaning asks the server (the title matches show at once). */
 export const MEANING_PAUSE_MS = 300;
@@ -37,7 +39,11 @@ export function useMeaningSearch(client: AppClient, query: string, active = true
         .state({})
         .then(async (state) => {
           if (!state.settings.enabled) return { kind: "off" } as const;
-          const { matches } = await port.search({ query: words.slice(0, 1_000), limit: 20 });
+          const { matches } = await asItCan(
+            () => naming(client),
+            (as) => port.search({ query: words.slice(0, 1_000), limit: 20, ...as }),
+          );
+          noteNamed(matches);
           return { kind: "found", matches } as const;
         })
         .then(

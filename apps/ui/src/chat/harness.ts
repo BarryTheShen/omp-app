@@ -82,6 +82,17 @@ export function noteHarnesses(
     else others.set(id, harness);
 }
 
+/**
+ * Notes those of a list that name another program than omp's. The others keep what is known of them: a server that was
+ * not asked, or cannot tell, names none.
+ */
+export function noteNamed(
+  chats: Iterable<{ readonly threadId: string; readonly harness?: string | undefined }>,
+): void {
+  for (const { threadId, harness } of chats)
+    if (harness !== undefined) others.set(threadId, harness);
+}
+
 /** The harness of chat `id`; undefined for omp's, and for a chat nothing was said of. */
 export const harnessOf = (id: string | null): string | undefined =>
   id === null ? undefined : others.get(id);

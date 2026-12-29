@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import type { WorkThreadId, WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { harnessOf } from "../../chat/harness";
 import { keepLastSeenIn } from "../../lastSeen";
 import { editsOnTheWay } from "./threadEdits";
 import {
@@ -97,6 +98,7 @@ describe("a page's Workbench list", () => {
     const answers: ((list: unknown) => void)[] = [];
     let changed: (payload: unknown) => void = () => undefined;
     const client = {
+      harnesses: [],
       port: () => ({ list: () => new Promise((resolve) => answers.push(resolve)) }),
       subscribe: () =>
         Promise.resolve({
@@ -205,10 +207,39 @@ describe("a page's Workbench list", () => {
     stop();
   });
 
+  test("its chats of another program are known as that one's, where the server runs any", async () => {
+    const { client, answers, settle } = connection();
+    Object.assign(client, { harnesses: [{ id: "omp" }, { id: "pi" }] });
+    const asked: unknown[] = [];
+    const list = client.port as unknown as () => { list: () => Promise<unknown> };
+    Object.assign(client, {
+      port: () => ({
+        list: (args: unknown) => {
+          asked.push(args);
+          return list().list();
+        },
+      }),
+    });
+    const stop = sharedListOf(client).subscribe(() => undefined);
+    await settle();
+    answers[0]?.({
+      threads: [],
+      chats: [
+        { threadId: "thread-pi", title: "A", harness: "pi" },
+        { threadId: "thread-omp", title: "B" },
+      ],
+    });
+    await settle();
+    expect(asked).toEqual([{ closed: "recent", harnesses: true }]);
+    expect([harnessOf("thread-pi"), harnessOf("thread-omp")]).toEqual(["pi", undefined]);
+    stop();
+  });
+
   test("a change that brings the thread moves the list in place, with no read; one it cannot place reads it", async () => {
     const answers: ((list: unknown) => void)[] = [];
     let changed: (payload: unknown) => void = () => undefined;
     const client = {
+      harnesses: [],
       port: () => ({ list: () => new Promise((resolve) => answers.push(resolve)) }),
       subscribe: () =>
         Promise.resolve({
@@ -245,6 +276,7 @@ describe("a page's Workbench list", () => {
     const asked: unknown[] = [];
     const answers: ((list: unknown) => void)[] = [];
     const client = {
+      harnesses: [],
       port: () => ({
         list: (args: unknown) => {
           asked.push(structuredClone(args));
@@ -290,6 +322,7 @@ describe("the list this device keeps", () => {
     const answers: ((list: unknown) => void)[] = [];
     let outage: () => void = () => undefined;
     const client = {
+      harnesses: [],
       hasCapability: (key: string) => key === "host.threads-since",
       welcomeMs: far ? 1_200 : 40,
       quietMs: () => 5_000,
@@ -880,6 +913,7 @@ describe("one chat's Workbench list (the lite view's questions)", () => {
     const answers: ((list: unknown) => void)[] = [];
     let changed: (payload: unknown) => void = () => undefined;
     const client = {
+      harnesses: [],
       port: () => ({
         list: (args: unknown) => {
           asked.push(structuredClone(args));

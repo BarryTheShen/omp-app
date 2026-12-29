@@ -54,6 +54,7 @@ async function setup(
     /** Called as a notice is handed over, which waits for it. */
     handingOver?: () => Promise<void>;
     titleOf?: (threadId: ThreadId) => Promise<string | null>;
+    harnessOf?: (threadId: ThreadId) => Promise<string | undefined>;
     now?: () => number;
     /** When a chat last did something. */
     lastActiveOf?: (threadId: ThreadId) => Promise<number | null>;
@@ -91,6 +92,7 @@ async function setup(
     ...(types === undefined ? {} : { types }),
     publish: (_stream, payload) => events.push(payload),
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
+    ...(options.harnessOf === undefined ? {} : { harnessOf: options.harnessOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.lastActiveOf === undefined ? {} : { lastActiveOf: options.lastActiveOf }),
     tell: async (threadId, text, { images = [], onFailed, id }) => {
@@ -324,6 +326,20 @@ describe("a page's start list (closed: recent)", () => {
     expect(recent.threads.map((one) => one.title)).toEqual(["Going"]);
     expect(recent.left).toEqual([{ owner: CHAT, ids: [done.id] }]);
   });
+});
+
+test("a thread's chat of another harness than omp is named so to those who ask alone, in the whole list and in what changed", async () => {
+  const { store, call } = await setup({
+    titleOf: async () => "The roof",
+    harnessOf: async () => "pi",
+  });
+  await store.open({ title: "Tiles", kind: "task", text: "", owner: CHAT }, { kind: "person" });
+  const chat = { threadId: CHAT, title: "The roof", folder: null };
+  const chats = async (args: object) => (await call<WorkThreadList>("list", args)).chats;
+  for (const args of [{}, { closed: "recent", since: "" }, { owner: CHAT }]) {
+    expect(await chats(args)).toEqual([chat]);
+    expect(await chats({ ...args, harnesses: true })).toEqual([{ ...chat, harness: "pi" }]);
+  }
 });
 
 describe("a list a page keeps (since)", () => {

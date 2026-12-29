@@ -363,6 +363,7 @@ export class Server {
       waitingFor: (id: string) => runtime.waiting.waitingFor(id),
       titleOf,
       sessionFileOf: (id: string) => runtime.sessionFileOf(id),
+      harnessOf: () => undefined,
       changes: [
         ...processChanges(registry),
         (heard: () => void) => runtime.waiting.onWaitingChange(heard),
