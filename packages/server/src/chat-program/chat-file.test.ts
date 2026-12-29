@@ -101,6 +101,25 @@ test("a chat goes on from its file, with its pictures, also where the last line 
   expect(failures).toEqual([]);
 });
 
+test("two programs of one chat write after each other, and its next one has what was said in both", async () => {
+  const first = begin();
+  first.append({ type: "message", message: asks("a long story") });
+  const second = ChatFile.open(first.path, failed);
+  second.append({ type: "message", message: asks("are you there", picture(2000)) });
+  second.append({ type: "message", message: says("yes") });
+  first.append({ type: "message", message: says("once upon a time") });
+  second.append({ type: "message", message: asks("thanks") });
+  for (const file of [second, ChatFile.open(first.path, failed)])
+    expect(file.messages).toMatchObject([
+      { content: [{ text: "a long story" }] },
+      { content: [{ text: "are you there" }, picture(2000)] },
+      { content: [{ text: "yes" }] },
+      { content: [{ text: "once upon a time" }] },
+      { content: [{ text: "thanks" }] },
+    ]);
+  expect(failures).toEqual([]);
+});
+
 test("a name takes its line and no more, before the first message and after", async () => {
   const file = begin();
   file.rename("First");
