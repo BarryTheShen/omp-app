@@ -22,8 +22,6 @@ const TOGETHER_MS = 200;
 const TOLD = "omp-app.helper-told";
 /** So many bytes at a transcript's end hold that entry. */
 const TAIL_BYTES = 1_024;
-/** The transcripts of the plugin that ran the helpers before: what became of those, their call said. */
-const OF_THE_PLUGIN = /^Helper-\d+$/;
 const NAME_WORDS = 4;
 const NAME_CHARS = 40;
 const LINE_CHARS = 80;
@@ -182,7 +180,6 @@ export class HelperChats {
   async findUntold(): Promise<void> {
     const chat = this.#of.chat.file();
     for (const id of await this.#names()) {
-      if (OF_THE_PLUGIN.test(id)) continue;
       const transcript = Bun.file(join(chat.helpers, `${id}.jsonl`));
       const tail = await transcript.slice(Math.max(0, transcript.size - TAIL_BYTES)).text();
       if (tail.trimEnd().split("\n").at(-1)?.includes(`"customType":"${TOLD}"`)) continue;
