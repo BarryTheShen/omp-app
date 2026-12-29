@@ -21,6 +21,7 @@ import {
   McpConfigPort,
   MemoryStore,
   ModelPreferenceStore,
+  NewChatStore,
   OmpCommandGateway,
   PasteFileStore,
   PlanDocumentStore,
@@ -233,6 +234,7 @@ function createContext(
       set: async () => ({ look: {}, revision: "revision-2" }),
       subscribe: () => () => undefined,
     },
+    newChatStore: { subscribe: () => () => undefined } as unknown as A1PortContext["newChatStore"],
     speechSettings: {
       read: async () => ({
         settings: { enabled: false, servers: [], language: "auto", context: "", keepDays: 14 },
@@ -474,6 +476,7 @@ describe("A1.9 port registrations", () => {
       HostMetadataPort,
       MemoryStore,
       ModelPreferenceStore,
+      NewChatStore,
       McpCommandsPort,
       McpConfigPort,
       OmpCommandGateway,

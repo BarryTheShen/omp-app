@@ -218,6 +218,7 @@ A server that takes over a running host compares the host's `hello` with its own
   | `launch-links.json` | Digests of earlier launch tokens, so an old link reads as expired rather than never printed |
   | `model-preferences.json` | Favorite and hidden models |
   | `app-look.json` | The look devices on Every device share (`app-look/store.ts`, V258) |
+  | `new-chats.json` | The harness the person's new chats run on, for every device (`new-chats/store.ts`) |
   | `speech-to-text.json` | Voice input's servers (their keys never go to a page), language, words and kept days (`speech-to-text/settings.ts`, V259) |
   | `voice/<id>/` | Voice input's recordings: each part as it came (`<n>.wav`), `recording.json` with each part's state, and once every part is in, `audio.wav` and `transcript.md` for agents to read. The queue (`speech-to-text/recordings.ts`) sends two parts at a time, tries each server three times before the next, takes up unfinished parts again at start, and sweeps recordings past the kept days once a day. Before a part is sent, the speech detector (`speech-to-text/vad.ts`: Silero VAD v5 computed in TypeScript from `silero-vad-16k.bin`, matching Silero's ONNX model to 10⁻⁶) must hear a quarter of a second of voice in it; text in a language the setting does not take, or an answer cut at its token cap, is left out. The page keeps each part in IndexedDB until the server has it (`apps/ui/src/voice/local.ts`) |
   | `todos.json` | The dashboard's to-do list and its last 200 changes (`todos/store.ts`) |
